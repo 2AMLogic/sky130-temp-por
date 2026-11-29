@@ -7,6 +7,10 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
+### 2026-11-29
+
+- **PR #524**: docs: attribute the block-level pex ramp no-crossing rows (solver branch, model swap, threshold)
+
 ### 2026-11-27
 
 - **Issue #544** (closed): Remove the unconditional solver-dependence claim from the bias-core verdict
