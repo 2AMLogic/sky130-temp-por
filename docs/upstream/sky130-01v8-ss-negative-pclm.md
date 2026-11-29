@@ -229,12 +229,17 @@ In the installed `libs.tech/combined/continuous/models_fet/`:
   only one of the five corners whose two `sw_*` values are positive, and the
   only one at which any re-run cell fails.
 - The #454 note cites `pclm_diff_41`, `lint_diff`, `wint_diff`, `dlc_diff` and
-  `dwc_diff`. None of those names occurs anywhere under the installed tree's
-  `libs.tech/` (grep), so the note's "`pclm_diff_41` is 0.0" cannot be checked
-  against what ngspice reads. They may be per-bin skew deltas in the
-  skywater-pdk *source*, which is not installed here; that was not checked. In
-  the installed cards the only corner-dependent terms are the two `{...}`
-  expressions above.
+  `dwc_diff`. These are namespaced identifiers in the installed tree (e.g.
+  `sky130_fd_pr__nfet_01v8__pclm_diff_41 = 0.0` at
+  `libs.tech/ngspice/parameters/invariant.spice:2397`), so the note's
+  "`pclm_diff_41` is 0.0" is correct and checkable. They do not occur under
+  `libs.tech/combined/` (`grep -rn pclm_diff_41` there: 0 hits), the tree the
+  `ss` section of `combined/sky130.lib.spice` reads; that section does not
+  include `parameters/invariant.spice`, which belongs to the separate legacy
+  per-device flow. (`lint_diff`/`dlc_diff`/`dwc_diff` variants do appear under
+  `combined/corners/*/specialized_cells.spice`, for special cells only.) In the
+  cards the reproducer reads, the only corner-dependent terms are the two
+  `{...}` expressions above.
 
 ### Derived, and checked against the simulator
 
