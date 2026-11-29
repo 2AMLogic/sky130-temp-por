@@ -24,7 +24,7 @@ standalone device-level reproducer. Item 7 stays `unmet`.
 
 | question left open by `../diagnosis-454-3/` | answer (measured here) |
 |---|---|
-| Which devices' swap is needed for the abort? | **One**: `X.xpor.XMN1` (NMOS, L = 20 um, W = 0.42 um). Swapping only it aborts with the full signature; swapping whole other blocks does not. The outcome is not monotonic in the set (`XMN1` plus 25 more `xpor` devices completes). |
+| Which devices' swap is needed for the abort? | **One**: `X.xpor.XMN1` (NMOS, L = 20 um, W = 0.42 um). Swapping only it aborts with the full signature; swapping whole other blocks does not. Across all 29 greedy-minimization runs, every set containing `XMN1` aborts (28/28) and the one set excluding it (run 3, 26 `xpor` devices without `XMBD` and `XMN1`) completes. |
 | Does seeding the trivial solution rescue the swapped schematic? | **No.** A 0 V `.nodeset` on every DUT-scope node, ideal resistors, `uic`, and nodeset + ideal resistors all still abort at the first stage. With the nodeset the singular matrix sits on `XMN1`'s internal drain node in all four strategy stages. |
 | Is the original schematic's `-7119 V` `ptat_trim` operating point the common root? | **No.** It is a separate solver artifact of the unseeded schematic operating point, present at `tt` too, and removed by any of the three seedings: the original then runs with PTAT at **+1.414 V**, RESETn at the same release. It does not cause the swapped abort. |
 | Then what does? | **The model.** One `sky130_fd_pr__nfet_01v8` instance at `XMN1`'s geometry at `ss`, alone in a deck, has no solvable operating point (8 of 10 biases abort, ngspice-42 and -47). With ngspice's parameter check enabled, ngspice reports `Fatal: Pclm = -0.00432268 is not positive` for `nshort_model.41`. The block testbench carries `set ng_nomodcheck`, which suppresses that check. |
@@ -75,16 +75,23 @@ model's voltage coefficient still multiplies the resistance by 1 + 5e-12): L = 3
   with `xdut.x.xbias.xq1` (the diode-connected PNP in `xbias`), every `meas`
   without a scale vector. Incomplete runs, not transients without a crossing.
 - **The first singular-matrix node is not a stable signature.** Across the 28
-  aborting search runs it was `xtemp.xr2.t2` (6x), `xcmp.sns` (6x),
-  `xbias.xrz.t1` (4x), `xtemp.xrz.t1` (4x), `xbias.nb` (4x), `ibias` (2x)
-  and a `xtemp` PNP emitter (2x), while the strategy order and the trouble
-  instance were the same in all 28 (`runs/search-xpor-minimize.txt`). It marks where a diverging iteration first met a zero
-  conductance, not a circuit location.
-- **Non-monotonic.** `runs/search-xpor-minimize.txt` run 3 (all 28 `xpor` MOS
-  except `XMBD` and `XMPD`, so `XMN1` plus 25 others) completes with dynamic
-  gmin and releases at 2.17029 ms, while `XMN1` alone aborts (run 29). Adding
-  swaps can restore convergence; the abort is a property of the NR trajectory,
-  not of a count of substituted devices.
+  aborting search runs (`runs/search-xpor-minimize.txt`), `gmin` is
+  `Dynamic gmin stepping failed` in all 28 while `sing` varies across
+  `xtemp.xr2.t2` (6x), `xcmp.sns` (6x), `xbias.xrz.t1` (4x),
+  `xtemp.xrz.t1` (4x), `xbias.nb` (4x), `ibias` (2x) and two `xtemp` PNP
+  emitters (`xq8d`, `xq8a`, 1x each). The full fallback order and the
+  `xdut.x.xbias.xq1` trouble instance match at the two committed endpoints
+  (`ss-swap-block-xpor-run.txt`, `ss-swap-inst-xmn1-run.txt`; per-run logs for
+  the 26 intermediate search steps were scratch and not committed). `sing`
+  marks where a diverging iteration first met a zero conductance, not a circuit
+  location.
+- **Monotone in `XMN1` across the search.** In `runs/search-xpor-minimize.txt`,
+  run 3 (all 28 `xpor` MOS except `XMBD` and `XMN1`, n = 26) is the only
+  tested set that excludes `XMN1` and the only one that completes (dynamic gmin
+  completed, RESETn releases at 2.17029 ms, PTAT +1.41423 V). Run 4 (all 28
+  `xpor` MOS except `XMBD` and `XMPD`, also n = 26, differing from run 3 only
+  in swapping `XMN1` instead of `XMPD`) aborts, as do all 28 runs whose set
+  contains `XMN1` (runs 1-2 and 4-29, down to `XMN1` alone in run 29).
 - The three complete block runs land on the all-zero operating point only after
   dynamic gmin stepping, and their transient then reaches a physical PTAT. The
   original schematic instead "converges directly" to a non-physical point
@@ -194,9 +201,10 @@ Fatal error: detected during BSIM4v5.5.0 parameter checking for
 ```
 
 `nshort_model.41` is the `sky130_fd_pr__nfet_01v8` bin for
-L in [8, 20.0217] um and W in [0.42, 0.55) um
-(`libs.tech/combined/continuous/models_fet/sky130_fd_pr__nfet_01v8.spice`,
-`binunit = 2`). Its binning is `pclm = 0.300893`, `lpclm = -2.5617e-6`,
+L in [8, 20.2] um and W in [0.42, 0.55) um (`lmin = 8e-6`, `lmax = 2.02e-5`,
+`wmin = 4.2e-7`, `wmax = 5.5e-7` in
+`libs.tech/combined/continuous/models_fet/sky130_fd_pr__nfet_01v8.spice`,
+`binunit = 2`; the file's top L bin). Its binning is `pclm = 0.300893`, `lpclm = -2.5617e-6`,
 `wpclm = -1.2354e-7`, `ppclm = 1.2970e-12`, evaluated by BSIM4 per instance
 from the effective (Leff, Weff) as `pclm + lpclm/Leff + wpclm/Weff +
 ppclm/(Leff*Weff)`: at the narrowest width the two negative terms nearly
@@ -223,8 +231,9 @@ One device per cell at Vgs = Vds = Vbs = 0, parameter check enabled, 27 C:
 | `nfet_g5v0d10v5`, `pfet_g5v0d10v5` | ss | W in {0.42, 0.5, 1, 3, 10, 20} x L in {0.5, 1, 2, 5, 10, 20} | 0 of 36 each |
 | `nfet_01v8`, `pfet_01v8` | tt | W in {0.42, 0.5, 1, 3} x L in {0.15, 0.5, 1, 2, 5, 14, 20} | 0 of 28 each |
 
-So: both `01v8` devices, the `ss` corner only, bin 41 only, at the minimum
-width 0.42 um as L approaches the 20 um bin edge. Cells not on these grids are
+So: both `01v8` devices, the `ss` corner only, bin 41 only (`lmin = 8 um`,
+`lmax = 20.2 um`), at the minimum width 0.42 um at the top of the tested L
+grid (19-20 um, toward the 20.2 um bin edge). Cells not on these grids are
 not covered; within the failing region the op fails at some (L, W, bias) and
 solves at others (L = 18 um, W = 0.43 um solve with the check off), which is
 not evidence of a valid model there.

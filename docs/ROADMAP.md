@@ -119,7 +119,7 @@ Unblocked by a named item above or by a ruling listed under "Blocked and waiting
   With ngspice's parameter check enabled -- the block testbench's
   `set ng_nomodcheck` suppresses it -- the model reports
   `Fatal: Pclm = -0.00432268 is not positive` in `nshort_model.41`
-  (L in [8, 20.02] um x W in [0.42, 0.55) um); `pfet_01v8` bin 41 fails
+  (L in [8, 20.2] um x W in [0.42, 0.55) um); `pfet_01v8` bin 41 fails
   likewise at W = 0.42, L = 20 um, and the `g5v0d10v5` models and the other
   corners are clean on the grid (#553). Separately, the original schematic's
   unseeded operating point is a false convergence (PTAT frozen at -2.02 V at
