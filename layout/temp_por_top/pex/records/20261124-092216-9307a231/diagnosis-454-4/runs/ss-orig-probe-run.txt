@@ -1,0 +1,144 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: *lib ~/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+Initial Transient Solution
+--------------------------
+
+Node                                   Voltage
+----                                   -------
+vsetn                                      3.3
+vdd                                          0
+xdut.xbias.na                     8.86556e-153
+xdut.xbias.pg                    -1.41208e-135
+xdut.xbias.nbtop                  3.36246e-139
+xdut.vref                         6.72132e-152
+xdut.xbias.nbg                    3.72329e-146
+xdut.x.xbias.xrt.t1               3.36246e-139
+xdut.x.xbias.xrt.t2               3.36247e-139
+xdut.xbias.nb                     3.36247e-139
+xdut.x.xbias.xr1.t1               3.36247e-139
+xdut.x.xbias.xr1.t2               3.36247e-139
+xdut.xbias.ec                     3.36247e-139
+xdut.x.xbias.xr2.t1               6.72132e-152
+xdut.x.xbias.xr2.t2               6.72135e-152
+xdut.xbias.er                     6.72135e-152
+xdut.xbias.pb                    -2.31961e-155
+xdut.ibias                         9.33381e-19
+xdut.xbias.nt                    -1.57851e-167
+xdut.xbias.n1                     3.43995e-166
+xdut.xbias.n2                    -7.23567e-168
+xdut.xbias.nz                    -7.23567e-168
+xdut.x.xbias.xrz.t1              -7.23567e-168
+xdut.x.xbias.xrz.t2              -7.23567e-168
+xdut.xbias.ks1                    -3.50325e-56
+xdut.xbias.ks2                    -1.12104e-44
+xdut.xbias.ks3                     2.29589e-41
+xdut.xbias.ks4                     1.03891e-30
+xdut.xbias.nkg                     3.32451e-19
+xdut.xbias.nkm                    1.31008e-167
+xdut.xbias.tok                    -2.16087e-37
+xdut.xbias.noko                   -7.04154e-34
+xdut.xbias.nokl                   -1.00077e-40
+xdut.xbias.nokx                   -2.21633e-19
+xdut.bias_ok                       3.93364e-24
+xdut.xcmp.bias_okb                 2.23342e-26
+xdut.xcmp.nbg                      1.93361e-19
+xdut.xcmp.sns                                0
+xdut.x.xcmp.xrtop.t1                         0
+xdut.x.xcmp.xrtop.t2                         0
+xdut.xcmp.snsb                               0
+xdut.x.xcmp.xrbot.t1                         0
+xdut.x.xcmp.xrbot.t2                         0
+xdut.x.xcmp.xrhys.t1                         0
+xdut.x.xcmp.xrhys.t2                         0
+xdut.xcmp.n1                       -2.1409e-23
+xdut.xcmp.tn                       1.64102e-21
+xdut.xcmp.na                      -1.25944e-21
+xdut.xcmp.cmpo                    -1.12673e-21
+xdut.xcmp.vdda                      2.8396e-25
+xdut.por_raw                       6.60995e-23
+xdut.xpor.pdn                      4.99226e-28
+xdut.xpor.ndl                     -1.75647e-76
+xdut.xpor.ndgp                    -6.09221e-24
+xdut.xpor.ndg                      6.90452e-21
+xdut.xpor.ndgn                    -6.92422e-21
+xdut.xpor.pgdg                               0
+xdut.xpor.pgdgb                   -1.95628e-18
+xdut.xpor.nts                     -1.02447e-27
+xdut.xpor.tim                     -1.05805e-24
+xdut.xpor.nd1                     -5.72249e-64
+xdut.xpor.trip                    -8.33089e-22
+resetn                            -8.86992e-18
+xdut.xpor.rstb                     3.94986e-19
+xdut.xpor.nnand                   -1.51875e-18
+xdut.xtemp.nbg                     7.91826e-19
+xdut.xtemp.enb                    -3.83677e-19
+xdut.xtemp.pb                     5.18425e-105
+xdut.xtemp.pcas                  -3.29546e-137
+xdut.xtemp.nt                     -4.27759e-17
+xdut.xtemp.n1                     -2.14396e-17
+xdut.xtemp.na                      1.04022e-19
+xdut.xtemp.n2                     -3.25197e-18
+xdut.xtemp.nb                     -5.79229e-57
+xdut.xtemp.pg                     -3.90828e-19
+xdut.xtemp.nz                     -3.25197e-18
+xdut.x.xtemp.xrz.t1               -3.25197e-18
+xdut.x.xtemp.xrz.t2               -3.25197e-18
+xdut.xtemp.m1d                    -1.11769e-22
+xdut.xtemp.m2d                     5.65165e-58
+xdut.xtemp.m3d                    -3.75254e-05
+ptat                                  -2.02444
+xdut.xtemp.nd                      9.68668e-20
+xdut.xtemp.nr                      4.69746e-33
+ctat                               1.04022e-19
+xdut.xtemp.nc                     -5.79229e-57
+xdut.x.xtemp.xr1.t1               -5.79229e-57
+xdut.x.xtemp.xr1.t2               -5.79229e-57
+xdut.x.xtemp.xr2.t1                   -2.37087
+xdut.x.xtemp.xr2.t2                    -7119.4
+xdut.xtemp.ptat_trim                  -7119.74
+xdut.x.xtemp.xr2trim.t1               -7120.09
+xdut.x.xtemp.xr2trim.t2               0.346428
+xdut.x.xtemp.xriso.t1              1.04022e-19
+xdut.x.xtemp.xriso.t2              1.04022e-19
+bvdd#branch                       -2.02457e-12
+vset#branch                                  0
+
+ Reference value :  0.00000e+00 Reference value :  2.11490e-04 Reference value :  7.96792e-04 Reference value :  2.07679e-03 Reference value :  2.86108e-03 Reference value :  2.86274e-03 Reference value :  3.78197e-03 Reference value :  5.26197e-03 Reference value :  6.74197e-03 Reference value :  8.22197e-03 Reference value :  9.69197e-03 Reference value :  1.11320e-02 Reference value :  1.26320e-02 Reference value :  1.39720e-02 Reference value :  1.54320e-02 Reference value :  1.68220e-02 Reference value :  1.82820e-02 Reference value :  1.97820e-02 Reference value :  2.13120e-02 Reference value :  2.28120e-02 Reference value :  2.43020e-02 Reference value :  2.57320e-02 Reference value :  2.70720e-02 Reference value :  2.84020e-02 Reference value :  2.97320e-02
+No. of Data Rows : 3040
+
+  Measurements for Transient Analysis
+
+t_release_v_ih      =   2.86202e-03
+
+vdd30               =  3.30000e+00
+ptat30              =  -2.02436e+00
+ctat30              =  6.58612e-01
+r_end               =  3.01087e+00
+r_10m               =  3.01087e+00
+r_20m               =  3.01087e+00
+vmax                =  3.01089e+00 at=  2.86317e-03
+ptat_0m             =  -2.02444e+00
+ptat_1m             =  -2.01628e+00
+ptat_2m             =  -2.01628e+00
+ptat_5m             =  -2.02436e+00
+ptat_10m            =  -2.02436e+00
+ctat_0m             =  1.04022e-19
+ctat_5m             =  6.58612e-01
+resetn_0m           =  -8.86992e-18
+ptattrim_0m         =  -7.11974e+03
+ptattrim_5m         =  -7.11974e+03
+ptattrim_30m        =  -7.11974e+03
+ibias_0m            =  9.33381e-19
+ibias_5m            =  8.35572e-01
+ibias_30m           =  8.35572e-01
+vref_30m            =  1.25838e+00
+biasok_30m          =  3.30000e+00
+ngspice-47 done
