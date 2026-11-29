@@ -1,0 +1,291 @@
+Note: Starting dynamic gmin stepping
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+
+Note: No compatibility mode selected!
+
+
+Circuit: * issue #454 diagnosis-454-4: 01v8 at x.xpor.xmn1's geometry at ss with nrd = nrs = 0 (no series-r path)
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d                                                 0                    0
+g                                                 0                    0
+s                                                 0                    0
+b                                                 0                    0
+vd#branch                                      -nan                 -nan
+vb#branch                                      -nan                 -nan
+vs#branch                                      -nan                 -nan
+vg#branch                                      -nandoAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Note: Starting dynamic gmin stepping
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Warning from checkvalid: vector vd#branch is not available or has zero length.
+Error: RHS "-i(vd)" invalid
+Warning from checkvalid: vector vb#branch is not available or has zero length.
+Error: RHS "-i(vb)" invalid
+Warning from checkvalid: vector idv is not available or has zero length.
+Note: Starting dynamic gmin stepping
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+                 -nan
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d                                                 0                    0
+g                                                 0                    0
+s                                                 0                    0
+b                                                 0                    0
+vd#branch                                      -nan                 -nan
+vb#branch                                      -nan                 -nan
+vs#branch                                      -nan                 -nan
+vg#branch                                      -nan                 -nan
+
+Vds = 0
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Warning from checkvalid: vector vd#branch is not available or has zero length.
+Error: RHS "-i(vd)" invalid
+Warning from checkvalid: vector vb#branch is not available or has zero length.
+Error: RHS "-i(vb)" invalid
+Warning from checkvalid: vector idv is not available or has zero length.
+Note: Starting dynamic gmin stepping
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d                                             1e-06                1e-06
+g                                                 0                    0
+s                                                 0                    0
+b                                                 0                    0
+vd#branch                                      -nan                 -nan
+vb#branch                                      -nan                 -nan
+vs#branch                                      -nan                 -nan
+vg#branch                                      -nan                 -nan
+
+Vds = 1u
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        PrevioudoAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Warning from checkvalid: vector vd#branch is not available or has zero length.
+Error: RHS "-i(vd)" invalid
+Warning from checkvalid: vector vb#branch is not available or has zero length.
+Error: RHS "-i(vb)" invalid
+Warning from checkvalid: vector idv is not available or has zero length.
+Note: Starting dynamic gmin stepping
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+s Iter
+----                                   ------------        -------------
+d                                            -1e-06               -1e-06
+g                                                 0                    0
+s                                                 0                    0
+b                                                 0                    0
+vd#branch                                      -nan                 -nan
+vb#branch                                      -nan                 -nan
+vs#branch                                      -nan                 -nan
+vg#branch                                       nan                  nan
+
+Vds = -1u
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d                                          doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Warning from checkvalid: vector vd#branch is not available or has zero length.
+Error: RHS "-i(vd)" invalid
+Warning from checkvalid: vector vb#branch is not available or has zero length.
+Error: RHS "-i(vb)" invalid
+Warning from checkvalid: vector idv is not available or has zero length.
+Note: Starting dynamic gmin stepping
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+   0.001                0.001
+g                                                 0                    0
+s                                                 0                    0
+b                                                 0                    0
+vd#branch                                      -nan                 -nan
+vb#branch                                      -nan                 -nan
+vs#branch                                      -nan                 -nan
+vg#branch                                      -nan                 -nan
+
+Vds = 1m
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d                                            -0.001               -0.001
+g                                                 0                    0
+s                    doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Warning from checkvalid: vector vd#branch is not available or has zero length.
+Error: RHS "-i(vd)" invalid
+Warning from checkvalid: vector vb#branch is not available or has zero length.
+Error: RHS "-i(vb)" invalid
+Warning from checkvalid: vector idv is not available or has zero length.
+                             0                    0
+b                                                 0                    0
+vd#branch                                      -nan                 -nan
+vb#branch                                      -nan                 -nan
+vs#branch                                      -nan                 -nan
+vg#branch                                       nan                  nan
+
+Vds = -1m
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+ Reference value :  0.00000e+00
+No. of Data Rows : 1
+Vds = 10m
+idv = 9.605819e+73
+ibv = -1.01671e-14
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+Vds = -10m
+idv = -8.79715e+73
+ibv = 1.022530e-14
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+Vds = 100m
+idv = 1.099086e-13
+ibv = -1.00614e-13
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+Vds = -100m
+idv = -3.66339e-13
+ibv = 1.122144e-13
+ngspice-47 done
