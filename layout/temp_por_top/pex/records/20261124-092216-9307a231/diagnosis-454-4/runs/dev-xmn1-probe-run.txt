@@ -1,0 +1,1054 @@
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[vth] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[vth]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[vth] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[vth]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[von] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[von]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[von] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[von]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[vth0] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[vth0]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[vth0] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[vth0]" invalid
+Warning from checkvalid: vector th5 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+
+Note: No compatibility mode selected!
+
+
+Circuit: * issue #454 diagnosis-454-4: the one device whose 01v8 substitution alone aborts
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                                0                    0
+g5                                                0                    0
+s5                                                0                    0
+d18                                               0                    0
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== threshold-related parameters at Vds = 0 ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                                0                    0
+g5                                                0                    0
+s5                                                0                    0
+d18                                               0                    0
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = 0 ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                            1e-06                1e-06
+g5                                                0                    0
+s5                                                0                    0
+d18                                           1e-06                1e-06
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = 1u ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                           -1e-06               -1e-06
+g5                                                0                    0
+s5                                                0                    0
+d18                                          -1e-06               -1e-06
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = -1u ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                            1e-05                1e-05
+g5                                                0                    0
+s5                                                0                    0
+d18                                           1e-05                1e-05
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = 10u ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                           -1e-05               -1e-05
+g5                                                0                    0
+s5                                                0                    0
+d18                                          -1e-05               -1e-05
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = -10u ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                           0.0001               0.0001
+g5                                                0                    0
+s5                                                0                    0
+d18                                          0.0001               0.0001
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#drain
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check nodes m.xd18.msky130_fd_pr__nfet_01v8#source and vg18#branch
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Note: Starting dynamic gmin stepping
+Warning: singular matrix:  check nodes m.xd18.msky130_fd_pr__nfet_01v8#source and vg18#branch
+
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: singular matrix:  check node m.xd18.msky130_fd_pr__nfet_01v8#source
+
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+doAnalyses: OP:  Timestep too small; cause unrecorded.
+
+
+op simulation(s) aborted
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = 100u ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                          -0.0001              -0.0001
+g5                                                0                    0
+s5                                                0                    0
+d18                                         -0.0001              -0.0001
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = -100u ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                            0.001                0.001
+g5                                                0                    0
+s5                                                0                    0
+d18                                           0.001                0.001
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = 1m ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                           -0.001               -0.001
+g5                                                0                    0
+s5                                                0                    0
+d18                                          -0.001               -0.001
+g18                                               0                    0
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = -1m ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                             0.01                 0.01
+g5                                                0                    0
+s5                                                0                    0
+d18                                            0.01                 0.01
+g18                                            -nan                 -nan
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = 10m ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+DC solution failed -
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+d5                                            -0.01                -0.01
+g5                                                0                    0
+s5                                                0                    0
+d18                                           -0.01                -0.01
+g18                                            -nan                 -nan
+s18                                               0                    0
+vd18#branch                                    -nan                 -nan
+vs18#branch                                    -nan                 -nan
+vg18#branch                                     nan                 -nan
+vd5#branch                                     -nan                 -nan
+vs5#branch                                     -nan                 -nan
+vg5#branch                                      nan                 -nan
+
+==== Vds = -10m ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+ Reference value :  0.00000e+00Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[id] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[id]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gds] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gds]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gm] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gm]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]" invalid
+Error: no such device or model name d5.msky130_fd_pr__nfet_g5v0d10v5
+Warning from checkvalid: vector @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd] is not available or has zero length.
+Error: RHS "@d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[id] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[id]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gds] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gds]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gm] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gm]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbs] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbs]" invalid
+Error: no such device or model name d18.msky130_fd_pr__nfet_01v8
+Warning from checkvalid: vector @d18.msky130_fd_pr__nfet_01v8[gbd] is not available or has zero length.
+Error: RHS "@d18.msky130_fd_pr__nfet_01v8[gbd]" invalid
+Warning from checkvalid: vector id5 is not available or has zero length.
+Warning from checkvalid: vector id18 is not available or has zero length.
+
+No. of Data Rows : 1
+==== Vds = 100m ====
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+==== Vds = -100m ====
+ngspice-47 done

@@ -1,0 +1,183 @@
+Note: Starting dynamic gmin stepping
+Warning: Dynamic gmin stepping failed
+Note: Starting true gmin stepping
+Warning: True gmin stepping failed
+Note: Starting source stepping
+Warning: source stepping failed
+Note: Transient op started
+Error: Transient op failed, timestep too small
+
+
+Error: The operating point could not be simulated successfully.
+    Any of the following steps may fail.!
+
+
+Error: Finding the operating point for transient simulation failed 
+
+doAnalyses: TRAN:  Timestep too small; initial timepoint: trouble with xdut.x.xbias.xq1:sky130_fd_pr__pnp_05v5_w0p68l0p68par5x_model-instance q.xdut.x.xbias.xq1.qsky130_fd_pr__pnp_05v5_w3p40l3p40
+
+
+tran simulation(s) aborted
+Error: scale vector time, frequency or dc has no data.
+ meas tran vdd30 find v(vdd) at=0.03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptat30 find v(ptat) at=0.03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ctat30 find v(ctat) at=0.03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran r_end find v(resetn) at=0.03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran r_10m find v(resetn) at=0.01 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran r_20m find v(resetn) at=0.02 failed!
+
+Error: scale vector time has no data.
+
+Error: measure  vmax  max(TRIG) : out of interval
+ meas tran vmax max v(resetn) failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptat_0m find v(ptat) at=0 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptat_1m find v(ptat) at=1.000000e-03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptat_2m find v(ptat) at=2.000000e-03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptat_5m find v(ptat) at=5.000000e-03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptat_10m find v(ptat) at=1.000000e-02 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ctat_0m find v(ctat) at=0 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ctat_5m find v(ctat) at=5.000000e-03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran resetn_0m find v(resetn) at=0 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptattrim_0m find v(xdut.xtemp.ptat_trim) at=0 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptattrim_5m find v(xdut.xtemp.ptat_trim) at=5.000000e-03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ptattrim_30m find v(xdut.xtemp.ptat_trim) at=0.03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ibias_0m find v(xdut.ibias) at=0 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ibias_5m find v(xdut.ibias) at=5.000000e-03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran ibias_30m find v(xdut.ibias) at=0.03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran vref_30m find v(xdut.vref) at=0.03 failed!
+
+Error: scale vector time, frequency or dc has no data.
+ meas tran biasok_30m find v(xdut.bias_ok) at=0.03 failed!
+
+
+Note: No compatibility mode selected!
+
+
+Circuit: *lib ~/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+Last Node Voltages
+------------------
+
+Node                                   Last Voltage        Previous Iter
+----                                   ------------        -------------
+vsetn                                           3.3                  3.3
+vdd                                               0                    0
+xdut.xbias.na                                  -nan                  nan
+xdut.xbias.pg                                  -nan                  nan
+xdut.xbias.nbtop                               -nan                  nan
+xdut.vref                                       nan                 -nan
+xdut.xbias.nbg                                 -nan                  nan
+xdut.xbias.nb                                  -nan                  nan
+xdut.xbias.ec                                  -nan                  nan
+xdut.xbias.er                                  -nan                  nan
+xdut.xbias.pb                                  -nan                  nan
+xdut.ibias                                     -nan                  nan
+xdut.xbias.nt                                   nan                 -nan
+xdut.xbias.n1                                  -nan                  nan
+xdut.xbias.n2                                  -nan                  nan
+xdut.xbias.nz                                   nan                 -nan
+xdut.xbias.ks1                                 -nan                  nan
+xdut.xbias.ks2                                  nan                 -nan
+xdut.xbias.ks3                                 -nan                  nan
+xdut.xbias.ks4                                  nan                 -nan
+xdut.xbias.nkg                                 -nan                  nan
+xdut.xbias.nkm                                 -nan                  nan
+xdut.xbias.tok                                  nan                 -nan
+xdut.xbias.noko                                -nan                  nan
+xdut.xbias.nokl                                -nan                  nan
+xdut.xbias.nokx                                 nan                  nan
+xdut.bias_ok                                   -nan                  nan
+xdut.xcmp.bias_okb                             -nan                  nan
+xdut.xcmp.nbg                                  -nan                  nan
+xdut.xcmp.sns                                   nan                 -nan
+xdut.xcmp.snsb                                  nan                 -nan
+xdut.xcmp.n1                                   -nan                  nan
+xdut.xcmp.tn                                   -nan                 -nan
+xdut.xcmp.na                                   -nan                  nan
+xdut.xcmp.cmpo                                  nan                 -nan
+xdut.xcmp.vdda                                  nan                 -nan
+xdut.por_raw                                   -nan                  nan
+xdut.xpor.pdn                                   nan                 -nan
+xdut.xpor.ndl                                   nan                 -nan
+xdut.xpor.ndgp                                  nan                 -nan
+xdut.xpor.ndg                                   nan                 -nan
+xdut.xpor.ndgn                                 -nan                 -nan
+xdut.xpor.pgdg                                  nan                 -nan
+xdut.xpor.pgdgb                                -nan                  nan
+xdut.xpor.nts                                   nan                 -nan
+xdut.xpor.tim                                   nan                 -nan
+xdut.xpor.nd1                                   nan                 -nan
+xdut.xpor.trip                                 -nan                  nan
+resetn                                          nan                 -nan
+xdut.xpor.rstb                                 -nan                  nan
+xdut.xpor.nnand                                -nan                 -nan
+xdut.xtemp.nbg                                 -nan                  nan
+xdut.xtemp.enb                                 -nan                  nan
+xdut.xtemp.pb                                  -nan                  nan
+xdut.xtemp.pcas                                 nan                 -nan
+xdut.xtemp.nt                                  -nan                 -nan
+xdut.xtemp.n1                                   nan                 -nan
+xdut.xtemp.na                                   nan                 -nan
+xdut.xtemp.n2                                   nan                 -nan
+xdut.xtemp.nb                                   nan                 -nan
+xdut.xtemp.pg                                  -nan                  nan
+xdut.xtemp.nz                                   nan                 -nan
+xdut.xtemp.m1d                                  nan                 -nan
+xdut.xtemp.m2d                                  nan                 -nan
+xdut.xtemp.m3d                                  nan                 -nan
+ptat                                            nan                 -nan
+xdut.xtemp.nd                                   nan                 -nan
+xdut.xtemp.nr                                  -nan                  nan
+ctat                                           -nan                 -nan
+xdut.xtemp.nc                                  -nan                  nan
+xdut.xtemp.ptat_trim                            nan                 -nan
+bvdd#branch                                    -nan                  nan
+vset#branch                                       0                    0
+
+
+No. of Data Rows : 0
+ngspice-47 done

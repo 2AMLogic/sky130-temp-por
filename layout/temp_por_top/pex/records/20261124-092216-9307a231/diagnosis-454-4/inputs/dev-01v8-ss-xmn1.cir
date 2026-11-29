@@ -1,0 +1,27 @@
+* Issue #454 diagnosis-454-4: the extractor's 01v8 model at X.xpor.XMN1's geometry at ss: reproduces the block abort standalone
+* One sky130_fd_pr__nfet_01v8 instance at X.xpor.XMN1's exact instance parameters from the
+* schematic DUT (L=20 W=0.42 nf=1 ad=as=0.1218 pd=ps=1.42 nrd=nrs=0.69047619047619 sa=sb=sd=0),
+* section .ss of the pinned PDK library, 27 C, Vgs = Vbs = 0, Vds stepped 0, +/-1 uV,
+* +/-1 mV, +/-10 mV, +/-100 mV; one operating point per step; `set ng_nomodcheck` as the block testbench carries it (sim/spiceinit), which suppresses
+* the parameter check. Prints the drain and body terminal currents.
+.lib ~/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+.temp 27
+XD d g s b sky130_fd_pr__nfet_01v8 L=20 W=0.42 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.69047619047619 nrs=0.69047619047619 sa=0 sb=0 sd=0 mult=1 m=1
+VG g 0 0
+VS s 0 0
+VB b 0 0
+VD d 0 0
+.control
+set ng_nomodcheck
+op
+foreach v 0 1u -1u 1m -1m 10m -10m 100m -100m
+  alter vd dc = $v
+  op
+  echo "Vds = $v"
+  let idv = -i(vd)
+  let ibv = -i(vb)
+  print idv ibv
+end
+quit
+.endc
+.end

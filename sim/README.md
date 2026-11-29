@@ -71,6 +71,8 @@ interactive sessions and the runner resolve the PDK identically.
 | env helper | `sim/bin/pdk-env.sh` | `source` it for interactive xschem/ngspice work |
 | experiment | `sim/<slug>/experiment.json` | what is being claimed, which corners, which measurements and their limits |
 
+**One caveat on `ng_nomodcheck`:** skipping ngspice's BSIM4 parameter check also hides invalid model cards — the sky130 `01v8` `ss` corner gives bin 41 a negative `Pclm`, which the check would refuse and which otherwise surfaces only as a `singular matrix` on the device ([`docs/upstream/sky130-01v8-ss-negative-pclm.md`](../docs/upstream/sky130-01v8-ss-negative-pclm.md)).
+
 **PDK resolution order**: `$PDK_ROOT` → `default_pdk_root` (`~/.ciel`) from
 `sim/pdk.json`; variant from `$PDK` → `variant` in `sim/pdk.json`. No other
 install location is searched. The runner resolves the PDK directory symlink
