@@ -1,0 +1,57 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: *lib ~/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+Operating point simulation skipped by 'uic',
+  now using transient initial conditions.
+ Reference value :  1.00000e-08 Reference value :  2.08534e-04 Reference value :  1.03428e-03 Reference value :  2.32428e-03 Reference value :  2.85808e-03 Reference value :  2.85913e-03 Reference value :  2.86017e-03 Reference value :  3.45370e-03 Reference value :  4.96370e-03 Reference value :  6.06370e-03 Reference value :  7.13370e-03 Reference value :  8.58370e-03 Reference value :  1.01237e-02 Reference value :  1.16637e-02 Reference value :  1.30837e-02 Reference value :  1.44537e-02 Reference value :  1.57237e-02 Reference value :  1.72137e-02 Reference value :  1.87537e-02 Reference value :  2.02937e-02 Reference value :  2.18337e-02 Reference value :  2.33737e-02 Reference value :  2.49137e-02 Reference value :  2.64437e-02 Reference value :  2.79737e-02 Reference value :  2.95037e-02
+No. of Data Rows : 3059
+
+  Measurements for Transient Analysis
+
+t_release_v_ih      =   2.85825e-03
+
+
+Error: measure  ptat_0m  find(AT) : out of interval
+ meas tran ptat_0m find v(ptat) at=0 failed!
+
+
+Error: measure  ctat_0m  find(AT) : out of interval
+ meas tran ctat_0m find v(ctat) at=0 failed!
+
+
+Error: measure  resetn_0m  find(AT) : out of interval
+ meas tran resetn_0m find v(resetn) at=0 failed!
+
+
+Error: measure  ptattrim_0m  find(AT) : out of interval
+ meas tran ptattrim_0m find v(xdut.xtemp.ptat_trim) at=0 failed!
+
+
+Error: measure  ibias_0m  find(AT) : out of interval
+ meas tran ibias_0m find v(xdut.ibias) at=0 failed!
+
+vdd30               =  3.30000e+00
+ptat30              =  1.41423e+00
+ctat30              =  6.58612e-01
+r_end               =  3.01087e+00
+r_10m               =  3.01087e+00
+r_20m               =  3.01087e+00
+vmax                =  3.01089e+00 at=  2.86030e-03
+ptat_1m             =  1.78193e-08
+ptat_2m             =  1.68867e-08
+ptat_5m             =  1.41423e+00
+ptat_10m            =  1.41423e+00
+ctat_5m             =  6.58612e-01
+ptattrim_5m         =  2.05497e-01
+ptattrim_30m        =  2.05497e-01
+ibias_5m            =  8.35572e-01
+ibias_30m           =  8.35572e-01
+vref_30m            =  1.25838e+00
+biasok_30m          =  3.30000e+00
+ngspice-47 done
