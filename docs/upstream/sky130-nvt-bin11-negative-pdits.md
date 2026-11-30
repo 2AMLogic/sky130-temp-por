@@ -3,10 +3,14 @@
 **Status: draft, ready to file. Nothing has been filed.** The defect is in the
 sky130 `nfet_05v0_nvt` model card, not in this repository or in ngspice. Filing it on a
 third-party tracker is a human step (section 9). Found while testing a #467 prediction
-in #454 (`diagnosis-454-5/`, not on `main`); everything below was re-derived here
-from an 8-line, one-device deck plus a 270-run grid and a card scan, so it does not
-depend on the #454 records. This is the second sky130 model-card finding of the
-#553 class (a parameter the standard sky130 ngspice init never checks); the first is
+in #454; the finding's own evidence is
+`layout/temp_por_top/pex/records/20261124-092216-9307a231/diagnosis-454-5/` on `main`
+(#562, merged while this report was being written). Everything below was re-derived
+here from an 8-line, one-device deck plus a 270-run grid and a card scan, so it does
+not depend on those records.
+
+This is the second sky130 model-card finding of the #553 class (a parameter the
+standard sky130 ngspice init never checks); the first is
 [`sky130-01v8-ss-negative-pclm.md`](sky130-01v8-ss-negative-pclm.md).
 
 ## 1. Summary
@@ -74,8 +78,8 @@ Whoever files it should search `pdits`, `lpdits`, `nomodcheck` and
 | PDK pin | open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`, variant `sky130A` (this repo's `sim/pdk.json`; the installed tree's `SOURCES` file says the same), `~/.ciel/sky130A` resolving to `~/.ciel/ciel/sky130/versions/f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7/sky130A` |
 | Library | `libs.tech/combined/sky130.lib.spice`, sections `ss`, `tt`, `ff` (each includes `continuous/models_fet.spice`, which includes all 22 `sky130_fd_pr__*.spice` cards) |
 | Card | `libs.tech/combined/continuous/models_fet/sky130_fd_pr__nfet_05v0_nvt.spice`, `.model nhvnative_model.11 nmos` at lines 1027-1118 (`pdits` / `lpdits` at 1072-1073; the same two numbers at 88-89 for bin 1 and 549-550 for bin 6) |
-| Simulator | ngspice-47 (`ngspice-47 : Circuit level simulation program`, `Compiled with KLU Direct Linear Solver`, Linux x86_64) |
-| ngspice-42 | The #454 diagnosis reports the same `Fatal` line from the block's runs; **not re-run here** (no ngspice-42 on the re-run host). The check compares card numbers, so the refusal is expected to be version-independent, but only ngspice-47 was exercised for this report. |
+| Simulator | ngspice-47 (`ngspice-47 : Circuit level simulation program`, `Compiled with KLU Direct Linear Solver`, Linux x86_64); no other version was exercised |
+| Origin of the finding | `layout/temp_por_top/pex/records/20261124-092216-9307a231/diagnosis-454-5/` on `main`: `inputs/dev-nvt-{ss,tt}.cir` is the deck of section 4 and `runs/dev-nvt-{ss,tt}-run.txt` carry the same two `Fatal` lines (ngspice-47); `runs/ss-{ext,sch}-modcheck-run.txt` are the two block legs stopped at `xdut.x$115` and `xdut.x.xpor.xmassist`, both on `nhvnative_model.11`. Cited, **not re-run here**. |
 | Temperature | 27 C (`.temp 27`), except the six runs of section 6c |
 | Host rule | Every run is a single `ngspice -b -n` on one device; no grid was sent to a batch backend. |
 
@@ -429,8 +433,8 @@ by the card.
   long channels (its `lmax` is 25.25 um), and the longest 1.5 % of that range is
   refused at `ss` and `tt`.
 - For this block, with the check on, both pex legs of `temp_por_top` stop at
-  `XMASSIST` before any `01v8` device is reached (#454's `diagnosis-454-5/`, cited
-  from the issue, not re-run here). So on this block the check cannot be used to
+  `XMASSIST` before any `01v8` device is reached (`diagnosis-454-5/` on `main`,
+  section 3, not re-run here). So on this block the check cannot be used to
   surface the #553 fault: it refuses the schematic leg, which the grid passes at
   this corner, on the same line as the extracted one.
 - Under the standard init none of this is visible: with `ng_nomodcheck` the deck
