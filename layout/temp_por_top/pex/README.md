@@ -36,7 +36,22 @@ relaxed; nothing here edits existing records.
 | `temp_por_top.pex.spice` | the raw `klt pex` extraction of `../temp_por_top.gds` (153 devices, 71 nets, 566 R + 210 C parasitic cards), verbatim |
 | `klt-pex.report.json` | the `klt pex` report -- **status `error`**: both schematic legs `pass`, both extracted legs `error` (`ngspice_fatal`, `analysis_started: false`), 3/3 delta rows `error` |
 | `pextb/` | the two `klt sim` testbench requests + netlists (the spec suite, below) |
-| `records/` | append-only re-runs; `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds |
+| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds |
+
+### Correcting a record
+
+Once committed, nothing under `records/` may be modified, deleted or moved:
+`.github/scripts/check_records_append_only.py` fails the PR on any change to
+an existing path under `layout/*/pex/records/` that is not an addition, and
+an end-of-file append to a record's `README.md` is a modification, not an
+addition. "Append-only" means that evidence is **added as new paths**: a
+re-run as a new run directory, and a correction to a record as a **new
+sibling file** in that record's own directory, named `CORRECTION-<issue>.md`
+for the issue that found the error. The correction carries its date and
+states that the original is unedited; the original stays byte-for-byte as
+committed, and the two files are read together. A record's `README.md` cannot
+point at its correction, so when reading a record, check its directory for a
+`CORRECTION-*.md` sibling.
 
 ## The spec suite (whole-block testbenches, per #454 step 3)
 

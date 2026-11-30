@@ -23,7 +23,7 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**.
 | 4 LVS clean | met | `layout/temp_por_top/lvs.json`: `match` 154/154 devices, 71/71 nets, native-Vt `XMASSIST` included — no exclusion (re-rendered at klt `0.9.2`, #453). The compare is flavour-blind until the 5 V devices' `hvi` marker can be drawn (klayout-tools#6025) |
 | 5 Corner verification vs a ratified spec | unmet | only two of eight spec rows are ratified (DR-003) |
 | 6 Monte Carlo for statistical claims | unmet | MC records exist under `sim/` as harness records, not as envelopes the report accepts, and back no ratified row |
-| 7 Post-layout verification | unmet | cell-level `klt pex` report for `por_comparator` passes at the klt `0.9.2` pin (single tt/27C point, `layout/por_comparator/pex/klt-pex.rerun.report.json`, #454); the block-level `temp_por_top` report now exists, post-#501: the single tt/27C/3.30V pilot is `status: pass` and the 5x3x3 batch-fleet grid is `status: error` (84/135 delta rows pass, 51 error: 24 rows from 12 corners where the extracted release finds no 2.64 V crossing in the 30 ms window, 27 rows from the 9 `ss` corners where ngspice aborts the transient on both testbenches (`timestep_too_small` / `nonconvergence`, the #153 signature); `singular_matrix` is reported at 18 extracted-side corners and 6 schematic-side corners; `layout/temp_por_top/pex/records/20261124-092216-9307a231/`, #454). Item 7 needs a passing block-level report, so it stays `unmet`; the 51 errors are attributed in `layout/temp_por_top/pex/records/20261124-092216-9307a231/diagnosis-454/` (#454): 27 rows are an extracted-only DC operating-point failure at `ss`, reproduced at `ss/3.300V/27C` by the schematic with only the #467 `01v8` model swap (`diagnosis-454-3/`), the 24 ramp rows miss the 2.64 V crossing. In `diagnosis-454-2/` (#454), single-point controls show that the non-physical PTAT trajectory at `tt/3.300V/-40C` depends on tolerance, the PTAT operating-point guess and coupling capacitance. At that corner, the #467 `01v8` model swap advances the schematic crossing from 2.76 ms to 1.18 ms. At `sf/2.970V/-40C` the schematic high falls below the fixed 2.64 V threshold (#521); two klt reporting gaps filed (klayout-tools#7904 mis-sorted `delta[].error`, #7905 non-retained `.include` path in `corner.cir`; the missing per-corner logs were this repo's `*.log` gitignore rule, not klt) |
+| 7 Post-layout verification | unmet | cell-level `klt pex` report for `por_comparator` passes at the klt `0.9.2` pin (single tt/27C point, `layout/por_comparator/pex/klt-pex.rerun.report.json`, #454); the block-level `temp_por_top` report now exists, post-#501: the single tt/27C/3.30V pilot is `status: pass` and the 5x3x3 batch-fleet grid is `status: error` (84/135 delta rows pass, 51 error: 24 rows from 12 corners where the extracted release finds no 2.64 V crossing in the 30 ms window, 27 rows from the 9 `ss` corners where ngspice aborts the transient on both testbenches (`timestep_too_small` / `nonconvergence`, the #153 signature); `singular_matrix` is reported at 18 extracted-side corners and 6 schematic-side corners; `layout/temp_por_top/pex/records/20261124-092216-9307a231/`, #454). Item 7 needs a passing block-level report, so it stays `unmet`; the 51 errors are attributed in `layout/temp_por_top/pex/records/20261124-092216-9307a231/diagnosis-454/` (#454): 27 rows are an extracted-only DC operating-point failure at `ss`, reproduced at `ss/3.300V/27C` by the schematic with only the #467 `01v8` model swap (`diagnosis-454-3/`) and reduced in `diagnosis-454-4/` to one device, `X.xpor.XMN1` (L = 20 um, W = 0.42 um): the `nfet_01v8` model has a negative `Pclm` at `ss` in bin 41 (#553); on the extracted netlist at the same point (`diagnosis-454-5/`) restoring `XMN1`'s model alone removes the abort but leaves a circuit that never starts, and restoring all 114 model names converges directly and releases (2.95411 ms, settled Iq -6.51981e-05 A, against the schematic's 2.86202 ms and -7.29743e-05 A); the 24 ramp rows miss the 2.64 V crossing. In `diagnosis-454-2/` (#454), single-point controls show that the non-physical PTAT trajectory at `tt/3.300V/-40C` depends on tolerance, the PTAT operating-point guess and coupling capacitance. At that corner, the #467 `01v8` model swap advances the schematic crossing from 2.76 ms to 1.18 ms. At `sf/2.970V/-40C` the schematic high falls below the fixed 2.64 V threshold (#521); two klt reporting gaps filed (klayout-tools#7904 mis-sorted `delta[].error`, #7905 non-retained `.include` path in `corner.cir`; the missing per-corner logs were this repo's `*.log` gitignore rule, not klt) |
 | 8 Characterization report | unmet | `docs/characterization-report.md` exists but records FAILs and gaps, so it is not a passing check |
 | 9 Testbenches shipped | met | `manifests/attestations/`, item 9 |
 | 10 Repo hygiene | met | `manifests/attestations/`, item 10 |
@@ -111,7 +111,20 @@ Unblocked by a named item above or by a ruling listed under "Blocked and waiting
   the original schematic releases at the grid's 2.86202 ms: the #467 model
   substitution alone reproduces the abort and the parasitics are not required.
   Whether that is a circuit-model property or an ngspice conditioning failure
-  is open, and no relation to #153 is shown. Follow-up single-point
+  is answered in `diagnosis-454-4/`: neither -- an invalid model parameter.
+  Swapping only `X.xpor.XMN1` (NMOS, L = 20 um, W = 0.42 um) aborts the same
+  way, no seeding of the trivial solution (0 V nodeset, ideal resistors, `uic`)
+  rescues the swapped schematic, and the single `nfet_01v8` device at that
+  geometry at `ss` has no operating point on its own (ngspice-42 and -47).
+  With ngspice's parameter check enabled -- the block testbench's
+  `set ng_nomodcheck` suppresses it -- the model reports
+  `Fatal: Pclm = -0.00432268 is not positive` in `nshort_model.41`
+  (L in [8, 20.2] um x W in [0.42, 0.55) um); `pfet_01v8` bin 41 fails
+  likewise at W = 0.42, L = 20 um, and the `g5v0d10v5` models and the other
+  corners are clean on the grid (#553). Separately, the original schematic's
+  unseeded operating point is a false convergence (PTAT frozen at -2.02 V at
+  `ss` and `tt`); a 0 V nodeset, ideal resistors or `uic` give the physical
+  +1.414 V with the same RESETn release. Follow-up single-point
   runs (`diagnosis-454-2/`) examine the 24 ramp rows. At `tt/3.300V/-40C`
   the unseeded extracted PTAT reaches +12.79 V at 30 ms and RESETn misses
   2.64 V. A 0.283 V nodeset on PTAT and its three terminals gives a crossing
@@ -124,11 +137,23 @@ Unblocked by a named item above or by a ruling listed under "Blocked and waiting
   RESETn-high (2.6383 V) misses the pinned 2.64 V (0.8x3.30 V) threshold by
   1.7 mV on a 2.97 V rail where the defined V_IH is 2.376 V (#521). klt gaps
   filed: klayout-tools#7904, #7905 (include path only). What
-  remains: why the `01v8` device set has no reachable `ss` operating point
-  (circuit-model vs solver; #153 relation untested), the harness
+  remains: the upstream report of the negative-`Pclm` model cell and the
+  harness question of running with the parameter check on (#553; the #153
+  relation stays untested), the harness
   threshold decision (#521), and the `hvi` marker re-render (klt pin bump,
-  #467) whose post-swap grid is the item-7 path; its `ss` rows test whether
-  the model mismatch was the whole cause of the 27 abort rows. Item 7 stays
+  #467) whose post-swap grid is the item-7 path: with `g5v0d10v5` back on
+  `X.xpor.XMN1` it cannot meet the failing cell, so `ss` rows that still
+  abort after it are a different cause. `diagnosis-454-5/` measures that on
+  the committed extracted netlist at `ss/3.300V/27C`: restoring `g5v0d10v5` on
+  `XMN1`'s counterpart alone turns the abort into a completed transient on both
+  testbenches but leaves a circuit that never starts (the other 113 `01v8`
+  devices remain; no 2.64 V crossing), while restoring all 114 model names
+  converges directly and gives all three measurements a value (crossing
+  2.95411 ms against the schematic's 2.86202 ms; settled Iq -6.51981e-05 A
+  against -7.29743e-05 A); the other eight `ss` corners and the deltas'
+  grading stay with the grid. With the parameter check on, both legs stop
+  first at `XMASSIST`'s `nfet_05v0_nvt` (`pdits` negative at `ss` and `tt`,
+  #560), so the check is no discriminator for this block. Item 7 stays
   `unmet`.*
 - **Full-block LVS.** Answered and delivered — klt draws and compares the
   native-Vt NMOS at the klt `0.9.2` pin (#97, closed), and the `temp_por_top`

@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pulse_extractor as pe  # noqa: E402
 import run_early_assert as rea  # noqa: E402
+import sim_common as sc  # noqa: E402
 
 
 def wave(bok_at, por_windows, rst_windows=(), peak=3.6, rate=100.0, step=0.002):
@@ -93,6 +94,54 @@ class ProbeTable(unittest.TestCase):
             self.assertIn(d, prose, f"swept device {d} not named in the manifest prose")
         self.assertNotIn("XMOL2 only", self.man["claim"])
         self.assertNotIn("XMOL2 only", self.man["absent_coverage"][0])
+
+
+class RecordRendering(unittest.TestCase):
+    """`render_md()` renders the shared record blocks through `sim_common` (issue #556).
+
+    The four committed `.json` twins predate the change and carry a host-leaking
+    `pdk_line`; the renderer must re-render each one with the shared header and the one
+    canonical trailer, without a hard subscript on a key they lack.
+    """
+
+    RECORDS = Path(__file__).resolve().parent / "records"
+    RUNNER = f"sim/{rea.SLUG}/run_early_assert.py"
+
+    def test_every_committed_json_twin_re_renders_with_the_canonical_trailer(self):
+        for jf in sorted(self.RECORDS.glob("*.json")):
+            with self.subTest(jf.name):
+                text = rea.render_md(json.loads(jf.read_text()))
+                self.assertTrue(
+                    text.endswith(f"Written by `{self.RUNNER}`. {sc.RECORD_APPEND_ONLY}\n"),
+                    text[-300:])
+                self.assertEqual(text.count(sc.RECORD_APPEND_ONLY), 1)
+
+    def test_the_header_is_the_shared_one_and_leaks_no_host_path(self):
+        for jf in sorted(self.RECORDS.glob("*.json")):
+            doc = json.loads(jf.read_text())
+            with self.subTest(jf.name):
+                text = rea.render_md(doc)
+                self.assertIn(f"- **Record ID**: {doc['record_id']}", text)
+                self.assertIn(f"- **Experiment**: `{rea.SLUG}`", text)
+                self.assertIn(f"- **Claim**: {doc['experiment']['claim']}", text)
+                self.assertIn(f"- **PDK**: {doc['pdk']['variant']} @ open_pdks "
+                              f"`{doc['pdk']['installed_commit']}`", text)
+                self.assertIn(f"- **Repo state**: `{doc['git']['sha']}` on `{doc['git']['branch']}`", text)
+                self.assertIn("- **Backend**: `klt sim --backend batch` deck-list request", text)
+                self.assertIn(f"- **Fleet engine**: {doc['tools']['fleet_ngspice']}", text)
+                self.assertIn(f"- **Supersedes**: {doc['supersedes'] or '(none)'}", text)
+                self.assertNotIn("pdk_line", text)
+                self.assertNotIn("/home/", text)
+
+    def test_new_records_carry_the_fleet_engine_and_their_own_twin_links(self):
+        """`main()` submits to the fleet, so the dict it builds is pinned where it is written."""
+        src = Path(rea.__file__).read_text()
+        self.assertIn('"ngspice": sim_common.fleet_ngspice(raw) if u else None', src,
+                      "tools.fleet_ngspice is derived from this per-point banner (issue #297)")
+        self.assertIn('"json": str(rec_json.relative_to(REPO_ROOT))', src)
+        self.assertIn('"record": str(rec_md.relative_to(REPO_ROOT))', src)
+        self.assertNotIn("pdk_line", src)
+        self.assertNotIn("import subprocess", src)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-11-29
 
+- **PR #549**: docs: MOS model swap alone reproduces the ss/3.300V/27C pex abort
 - **PR #524**: docs: attribute the block-level pex ramp no-crossing rows (solver branch, model swap, threshold)
 
 ### 2026-11-27
