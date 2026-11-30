@@ -9,6 +9,12 @@ already went through one builder -- `record_pdk_tools()` for `pdk`/`tools` (issu
 `fleet_job_fields()` for a campaign's per-corner fleet dict (issue #322) -- and this was
 the one record-provenance shape in the tree with two copies and no helper.
 
+The third deck-list runner, `sim/por-bias-ok-early-assert/run_early_assert.py`, called
+the shared builder from the day it landed but kept rendering its own record header
+beside the blocks it had just built (issue #556).  It is in `RUNNERS` now, and
+`RunnerTableTest` derives the table from the call sites so a fourth runner cannot sit
+outside it the same way.
+
 What makes drift expensive here is that the output is committed evidence: records under
 `sim/*/records` are append-only (`.github/scripts/check_records_append_only.py`), so a
 key that silently changes name, or a sentence that silently changes wording, cannot be
@@ -43,11 +49,13 @@ REPO_ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import sim_common as sc  # noqa: E402
 
-# The two deck-list runners and their record directories.  A third deck-list runner
-# must be added here, not given a third copy of the block.
+# The three deck-list runners and their record directories.  A fourth deck-list runner
+# must be added here, not given a fourth copy of the block: `RunnerTableTest` derives
+# this table from the call sites, so a runner missing from it fails the suite.
 RUNNERS = {
     "pnp-mismatch": "run_pnp_mismatch.py",
     "bias-core-op-branch": "run_op_branch.py",
+    "por-bias-ok-early-assert": "run_early_assert.py",
 }
 
 # `run_pnp_mismatch.py` adds exactly this one key at the call site: it is a claim about
@@ -72,6 +80,22 @@ def committed_records() -> list[tuple[str, Path, dict]]:
 
 
 RECORDS = committed_records()
+
+# Committed `.md` records whose runner did not yet render the `**Backend**` / `**Fleet
+# engine**` clause: they carry no such lines, so there are no committed bytes to
+# reproduce, and their `.json` twins' `batch` blocks stay covered by `BatchFieldsTest`.
+# Pinned by path (relative to `sim/`) with the reason, and guarded in both directions by
+# `test_the_pre_clause_pinned_set_matches_the_corpus_exactly` so the set can neither
+# silently grow -- a record minted without the clause -- nor rot.
+_EARLY_ASSERT_PRE_CLAUSE = (
+    "run_early_assert.py hand-rolled its record header until issue #556 joined it to "
+    "deck_list_batch_clause()"
+)
+PRE_CLAUSE_MD = {
+    f"por-bias-ok-early-assert/records/{stem}.md": _EARLY_ASSERT_PRE_CLAUSE
+    for stem in ("20261123-215834-47ddf9df-pilot", "20261123-220035-47ddf9df-pilot",
+                 "20261123-220332-a9e549ba-pilot-extended", "20261123-220630-e2525b25-full")
+}
 
 
 def report_from(b: dict) -> dict:
@@ -106,9 +130,40 @@ def rebuild(b: dict) -> dict:
 class CommittedRecordsExistTest(unittest.TestCase):
     """A vacuous suite is the one way these tests could silently stop guarding."""
 
-    def test_both_runners_have_a_batch_carrying_record(self):
+    def test_every_runner_has_a_batch_carrying_record(self):
         slugs = {slug for slug, _, _ in RECORDS}
         self.assertEqual(slugs, set(RUNNERS), f"found batch records only for {slugs}")
+
+
+class RunnerTableTest(unittest.TestCase):
+    """The table is derived from the call sites, not remembered.
+
+    `run_early_assert.py` called `deck_list_record_blocks()` from the day it landed
+    while `RUNNERS` named two runners (issue #556): nothing tied the table to the
+    scripts that use the builder, so the third copy of the header grew beside it
+    unnoticed.  A deck-list runner outside the table is a fourth copy waiting to happen.
+    """
+
+    @staticmethod
+    def deck_list_runners() -> dict[str, str]:
+        """`{slug: script}` of every `sim/*/run_*.py` that calls `deck_list_record_blocks(`."""
+        out = {}
+        for f in sorted((REPO_ROOT / "sim").glob("*/run_*.py")):
+            if "deck_list_record_blocks(" in f.read_text():
+                out[f.parent.name] = f.name
+        return out
+
+    def test_every_deck_list_runner_is_in_the_table(self):
+        self.assertEqual(
+            self.deck_list_runners(), RUNNERS,
+            "a sim/*/run_*.py calls deck_list_record_blocks() but is not in RUNNERS "
+            "(or RUNNERS names a runner that no longer does) -- add it here, do not "
+            "let it render its own block")
+
+    def test_every_runner_script_exists(self):
+        for slug, name in RUNNERS.items():
+            with self.subTest(runner=f"{slug}/{name}"):
+                self.assertTrue((REPO_ROOT / "sim" / slug / name).is_file())
 
 
 class BatchFieldsTest(unittest.TestCase):
@@ -170,13 +225,45 @@ class BatchClauseTest(unittest.TestCase):
         return [next(ln for ln in text if ln.startswith("- **Backend**:")),
                 next(ln for ln in text if ln.startswith("- **Fleet engine**:"))]
 
+    @staticmethod
+    def md_rel(slug: str, jf: Path) -> str:
+        return f"{slug}/records/{jf.with_suffix('.md').name}"
+
+    @staticmethod
+    def has_clause(md: Path) -> bool:
+        text = md.read_text()
+        return any(ln.startswith(("- **Backend**:", "- **Fleet engine**:")) for ln in text.splitlines())
+
     def test_reproduces_every_committed_record_byte_for_byte(self):
         for slug, jf, doc in RECORDS:
-            with self.subTest(record=f"{slug}/{jf.name}"):
+            rel = self.md_rel(slug, jf)
+            if rel in PRE_CLAUSE_MD:
+                continue
+            with self.subTest(record=rel):
                 self.assertEqual(
                     sc.deck_list_batch_clause(doc["batch"], doc["tools"]["fleet_ngspice"]),
                     self.committed_lines(jf.with_suffix(".md")),
                 )
+
+    def test_the_pre_clause_pinned_set_matches_the_corpus_exactly(self):
+        """Both directions, like `RENDER_EXCLUSIONS` in `test_record_footer.py`: a
+        record without the clause lines must be pinned with its reason, and a pinned
+        record must still lack them."""
+        lacking = {self.md_rel(slug, jf) for slug, jf, _ in RECORDS
+                   if not self.has_clause(jf.with_suffix(".md"))}
+        unregistered = lacking - set(PRE_CLAUSE_MD)
+        self.assertEqual(
+            unregistered, set(),
+            "a committed record carries no **Backend** / **Fleet engine** lines and is "
+            "not pinned in PRE_CLAUSE_MD -- its runner minted a record without the "
+            "shared clause; pin it with the reason, or fix the runner:\n"
+            + "\n".join(f"  {p}" for p in sorted(unregistered)))
+        stale = set(PRE_CLAUSE_MD) - lacking
+        self.assertEqual(
+            stale, set(),
+            "a PRE_CLAUSE_MD entry now carries the clause lines -- remove the stale "
+            "entry so the set stays an exclusion list:\n"
+            + "\n".join(f"  {p}" for p in sorted(stale)))
 
     def test_earlier_submit_attempts_are_appended_when_present(self):
         b = dict(RECORDS[0][2]["batch"], failed_earlier_attempts=["cap refusal A", "cap refusal B"])

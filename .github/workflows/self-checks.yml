@@ -99,8 +99,11 @@ jobs:
       - name: Every fleet runner records the PDK its runners reported, never the client's (one contract, all seven runners)
         run: python3 -I sim/bin/test_runner_fleet_pdk.py
 
-      - name: Every evidence record carries the one canonical append-only trailer (one contract, all ten record renderers)
+      - name: Every evidence record carries the one canonical append-only trailer (one contract, all eleven record renderers)
         run: python3 -I sim/bin/test_record_footer.py
+
+      - name: Forced-offset early-assert pulse extractor and record rendering (synthetic waveforms, committed .json twins re-render through sim_common; issue 556)
+        run: python3 -I sim/por-bias-ok-early-assert/test_pulse_extractor.py
 
       - name: The supersedes field is falsy for no predecessor in new records, never the (none) sentinel (issue 353)
         run: python3 -I sim/bin/test_supersedes_contract.py
