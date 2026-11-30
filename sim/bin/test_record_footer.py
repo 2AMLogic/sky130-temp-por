@@ -28,6 +28,12 @@ consolidation a mechanism rather than a convention -- every renderer must go thr
 `sim_common.record_footer_lines()`, none may restate the append-only sentence, and none
 may hand-write the `Timestamp / author` or `Supersedes` bullet.
 
+The table is matched against the runner scripts by GLOB, not by the trailer call
+(issue #556): `run_early_assert.py` wrote an evidence record with no trailer at all,
+which a grep for `record_footer_lines(` could not see, and so sat outside this contract
+and `test_supersedes_contract.py` both.  Every `sim/*/run_*.py` outside the two runners
+that other file owns must now be in `RENDERERS`.
+
 The committed records under `sim/*/records/` are the end-to-end corpus: each one that
 its renderer can still re-render is re-rendered from its own `.json` twin and its
 trailer checked against the helper.  A record whose renderer resolves a later-added
@@ -55,12 +61,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 for _d in ("sim/bias-core-op-branch", "sim/brownout-top", "sim/glitch-top", "sim/iq-top",
-           "sim/pnp-mismatch", "sim/por-comparator-thresholds", "sim/supply-ramp-top",
-           "sim/bin"):
+           "sim/pnp-mismatch", "sim/por-bias-ok-early-assert", "sim/por-comparator-thresholds",
+           "sim/supply-ramp-top", "sim/bin"):
     sys.path.insert(0, str(REPO_ROOT / _d))
 
 import sim_common  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
+import run_early_assert as rea  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
@@ -86,6 +93,7 @@ RENDERERS = {
     "sim/iq-top/run_iq_campaign.py": riq.render_md,
     "sim/iq-top/run_iq_sensitivity.py": ris.render_md,
     "sim/pnp-mismatch/run_pnp_mismatch.py": rpnp.render_record,
+    "sim/por-bias-ok-early-assert/run_early_assert.py": rea.render_md,
     f"sim/{rth.SLUG}/run_thresholds_campaign.py": rth.render_md,
     "sim/supply-ramp-top/run_ramp_campaign.py": rr.render_md,
     "sim/supply-ramp-top/run_reassert_diagnosis.py": rrd.render_md,
@@ -93,6 +101,14 @@ RENDERERS = {
 
 # Where each renderer's source lives, for the source guards (same keys as above).
 SOURCES = {name: REPO_ROOT / name for name in RENDERERS}
+
+# The two `sim/` runners this contract does NOT own: `test_supersedes_contract.py` pins
+# their differently shaped record, which has no append-only trailer (issue #353).  Every
+# OTHER runner script is this file's -- see `EveryRendererGoesThroughTheHelperTest`.
+OTHER_CONTRACT_RUNNERS = {
+    "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
+    "sim/temp-core-startup-solver/run_solver_sweep.py",
+}
 
 WRITTEN_BY = re.compile(r"^Written by `([^` ]+)(?: (\w+))?`\. ", re.M)
 LINKS_HEAD = re.compile(r"^(## Links|- \*\*Links\*\*:)$", re.M)
@@ -176,7 +192,13 @@ RENDER_EXCLUSIONS: dict[str, tuple[str, str]] = {
 # hard-subscript keys, with paths derived from that record's own experiment directory
 # and merged so any real value wins.  The committed record on disk stays byte-for-byte
 # as committed and still cannot re-render from its raw twin.
-FIXTURE_SEEDS: dict[str, str] = {}
+FIXTURE_SEEDS: dict[str, str] = {
+    # All four committed `.md` records predate the `Written by` trailer (issue #556
+    # joined this runner to the shared helpers after they were minted), so none is in
+    # the corpus; the `full` grid's `.json` twin seeds the fixture doc.
+    "sim/por-bias-ok-early-assert/run_early_assert.py":
+        "sim/por-bias-ok-early-assert/records/20261123-220630-e2525b25-full.md",
+}
 
 
 def fixture_doc(seed: str) -> dict:
@@ -384,14 +406,23 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
 
     def renderer_sources(self) -> dict[str, str]:
         found = {name: path.read_text() for name, path in SOURCES.items()}
-        self.assertEqual(len(found), 10, "the table must name all ten renderers")
+        self.assertEqual(len(found), 11, "the table must name all eleven renderers")
         return found
 
-    def record_writers(self) -> dict[str, str]:
-        """Every `sim/` script that closes an evidence record, found by the call itself."""
+    def runner_scripts(self) -> dict[str, str]:
+        """Every `sim/` runner script, found by the GLOB -- never by the trailer call.
+
+        Discovery by the call (`"record_footer_lines(" in source`) is what let
+        `run_early_assert.py` through: it wrote an evidence record with no trailer, so
+        there was no call to find (issue #556).  The glob sees it.
+        """
         cand = sorted((REPO_ROOT / "sim").glob("*/run_*.py")) + [REPO_ROOT / "sim/bin/corner-run.py"]
-        return {p.relative_to(REPO_ROOT).as_posix(): p.read_text() for p in cand
-                if "record_footer_lines(" in p.read_text()}
+        return {p.relative_to(REPO_ROOT).as_posix(): p.read_text() for p in cand}
+
+    def record_writers(self) -> dict[str, str]:
+        """Every runner script this contract owns: all of them minus `OTHER_CONTRACT_RUNNERS`."""
+        return {name: src for name, src in self.runner_scripts().items()
+                if name not in OTHER_CONTRACT_RUNNERS}
 
     def test_every_renderer_in_the_table_calls_the_shared_helper(self):
         for name, src in self.renderer_sources().items():
@@ -400,13 +431,31 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
 
     def test_an_eleventh_record_writer_must_join_this_file_s_table(self):
         """Otherwise the contract silently stops covering the repo -- the failure mode
-        `test_runner_fleet_pdk.py` guards the same way."""
+        `test_runner_fleet_pdk.py` guards the same way.
+
+        The writers are the glob, not the call: a runner that omits the trailer
+        entirely is a writer too, and is the case this test exists to name.
+        """
         writers = set(self.record_writers())
         table = {Path(name).as_posix() for name in SOURCES}
         self.assertEqual(writers - table, set(),
-                         "a script closes an evidence record but is not in RENDERERS")
+                         "a sim/ runner writes an evidence record but is not in RENDERERS "
+                         "-- join the table and render the trailer through the helper; "
+                         "do not omit it")
         self.assertEqual(table - writers, set(),
-                         "RENDERERS names a script that no longer closes an evidence record")
+                         "RENDERERS names a script that is not a sim/ runner this contract owns")
+
+    def test_the_other_contract_s_runners_still_have_no_trailer(self):
+        """`OTHER_CONTRACT_RUNNERS` is an exclusion, so it cannot go stale silently: a
+        script that no longer exists, or that gained the trailer, must move out of it
+        and into `RENDERERS` -- not stay excluded by its old name."""
+        scripts = self.runner_scripts()
+        self.assertLessEqual(OTHER_CONTRACT_RUNNERS, set(scripts),
+                             "OTHER_CONTRACT_RUNNERS names a script the glob no longer finds")
+        for name in OTHER_CONTRACT_RUNNERS:
+            with self.subTest(name):
+                self.assertNotIn("record_footer_lines(", scripts[name],
+                                 "this runner now renders the trailer: move it to RENDERERS")
 
     def test_no_renderer_restates_the_append_only_rule_itself(self):
         """The ten copies this file exists to collapse.  The sentence belongs to
@@ -425,7 +474,7 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
         emitted the bullet itself.  A renderer may still PASS extra bullets through
         `after_links` / `after_supersedes`; it may not re-emit these two.
 
-        Scoped to the ten renderers in the table, NOT to every `sim/*/run_*.py`:
+        Scoped to the eleven renderers in the table, NOT to every `sim/*/run_*.py`:
         `run_accuracy_mc.py` and `run_solver_sweep.py` write a differently shaped
         record with no append-only trailer; their `supersedes` handling (the falsy
         contract: `null` in the JSON, `(none)` only in rendered markdown) is pinned by
@@ -578,7 +627,7 @@ class CommittedRecordsTest(unittest.TestCase):
         self.assertEqual(len(self.rendered()), floor)
 
     def test_the_corpus_covers_every_renderer_in_the_table(self):
-        """Each of the ten renderers is driven by at least one real record or, where
+        """Each of the eleven renderers is driven by at least one real record or, where
         the registry excludes all of a renderer's records, by the synthetic fixture --
         so none of them is covered by source grep alone.  The fixture table is pinned
         to exactly the renderers the real corpus no longer reaches: a renderer that

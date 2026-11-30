@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -193,17 +192,21 @@ def vv(x):
 
 
 def render_md(rec: dict) -> str:
-    L = [f"# {SLUG} -- {rec['record_id']}", "", f"- **Experiment**: `{SLUG}` -- {rec['experiment']['title']}",
-         f"- **Grid**: `{rec['grid']}` ({len(rec['points'])} decks, one `klt sim` deck-list request, batch fleet)",
-         f"- **Author**: {rec['author']}", f"- **Supersedes**: {rec['supersedes'] or 'none'}",
-         f"- **PDK / tools**: {rec['pdk_line']}", f"- **Repo state**: {rec['git']['sha']}{' (dirty)' if rec['git'].get('dirty') else ''}", "",
-         f"- **Subset reason**: {rec['matrix']['subset_reason']}", "",
-         "## Verdict", "", rec["verdict"], "",
-         "## Per-point results", "",
-         "Offset (mV) is forced behind the gate of the device named in the point id (xmol2 = mirror output leg, xmoka = OK-detector input device on NA). BIAS_OK = VDD of first BIAS_OK assertion on the UP ramp; VPOR-up = genuine POR_RAW release; "
-         "pulse = POR_RAW release-then-reassert before it (start VDD, width mV of VDD / us measured); RESETn = whether a pulse reached RESETn.", "",
-         "| point | class | BIAS_OK (V) | VPOR-up (V) | pulses | pulse start (V) | width (mV) | width (us) | RESETn early (V) |",
-         "|---|---|---|---|---|---|---|---|---|"]
+    L = [f"# Record {rec['record_id']}", ""]
+    L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
+    L += [f"- **Claim**: {rec['experiment']['claim']}",
+          f"- **Netlist provenance**: {rec['experiment']['provenance']} (`{rec['experiment']['provenance_source']}`)"]
+    L += sim_common.render_pdk_tools_repo_state(rec)
+    L += sim_common.deck_list_batch_clause(rec["batch"], rec["tools"]["fleet_ngspice"])
+    L += [f"- **Transport**: {rec['tools']['fleet_note']}",
+          f"- **Grid**: `{rec['grid']}` ({len(rec['points'])} decks, one `klt sim` deck-list request, batch fleet)", "",
+          f"- **Subset reason**: {rec['matrix']['subset_reason']}", "",
+          "## Verdict", "", rec["verdict"], "",
+          "## Per-point results", "",
+          "Offset (mV) is forced behind the gate of the device named in the point id (xmol2 = mirror output leg, xmoka = OK-detector input device on NA). BIAS_OK = VDD of first BIAS_OK assertion on the UP ramp; VPOR-up = genuine POR_RAW release; "
+          "pulse = POR_RAW release-then-reassert before it (start VDD, width mV of VDD / us measured); RESETn = whether a pulse reached RESETn.", "",
+          "| point | class | BIAS_OK (V) | VPOR-up (V) | pulses | pulse start (V) | width (mV) | width (us) | RESETn early (V) |",
+          "|---|---|---|---|---|---|---|---|---|"]
     for p in rec["points"]:
         g = p["grade"]
         pl = g.get("pulses") or []
@@ -212,6 +215,7 @@ def render_md(rec: dict) -> str:
                  f"{vv(first['v_start']) if first else '-'} | {mv(first['width_v']) if first else '-'} | "
                  f"{'%.0f' % (first['width_s'] * 1e6) if first else '-'} | {vv(g.get('resetn_early_v'))} |")
     L += ["", "Per-point waveforms and logs are in the artifact store; see the JSON twin for every extracted field.", ""]
+    L += sim_common.record_footer_lines(rec, f"sim/{SLUG}/run_early_assert.py")
     return "\n".join(L)
 
 
@@ -287,6 +291,7 @@ def main(argv) -> int:
             (stage / f"{pt.point_id}.wave.dat").write_text(wave)
         results.append({"point_id": pt.point_id, "process": pt.proc, "temperature_c": pt.temp_c, "rate_v_per_s": pt.rate,
                         "start": pt.start, "device": pt.device, "offset_mv": pt.offset_mv, "grade": g,
+                        "ngspice": sim_common.fleet_ngspice(raw) if u else None,
                         "solver": sim_common.log_solver(raw) if u else None})
         print(f"{pt.point_id:<40} {g['class']:<17} bias_ok={vv(g.get('bias_ok_up_v'))} por_up={vv(g.get('por_up_v'))} pulses={g.get('pulse_count')}")
     sim_common.snapshot_deck_request(sub, stage, run_dir, REPO_ROOT)
@@ -303,7 +308,7 @@ def main(argv) -> int:
         "supersedes": args.supersedes, "grid": args.grid,
         "experiment": {"slug": SLUG, "title": man["title"], "claim": man["claim"], "provenance": "schematic",
                        "provenance_source": str(TESTBENCH.relative_to(REPO_ROOT)), "statistical_convention": man["statistical_convention"]},
-        "pdk": pdk_block, "tools": tools_block, "pdk_line": f"{pdk.dir} (open_pdks {pdk.installed_commit})", "backend": "batch", "batch": batch_block,
+        "pdk": pdk_block, "tools": tools_block, "backend": "batch", "batch": batch_block,
         "git": git_info,
         "matrix": {"process": procs, "temperature_c": sorted({p.temp_c for p in points}), "rate_v_per_s": sorted({p.rate for p in points}),
                    "n_points": len(points), "is_subset": True,
@@ -314,7 +319,8 @@ def main(argv) -> int:
         "points": results, "verdict": verdict(results),
         "links": {"testbench": str(TESTBENCH.relative_to(REPO_ROOT)), "runner": str(Path(__file__).resolve().relative_to(REPO_ROOT)),
                   "netlist_snapshot": str(snap.relative_to(REPO_ROOT)), "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
-                  "artifact_summary": str(art_summary.relative_to(REPO_ROOT))},
+                  "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
+                  "json": str(rec_json.relative_to(REPO_ROOT)), "record": str(rec_md.relative_to(REPO_ROOT))},
     }
     records_dir.mkdir(parents=True, exist_ok=True)
     rec_json.write_text(json.dumps(rec, indent=2, sort_keys=True, default=str) + "\n")
