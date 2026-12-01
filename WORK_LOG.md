@@ -7,8 +7,26 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
+### 2026-11-30
+
+- **PR #565**: docs: add ready-to-file upstream report for the sky130 nfet_05v0_nvt negative-pdits bins
+- **PR #564**: docs: measure what the absent nrd/nrs adds to the pex deltas at ss/3.300V/27C
+- **PR #563**: fix(sim): render early-assert records through sim_common and close the trailer-contract gap
+- **PR #562**: docs: measure the #467 prediction on the extracted netlist at ss/3.300V/27C
+- **PR #547**: chore: resync installed Loom surfaces
+- **Issue #561** (closed): pex: extracted MOS instances carry no nrd/nrs while the schematic sets both on all 115 -- intended, and how much of each delta is it?
+- **Issue #560** (closed): PDK: negative pdits in the sky130 nfet_05v0_nvt model (bin 11) fails ngspice's parameter check at ss and tt, so the check refuses both pex legs of temp_por_top before any 01v8 device
+- **Issue #556** (closed): por-bias-ok-early-assert: route run_early_assert.py record rendering through sim_common and register it in the cross-runner contract suites
+
 ### 2026-11-29
 
+- **PR #559**: docs: define records/ append-only as new paths only and name the CORRECTION-<issue>.md shape
+- **PR #557**: docs: add ready-to-file upstream report for the sky130 01v8 ss negative-Pclm defect
+- **PR #555**: docs: attribute the ss pex startup abort to a negative-Pclm nfet_01v8 model cell on X.xpor.XMN1
+- **PR #552**: docs: add a correction note to the diagnosis-454-3 record
+- **Issue #558** (closed): Document the correction-note convention for protected PEX records
+- **Issue #553** (closed): PDK: negative Pclm in the sky130 nfet_01v8 ss corner (bin 41, W=0.42 um, L>=19 um) silently disables the model under ng_nomodcheck
+- **Issue #550** (closed): diagnosis-454-3 README: correct two scope statements (tb .options, group-B row count)
 - **PR #549**: docs: MOS model swap alone reproduces the ss/3.300V/27C pex abort
 - **PR #524**: docs: attribute the block-level pex ramp no-crossing rows (solver branch, model swap, threshold)
 
