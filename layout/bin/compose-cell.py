@@ -245,13 +245,22 @@ def build_reference(
 ) -> list[str]:
     """Rewrite an xschem-exported subckt into a klt-lvs-ready reference.
 
-    Preserve the subckt header and append a ``u`` suffix to unitless device
-    geometry (``L=``/``W=``, klayout-tools#1492). For cards named in
-    ``expand_multiplier``, expand ``m=N`` into N cards named ``<name>_0``
-    through ``<name>_<N-1>`` with ``m=1``/``MF=1``, one per drawn device (#97).
+    Preserve the subckt header, including continuations, and append a ``u``
+    suffix to unitless device geometry (``L=``/``W=``, klayout-tools#1492).
+    For cards named in ``expand_multiplier``, expand ``m=N`` into N cards named
+    ``<name>_0`` through ``<name>_<N-1>`` with ``m=1``/``MF=1``, one per drawn
+    device (#97).
     """
-    out = lines[:1]  # The .subckt header from extract_subckt.
-    for line in lines[1:]:
+    # Blank and comment lines can appear between header continuations.
+    body_start = 1
+    while body_start < len(lines):
+        text = lines[body_start].lstrip()
+        if text and not text.startswith(("+", "*", "$", "#", "//", ";")):
+            break
+        body_start += 1
+
+    out = lines[:body_start]
+    for line in lines[body_start:]:
         stripped = line.strip()
         toks = stripped.split()
         if toks and toks[0] in expand_multiplier:
