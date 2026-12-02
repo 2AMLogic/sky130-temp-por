@@ -982,10 +982,15 @@ def render_md(rec, anal, pdk, prov):
                 L.append(f"| {t} | {s['corner']} | {s['sample']} | {' / '.join(f'{d[T]:.2f}' for T in TEMPS)} | {' / '.join(f'{p[T]:.1f}' for T in TEMPS)} | {s['offtrend_degC']:.2f} |")
         L.append("")
     off = [(t, f"{k[0]}_{k[1]:.2f}V", smp, x) for t in RUN_TERMS if t in anal and anal[t] for k, cs in sorted(anal[t].items()) for smp, x in cs["offtrend"]]
-    mx = max((cs["max_abs_offtrend_degC"] or 0.0) for t in RUN_TERMS if t in anal and anal[t] for cs in anal[t].values())
-    L += [f"Secondary off-trend scan (disclosure only, not a guard; three evaluation temperatures are all the sample CSVs hold, the dense sweep is not kept): deviation of the 27 C PTAT error from the chord through the -40 C and 125 C errors, over every sample that passes all guards in this record. "
-          f"Largest |deviation| = {mx:.2f} degC; samples above {OFFTREND_SCAN_DEGC:g} degC: "
-          + (", ".join(f"{t} {c} #{s} ({x:.2f})" for t, c, s, x in off) if off else "**none**") + ".", ""]
+    offtrend_maxes = [cs["max_abs_offtrend_degC"] for t in RUN_TERMS if anal.get(t)
+                      for cs in anal[t].values() if cs["max_abs_offtrend_degC"] is not None]
+    if offtrend_maxes:
+        offtrend_detail = (f"Largest |deviation| = {max(offtrend_maxes):.2f} degC; samples above {OFFTREND_SCAN_DEGC:g} degC: "
+                           + (", ".join(f"{t} {c} #{s} ({x:.2f})" for t, c, s, x in off) if off else "**none**") + ".")
+    else:
+        offtrend_detail = "Largest |deviation| is unavailable (no valid samples)."
+    L += ["Secondary off-trend scan (disclosure only, not a guard; three evaluation temperatures are all the sample CSVs hold, the dense sweep is not kept): deviation of the 27 C PTAT error from the chord through the -40 C and 125 C errors, over every sample that passes all guards in this record. "
+          + offtrend_detail, ""]
     # validity
     L += ["## Operating-point guards: invalid samples (disclosed, excluded)", "", "| term | invalid / total | corners affected |", "|---|---|---|"]
     for t in [*RUN_TERMS]:
