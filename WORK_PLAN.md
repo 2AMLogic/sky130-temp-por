@@ -46,7 +46,7 @@ Issues currently being built (`loom:building`).
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#577**: refactor(sim): move the pnp-mismatch MC helpers from sim_common into the runner
 
 ## Approved (Awaiting Merge)
 
@@ -89,7 +89,7 @@ Issues carrying `loom:curated`.
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 2 |
 | In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 7 |
-| PRs awaiting review | 0 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 9 |
 | Architect / Hermit proposals | 4 |
