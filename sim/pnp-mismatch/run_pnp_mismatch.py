@@ -62,7 +62,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import shutil
+import statistics
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -78,19 +80,12 @@ sys.path.insert(0, str(SIM_DIR / "bin"))
 import evidence_store  # noqa: E402
 import sim_common  # noqa: E402
 from sim_common import (  # noqa: E402
-    MismatchPoint,
     add_common_args,
-    build_mismatch_points,
     deck_list_batch_clause,
     load_corner_run,
-    mean,
-    mv,
-    parse_samples,
     render_log,
     render_pdk_tools_repo_state,
     render_record_id_experiment,
-    seed_stability_checks,
-    stdev,
 )
 
 cr = load_corner_run()
@@ -155,19 +150,62 @@ PROCESS_MC_ABS_MIN_SIGMA_V = 1e-6  # absolute VEB sigma must be clearly nonzero 
 CONTROL_ZERO_TOL_V = 1e-9  # floating-point-noise floor for the both-switches-off control
 
 
-Point = MismatchPoint  # shared 7-field shape
+@dataclass(frozen=True)
+class Point:
+    """One ngspice invocation: a (section, temperature, seed, N) tuple."""
+
+    corner_id: str
+    section: str
+    temp_c: float
+    seed: int
+    samples: int
+    role: str  # "mismatch" | "control" | "seed-check"
+    purpose: str
 
 
 def build_points(samples: int) -> list[Point]:
-    points = build_mismatch_points(
-        samples,
-        mm_section=MM_SECTION,
-        off_section=OFF_SECTION,
-        temps_c=TEMPS_C,
-        seed_a=SEED_A,
-        seed_b=SEED_B,
-        n_control=N_CONTROL,
-        corner_suffix="nosupply",
+    control_n = min(N_CONTROL, samples)
+    points = [
+        Point(
+            corner_id=f"{MM_SECTION}_{t:g}c_nosupply",
+            section=MM_SECTION,
+            temp_c=t,
+            seed=SEED_A,
+            samples=samples,
+            role="mismatch",
+            purpose="local-mismatch distribution at the nominal process point",
+        )
+        for t in TEMPS_C
+    ]
+    points.append(
+        Point(
+            corner_id=f"{OFF_SECTION}_27c_nosupply_mm-off",
+            section=OFF_SECTION,
+            temp_c=27.0,
+            seed=SEED_A,
+            samples=control_n,
+            role="control",
+            purpose=(
+                "control: identical deck on the plain `tt` section (MC_MM_SWITCH=0); "
+                "every sigma must come back exactly 0, which is what proves the spread "
+                "above is the mismatch switch and not solver noise"
+            ),
+        )
+    )
+    points.append(
+        Point(
+            corner_id=f"{MM_SECTION}_27c_nosupply_seed-b",
+            section=MM_SECTION,
+            temp_c=27.0,
+            seed=SEED_B,
+            samples=samples,
+            role="seed-check",
+            purpose=(
+                "seed-stability: same point, different setseed -- the samples must "
+                "change while sigma must not, i.e. the reported spread is a property of "
+                "the model, not of one lucky draw"
+            ),
+        )
     )
     # Extra point beyond the precedent script: MC_PR_SWITCH=1 (global process
     # Monte Carlo), issue #17's acceptance-criteria edge case. Sample count
@@ -341,6 +379,37 @@ def write_log(
 # --------------------------------------------------------------------------
 
 
+def mv(value: float) -> str:
+    """Format a volt-scale value as a millivolt string with 4 decimal places."""
+    return f"{value * 1e3:.4f}"
+
+
+_PRINT_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)$")
+
+
+def parse_samples(log: str, vectors) -> list[dict[str, float]]:
+    """Parse the repeated `op` + `print` blocks of a Monte Carlo loop.
+
+    A new sample starts whenever a vector name that is already in the current
+    sample repeats.
+    """
+    wanted = set(vectors)
+    samples: list[dict[str, float]] = []
+    current: dict[str, float] = {}
+    for line in log.splitlines():
+        m = _PRINT_LINE.match(line.strip())
+        if not m or m.group(1) not in wanted:
+            continue
+        name, value = m.group(1), float(m.group(2))
+        if name in current:
+            samples.append(current)
+            current = {}
+        current[name] = value
+    if current:
+        samples.append(current)
+    return [s for s in samples if wanted <= set(s)]
+
+
 def evaluate(point: Point, samples: list[dict[str, float]]) -> dict:
     """Per-point checks.
 
@@ -362,8 +431,8 @@ def evaluate(point: Point, samples: list[dict[str, float]]) -> dict:
         values = [s[name] for s in samples]
         stats[name] = {
             "n": len(values),
-            "mean": mean(values),
-            "sigma": stdev(values),
+            "mean": statistics.mean(values),
+            "sigma": statistics.stdev(values) if len(values) >= 2 else 0.0,
             "max_abs": max(abs(v) for v in values),
             "min": min(values),
             "max": max(values),
@@ -492,14 +561,48 @@ def evaluate(point: Point, samples: list[dict[str, float]]) -> dict:
 
 
 def seed_stability(results: dict[str, dict]) -> list[dict]:
-    """Compare the seed-B point against the same point at seed A."""
+    """Compare the seed-B point against the same point at seed A.
+
+    Two checks per pair vector: `seed_sigma_stable[vector]` checks the sigma
+    drift between the two seeds stays within `SEED_SIGMA_TOL`, and
+    `seed_sample_differs[vector]` checks the worst-sample value actually
+    changed between seeds -- i.e. the second draw wasn't a no-op.
+    """
     a = results.get(f"{MM_SECTION}_27c_nosupply")
     b = results.get(f"{MM_SECTION}_27c_nosupply_seed-b")
     if not a or not b:
         return []
     out = []
     for pair in PAIRS:
-        out += seed_stability_checks(a, b, pair.vector, SEED_A, SEED_B, SEED_SIGMA_TOL)
+        vector = pair.vector
+        sa = a["stats"][vector]["sigma"]
+        sb = b["stats"][vector]["sigma"]
+        drift = abs(sb / sa - 1.0) if sa else float("inf")
+        sample_a = a["stats"][vector]["max_abs"]
+        sample_b = b["stats"][vector]["max_abs"]
+        out.append(
+            {
+                "name": f"seed_sigma_stable[{vector}]",
+                "pass": drift <= SEED_SIGMA_TOL,
+                "detail": (
+                    f"sigma(seed {SEED_B}) / sigma(seed {SEED_A}) = "
+                    f"{(sb / sa) if sa else float('nan'):.3f} "
+                    f"({mv(sb)} mV vs {mv(sa)} mV; tolerance +/-{SEED_SIGMA_TOL:.0%})"
+                ),
+            }
+        )
+        out.append(
+            {
+                "name": f"seed_sample_differs[{vector}]",
+                "pass": sample_a != sample_b,
+                "detail": (
+                    f"worst-sample magnitude differs between the two seeds "
+                    f"({sample_a * 1e3:.4f} mV vs "
+                    f"{sample_b * 1e3:.4f} mV), i.e. the "
+                    "draw really did change"
+                ),
+            }
+        )
     return out
 
 
