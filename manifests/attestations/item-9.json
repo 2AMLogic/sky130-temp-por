@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:2c839f302fef78f47f926aba2f4f819cda9099ef011d9979013e463fb1ff2b13"
+        "content_hash": "sha256:7f3223b4866de263acec5b819937d861b4bdde3c4e4d14bb4e01b984e0ba6e01"
       },
       {
         "check": "present",
@@ -164,7 +164,7 @@
         "role": "testbench",
         "path": "sim/pnp-mismatch/run_pnp_mismatch.py",
         "passed": true,
-        "content_hash": "sha256:edb8e9389fa30df2618bf1fa52ae49915fa6bc441629bd04b76b6f640fddc099"
+        "content_hash": "sha256:ca7a4c24a5aaafa7e3c4d5067498e52417f2620821f4715555679945a81a200e"
       },
       {
         "check": "present",

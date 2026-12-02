@@ -32,9 +32,6 @@ and/or `corner-run.py` itself):
     load_corner_run()    the importlib shim that loads corner-run.py (its
                           filename has a dash, so it can't be `import`ed
                           normally); one copy per process, like `import`
-    parse_samples()        parses the repeated `op`+`print` blocks of a
-                          Monte Carlo loop's ngspice log into per-sample
-                          dicts
     render_log()            the shared `.log` tail-formatting skeleton,
                           called directly by both bespoke scripts (inline
                           in `run_op_branch.py`; from inside
@@ -45,8 +42,6 @@ and/or `corner-run.py` itself):
     render_pdk_tools_repo_state() the `PDK` (pin-state ternary) + `Tools` +
                           `Repo state` (dirty-tree ternary) lines from the
                           same block
-    MismatchPoint          the shared 7-field `(corner_id, section, temp_c,
-                          seed, samples, role, purpose)` dataclass shape
     add_common_args()      adds the `--author`/`--supersedes`/`--timeout`/
                           `--allow-pdk-mismatch`/`--dry-run` flags (and
                           `--samples` when requested) a bespoke script's
@@ -57,11 +52,6 @@ and/or `corner-run.py` itself):
                           a top-level parser or a `run` subparser; eleven
                           runners declared it by hand under two names with
                           two defaults before issue #339
-    build_mismatch_points() the N-point mismatch-sweep-plus-controls list
-                          builder `pnp-mismatch/run_pnp_mismatch.py` uses
-    mean()/stdev()/mv()     small numeric/formatting helpers
-    seed_stability_checks() the paired same-point/different-seed sigma-drift
-                          and worst-sample-changed check pair
     say()/rate_tag()/scrub()/report_usable()/submit_request()
                           batch-fleet campaign-runner helpers shared by
                           por-comparator-thresholds and supply-ramp-top
@@ -125,40 +115,17 @@ import functools
 import gzip
 import importlib.util
 import json
-import math
 import os
 import re
 import shutil
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 
 BIN_DIR = Path(__file__).resolve().parent
-
-
-@dataclass(frozen=True)
-class MismatchPoint:
-    """One ngspice invocation: a (section, temperature, seed, N) tuple.
-
-    Shared shape a mismatch-Monte-Carlo experiment's `Point` uses --
-    `pnp-mismatch/run_pnp_mismatch.py` uses this directly. A future
-    experiment sweeping an additional axis (e.g. a `config` selector) can
-    subclass this and add just that one field rather than polluting this
-    shared shape, mirroring how sky130-bandgap's own
-    `monte-carlo-untrimmed/run_mc_untrimmed.py` extends it.
-    """
-
-    corner_id: str
-    section: str
-    temp_c: float
-    seed: int
-    samples: int
-    role: str  # "mismatch" | "control" | "seed-check"
-    purpose: str
 
 
 # The host rule ("pass `--wait-for-capacity 600` on every batch `klt sim`") expressed as
@@ -257,78 +224,6 @@ def add_common_args(
     parser.add_argument("--dry-run", action="store_true", help="print the plan, write nothing under sim/")
 
 
-def build_mismatch_points(
-    samples: int,
-    *,
-    mm_section: str,
-    off_section: str,
-    temps_c: list[float],
-    seed_a: int,
-    seed_b: int,
-    n_control: int,
-    corner_suffix: str,
-    control_extra: str = "",
-) -> list[MismatchPoint]:
-    """The N-temperature mismatch-distribution sweep plus its two controls,
-    ported from sky130-bandgap's shared `build_mismatch_points()` (issue
-    #17): a per-temperature local-mismatch sweep on `mm_section`, one control
-    point on `off_section` with `MC_MM_SWITCH=0` (samples capped at
-    `n_control`), and a seed-B stability check re-using the 27 C mismatch
-    point's temperature with `seed_b` in place of `seed_a`.
-
-    `corner_suffix` is the one string that varies between callers with
-    different sweep axes (e.g. a supply rail vs. no supply at all) -- it
-    lands between the temperature and any point-role suffix in every corner
-    id. `control_extra` appends caller-specific detail to the control
-    point's `purpose=` text; the seed-check `purpose=` text is not
-    parameterized.
-    """
-    control_n = min(n_control, samples)
-    points = [
-        MismatchPoint(
-            corner_id=f"{mm_section}_{t:g}c_{corner_suffix}",
-            section=mm_section,
-            temp_c=t,
-            seed=seed_a,
-            samples=samples,
-            role="mismatch",
-            purpose="local-mismatch distribution at the nominal process point",
-        )
-        for t in temps_c
-    ]
-    points.append(
-        MismatchPoint(
-            corner_id=f"{off_section}_27c_{corner_suffix}_mm-off",
-            section=off_section,
-            temp_c=27.0,
-            seed=seed_a,
-            samples=control_n,
-            role="control",
-            purpose=(
-                "control: identical deck on the plain `tt` section (MC_MM_SWITCH=0); "
-                "every sigma must come back exactly 0, which is what proves the spread "
-                "above is the mismatch switch and not solver noise" + control_extra
-            ),
-        )
-    )
-    points.append(
-        MismatchPoint(
-            corner_id=f"{mm_section}_27c_{corner_suffix}_seed-b",
-            section=mm_section,
-            temp_c=27.0,
-            seed=seed_b,
-            samples=samples,
-            role="seed-check",
-            purpose=(
-                "seed-stability: same point, different setseed -- the samples must "
-                "change while sigma must not, i.e. the reported spread is a property of "
-                "the model, not of one lucky draw"
-            ),
-        )
-    )
-    return points
-
-
 def load_corner_run() -> ModuleType:
     """Import sim/bin/corner-run.py (the dash makes it non-importable normally).
 
@@ -370,32 +265,6 @@ def corner_id(proc: str, temp: float, vf: float) -> str:
 def fmt(x, spec: str = ".4g", unit: str = "") -> str:
     """Format a number for a report table; None -> "n/a"."""
     return "n/a" if x is None else f"{x:{spec}}{unit}"
-
-
-_PRINT_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)$")
-
-
-def parse_samples(log: str, vectors) -> list[dict[str, float]]:
-    """Parse the repeated `op` + `print` blocks of a Monte Carlo loop.
-
-    A new sample starts whenever a vector name that is already in the current
-    sample repeats.
-    """
-    wanted = set(vectors)
-    samples: list[dict[str, float]] = []
-    current: dict[str, float] = {}
-    for line in log.splitlines():
-        m = _PRINT_LINE.match(line.strip())
-        if not m or m.group(1) not in wanted:
-            continue
-        name, value = m.group(1), float(m.group(2))
-        if name in current:
-            samples.append(current)
-            current = {}
-        current[name] = value
-    if current:
-        samples.append(current)
-    return [s for s in samples if wanted <= set(s)]
 
 
 def selftest_record_id(now, sha: str) -> str:
@@ -613,73 +482,6 @@ def classify_error(corner: dict, log_text: str) -> str:
     if any(c and "timeout" in c for c in codes):
         return "timeout"
     return ("error:" + ",".join(sorted({c for c in codes if c}))) if codes else "error"
-
-
-def mean(values: list[float]) -> float:
-    return sum(values) / len(values)
-
-
-def stdev(values: list[float]) -> float:
-    n = len(values)
-    if n < 2:
-        return 0.0
-    mu = mean(values)
-    return math.sqrt(sum((v - mu) ** 2 for v in values) / (n - 1))
-
-
-def mv(value: float) -> str:
-    """Format a volt-scale value as a millivolt string with 4 decimal places."""
-    return f"{value * 1e3:.4f}"
-
-
-def seed_stability_checks(
-    a: dict,
-    b: dict,
-    vector: str,
-    seed_a: int,
-    seed_b: int,
-    tol: float,
-    *,
-    sample_field: str = "max_abs",
-    sample_label: str = "magnitude",
-    sample_unit: str = "mV",
-    sample_scale: float = 1e3,
-    sample_precision: int = 4,
-) -> list[dict]:
-    """Two-check seed-stability block for one Monte Carlo vector.
-
-    Compares a run seeded with `seed_a` against a second run seeded with
-    `seed_b`: `seed_sigma_stable[vector]` checks the sigma drift stays within
-    `tol`, `seed_sample_differs[vector]` checks the worst-sample value
-    (`stats[vector][sample_field]`) actually changed between seeds -- i.e.
-    the second draw wasn't a no-op.
-    """
-    sa = a["stats"][vector]["sigma"]
-    sb = b["stats"][vector]["sigma"]
-    drift = abs(sb / sa - 1.0) if sa else float("inf")
-    sample_a = a["stats"][vector][sample_field]
-    sample_b = b["stats"][vector][sample_field]
-    return [
-        {
-            "name": f"seed_sigma_stable[{vector}]",
-            "pass": drift <= tol,
-            "detail": (
-                f"sigma(seed {seed_b}) / sigma(seed {seed_a}) = "
-                f"{(sb / sa) if sa else float('nan'):.3f} "
-                f"({mv(sb)} mV vs {mv(sa)} mV; tolerance +/-{tol:.0%})"
-            ),
-        },
-        {
-            "name": f"seed_sample_differs[{vector}]",
-            "pass": sample_a != sample_b,
-            "detail": (
-                f"worst-sample {sample_label} differs between the two seeds "
-                f"({sample_a * sample_scale:.{sample_precision}f} {sample_unit} vs "
-                f"{sample_b * sample_scale:.{sample_precision}f} {sample_unit}), i.e. the "
-                "draw really did change"
-            ),
-        },
-    ]
 
 
 # --------------------------------------------------------------------------
