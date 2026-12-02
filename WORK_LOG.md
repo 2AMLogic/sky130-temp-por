@@ -7,6 +7,11 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
+### 2026-12-02
+
+- **PR #577**: refactor(sim): move the pnp-mismatch MC helpers from sim_common into the runner
+- **Issue #574** (closed): Move single-caller pnp-mismatch MC helpers out of sim_common.py into run_pnp_mismatch.py
+
 ### 2026-11-30
 
 - **PR #565**: docs: add ready-to-file upstream report for the sky130 nfet_05v0_nvt negative-pdits bins
