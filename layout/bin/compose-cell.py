@@ -126,10 +126,9 @@ value as SI **metres** and rescales it, turning ``L=0.15`` into
 at the units. Reported upstream (generically) as
 2AMLogic/klayout-tools#1492.
 
-Until that is fixed this script appends an explicit ``u`` suffix to the
-``L=``/``W=`` values of the extracted reference subckt (and to the values of
-any parameter substituted into them), which the converter then reads
-correctly. Only the unit spelling changes -- no topology, no net names, no
+Until that is fixed this script appends an explicit ``u`` suffix to unitless
+``L=``/``W=`` values on device cards so the converter reads them correctly.
+Only the unit spelling changes -- no topology, no net names, no
 device count, and the rewritten reference is written to disk
 (``<cell>.ref.spice``) so a reviewer can diff it against the source subckt.
 
@@ -149,15 +148,6 @@ exercised by ``layout/temp_por_top/``:
     the resulting ``match`` verifies device-for-device and net-for-net
     correspondence, but NOT that the layout's cell hierarchy mirrors the
     schematic's.
-``lvs.drop_prefixes``
-    Element-card name prefixes removed from the generated reference. A
-    ``+`` continuation line after a removed card is removed with it. Whatever
-    this removes is an *LVS exclusion* and must be disclosed in the cell's
-    README (``layout/por_output_chain/`` once dropped ``XMASSIST``, a
-    native-Vt NMOS, from its reference, then drew that device and retired the
-    exclusion once klayout-tools grew the ``nvt`` voltage flavor -- see that
-    README's blocker history; ``layout/temp_por_top/`` has since retired it
-    too).
 ``lvs.expand_multiplier``
     Names of element cards carrying ``m=N`` that are rewritten as N
     single-instance cards (``<name>_0``..) because ``klt lvs``'s plain-element
@@ -189,17 +179,16 @@ exercised by ``layout/temp_por_top/``:
     hierarchical layout netlist is compared against the flattened reference
     (``layout/temp_por_top/``).
 
-Compatibility note: ``lvs.dependency_variants`` (#22/#27, removed in #110),
-``lvs.params`` and ``lvs.drop_kwargs`` (removed in #321) are **removed**.
-``dependency_variants`` let a top subckt call one dependency at several
-sizings; ``params`` substituted values for a subckt's own parameter names (and
-stripped the ``.subckt`` header defaults); ``drop_kwargs`` stripped
-pass-through keyword arguments from instance-call lines. No committed cell
-recipe declared any of them, and the generated reference bodies of every
-committed recipe are unchanged by the removals. A descriptor that still
-carries one of the keys now fails with a ``BuildError`` naming it instead of
-being silently ignored; an external recipe that relied on one must keep a
-pre-removal copy of this script.
+Compatibility with older descriptors
+------------------------------------
+
+``lvs.dependency_variants`` (#22/#27, removed in #110) let a top subckt call
+one dependency at several sizings. ``lvs.params`` and ``lvs.drop_kwargs``
+(removed in #321) substituted subckt parameters and stripped keyword arguments
+from instance calls, respectively. ``lvs.drop_prefixes`` (removed in #535)
+excluded element cards by name prefix. The last ``XMASSIST`` exclusion was
+removed in #453. Each retired key raises a ``BuildError`` naming it. An
+external recipe that relies on one requires a pre-removal copy of this script.
 """
 
 from __future__ import annotations
@@ -252,51 +241,27 @@ def extract_subckt(netlist: Path, subckt: str) -> list[str]:
 def build_reference(
     lines: list[str],
     *,
-    drop_prefixes: tuple[str, ...],
     expand_multiplier: tuple[str, ...] = (),
 ) -> list[str]:
     """Rewrite an xschem-exported subckt into a klt-lvs-ready reference.
 
-    Four transformations, each deliberately minimal and each visible in the
-    written-out result:
-
-    1. The ``name=value`` parameter defaults are dropped from the ``.subckt``
-       line.
-    2. Element cards whose name starts with one of ``drop_prefixes`` are
-       removed -- e.g. a lumped *simulation* load capacitor with no physical
-       counterpart in the layout, not a device the layout omits.
-    3. Unitless ``L=``/``W=`` values gain an explicit ``u`` suffix -- see this
-       module's docstring for why (klayout-tools#1492).
-    4. (``expand_multiplier``, issue #97) A named element card carrying
-       ``m=N`` (N > 1) is replaced by N single-instance cards
-       ``<name>_0``..``<name>_<N-1>`` with ``m=1``/``MF=1``, because ``klt
-       lvs``'s plain-element converter refuses a multiplied device ("one
-       device per drawn gate"). The layout draws N separate devices, so this
-       is the same circuit written the way the layout draws it; the written
-       reference shows the expansion.
-
-    A ``+`` continuation line that follows a card removed by step 2 is removed
-    with it (otherwise it would attach to the previous, unrelated card).
+    Preserve the subckt header, including continuations, and append a ``u``
+    suffix to unitless device geometry (``L=``/``W=``, klayout-tools#1492).
+    For cards named in ``expand_multiplier``, expand ``m=N`` into N cards named
+    ``<name>_0`` through ``<name>_<N-1>`` with ``m=1``/``MF=1``, one per drawn
+    device (#97).
     """
-    out: list[str] = []
-    dropping = False
-    for line in lines:
+    # Blank and comment lines can appear between header continuations.
+    body_start = 1
+    while body_start < len(lines):
+        text = lines[body_start].lstrip()
+        if text and not text.startswith(("+", "*", "$", "#", "//", ";")):
+            break
+        body_start += 1
+
+    out = lines[:body_start]
+    for line in lines[body_start:]:
         stripped = line.strip()
-        if stripped.startswith("+"):
-            if dropping:
-                continue
-        else:
-            dropping = False
-        if stripped.lower().startswith(".subckt"):
-            # Drop `name=value` parameter defaults from the port list.
-            head = [tok for tok in stripped.split() if "=" not in tok]
-            out.append(" ".join(head))
-            continue
-        if drop_prefixes and stripped.upper().startswith(
-            tuple(p.upper() for p in drop_prefixes)
-        ):
-            dropping = True
-            continue
         toks = stripped.split()
         if toks and toks[0] in expand_multiplier:
             mm = re.search(r"\bm=(\d+)\b", stripped)
@@ -317,6 +282,7 @@ _RETIRED_LVS_KEYS: dict[str, str] = {
     "dependency_variants": ("#110; express each dependency through lvs.dependencies"),
     "params": "#321; no committed recipe declared it",
     "drop_kwargs": "#321; no committed recipe declared it",
+    "drop_prefixes": "#535; #453 removed the last XMASSIST exclusion",
 }
 
 
@@ -326,22 +292,17 @@ def build_lvs_reference(reference_source: Path, lvs_spec: dict) -> list[str]:
     Returns the reference body: each ``lvs.dependencies`` subckt, then the top
     subckt, every one rewritten by :func:`build_reference`.
 
-    ``lvs.dependency_variants`` (#110), ``lvs.params`` and ``lvs.drop_kwargs``
-    (#321) were retired: no committed cell recipe declared them. A descriptor
-    that still carries one is rejected with a ``BuildError`` naming the key
-    rather than silently producing a reference the removed key would have
-    shaped.
+    A descriptor that declares a retired LVS key raises a ``BuildError``
+    naming the key.
     """
     for key, hint in _RETIRED_LVS_KEYS.items():
         if key in lvs_spec:
             raise BuildError(f"lvs.{key} was removed ({hint})")
-    drop_prefixes = tuple(lvs_spec.get("drop_prefixes", ()))
     expand_multiplier = tuple(lvs_spec.get("expand_multiplier", ()))
 
     def rewritten(subckt: str) -> list[str]:
         return build_reference(
             extract_subckt(reference_source, subckt),
-            drop_prefixes=drop_prefixes,
             expand_multiplier=expand_multiplier,
         )
 
