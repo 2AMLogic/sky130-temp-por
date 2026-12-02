@@ -791,7 +791,7 @@ def cmd_record(args):
                               for k, v in a.items()} for t, a in anal.items() if a},
            "supersedes": args.supersedes, "author": cr.default_author()}
     (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
-    (rec_dir / "records" / f"{rid}.md").write_text(render_md(rec, anal, summ, summ_ctat, rss, ctrl, xcheck, not_run, fleet, meta, args, pdk, prov) + "\n")
+    (rec_dir / "records" / f"{rid}.md").write_text(render_md(rec, anal, pdk, prov) + "\n")
     print(rid)
     return 0
 
@@ -862,9 +862,11 @@ def render_pdk_tools_lines(rec, pdk, prov, fleet):
     ]
 
 
-def render_md(rec, anal, summ, summ_ctat, rss, ctrl, xcheck, not_run, fleet, meta, args, pdk, prov):
+def render_md(rec, anal, pdk, prov):
     rid, git = rec["record_id"], rec["git"]
-    N = meta["n"]
+    N = rec["n_per_corner"]
+    summ, summ_ctat = rec["summary_ptat"], rec["summary_ctat"]
+    fleet, not_run = rec["fleet"], rec["not_run_terms"]
     L = [f"# Record {rid}", "",
          f"- **Record ID**: {rid}",
          f"- **Experiment**: `{SLUG}` -- full-signal-path mismatch Monte Carlo of `temp_core`: temperature error in degC, per-term attribution (issue #105; DR-003 row 2 `[TBD-1]`)",
@@ -872,9 +874,9 @@ def render_md(rec, anal, summ, summ_ctat, rss, ctrl, xcheck, not_run, fleet, met
          f"- **Netlist provenance**: schematic-derived committed `design/netlist/{{bias_core,temp_core}}.spice` in a generated testbench (`netlist-snapshots/{rid}/`); per-term device switching by `mmoff_*` wrapper subckts (see README)",
          *render_pdk_tools_lines(rec, pdk, prov, fleet),
          f"- **Repo state**: `{git['sha']}` on `{git['branch']}` (working tree {'DIRTY' if git['dirty'] else 'clean'} at run time)"
-         + "".join(f"; resumed {r['started_utc']} at `{r['git']['sha']}` ({'DIRTY' if r['git']['dirty'] else 'clean'})" for r in meta.get("resumes", []))
+         + "".join(f"; resumed {r['started_utc']} at `{r['git']['sha']}` ({'DIRTY' if r['git']['dirty'] else 'clean'})" for r in rec["resumes"])
          + f"; graded (analysis code) at `{rec['graded_at_git']['sha']}` (working tree {'DIRTY' if rec['graded_at_git']['dirty'] else 'clean'})",
-         f"- **PVT + MC settings**: process tt/ss/ff/sf/fs (`<p>_mm` sections) x supply 2.97/3.30/3.63 V = 15 corners; temperature swept -40..125 C (step 1) inside each ngspice process, evaluated at -40/27/125 C; Monte Carlo `vary: mismatch`, **N = {N} samples per corner per term**, base seed {meta['seed']} (all terms share it)",
+         f"- **PVT + MC settings**: process tt/ss/ff/sf/fs (`<p>_mm` sections) x supply 2.97/3.30/3.63 V = 15 corners; temperature swept -40..125 C (step 1) inside each ngspice process, evaluated at -40/27/125 C; Monte Carlo `vary: mismatch`, **N = {N} samples per corner per term**, base seed {rec['seed']} (all terms share it)",
          "- **Statistical convention**: **3 sigma = 3 x the sample standard deviation (n-1) of the temperature error over the valid Monte Carlo samples of one PVT corner**, i.e. a +/-3 sigma half-width about the sample mean; mean and empirical max |error| are tabulated alongside. Global process MC (`MC_PR_SWITCH`) is NOT sampled: the process axis is the five corner sections, mismatch is local only.",
          "- **Error definition**: `err(T) = (PTAT_sample(T) - PTAT_nominal(T)) / S` where nominal is the same-corner no-mismatch run and `S = (PTAT_nom(125 C) - PTAT_nom(-40 C))/165 C` (degC from volts via the nominal full-range slope). *Untrimmed* = as-is. *1-point trim* = ideal multiplicative gain trim so PTAT(27 C) equals nominal at 27 C, error evaluated at -40 and 125 C (27 C is zero by construction; trim resolution/quantization not modelled).",
          f"- **Operating-point trust**: DC sweep (not a cold-start transient). Operating-point trust is taken from the #86 solver-sweep record `{SOLVER_RECORD}` and its limits are inherited (six historical FAILs not reproduced on the current netlist, but some variant combos NOT-RUN; the original FAIL records remain). Physical guards applied to EVERY sample at all three temperatures: " + "; ".join(f"{k} in [{lo:g},{hi:g}]" for k, (lo, hi) in GUARDS.items() if k != BRANCH_GUARD) + "; PTAT strictly increasing over -40/27/125 C; **branch consistency** `" + BRANCH_GUARD + f"` = max over T of |d(T) - median_T d|, d = V(NA)-V(NB), in [{GUARDS[BRANCH_GUARD][0]:g},{GUARDS[BRANCH_GUARD][1]:g}] V (one device realisation keeps its amplifier offset across temperature; a DC solution on another branch at one temperature breaks loop closure there only). A sample failing any guard is INVALID: excluded from the statistics, never trimmed or substituted, and counted below.", ""]
@@ -930,6 +932,7 @@ def render_md(rec, anal, summ, summ_ctat, rss, ctrl, xcheck, not_run, fleet, met
         tt_t = f3(tr['tt_3p30']['k3sd'], 2) if tr['tt_3p30'] else 'n/a'
         L.append(f"| **{t}** | {devs[t]} | {f3(u['worst_corner']['k3sd'], 2)} (`{u['worst_corner']['corner']}`) | {tt_u} | {f3(u['pooled_worst'], 2)} | "
                  f"{f3(tr['worst_corner']['k3sd'], 2)} (`{tr['worst_corner']['corner']}`) | {tt_t} | {f3(tr['pooled_worst'], 2)} | {u['n_valid']} / {u['n_total']} |")
+    rss = rec["rss_check"]
     if rss:
         L += ["", "Consistency of the attribution (terms are independent draws, so their variances should add):", "",
               "| | RSS of the five term rows | `all` row |", "|---|---|---|"]
@@ -998,13 +1001,14 @@ def render_md(rec, anal, summ, summ_ctat, rss, ctrl, xcheck, not_run, fleet, met
           "Corners whose NOMINAL reference failed a guard (all their samples are excluded): " + (", ".join(sorted(set(bad_nom))) or "none") + ".", ""]
     # controls
     L += ["## Controls and cross-checks", ""]
-    L.append(control_line(ctrl))
+    L.append(control_line(rec["controls"]))
     for t in TERMS:
         if t in summ and summ[t]["untrimmed"]:
             L.append(f"- Liveness `{t}`: pooled untrimmed 3 sigma = {summ[t]['untrimmed']['pooled_worst']:.3g} degC " + ("(nonzero: that term's mismatch is live)" if summ[t]['untrimmed']['pooled_worst'] > 0 else "(**ZERO: term inert**)"))
     fm = next((f["family_mismatch"] for f in fleet.values() if f.get("family_mismatch")), None)
     if fm:
         L.append("- klt per-family mismatch report: " + "; ".join(f"{x['family']}: active={x['active']}" for x in fm) + ". Families reported `null` (resistor, capacitor) are not curated by klt; the resistor term is confirmed live by the `res` liveness row above rather than by that report.")
+    xcheck = rec["transient_crosscheck"]
     if xcheck:
         L.append(f"- Operating-point cross-check vs the #86 EN-high `base` transient (`{xcheck['source']}`): nominal DC sweep vs transient final value at the same {xcheck['n_compared']} PVT points ({xcheck['n_skipped']} skipped as not on the physical branch in the transient): worst |dPTAT| = {abs(xcheck['worst_d_ptat_V'][0]):.3g} V at `{xcheck['worst_d_ptat_V'][1]}`, worst |dCTAT| = {abs(xcheck['worst_d_ctat_V'][0]):.3g} V at `{xcheck['worst_d_ctat_V'][1]}`.")
     L += ["- Attribution is by switching, not by a model of the error: the PNP row uses `XQ1`+`XQ8A..H` (both `is` and `bf` mismatch), the amp row the input pair `MI1/MI2` and mirror load `ML1/ML2` (Vth mismatch), the res row `R1`, `R2`, `R2TRIM`, the mirror row `MP1..3` and cascodes `MPC1..3`, `other` everything else. Interaction terms are inside the `all` row only.",
