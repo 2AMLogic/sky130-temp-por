@@ -17,6 +17,50 @@
     "4": {
       "file": "layout/temp_por_top/lvs.json"
     },
+    "5": [
+      {
+        "file": "sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json",
+        "rows": ["por-thresholds"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1e06/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r100000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r50000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r10000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r5000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json",
+        "rows": ["supply-ramp"]
+      }
+    ],
+    "6": [
+      {
+        "file": "manifests/yield/por-thresholds-vup-a21a8ca0/report.json",
+        "rows": ["por-thresholds"]
+      }
+    ],
     "9": {
       "file": "manifests/attestations/item-9.json",
       "content_hash": "sha256:a1f79d7e3eea4170890790e2cec0dca4bcc794a089b6ff5831c8fd212820a42f"
@@ -33,6 +77,27 @@
       {
         "file": "layout/temp_por_top/lvs.json"
       }
+    ]
+  },
+  "spec_rows": {
+    "5": [
+      {"id": "operating-temperature"},
+      {"id": "temperature-error", "ratified": false},
+      {
+        "id": "sensor-output",
+        "ratified": false,
+        "gap": "no testbench drives the PTAT/CTAT pads at the DR-005 pad loads; the bench is #598 and the row's ratification (DR-005) is #137"
+      },
+      {"id": "por-thresholds", "ratified": false},
+      {"id": "por-hysteresis", "ratified": false},
+      {"id": "supply"},
+      {"id": "iq", "ratified": false},
+      {"id": "supply-ramp", "ratified": false}
+    ],
+    "6": [
+      {"id": "temperature-error", "ratified": false},
+      {"id": "por-thresholds", "ratified": false},
+      {"id": "por-hysteresis", "ratified": false}
     ]
   }
 }
