@@ -10,6 +10,45 @@ against the `sensor-output` row; #599 owns that citation once #137 releases a li
 Read the newest `records/<id>.md` for results. Records are append-only: a re-run mints a
 new id and a correction names what it supersedes (`--supersedes`).
 
+## Measured: record `20261203-202913-9678aff2` (fleet job `klt-sim-e89afa5ff79f`)
+
+Eight of nine cases sit on a usable operating point. Against the 1 TΩ / 0 F reference
+(PTAT 1.4140905 V, CTAT 0.6582613 V at tt / 27 °C / 3.3 V):
+
+| load | PTAT dV/V_ref (settled) | CTAT dV (settled) |
+|---|---:|---:|
+| 1 GΩ on PTAT | −3.178e-03 (−4.494 mV) | 0 |
+| 100 MΩ on PTAT | −3.093e-02 (−43.73 mV) | 0 |
+| 1 GΩ on CTAT | −7.13e-04 (−1.009 mV, through the loop) | −0.133 mV |
+| 100 MΩ on CTAT | −7.22e-03 (−10.21 mV, through the loop) | −1.334 mV |
+| 1 GΩ on both | −3.889e-03 (−5.500 mV: the two per-pad effects to within 3 µV) | −0.133 mV |
+| 100 MΩ on both | unusable operating point (non-physical branch, see below) | — |
+| 10 pF on both | 0 at every sample from 500 µs on | 0 from 120 µs on |
+| 100 pF on both | 0 at every sample from 5 ms on | 0 from 500 µs on |
+
+- PTAT's source resistance is **3.19 MΩ** (3.188 MΩ from the 1 GΩ row, 3.191 MΩ from the
+  100 MΩ row), which replaces DR-005's ~3 MΩ drawn-geometry estimate. The 1 GΩ proposal
+  costs −0.318 %, about 0.95 K at 300 K before trim -- DR-005's "~0.3 %, ~1 K" first-order
+  estimate is confirmed, not moved.
+- A CTAT load reaches PTAT: the load draws current from XQ1's emitter, VBE drops and the
+  ΔVBE loop lowers the PTAT branch current, so a consumer on CTAT alone shifts PTAT by
+  −7.2e-03 at 100 MΩ. CTAT's own source resistance is 202 kΩ.
+- A capacitive load leaves the settled pads unchanged to the printed digit and delays
+  startup instead. The lag is far larger than `Rsource * C` (32 µs at 10 pF, 319 µs at
+  100 pF) because the pad is driven by a current source into `Rsource`: during the ramp the
+  pad can rise no faster than the PTAT branch current can charge C. That current is
+  0.44 µA once settled (the settled PTAT voltage over its source resistance), a ceiling of
+  44 mV/µs at 10 pF and 4.4 mV/µs at 100 pF, and it is still establishing while the loop
+  starts, so the measured rise is slower still. At the end of the 100 µs ramp PTAT is
+  640 mV (10 pF) and 1.32 V (100 pF) below the unloaded transient; it is within 1 mV by
+  500 µs and 5 ms.
+- `both_100m` (100 MΩ on both pads) settles on a **non-physical branch**: PTAT reads
+  4.97 V, above the 3.3 V rail, and the supply current is −6.2 mA (the circuit delivering
+  power into its only source). The rail and supply-current guards flag it, the record keeps
+  it as an unusable operating point and compares it with nothing, and a single-case local
+  probe reproduces it to the digit -- the #19 / #22 artifact class of `sim/README.md`'s
+  branch-selection rules 4 and 6, where the guards rather than a tolerance are the defense.
+
 ## What is measured
 
 One `klt sim` request, one operating point (`tt` / 27 °C / 3.3 V), one stimulus for every

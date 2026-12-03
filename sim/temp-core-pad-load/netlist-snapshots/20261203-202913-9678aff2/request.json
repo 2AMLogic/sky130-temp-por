@@ -1,0 +1,288 @@
+{
+  "netlist": "netlist.spice",
+  "backend": "batch",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/combined/sky130.lib.spice"
+  },
+  "corners": {
+    "process": [
+      "tt"
+    ],
+    "temperature_c": [
+      27
+    ],
+    "params": {
+      "rptat": [
+        1000000000000.0,
+        1000000000.0,
+        100000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000.0,
+        100000000.0,
+        1000000000000.0,
+        1000000000000.0
+      ],
+      "cptat": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1e-11,
+        1e-10
+      ],
+      "rctat": [
+        1000000000000.0,
+        1000000000000.0,
+        1000000000000.0,
+        1000000000.0,
+        100000000.0,
+        1000000000.0,
+        100000000.0,
+        1000000000000.0,
+        1000000000000.0
+      ],
+      "cctat": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1e-11,
+        1e-10
+      ]
+    }
+  },
+  "analysis": {
+    "kind": "tran",
+    "args": "10u 10m uic"
+  },
+  "measurements": [
+    {
+      "name": "ptat_100u",
+      "spice": ".meas tran ptat_100u FIND v(ptat) AT=100u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_100u",
+      "spice": ".meas tran ctat_100u FIND v(ctat) AT=100u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_120u",
+      "spice": ".meas tran ptat_120u FIND v(ptat) AT=120u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_120u",
+      "spice": ".meas tran ctat_120u FIND v(ctat) AT=120u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_150u",
+      "spice": ".meas tran ptat_150u FIND v(ptat) AT=150u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_150u",
+      "spice": ".meas tran ctat_150u FIND v(ctat) AT=150u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_200u",
+      "spice": ".meas tran ptat_200u FIND v(ptat) AT=200u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_200u",
+      "spice": ".meas tran ctat_200u FIND v(ctat) AT=200u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_300u",
+      "spice": ".meas tran ptat_300u FIND v(ptat) AT=300u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_300u",
+      "spice": ".meas tran ctat_300u FIND v(ctat) AT=300u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_500u",
+      "spice": ".meas tran ptat_500u FIND v(ptat) AT=500u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_500u",
+      "spice": ".meas tran ctat_500u FIND v(ctat) AT=500u",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_1m",
+      "spice": ".meas tran ptat_1m FIND v(ptat) AT=1m",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_1m",
+      "spice": ".meas tran ctat_1m FIND v(ctat) AT=1m",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_2m",
+      "spice": ".meas tran ptat_2m FIND v(ptat) AT=2m",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_2m",
+      "spice": ".meas tran ctat_2m FIND v(ctat) AT=2m",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_5m",
+      "spice": ".meas tran ptat_5m FIND v(ptat) AT=5m",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_5m",
+      "spice": ".meas tran ctat_5m FIND v(ctat) AT=5m",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ptat_10m",
+      "spice": ".meas tran ptat_10m FIND v(ptat) AT=10m",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "ctat_10m",
+      "spice": ".meas tran ctat_10m FIND v(ctat) AT=10m",
+      "unit": "V",
+      "spec_row": "sensor-output"
+    },
+    {
+      "name": "guard_ptat",
+      "expr": "v(ptat)[length(v(ptat))-1]",
+      "unit": "V",
+      "limits": {
+        "min": 0.3,
+        "max": 2.6
+      }
+    },
+    {
+      "name": "guard_ctat",
+      "expr": "v(ctat)[length(v(ctat))-1]",
+      "unit": "V",
+      "limits": {
+        "min": 0.2,
+        "max": 1.1
+      }
+    },
+    {
+      "name": "guard_na",
+      "expr": "v(xdut.na)[length(v(xdut.na))-1]",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      }
+    },
+    {
+      "name": "guard_nb",
+      "expr": "v(xdut.nb)[length(v(xdut.nb))-1]",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      }
+    },
+    {
+      "name": "guard_na_nb_diff",
+      "expr": "abs(guard_na - guard_nb)",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.1
+      }
+    },
+    {
+      "name": "guard_isup",
+      "expr": "-i(v1)[length(i(v1))-1]",
+      "unit": "A",
+      "limits": {
+        "min": 1e-08,
+        "max": 5e-05
+      }
+    },
+    {
+      "name": "guard_bias_ok",
+      "expr": "v(bias_ok)[length(v(bias_ok))-1]",
+      "unit": "V",
+      "limits": {
+        "min": 2.0,
+        "max": 3.7
+      }
+    },
+    {
+      "name": "guard_ptat_settled",
+      "expr": "abs(guard_ptat - v(ptat)[length(v(ptat))-101])",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      }
+    },
+    {
+      "name": "guard_ctat_settled",
+      "expr": "abs(guard_ctat - v(ctat)[length(v(ctat))-101])",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      }
+    }
+  ],
+  "options": {
+    "timeout_s": 1800,
+    "keep_artifacts": true,
+    "waveforms": true,
+    "save_vectors": [
+      "v(ptat)",
+      "v(ctat)",
+      "v(vdd)",
+      "i(v1)",
+      "v(ibias)",
+      "v(bias_ok)",
+      "v(xdut.na)",
+      "v(xdut.nb)"
+    ]
+  },
+  "batch": {
+    "runner_version_check": "warn",
+    "capacity_wait_s": 600.0
+  }
+}
