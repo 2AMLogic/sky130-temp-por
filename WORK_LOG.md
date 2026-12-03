@@ -7,8 +7,21 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
+## Entries
+
+### 2026-12-03
+
+- **PR #588**: fix(sim): render iq-top absent coverage from the stored record
+- **Issue #587** (closed): iq-top: remove split ABSENT constant and dead MODEL_LIB alias in run_iq_campaign.py so render_md() emits rec["absent_coverage"]
+
 ### 2026-12-02
 
+- **PR #584**: fix(sim): handle empty off-trend max in accuracy MC renderer
+- **PR #582**: refactor(sim): render Monte Carlo summaries from the assembled record
+- **PR #579**: refactor: retire LVS prefix exclusions and preserve subcircuit headers
+- **Issue #583** (closed): Accuracy Monte Carlo writer leaves only JSON when every fleet request is refused
+- **Issue #580** (closed): Remove nine redundant inputs from the accuracy Monte Carlo Markdown renderer
+- **Issue #535** (closed): Retire unused lvs.drop_prefixes and leftover .subckt default stripping from compose-cell.py
 - **PR #577**: refactor(sim): move the pnp-mismatch MC helpers from sim_common into the runner
 - **Issue #574** (closed): Move single-caller pnp-mismatch MC helpers out of sim_common.py into run_pnp_mismatch.py
 

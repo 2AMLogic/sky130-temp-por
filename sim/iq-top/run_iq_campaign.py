@@ -47,7 +47,6 @@ SLUG = "iq-top"
 MANIFEST = HERE / "experiment.json"
 DUT_NETLIST = sim_common.DUT_NETLIST
 BUILD = REPO_ROOT / "sim" / "build" / SLUG
-MODEL_LIB = sim_common.MODEL_LIB
 STATES = ["por-iq", "iq-total"]
 STATE_TAG = {"por-iq": "por", "iq-total": "total"}
 
@@ -400,22 +399,13 @@ def render_md(rec: dict) -> str:
     for t in rec["temp_iq"].values():
         L.append(f"| {t['id']} | {t['status']} | {ua(t.get('temp_iq_a'))} | {ua(t.get('temp_core_attrib_delta_a'))} | {t.get('reason', '')} |")
     L += ["", "## Absent coverage (stated, not hidden)"]
-    L += [f"- {a}" for a in ABSENT]
+    L += [f"- {a}" for a in rec["absent_coverage"]]
     L += [""] + sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_campaign.py")
     return "\n".join(L)
 
 
-ABSENT = [
-    "Constant-VDD settled current only: supply-ramp behavior (inrush, release timing) is sim/supply-ramp-top, not measured here.",
-    "No ll/hh passive-skew axis and no mismatch Monte Carlo: this is the {tt,ss,ff,sf,fs} x temperature x supply corner grid only.",
-    "PTAT/CTAT are left open (no output buffer exists), so no sensor-output load current is included in temp-iq.",
-    "MASSIST's current is inside the por_output_chain attribution; it is not separated from the rest of that sub-cell here.",
-    "No numeric ceiling is proposed; a follow-on decision record would use these records as evidence (DR-003 TBD-4/5/6).",
-]
-
-
 def absent(pdk_d: dict) -> list[str]:
-    """`ABSENT` plus the one limitation that depends on what this run observed.
+    """Five static limitations plus the one that depends on what this run observed.
 
     The PDK entry used to be a literal claiming the runner never reports its PDK commit.
     It does report one -- so the claim was stated, not observed, and went stale into
@@ -426,7 +416,12 @@ def absent(pdk_d: dict) -> list[str]:
     the commit comparison does not establish and closes on the evidence this record
     does have: the local cross-check.
     """
-    return ABSENT + [
+    return [
+        "Constant-VDD settled current only: supply-ramp behavior (inrush, release timing) is sim/supply-ramp-top, not measured here.",
+        "No ll/hh passive-skew axis and no mismatch Monte Carlo: this is the {tt,ss,ff,sf,fs} x temperature x supply corner grid only.",
+        "PTAT/CTAT are left open (no output buffer exists), so no sensor-output load current is included in temp-iq.",
+        "MASSIST's current is inside the por_output_chain attribution; it is not separated from the rest of that sub-cell here.",
+        "No numeric ceiling is proposed; a follow-on decision record would use these records as evidence (DR-003 TBD-4/5/6).",
         sim_common.fleet_pdk_sentence(
             pdk_d, "agreement with the local cross-check is this record's only evidence"
                    " on the library itself"),
