@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "kind": "t1-attestation-inventory",
+  "t1_item": 8,
+  "description": "T1 item 8: the block-level characterization report (docs/characterization-report.md) mapped, row by row, to the committed klt envelopes its verdict rests on. spec_rows is the union of the row ids the block manifest declares for items 5 and 6 (manifests/sky130-temp-por.json, #458), in README table order, each row once; a row that issue leaves uncovered stays declared here and fails its `citation` check until an envelope exists for it -- the gap is kept visible, never dropped. citations names only envelopes the manifest itself cites for items 5 and 6: the real-bias-core primary comparator sweep and the klt yield report for `por-thresholds`, and the eight as-drawn ramp-rate envelopes for `supply-ramp`, so item 8 and the graded rows never disagree about which envelope backs a row. The klt sim envelopes are observation-only (no measurement with a limit): the thresholds and the ramp transition verdicts are extracted from their waveforms by the harness, so a citation here binds the report to the run, not to a limit check. envelope_checks: at the pinned klt 0.9.2 neither `klt sim` nor `klt yield` has a `--check` mode (`klt sim --check` first ships after 0.9.2, klayout-tools#5821, and re-hashes the gitignored sim/build/ closure path rather than the committed snapshot), so the klt yield report names the repo's record -> sample set -> report consistency test, and each klt sim envelope names the repo's citation freshness gate, manifests/check-citations.py, which re-hashes every artifact a manifest citation recorded a hash for and confirms these envelopes are readable as the manifest cites them; it re-hashes nothing inside a klt sim envelope. See manifests/README.md.",
+  "report": "docs/characterization-report.md",
+  "spec_rows": [
+    "operating-temperature",
+    "temperature-error",
+    "sensor-output",
+    "por-thresholds",
+    "por-hysteresis",
+    "supply",
+    "iq",
+    "supply-ramp"
+  ],
+  "citations": {
+    "operating-temperature": [],
+    "temperature-error": [],
+    "sensor-output": [],
+    "por-thresholds": [
+      "manifests/yield/por-thresholds-vup-a21a8ca0/report.json",
+      "sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json"
+    ],
+    "por-hysteresis": [],
+    "supply": [],
+    "iq": [],
+    "supply-ramp": [
+      "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1000/klt-report.json",
+      "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r10000/klt-report.json",
+      "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r100000/klt-report.json",
+      "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1e06/klt-report.json",
+      "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json",
+      "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r5000/klt-report.json",
+      "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r50000/klt-report.json",
+      "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500000/klt-report.json"
+    ]
+  },
+  "envelope_checks": {
+    "manifests/yield/por-thresholds-vup-a21a8ca0/report.json": {
+      "argv": [
+        "python3",
+        "-I",
+        "manifests/yield/test_build_por_thresholds_vup_samples.py"
+      ]
+    },
+    "sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    },
+    "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1000/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    },
+    "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r10000/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    },
+    "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r100000/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    },
+    "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1e06/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    },
+    "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    },
+    "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r5000/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    },
+    "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r50000/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    },
+    "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500000/klt-report.json": {
+      "argv": [
+        "python3",
+        "manifests/check-citations.py",
+        "manifests/sky130-temp-por.json"
+      ]
+    }
+  }
+}
