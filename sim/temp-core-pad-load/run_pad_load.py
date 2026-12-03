@@ -351,7 +351,7 @@ def render_md(rec: dict) -> str:
           + (" (working tree dirty at run time)" if rec["git"]["dirty"] else " (clean working tree)"),
           f"- **Fleet job**: `{rec['batch']['job_id']}` ({rec['batch']['lifecycle']} {rec['batch']['instance_type']}, state {rec['batch']['state']}); "
           f"report status `{rec['batch']['outcome']}`, {rec['batch']['corner_count']} units, capacity wait {rec['batch']['capacity_wait_s']:g} s",
-          "", "## Verdict", "", rec["verdict"], "",
+          "", "## Verdict", "", rec["verdict"].rstrip(), "",
           "## Loads and results", "",
           "Every load is an ideal resistor and capacitor from the pad to VSS. The reference is the `ref` case "
           "(1 TOhm / 0 F on both pads) at the same operating point, stimulus and sample time. "

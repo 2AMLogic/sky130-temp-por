@@ -10,7 +10,10 @@ against the `sensor-output` row; #599 owns that citation once #137 releases a li
 Read the newest `records/<id>.md` for results. Records are append-only: a re-run mints a
 new id and a correction names what it supersedes (`--supersedes`).
 
-## Measured: record `20261203-202913-9678aff2` (fleet job `klt-sim-e89afa5ff79f`)
+## Measured pad loading
+
+The [corrected record](records/20261203-211141-df3355b8.md) uses the nine cases from fleet job
+`klt-sim-e89afa5ff79f` and supersedes [the original record](records/20261203-202913-9678aff2.md).
 
 Eight of nine cases sit on a usable operating point. Against the 1 TΩ / 0 F reference
 (PTAT 1.4140905 V, CTAT 0.6582613 V at tt / 27 °C / 3.3 V):
@@ -119,8 +122,12 @@ and are stored through `sim/bin/evidence_store.py` into the fleet artifact store
 keeps `records/<id>.{md,json}`, `netlist-snapshots/<id>/{netlist.spice,request.json}`,
 and the `manifests/artifacts/temp-core-pad-load-<id>.{manifest.json,summary.md}` pair.
 
-Check the stored bytes with
-`klt artifact verify manifests/artifacts/temp-core-pad-load-<id>.manifest.json`.
+Check the stored bytes using the manifest linked by the selected record. A metadata
+correction points to the original fleet job’s artifacts.
+
+```bash
+klt artifact verify manifests/artifacts/temp-core-pad-load-20261203-202913-9678aff2.manifest.json
+```
 
 ## Layout
 
