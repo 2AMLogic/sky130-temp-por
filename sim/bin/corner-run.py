@@ -25,6 +25,13 @@ is an error quoting klt verbatim; there is no local fallback.
 
 The runner never edits or deletes an existing record: it refuses to start if
 the record id it would mint already exists on disk.
+
+A measurement that declares a `spec_row` (DR-009) is graded by klt itself: the
+request carries its bounds as `limits` and the row id as `spec_row`, so the
+fleet envelope can be cited for that row. Such a campaign submits exactly one
+request and preserves the klt netlist, request and report under
+sim/<experiment>/netlist-snapshots/<record-id>/ (the report as klt-report.json);
+the raw corner logs still go to the artifact store.
 """
 
 from __future__ import annotations
@@ -223,6 +230,11 @@ class Measurement:
     # that produces this measurement's vectors. Only matters for a deck with more
     # than one analysis (two dc sweeps): each sweep is its own request.
     analysis: int = 0
+    # The spec row this measurement grades. Set, the request carries the bounds as
+    # klt `limits` and the row id as `spec_row`, so klt grades the measurement and
+    # `klt signoff` derives the row's coverage from the envelope. Unset, the
+    # measurement is an observation this harness grades (every earlier campaign).
+    spec_row: str = ""
 
 
 @dataclass
@@ -251,6 +263,17 @@ def load_experiment(path: Path) -> Experiment:
             raise HarnessError(f"{manifest}: missing required key {key!r}")
     exp = Experiment(dir=exp_dir, raw=raw)
     exp.measurements = [Measurement(**m) for m in raw["measurements"]]
+    for m in exp.measurements:
+        if not m.spec_row:
+            continue
+        if not isinstance(m.spec_row, str) or not m.spec_row.strip():
+            raise HarnessError(f"{manifest}: measurement {m.name!r}: spec_row must be a non-empty string")
+        if m.min is None and m.max is None:
+            raise HarnessError(
+                f"{manifest}: measurement {m.name!r} declares spec_row {m.spec_row!r} but no min/max: "
+                "klt signoff credits a row only from a tagged measurement that carries a limit, "
+                "so the tag would grade nothing"
+            )
     if not exp.schematic.is_file():
         raise HarnessError(f"{manifest}: schematic not found: {exp.schematic}")
     return exp
@@ -532,6 +555,42 @@ def sweep_units(exp: Experiment) -> list[SweepUnit]:
     return units
 
 
+def request_measurement(m: Measurement, helpers: dict[str, str]) -> dict:
+    """One `measurements[]` entry of the klt request.
+
+    An untagged measurement goes as before: name, expression and optional unit,
+    an observation this harness grades. A measurement that declares a `spec_row`
+    also carries its declared bounds as `limits` and the row id as `spec_row`, so
+    klt grades it and the envelope can cite the row (`load_experiment` refuses a
+    tag without a bound).
+    """
+    entry: dict = {"name": MEAS_PREFIX + m.name, "expr": request_expr(m.expr, helpers)}
+    if m.unit:
+        entry["unit"] = m.unit
+    if m.spec_row:
+        entry["limits"] = {k: v for k, v in (("min", m.min), ("max", m.max)) if v is not None}
+        entry["spec_row"] = m.spec_row
+    return entry
+
+
+def declares_spec_rows(exp: Experiment) -> bool:
+    """Whether any measurement grades a spec row.
+
+    Such a campaign's klt envelope is citable evidence, so the run preserves it
+    in the tree instead of only in the artifact store (`preserve_envelope`).
+    """
+    return any(m.spec_row for m in exp.measurements)
+
+
+def spec_row_map(exp: Experiment) -> dict[str, list[str]]:
+    """`{spec row id: [the manifest measurements that grade it]}`, in manifest order."""
+    out: dict[str, list[str]] = {}
+    for m in exp.measurements:
+        if m.spec_row:
+            out.setdefault(m.spec_row, []).append(m.name)
+    return out
+
+
 def build_batch_request(
     exp: Experiment,
     pdk: Pdk,
@@ -571,14 +630,7 @@ def build_batch_request(
         "models": {"pdk": pdk.variant, "lib": pdk.pin["ngspice_lib"]},
         "corners": corners,
         "analysis": analysis,
-        "measurements": [
-            {
-                "name": MEAS_PREFIX + m.name,
-                "expr": request_expr(m.expr, helpers),
-                **({"unit": m.unit} if m.unit else {}),
-            }
-            for m in unit.measurements
-        ],
+        "measurements": [request_measurement(m, helpers) for m in unit.measurements],
         "options": {"timeout_s": timeout, "keep_artifacts": True},
     }
     if backend == "batch":
@@ -728,6 +780,61 @@ def write_batch_corner_log(res: dict, log_path: Path) -> None:
     for d in res["diagnostics"]:
         lines.append(f"# diagnostic [{d.get('severity')}] {d.get('code')}: {d.get('message')}")
     log_path.write_text("\n".join(lines) + "\n")
+
+
+# What one klt invocation leaves under its run subdir. A spec-row campaign preserves
+# the first three in the tree (the klt report as `klt-report.json`); klt.stderr is
+# fleet transport chatter and always goes to the artifact store.
+RUN_FILES = ("netlist.spice", "request.json", "report.json", "klt.stderr")
+PRESERVED_NAMES = {"netlist.spice": "netlist.spice", "request.json": "request.json", "report.json": "klt-report.json"}
+
+
+def stage_run_files(
+    plan: list[tuple[SweepUnit, list[Corner], str, dict]], run_dir: Path, corners_dir: Path, preserve_envelope: bool
+) -> None:
+    """Scrub klt's own files into the artifact-store stage dir.
+
+    All four for a harness-graded campaign, as before. A spec-row campaign stages only
+    `klt.stderr`: the other three are preserved in the tree by `preserve_envelope`, and
+    a preserved file that was also a stored object of the same experiment fails
+    `.github/scripts/check_artifact_manifests.py`.
+    """
+    for _, _, subdir, _ in plan:
+        for name in RUN_FILES:
+            if preserve_envelope and name in PRESERVED_NAMES:
+                continue
+            src = run_dir / subdir / name
+            if src.is_file():
+                dst = corners_dir / subdir / name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(sim_common.scrub(src.read_text(), run_dir, REPO_ROOT))
+
+
+def preserve_envelope(
+    plan: list[tuple[SweepUnit, list[Corner], str, dict]], run_dir: Path, envelope_dir: Path
+) -> dict[str, Path]:
+    """Preserve the run's klt netlist, request and report under `envelope_dir/<subdir>/`.
+
+    They land in the append-only `netlist-snapshots/` tree as the citable evidence a
+    spec-row campaign exists to produce: the report as `klt-report.json`. The netlist
+    is written byte-exact, so it hashes to the envelope's
+    `provenance.input.content_hash`; the other two are scrubbed. Returns the preserved
+    paths by source name.
+    """
+    preserved: dict[str, Path] = {}
+    for _, _, subdir, _ in plan:
+        for name, kept in PRESERVED_NAMES.items():
+            src = run_dir / subdir / name
+            if not src.is_file():
+                continue
+            dst = envelope_dir / subdir / kept
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if name == "netlist.spice":
+                dst.write_bytes(src.read_bytes())
+            else:
+                dst.write_text(sim_common.scrub(src.read_text(), run_dir, REPO_ROOT))
+            preserved[name] = dst
+    return preserved
 
 
 def submit_batch(
@@ -970,6 +1077,12 @@ def render_record(record: dict) -> str:
         )
     lines.append(f"- **Statistical convention**: {r['experiment']['statistical_convention']}")
 
+    rows = r.get("spec_rows") or {}
+    if rows:
+        lines.append("- **Spec rows declared** (each measurement graded by klt against its window):")
+        for row, names in rows.items():
+            lines.append(f"  - `{row}` <- {', '.join(f'`{n}`' for n in names)}")
+
     lines.append("- **Result**:")
     for res in r["corners"]:
         parts = []
@@ -995,15 +1108,20 @@ def render_record(record: dict) -> str:
         )
     lines.append(f"  - **Overall: {'PASS' if r['overall_pass'] else 'FAIL'}**")
 
-    lines += sim_common.record_footer_lines(
-        r, "sim/bin/corner-run.py", nested=True, links=[
-            ("Testbench", r["links"]["testbench"]),
-            ("Netlist snapshot", r["links"]["netlist_snapshot"]),
-            ("Raw per-corner logs (artifact store manifest)", r["links"]["artifact_manifest"]),
-            ("Stored-object summary", r["links"]["artifact_summary"]),
-            ("Machine-readable record", r["links"]["json"]),
-            ("Experiment manifest", r["links"]["manifest"]),
-        ])
+    links = [("Testbench", r["links"]["testbench"]), ("Netlist snapshot", r["links"]["netlist_snapshot"])]
+    if r["links"].get("klt_envelope"):
+        links += [
+            ("klt envelope (preserved in the tree)", r["links"]["klt_envelope"]),
+            ("klt request as submitted", r["links"]["klt_request"]),
+            ("Netlist klt hashed", r["links"]["klt_netlist"]),
+        ]
+    links += [
+        ("Raw per-corner logs (artifact store manifest)", r["links"]["artifact_manifest"]),
+        ("Stored-object summary", r["links"]["artifact_summary"]),
+        ("Machine-readable record", r["links"]["json"]),
+        ("Experiment manifest", r["links"]["manifest"]),
+    ]
+    lines += sim_common.record_footer_lines(r, "sim/bin/corner-run.py", nested=True, links=links)
     return "\n".join(lines)
 
 
@@ -1134,15 +1252,20 @@ def main(argv: list[str]) -> int:
     records_dir = exp.dir / "records"
     snapshots_dir = exp.dir / "netlist-snapshots"
     # New runs stage raw logs in git-ignored scratch and store them in the
-    # fleet artifact store; only the manifest + summary are committed.
+    # fleet artifact store; the manifest + summary are committed, and a spec-row
+    # campaign also preserves its klt envelope under netlist-snapshots/.
     corners_dir = evidence_store.stage_dir_for(exp.slug, record_id)
     art_manifest = evidence_store.manifest_path(exp.slug, record_id)
     record_md = records_dir / f"{record_id}.md"
     record_json = records_dir / f"{record_id}.json"
     snapshot = snapshots_dir / f"{record_id}.spice"
+    # A spec-row campaign keeps its klt envelope in the tree beside the snapshot.
+    row_campaign = declares_spec_rows(exp)
+    envelope_dir = snapshots_dir / record_id if row_campaign else None
 
     sim_common.refuse_existing(
-        (record_md, record_json, snapshot, corners_dir, art_manifest)
+        (record_md, record_json, snapshot, corners_dir, art_manifest,
+         *([envelope_dir] if envelope_dir else []))
     )
 
     if not args.dry_run:
@@ -1179,6 +1302,11 @@ def main(argv: list[str]) -> int:
                 (unit, group, subdir,
                  build_batch_request(exp, pdk, group, args.timeout, args.wait_for_capacity, unit, backend))
             )
+    if row_campaign and len(plan) != 1:
+        raise HarnessError(
+            f"{exp.slug}: a spec-row campaign preserves one klt envelope per record, and this "
+            f"selection is {len(plan)} request(s); submit the grid as one fleet request"
+        )
     if args.dry_run:
         print(f"\n-- klt sim request(s) ({len(plan)}; backend {backend}) --")
         for unit, group, subdir, request in plan:
@@ -1214,13 +1342,7 @@ def main(argv: list[str]) -> int:
             f"[{i:>3}/{len(matrix)}] {res['corner_id']:<20} "
             f"{'PASS' if res['pass'] else 'FAIL'}  {summary}"
         )
-    for _, _, subdir, _ in plan:
-        for name in ("netlist.spice", "request.json", "report.json", "klt.stderr"):
-            src = run_dir / subdir / name
-            if src.is_file():
-                dst = corners_dir / subdir / name
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_text(sim_common.scrub(src.read_text(), run_dir, REPO_ROOT))
+    stage_run_files(plan, run_dir, corners_dir, row_campaign)
 
     spreads = spread_checks(exp, results)
     overall = all(r["pass"] for r in results) and all(s["pass"] for s in spreads)
@@ -1232,6 +1354,7 @@ def main(argv: list[str]) -> int:
     except evidence_store.StoreError as err:
         raise HarnessError(f"evidence not stored, nothing committed: {err}")
 
+    preserved = preserve_envelope(plan, run_dir, envelope_dir) if envelope_dir else {}
     snapshot.parent.mkdir(parents=True, exist_ok=True)
     snapshot.write_text("\n".join(body) + "\n.end\n")
 
@@ -1287,6 +1410,15 @@ def main(argv: list[str]) -> int:
             "testbench": str(exp.schematic.relative_to(REPO_ROOT)),
             "manifest": str((exp.dir / "experiment.json").relative_to(REPO_ROOT)),
             "netlist_snapshot": str(snapshot.relative_to(REPO_ROOT)),
+            **(
+                {
+                    "klt_envelope": str(preserved["report.json"].relative_to(REPO_ROOT)),
+                    "klt_request": str(preserved["request.json"].relative_to(REPO_ROOT)),
+                    "klt_netlist": str(preserved["netlist.spice"].relative_to(REPO_ROOT)),
+                }
+                if preserved
+                else {}
+            ),
             "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
             "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
             "json": str(record_json.relative_to(REPO_ROOT)),
@@ -1295,6 +1427,8 @@ def main(argv: list[str]) -> int:
     }
 
     record["backend"] = backend
+    if row_campaign:
+        record["spec_rows"] = spec_row_map(exp)
     if fleet is not None:
         record["batch"] = fleet["batch"]
     else:
