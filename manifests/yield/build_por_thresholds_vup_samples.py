@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -72,6 +73,18 @@ def corner_label(request: dict) -> str:
     return f"{request['process']}/{int(request['temperature_c'])}C"
 
 
+_MC_SUFFIX = re.compile(r"/mc\d+$")
+
+
+def origin_corner(corner_id: str) -> str:
+    """The operating corner a draw came from: its id minus the `/mc<n>` index.
+
+    `klt yield` reads each `source_corners` entry as a distinct population and
+    warns of pooled worst-case yield; N draws of one corner are one population.
+    """
+    return _MC_SUFFIX.sub("", corner_id)
+
+
 def _samples(corner: dict, where: str) -> tuple[list[float], int, list[str]]:
     values: list[float] = []
     failed = 0
@@ -86,7 +99,9 @@ def _samples(corner: dict, where: str) -> tuple[list[float], int, list[str]]:
                 f"{where}: sample {s.get('sample')} is valid but carries no "
                 f"numeric vup ({vup!r}); refusing to build a sample set from it")
         values.append(float(vup))
-        ids.append(str(s.get("corner_id")))
+        origin = origin_corner(str(s.get("corner_id")))
+        if origin not in ids:
+            ids.append(origin)
     return values, failed, ids
 
 

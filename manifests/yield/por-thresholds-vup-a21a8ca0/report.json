@@ -76,26 +76,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "tt_mm/3.630V/-40C/mc0",
-        "tt_mm/3.630V/-40C/mc1",
-        "tt_mm/3.630V/-40C/mc2",
-        "tt_mm/3.630V/-40C/mc3",
-        "tt_mm/3.630V/-40C/mc4",
-        "tt_mm/3.630V/-40C/mc5",
-        "tt_mm/3.630V/-40C/mc6",
-        "tt_mm/3.630V/-40C/mc7",
-        "tt_mm/3.630V/-40C/mc8",
-        "tt_mm/3.630V/-40C/mc9",
-        "tt_mm/3.630V/-40C/mc10",
-        "tt_mm/3.630V/-40C/mc11",
-        "tt_mm/3.630V/-40C/mc12",
-        "tt_mm/3.630V/-40C/mc13",
-        "tt_mm/3.630V/-40C/mc14",
-        "tt_mm/3.630V/-40C/mc15",
-        "tt_mm/3.630V/-40C/mc16",
-        "tt_mm/3.630V/-40C/mc17",
-        "tt_mm/3.630V/-40C/mc18",
-        "tt_mm/3.630V/-40C/mc19"
+        "tt_mm/3.630V/-40C"
       ],
       "distribution": {
         "model": "normal",
@@ -171,8 +152,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_tt_n40C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_tt_n40C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_tt_n40C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_tt_n40C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -188,26 +168,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "tt_mm/3.630V/27C/mc0",
-        "tt_mm/3.630V/27C/mc1",
-        "tt_mm/3.630V/27C/mc2",
-        "tt_mm/3.630V/27C/mc3",
-        "tt_mm/3.630V/27C/mc4",
-        "tt_mm/3.630V/27C/mc5",
-        "tt_mm/3.630V/27C/mc6",
-        "tt_mm/3.630V/27C/mc7",
-        "tt_mm/3.630V/27C/mc8",
-        "tt_mm/3.630V/27C/mc9",
-        "tt_mm/3.630V/27C/mc10",
-        "tt_mm/3.630V/27C/mc11",
-        "tt_mm/3.630V/27C/mc12",
-        "tt_mm/3.630V/27C/mc13",
-        "tt_mm/3.630V/27C/mc14",
-        "tt_mm/3.630V/27C/mc15",
-        "tt_mm/3.630V/27C/mc16",
-        "tt_mm/3.630V/27C/mc17",
-        "tt_mm/3.630V/27C/mc18",
-        "tt_mm/3.630V/27C/mc19"
+        "tt_mm/3.630V/27C"
       ],
       "distribution": {
         "model": "normal",
@@ -283,8 +244,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_tt_27C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_tt_27C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_tt_27C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_tt_27C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -300,26 +260,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "tt_mm/3.630V/125C/mc0",
-        "tt_mm/3.630V/125C/mc1",
-        "tt_mm/3.630V/125C/mc2",
-        "tt_mm/3.630V/125C/mc3",
-        "tt_mm/3.630V/125C/mc4",
-        "tt_mm/3.630V/125C/mc5",
-        "tt_mm/3.630V/125C/mc6",
-        "tt_mm/3.630V/125C/mc7",
-        "tt_mm/3.630V/125C/mc8",
-        "tt_mm/3.630V/125C/mc9",
-        "tt_mm/3.630V/125C/mc10",
-        "tt_mm/3.630V/125C/mc11",
-        "tt_mm/3.630V/125C/mc12",
-        "tt_mm/3.630V/125C/mc13",
-        "tt_mm/3.630V/125C/mc14",
-        "tt_mm/3.630V/125C/mc15",
-        "tt_mm/3.630V/125C/mc16",
-        "tt_mm/3.630V/125C/mc17",
-        "tt_mm/3.630V/125C/mc18",
-        "tt_mm/3.630V/125C/mc19"
+        "tt_mm/3.630V/125C"
       ],
       "distribution": {
         "model": "normal",
@@ -395,8 +336,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_tt_125C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_tt_125C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_tt_125C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_tt_125C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -412,26 +352,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "ss_mm/3.630V/-40C/mc0",
-        "ss_mm/3.630V/-40C/mc1",
-        "ss_mm/3.630V/-40C/mc2",
-        "ss_mm/3.630V/-40C/mc3",
-        "ss_mm/3.630V/-40C/mc4",
-        "ss_mm/3.630V/-40C/mc5",
-        "ss_mm/3.630V/-40C/mc6",
-        "ss_mm/3.630V/-40C/mc7",
-        "ss_mm/3.630V/-40C/mc8",
-        "ss_mm/3.630V/-40C/mc9",
-        "ss_mm/3.630V/-40C/mc10",
-        "ss_mm/3.630V/-40C/mc11",
-        "ss_mm/3.630V/-40C/mc12",
-        "ss_mm/3.630V/-40C/mc13",
-        "ss_mm/3.630V/-40C/mc14",
-        "ss_mm/3.630V/-40C/mc15",
-        "ss_mm/3.630V/-40C/mc16",
-        "ss_mm/3.630V/-40C/mc17",
-        "ss_mm/3.630V/-40C/mc18",
-        "ss_mm/3.630V/-40C/mc19"
+        "ss_mm/3.630V/-40C"
       ],
       "distribution": {
         "model": "normal",
@@ -507,8 +428,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_ss_n40C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_ss_n40C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_ss_n40C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_ss_n40C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -524,26 +444,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "ss_mm/3.630V/27C/mc0",
-        "ss_mm/3.630V/27C/mc1",
-        "ss_mm/3.630V/27C/mc2",
-        "ss_mm/3.630V/27C/mc3",
-        "ss_mm/3.630V/27C/mc4",
-        "ss_mm/3.630V/27C/mc5",
-        "ss_mm/3.630V/27C/mc6",
-        "ss_mm/3.630V/27C/mc7",
-        "ss_mm/3.630V/27C/mc8",
-        "ss_mm/3.630V/27C/mc9",
-        "ss_mm/3.630V/27C/mc10",
-        "ss_mm/3.630V/27C/mc11",
-        "ss_mm/3.630V/27C/mc12",
-        "ss_mm/3.630V/27C/mc13",
-        "ss_mm/3.630V/27C/mc14",
-        "ss_mm/3.630V/27C/mc15",
-        "ss_mm/3.630V/27C/mc16",
-        "ss_mm/3.630V/27C/mc17",
-        "ss_mm/3.630V/27C/mc18",
-        "ss_mm/3.630V/27C/mc19"
+        "ss_mm/3.630V/27C"
       ],
       "distribution": {
         "model": "normal",
@@ -619,8 +520,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_ss_27C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_ss_27C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_ss_27C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_ss_27C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -636,26 +536,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "ss_mm/3.630V/125C/mc0",
-        "ss_mm/3.630V/125C/mc1",
-        "ss_mm/3.630V/125C/mc2",
-        "ss_mm/3.630V/125C/mc3",
-        "ss_mm/3.630V/125C/mc4",
-        "ss_mm/3.630V/125C/mc5",
-        "ss_mm/3.630V/125C/mc6",
-        "ss_mm/3.630V/125C/mc7",
-        "ss_mm/3.630V/125C/mc8",
-        "ss_mm/3.630V/125C/mc9",
-        "ss_mm/3.630V/125C/mc10",
-        "ss_mm/3.630V/125C/mc11",
-        "ss_mm/3.630V/125C/mc12",
-        "ss_mm/3.630V/125C/mc13",
-        "ss_mm/3.630V/125C/mc14",
-        "ss_mm/3.630V/125C/mc15",
-        "ss_mm/3.630V/125C/mc16",
-        "ss_mm/3.630V/125C/mc17",
-        "ss_mm/3.630V/125C/mc18",
-        "ss_mm/3.630V/125C/mc19"
+        "ss_mm/3.630V/125C"
       ],
       "distribution": {
         "model": "normal",
@@ -730,8 +611,7 @@
       },
       "status": "reported",
       "warnings": [
-        "measurement 'vup_ss_125C': N = 20 resolves the yield only to +/-0.1523 at 95% confidence; 3458 samples are needed for the requested +/-0.01",
-        "measurement 'vup_ss_125C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_ss_125C': N = 20 resolves the yield only to +/-0.1523 at 95% confidence; 3458 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -747,26 +627,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "ff_mm/3.630V/-40C/mc0",
-        "ff_mm/3.630V/-40C/mc1",
-        "ff_mm/3.630V/-40C/mc2",
-        "ff_mm/3.630V/-40C/mc3",
-        "ff_mm/3.630V/-40C/mc4",
-        "ff_mm/3.630V/-40C/mc5",
-        "ff_mm/3.630V/-40C/mc6",
-        "ff_mm/3.630V/-40C/mc7",
-        "ff_mm/3.630V/-40C/mc8",
-        "ff_mm/3.630V/-40C/mc9",
-        "ff_mm/3.630V/-40C/mc10",
-        "ff_mm/3.630V/-40C/mc11",
-        "ff_mm/3.630V/-40C/mc12",
-        "ff_mm/3.630V/-40C/mc13",
-        "ff_mm/3.630V/-40C/mc14",
-        "ff_mm/3.630V/-40C/mc15",
-        "ff_mm/3.630V/-40C/mc16",
-        "ff_mm/3.630V/-40C/mc17",
-        "ff_mm/3.630V/-40C/mc18",
-        "ff_mm/3.630V/-40C/mc19"
+        "ff_mm/3.630V/-40C"
       ],
       "distribution": {
         "model": "normal",
@@ -841,8 +702,7 @@
       },
       "status": "reported",
       "warnings": [
-        "measurement 'vup_ff_n40C': N = 20 resolves the yield only to +/-0.1237 at 95% confidence; 1825 samples are needed for the requested +/-0.01",
-        "measurement 'vup_ff_n40C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_ff_n40C': N = 20 resolves the yield only to +/-0.1237 at 95% confidence; 1825 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -858,26 +718,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "ff_mm/3.630V/27C/mc0",
-        "ff_mm/3.630V/27C/mc1",
-        "ff_mm/3.630V/27C/mc2",
-        "ff_mm/3.630V/27C/mc3",
-        "ff_mm/3.630V/27C/mc4",
-        "ff_mm/3.630V/27C/mc5",
-        "ff_mm/3.630V/27C/mc6",
-        "ff_mm/3.630V/27C/mc7",
-        "ff_mm/3.630V/27C/mc8",
-        "ff_mm/3.630V/27C/mc9",
-        "ff_mm/3.630V/27C/mc10",
-        "ff_mm/3.630V/27C/mc11",
-        "ff_mm/3.630V/27C/mc12",
-        "ff_mm/3.630V/27C/mc13",
-        "ff_mm/3.630V/27C/mc14",
-        "ff_mm/3.630V/27C/mc15",
-        "ff_mm/3.630V/27C/mc16",
-        "ff_mm/3.630V/27C/mc17",
-        "ff_mm/3.630V/27C/mc18",
-        "ff_mm/3.630V/27C/mc19"
+        "ff_mm/3.630V/27C"
       ],
       "distribution": {
         "model": "normal",
@@ -953,8 +794,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_ff_27C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_ff_27C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_ff_27C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_ff_27C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -970,26 +810,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "ff_mm/3.630V/125C/mc0",
-        "ff_mm/3.630V/125C/mc1",
-        "ff_mm/3.630V/125C/mc2",
-        "ff_mm/3.630V/125C/mc3",
-        "ff_mm/3.630V/125C/mc4",
-        "ff_mm/3.630V/125C/mc5",
-        "ff_mm/3.630V/125C/mc6",
-        "ff_mm/3.630V/125C/mc7",
-        "ff_mm/3.630V/125C/mc8",
-        "ff_mm/3.630V/125C/mc9",
-        "ff_mm/3.630V/125C/mc10",
-        "ff_mm/3.630V/125C/mc11",
-        "ff_mm/3.630V/125C/mc12",
-        "ff_mm/3.630V/125C/mc13",
-        "ff_mm/3.630V/125C/mc14",
-        "ff_mm/3.630V/125C/mc15",
-        "ff_mm/3.630V/125C/mc16",
-        "ff_mm/3.630V/125C/mc17",
-        "ff_mm/3.630V/125C/mc18",
-        "ff_mm/3.630V/125C/mc19"
+        "ff_mm/3.630V/125C"
       ],
       "distribution": {
         "model": "normal",
@@ -1065,8 +886,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_ff_125C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_ff_125C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_ff_125C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_ff_125C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -1082,26 +902,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "sf_mm/3.630V/-40C/mc0",
-        "sf_mm/3.630V/-40C/mc1",
-        "sf_mm/3.630V/-40C/mc2",
-        "sf_mm/3.630V/-40C/mc3",
-        "sf_mm/3.630V/-40C/mc4",
-        "sf_mm/3.630V/-40C/mc5",
-        "sf_mm/3.630V/-40C/mc6",
-        "sf_mm/3.630V/-40C/mc7",
-        "sf_mm/3.630V/-40C/mc8",
-        "sf_mm/3.630V/-40C/mc9",
-        "sf_mm/3.630V/-40C/mc10",
-        "sf_mm/3.630V/-40C/mc11",
-        "sf_mm/3.630V/-40C/mc12",
-        "sf_mm/3.630V/-40C/mc13",
-        "sf_mm/3.630V/-40C/mc14",
-        "sf_mm/3.630V/-40C/mc15",
-        "sf_mm/3.630V/-40C/mc16",
-        "sf_mm/3.630V/-40C/mc17",
-        "sf_mm/3.630V/-40C/mc18",
-        "sf_mm/3.630V/-40C/mc19"
+        "sf_mm/3.630V/-40C"
       ],
       "distribution": {
         "model": "normal",
@@ -1177,8 +978,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_sf_n40C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_sf_n40C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_sf_n40C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_sf_n40C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -1194,26 +994,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "sf_mm/3.630V/27C/mc0",
-        "sf_mm/3.630V/27C/mc1",
-        "sf_mm/3.630V/27C/mc2",
-        "sf_mm/3.630V/27C/mc3",
-        "sf_mm/3.630V/27C/mc4",
-        "sf_mm/3.630V/27C/mc5",
-        "sf_mm/3.630V/27C/mc6",
-        "sf_mm/3.630V/27C/mc7",
-        "sf_mm/3.630V/27C/mc8",
-        "sf_mm/3.630V/27C/mc9",
-        "sf_mm/3.630V/27C/mc10",
-        "sf_mm/3.630V/27C/mc11",
-        "sf_mm/3.630V/27C/mc12",
-        "sf_mm/3.630V/27C/mc13",
-        "sf_mm/3.630V/27C/mc14",
-        "sf_mm/3.630V/27C/mc15",
-        "sf_mm/3.630V/27C/mc16",
-        "sf_mm/3.630V/27C/mc17",
-        "sf_mm/3.630V/27C/mc18",
-        "sf_mm/3.630V/27C/mc19"
+        "sf_mm/3.630V/27C"
       ],
       "distribution": {
         "model": "normal",
@@ -1288,8 +1069,7 @@
       },
       "status": "reported",
       "warnings": [
-        "measurement 'vup_sf_27C': N = 20 resolves the yield only to +/-0.1237 at 95% confidence; 1825 samples are needed for the requested +/-0.01",
-        "measurement 'vup_sf_27C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_sf_27C': N = 20 resolves the yield only to +/-0.1237 at 95% confidence; 1825 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -1305,26 +1085,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "sf_mm/3.630V/125C/mc0",
-        "sf_mm/3.630V/125C/mc1",
-        "sf_mm/3.630V/125C/mc2",
-        "sf_mm/3.630V/125C/mc3",
-        "sf_mm/3.630V/125C/mc4",
-        "sf_mm/3.630V/125C/mc5",
-        "sf_mm/3.630V/125C/mc6",
-        "sf_mm/3.630V/125C/mc7",
-        "sf_mm/3.630V/125C/mc8",
-        "sf_mm/3.630V/125C/mc9",
-        "sf_mm/3.630V/125C/mc10",
-        "sf_mm/3.630V/125C/mc11",
-        "sf_mm/3.630V/125C/mc12",
-        "sf_mm/3.630V/125C/mc13",
-        "sf_mm/3.630V/125C/mc14",
-        "sf_mm/3.630V/125C/mc15",
-        "sf_mm/3.630V/125C/mc16",
-        "sf_mm/3.630V/125C/mc17",
-        "sf_mm/3.630V/125C/mc18",
-        "sf_mm/3.630V/125C/mc19"
+        "sf_mm/3.630V/125C"
       ],
       "distribution": {
         "model": "normal",
@@ -1400,8 +1161,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_sf_125C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_sf_125C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_sf_125C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_sf_125C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -1417,26 +1177,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "fs_mm/3.630V/-40C/mc0",
-        "fs_mm/3.630V/-40C/mc1",
-        "fs_mm/3.630V/-40C/mc2",
-        "fs_mm/3.630V/-40C/mc3",
-        "fs_mm/3.630V/-40C/mc4",
-        "fs_mm/3.630V/-40C/mc5",
-        "fs_mm/3.630V/-40C/mc6",
-        "fs_mm/3.630V/-40C/mc7",
-        "fs_mm/3.630V/-40C/mc8",
-        "fs_mm/3.630V/-40C/mc9",
-        "fs_mm/3.630V/-40C/mc10",
-        "fs_mm/3.630V/-40C/mc11",
-        "fs_mm/3.630V/-40C/mc12",
-        "fs_mm/3.630V/-40C/mc13",
-        "fs_mm/3.630V/-40C/mc14",
-        "fs_mm/3.630V/-40C/mc15",
-        "fs_mm/3.630V/-40C/mc16",
-        "fs_mm/3.630V/-40C/mc17",
-        "fs_mm/3.630V/-40C/mc18",
-        "fs_mm/3.630V/-40C/mc19"
+        "fs_mm/3.630V/-40C"
       ],
       "distribution": {
         "model": "normal",
@@ -1512,8 +1253,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_fs_n40C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_fs_n40C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_fs_n40C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_fs_n40C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -1529,26 +1269,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "fs_mm/3.630V/27C/mc0",
-        "fs_mm/3.630V/27C/mc1",
-        "fs_mm/3.630V/27C/mc2",
-        "fs_mm/3.630V/27C/mc3",
-        "fs_mm/3.630V/27C/mc4",
-        "fs_mm/3.630V/27C/mc5",
-        "fs_mm/3.630V/27C/mc6",
-        "fs_mm/3.630V/27C/mc7",
-        "fs_mm/3.630V/27C/mc8",
-        "fs_mm/3.630V/27C/mc9",
-        "fs_mm/3.630V/27C/mc10",
-        "fs_mm/3.630V/27C/mc11",
-        "fs_mm/3.630V/27C/mc12",
-        "fs_mm/3.630V/27C/mc13",
-        "fs_mm/3.630V/27C/mc14",
-        "fs_mm/3.630V/27C/mc15",
-        "fs_mm/3.630V/27C/mc16",
-        "fs_mm/3.630V/27C/mc17",
-        "fs_mm/3.630V/27C/mc18",
-        "fs_mm/3.630V/27C/mc19"
+        "fs_mm/3.630V/27C"
       ],
       "distribution": {
         "model": "normal",
@@ -1624,8 +1345,7 @@
       "status": "reported",
       "warnings": [
         "measurement 'vup_fs_27C': no sample fell outside the limits, so the empirical yield is bounded only from below -- \"at least 83.1567% at 95% confidence, N = 20\" is the honest statement, not \"100% yield\"",
-        "measurement 'vup_fs_27C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01",
-        "measurement 'vup_fs_27C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_fs_27C': N = 20 resolves the yield only to +/-0.0842 at 95% confidence; 183 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     },
@@ -1641,26 +1361,7 @@
         "max": 2.97
       },
       "source_corners": [
-        "fs_mm/3.630V/125C/mc0",
-        "fs_mm/3.630V/125C/mc1",
-        "fs_mm/3.630V/125C/mc2",
-        "fs_mm/3.630V/125C/mc3",
-        "fs_mm/3.630V/125C/mc4",
-        "fs_mm/3.630V/125C/mc5",
-        "fs_mm/3.630V/125C/mc6",
-        "fs_mm/3.630V/125C/mc7",
-        "fs_mm/3.630V/125C/mc8",
-        "fs_mm/3.630V/125C/mc9",
-        "fs_mm/3.630V/125C/mc10",
-        "fs_mm/3.630V/125C/mc11",
-        "fs_mm/3.630V/125C/mc12",
-        "fs_mm/3.630V/125C/mc13",
-        "fs_mm/3.630V/125C/mc14",
-        "fs_mm/3.630V/125C/mc15",
-        "fs_mm/3.630V/125C/mc16",
-        "fs_mm/3.630V/125C/mc17",
-        "fs_mm/3.630V/125C/mc18",
-        "fs_mm/3.630V/125C/mc19"
+        "fs_mm/3.630V/125C"
       ],
       "distribution": {
         "model": "normal",
@@ -1735,8 +1436,7 @@
       },
       "status": "reported",
       "warnings": [
-        "measurement 'vup_fs_125C': N = 20 resolves the yield only to +/-0.1237 at 95% confidence; 1825 samples are needed for the requested +/-0.01",
-        "measurement 'vup_fs_125C': samples were pooled across 20 originating corners; each corner is its own population, so the pooled estimate is a worst-case envelope rather than a distribution anyone sampled"
+        "measurement 'vup_fs_125C': N = 20 resolves the yield only to +/-0.1237 at 95% confidence; 1825 samples are needed for the requested +/-0.01"
       ],
       "spec_row": "por-thresholds"
     }

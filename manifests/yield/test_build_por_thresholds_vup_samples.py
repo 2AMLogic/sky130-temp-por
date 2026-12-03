@@ -92,7 +92,7 @@ class SampleSet(unittest.TestCase):
         self.assertEqual(m["samples"], [2.6, 2.7])
         self.assertEqual(m["failed_unmeasurable"], 1)
         self.assertEqual(m["errored"], 0)
-        self.assertEqual(len(m["source_corners"]), 2)
+        self.assertEqual(m["source_corners"], ["tt_mm/3.630V/-40C"])
 
     def test_a_valid_draw_without_a_number_is_refused(self):
         rec = record([corner("tt", -40, [sample(0, 2.6), sample(1, None)])])
