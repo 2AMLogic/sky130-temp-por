@@ -13,9 +13,11 @@ deck) into ``design/netlist/<cell>.spice``:
 * each sub-circuit also gets its own single-``.subckt`` file, so a testbench
   can target one half of the block without dragging in the rest.
 
-The export is deterministic: absolute paths that xschem records in ``sch_path``
-/ ``sym_path`` comments are rewritten repo-relative, so the same sources produce
-byte-identical netlists on any machine. ``--check`` re-runs the export into a
+The export is deterministic: ``klt netlist`` is invoked with
+``--relative-paths --no-provenance-header`` (:data:`KLT_FLAGS`), so the
+``sch_path``/``sym_path`` comments it writes are repo-relative and no
+toolchain-naming provenance line is written, and the same sources produce
+byte-identical netlists from any checkout. ``--check`` re-runs the export into a
 temporary directory and diffs it against what is committed; it fails if the
 committed netlists are stale, if the export is not reproducible, or if a
 pinout/port-order invariant is broken.
@@ -40,6 +42,13 @@ infrastructure:
   through it), so every pin refusal names the resolved tree
   (``pdk.dir``) rather than the ``variant``, which is ``sky130A`` on
   every install.
+ * **The normalization is delegated too**: instead of post-processing klt's
+   output locally (the ``normalize()`` issue #295 added), the export passes
+   ``--relative-paths --no-provenance-header`` and keeps only its two-line
+   header plus a single final newline (issue #504). That makes the committed
+   bytes depend on the klt build, so :func:`require_klt` refuses anything
+   below :data:`KLT_MIN_VERSION` -- the release that introduced both flags --
+   before netlisting anything.
 * **The ratified-port-list assertion** uses a small inlined SPICE
   ``.subckt`` port-list parser (:func:`subckt_ports`) instead of importing
   ``layout/lvs_reference.py``, which also does not exist yet in this repo
@@ -61,7 +70,6 @@ from __future__ import annotations
 
 import argparse
 import difflib
-import os
 import re
 import subprocess
 import sys
@@ -87,17 +95,24 @@ RATIFIED_TOP_PORTS = ["VDD", "VSS", "PTAT", "CTAT", "RESETn"]
 SYM_PIN_RE = re.compile(r"^B\s+\d+\s+\S+\s+\S+\s+\S+\s+\S+\s*\{(.*)\}\s*$")
 SCH_PIN_RE = re.compile(r"^C\s+\{devices/(i|o|io)pin\.sym\}\s+.*?\{(.*)\}\s*$")
 
-# ``klt netlist`` (>= 0.9.x) prepends a provenance comment naming its own
-# inputs, e.g.
-#   ** klt-netlist-inputs: {"pdk_variant": "sky130A", "rcfile": "xschemrc",
-#                           "xschem_version": "3.4.7"}
-# :func:`normalize` drops that whole line instead of committing it (issue
-# #295). Its *presence* depends on the klt version and its *content* on the
-# installed xschem version, so committing it would pin design/netlist/*.spice
-# to one toolchain and break this module's byte-identical-on-any-machine
-# promise. Nothing is lost: the PDK revision the line names is already
-# enforced -- harder -- by :func:`find_pdk` against sim/pdk.json.
-KLT_INPUTS_PREFIX = "** klt-netlist-inputs:"
+# ``klt netlist`` options that make the written netlist machine-independent, so
+# the same sources netlist byte-identically from any checkout (issue #504,
+# which replaced the local normalize() of #295 with the tool's own support):
+#   --relative-paths         '** sch_path:'/'** sym_path:' comments relative to
+#                            the repository root, not absolute
+#   --no-provenance-header   omit the '** klt-netlist-inputs:' line, whose
+#                            content names the installed xschem version and
+#                            would pin design/netlist/*.spice to one toolchain
+# (--canonical-wrap is deliberately absent: it re-folds every '+'
+# continuation card, which would change the committed netlists.)
+KLT_FLAGS = ("--relative-paths", "--no-provenance-header")
+
+# Both flags landed in the klayout-tools 0.9.2 release, and the committed bytes
+# now depend on them: :func:`require_klt` refuses an older build before
+# netlisting anything. (A ``0.9.2.devN`` build predates the tag and can lack
+# ``--no-provenance-header``, so the floor is the release, not its number.)
+KLT_MIN_VERSION = "0.9.2"
+KLT_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)([^+]*)(?:\+.*)?$")
 
 # -- inlined SPICE .subckt parsing (see module docstring: ported from
 # gf180-temp-por/layout/lvs_reference.py's logical_lines/subckt_ports,
@@ -201,26 +216,56 @@ def cells() -> list[str]:
     return names
 
 
-def normalize(text: str) -> str:
-    """Make xschem/klt output machine-independent (and therefore diffable).
+def klt_meets_minimum(version: str) -> bool:
+    """True when ``version`` (``klt --version`` minus its ``klt `` prefix) is
+    the :data:`KLT_MIN_VERSION` release or a later one.
 
-    Absolute repo paths become repo-relative, trailing whitespace goes, and
-    any whole line starting with :data:`KLT_INPUTS_PREFIX` is dropped (see
-    that constant for why it must not reach a committed netlist). Only a
-    line *starting* with the marker is removed -- a line that merely
-    contains the text is left alone, since that would be circuit content.
+    Release numbers compare numerically. A pre-release of the minimum itself
+    (``0.9.2.dev111``, which predates the 0.9.2 tag and lacks
+    ``--no-provenance-header``) is *below* it; a dev build of a later release
+    (``0.9.3.dev7154``) is above it. ``+local`` build metadata is ignored, as
+    in PEP 440, and anything unparsable does not meet the floor.
     """
-    text = text.replace(str(REPO_ROOT) + os.sep, "")
-    # Trailing whitespace is not load bearing and varies with symbol text.
-    lines = [line.rstrip() for line in text.splitlines()]
-    lines = [line for line in lines if not line.startswith(KLT_INPUTS_PREFIX)]
-    return "\n".join(lines).rstrip("\n") + "\n"
+    match = KLT_VERSION_RE.match(version.strip())
+    if not match:
+        return False
+    release = tuple(int(match.group(i)) for i in (1, 2, 3))
+    minimum = tuple(int(part) for part in KLT_MIN_VERSION.split("."))
+    if release != minimum:
+        return release > minimum
+    return match.group(4) == ""
+
+
+def require_klt() -> None:
+    """Refuse, before anything is netlisted, a ``klt`` below :data:`KLT_MIN_VERSION`.
+
+    Raises :class:`ExportError` when ``klt`` is missing from ``PATH`` or too
+    old to honour :data:`KLT_FLAGS` -- an older build would otherwise fail on
+    the unknown flags, or write absolute paths and a provenance line that
+    nothing strips any more.
+    """
+    try:
+        proc = subprocess.run(["klt", "--version"], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise ExportError("`klt` not found on PATH (klayout-tools provides `klt netlist`)")
+    version = proc.stdout.strip().removeprefix("klt ") if proc.returncode == 0 else ""
+    if not klt_meets_minimum(version):
+        raise ExportError(
+            f"klt {version or '<unknown>'} on PATH predates klayout-tools "
+            f"{KLT_MIN_VERSION}, which design/netlist.py needs for "
+            f"{' '.join(KLT_FLAGS)}; install the pinned release with "
+            f'pip install "klayout-tools=={KLT_MIN_VERSION}"'
+        )
 
 
 def export_cell(cell: str, outdir: Path, pdk) -> str:
-    """Netlist one cell with ``klt netlist`` and return its normalized text.
+    """Netlist one cell with ``klt netlist`` and return klt's text behind the
+    repository header.
 
-    ``pdk`` is a :func:`find_pdk` result (``corner-run.py``'s ``Pdk``).
+    ``pdk`` is a :func:`find_pdk` result (``corner-run.py``'s ``Pdk``). klt
+    writes the machine-independent body itself (:data:`KLT_FLAGS`); all that
+    is left here is to prepend the header and end the file with one newline --
+    xschem closes the hierarchical ``temp_por_top`` export with a blank line.
     """
     sch = DESIGN_DIR / f"{cell}.sch"
     if not sch.is_file():
@@ -232,6 +277,7 @@ def export_cell(cell: str, outdir: Path, pdk) -> str:
         "--rcfile", str(XSCHEMRC),
         "--pdk-root", str(pdk.root),
         "--pdk", pdk.variant,
+        *KLT_FLAGS,
     ]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -242,7 +288,7 @@ def export_cell(cell: str, outdir: Path, pdk) -> str:
             f"klt netlist failed for {cell} (exit {proc.returncode})\n"
             f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
         )
-    text = normalize(produced.read_text())
+    text = produced.read_text().rstrip("\n") + "\n"
     header = (
         f"* {cell} -- generated by design/netlist.py from design/{cell}.sch\n"
         f"* Do not edit: edit the schematic and re-run the export.\n"
@@ -354,6 +400,7 @@ def check_invariants(netlists: dict[str, str]) -> list[str]:
 
 
 def run(check: bool, only: str | None, verbose: bool) -> int:
+    require_klt()  # the committed bytes depend on KLT_FLAGS: refuse an older klt
     pdk = find_pdk()  # refuse a PDK tree that is not the sim/pdk.json pin
     wanted = [only] if only else cells()
     netlists: dict[str, str] = {}
