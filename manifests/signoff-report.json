@@ -33,13 +33,13 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:40a7cbe9194542767d74e939e8fa109a9151ef5e4fc9329d1dbf7f0435970e2f",
+        "content_hash": "sha256:5d4d45694979ffa42fb07a86ed4f4048099aa8f96e61e09f4df427f60afc3f25",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
           "t1_item": 1,
           "path": null,
-          "content_hash": "sha256:40a7cbe9194542767d74e939e8fa109a9151ef5e4fc9329d1dbf7f0435970e2f",
+          "content_hash": "sha256:5d4d45694979ffa42fb07a86ed4f4048099aa8f96e61e09f4df427f60afc3f25",
           "input_verified": true,
           "members": [
             {
@@ -63,7 +63,7 @@
                 "path": "design/netlist.py",
                 "scope": "repo"
               },
-              "content_hash": "sha256:d35b2b570bc7f730d0388330c2c598fee8b2052610fe5af98349f3f681a919e4",
+              "content_hash": "sha256:489782080fa73621679ad56d44b6b851a1ce23315571a42cb9ce5610d4bfc536",
               "status": "verified"
             },
             {
