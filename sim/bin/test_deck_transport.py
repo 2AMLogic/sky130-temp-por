@@ -43,6 +43,7 @@ REPO = BIN.parent.parent
 sys.path.insert(0, str(BIN))
 
 import sim_common  # noqa: E402
+from klt_fixture import FixtureSelectionTests, klt_first  # noqa: E402
 
 cr = sim_common.load_corner_run()
 PIN = cr.load_pin()
@@ -69,34 +70,6 @@ TRIPWIRE_KLT = BIN / "fixtures" / "deck-tripwire" / "klt"
 # The stand-in for the real tool that the non-delegation test puts behind the
 # tripwire on PATH: `delegated <argv>` on stdout is the signal that it was reached.
 BEHIND_KLT = BIN / "fixtures" / "deck-tripwire-behind" / "klt"
-
-KLT_VERSION = "klt 9.9.9-stub"
-
-
-def klt_first(fixture: Path, path: str) -> str:
-    """`path` with the fixture's directory first on it, for a caller that runs `klt` by
-    bare name on that PATH -- provided `klt` resolves to the fixture there and the
-    fixture executes.  Otherwise raise, naming the expected and the resolved path, so
-    the caller stops before its first call instead of reaching a later `klt`.
-
-    Resolving is not enough.  Which entry answers is decided by `execve`, and a
-    `noexec` mount refuses the fixture whatever its permission bits say, so lookup
-    then goes on to the next entry.  Hence the probe, which starts the fixture itself
-    by its own path and nothing else."""
-    path = f"{fixture.parent}{os.pathsep}{path}"
-    resolved = shutil.which("klt", path=path)
-    if resolved != str(fixture):
-        raise RuntimeError(f"`klt` on PATH is not the test fixture: expected {fixture}, resolved {resolved}")
-    try:
-        probe = subprocess.run([str(fixture), "--version"], capture_output=True, text=True)
-    except OSError as exc:
-        probe = argparse.Namespace(returncode=None, stdout="", stderr=str(exc))
-    if (probe.returncode, probe.stdout.strip()) != (0, KLT_VERSION):
-        raise RuntimeError(
-            f"`klt` on PATH resolves to the test fixture but it does not execute here: "
-            f"expected {fixture} to answer `{KLT_VERSION}` to --version, resolved {resolved}, "
-            f"got exit {probe.returncode}, stdout {probe.stdout.strip()!r}, stderr {probe.stderr.strip()!r}")
-    return path
 
 
 def load(path: Path, name: str):
@@ -784,7 +757,7 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class FixtureSelection(unittest.TestCase):
+class FixtureSelection(FixtureSelectionTests, unittest.TestCase):
     """Every `setUp` that puts a `klt` fixture on PATH selects it, or stops.
 
     A fixture that is merely first on PATH is not enough.  Where it cannot be executed,
@@ -793,57 +766,14 @@ class FixtureSelection(unittest.TestCase):
     to -- on the PATH its own subprocesses will get: the submit class changes the
     parent's PATH, the probe class builds a child PATH from it -- and that the fixture
     executes, before the first call.  When either fails it stops, naming the expected
-    and the resolved path."""
+    and the resolved path.
+
+    The tests are the shared ones (klt_fixture.py); TARGETS names the two `setUp`
+    methods they exercise, so running this file alone still covers both."""
 
     SUBMITS = (SubmitWithStubbedKlt, "test_one_submit_for_the_whole_grid_not_one_per_point")
     PROBES = (CapacityWaitFlagReachesEveryRunnersParser, "test_the_tripwire_refuses_sim_and_records_the_attempt")
     TARGETS = ((SUBMITS, STUB_KLT), (PROBES, TRIPWIRE_KLT))
-
-    def stopped_setup(self, target, resolved, probe):
-        """Run `target`'s `setUp()` with `klt` resolving to `resolved` and the fixture's
-        `--version` probe answering `probe`; return the message it stopped with and the
-        two mocks, after checking that it stopped *in setup*: no subprocess started,
-        and the environment is exactly as it was."""
-        case, name = target
-        with unittest.mock.patch.dict(os.environ), \
-             unittest.mock.patch.object(subprocess, "Popen") as popen, \
-             unittest.mock.patch.object(shutil, "which", return_value=resolved) as which, \
-             unittest.mock.patch.object(subprocess, "run", **probe) as run:
-            before = dict(os.environ)
-            with self.assertRaises(RuntimeError) as caught:
-                case(name).setUp()
-            self.assertEqual(dict(os.environ), before)
-            popen.assert_not_called()
-        return str(caught.exception), which, run
-
-    def test_setup_stops_when_klt_is_missing_or_resolves_elsewhere(self):
-        """The two ways lookup fails: nothing on PATH answers to `klt`, or something
-        other than the fixture does.  The check is made on the PATH the class's own
-        subprocesses will use; the message names both paths, and nothing is started."""
-        for target, fixture in self.TARGETS:
-            for resolved in (None, "/elsewhere/on/PATH/klt"):
-                with self.subTest(case=target[0].__name__, resolved=resolved):
-                    msg, which, run = self.stopped_setup(target, resolved, {})
-                    which.assert_called_once_with(
-                        "klt", path=f"{fixture.parent}{os.pathsep}{os.environ['PATH']}")
-                    run.assert_not_called()
-                    self.assertIn(f"expected {fixture}", msg)
-                    self.assertIn(f"resolved {resolved}", msg)
-
-    def test_setup_stops_when_the_fixture_does_not_execute_here(self):
-        """Resolved to the fixture, which still cannot run: a `noexec` mount refuses
-        `execve` while the file is exactly where lookup found it.  Only the fixture
-        itself, by its own path, may be started to find that out."""
-        for target, fixture in self.TARGETS:
-            outcomes = {
-                "execve refused": {"side_effect": PermissionError(13, "Permission denied", str(fixture))},
-                "answers something else": {"return_value": argparse.Namespace(returncode=1, stdout="", stderr="")},
-            }
-            for name, outcome in outcomes.items():
-                with self.subTest(case=target[0].__name__, name=name):
-                    msg, _, run = self.stopped_setup(target, str(fixture), outcome)
-                    run.assert_called_once_with([str(fixture), "--version"], capture_output=True, text=True)
-                    self.assertIn(str(fixture), msg)
 
 
 if __name__ == "__main__":
