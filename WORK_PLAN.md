@@ -3,7 +3,7 @@
 Current roadmap derived from GitHub label state. The region below is maintained by the Loom Guide role.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-02T18:51:30Z (snapshot; compare against live labels)_
+_Generated: 2026-12-03T02:28:11Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -22,6 +22,7 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 - **#291**: glitch-top: NONPHYSICAL breakdown line counts 0 node violations while rows tag them (pre-dip/post-dip not counted)
 - **#458**: Declare the item 5 and item 6 spec-row sets in the manifest and cite klt sim / klt yield envelopes, with unratified rows marked as such
+- **#467**: Bump layout klt pin past klayout-tools#6185 and re-render por_comparator with its hvi marker *(held)*
 
 ## Ready
 
@@ -40,13 +41,15 @@ Human-approved issues (`loom:issue`) ready for implementation — excluding held
 
 Issues currently being built (`loom:building`).
 
-- **#574**: Move single-caller pnp-mismatch MC helpers out of sim_common.py into run_pnp_mismatch.py
+- **#504**: Simplify design/netlist.py normalize(): use klt netlist --relative-paths/--no-provenance-header
+- **#586**: Deduplicate shared grading logic between brownout_checker.py and glitch_checker.py
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#577**: refactor(sim): move the pnp-mismatch MC helpers from sim_common into the runner
+- **#585**: refactor(netlist): replace normalize() with klt netlist flags
+- **#589**: refactor(sim): share glitch/brown-out grading blocks via brownout_checker *(held)*
 
 ## Approved (Awaiting Merge)
 
@@ -65,15 +68,13 @@ Issues carrying `loom:curated`.
 - **#376**: Self-check: assert every spec/decision-records/DR-*.md is indexed in spec/README.md with its own status *(curated)* *(held)*
 - **#454**: T1 item 7: isolate the slow-process startup failure in the temp_por_top post-layout grid *(curated)* *(held)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
+- **#504**: Simplify design/netlist.py normalize(): use klt netlist --relative-paths/--no-provenance-header *(curated)*
 - **#521**: Measure the 45-corner PEX ramp grid with per-rail RESETn thresholds and compare group-A recovery *(curated)* *(held)*
-- **#574**: Move single-caller pnp-mismatch MC helpers out of sim_common.py into run_pnp_mismatch.py *(curated)*
 
 ## Proposed (Architect / Hermit)
 
 - **#137**: Run the two-key ratification ceremony on DR-004 and DR-005 *(architect)* *(held)*
 - **#499**: Remove the installed klt and broker prerequisites from the deck-transport tripwire test *(hermit)* *(held)*
-- **#504**: Simplify design/netlist.py normalize(): use klt netlist --relative-paths/--no-provenance-header *(hermit)* *(held)*
-- **#535**: Retire unused lvs.drop_prefixes and leftover .subckt default stripping from compose-cell.py *(hermit)* *(held)*
 
 ## Epics
 
@@ -85,13 +86,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 1 |
 | Very important | 1 |
-| Important | 2 |
+| Important | 3 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 2 |
-| In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 7 |
-| PRs awaiting review | 1 |
+| In Progress (`loom:building`) | 2 |
+| Held, no other bucket | 6 |
+| PRs awaiting review | 2 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 9 |
-| Architect / Hermit proposals | 4 |
+| Architect / Hermit proposals | 2 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
