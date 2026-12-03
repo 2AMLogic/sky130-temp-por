@@ -268,6 +268,50 @@ class Accounting(unittest.TestCase):
                 self.assertEqual(summ["total"]["PASS"], 0)
                 self.assertEqual(len(summ["by_corner"]), 45)
 
+    def test_nonphysical_breakdown_counts_each_reason_once(self):
+        def pt(pid, outcome, phase, rev_end=False, rev_base=False):
+            return {"id": pid, "tag": "t", "outcome": outcome, "check": {"physical": {"node_violation_phase": phase, "supply_current_reversed_at_end": rev_end, "supply_current_reversed_at_baseline": rev_base}}}
+        pts = [pt("pre-a", "NONPHYSICAL", "pre-glitch"), pt("pre-b", "NONPHYSICAL", "pre-dip"),
+               pt("post-a", "NONPHYSICAL", "post-glitch"), pt("post-b", "NONPHYSICAL", "post-dip"),
+               pt("reversal-only", "NONPHYSICAL", None, rev_end=True),
+               pt("node-and-reversal", "NONPHYSICAL", "pre-dip", rev_end=True, rev_base=True),
+               pt("pass", "PASS", "pre-glitch", rev_end=True, rev_base=True),
+               pt("fail", "FAIL", "post-dip", rev_end=True)]
+        self.assertEqual(rg.summarize(pts)["nonphysical_breakdown"],
+                         {"pre-glitch node violation": 3, "post-glitch node violation": 2, "supply current reversed at end": 2, "supply current reversed at baseline": 1, "NONPHYSICAL total": 6})
+
+    def test_nonphysical_breakdown_counts_checker_phases_in_both_classes(self):
+        node = "v(xdut.xtemp.nb)"
+
+        def graded(name, bad_after_t0):
+            cls, build, _, _ = gc.selftest_cases()[name]
+            wave, st = build()
+            if bad_after_t0:
+                wave[node] = [(-50.0 if x >= st["t0"] else v) for x, v in zip(wave["time"], wave[node])]
+            res = gc.analyze(cls, wave, 3.3, st, gc.T_OBS_REF)
+            return {"id": name, "tag": name, "class": cls, "outcome": res["verdict"], "check": res}
+
+        pts = [graded("A_nonphysical_node", False), graded("B_rail_collapse_nonphysical", False), graded("A_required_assertion_recovers", True), graded("B_required_assertion_recovers", True)]
+        self.assertEqual([(p["class"], p["outcome"], p["check"]["physical"]["node_violation_phase"]) for p in pts],
+                         [(A, "NONPHYSICAL", "pre-glitch"), (B, "NONPHYSICAL", "pre-dip"), (A, "NONPHYSICAL", "post-glitch"), (B, "NONPHYSICAL", "post-dip")])
+        self.assertEqual(rg.summarize(pts)["nonphysical_breakdown"],
+                         {"pre-glitch node violation": 2, "post-glitch node violation": 2, "supply current reversed at end": 0, "supply current reversed at baseline": 0, "NONPHYSICAL total": 4})
+
+    def test_nonphysical_breakdown_replays_committed_records(self):
+        table = {"20261012-113515-25e2978-vdd_level": {"pre-glitch node violation": 137, "post-glitch node violation": 144, "supply current reversed at end": 140, "supply current reversed at baseline": 95, "NONPHYSICAL total": 288},
+                 "20261113-082829-da28d31-vdd_level-rerun181": {"pre-glitch node violation": 13, "post-glitch node violation": 32, "supply current reversed at end": 9, "supply current reversed at baseline": 5, "NONPHYSICAL total": 45}}
+        classes = set()
+        for path in sorted((HERE.parent / "records").glob("*.json")):
+            rec = json.loads(path.read_text())
+            if "points" not in rec or "summary" not in rec:
+                continue
+            classes.add(rec["class"])
+            with self.subTest(record=rec["record_id"]):
+                got = rg.summarize(rec["points"])["nonphysical_breakdown"]
+                self.assertEqual(got, table.get(path.stem, rec["summary"]["nonphysical_breakdown"]))
+                self.assertEqual(got["NONPHYSICAL total"], sum(p["outcome"] == "NONPHYSICAL" for p in rec["points"]))
+        self.assertEqual(classes, {A, B})
+
     def test_refused_report_without_corners_is_not_covered(self):
         with tempfile.TemporaryDirectory() as td:
             run_dir = Path(td)

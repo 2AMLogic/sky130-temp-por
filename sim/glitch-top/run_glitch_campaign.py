@@ -65,6 +65,8 @@ MODEL_LIB = sim_common.MODEL_LIB
 CLASSES = (gc.CLASS_A, gc.CLASS_B)
 OUTCOMES = rb.OUTCOMES
 DECK_INPUTS = ("design/netlist", "sim/glitch-top/testbench", "sim/spiceinit", "sim/pdk.json")
+PRE_NODE_PHASES = ("pre-glitch", "pre-dip")
+POST_NODE_PHASES = ("post-glitch", "post-dip")
 
 corner_id, corners_of = rb.corner_id, rb.corners_of
 file_sha256, source_state = rb.file_sha256, rb.source_state
@@ -457,8 +459,9 @@ def summarize(points: list[dict]) -> dict:
         ph = (p.get("check") or {}).get("physical")
         if p["outcome"] == "NONPHYSICAL" and ph:
             nonphys["NONPHYSICAL total"] += 1
-            nonphys["pre-glitch node violation"] += ph.get("node_violation_phase") == "pre-glitch"
-            nonphys["post-glitch node violation"] += ph.get("node_violation_phase") == "post-glitch"
+            phase = ph.get("node_violation_phase")
+            nonphys["pre-glitch node violation"] += phase in PRE_NODE_PHASES
+            nonphys["post-glitch node violation"] += phase in POST_NODE_PHASES
             nonphys["supply current reversed at end"] += bool(ph.get("supply_current_reversed_at_end"))
             nonphys["supply current reversed at baseline"] += bool(ph.get("supply_current_reversed_at_baseline"))
     return {"by_request": by_req, "by_corner": by_corner, "total": total, "fail_codes": codes, "nonphysical_breakdown": nonphys}
