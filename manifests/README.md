@@ -87,15 +87,13 @@ uvx --from "klayout-tools==0.9.2" klt signoff --attest 8 \
 ```
 
 **Run of record (2026-12-03, `klt 0.9.2`, inventory
-`sha256:d6333d30…deba93e`): exit `3`, 23/29 checks passed.** 1/1 `report`
-present, 10/10 cited envelopes present, 10/10 `envelope_checks` commands exit
-`0`, 2/8 rows cited. The six failing checks are all `citation` checks, one
+`sha256:ab6e980f…0e9689`): exit `3`, 27/31 checks passed.** 1/1 `report`
+present, 11/11 cited envelopes present, 11/11 `envelope_checks` commands exit
+`0`, 4/8 rows cited. The four failing checks are all `citation` checks, one
 per uncited row, each with the issue that owns closing it:
 
 | Failing row | Why no envelope is cited | Owner |
 |---|---|---|
-| `operating-temperature` | Ratified (DR-003), but no `klt sim` request declares the row: every PVT campaign only sweeps temperature, and the harness windows are "NOT a spec claim" | #605 |
-| `supply` | Same shape as `operating-temperature` | #605 |
 | `iq` | The `iq-top` `klt sim` reports carry only trailing-window liveness observations, not Iq; 17/45 `iq-total` points are non-physical; DR-006 is `proposed` and no ceremony is tracked | #606 |
 | `temperature-error` | The accuracy Monte Carlo is a harness record; the like-for-like report waits on the DR-007 variant campaign | #462 (blocked by #461) |
 | `sensor-output` | The pad-load measurements (E18) are informational and unlimited; no `klt` envelope is in-tree | #599 (needs the DR-005 release, #137) |
@@ -103,12 +101,22 @@ per uncited row, each with the issue that owns closing it:
 
 `por-thresholds` cites the real-bias-core primary comparator sweep and the
 item-6 `klt yield` report; `supply-ramp` cites the eight as-drawn ramp-rate
-envelopes — exactly the envelopes the manifest cites for items 5 and 6, so
-item 8 and the graded rows never disagree about which envelope backs a row.
-The sim envelopes are observation-only: the thresholds and ramp verdicts are
-extracted from their waveforms by the harness, so a citation binds the report
-to the run, not to a limit check. A FAIL recorded by a future envelope is
-cited as such, never withheld.
+envelopes; `operating-temperature` and `supply` cite the
+`dr003-rows-startup-check` envelope (#605,
+[DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)) —
+exactly the envelopes the manifest cites for items 5 and 6, so item 8 and the
+graded rows never disagree about which envelope backs a row. The comparator
+and ramp envelopes are observation-only: the thresholds and ramp verdicts are
+extracted from their waveforms by the harness, so a citation of those binds
+the report to the run, not to a limit check. The `dr003-rows-startup-check`
+envelope is the first one klt graded itself: its request declares every
+measurement for one of the two rows with `limits` and `spec_row` (the
+`bias-core-startup` windows, unchanged), the envelope is `status: pass` at
+45/45 corners with 900 of 900 limit checks applied, and it is preserved in
+the tree at
+`sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json`
+with the request and the netlist it was produced from. A FAIL recorded by a
+future envelope is cited as such, never withheld.
 
 **Freshness of the cited envelopes, and its blind spot.** The `klt yield`
 report's command is the repo's record → sample set → report consistency test
@@ -128,10 +136,13 @@ envelope.** The committed netlist snapshot beside each cited report
 (`sim/<experiment>/netlist-snapshots/<run>/<variant>_<rate>.spice`) does hash
 to the envelope's recorded `provenance.input.content_hash` — 9/9 verified by
 hand on 2026-12-03 — but no committed command checks that pairing; the
-verb-native fix is klayout-tools#8865. At the pin an owned gap cannot be
-declared in the inventory either (`uncited_rows`, klayout-tools#5856, landed
-after 0.9.2 and is refused as an unknown field at 0.9.2), so the six rows
-fail `citation` outright.
+verb-native fix is klayout-tools#8865. The `dr003-rows-startup-check` envelope
+closes that pairing for itself: the `netlist.spice` preserved beside it is
+byte-exact and hashes to the envelope's `provenance.input.content_hash`
+(verified by hand, 2026-12-03), again by no committed command. At the pin an
+owned gap cannot be declared in the inventory either (`uncited_rows`,
+klayout-tools#5856, landed after 0.9.2 and is refused as an unknown field at
+0.9.2), so the four rows fail `citation` outright.
 
 When a row gains an envelope: add it under that row in `citations` and to
 `envelope_checks`, re-run the command above, and only on exit `0` write
@@ -339,16 +350,18 @@ part of the claim and travel with it):
     #137.
   - **Citations**: `sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json`
     for `por-thresholds` (the real-bias-core primary sweep whose traces gave
-    DR-004 §2a its corner envelope), and the eight rate envelopes of the
+    DR-004 §2a its corner envelope), the eight rate envelopes of the
     as-drawn ramp grid,
     `sim/supply-ramp-top/corners/20261010-015905-fbd6329/r*/klt-report.json`,
-    for `supply-ramp`. **Every cited envelope fails, and that is the honest
-    result.** Each is observation-only: `coverage.measurements_with_limits`
-    is 0, and the measurements are end-point observations (`vdd_end` and
-    `por_raw_max` in the comparator envelope; `resetn_end`, `resetn_max`,
-    `por_raw_max`, `vdd_end` and `ibias_end` in the ramp envelopes). The
-    grader refuses each as `no_limits_checked` and
-    lists both rows in `detail.failed_rows`. The thresholds, the hysteresis
+    for `supply-ramp`, and
+    `sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json`
+    for `operating-temperature` and `supply` (#605). **Every comparator and
+    ramp envelope fails, and that is the honest result.** Each is
+    observation-only: `coverage.measurements_with_limits` is 0, and the
+    measurements are end-point observations (`vdd_end` and `por_raw_max` in
+    the comparator envelope; `resetn_end`, `resetn_max`, `por_raw_max`,
+    `vdd_end` and `ibias_end` in the ramp envelopes). The grader refuses each
+    as `no_limits_checked` and lists both rows in `detail.failed_rows`. The thresholds, the hysteresis
     and the ramp transition verdicts are extracted from the waveforms by the
     harness after the run (`threshold_extractor.py`, `ramp_checker.py`) and
     recorded under `sim/*/records/`; no envelope carries them as a
@@ -363,14 +376,21 @@ part of the claim and travel with it):
     all-`error` as-drawn envelopes of `20261009-024606-285dd08`, which failed
     on a model bin before the #101 fix and which
     `20261010-015905-fbd6329` re-ran.
-  - **`detail.uncovered_rows`**: `operating-temperature`, `temperature-error`,
-    `por-hysteresis`, `supply` and `iq`. The accuracy-MC, Iq and startup
-    campaigns committed no `klt sim` envelope in-tree (their results live in
-    the harness records), and no envelope checks either ratified row against
-    a limit: sweeping temperature or supply is not a check of either row.
-    None of the 84 `klt sim` envelope files committed under `sim/` (four
-    experiments) carries a limit: 77 are observation-only and 7 are empty
-    (the fleet-refused `20261009-055755-5346c37` record).
+  - **`detail.uncovered_rows`**: `temperature-error`, `por-hysteresis` and
+    `iq`. The accuracy-MC and Iq campaigns committed no `klt sim` envelope
+    in-tree (their results live in the harness records), and no envelope
+    declares either row with a limit. `operating-temperature` and `supply`
+    left the list in #605: the `dr003-rows-startup-check` envelope declares
+    each measurement for one of the two rows with `limits` and `spec_row`,
+    klt graded it (`status: pass`, 45/45 corners, 900 of 900 limit checks
+    applied), and the grader credits both rows as `"derived"` in
+    `detail.row_sources` ([DR-009](../spec/decision-records/DR-009-operating-range-row-check.md):
+    `bias_core` cold-start branch selection and settling at the range
+    endpoints; the reading is scoped to `bias_core`). Before #605 none of the
+    `klt sim` envelope files committed under `sim/` carried a limit (88 files
+    over seven experiments at `570e77c0`: 79 observation-only, 9 empty — the
+    seven of the fleet-refused `20261009-055755-5346c37` record and two
+    deck-list `batch/report.json` documents).
 - **Item 6 — Statistical claims carry Monte Carlo evidence: `unmet`
   (`undersized_sample`)** (#458). `spec_rows."6"` declares the three
   statistical rows, `temperature-error`, `por-thresholds` and
@@ -404,7 +424,7 @@ part of the claim and travel with it):
   `.github/scripts/check_characterization_coverage.py` so every `sim/`
   experiment with records is cited), and since #459 it has a `klt signoff
   --attest 8` inventory (`inventories/item-8.json`, see "Item 8 inventory"
-  above) — but that attestation fails (23/29 checks; six rows cite no
+  above) — but that attestation fails (27/31 checks; four rows cite no
   envelope), so there is no envelope to cite and item 8 stays `unmet`. The
   report itself states FAILs and gaps as such; it is not a passing check and
   is not cited pretend-adjacent.
@@ -412,7 +432,7 @@ part of the claim and travel with it):
   pinned to its inventory by content hash. The inventories live in
   `manifests/inventories/`; the passing envelopes `klt signoff --attest N
   --inventory ... -o` produced live in `manifests/attestations/`.
-  - **Item 9** (`item-9.json`, 45/45 checks): 42 files present (every
+  - **Item 9** (`item-9.json`, 46/46 checks): 43 files present (every
     `sim/*/experiment.json`, testbench schematic or `.spice`, campaign
     runner, the corner runner, `sim/pdk.json`, `spiceinit`, `xschemrc`), the
     cold start, and the PDK/tool pins. `sim/pdk.json` is inventoried, so a PDK
@@ -428,7 +448,7 @@ part of the claim and travel with it):
     marked `"local_only": true` and is **never run under `--check` on any
     host**; re-attesting runs it, as does `python3 sim/bin/corner-run.py
     sim/bias-core-smoke --dry-run` on its own. CI does re-attest the rest of
-    the envelope unconditionally (since #303): all 42 files this envelope
+    the envelope unconditionally (since #303): all 43 files this envelope
     recorded a hash for are re-hashed — which is how 8 of them were found
     stale on `main` — and the inventory pin, the check count and every
     committed outcome are diffed.

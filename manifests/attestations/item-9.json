@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 45/45 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 46/46 attestation checks passed (klt signoff --attest)",
   "source": "manifests/inventories/item-9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 45,
-    "passed_count": 45,
+    "check_count": 46,
+    "passed_count": 46,
     "checks": [
       {
         "check": "present",
@@ -52,7 +52,7 @@
         "role": "testbench",
         "path": "sim/bin/corner-run.py",
         "passed": true,
-        "content_hash": "sha256:0ec63044f239358ec7d29418ff284a02b1abdde0a06dec17fc276b7e3843ab17"
+        "content_hash": "sha256:f0541e2478eb8814ced4f8d11e206520b1a0738172b13c83ab66edc24f2fe818"
       },
       {
         "check": "present",
@@ -81,6 +81,13 @@
         "path": "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
         "passed": true,
         "content_hash": "sha256:e5965faf119859bb4f3ee358aeef74d4b816085f3deabd9947bf26949fd063a3"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-startup-check/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:10f1ddc69c864ef11d9d55d310fe0a07e3cd38c89498aa4ce7af9f0a740c3799"
       },
       {
         "check": "present",
@@ -351,7 +358,7 @@
         "path": "manifests/inventories/item-9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:a1f79d7e3eea4170890790e2cec0dca4bcc794a089b6ff5831c8fd212820a42f"
+      "content_hash": "sha256:23472e9d73fc605d6cadfe922f2f751dc9396dbd58e7f31d55ff7a0a155c49b6"
     }
   }
 }
