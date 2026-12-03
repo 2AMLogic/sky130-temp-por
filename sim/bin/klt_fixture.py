@@ -98,13 +98,13 @@ class FixtureSelectionTests:
                     self.assertIn(f"resolved {resolved}", msg)
 
     def test_setup_stops_when_the_fixture_does_not_execute_here(self):
-        """Resolved to the fixture, which still cannot run: a `noexec` mount refuses
-        `execve` while the file is exactly where lookup found it.  Only the fixture
-        itself, by its own path, may be started to find that out."""
+        """Probe only the resolved fixture by its own path. Setup must stop if the
+        probe cannot start, exits unsuccessfully, or reports the wrong version."""
         for target, fixture in self.TARGETS:
             outcomes = {
                 "execve refused": {"side_effect": PermissionError(13, "Permission denied", str(fixture))},
-                "answers something else": {"return_value": argparse.Namespace(returncode=1, stdout="", stderr="")},
+                "nonzero exit": {"return_value": argparse.Namespace(returncode=1, stdout="", stderr="")},
+                "wrong version": {"return_value": argparse.Namespace(returncode=0, stdout="klt 0.0.0", stderr="")},
             }
             for name, outcome in outcomes.items():
                 with self.subTest(case=target[0].__name__, name=name):
