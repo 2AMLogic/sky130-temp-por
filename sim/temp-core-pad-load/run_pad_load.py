@@ -404,8 +404,8 @@ def render_md(rec: dict) -> str:
     L += ["", "## Not measured", ""] + [f"- {x}" for x in man["not_measured"]] + [
         "", "## Where the raw output is", "",
         "The raw fleet report, the exact deck each case ran, each ngspice log and each pad waveform are in the "
-        "artifact store under the manifest below; the generated bench deck and the request are committed under "
-        "`netlist-snapshots/`. The JSON twin carries every parsed value.", ""]
+        "artifact store under the manifest below; the generated bench deck and the request as submitted are committed "
+        "under `netlist-snapshots/` (the request is not duplicated into the store). The JSON twin carries every parsed value.", ""]
     L += sim_common.record_footer_lines(rec, f"sim/{SLUG}/run_pad_load.py")
     return "\n".join(L)
 
@@ -522,7 +522,9 @@ def main(argv) -> int:
         wf = art.get("waveform")
         if wf and Path(wf).is_file():
             shutil.copyfile(wf, stage / f"{cid}.waveform.json")
-    (stage / "request.json").write_text(json.dumps(req, indent=2) + "\n")
+    # the request is committed under netlist-snapshots/, never also staged here: CI's
+    # artifact-manifest check rejects a stored object whose bytes are tracked in the same
+    # experiment, and the request is the reproducible source a reader needs in-tree
     (stage / "report.json").write_text(sim_common.scrub((run_dir / "report.json").read_text(), run_dir, REPO_ROOT))
     (stage / "klt.stderr").write_text(sim_common.scrub((run_dir / "klt.stderr").read_text(), run_dir, REPO_ROOT))
     art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, stage)
