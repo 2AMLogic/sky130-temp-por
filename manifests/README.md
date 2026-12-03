@@ -36,11 +36,12 @@ a fleet worker with `klt artifact verify <manifest>`. They are separate from
 the signoff report and attestations below. Flow and rationale: `sim/README.md`,
 "New evidence goes to the artifact store".
 
-## Attestation inventories (items 1, 9, 10)
+## Attestation inventories (items 1, 8, 9, 10)
 
-`manifests/inventories/item-{1,9,10}.json` are `klt signoff --attest`
+`manifests/inventories/item-{1,8,9,10}.json` are `klt signoff --attest`
 inventories (schema in klayout-tools `docs/cli/signoff.md` → "Attesting items
-1, 9 and 10"). Regenerate a passing envelope after changing anything it
+1, 8, 9 and 10"). Items 1, 9 and 10 have passing envelopes; item 8 does not
+yet (next section). Regenerate a passing envelope after changing anything it
 lists (a whitespace edit changes a hash):
 
 ```sh
@@ -65,6 +66,79 @@ attest-time outcome into `fresh_status`, so a committed failure still fails the
 gate. Marking a command `local_only` therefore makes `--check` runnable
 unconditionally in CI; it never makes a skipped command look like a passing
 one. See "CI: freshness is enforced, not remembered" below.
+
+### Item 8 inventory (committed; its attestation fails on purpose)
+
+`manifests/inventories/item-8.json` maps `docs/characterization-report.md`
+to the committed `klt` envelopes its verdict rests on: one `spec_rows` entry
+per target-spec row, each row's `citations`, and one `envelope_checks`
+freshness command per cited envelope (#459). `spec_rows` is the union of the
+row ids the manifest declares for items 5 and 6, each once, in README table
+order; a row neither item covers stays declared and fails its `citation`
+check rather than disappearing. **No envelope is committed for it and the
+manifest does not cite item 8**: `klt signoff --attest 8` exits `3`
+(`status: fail`) and writes nothing, and a failing envelope could not be
+`--check`ed in CI, so neither the citation nor the CI step exists until the
+attestation passes. Re-run it from the repository root with the pinned build:
+
+```sh
+uvx --from "klayout-tools==0.9.2" klt signoff --attest 8 \
+  --inventory manifests/inventories/item-8.json --format json
+```
+
+**Run of record (2026-12-03, `klt 0.9.2`, inventory
+`sha256:d6333d30…deba93e`): exit `3`, 23/29 checks passed.** 1/1 `report`
+present, 10/10 cited envelopes present, 10/10 `envelope_checks` commands exit
+`0`, 2/8 rows cited. The six failing checks are all `citation` checks, one
+per uncited row, each with the issue that owns closing it:
+
+| Failing row | Why no envelope is cited | Owner |
+|---|---|---|
+| `operating-temperature` | Ratified (DR-003), but no `klt sim` request declares the row: every PVT campaign only sweeps temperature, and the harness windows are "NOT a spec claim" | #605 |
+| `supply` | Same shape as `operating-temperature` | #605 |
+| `iq` | The `iq-top` `klt sim` reports carry only trailing-window liveness observations, not Iq; 17/45 `iq-total` points are non-physical; DR-006 is `proposed` and no ceremony is tracked | #606 |
+| `temperature-error` | The accuracy Monte Carlo is a harness record; the like-for-like report waits on the DR-007 variant campaign | #462 (blocked by #461) |
+| `sensor-output` | The pad-load measurements (E18) are informational and unlimited; no `klt` envelope is in-tree | #599 (needs the DR-005 release, #137) |
+| `por-hysteresis` | No committed DR proposes a limit (DR-004 §3b); hysteresis is harness-extracted after the run | #137 |
+
+`por-thresholds` cites the real-bias-core primary comparator sweep and the
+item-6 `klt yield` report; `supply-ramp` cites the eight as-drawn ramp-rate
+envelopes — exactly the envelopes the manifest cites for items 5 and 6, so
+item 8 and the graded rows never disagree about which envelope backs a row.
+The sim envelopes are observation-only: the thresholds and ramp verdicts are
+extracted from their waveforms by the harness, so a citation binds the report
+to the run, not to a limit check. A FAIL recorded by a future envelope is
+cited as such, never withheld.
+
+**Freshness of the cited envelopes, and its blind spot.** The `klt yield`
+report's command is the repo's record → sample set → report consistency test
+(`python3 -I manifests/yield/test_build_por_thresholds_vup_samples.py`,
+stdlib only). For the `klt sim` envelopes the inventory names
+`python3 manifests/check-citations.py manifests/sky130-temp-por.json`, the
+citation gate CI already runs, because at the pinned `klt 0.9.2` neither
+`klt sim` nor `klt yield` has a `--check` mode — `klt sim --check` first
+ships after 0.9.2 (klayout-tools#5821) and is not on PyPI yet — and even
+that check re-hashes the recorded `netlist_closure` path, which here is a
+gitignored `sim/build/` path absent from a clean checkout (on `klt
+0.10.1.dev84` it reports `drifted` / `indeterminate`, "closure file not
+found"). `check-citations.py` therefore confirms each sim envelope is
+readable exactly as the manifest cites it and that every recorded artifact
+hash and manifest pin is fresh; **it re-hashes nothing inside a `klt sim`
+envelope.** The committed netlist snapshot beside each cited report
+(`sim/<experiment>/netlist-snapshots/<run>/<variant>_<rate>.spice`) does hash
+to the envelope's recorded `provenance.input.content_hash` — 9/9 verified by
+hand on 2026-12-03 — but no committed command checks that pairing; the
+verb-native fix is klayout-tools#8865. At the pin an owned gap cannot be
+declared in the inventory either (`uncited_rows`, klayout-tools#5856, landed
+after 0.9.2 and is refused as an unknown field at 0.9.2), so the six rows
+fail `citation` outright.
+
+When a row gains an envelope: add it under that row in `citations` and to
+`envelope_checks`, re-run the command above, and only on exit `0` write
+`-o manifests/attestations/item-8.json`, cite it as item 8 with its
+`provenance.input.content_hash`, re-render the report, raise `T1_MET_FLOOR`,
+and add the `--attest 8 ... --check` step to `signoff-manifest.yml` beside
+the existing ones (re-attesting item 10 last).
 
 ## Yield evidence (item 6, `manifests/yield/`)
 
@@ -328,9 +402,12 @@ part of the claim and travel with it):
   block-level characterization artifact for item 8 exists
   (`docs/characterization-report.md`, #31, refreshed in #122 and guarded by
   `.github/scripts/check_characterization_coverage.py` so every `sim/`
-  experiment with records is cited), but it is a hand-aggregated report that
-  states FAILs and gaps as such, not a passing check, so item 8 stays
-  `unmet`.
+  experiment with records is cited), and since #459 it has a `klt signoff
+  --attest 8` inventory (`inventories/item-8.json`, see "Item 8 inventory"
+  above) — but that attestation fails (23/29 checks; six rows cite no
+  envelope), so there is no envelope to cite and item 8 stays `unmet`. The
+  report itself states FAILs and gaps as such; it is not a passing check and
+  is not cited pretend-adjacent.
 - **Items 9, 10 — `met`** via artifact-anchored attestations (#186), each
   pinned to its inventory by content hash. The inventories live in
   `manifests/inventories/`; the passing envelopes `klt signoff --attest N
@@ -594,4 +671,7 @@ the record → sample set → report consistency check behind the item 6
 citation (stdlib only: it reads the committed report and runs no `klt`). Run
 it locally after touching anything under `manifests/yield/`; wiring it into
 `self-checks.yml` re-hashes that workflow and so needs an item-10
-re-attestation in the same PR.
+re-attestation in the same PR. CI does not run `klt signoff --attest 8`
+either: its attestation fails (see "Item 8 inventory"), so there is no
+envelope to `--check`; run it locally with the pinned build after touching
+the inventory, the report or any cited envelope.
