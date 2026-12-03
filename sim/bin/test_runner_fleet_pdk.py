@@ -435,6 +435,27 @@ class RenderedSentenceTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             sim_common.fleet_pdk_sentence(self.fleet())
 
+    IQ_RECORD = "sim/iq-top/records/20261009-191705-df85523.json"
+    ABSENT_HEAD = "## Absent coverage (stated, not hidden)"
+
+    def test_the_iq_campaign_markdown_emits_the_absent_coverage_the_record_stores(self):
+        """Issue #587: `cmd_record()` stores `absent(pdk_d)` -- the fleet-PDK sentence
+        included -- under `absent_coverage`, but `render_md()` read a separate
+        five-entry `ABSENT` constant, so every Markdown record dropped the one bullet
+        its own `.json` twin carried.  The rendered section must BE the stored list.
+
+        Driven on the committed campaign record's `.json` twin (the real shape
+        `render_md()` reads), with `absent_coverage` set from `riq.absent()` over a
+        MISMATCH verdict, so the rendered sentence can only have come from `rec`.
+        """
+        fields = self.fleet(fleet_matches_pin="mismatch")
+        rec = json.loads((REPO_ROOT / self.IQ_RECORD).read_text())
+        rec["absent_coverage"] = riq.absent(fields)
+        section = riq.render_md(rec).split(self.ABSENT_HEAD)[1].split("\n## ")[0]
+        self.assertEqual([line[2:] for line in section.splitlines() if line.startswith("- ")],
+                         rec["absent_coverage"])
+        self.assertIn("MISMATCH", section)
+
 
 class SourceGuardTest(unittest.TestCase):
     """Mechanism, not documentation: the two greps that keep the shape from returning."""
