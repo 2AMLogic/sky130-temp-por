@@ -17,14 +17,14 @@
         "role": "hygiene",
         "path": ".github/workflows/self-checks.yml",
         "passed": true,
-        "content_hash": "sha256:7cca3da0eacd5fbf80e92328da2dfd0bbcdff84b444f9afbe666d751967319e7"
+        "content_hash": "sha256:fe02ef5e798e84e3c772cc0209e7487b785f84cb91e6f5ee3f645e3118155782"
       },
       {
         "check": "present",
         "role": "hygiene",
         "path": ".github/workflows/signoff-manifest.yml",
         "passed": true,
-        "content_hash": "sha256:dba6c5f6d4ba28fe4936e8778ae6e1b78102aefb4a8a97fcb22755d5a86795d6"
+        "content_hash": "sha256:cf9f10c19e20d854b2a7a70320f27d43156543fa4cdc8f091d3190de91821090"
       },
       {
         "check": "present",

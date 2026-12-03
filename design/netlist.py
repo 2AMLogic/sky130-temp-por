@@ -112,7 +112,6 @@ KLT_FLAGS = ("--relative-paths", "--no-provenance-header")
 # netlisting anything. (A ``0.9.2.devN`` build predates the tag and can lack
 # ``--no-provenance-header``, so the floor is the release, not its number.)
 KLT_MIN_VERSION = "0.9.2"
-KLT_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)([^+]*)(?:\+.*)?$")
 
 # -- inlined SPICE .subckt parsing (see module docstring: ported from
 # gf180-temp-por/layout/lvs_reference.py's logical_lines/subckt_ports,
@@ -217,23 +216,19 @@ def cells() -> list[str]:
 
 
 def klt_meets_minimum(version: str) -> bool:
-    """True when ``version`` (``klt --version`` minus its ``klt `` prefix) is
-    the :data:`KLT_MIN_VERSION` release or a later one.
+    """Check the reported klt version against the release floor using PEP 440."""
+    # The committed-netlist checker imports this module using only the stdlib.
+    try:
+        from packaging.version import InvalidVersion, Version
+    except ModuleNotFoundError as exc:
+        raise ExportError(
+            "the exporter requires packaging. Install it with python3 -m pip install packaging"
+        ) from exc
 
-    Release numbers compare numerically. A pre-release of the minimum itself
-    (``0.9.2.dev111``, which predates the 0.9.2 tag and lacks
-    ``--no-provenance-header``) is *below* it; a dev build of a later release
-    (``0.9.3.dev7154``) is above it. ``+local`` build metadata is ignored, as
-    in PEP 440, and anything unparsable does not meet the floor.
-    """
-    match = KLT_VERSION_RE.match(version.strip())
-    if not match:
+    try:
+        return Version(version) >= Version(KLT_MIN_VERSION)
+    except InvalidVersion:
         return False
-    release = tuple(int(match.group(i)) for i in (1, 2, 3))
-    minimum = tuple(int(part) for part in KLT_MIN_VERSION.split("."))
-    if release != minimum:
-        return release > minimum
-    return match.group(4) == ""
 
 
 def require_klt() -> None:
@@ -251,8 +246,8 @@ def require_klt() -> None:
     version = proc.stdout.strip().removeprefix("klt ") if proc.returncode == 0 else ""
     if not klt_meets_minimum(version):
         raise ExportError(
-            f"klt {version or '<unknown>'} on PATH predates klayout-tools "
-            f"{KLT_MIN_VERSION}, which design/netlist.py needs for "
+            f"klt {version or '<unknown>'} on PATH does not satisfy klayout-tools "
+            f">= {KLT_MIN_VERSION}, which design/netlist.py needs for "
             f"{' '.join(KLT_FLAGS)}; install the pinned release with "
             f'pip install "klayout-tools=={KLT_MIN_VERSION}"'
         )

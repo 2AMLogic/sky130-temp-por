@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """klt version-floor and export tests for design/netlist.py (issue #504).
-Stdlib only, no PDK, no xschem, no klt, no SPICE.
+Requires packaging. Runs without a PDK, xschem, klt or SPICE.
 
 design/netlist.py no longer normalizes ``klt netlist``'s output itself: the
 export passes ``--relative-paths --no-provenance-header`` and relies on klt to
@@ -44,7 +44,10 @@ HEADER = (
 
 class TestVersionFloor(unittest.TestCase):
     def test_floor_release_and_later_releases_pass(self):
-        for version in ("0.9.2", "0.9.3", "0.10.0", "1.0.0", "0.9.2+g046ba746"):
+        for version in (
+            "0.9.2", "0.9.2.post1", "0.9.2.1", "0.9.2.0",
+            "0.9.3", "0.10.0", "1.0", "0.9.2+g046ba746",
+        ):
             with self.subTest(version=version):
                 self.assertTrue(netlist.klt_meets_minimum(version))
 
@@ -53,7 +56,7 @@ class TestVersionFloor(unittest.TestCase):
         self.assertTrue(netlist.klt_meets_minimum("0.9.3.dev7154+g29e6c2cc432d"))
 
     def test_older_release_refused(self):
-        for version in ("0.9.1", "0.9.0", "0.8.9"):
+        for version in ("0.9.1", "0.9.0", "0.9", "0.8.9"):
             with self.subTest(version=version):
                 self.assertFalse(netlist.klt_meets_minimum(version))
 
@@ -64,7 +67,7 @@ class TestVersionFloor(unittest.TestCase):
                 self.assertFalse(netlist.klt_meets_minimum(version))
 
     def test_unparsable_refused(self):
-        for version in ("", "garbage", "0.9", "klt 0.9.2"):
+        for version in ("", "garbage", "0.10.0broken", "0.10.0+", "klt 0.9.2"):
             with self.subTest(version=version):
                 self.assertFalse(netlist.klt_meets_minimum(version))
 

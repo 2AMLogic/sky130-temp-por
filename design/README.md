@@ -95,8 +95,10 @@ python3 design/netlist.py --cell temp_core -v
 Requirements: `klt` on `PATH` — klayout-tools **0.9.2 or later**, the release
 that introduced the two flags below; `design/netlist.py` refuses an older build
 before netlisting anything (a `0.9.2.devN` pre-release counts as older).
-Reproducible install of the pinned release: `pip install
-"klayout-tools==0.9.2"`. Also `xschem` on `PATH` (this repo has been verified
+Install the pinned release and the exporter's Python version parser together
+with `python3 -m pip install "klayout-tools==0.9.2" packaging`. If `klt` is
+installed separately, the Python running `design/netlist.py` still needs
+`packaging`. Also `xschem` on `PATH` (this repo has been verified
 against 3.4.7)
 plus the sky130A PDK installed — `design/xschemrc` resolves it via
 `PDK_ROOT`/`PDK` env vars, falling back to the ciel default
