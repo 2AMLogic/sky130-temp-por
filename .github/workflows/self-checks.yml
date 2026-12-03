@@ -120,6 +120,9 @@ jobs:
       - name: Accuracy-MC operating-point cross-check refuses an unreadable pinned record (never renders a 0-comparison cross-check as agreement)
         run: python3 -I sim/temp-core-accuracy-mc/test_transient_crosscheck.py
 
+      - name: Pad-load bench request shape (pad voltages tagged and unlimited, guards limited and untagged), signed-change arithmetic, source resistance, capacitive lag and fleet-PDK provenance (issue 598)
+        run: python3 -I sim/temp-core-pad-load/test_pad_load.py
+
       - name: PNP-mismatch grader signal-vs-sigma check records a zero-mean failure instead of crashing (issue #446)
         run: python3 -I sim/pnp-mismatch/test_pnp_mismatch.py
 

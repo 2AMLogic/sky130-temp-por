@@ -176,6 +176,7 @@ DRIVER_ARGV: dict[str, list[list[str]]] = {
     # single-command runners: one invocation does run + record
     "run_early_assert.py": [[]],
     "run_op_branch.py": [[]],
+    "run_pad_load.py": [[]],
     "run_pnp_mismatch.py": [[]],
 }
 
