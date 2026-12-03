@@ -23,8 +23,14 @@ Eight of nine cases sit on a usable operating point. Against the 1 TΩ / 0 F ref
 | 100 MΩ on CTAT | −7.22e-03 (−10.21 mV, through the loop) | −1.334 mV |
 | 1 GΩ on both | −3.889e-03 (−5.500 mV: the two per-pad effects to within 3 µV) | −0.133 mV |
 | 100 MΩ on both | unusable operating point (non-physical branch, see below) | — |
-| 10 pF on both | 0 at every sample from 500 µs on | 0 from 120 µs on |
-| 100 pF on both | 0 at every sample from 5 ms on | 0 from 500 µs on |
+
+For capacitive loads, the table gives the first sample at which the pad is within 1 mV
+of the C = 0 reference transient and stays within that band at every later sample.
+
+| capacitance on both pads | PTAT | CTAT |
+|---|---:|---:|
+| 10 pF | 500 µs | 100 µs (first sample) |
+| 100 pF | 5 ms | 500 µs |
 
 - PTAT's source resistance is **3.19 MΩ** (3.188 MΩ from the 1 GΩ row, 3.191 MΩ from the
   100 MΩ row), which replaces DR-005's ~3 MΩ drawn-geometry estimate. The 1 GΩ proposal
@@ -61,13 +67,14 @@ so every case is one ngspice unit of the same deck:
 | case | PTAT load | CTAT load | what it isolates |
 |---|---|---|---|
 | `ref` | 1 TΩ / 0 F | 1 TΩ / 0 F | the DR-005 (b.1) reference every change is against |
-| `ptat_1g`, `ptat_100m` | 1 GΩ, 100 MΩ / 0 F | reference | the proposed PTAT load and one decade lighter |
+| `ptat_1g`, `ptat_100m` | 1 GΩ, 100 MΩ / 0 F | reference | the proposed PTAT resistance and a load drawing ten times the current at the same voltage |
 | `ctat_1g`, `ctat_100m` | reference | 1 GΩ, 100 MΩ / 0 F | the same two resistances on CTAT |
 | `both_1g`, `both_100m` | 1 GΩ, 100 MΩ / 0 F | 1 GΩ, 100 MΩ / 0 F | a consumer loading both pads |
 | `cap_10p`, `cap_100p` | 1 TΩ / 10 pF, 100 pF | 1 TΩ / 10 pF, 100 pF | the small-capacitance case and one decade up |
 
 Per case, at ten sample times from the end of the ramp to `tstop` (100 µs, 120 µs,
-150 µs, 200 µs, 300 µs, 500 µs, 1 ms, 2 ms, 5 ms, 10 ms): both pad voltages. From them:
+150 µs, 200 µs, 300 µs, 500 µs, 1 ms, 2 ms, 5 ms, 10 ms), ngspice measures both pad
+voltages with `.meas tran FIND ... AT`, interpolating between saved points as needed. From them:
 
 - **PTAT fractional change** `(V_loaded - V_ref) / V_ref` at the same sample time,
   signed, the settled sample (10 ms) quoted as the result;
@@ -77,7 +84,8 @@ Per case, at ten sample times from the end of the ramp to `tstop` (100 µs, 120 
   replace its drawn-geometry estimate with;
 - **the capacitive effect**: the signed change against the reference *transient* at
   every sample time (the matched C = 0 comparison is the `ref` case under the same
-  stimulus), the last sample outside a 1 mV band, and `Rsource * C` for scale.
+  stimulus), the first sample from which all remaining samples have |ΔV| < 1 mV, and
+  `Rsource * C` for scale.
 
 Every PTAT/CTAT pad-voltage measurement carries `spec_row: "sensor-output"` and **no
 limit**. The only limited measurements are the untagged operating-point guards (PTAT /

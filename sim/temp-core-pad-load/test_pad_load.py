@@ -384,6 +384,19 @@ class RecordRenderTest(unittest.TestCase):
         self.assertIn("- **Supersedes**: (none)", text)
         self.assertIn("`pdk.fleet_matches_pin`", text, "the fleet sentence is the shared renderer's")
 
+    def test_sorted_json_round_trip_preserves_guard_columns(self):
+        rec = self.rec()
+        rec["cases"].append(result("both_100m", 4.974, 0.6569, status="fail",
+                                   guard_ptat=(4.974, "fail"), guard_isup=(-0.00622, "fail")))
+        rec["comparison"] = rpl.compare(rec["cases"], MAN)
+        twin = json.loads(json.dumps(rec, sort_keys=True))
+        lines = rpl.render_md(twin).splitlines()
+        header = next(line for line in lines if line.startswith("| case | klt status |"))
+        row = next(line for line in lines if line.startswith("| `both_100m` | fail |"))
+        cells = zip(header.strip("| ").split(" | "), row.strip("| ").split(" | "))
+        failed = {name: value for name, value in cells if value.endswith(" fail")}
+        self.assertEqual(failed, {"guard_ptat": "4.974 fail", "guard_isup": "-0.00622 fail"})
+
     def test_every_case_and_the_missing_one_appear(self):
         text = rpl.render_md(self.rec())
         for r in self.rec()["cases"]:

@@ -332,6 +332,8 @@ def render_md(rec: dict) -> str:
     tags = [time_tag(t) for t in man["sample_times_s"]]
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
+    if rec.get("correction_note"):
+        L.append(f"- **Record correction**: {rec['correction_note']}")
     L += [f"- **Claim**: {rec['experiment']['claim']}",
           f"- **Netlist provenance**: {rec['experiment']['provenance']} (`{rec['experiment']['provenance_source']}`)",
           f"- **Statistical convention**: {rec['experiment']['statistical_convention']}",
@@ -340,8 +342,8 @@ def render_md(rec: dict) -> str:
           f"- **Sample times**: {', '.join(tags)} (the first is the end of the ramp, the last is tstop)",
           f"- **Spec row tag**: `{SPEC_ROW}` on every PTAT/CTAT pad-voltage measurement, none of which carries a limit; "
           "the only limited measurements are the untagged operating-point guards",
-          f"- **PDK**: {pdk['variant']} @ open_pdks `{pdk['installed_commit']}` ({sim_common.pin_state(pdk['matches_pin'])}) on the host"
-          f" that wrote this record, models `{pdk['lib_file']}`; "
+          f"- **PDK**: {pdk['variant']} @ open_pdks `{pdk['installed_commit']}` ({sim_common.pin_state(pdk['matches_pin'])}) on the simulation client,"
+          f" models `{pdk['lib_file']}`; "
           + sim_common.fleet_pdk_sentence(rec["fleet"], "this record has no evidence on the runner's model library itself", mid_sentence=True),
           f"- **Tools**: {tools['ngspice']}; {tools['xschem']}; {tools['platform']}; klt client `{tools['klt_client']}`; "
           f"fleet runner klt `{tools['fleet_runner_klt']}`, fleet engine `{tools['fleet_ngspice']}`; backend `{rec['backend']}`",
@@ -376,7 +378,7 @@ def render_md(rec: dict) -> str:
           f"Signed change against the reference transient at the same sample time, in mV. A capacitor is open at DC, so "
           f"the settled sample shows the load's effect only through the resistance kept beside it; the lag shows in the "
           f"settling window. Rsource * C, with Rsource from the resistive rows above, is the first-order time constant "
-          f"quoted for scale. A pad counts as settled once |dV| stays under {cmp['band_v'] * 1e3:g} mV.", ""]
+          f"quoted for scale. At the first settled sample and every later sample, |dV| is below {cmp['band_v'] * 1e3:g} mV.", ""]
     caps = [(r, pad, cmp["per_case"][r["id"]][f"cap_{pad}"]) for r in res for pad in PADS if f"cap_{pad}" in cmp["per_case"][r["id"]]]
     if caps:
         L += ["| case | pad | C | " + " | ".join(f"dV @ {t}" for t in tags) + " | max abs dV (mV) | first settled sample | Rsource * C (us) |",
@@ -386,7 +388,7 @@ def render_md(rec: dict) -> str:
             rs = source_resistance(cmp, pad)
             tau = f"{rs * c['c_f'] * 1e6:.3g}" if rs else "-"
             first = c["first_settled_sample_s"]
-            L.append(f"| `{r['id']}` | {pad.upper()} | {farads(c['c_f'])} | " + " | ".join(num(e[pad][t]["dv"] * 1e3) for t in tags)
+            L.append(f"| `{r['id']}` | {pad.upper()} | {farads(c['c_f'])} | " + " | ".join(f"{e[pad][t]['dv'] * 1e3:.6g}" for t in tags)
                      + f" | {num((c['max_abs_dv_v'] or 0) * 1e3)} | {'-' if first is None else f'{first * 1e6:g} us'} | {tau} |")
     else:
         L.append("No capacitive case was compared against the reference.")
@@ -399,8 +401,11 @@ def render_md(rec: dict) -> str:
           "| case | klt status | " + " | ".join(GUARD_NAMES) + " |",
           "|---|---|" + "---|" * len(GUARDS)]
     for r in res:
-        L.append(f"| `{r['id']}` | {r['klt_status']} | " + " | ".join(
-            "-" if g["value"] is None else f"{g['value']:.4g} {g['status']}" for g in r["guards"].values()) + " |")
+        cells = []
+        for name in GUARD_NAMES:
+            g = r["guards"][name]
+            cells.append("-" if g["value"] is None else f"{g['value']:.4g} {g['status']}")
+        L.append(f"| `{r['id']}` | {r['klt_status']} | " + " | ".join(cells) + " |")
     L += ["", "## Not measured", ""] + [f"- {x}" for x in man["not_measured"]] + [
         "", "## Where the raw output is", "",
         "The raw fleet report, the exact deck each case ran, each ngspice log and each pad waveform are in the "
@@ -532,7 +537,8 @@ def main(argv) -> int:
     (snap / "netlist.spice").write_text(deck)
     (snap / "request.json").write_text(json.dumps(req, indent=2) + "\n")
     pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, {"klt_client": sim_common.klt_version()}, points=points,
-                                                 requests=[(report.get("environment") or {}).get("remote") or {}])
+                                                 requests=[(report.get("environment") or {}).get("remote") or {}],
+                                                 xschem_note=None)
     fleet = observed_provenance(report, pin)
     pdk_d.update(fleet)
     rec = {
