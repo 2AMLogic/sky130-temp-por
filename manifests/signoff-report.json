@@ -378,9 +378,121 @@
         "Both require the spec table itself to be ratified \u2014 verdicts against a draft spec are provisional by construction."
       ],
       "status": "unmet",
-      "reason": "no_evidence",
+      "reason": "no_limits_checked",
       "graded_by_build": true,
-      "citation": null
+      "citation": null,
+      "citations_graded": [
+        {
+          "citation": "sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json",
+          "rows": [
+            "por-thresholds"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1e06/klt-report.json",
+          "rows": [
+            "supply-ramp"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500000/klt-report.json",
+          "rows": [
+            "supply-ramp"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r100000/klt-report.json",
+          "rows": [
+            "supply-ramp"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r50000/klt-report.json",
+          "rows": [
+            "supply-ramp"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r10000/klt-report.json",
+          "rows": [
+            "supply-ramp"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r5000/klt-report.json",
+          "rows": [
+            "supply-ramp"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1000/klt-report.json",
+          "rows": [
+            "supply-ramp"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json",
+          "rows": [
+            "supply-ramp"
+          ],
+          "status": "unmet",
+          "reason": "no_limits_checked"
+        }
+      ],
+      "detail": {
+        "failed_citations": [
+          "sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json",
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1e06/klt-report.json",
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500000/klt-report.json",
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r100000/klt-report.json",
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r50000/klt-report.json",
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r10000/klt-report.json",
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r5000/klt-report.json",
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1000/klt-report.json",
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json"
+        ],
+        "failed_rows": [
+          "por-thresholds",
+          "supply-ramp"
+        ],
+        "uncovered_rows": [
+          "operating-temperature",
+          "temperature-error",
+          "por-hysteresis",
+          "supply",
+          "iq"
+        ],
+        "declared_gaps": [
+          {
+            "id": "sensor-output",
+            "gap": "no testbench drives the PTAT/CTAT pads at the DR-005 pad loads; the bench is #598 and the row's ratification (DR-005) is #137"
+          }
+        ],
+        "unratified_rows": [
+          "temperature-error",
+          "por-thresholds",
+          "por-hysteresis",
+          "iq",
+          "supply-ramp"
+        ],
+        "row_sources": {}
+      }
     },
     {
       "tier": "T1",
@@ -393,9 +505,78 @@
         "**Declare item 6 a gap** for the analog partition. The digital partition of the same block may still use `not_applicable`. **Several statistical rows, only some evidenced** (issue #2908): item 6 is a claim about *every* statistical row, so a manifest may declare the row set under `spec_rows.\"6\"` and cite one `klt yield` report per row set (`rows` on each citation). Item 6 grades `met` only when every declared row is covered by a passing citation against a ratified target. A row with no citation (`uncovered_rows`), a row declared a `gap` because no evidence can exist yet (`declared_gaps`), or a row declared `ratified: false` (`unratified_rows`, evidence against a proposed limit is provisional) grades `unmet` / `partial_coverage`, never `met`. Without a declaration the item grades as before; a `not_applicable` entry contradicts a declared row set and is `invalid_evidence`."
       ],
       "status": "unmet",
-      "reason": "no_evidence",
+      "reason": "undersized_sample",
       "graded_by_build": true,
-      "citation": null
+      "citation": null,
+      "citations_graded": [
+        {
+          "citation": "manifests/yield/por-thresholds-vup-a21a8ca0/report.json",
+          "rows": [
+            "por-thresholds"
+          ],
+          "status": "unmet",
+          "reason": "undersized_sample"
+        }
+      ],
+      "detail": {
+        "yield_campaign": {
+          "sample_size": "insufficient",
+          "undersized_measurements": [
+            "vup_tt_n40C",
+            "vup_tt_27C",
+            "vup_tt_125C",
+            "vup_ss_n40C",
+            "vup_ss_27C",
+            "vup_ss_125C",
+            "vup_ff_n40C",
+            "vup_ff_27C",
+            "vup_ff_125C",
+            "vup_sf_n40C",
+            "vup_sf_27C",
+            "vup_sf_125C",
+            "vup_fs_n40C",
+            "vup_fs_27C",
+            "vup_fs_125C"
+          ],
+          "negative_control": "not_declared",
+          "measurements_without_negative_control": [
+            "vup_tt_n40C",
+            "vup_tt_27C",
+            "vup_tt_125C",
+            "vup_ss_n40C",
+            "vup_ss_27C",
+            "vup_ss_125C",
+            "vup_ff_n40C",
+            "vup_ff_27C",
+            "vup_ff_125C",
+            "vup_sf_n40C",
+            "vup_sf_27C",
+            "vup_sf_125C",
+            "vup_fs_n40C",
+            "vup_fs_27C",
+            "vup_fs_125C"
+          ],
+          "undetected_negative_controls": [],
+          "not_applicable_negative_controls": []
+        },
+        "failed_citations": [
+          "manifests/yield/por-thresholds-vup-a21a8ca0/report.json"
+        ],
+        "failed_rows": [
+          "por-thresholds"
+        ],
+        "uncovered_rows": [
+          "temperature-error",
+          "por-hysteresis"
+        ],
+        "declared_gaps": [],
+        "unratified_rows": [
+          "temperature-error",
+          "por-thresholds",
+          "por-hysteresis"
+        ],
+        "row_sources": {}
+      }
     },
     {
       "tier": "T1",
