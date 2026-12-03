@@ -62,7 +62,7 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 for _d in ("sim/bias-core-op-branch", "sim/brownout-top", "sim/glitch-top", "sim/iq-top",
            "sim/pnp-mismatch", "sim/por-bias-ok-early-assert", "sim/por-comparator-thresholds",
-           "sim/supply-ramp-top", "sim/bin"):
+           "sim/supply-ramp-top", "sim/temp-core-pad-load", "sim/bin"):
     sys.path.insert(0, str(REPO_ROOT / _d))
 
 import sim_common  # noqa: E402
@@ -72,6 +72,7 @@ import run_glitch_campaign as rg  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
 import run_op_branch as rob  # noqa: E402
+import run_pad_load as rpl  # noqa: E402
 import run_pnp_mismatch as rpnp  # noqa: E402
 import run_ramp_campaign as rr  # noqa: E402
 import run_reassert_diagnosis as rrd  # noqa: E402
@@ -94,6 +95,7 @@ RENDERERS = {
     "sim/iq-top/run_iq_sensitivity.py": ris.render_md,
     "sim/pnp-mismatch/run_pnp_mismatch.py": rpnp.render_record,
     "sim/por-bias-ok-early-assert/run_early_assert.py": rea.render_md,
+    "sim/temp-core-pad-load/run_pad_load.py": rpl.render_md,
     f"sim/{rth.SLUG}/run_thresholds_campaign.py": rth.render_md,
     "sim/supply-ramp-top/run_ramp_campaign.py": rr.render_md,
     "sim/supply-ramp-top/run_reassert_diagnosis.py": rrd.render_md,
@@ -406,7 +408,7 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
 
     def renderer_sources(self) -> dict[str, str]:
         found = {name: path.read_text() for name, path in SOURCES.items()}
-        self.assertEqual(len(found), 11, "the table must name all eleven renderers")
+        self.assertEqual(len(found), 12, "the table must name all twelve renderers")
         return found
 
     def runner_scripts(self) -> dict[str, str]:
