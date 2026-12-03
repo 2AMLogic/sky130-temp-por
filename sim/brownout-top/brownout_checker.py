@@ -183,29 +183,36 @@ def _err(detail, **extra):
     return {"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [], "detail": detail, **extra}
 
 
-def analyze(w, vf: float, st: dict, t_obs: float) -> dict:
-    """Grade one brown-out point.  ``w`` None or lacking a channel -> ERROR."""
+# --------------------------------------------------------------------------
+# grading blocks shared by brownout_checker.analyze and glitch_checker.analyze_a
+# --------------------------------------------------------------------------
+
+
+def validate_wave(w, need):
+    """ERROR dict when the waveform is unusable -- absent, lacking a channel of ``need``, too short, non-finite, or
+    with a time axis that is not strictly increasing -- else None."""
     if w is None:
         return _err("no waveform retrieved")
-    missing = [n for n in CORE if n not in w]
+    missing = [n for n in need if n not in w]
     if missing:
         return _err(f"waveform lacks {missing}")
     t = w["time"]
-    n = len(t)
-    if n < 3 or any(not math.isfinite(x) for name in CORE for x in w[name]):
+    if len(t) < 3 or any(not math.isfinite(x) for name in need for x in w[name]):
         return _err("too few or non-finite samples")
-    if any(t[i + 1] <= t[i] for i in range(n - 1)):
+    if any(t[i + 1] <= t[i] for i in range(len(t) - 1)):
         return _err("time axis not strictly increasing")
+    return None
 
-    vdd, rst, raw, ib = w["v(vdd)"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"]
-    idel = list(w[I_DELIVERED])  # delivered branch current (A); BSIM4 [id] is positive for normal conduction (see docstring)
-    tl = timeline(vf, st)
-    t0, control = st["t0"], tl["control"]
-    v_il, v_ih, v_mid, v_must = FRAC_IL * vf, FRAC_IH * vf, FRAC_MID * vf, FRAC_MUST * vf
-    need_end = tl["t_rec_end"] + t_obs
-    truncated = t[-1] < need_end * (1 - 1e-6)
 
-    # --- physicality ---
+def check_physicality(w, vf: float, t0: float, *, phase_noun: str = "dip"):
+    """Saved-node excursion scan (PHYS_NODES after t=0), settled supply current and delivered-bias sign.
+
+    ``phase_noun`` names the stimulus in ``node_violation_phase`` ("dip" / "glitch").  Returns
+    ``(phys, last, base_i, ibase, sign_ok)``: the physicality record, the trailing SETTLE_WINDOW index set, the
+    BASE_WIN index set before ``t0``, the baseline delivered bias (A, NaN when the window is empty) and its sign verdict."""
+    t = w["time"]
+    n = len(t)
+    idel = w[I_DELIVERED]
     hi = vf + PHYS_HI_MARGIN
     viol = {}
     for name in PHYS_NODES:
@@ -225,31 +232,114 @@ def analyze(w, vf: float, st: dict, t_obs: float) -> dict:
     onset = min([v["t_first_s"] for v in viol.values()], default=None)
     isup_base = _mean([-w["i(bvdd)"][i] for i in base_i]) if base_i else None
     phys = {"ok": physical, "isup_end_a": isup_end, "isup_baseline_a": isup_base, "violations_after_t0": viol, "delivered_bias_sign_ok": sign_ok,
-            "node_violation_onset_s": onset, "node_violation_phase": (None if onset is None else ("pre-dip" if onset < t0 else "post-dip")),
+            "node_violation_onset_s": onset, "node_violation_phase": (None if onset is None else (f"pre-{phase_noun}" if onset < t0 else f"post-{phase_noun}")),
             "supply_current_reversed_at_end": bool(math.isfinite(isup_end) and isup_end <= 0.0),
             "supply_current_reversed_at_baseline": (None if isup_base is None else bool(isup_base <= 0.0))}
+    return phys, last, base_i, ibase, sign_ok
 
-    # --- baseline viability (before t0) ---
+
+def check_baseline(w, t0: float, base_i, ibase: float, sign_ok: bool, v_il: float, v_ih: float, *, phase_noun: str = "dip", v_mid=None):
+    """Baseline viability before ``t0``: RESETn released exactly once and settled high, delivered bias positive and
+    settled; with ``v_mid`` (class A) POR_RAW must also be high.  ``phase_noun`` names the stimulus in the
+    "observation ends before the <noun> start" issue.  Returns the ``baseline`` dict."""
+    t, rst, raw, ib = w["time"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"]
+    idel = w[I_DELIVERED]
     rel_b, fall_b = schmitt(t, rst, v_il, v_ih, False, 0.0)
     pre_rel = [x for x in rel_b if x < t0]
     pre_fall = [x for x in fall_b if x < t0]
     rst_base = [rst[i] for i in base_i]
+    raw_base = [raw[i] for i in base_i]
     ripple = (max(idel[i] for i in base_i) - min(idel[i] for i in base_i)) / ibase if (base_i and sign_ok) else float("inf")
     base_issues = []
     if t[-1] < t0 or not base_i:
-        base_issues.append("observation ends before the dip start")
+        base_issues.append(f"observation ends before the {phase_noun} start")
     else:
         if len(pre_rel) != 1 or pre_fall:
             base_issues.append(f"baseline RESETn releases={len(pre_rel)} re-asserts={len(pre_fall)} (need exactly 1 / 0)")
         if not rst_base or min(rst_base) < v_ih:
             base_issues.append("RESETn not settled high over the baseline window")
+        if v_mid is not None and (not raw_base or min(raw_base) < v_mid):
+            base_issues.append("POR_RAW not high over the baseline window")
         if not sign_ok:
             base_issues.append("delivered bias not positive at baseline")
         elif ripple > BASE_BIAS_RIPPLE:
             base_issues.append(f"delivered bias not settled (p2p {ripple:.3g} of mean > {BASE_BIAS_RIPPLE})")
-    baseline = {"ok": not base_issues, "issues": base_issues, "n_release": len(pre_rel), "n_reassert": len(pre_fall),
-                "t_release_s": pre_rel[0] if pre_rel else None, "delivered_bias_a": ibase, "delivered_bias_ripple": ripple,
-                "ibias_node_v": _mean([ib[i] for i in base_i]) if base_i else None}
+    return {"ok": not base_issues, "issues": base_issues, "n_release": len(pre_rel), "n_reassert": len(pre_fall),
+            "t_release_s": pre_rel[0] if pre_rel else None, "delivered_bias_a": ibase, "delivered_bias_ripple": ripple,
+            "ibias_node_v": _mean([ib[i] for i in base_i]) if base_i else None}
+
+
+def append_recovery_fails(fails, rst, idel, raw_dn, raw_up, rel, fall, last, v_ih: float, ibase: float, sign_ok: bool, truncated: bool):
+    """Append the post-stimulus checks shared by both classes to ``fails`` in precedence order (no_recovery,
+    premature_release, not_high_at_end, bias_not_recovered).  Returns ``(ibend, ratio)``: the end delivered bias and
+    its ratio to the baseline (None when the baseline has no usable sign)."""
+    if fall and not rel and not truncated:
+        fails.append("no_recovery")
+    if raw_dn:
+        for r in rel:
+            if r > raw_dn[0] and not any(raw_dn[0] < u <= r for u in raw_up):
+                fails.append("premature_release")
+                break
+    end_hi = [rst[i] for i in last]
+    if not truncated and end_hi and min(end_hi) < v_ih and "no_recovery" not in fails:
+        fails.append("not_high_at_end")
+    ibend = _mean([idel[i] for i in last])
+    ratio = ibend / ibase if (sign_ok and ibase > 0) else None
+    if not truncated and ratio is not None and not (BIAS_BAND[0] <= ratio <= BIAS_BAND[1]):
+        fails.append("bias_not_recovered")
+    return ibend, ratio
+
+
+def resolve_verdict(physical: bool, baseline: dict, fails, issues):
+    """Apply the verdict precedence shared by both classes -- NONPHYSICAL > UNRESOLVED (baseline not viable) > FAIL >
+    UNRESOLVED (resolution issues) > PASS -- and grade the detected codes only on a physical, viable-baseline point.
+    Returns ``(verdict, fail_codes, detected_codes_ungraded, unresolved_reasons)``."""
+    graded = physical and baseline["ok"]
+    if not physical:
+        verdict = "NONPHYSICAL"
+    elif not baseline["ok"]:
+        verdict = "UNRESOLVED"
+    elif fails:
+        verdict = "FAIL"
+    elif issues:
+        verdict = "UNRESOLVED"
+    else:
+        verdict = "PASS"
+    reasons = (["baseline: " + s for s in baseline["issues"]] if (physical and not baseline["ok"]) else []) + issues
+    return verdict, (fails if graded else []), (fails if not graded else []), reasons
+
+
+def delivered_bias_summary(w, idel, ibase: float, ibend: float, ratio, post, last, at_assert_a):
+    """The 7-key ``delivered_bias`` record: baseline / post-stimulus minimum / end / end-over-baseline ratio, the
+    value at the assertion (``at_assert_a``, resolved by the caller), and the sink-id ledger at the end."""
+    return {"baseline_a": ibase, "min_after_t0_a": min(idel[i] for i in post) if post else None, "end_a": ibend, "end_over_baseline": ratio,
+            "at_assert_a": at_assert_a,
+            "sink_ids_end_a": {s: _mean([w[s][i] for i in last]) for s in I_SINKS if s in w},
+            "sink_sum_over_delivered_end": (sum(_mean([w[s][i] for i in last]) for s in I_SINKS) / ibend) if (all(s in w for s in I_SINKS) and ibend > 0) else None}
+
+
+def analyze(w, vf: float, st: dict, t_obs: float) -> dict:
+    """Grade one brown-out point.  ``w`` None or lacking a channel -> ERROR."""
+    err = validate_wave(w, CORE)
+    if err:
+        return err
+    t = w["time"]
+    n = len(t)
+
+    vdd, rst, raw, ib = w["v(vdd)"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"]
+    idel = list(w[I_DELIVERED])  # delivered branch current (A); BSIM4 [id] is positive for normal conduction (see docstring)
+    tl = timeline(vf, st)
+    t0, control = st["t0"], tl["control"]
+    v_il, v_ih, v_mid, v_must = FRAC_IL * vf, FRAC_IH * vf, FRAC_MID * vf, FRAC_MUST * vf
+    need_end = tl["t_rec_end"] + t_obs
+    truncated = t[-1] < need_end * (1 - 1e-6)
+
+    # --- physicality ---
+    phys, last, base_i, ibase, sign_ok = check_physicality(w, vf, t0)
+    physical = phys["ok"]
+
+    # --- baseline viability (before t0) ---
+    baseline = check_baseline(w, t0, base_i, ibase, sign_ok, v_il, v_ih)
 
     # --- dip response (RESETn starts HIGH at t0) ---
     rel, fall = schmitt(t, rst, v_il, v_ih, True, t0)
@@ -276,21 +366,7 @@ def analyze(w, vf: float, st: dict, t_obs: float) -> dict:
         fails.append("reassert_chatter")
     if t_vrec is not None and any(f > t_vrec for f in fall):
         fails.append("reassert_after_recovery")
-    if fall and not rel and not truncated:
-        fails.append("no_recovery")
-    if raw_dn:
-        for r in rel:
-            if r > raw_dn[0] and not any(raw_dn[0] < u <= r for u in raw_up):
-                fails.append("premature_release")
-                break
-    end_hi = [rst[i] for i in last]
-    if not truncated and end_hi and min(end_hi) < v_ih:
-        if "no_recovery" not in fails:
-            fails.append("not_high_at_end")
-    ibend = _mean([idel[i] for i in last])
-    ratio = ibend / ibase if (sign_ok and ibase > 0) else None
-    if not truncated and ratio is not None and not (BIAS_BAND[0] <= ratio <= BIAS_BAND[1]):
-        fails.append("bias_not_recovered")
+    ibend, ratio = append_recovery_fails(fails, rst, idel, raw_dn, raw_up, rel, fall, last, v_ih, ibase, sign_ok, truncated)
 
     # --- resolution / construction ---
     win_lo = t0 - 10e-6
@@ -309,21 +385,11 @@ def analyze(w, vf: float, st: dict, t_obs: float) -> dict:
     if t_vrec is None and not control:
         issues.append("VDD never recovered to the declared level inside the record")
 
-    if not physical:
-        verdict = "NONPHYSICAL"
-    elif not baseline["ok"]:
-        verdict = "UNRESOLVED"
-    elif fails:
-        verdict = "FAIL"
-    elif issues:
-        verdict = "UNRESOLVED"
-    else:
-        verdict = "PASS"
-    reasons = (["baseline: " + s for s in base_issues] if (physical and not baseline["ok"]) else []) + issues
+    verdict, fail_codes, ungraded, reasons = resolve_verdict(physical, baseline, fails, issues)
     return {
         "verdict": verdict,
-        "fail_codes": fails if (physical and baseline["ok"]) else [],
-        "detected_codes_ungraded": fails if not (physical and baseline["ok"]) else [],
+        "fail_codes": fail_codes,
+        "detected_codes_ungraded": ungraded,
         "unresolved_reasons": reasons,
         "physical": phys,
         "baseline": baseline,
@@ -336,10 +402,7 @@ def analyze(w, vf: float, st: dict, t_obs: float) -> dict:
                    "min_after_t0_v": min(rst[i] for i in post) if post else None, "end_v": rst[-1]},
         "por_raw": {"n_fall_after_t0": len(raw_dn), "n_rise_after_t0": len(raw_up)},
         "vdd": {"min_after_t0_v": p_vdd_min, "t_recovered_s": t_vrec},
-        "delivered_bias": {"baseline_a": ibase, "min_after_t0_a": min(idel[i] for i in post) if post else None, "end_a": ibend, "end_over_baseline": ratio,
-                           "at_assert_a": interp_at(t, idel, fall[0]) if fall else None,
-                           "sink_ids_end_a": {s: _mean([w[s][i] for i in last]) for s in I_SINKS if s in w},
-                           "sink_sum_over_delivered_end": (sum(_mean([w[s][i] for i in last]) for s in I_SINKS) / ibend) if (all(s in w for s in I_SINKS) and ibend > 0) else None},
+        "delivered_bias": delivered_bias_summary(w, idel, ibase, ibend, ratio, post, last, interp_at(t, idel, fall[0]) if fall else None),
         "ibias_node": {"baseline_v": baseline["ibias_node_v"], "min_after_t0_v": min(ib[i] for i in post) if post else None, "end_v": _mean([ib[i] for i in last]),
                        "at_assert_v": interp_at(t, ib, fall[0]) if fall else None},
         "resolution": {"n_samples": n, "max_dt_dip_window_s": max_dt, "required_max_dt_s": need_dt, "vdd_stimulus_error_v": vdd_err, "t_end_s": t[-1], "required_t_end_s": need_end, "truncated": truncated},
