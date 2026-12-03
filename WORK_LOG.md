@@ -11,6 +11,8 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-03
 
+- **PR #585**: refactor(netlist): replace normalize() with klt netlist flags
+- **Issue #504** (closed): Simplify design/netlist.py normalize(): use klt netlist --relative-paths/--no-provenance-header
 - **PR #588**: fix(sim): render iq-top absent coverage from the stored record
 - **Issue #587** (closed): iq-top: remove split ABSENT constant and dead MODEL_LIB alias in run_iq_campaign.py so render_md() emits rec["absent_coverage"]
 

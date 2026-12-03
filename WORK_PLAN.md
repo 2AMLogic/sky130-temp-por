@@ -3,12 +3,12 @@
 Current roadmap derived from GitHub label state. The region below is maintained by the Loom Guide role.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-03T02:28:11Z (snapshot; compare against live labels)_
+_Generated: 2026-12-03T04:58:40Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#570**: chore(loom): resync installed Loom to v0.20.70 *(held: champion merge-risk hold)*
+- **#591**: chore(loom): resync installed Loom to v0.20.77 *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -41,21 +41,19 @@ Human-approved issues (`loom:issue`) ready for implementation — excluding held
 
 Issues currently being built (`loom:building`).
 
-- **#504**: Simplify design/netlist.py normalize(): use klt netlist --relative-paths/--no-provenance-header
 - **#586**: Deduplicate shared grading logic between brownout_checker.py and glitch_checker.py
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#585**: refactor(netlist): replace normalize() with klt netlist flags
 - **#589**: refactor(sim): share glitch/brown-out grading blocks via brownout_checker *(held)*
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#570**: chore(loom): resync installed Loom to v0.20.70 *(held: champion merge-risk hold)*
+- **#591**: chore(loom): resync installed Loom to v0.20.77 *(held: champion merge-risk hold)*
 
 ## Proposed
 
@@ -68,7 +66,6 @@ Issues carrying `loom:curated`.
 - **#376**: Self-check: assert every spec/decision-records/DR-*.md is indexed in spec/README.md with its own status *(curated)* *(held)*
 - **#454**: T1 item 7: isolate the slow-process startup failure in the temp_por_top post-layout grid *(curated)* *(held)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
-- **#504**: Simplify design/netlist.py normalize(): use klt netlist --relative-paths/--no-provenance-header *(curated)*
 - **#521**: Measure the 45-corner PEX ramp grid with per-rail RESETn thresholds and compare group-A recovery *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
@@ -88,11 +85,11 @@ Issues carrying `loom:curated`.
 | Very important | 1 |
 | Important | 3 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 2 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 6 |
-| PRs awaiting review | 2 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 1 |
-| Curated | 9 |
+| Curated | 8 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
