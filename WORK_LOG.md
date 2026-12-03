@@ -11,6 +11,12 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-03
 
+- **PR #601**: feat(sim): add temp_core pad-load bench with the DR-005 load record
+- **PR #600**: feat: declare signoff spec rows and cite klt sim and yield envelopes
+- **PR #596**: fix(sim): count class-B node phases in glitch NONPHYSICAL breakdown
+- **Issue #598** (closed): Measure PTAT and CTAT pad loading for the proposed sensor-output row with klt sim
+- **Issue #458** (closed): Declare the item 5 and item 6 spec-row sets in the manifest and cite klt sim / klt yield envelopes, with unratified rows marked as such
+- **Issue #291** (closed): glitch-top: NONPHYSICAL breakdown line counts 0 node violations while rows tag them (pre-dip/post-dip not counted)
 - **PR #585**: refactor(netlist): replace normalize() with klt netlist flags
 - **Issue #504** (closed): Simplify design/netlist.py normalize(): use klt netlist --relative-paths/--no-provenance-header
 - **PR #588**: fix(sim): render iq-top absent coverage from the stored record
