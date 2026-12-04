@@ -9,8 +9,17 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-04
+
+- **PR #617**: sim(iq-top): add trtol20 solver follow-up joined to E12 controls
+- **PR #603**: test(sim): share the klt fixture-selection check between the two stub-klt suites
+- **Issue #608** (closed): Re-grade the remaining assembled iq-total branch exclusions using the E12 controls
+- **Issue #602** (closed): Share the klt fixture-selection check across the corner-run and deck-transport tests
+
 ### 2026-12-03
 
+- **PR #607**: feat(manifests): add the item-8 attestation inventory and its run record
+- **Issue #459** (closed): T1 item 8: write the item-8 attestation inventory and run klt signoff --attest 8 on the characterization report
 - **PR #601**: feat(sim): add temp_core pad-load bench with the DR-005 load record
 - **PR #600**: feat: declare signoff spec rows and cite klt sim and yield envelopes
 - **PR #596**: fix(sim): count class-B node phases in glitch NONPHYSICAL breakdown
