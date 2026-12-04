@@ -270,6 +270,15 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(cmp["summary"]["fresh_corners_disagree"], ["fs_27c_3.30v"])
         self.assertEqual(record["points"]["trap50"]["fs_27c_2.97v"]["status"], "non-physical-branch")
         self.assertIsNone(cmp["summary"]["fresh_maximum"])
+        # A replicate needs one deck: this run's deck is not the joined control's, so none is compared.
+        self.assertNotIn("control_replicates", cmp["summary"])
+        self.assertEqual(cmp["summary"]["fresh_reconciliation"]["per_setting"]["trap50"]["expected"], 45)
+        self.assertTrue(any("not a demonstrated cause" in x for x in record["limitations"]))
+        md = (self.root / "records" / f"{record['record_id']}.md").read_text()
+        outcome = next(x for x in md.splitlines() if x.startswith("- No complete pair of fresh grids"))
+        self.assertEqual(outcome, "- No complete pair of fresh grids: `baseline` 45/45 `ok`; `trap50` 44/45 `ok`; "
+                                  "`ok` in every fresh setting: 44. The predeclared rule releases no maximum and no ceiling is proposed.")
+        self.assertIn("| trap50 | 15 | 14 | 15 | 44 | 45 |", md)
 
     def test_legacy_run_recovers_only_a_manifest_matching_its_hash(self):
         self.start_pair()
@@ -756,6 +765,97 @@ class OnsetRecording(unittest.TestCase):
         self.assertIn("## Inspected corners", md)
         self.assertIn("v(ptat) outside", md.split("## Inspected corners")[1].split("## ")[0])
         self.assertIn("36.482", md.split("## Inspected corners")[1].split("## ")[0])
+
+
+class LandingAccounting(unittest.TestCase):
+    """Reconciliation to the declared grid, the same-deck replicate and where a landing born out of bounds ends."""
+
+    def grid(self):
+        fresh = ["baseline", "trap50"]
+        ids = [rc.corner_id(*g) for g in rc.grid(MAN)]
+        per = {n: {"points": {cid: pt("ok", 20e-6, onset=onset_block()) for cid in ids}} for n in fresh}
+        return fresh, ids, per
+
+    def test_reconciliation_counts_ok_per_temperature_and_keeps_ungraded_ids(self):
+        fresh, ids, per = self.grid()
+        cold = [rc.corner_id("tt", -40, v) for v in MAN["corners"]["supply_v"]]
+        for cid in (c for c in ids if "_27c_" in c):
+            per["baseline"]["points"][cid] = pt("non-physical-branch", 1e-3)
+        per["trap50"]["points"][cold[0]] = pt("nonconverged", reason="no waveform")
+        out = rs.compare(per, {}, MAN, fresh, fresh_names=fresh)["summary"]["fresh_reconciliation"]
+        self.assertEqual((out["expected_per_setting"], out["per_temperature_expected"]), (45, {"-40": 15, "27": 15, "125": 15}))
+        b, t = out["per_setting"]["baseline"], out["per_setting"]["trap50"]
+        self.assertEqual((b["ok"], b["ok_by_temperature_c"], b["graded"], b["ungraded"]), (30, {"-40": 15, "27": 0, "125": 15}, 45, []))
+        self.assertEqual((t["ok"], t["ok_by_temperature_c"], t["graded"], t["ungraded"]), (44, {"-40": 14, "27": 15, "125": 15}, 44, [cold[0]]))
+        self.assertEqual(b["status_counts"], {"ok": 30, "non-physical-branch": 15})
+
+    def test_replicate_reports_a_control_that_moved_and_one_that_did_not(self):
+        fresh, ids, per = self.grid()
+        per["prior_baseline"] = {"points": dict(per["baseline"]["points"])}
+        per["baseline"]["points"][ids[1]] = pt("non-physical-branch", 1e-3)
+        per["prior_baseline"]["points"][ids[0]] = pt("non-physical-branch", 1e-3)
+        per["prior_baseline"]["points"][ids[1]] = pt("ok", 20.1e-6)
+        per["prior_baseline"]["points"][ids[3]] = pt("ok", 20.1e-6)
+        rows = rs.compare(per, {}, MAN, ["prior_baseline", *fresh], baseline_name="baseline", fresh_names=fresh)["rows"]
+        moved = rs.replicate(rows, "baseline", ["prior_baseline"], TOL, "deck")["prior_baseline"]
+        self.assertEqual({k: moved[k] for k in ("fresh_variant", "deck_sha256", "ok_fresh", "ok_control", "ok_sets_identical", "ok_only_in_fresh",
+                                                "ok_only_in_control", "common_ok", "agree_within_tol", "status_differs_at")},
+                         {"fresh_variant": "baseline", "deck_sha256": "deck", "ok_fresh": 44, "ok_control": 44, "ok_sets_identical": False,
+                          "ok_only_in_fresh": [ids[0]], "ok_only_in_control": [ids[1]], "common_ok": 43, "agree_within_tol": 43,
+                          "status_differs_at": [ids[0], ids[1]]})
+        self.assertAlmostEqual(moved["max_rel"], 0.005)
+        per["baseline"]["points"][ids[1]] = pt("ok", 20e-6)
+        per["prior_baseline"] = {"points": dict(per["baseline"]["points"])}
+        rows = rs.compare({n: per[n] for n in ["prior_baseline", "baseline"]}, {}, MAN, ["prior_baseline", "baseline"], fresh_names=["baseline"])["rows"]
+        same = rs.replicate(rows, "baseline", ["prior_baseline"], TOL, "deck")["prior_baseline"]
+        self.assertTrue(same["ok_sets_identical"])
+        self.assertEqual((same["ok_only_in_fresh"], same["ok_only_in_control"], same["max_rel"], same["status_differs_at"]), ([], [], 0.0, []))
+
+    def test_only_a_control_with_the_fresh_decks_one_hash_is_a_replicate(self):
+        src = {
+            "baseline": {"kind": "fleet-run", "hashes": {f"baseline/split-{p}": {"deck_sha256": "D"} for p in MAN["corners"]["process"]}},
+            "trap50": {"kind": "fleet-run", "hashes": {"trap50/split-tt": {"deck_sha256": "T"}}},
+            "prior_baseline": {"kind": "control-record", "source_variant": "baseline", "hashes": {"prior_baseline": {"deck_sha256": "D"}}},
+            "prior_e12_baseline": {"kind": "control-record", "source_variant": "baseline", "hashes": {"prior_e12_baseline": {"deck_sha256": "OLD"}}},
+            "prior_mixed": {"kind": "control-record", "source_variant": "baseline", "hashes": {"a": {"deck_sha256": "D"}, "b": {"deck_sha256": "E"}}},
+            "prior_trap50": {"kind": "control-record", "source_variant": "trap50", "hashes": {"prior_trap50": {"deck_sha256": "T"}}},
+        }
+        self.assertEqual(rs.same_deck_controls(src, ["baseline", "trap50"]),
+                         {"baseline": [("prior_baseline", "D")], "trap50": [("prior_trap50", "T")]})
+
+    def test_a_landing_born_out_of_bounds_is_followed_into_the_other_setting(self):
+        fresh, ids, per = self.grid()
+        per["baseline"]["points"][ids[0]] = pt("non-physical-branch", 23e-6, onset=onset_block("born", born=("v(ptat)",)))
+        per["baseline"]["points"][ids[2]] = pt("non-physical-branch", 23e-6, onset=onset_block(born=("v(ptat)",)))
+        per["trap50"]["points"][ids[1]] = pt("non-physical-branch", -6e-3, onset=onset_block("other", born=("v(ptat)",)))
+        out = rs.compare(per, {}, MAN, fresh, fresh_names=fresh)["summary"]["fresh_onset"]
+        self.assertEqual(out["born_in_any_fresh"], [ids[0], ids[1], ids[2]])
+        self.assertEqual(out["born_physical_in"], {ids[0]: ["trap50"], ids[1]: ["baseline"], ids[2]: ["trap50"]})
+        self.assertEqual(out["first_sample_differs_at"], [ids[0], ids[1]])
+
+    def test_render_md_states_where_born_landings_end_and_which_control_is_a_replicate(self):
+        rec = json.loads((rc.HERE / "records" / "20261204-002335-58edda92-solver-sensitivity.json").read_text())
+        fresh = rec["fresh_variants"]
+        ids = list(rec["points"][fresh[0]])
+        points = {n: {cid: pt("ok", 20e-6, onset=onset_block()) for cid in ids} for n in fresh}
+        points[fresh[0]][ids[0]] = pt("non-physical-branch", 23e-6, onset=onset_block("born", born=("v(ptat)",)))
+        points[fresh[1]][ids[1]] = pt("non-physical-branch", -6e-3, onset=onset_block("other", born=("v(ptat)",)))
+        rec["comparison"]["summary"]["fresh_onset"] = rs.compare(
+            {n: {"points": points[n]} for n in fresh}, {}, MAN, fresh, fresh_names=fresh)["summary"]["fresh_onset"]
+        rec["comparison"]["summary"]["fresh_reconciliation"] = rs.reconcile(rec["comparison"]["rows"], fresh, MAN)
+        rec["comparison"]["summary"]["control_replicates"] = rs.replicate(
+            rec["comparison"]["rows"], "baseline", ["trtol20"], TOL, "deck")
+        md = rs.render_md(rec)
+        onset_md = md.split("## Failure onset")[1].split("## ")[0]
+        for n in fresh:
+            self.assertIn(f"| {n} | 1 | 1 | 0 | 44 | 44 |", onset_md)
+        self.assertIn("Corners born out of bounds under at least one fresh setting: 2; of those, physical under another setting: "
+                      f"`{ids[0]}` ({fresh[1]}), `{ids[1]}` ({fresh[0]}).", onset_md)
+        self.assertIn("Every physical landing under each fresh setting started with every saved node inside the bounds.", onset_md)
+        self.assertIn(f"differs across the fresh settings ({', '.join(fresh)}) at 2 corner(s): `{ids[0]}`, `{ids[1]}`.", onset_md)
+        control_md = md.split("## Failure onset")[0]
+        self.assertIn(f"- Same-deck control (deck sha256 `deck`): fresh `baseline` vs `{fresh[1]}` has NOT identical `ok` sets (24 vs 24;", control_md)
+        self.assertIn("| baseline | 9 | 0 | 15 | 24 | 45 |", control_md)
 
 
 if __name__ == "__main__":

@@ -141,14 +141,18 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
     solution at VDD = 0 V, before any integration step), and *departs later* when every node starts
     inside and one leaves during the run. ``first_sample_sha256`` is compared across the fresh settings
     at each corner: an identical first sample means both settings started from the same initial
-    solution, so any difference between their landings arose during integration. Descriptive only: no
-    status and no decision depends on it.
+    solution, so any difference between their landings arose during integration. ``born_physical_in``
+    lists a corner born out of bounds under one setting that still landed physically under another; it
+    is the direct test of whether a non-physical start can be left behind. Descriptive only: no status
+    and no decision depends on it.
     """
     out: dict = {"per_variant": {}, "first_sample_differs_at": [], "without_onset": []}
     hashes: dict[str, set[str]] = {cid: set() for cid in ids}
+    born: dict[str, set[str]] = {}
     for n in fresh_names:
         v = {"non_physical": 0, "out_of_bounds_at_first_sample": [], "clean_start_departed_later": [],
              "physical_landings": 0, "physical_clean_at_first_sample": 0}
+        born[n] = set()
         for cid in ids:
             p = per[n]["points"].get(cid)
             if not graded(p):
@@ -163,6 +167,7 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
                 if o is not None:
                     if o["first_sample_out_of_bounds"]:
                         v["out_of_bounds_at_first_sample"].append(cid)
+                        born[n].add(cid)
                     elif o["trailing_out_of_bounds"]:
                         v["clean_start_departed_later"].append(cid)
             else:
@@ -170,6 +175,9 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
                 if o is not None and not o["first_sample_out_of_bounds"]:
                     v["physical_clean_at_first_sample"] += 1
         out["per_variant"][n] = v
+    physical = {n: {cid for cid in ids if per[n]["points"].get(cid, {}).get("status") in ("ok", "unsettled")} for n in fresh_names}
+    out["born_in_any_fresh"] = sorted(set().union(*born.values())) if born else []
+    out["born_physical_in"] = {cid: sorted(n for n in fresh_names if cid in physical[n]) for cid in out["born_in_any_fresh"]}
     out["first_sample_differs_at"] = [cid for cid in ids if len(hashes[cid]) > 1]
     # "Identical at every corner" is claimed only when every graded corner was compared in every setting.
     out["first_sample_identical_across_fresh"] = not out["first_sample_differs_at"] and not out["without_onset"]
@@ -199,6 +207,21 @@ def inspect_points(points: dict[str, dict], original: dict) -> dict:
             row[n] = {**{k: p.get(k) for k in INSPECTED_KEYS}, "n_nonphysical_reasons": len(reasons),
                       "nonphysical_reasons_head": reasons[:INSPECTED_HEAD], "onset": p.get("onset")}
         out["corners"][cid] = row
+    return out
+
+
+def same_deck_controls(variant_sources: dict, fresh_names: list[str]) -> dict[str, list[tuple[str, str]]]:
+    """Joined controls that share a fresh setting's name and its one deck hash: ``{fresh: [(control, deck)]}``.
+
+    A replicate is two campaigns of ONE deck. A control of the same name under another deck hash is a
+    different DUT or testbench vintage, and a control recorded under several deck hashes is not one deck.
+    """
+    decks = {k: {h["deck_sha256"] for h in (s.get("hashes") or {}).values()} for k, s in variant_sources.items()}
+    out: dict[str, list[tuple[str, str]]] = {}
+    for n in fresh_names:
+        out[n] = [(k, next(iter(decks[k]))) for k, s in variant_sources.items()
+                  if s.get("kind") == "control-record" and s.get("source_variant") == n
+                  and len(decks[k]) == 1 and decks[k] == decks[n]]
     return out
 
 
@@ -232,18 +255,18 @@ def reconcile(rows: list[dict], fresh_names: list[str], man: dict) -> dict:
     return out
 
 
-def replicate(rows: list[dict], fresh: str, controls: list[str], tol: float) -> dict:
-    """A fresh setting against a joined control of the same name: the same ``ok`` IDs, the same currents?
+def replicate(rows: list[dict], fresh: str, controls: list[str], tol: float, deck: str) -> dict:
+    """A fresh setting against a joined control of the same name and deck: the same ``ok`` IDs, the same currents?
 
-    Two campaigns of one deck on one engine should land identically; a control that moved shows that
-    the landing set is not reproduced between campaigns, whatever the settings compared inside one.
+    Two campaigns of one deck on one engine should land identically; a control that moved shows that the
+    landing set is not reproduced between campaigns, whatever the settings compared inside one.
     """
     out = {}
     for c in controls:
         ok = {v: {r["id"] for r in rows if cell_ok(r["runs"][v])} for v in (fresh, c)}
         rel = {r["id"]: rel_diff(r["runs"][fresh]["i_a"], r["runs"][c]["i_a"]) for r in rows if r["id"] in ok[fresh] & ok[c]}
         out[c] = {
-            "fresh_variant": fresh, "ok_fresh": len(ok[fresh]), "ok_control": len(ok[c]),
+            "fresh_variant": fresh, "deck_sha256": deck, "ok_fresh": len(ok[fresh]), "ok_control": len(ok[c]),
             "ok_sets_identical": ok[fresh] == ok[c],
             "ok_only_in_fresh": sorted(ok[fresh] - ok[c]), "ok_only_in_control": sorted(ok[c] - ok[fresh]),
             "common_ok": len(rel), "agree_within_tol": sum(1 for x in rel.values() if x <= tol), "max_rel": max(rel.values(), default=None),
@@ -1005,8 +1028,8 @@ def render_md(rec: dict) -> str:
             L.append("")
         for ctrl_name, rp in (S.get("control_replicates") or {}).items():
             L.append(
-                f"- Same-named control: fresh `{rp['fresh_variant']}` vs `{ctrl_name}` has an "
-                f"{'identical' if rp['ok_sets_identical'] else 'NOT identical'} `ok` set ({rp['ok_fresh']} vs {rp['ok_control']}; "
+                f"- Same-deck control (deck sha256 `{rp['deck_sha256']}`): fresh `{rp['fresh_variant']}` vs `{ctrl_name}` has "
+                f"{'identical' if rp['ok_sets_identical'] else 'NOT identical'} `ok` sets ({rp['ok_fresh']} vs {rp['ok_control']}; "
                 f"only fresh: {', '.join(rp['ok_only_in_fresh']) or 'none'}; only control: {', '.join(rp['ok_only_in_control']) or 'none'}); "
                 f"{rp['agree_within_tol']} of {rp['common_ok']} common `ok` corners agree within {tol:.0%} (max rel diff {_rel(rp['max_rel'])}); "
                 f"status differs at {len(rp['status_differs_at'])} corner(s).")
@@ -1029,6 +1052,15 @@ def render_md(rec: dict) -> str:
                 for n in fresh_names:
                     found = onset["per_variant"][n][key]
                     L.append(f"- {label}, `{n}` ({len(found)}): " + (", ".join(f"`{c}`" for c in found) or "none") + ".")
+            born_any = onset.get("born_in_any_fresh")
+            if born_any is not None:
+                left_behind = {c: v for c, v in onset["born_physical_in"].items() if v}
+                L.append(f"- Corners born out of bounds under at least one fresh setting: {len(born_any)}; of those, physical under another setting: "
+                         + (", ".join(f"`{c}` ({', '.join(v)})" for c, v in left_behind.items()) or "none") + ".")
+                started_dirty = sum(v["physical_landings"] - v["physical_clean_at_first_sample"] for v in onset["per_variant"].values())
+                L.append("- " + ("Every physical landing under each fresh setting started with every saved node inside the bounds."
+                                 if started_dirty == 0 else
+                                 f"{started_dirty} physical landing(s) under the fresh settings started with a saved node out of bounds and recovered."))
             if onset["first_sample_identical_across_fresh"]:
                 L.append(f"- First stored sample identical across the fresh settings ({', '.join(fresh_names)}) at every graded corner.")
             elif onset["first_sample_differs_at"]:
@@ -1207,12 +1239,10 @@ def cmd_record(args) -> int:
         cmp_["summary"]["fresh_maximum"] = None
         cmp_["summary"]["fresh_input_errors"] = input_errors
     tol = cmp_["tolerance"]
-    same_named = {n: [k for k, s in variant_sources.items() if s.get("kind") == "control-record" and s.get("source_variant") == n]
-                  for n in fresh_names}
     replicates: dict[str, dict] = {}
-    for n, controls in same_named.items():
-        if controls:
-            replicates.update(replicate(cmp_["rows"], n, controls, tol))
+    for n, controls in same_deck_controls(variant_sources, fresh_names).items():
+        for control, deck in controls:
+            replicates.update(replicate(cmp_["rows"], n, [control], tol, deck))
     if replicates:
         cmp_["summary"]["control_replicates"] = replicates
     inspection = inspect_points({n: per_fresh[n]["points"] for n in fresh_names}, orig)
@@ -1255,6 +1285,11 @@ def cmd_record(args) -> int:
         "Constant-VDD settled current only (supply-ramp behavior is out of scope); no mismatch Monte Carlo; no ll/hh axis; no ceiling is proposed.",
         f"{n_fresh_total - n_fresh_res} of {n_fresh_total} fresh point-runs ({n_total - n_res} of {n_total} including joined controls) produced no settled-window value (see the table; these are explicit unknowns).",
     ]
+    if "fresh_onset" in cmp_["summary"]:
+        limits.append(
+            "The failure-onset split says where a non-physical state is first visible in the saved waveform. A first stored sample "
+            "that is already out of bounds is an observation about the transient's starting point, not a demonstrated cause of the "
+            "landing: no other starting point was tried, so whether a physical initial solution would land physically is untested.")
     if ctrl_summary and ctrl_summary.get("dut_sha256") != meta["dut_sha256"]:
         limits.append(
             f"DUT and PDK vintage difference vs joined control `{ctrl_summary['record_id']}`: E10/E12 ran on pre-#455 DUT sha256 `{ctrl_summary.get('dut_sha256')}` under the earlier open_pdks pin (`{ctrl_summary.get('pdk_commit')}`) and fleet ngspice `{ctrl_summary.get('fleet_ngspice')}`, whereas this run uses the current as-drawn DUT sha256 `{meta['dut_sha256']}` (#455 bias_core OK-detector update), open_pdks pin `{pin['open_pdks_commit']}`, and fleet ngspice `{tools_d['fleet_ngspice']}`. Same-campaign agreement between fresh variants is therefore reported alongside the combined comparison."
