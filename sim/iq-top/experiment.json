@@ -67,6 +67,14 @@
       "trap50": {
         "description": "Change the integration method alone for the paired run on the current as-drawn DUT.",
         "options": "method=trap trtol=50"
+      },
+      "physical-start": {
+        "description": "Repeat the E12c Gear baseline with a single .ic card. Hold the nine nodes observed outside bounds in the initial operating-point solve at 0 V, then release them for the natural transient. Evaluate the first stored sample before attributing a recovery to initialization.",
+        "options": null,
+        "initial_conditions": ".ic v(ptat)=0 v(xdut.xtemp.nb)=0 v(xdut.xtemp.nc)=0 v(xdut.xtemp.ptat_trim)=0 v(xdut.xtemp.xr1.t1)=0 v(xdut.xtemp.xr1.t2)=0 v(xdut.xtemp.xr2.t1)=0 v(xdut.xtemp.xr2.t2)=0 v(xdut.xtemp.xr2trim.t1)=0",
+        "control_record": "sim/iq-top/records/20261204-085238-5366e271-solver-sensitivity.json",
+        "temperature_c_by_process": {"tt": [27], "ss": [27], "ff": [-40, 27], "sf": [27], "fs": [27]},
+        "decision": "At each targeted ID, require the E12c failing waveform and a fresh waveform with the declared inputs. Verify a time-zero sample at zero supply with every observed DUT node inside the unpowered rail bounds (VSETN is the independent ramp setpoint) and the initialized nodes present. A recovered landing additionally requires the existing 25–30 ms natural-release grade to be ok. Record the first later excursion outside the regular final-supply node bounds, including on a waveform that recovers by the grading window. This diagnostic subset cannot establish a ceiling."
       }
     },
     "followup_619": {

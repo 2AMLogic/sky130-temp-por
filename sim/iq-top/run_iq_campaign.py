@@ -188,7 +188,21 @@ def thin_uniform(wave: dict, keep: list[str], n: int = 400) -> dict:
     return {"time_s": [t[i] for i in idx], **{k: [wave[k][i] for i in idx] for k in keep if k in wave}}
 
 
-def analyze_state(state: str, run_dir: Path, man: dict, traces: dict) -> dict:
+def saved_voltage_nodes(deck: Path) -> set[str] | None:
+    """Read the .save voltage vectors from the split deck that the recorder verifies against E12c."""
+    try:
+        lines = deck.read_text().lower().splitlines()
+    except (OSError, UnicodeError):
+        return None  # The recorder also reports the unreadable input in comparison_errors.
+    nodes = set()
+    for line in lines:
+        fields = line.split()
+        if fields[:1] == [".save"]:
+            nodes.update(name for name in fields[1:] if qc.is_node(name))
+    return nodes
+
+
+def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=()) -> dict:
     rate = man["measurement"]["rate_v_per_s"]
     d = run_dir / state / sim_common.rate_tag(rate)
     req = {"state": state}
@@ -215,6 +229,7 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict) -> dict:
     # counted as a job that reported no stamp (issue #328).
     req["runner_pdk"] = sim_common.runner_pdk(rep)
     req["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
+    saved_nodes = saved_voltage_nodes(d / "netlist.spice") if initial_nodes else None
     for c in rep.get("corners", []):
         cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
         pt = pts.get(cid)
@@ -237,13 +252,15 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict) -> dict:
         g = qc.grade(wave, state, c["supply_v"]["vset"], man)
         pt.pop("reason", None)
         pt.update(g)
+        if saved_nodes is not None and wave.get("time") and not g.get("invalid_input"):
+            pt["initial_sample"] = qc.startup_observation(wave, man, initial_nodes, saved_nodes, pt["supply_v"])
         if g["status"] != "nonconverged":
             iq_meas = pt["meas"].get("iq_trail_neg")
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None
-        if g.get("invalid_input"):  # NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
+        if not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
             continue
         keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)"]
-        traces.setdefault(state, {})[cid] = thin_uniform(wave, keep)
+        traces.setdefault(state, {})[cid] = thin_uniform(wave, [*keep, *initial_nodes])
     return {"requests": req, "points": pts}
 
 
