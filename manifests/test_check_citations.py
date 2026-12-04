@@ -55,6 +55,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -610,6 +611,34 @@ class ManifestPinTest(unittest.TestCase):
 
 class RealManifestTest(unittest.TestCase):
     """The committed manifest's own shapes, not a synthetic fixture."""
+
+    def test_dr003_freshness_command_checks_the_preserved_netlist(self):
+        root = Path(__file__).resolve().parent.parent
+        inventory = json.loads((root / "manifests/inventories/item-8.json").read_text())
+        report = ("sim/dr003-rows-startup-check/netlist-snapshots/"
+                  "20261203-234637-e3587f4a/batch/klt-report.json")
+        for row in ("operating-temperature", "supply"):
+            self.assertIn(report, inventory["citations"][row])
+        argv = inventory["envelope_checks"][report]["argv"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            (checkout / "manifests").symlink_to(root / "manifests", target_is_directory=True)
+            snapshot = checkout / report
+            snapshot.parent.mkdir(parents=True)
+            snapshot.symlink_to(root / report)
+            netlist = snapshot.with_name("netlist.spice")
+            netlist.write_bytes((root / report).with_name("netlist.spice").read_bytes())
+            subprocess.run(argv, cwd=checkout, check=True, capture_output=True)
+
+            netlist.write_bytes(netlist.read_bytes() + b"\n")
+            changed = subprocess.run(argv, cwd=checkout, capture_output=True, text=True)
+            self.assertNotEqual(changed.returncode, 0)
+            self.assertIn("netlist.spice", changed.stderr)
+            netlist.unlink()
+            missing = subprocess.run(argv, cwd=checkout, capture_output=True, text=True)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("netlist.spice", missing.stderr)
 
     def test_item_11_is_a_list_and_erc_records_a_dict_file(self):
         """Pins why both branches above exist, against the real files.

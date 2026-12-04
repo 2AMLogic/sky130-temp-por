@@ -88,8 +88,9 @@ check are pinned to the same expression, unit and bounds by
 ngspice-47). Its klt envelope,
 `sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json`,
 is what item 5 and item 8 cite for both rows: `status: pass`, 45/45 corners,
-900 of 900 limit checks applied, no diagnostic. All 20 corners at the four
-endpoint combinations pass. Over the grid: VREF 1.24678–1.26051 V, settling
+900 of 900 limit checks applied, and no per-corner diagnostics. The run recorded
+one warning, `batch_runner_request_feature_unverified`. All 20 corners at the
+four endpoint combinations pass. Over the grid: VREF 1.24678–1.26051 V, settling
 movement at most 1.02e−9 V, BIAS_OK 2.9697–3.63 V, supply current
 7.41e−7–1.18e−6 A. The envelope's `provenance.input.content_hash` is the sha256
 of the `netlist.spice` preserved beside it.

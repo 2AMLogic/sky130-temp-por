@@ -1051,20 +1051,17 @@ class SpecRowRequests(unittest.TestCase):
         self.assertEqual(cr.build_batch_request(self.exp, make_pdk(), self.matrix, 300, 600)["batch"],
                          {"runner_version_check": "warn", "capacity_wait_s": 600})
 
-    def test_a_tag_without_a_bound_is_refused(self):
+    def test_an_invalid_tag_or_a_tag_without_a_bound_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             (d / "tb.sch").write_text("x")
-            for i, bad in enumerate((
-                {"name": "x", "expr": "v(x)[0]", "spec_row": "r"},
-                {"name": "x", "expr": "v(x)[0]", "spec_row": "  ", "min": 1.0},
-            )):
-                (d / "experiment.json").write_text(json.dumps({
-                    "slug": "s", "claim": "c", "schematic": "tb.sch", "corners": {}, "measurements": [bad],
-                }))
-                with self.assertRaises(cr.HarnessError) as ctx:
-                    cr.load_experiment(d)
-                self.assertIn("spec_row", str(ctx.exception))
+            cases = [{"spec_row": "r"}]
+            cases.extend({"spec_row": value, "min": 1.0} for value in ("", "  ", None, False, 0, [], {}))
+            for fields in cases:
+                with self.subTest(fields=fields):
+                    self.write_manifest(d, measurements=[{"name": "x", "expr": "v(x)[0]", **fields}])
+                    with self.assertRaisesRegex(cr.HarnessError, "spec_row"):
+                        cr.load_experiment(d)
 
     def write_manifest(self, d: Path, **overrides) -> Path:
         manifest = json.loads((ROW_EXPERIMENT / "experiment.json").read_text())

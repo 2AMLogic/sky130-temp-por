@@ -86,8 +86,8 @@ uvx --from "klayout-tools==0.9.2" klt signoff --attest 8 \
   --inventory manifests/inventories/item-8.json --format json
 ```
 
-**Run of record (2026-12-03, `klt 0.9.2`, inventory
-`sha256:ab6e980f…0e9689`): exit `3`, 27/31 checks passed.** 1/1 `report`
+**Run of record (2026-12-04, `klt 0.9.2`, inventory
+`sha256:bfa6b3fc…08a2aa`): exit `3`, 27/31 checks passed.** 1/1 `report`
 present, 11/11 cited envelopes present, 11/11 `envelope_checks` commands exit
 `0`, 4/8 rows cited. The four failing checks are all `citation` checks, one
 per uncited row, each with the issue that owns closing it:
@@ -121,7 +121,11 @@ future envelope is cited as such, never withheld.
 **Freshness of the cited envelopes, and its blind spot.** The `klt yield`
 report's command is the repo's record → sample set → report consistency test
 (`python3 -I manifests/yield/test_build_por_thresholds_vup_samples.py`,
-stdlib only). For the `klt sim` envelopes the inventory names
+stdlib only). For the DR-003 envelope, `manifests/check-sim-netlist.py`
+compares the SHA-256 of the adjacent `netlist.spice` to the report's
+`provenance.input.content_hash`. Editing or removing the snapshot fails the
+freshness check shared by both rows. For the nine older `klt sim` envelopes
+the inventory names
 `python3 manifests/check-citations.py manifests/sky130-temp-por.json`, the
 citation gate CI already runs, because at the pinned `klt 0.9.2` neither
 `klt sim` nor `klt yield` has a `--check` mode — `klt sim --check` first
@@ -132,14 +136,11 @@ gitignored `sim/build/` path absent from a clean checkout (on `klt
 found"). `check-citations.py` therefore confirms each sim envelope is
 readable exactly as the manifest cites it and that every recorded artifact
 hash and manifest pin is fresh; **it re-hashes nothing inside a `klt sim`
-envelope.** The committed netlist snapshot beside each cited report
+envelope.** The committed netlist snapshot for each of those nine reports
 (`sim/<experiment>/netlist-snapshots/<run>/<variant>_<rate>.spice`) does hash
 to the envelope's recorded `provenance.input.content_hash` — 9/9 verified by
 hand on 2026-12-03 — but no committed command checks that pairing; the
-verb-native fix is klayout-tools#8865. The `dr003-rows-startup-check` envelope
-closes that pairing for itself: the `netlist.spice` preserved beside it is
-byte-exact and hashes to the envelope's `provenance.input.content_hash`
-(verified by hand, 2026-12-03), again by no committed command. At the pin an
+verb-native fix is klayout-tools#8865. At the pin an
 owned gap cannot be declared in the inventory either (`uncited_rows`,
 klayout-tools#5856, landed after 0.9.2 and is refused as an unknown field at
 0.9.2), so the four rows fail `citation` outright.
@@ -193,12 +194,10 @@ repository-root invocation.
 **Pins.** The item 5 and item 6 citations carry no `content_hash`. A `klt
 yield` report has no `provenance.input.content_hash` for `check-citations.py`
 to compare a pin against (the grader hashes the named sample set itself), so
-a pin there fails that checker closed; the `klt sim` envelopes record the
-hash of a gitignored build netlist, so a pin on them would re-hash nothing
-that is committed. Both citation kinds contribute no hash pair to
-`check-citations.py` and are bound to the committed report only by CI's
-byte-compare of the re-render. Raw outputs of a *new* campaign do not go
-here: they go to the artifact store as described above.
+a pin there fails that checker closed. The `klt sim` envelopes record the hash
+of a gitignored build netlist. CI byte-compares the re-rendered report, and
+the DR-003 item 8 check verifies the preserved copy of that run's netlist.
+Raw outputs of a *new* campaign go to the artifact store as described above.
 
 ## Regenerate
 

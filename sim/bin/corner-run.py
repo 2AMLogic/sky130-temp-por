@@ -262,9 +262,10 @@ def load_experiment(path: Path) -> Experiment:
         if key not in raw:
             raise HarnessError(f"{manifest}: missing required key {key!r}")
     exp = Experiment(dir=exp_dir, raw=raw)
-    exp.measurements = [Measurement(**m) for m in raw["measurements"]]
-    for m in exp.measurements:
-        if not m.spec_row:
+    for fields in raw["measurements"]:
+        m = Measurement(**fields)
+        exp.measurements.append(m)
+        if "spec_row" not in fields:
             continue
         if not isinstance(m.spec_row, str) or not m.spec_row.strip():
             raise HarnessError(f"{manifest}: measurement {m.name!r}: spec_row must be a non-empty string")
