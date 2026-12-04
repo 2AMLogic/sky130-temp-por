@@ -53,6 +53,10 @@
       {
         "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json",
         "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
       }
     ],
     "6": [
@@ -63,7 +67,7 @@
     ],
     "9": {
       "file": "manifests/attestations/item-9.json",
-      "content_hash": "sha256:a1f79d7e3eea4170890790e2cec0dca4bcc794a089b6ff5831c8fd212820a42f"
+      "content_hash": "sha256:23472e9d73fc605d6cadfe922f2f751dc9396dbd58e7f31d55ff7a0a155c49b6"
     },
     "10": {
       "file": "manifests/attestations/item-10.json",

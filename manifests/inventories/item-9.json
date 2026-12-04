@@ -14,6 +14,7 @@
     "sim/brownout-top/experiment.json",
     "sim/brownout-top/run_brownout_campaign.py",
     "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
+    "sim/dr003-rows-startup-check/experiment.json",
     "sim/glitch-top/experiment.json",
     "sim/glitch-top/run_glitch_campaign.py",
     "sim/glitch-top/testbench/tb_temp_por_glitch.sch",

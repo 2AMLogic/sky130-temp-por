@@ -657,7 +657,7 @@ class MainRecordCollision(unittest.TestCase):
 ALL_EXPERIMENTS = [
     "bias-core-smoke", "bias-core-startup", "temp-core-startup",
     "temp-core-startup-en-delayed", "native-device-characterization",
-    "por-output-chain-deglitch",
+    "por-output-chain-deglitch", "dr003-rows-startup-check",
 ]
 
 
@@ -746,7 +746,8 @@ class AllManifestsBuildRequests(unittest.TestCase):
         )
 
     def test_startup_supply_is_a_parameter_axis_at_both_ends_of_the_range(self):
-        for slug in ("bias-core-startup", "temp-core-startup", "temp-core-startup-en-delayed"):
+        for slug in ("bias-core-startup", "temp-core-startup", "temp-core-startup-en-delayed",
+                     "dr003-rows-startup-check"):
             exp = cr.load_experiment(REPO / "sim" / slug)
             req = cr.build_batch_request(exp, make_pdk(), full_matrix(exp), 300)
             self.assertEqual(req["corners"]["params"], {"vsup": [2.97, 3.3, 3.63]}, slug)
@@ -955,6 +956,296 @@ class CliDispatch(unittest.TestCase):
                 cr.main([str(self.exp_dir)])
         self.assertIn("batch_no_capacity", str(ctx.exception))
         self.assertEqual(self.local_calls, [])
+
+
+# ----------------------------------------------------------------------
+# spec-row campaigns (issue #605, DR-009): limits + spec_row in the request,
+# and the klt envelope preserved in the tree as citable evidence
+# ----------------------------------------------------------------------
+
+ROW_EXPERIMENT = REPO / "sim" / "dr003-rows-startup-check"
+ROW_CAMPAIGN_REC_ID = "20260101-120000-deadbee"
+ROW_CHECKS = ("vref", "vref_settled", "ibias", "bias_ok", "isup")
+DR003_ROWS = ("operating-temperature", "supply")
+ENDPOINT_IDS = {
+    f"{p}_{t}c_{v:.2f}v" for p in ("tt", "ss", "ff", "sf", "fs")
+    for t in (-40, 125) for v in (2.97, 3.63)
+}
+
+
+def request_checks(request: dict) -> list[tuple]:
+    """`[(expr, unit, min, max, spec_row)]` for a request's measurements, in request order;
+    a bound or a row the request does not carry is None."""
+    out = []
+    for m in request["measurements"]:
+        lim = m.get("limits") or {}
+        out.append((m["expr"], m.get("unit", ""), lim.get("min"), lim.get("max"), m.get("spec_row")))
+    return out
+
+
+class SpecRowRequests(unittest.TestCase):
+    """A measurement that declares a spec_row reaches klt with its bounds and its row;
+    an untagged campaign's request is byte-for-byte what it was."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exp = cr.load_experiment(ROW_EXPERIMENT)
+        cls.matrix = full_matrix(cls.exp)
+        cls.req = cr.build_batch_request(cls.exp, make_pdk(), cls.matrix, 300)
+        cls.untagged = cr.load_experiment(REPO / "sim" / "bias-core-startup")
+        cls.untagged_req = cr.build_batch_request(cls.untagged, make_pdk(), cls.matrix, 300)
+
+    def test_every_tagged_measurement_carries_its_bounds_and_its_row(self):
+        ms = self.req["measurements"]
+        self.assertEqual(len(ms), 2 * len(ROW_CHECKS))
+        for m in ms:
+            self.assertEqual(set(m), {"name", "expr", "unit", "limits", "spec_row"}, m)
+            self.assertTrue(m["name"].startswith(cr.MEAS_PREFIX))
+            self.assertIn(m["spec_row"], DR003_ROWS)
+            self.assertEqual(set(m["limits"]), {"min", "max"})
+        by_manifest = {m.name: m for m in self.exp.measurements}
+        for m in ms:
+            src = by_manifest[m["name"].removeprefix(cr.MEAS_PREFIX)]
+            self.assertEqual(m["spec_row"], src.spec_row)
+            self.assertEqual(m["limits"], {"min": src.min, "max": src.max})
+            self.assertEqual(m["unit"], src.unit)
+
+    def test_both_ratified_rows_are_declared_by_exact_id(self):
+        rows = {m["spec_row"] for m in self.req["measurements"]}
+        self.assertEqual(rows, set(DR003_ROWS))
+        self.assertEqual(
+            cr.spec_row_map(self.exp),
+            {row: [f"{c}_row_{row.replace('-', '_')}" for c in ROW_CHECKS] for row in DR003_ROWS},
+        )
+
+    def test_each_row_rests_on_bias_core_startup_s_own_checks_unchanged(self):
+        # the untagged request carries no limits, so the source windows come from
+        # bias-core-startup's manifest, zipped with its request's inlined expressions
+        source = [(m["expr"], m["unit"], src.min, src.max) for m, src in zip(
+            self.untagged_req["measurements"], self.untagged.measurements)]
+        self.assertEqual(len(source), len(ROW_CHECKS))
+        for row in DR003_ROWS:
+            declared = [c[:4] for c in request_checks(self.req) if c[4] == row]
+            self.assertEqual(declared, source, row)
+
+    def test_the_untagged_request_keeps_its_shape(self):
+        for m in self.untagged_req["measurements"]:
+            self.assertEqual(set(m), {"name", "expr", "unit"}, m)
+        self.assertFalse(cr.declares_spec_rows(self.untagged))
+        self.assertTrue(cr.declares_spec_rows(self.exp))
+
+    def test_only_the_declared_bounds_become_limits(self):
+        base = {"name": "x", "expr": "v(x)[0]", "spec_row": "r"}
+        self.assertEqual(cr.request_measurement(cr.Measurement(**base, min=1.0), {})["limits"], {"min": 1.0})
+        self.assertEqual(cr.request_measurement(cr.Measurement(**base, max=2.0), {})["limits"], {"max": 2.0})
+        plain = cr.request_measurement(cr.Measurement(name="x", expr="v(x)[0]", min=1.0, unit="V"), {})
+        self.assertEqual(plain, {"name": "meas_x", "expr": "v(x)[0]", "unit": "V"})
+
+    def test_the_matrix_carries_the_four_endpoint_combinations_over_every_process(self):
+        self.assertEqual({c.id for c in self.matrix} & ENDPOINT_IDS, ENDPOINT_IDS)
+        c = self.req["corners"]
+        self.assertEqual(c["temperature_c"], [-40.0, 27.0, 125.0])
+        self.assertEqual(c["params"], {"vsup": [2.97, 3.3, 3.63]})
+        self.assertEqual(c["process"], ["tt", "ss", "ff", "sf", "fs"])
+        self.assertEqual(self.req["analysis"], {"kind": "tran", "args": "10u 10m uic"})
+        self.assertEqual(cr.build_batch_request(self.exp, make_pdk(), self.matrix, 300, 600)["batch"],
+                         {"runner_version_check": "warn", "capacity_wait_s": 600})
+
+    def test_an_invalid_tag_or_a_tag_without_a_bound_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "tb.sch").write_text("x")
+            cases = [{"spec_row": "r"}]
+            cases.extend({"spec_row": value, "min": 1.0} for value in ("", "  ", None, False, 0, [], {}))
+            for fields in cases:
+                with self.subTest(fields=fields):
+                    self.write_manifest(d, measurements=[{"name": "x", "expr": "v(x)[0]", **fields}])
+                    with self.assertRaisesRegex(cr.HarnessError, "spec_row"):
+                        cr.load_experiment(d)
+
+    def write_manifest(self, d: Path, **overrides) -> Path:
+        manifest = json.loads((ROW_EXPERIMENT / "experiment.json").read_text())
+        manifest["schematic"] = "tb.sch"
+        manifest.update(overrides)
+        (d / "experiment.json").write_text(json.dumps(manifest))
+        return d
+
+
+class RowCampaignRun(unittest.TestCase):
+    """`main()` end to end: a spec-row campaign's klt netlist, request and report are
+    preserved under netlist-snapshots/ and only klt.stderr is staged for the store;
+    a harness-graded campaign stages all four as before. The fleet is a fake that
+    writes the files a real klt leaves behind; the store accepts anything."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="corner-run-rows-")
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.root = root
+        self.exp_dir = root / "experiment"
+        self.exp_dir.mkdir()
+        (self.exp_dir / "tb.sch").write_text("v {xschem}\n")
+        self.submitted = []
+
+        def fake_netlist(schematic, out_dir, pdk):
+            out_dir.mkdir(parents=True, exist_ok=True)
+            f = out_dir / "tb.spice"
+            f.write_text("V1 VDD 0 'vsup'\nR1 VDD 0 1k\n.end\n")
+            return f
+
+        def fake_batch(exp, matrix, netlist, request, run_dir, subdir="batch"):
+            self.submitted.append(request)
+            corners = []
+            for c in matrix:
+                ms = []
+                manifest_ms = {cr.MEAS_PREFIX + src.name: src for src in exp.measurements}
+                for m in request["measurements"]:
+                    # a tagged request carries its bounds; an untagged one leaves them in the manifest
+                    lim = m.get("limits") or {}
+                    lo = lim.get("min") if lim else manifest_ms[m["name"]].min
+                    hi = lim.get("max") if lim else manifest_ms[m["name"]].max
+                    mid = (lo + hi) / 2
+                    # mid-window, moving with the corner so the spread checks have a spread
+                    value = mid * (1 + 0.01 * c.temp_c / 100 + 0.001 * c.supply_v)
+                    ms.append({"name": m["name"], "value": value, "unit": m.get("unit", ""),
+                               "status": "pass", "margin": None})
+                row = {"corner_id": c.id, "process": c.process, "temperature_c": c.temp_c, "status": "pass",
+                       "runtime_s": 1.0, "measurements": ms, "diagnostics": []}
+                if "params" in request["corners"]:
+                    row["params"] = {k: c.supply_v for k in request["corners"]["params"]}
+                else:
+                    row["supply_v"] = {k: c.supply_v for k in request["corners"]["supply_v"]}
+                corners.append(row)
+            report = {"status": "pass", "corners": corners}
+            d = run_dir / subdir
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "netlist.spice").write_text(netlist)
+            (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+            (d / "report.json").write_text(json.dumps(report))
+            (d / "klt.stderr").write_text(f"submitted from {run_dir} by /home/someone\n")
+            return report, {
+                "pdk": {"installed_commit": PINNED, "lib_file": "x"}, "ngspice": "ngspice (fleet)",
+                "batch": {"job_id": "j", "status": "pass", "klt_client": "klt stub", "runner_klt": "r",
+                          "fleet_pdk_name": "sky130A", "fleet_pdk_version": "v", "client_pdk_version": "open_pdks v",
+                          "models_lib_sha256": "ab" * 32, "remote": {}},
+            }
+
+        def fake_store(slug, record_id, stage_dir):
+            m = root / ".manifests" / f"{slug}-{record_id}.manifest.json"
+            s = root / ".manifests" / f"{slug}-{record_id}.summary.md"
+            m.parent.mkdir(parents=True, exist_ok=True)
+            m.write_text("{}")
+            s.write_text("# s")
+            return m, s
+
+        for patch in (
+            mock.patch.object(cr, "datetime", FixedDatetime),
+            mock.patch.object(cr, "git_state", lambda: {"sha": "deadbee", "branch": "t", "dirty": False}),
+            mock.patch.object(cr, "resolve_pdk", lambda pin: make_pdk()),
+            mock.patch.object(cr, "REPO_ROOT", root),
+            mock.patch.object(cr, "BUILD_DIR", root / "build"),
+            mock.patch.object(cr, "netlist_with_klt", fake_netlist),
+            mock.patch.object(cr, "submit_batch", fake_batch),
+            mock.patch.object(cr, "tool_versions", lambda: {"ngspice": "n", "xschem": "x", "platform": "p"}),
+            mock.patch.object(evidence_store, "STAGE_ROOT", root / ".stage"),
+            mock.patch.object(evidence_store, "MANIFEST_DIR", root / ".manifests"),
+            mock.patch.object(evidence_store, "preflight", lambda: None),
+            mock.patch.object(evidence_store, "store_run", fake_store),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def load_manifest(self, source: Path) -> str:
+        """Copy `source`'s experiment.json here (its schematic pointed at the fake) and
+        return the slug."""
+        manifest = json.loads((source / "experiment.json").read_text())
+        manifest["schematic"] = "tb.sch"
+        (self.exp_dir / "experiment.json").write_text(json.dumps(manifest))
+        return manifest["slug"]
+
+    def run_main(self, *argv):
+        with mock.patch("builtins.print"):
+            return cr.main([str(self.exp_dir), *argv])
+
+    def test_the_envelope_is_preserved_in_the_tree_and_not_staged_twice(self):
+        slug = self.load_manifest(ROW_EXPERIMENT)
+        self.assertEqual(self.run_main(), 0)
+        rec = ROW_CAMPAIGN_REC_ID
+        kept = self.exp_dir / "netlist-snapshots" / rec / "batch"
+        self.assertEqual(sorted(p.name for p in kept.iterdir()),
+                         ["klt-report.json", "netlist.spice", "request.json"])
+        staged = evidence_store.stage_dir_for(slug, rec)
+        self.assertEqual([p.name for p in (staged / "batch").iterdir()], ["klt.stderr"])
+        self.assertIn("<build>", (staged / "batch" / "klt.stderr").read_text())
+        self.assertIn("by <home>\n", (staged / "batch" / "klt.stderr").read_text())
+        # the preserved netlist is byte-exact -- it is what klt hashed -- and the
+        # preserved report and request are the submitted ones, scrubbed
+        run = Path(self.root) / "build" / slug / rec / "batch"
+        self.assertEqual((kept / "netlist.spice").read_bytes(), (run / "netlist.spice").read_bytes())
+        report = json.loads((kept / "klt-report.json").read_text())
+        self.assertEqual((report["status"], len(report["corners"])), ("pass", 45))
+        self.assertEqual(json.loads((kept / "request.json").read_text()), self.submitted[0])
+
+    def test_the_record_names_the_preserved_envelope_and_the_rows_it_declares(self):
+        self.load_manifest(ROW_EXPERIMENT)
+        self.assertEqual(self.run_main(), 0)
+        rec = ROW_CAMPAIGN_REC_ID
+        doc = json.loads((self.exp_dir / "records" / f"{rec}.json").read_text())
+        prefix = f"experiment/netlist-snapshots/{rec}/batch/"
+        self.assertEqual(doc["links"]["klt_envelope"], prefix + "klt-report.json")
+        self.assertEqual(doc["links"]["klt_request"], prefix + "request.json")
+        self.assertEqual(doc["links"]["klt_netlist"], prefix + "netlist.spice")
+        self.assertEqual(set(doc["spec_rows"]), set(DR003_ROWS))
+        self.assertEqual(len(doc["spec_rows"]["supply"]), len(ROW_CHECKS))
+        md = (self.exp_dir / "records" / f"{rec}.md").read_text()
+        self.assertIn(f"klt envelope (preserved in the tree): `{prefix}klt-report.json`", md)
+        self.assertIn("**Spec rows declared**", md)
+        self.assertIn("`operating-temperature` <- `vref_row_operating_temperature`", md)
+        self.assertIn("**Overall: PASS**", md)
+        # and it still re-renders from its own .json twin, as sim/bin/test_record_footer.py does
+        self.assertEqual(cr.render_record(doc), md)
+
+    def test_a_harness_graded_campaign_stages_all_four_files_and_keeps_no_envelope(self):
+        slug = self.load_manifest(EXPERIMENT)
+        self.assertEqual(self.run_main(), 0)
+        staged = evidence_store.stage_dir_for(slug, ROW_CAMPAIGN_REC_ID) / "batch"
+        self.assertEqual(sorted(p.name for p in staged.iterdir()),
+                         ["klt.stderr", "netlist.spice", "report.json", "request.json"])
+        self.assertFalse((self.exp_dir / "netlist-snapshots" / ROW_CAMPAIGN_REC_ID).exists())
+        doc = json.loads((self.exp_dir / "records" / f"{ROW_CAMPAIGN_REC_ID}.json").read_text())
+        self.assertNotIn("klt_envelope", doc["links"])
+        self.assertNotIn("spec_rows", doc)
+
+    def test_a_selection_that_needs_more_than_one_request_is_refused_before_any_submit(self):
+        self.load_manifest(ROW_EXPERIMENT)
+        manifest = json.loads((self.exp_dir / "experiment.json").read_text())
+        manifest["quick_subset"] = [["tt", 27, 3.3], ["ss", -40, 2.97]]
+        (self.exp_dir / "experiment.json").write_text(json.dumps(manifest))
+        with self.assertRaises(cr.HarnessError) as ctx:
+            self.run_main("--quick", "--subset-reason", "liveness")
+        self.assertIn("preserves one klt envelope per record", str(ctx.exception))
+        self.assertEqual(self.submitted, [])
+        self.assertFalse((self.exp_dir / "records").exists())
+        self.assertFalse((self.exp_dir / "netlist-snapshots").exists())
+
+    def test_an_existing_envelope_dir_is_a_refused_collision(self):
+        self.load_manifest(ROW_EXPERIMENT)
+        existing = self.exp_dir / "netlist-snapshots" / ROW_CAMPAIGN_REC_ID
+        existing.mkdir(parents=True)
+        with self.assertRaises(SystemExit) as ctx:
+            self.run_main()
+        self.assertEqual(str(ctx.exception), f"{existing} exists -- sim/ is append-only")
+        self.assertEqual(self.submitted, [])
+
+    def test_dry_run_prints_the_one_request_and_writes_nothing(self):
+        self.load_manifest(ROW_EXPERIMENT)
+        with mock.patch("builtins.print") as out:
+            self.assertEqual(cr.main([str(self.exp_dir), "--dry-run"]), 0)
+        text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args)
+        self.assertIn('"spec_row": "operating-temperature"', text)
+        self.assertIn('"spec_row": "supply"', text)
+        self.assertEqual(self.submitted, [])
+        self.assertFalse((self.exp_dir / "netlist-snapshots").exists())
 
 
 if __name__ == "__main__":
