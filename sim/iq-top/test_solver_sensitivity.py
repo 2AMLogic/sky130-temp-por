@@ -18,6 +18,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -131,6 +133,131 @@ class SplitResubmission(unittest.TestCase):
             st = [p["status"] for p in res["points"].values()]
             self.assertEqual(st.count("ok"), 6)  # synthetic wave sits at 3.3 V: the 2.97/3.63 V points are (correctly) not ok
             self.assertEqual(sum(1 for p in res["points"].values() if "NOT SUBMITTED" in p.get("reason", "")), 27)
+
+
+class SplitCampaign(unittest.TestCase):
+    """Exercise run, retry and record with local stand-ins for xschem and the fleet."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.rd = self.root / "pair"
+        self.meta_path = self.rd / "run.json"
+        self.tag = rs.sim_common.rate_tag(MAN["measurement"]["rate_v_per_s"])
+        self.enterContext(patch.object(rs, "BUILD", self.root))
+        self.enterContext(patch.object(rs, "HERE", self.root))
+        self.head = self.enterContext(patch.object(rs, "head_for_run", return_value=original_head()))
+        self.enterContext(patch.object(rs.evidence_store, "preflight_or_exit"))
+        self.enterContext(patch.object(rs.evidence_store, "STAGE_ROOT", self.root / "stage"))
+        self.enterContext(patch.object(rs.evidence_store, "store_or_exit", return_value=(None, None)))
+        self.enterContext(patch.object(rs.cr, "resolve_pdk", return_value=SimpleNamespace(
+            variant="sky130A", installed_commit="test", matches_pin=False)))
+        self.enterContext(patch.object(rs.sim_common, "klt_version", return_value="test"))
+        self.enterContext(patch.object(rs.sim_common, "host_tool_versions", return_value=dict.fromkeys(
+            ["platform", "python", "ngspice", "xschem"], "test")))
+        for v in MAN["corners"]["supply_v"]:
+            wave = qc.synth(rs.STATE, v, n=61)
+            (self.root / f"wave-{v}.json").write_text(json.dumps({
+                "variables": [{"name": k} for k in wave], "points": list(zip(*wave.values())),
+            }))
+        self.submit = self.enterContext(patch.object(rs.sim_common, "submit_request", side_effect=self.fake_submit))
+
+    def fake_submit(self, name, rate, run_dir, deck, req, label, points):
+        d = run_dir / name / self.tag
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(deck)
+        (d / "request.json").write_text(json.dumps(req))
+        corners = [{"process": p, "temperature_c": t, "supply_v": {"vset": v}, "status": "ok",
+                    "artifacts": {"waveform": str(self.root / f"wave-{v}.json")}}
+                   for p in req["corners"]["process"] for t in req["corners"]["temperature_c"]
+                   for v in req["corners"]["supply_v"]["vset"]]
+        (d / "report.json").write_text(json.dumps({"status": "ok", "corners": corners}))
+        return {"status": "ok"}
+
+    def run_campaign(self, *flags):
+        self.assertEqual(rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", *flags]), 0)
+
+    def start_pair(self, split=True):
+        self.run_campaign("--variant", "baseline", "--variant", "trap50", *(["--split-process"] if split else []))
+        self.submit.reset_mock()
+
+    def record(self):
+        self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test"]), 0)
+        return json.loads(next((self.root / "records").glob("*.json")).read_text())
+
+    def test_general_retry_recovers_one_split_from_a_later_revision(self):
+        self.start_pair()
+        (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        meta = json.loads(self.meta_path.read_text())
+        meta["git"]["sha"] = "earlier-revision"
+        self.meta_path.write_text(json.dumps(meta))
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")
+        self.submit.assert_called_once()
+        name, _, _, _, req, _, points = self.submit.call_args.args
+        self.assertEqual((name, points), ("trap50/split-fs/iq-total", 9))
+        self.assertEqual(req["corners"]["process"], ["fs"])
+        self.assertEqual(req["batch"]["capacity_wait_s"], 600)
+        self.assertIsNotNone(self.record()["comparison"]["summary"]["fresh_maximum"])
+        self.run_campaign("--retry-failed", "--split-process")
+        self.submit.assert_called_once()
+
+    def test_whole_grid_retry_can_split_one_variant_and_remember_it(self):
+        self.start_pair(split=False)
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--split-process", "--process", "ss")
+        self.submit.assert_called_once()
+        self.submit.reset_mock()
+        (self.rd / "trap50/split-ss" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed")
+        self.submit.assert_called_once()
+        self.assertEqual(self.submit.call_args.args[0], "trap50/split-ss/iq-total")
+
+    def test_changed_inputs_refused_before_retry_or_metadata_write(self):
+        self.start_pair()
+        (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        original = self.meta_path.read_bytes()
+        dut = self.root / "changed.spice"
+        dut.write_text(rc.DUT_NETLIST.read_text() + "\nrload VDD VSS 33Meg\n")
+        with patch.object(rc, "DUT_NETLIST", dut), self.assertRaisesRegex(SystemExit, "DUT"):
+            self.run_campaign("--retry-failed")
+        self.head.return_value = original_head() + "\nrload VDD VSS 33Meg\n"
+        with self.assertRaisesRegex(SystemExit, "deck"):
+            self.run_campaign("--retry-failed")
+        self.head.return_value = original_head()
+        man = copy.deepcopy(MAN)
+        man["measurement"]["tstop_s"] *= 2
+        with patch.object(rs.sim_common, "load_manifest", return_value=man), self.assertRaisesRegex(SystemExit, "request"):
+            self.run_campaign("--retry-failed")
+        self.submit.assert_not_called()
+        self.assertEqual(self.meta_path.read_bytes(), original)
+
+    def test_legacy_mixed_decks_withhold_maximum_despite_45_agreeing_corners(self):
+        self.start_pair()
+        deck = self.rd / "trap50/split-fs" / rs.STATE / self.tag / "netlist.spice"
+        deck.write_text(deck.read_text() + "\nrload VDD VSS 33Meg\n")
+        meta = json.loads(self.meta_path.read_text())
+        meta["hashes"]["trap50/split-fs"]["deck_sha256"] = rs.sha256(deck.read_text())
+        self.meta_path.write_text(json.dumps(meta))
+        record = self.record()
+        summary = record["comparison"]["summary"]
+        self.assertEqual(summary["fresh_corners_agree"], 45)
+        self.assertIsNone(summary["fresh_maximum"])
+        self.assertIn("trap50 has multiple recorded deck hashes", summary["fresh_input_errors"])
+        self.assertIn("Maximum withheld", rs.render_md(record))
+
+    def test_failed_split_diagnostic_and_surviving_waveform_reach_record(self):
+        self.start_pair()
+        failed = self.rd / "trap50/split-tt" / rs.STATE / self.tag
+        (failed / "report.json").write_text("null")
+        (failed / "klt.stderr").write_text("capacity refused")
+        record = self.record()
+        outcome = record["requests"]["trap50"]["split_by_process"]["tt"]["outcome"]
+        self.assertIn("NO JSON", outcome)
+        self.assertIn("capacity refused", outcome)
+        self.assertEqual(record["comparison"]["summary"]["per_variant_counts"]["trap50"],
+                         {"nonconverged": 9, "ok": 36})
+        self.assertIsNone(record["comparison"]["summary"]["fresh_maximum"])
+        check = next(c for c in record["sign_units_check"] if c["variant"] == "trap50")
+        self.assertEqual(check["status"], "ok")
+        self.assertFalse(check["corner_id"].startswith("tt_"))
 
 
 class InvalidWaveforms(unittest.TestCase):

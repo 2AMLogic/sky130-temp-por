@@ -101,13 +101,16 @@ ID and grades the two new settings independently over 25–30 ms.
 run_id="iq-total-619-$(date -u +%Y%m%d-%H%M%S)"
 python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" \
   --variant baseline --variant trap50 --split-process --wait-for-capacity 600
-# For a failed submit, retry just its setting and process with the same wait, e.g.
-# python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" --retry-failed \
-#   --variant trap50 --split-process --process fs --wait-for-capacity 600
+# Retry any splits without a usable report, retaining the campaign layout and inputs.
+# python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" --retry-failed --wait-for-capacity 600
 python3 sim/iq-top/run_iq_sensitivity.py record --run-id "$run_id" --issue 619 \
   --control-record sim/iq-top/records/20261204-002335-58edda92-solver-sensitivity.json \
   --control-prefix prior_
 ```
+
+To restrict a retry to one failed split, add `--variant trap50 --process fs`
+for the `trap50/fs` request. The driver checks the regenerated deck and request
+against the saved campaign inputs before submitting.
 
 Inspect `tt_27c_3.30v` and `ff_-40c_3.63v` under each fresh setting for
 RESETn release, excursions beyond the checker’s node bounds, window-to-window
@@ -117,7 +120,8 @@ departure of the saved internal nodes at a failing and a recovered landing
 of the same corner before attributing a mechanism to the solver.
 
 Two 45/45 fresh grids with pairwise current agreement within 1% at every ID
-qualify for a measured maximum. Verify the common runner PDK, saved request
-waits and the binding waveform’s independent `-i(BVDD)` mean before citing
-that maximum in the superseding decision record for #609. Otherwise TBD-6
-stays open.
+qualify for a measured maximum when the saved decks match apart from the
+declared solver option and the saved inputs match their recorded hashes.
+Verify the common runner PDK, saved request waits and the binding waveform’s
+independent `-i(BVDD)` mean before citing that maximum in the superseding
+decision record for #609. Otherwise TBD-6 stays open.
