@@ -58,13 +58,31 @@
       "reltol2e-4": {
         "description": "Tighter relative tolerance: `.options method=gear trtol=50 reltol=2e-4` (the #86 / #142 discriminator of the same name). Replaces only the testbench options line.",
         "options": "method=gear trtol=50 reltol=2e-4"
+      },
+      "trtol20": {
+        "description": "Issue #608 intermediate local-truncation-error acceptance: `.options method=gear trtol=20`, between the baseline (50) and the timeout-prone trtol7 (7). Predeclared before submission to test whether an intermediate truncation tolerance completes and yields a settled physical current at any of the five unresolved E12 points (tt_27c_3.30v, ss_27c_2.97v, ss_27c_3.63v, fs_125c_3.30v, fs_125c_3.63v) while checking all 45 corner identities against the committed E10/E12 controls. Replaces only the testbench options line.",
+        "options": "method=gear trtol=20"
       }
+    },
+    "followup_608": {
+      "issue": 608,
+      "control_record": "sim/iq-top/records/20261011-073715-9d8605a-solver-sensitivity.json",
+      "control_variants": ["baseline", "trtol7", "reltol2e-4"],
+      "new_variants": ["baseline", "trtol20"],
+      "outstanding_e12_unresolved": [
+        "tt_27c_3.30v",
+        "ss_27c_2.97v",
+        "ss_27c_3.63v",
+        "fs_125c_3.30v",
+        "fs_125c_3.63v"
+      ],
+      "rationale": "E12 left five of the 17 E10 exclusions unresolved because trtol7 timed out on all five (including nominal tt_27c_3.30v, where baseline and reltol2e-4 landed on a non-physical branch), and 20 of the 28 E10 ok corners lost ok status under at least one E12 setting. Running trtol20 (method=gear trtol=20) alongside a same-campaign baseline control (method=gear trtol=50) over all 45 corners tests an intermediate truncation tolerance on the current as-drawn DUT and PDK while isolating any DUT (#455) / PDK (#188) shift from the solver-option effect, then joins by corner ID to the committed E10/E12 controls."
     },
     "unchanged_across_variants": "DUT, testbench, supply source, analysis card (1u step, 30 ms, tmax 10 us), measurement windows, all settling/physicality thresholds (the `measurement` block above), and the grid grading code (iq_checker.grade on the full-resolution waveform).",
     "comparison_criterion": {
       "predeclared": true,
       "agreement_rel_tol": 0.01,
-      "rule": "Two physical (`ok`) settled currents at the same corner AGREE iff |I_a - I_b| / min(I_a, I_b) <= 0.01 (1 %). A corner with >= 2 `ok` landings among {baseline, trtol7, reltol2e-4} AGREES iff the max pairwise relative difference is <= 0.01.",
+      "rule": "Two physical (`ok`) settled currents at the same corner AGREE iff |I_a - I_b| / min(I_a, I_b) <= 0.01 (1 %). A corner with >= 2 `ok` landings among the compared solver variants (E12: {baseline, trtol7, reltol2e-4}; issue #608 follow-up joins the fresh baseline and trtol20 runs to those E12 controls by corner ID) AGREES iff the max pairwise relative difference is <= 0.01.",
       "rationale": "Fixed before any result was seen and independent of observed outcomes: 0.01 is the existing `settling.max_window_to_window_drift`, i.e. the repo's own definition of 'the same settled current' for one run; two solver settings that land on the same physical branch should reproduce a settled current at least as well as one run reproduces itself between adjacent windows. It is a measurement-equivalence band, not a spec limit. The smallest current is never selected and no variant is treated as authoritative."
     },
     "classification_of_original_exclusions": {

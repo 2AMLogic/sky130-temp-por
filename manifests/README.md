@@ -376,21 +376,24 @@ part of the claim and travel with it):
     all-`error` as-drawn envelopes of `20261009-024606-285dd08`, which failed
     on a model bin before the #101 fix and which
     `20261010-015905-fbd6329` re-ran.
-  - **`detail.uncovered_rows`**: `temperature-error`, `por-hysteresis` and
-    `iq`. The accuracy-MC and Iq campaigns committed no `klt sim` envelope
-    in-tree (their results live in the harness records), and no envelope
-    declares either row with a limit. `operating-temperature` and `supply`
-    left the list in #605: the `dr003-rows-startup-check` envelope declares
-    each measurement for one of the two rows with `limits` and `spec_row`,
-    klt graded it (`status: pass`, 45/45 corners, 900 of 900 limit checks
-    applied), and the grader credits both rows as `"derived"` in
-    `detail.row_sources` ([DR-009](../spec/decision-records/DR-009-operating-range-row-check.md):
-    `bias_core` cold-start branch selection and settling at the range
-    endpoints; the reading is scoped to `bias_core`). Before #605 none of the
-    `klt sim` envelope files committed under `sim/` carried a limit (88 files
-    over seven experiments at `570e77c0`: 79 observation-only, 9 empty — the
-    seven of the fleet-refused `20261009-055755-5346c37` record and two
-    deck-list `batch/report.json` documents).
+  - **`detail.uncovered_rows`** lists `temperature-error`, `por-hysteresis` and
+    `iq`. The accuracy-MC campaign records its results in the harness records.
+    The Iq campaign committed two E10 reports under
+    `sim/iq-top/corners/20261009-191705-df85523/` (`iq-total.klt-report.json`
+    and `por-iq.klt-report.json`) and the E12 solver-sensitivity reports under
+    `sim/iq-top/corners/20261011-073715-9d8605a-solver-sensitivity/`. Each
+    reports `coverage.measurements_with_limits: 0`. Newer Iq runs store their
+    raw outputs in the artifact store. The `iq` row still awaits a ratified
+    limit and a measurement graded against it.
+  - **`detail.row_sources`** credits `operating-temperature` and `supply` as
+    `"derived"`. The `dr003-rows-startup-check` request tags each measurement
+    with its row and limits. The envelope passed all 45 corners and applied
+    all 900 limit checks. These checks cover cold-start branch selection and
+    settling of `bias_core` at the range endpoints.
+    [DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)
+    defines this scope. Before #605, none of the 117 `*klt-report.json` files
+    under `sim/` at `570e77c0` carried a limit. Seven were empty files from
+    the fleet-refused `20261009-055755-5346c37` run.
 - **Item 6 — Statistical claims carry Monte Carlo evidence: `unmet`
   (`undersized_sample`)** (#458). `spec_rows."6"` declares the three
   statistical rows, `temperature-error`, `por-thresholds` and

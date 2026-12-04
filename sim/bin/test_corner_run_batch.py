@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +29,7 @@ sys.path.insert(0, str(BIN))
 
 import sim_common  # noqa: E402
 import evidence_store  # noqa: E402
+from klt_fixture import FixtureSelectionTests, klt_first  # noqa: E402
 
 cr = sim_common.load_corner_run()
 
@@ -39,33 +39,6 @@ LOCAL_COMMIT = "e" * 40          # this host's own install, parked on a batch re
 EXPERIMENT = REPO / "sim" / "bias-core-smoke"
 
 STUB_KLT = BIN / "fixtures" / "corner-batch" / "klt"
-KLT_VERSION = "klt 9.9.9-stub"
-
-
-def klt_first(fixture: Path, path: str) -> str:
-    """`path` with the fixture's directory first on it, for a caller that runs `klt` by
-    bare name on that PATH -- provided `klt` resolves to the fixture there and the
-    fixture executes.  Otherwise raise, naming the expected and the resolved path, so
-    the caller stops before its first call instead of reaching a later `klt`.
-
-    Resolving is not enough.  Which entry answers is decided by `execve`, and a
-    `noexec` mount refuses the fixture whatever its permission bits say, so lookup
-    then goes on to the next entry.  Hence the probe, which starts the fixture itself
-    by its own path and nothing else."""
-    path = f"{fixture.parent}{os.pathsep}{path}"
-    resolved = shutil.which("klt", path=path)
-    if resolved != str(fixture):
-        raise RuntimeError(f"`klt` on PATH is not the test fixture: expected {fixture}, resolved {resolved}")
-    try:
-        probe = subprocess.run([str(fixture), "--version"], capture_output=True, text=True)
-    except OSError as exc:
-        probe = argparse.Namespace(returncode=None, stdout="", stderr=str(exc))
-    if (probe.returncode, probe.stdout.strip()) != (0, KLT_VERSION):
-        raise RuntimeError(
-            f"`klt` on PATH resolves to the test fixture but it does not execute here: "
-            f"expected {fixture} to answer `{KLT_VERSION}` to --version, resolved {resolved}, "
-            f"got exit {probe.returncode}, stdout {probe.stdout.strip()!r}, stderr {probe.stderr.strip()!r}")
-    return path
 
 
 def make_pdk() -> "cr.Pdk":
@@ -523,60 +496,20 @@ class SubmitWithStubbedKlt(unittest.TestCase):
         }
 
 
-class StubSelection(unittest.TestCase):
+class StubSelection(FixtureSelectionTests, unittest.TestCase):
     """Issue #539: the submit tests run the tracked stub or do not run at all.
 
     A stub that is merely first on PATH is not enough.  Where it cannot be executed,
     PATH lookup goes on to the next entry and whatever `klt` is there answers -- on a
-    dispatch worker, the installed client.  `setUp` therefore checks what `klt`
-    resolves to, on the PATH the submit itself will use, and that the stub executes,
-    before the first call; when either fails it stops, naming the expected and the
-    resolved path."""
+    dispatch worker, the installed client.  So `setUp` checks what `klt` resolves to,
+    on the PATH the submit itself will use, and that the stub executes, before the
+    first call; when either fails it stops, naming the expected and the resolved path.
+
+    The tests are the shared ones (klt_fixture.py); this class names the submit
+    `setUp` they exercise, so running this file alone still covers it."""
 
     SUBMIT = (SubmitWithStubbedKlt, "test_submit_records_fleet_provenance")
-
-    def stopped_setup(self, resolved, probe):
-        """Run the submit class's `setUp()` with `klt` resolving to `resolved` and the
-        fixture's `--version` probe answering `probe`; return the message it stopped
-        with and the two mocks, after checking that it stopped *in setup*: no subprocess
-        started, and the environment is exactly as it was."""
-        case, name = self.SUBMIT
-        with mock.patch.dict(os.environ), mock.patch.object(subprocess, "Popen") as popen, \
-             mock.patch.object(shutil, "which", return_value=resolved) as which, \
-             mock.patch.object(subprocess, "run", **probe) as run:
-            before = dict(os.environ)
-            with self.assertRaises(RuntimeError) as caught:
-                case(name).setUp()
-            self.assertEqual(dict(os.environ), before)
-            popen.assert_not_called()
-        return str(caught.exception), which, run
-
-    def test_setup_stops_when_klt_is_missing_or_resolves_elsewhere(self):
-        """The two ways lookup fails: nothing on PATH answers to `klt`, or something
-        other than the stub does.  The check is made on the PATH the submit itself
-        will use; the message names both paths, and not even the stub is started."""
-        for resolved in (None, "/elsewhere/on/PATH/klt"):
-            with self.subTest(resolved=resolved):
-                msg, which, run = self.stopped_setup(resolved, {})
-                which.assert_called_once_with(
-                    "klt", path=f"{STUB_KLT.parent}{os.pathsep}{os.environ['PATH']}")
-                run.assert_not_called()
-                self.assertIn(f"expected {STUB_KLT}", msg)
-                self.assertIn(f"resolved {resolved}", msg)
-
-    def test_setup_stops_when_the_stub_does_not_execute_here(self):
-        """Resolved to the stub, which still cannot run: a `noexec` mount refuses
-        `execve` while the file is exactly where lookup found it.  Only the stub
-        itself, by its own path, may be started to find that out."""
-        outcomes = {
-            "execve refused": {"side_effect": PermissionError(13, "Permission denied", str(STUB_KLT))},
-            "answers something else": {"return_value": argparse.Namespace(returncode=1, stdout="", stderr="")},
-        }
-        for name, outcome in outcomes.items():
-            with self.subTest(name):
-                msg, _, run = self.stopped_setup(str(STUB_KLT), outcome)
-                run.assert_called_once_with([str(STUB_KLT), "--version"], capture_output=True, text=True)
-                self.assertIn(str(STUB_KLT), msg)
+    TARGETS = ((SUBMIT, STUB_KLT),)
 
 
 class RefuseExistingHelper(unittest.TestCase):
