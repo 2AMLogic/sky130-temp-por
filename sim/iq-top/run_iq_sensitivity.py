@@ -340,11 +340,19 @@ def load_control_record(
             "hashes": v_hashes,
         }
         options[key] = (ctrl.get("variant_options") or {}).get(orig_name)
+    pdk_block = ctrl.get("pdk") or {}
+    ctrl_pdk_commit = pdk_block.get("pinned_commit") or pdk_block.get("installed_commit") or pdk_block.get("open_pdks_commit") or "unknown"
+    ctrl_ngspice = (ctrl.get("tools") or {}).get("fleet_ngspice")
+    if not ctrl_ngspice:
+        ng_vals = sorted({p.get("ngspice") for v in want for p in ctrl["points"][v].values() if p.get("ngspice")})
+        ctrl_ngspice = ", ".join(ng_vals) if ng_vals else "unknown"
     ctrl_summary = {
         "record_id": ctrl["record_id"],
         "record_path": rel,
         "dut_sha256": (ctrl.get("provenance") or {}).get("dut_sha256"),
-        "pdk": ctrl.get("pdk"),
+        "pdk_commit": ctrl_pdk_commit,
+        "fleet_ngspice": ctrl_ngspice,
+        "pdk": pdk_block,
         "tools": ctrl.get("tools"),
         "git": ctrl.get("git"),
         "prior_classes": (ctrl.get("comparison") or {}).get("classes") or {},
@@ -589,8 +597,8 @@ def render_md(rec: dict) -> str:
           f"- **Fleet**: {rec['fleet_note']}"]
     ctrl = rec.get("control_record")
     if ctrl:
-        ctrl_pdk = (ctrl.get("pdk") or {}).get("open_pdks_commit") or (ctrl.get("pdk") or {}).get("installed_commit") or "unknown"
-        ctrl_ng = (ctrl.get("tools") or {}).get("fleet_ngspice") or "unknown"
+        ctrl_pdk = ctrl.get("pdk_commit") or (ctrl.get("pdk") or {}).get("pinned_commit") or (ctrl.get("pdk") or {}).get("installed_commit") or "unknown"
+        ctrl_ng = ctrl.get("fleet_ngspice") or (ctrl.get("tools") or {}).get("fleet_ngspice") or "unknown"
         L.append(
             f"- **Control record joined by corner ID**: `{ctrl['record_id']}` (`{ctrl['record_path']}`; "
             f"DUT sha256 `{ctrl.get('dut_sha256')}`; host PDK pin `{ctrl_pdk}`; fleet ngspice `{ctrl_ng}`; "
@@ -830,7 +838,7 @@ def cmd_record(args) -> int:
     ]
     if ctrl_summary and ctrl_summary.get("dut_sha256") != meta["dut_sha256"]:
         limits.append(
-            f"DUT and PDK vintage difference vs joined control `{ctrl_summary['record_id']}`: E10/E12 ran on pre-#455 DUT sha256 `{ctrl_summary.get('dut_sha256')}` under the earlier open_pdks pin (`{(ctrl_summary.get('pdk') or {}).get('open_pdks_commit')}`) and fleet ngspice `{(ctrl_summary.get('tools') or {}).get('fleet_ngspice')}`, whereas this run uses the current as-drawn DUT sha256 `{meta['dut_sha256']}` (#455 bias_core OK-detector update), open_pdks pin `{pin['open_pdks_commit']}`, and fleet ngspice `{tools_d['fleet_ngspice']}`. Same-campaign agreement between fresh variants is therefore reported alongside the combined comparison."
+            f"DUT and PDK vintage difference vs joined control `{ctrl_summary['record_id']}`: E10/E12 ran on pre-#455 DUT sha256 `{ctrl_summary.get('dut_sha256')}` under the earlier open_pdks pin (`{ctrl_summary.get('pdk_commit')}`) and fleet ngspice `{ctrl_summary.get('fleet_ngspice')}`, whereas this run uses the current as-drawn DUT sha256 `{meta['dut_sha256']}` (#455 bias_core OK-detector update), open_pdks pin `{pin['open_pdks_commit']}`, and fleet ngspice `{tools_d['fleet_ngspice']}`. Same-campaign agreement between fresh variants is therefore reported alongside the combined comparison."
         )
     reqs = {n: per[n]["requests"] for n in names}
     fresh_jobs = {n: reqs[n].get("job_id") for n in fresh_names}

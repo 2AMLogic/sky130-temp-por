@@ -249,6 +249,8 @@ class FollowupJoiningAndChecks(unittest.TestCase):
         self.assertIsNone(opts["e12_baseline"])
         self.assertEqual(opts["e12_trtol7"], "method=gear trtol=7")
         self.assertEqual(opts["e12_reltol2e-4"], "method=gear trtol=50 reltol=2e-4")
+        self.assertEqual(summary["pdk_commit"], "c6d73a35f524070e85faff4a6a9eef49553ebc2b")
+        self.assertEqual(summary["fleet_ngspice"], "ngspice-46")
         self.assertEqual(summary["prior_classes"]["tt_27c_3.30v"]["class"], "unresolved")
         unresolved = sorted(cid for cid, c in summary["prior_classes"].items() if c["class"] == "unresolved")
         self.assertEqual(
