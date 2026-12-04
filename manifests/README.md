@@ -290,12 +290,22 @@ part of the claim and travel with it):
     on a model bin before the #101 fix and which
     `20261010-015905-fbd6329` re-ran.
   - **`detail.uncovered_rows`**: `operating-temperature`, `temperature-error`,
-    `por-hysteresis`, `supply` and `iq`. The accuracy-MC, Iq and startup
+    `por-hysteresis`, `supply` and `iq`. The accuracy-MC and startup
     campaigns committed no `klt sim` envelope in-tree (their results live in
-    the harness records), and no envelope checks either ratified row against
-    a limit: sweeping temperature or supply is not a check of either row.
-    None of the 84 `klt sim` envelope files committed under `sim/` (four
-    experiments) carries a limit: 77 are observation-only and 7 are empty
+    the harness records). The Iq campaign (`sim/iq-top/`) did commit
+    observation-only `klt sim` envelopes with zero limits
+    (`coverage.measurements_with_limits: 0`) — specifically the two E10
+    reports `sim/iq-top/corners/20261009-191705-df85523/iq-total.klt-report.json`
+    and `sim/iq-top/corners/20261009-191705-df85523/por-iq.klt-report.json`
+    (along with the E12 solver-sensitivity envelopes under
+    `sim/iq-top/corners/20261011-073715-9d8605a-solver-sensitivity/`, while
+    newer runs store their raw outputs in the artifact store) — none of which
+    is cited because `iq` has no ratified limit yet and none checks a limit.
+    No envelope checks either ratified row against a limit: sweeping
+    temperature or supply is not a check of either row. None of the 117
+    `*klt-report.json` envelope files committed under `sim/` (five
+    experiments; 84 named `klt-report.json` across four experiments) carries
+    a limit: all non-error reports are observation-only, and 7 are empty
     (the fleet-refused `20261009-055755-5346c37` record).
 - **Item 6 — Statistical claims carry Monte Carlo evidence: `unmet`
   (`undersized_sample`)** (#458). `spec_rows."6"` declares the three
