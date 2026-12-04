@@ -11,6 +11,10 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-04
 
+- **PR #620**: docs(spec): record the DR-006 Iq two-key review — no limit released, reopen work in #618/#619
+- **PR #613**: feat(sim): grade spec-row measurements in klt and cite the bias_core cold-start envelope for the two DR-003 rows
+- **PR #611**: chore(loom): resync installed Loom to v0.20.84
+- **Issue #609** (closed): Track the DR-006 two-key decision for the block Iq limits
 - **PR #617**: sim(iq-top): add trtol20 solver follow-up joined to E12 controls
 - **PR #603**: test(sim): share the klt fixture-selection check between the two stub-klt suites
 - **Issue #608** (closed): Re-grade the remaining assembled iq-total branch exclusions using the E12 controls
