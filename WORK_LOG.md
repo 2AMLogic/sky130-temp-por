@@ -11,6 +11,10 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-04
 
+- **PR #636**: fix: attest item 9 with the cold-start PDK revision
+- **PR #632**: refactor(iq-top): share one eligibility predicate for points and comparison rows
+- **Issue #635** (closed): Record the active cold-start PDK revision in the item 9 attestation
+- **Issue #629** (closed): Use one current eligibility rule in the Iq solver-sensitivity recorder
 - **PR #631**: feat: predeclare and grade the E12c physical-start diagnostic
 - **PR #630**: fix(iq-top): require every fresh onset waveform for agreement claim
 - **PR #627**: chore(loom): resync installed Loom to v0.20.87
