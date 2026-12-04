@@ -11,6 +11,8 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-04
 
+- **PR #624**: chore(loom): resync installed Loom to v0.20.86
+- **PR #622**: feat(iq-top): compare Gear and trapezoidal settled-current grids
 - **PR #620**: docs(spec): record the DR-006 Iq two-key review — no limit released, reopen work in #618/#619
 - **PR #613**: feat(sim): grade spec-row measurements in klt and cite the bias_core cold-start envelope for the two DR-003 rows
 - **PR #611**: chore(loom): resync installed Loom to v0.20.84

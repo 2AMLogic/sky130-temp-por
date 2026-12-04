@@ -1,9 +1,9 @@
 # Work Plan
 
-Current roadmap derived from GitHub label state. The region below is maintained by the Loom Guide role.
+The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-04T01:16:50Z (snapshot; compare against live labels)_
+_Generated: 2026-12-04T05:23:39Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -40,16 +40,12 @@ Human-approved issues (`loom:issue`) ready for implementation — excluding held
 Issues currently being built (`loom:building`).
 
 - **#586**: Deduplicate shared grading logic between brownout_checker.py and glitch_checker.py
-- **#605**: Declare the ratified operating-temperature and supply rows in a klt sim request with limits + spec_row so items 5 and 8 can cite an envelope
-- **#609**: Track the DR-006 two-key decision for the block Iq limits
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#589**: refactor(sim): share glitch/brown-out grading blocks via brownout_checker *(held)*
-- **#613**: feat(sim): grade spec-row measurements in klt and cite the bias_core cold-start envelope for the two DR-003 rows
-- **#620**: docs(spec): record the DR-006 Iq two-key review — no limit released, reopen work in #618/#619
 
 ## Approved (Awaiting Merge)
 
@@ -88,9 +84,9 @@ Issues carrying `loom:curated`.
 | Very important | 1 |
 | Important | 2 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
-| In Progress (`loom:building`) | 3 |
-| Held, no other bucket | 13 |
-| PRs awaiting review | 3 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 14 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 9 |
 | Architect / Hermit proposals | 2 |
