@@ -168,6 +168,9 @@ The recorder joins each target to its E12c Gear grade and retrieves the
 digest-verified control trace for its measured first time and VDD. It checks
 the fresh DUT voltages against the rails at zero supply and reports the
 25–30 ms RESETn mean and settled-current grade. VSETN sets the ramp endpoint
-and is independently driven throughout. A missing waveform leaves the pair
-unassessable. Even 18 recoveries would leave the two complete agreeing grids
-required for a TBD-6 ceiling outstanding.
+and is independently driven throughout. Each pair requires both waveforms,
+every saved DUT voltage and every initialized node. Both split receipts must
+identify matching executed PDK stamps and confirm use of the unstaged models.
+Missing evidence or an image-only stamp leaves the pair unassessable. Even
+18 recoveries would leave the two complete agreeing grids required for a
+TBD-6 ceiling outstanding.

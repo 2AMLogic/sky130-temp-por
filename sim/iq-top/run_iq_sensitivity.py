@@ -147,6 +147,7 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
     """
     out: dict = {"per_variant": {}, "first_sample_differs_at": [], "without_onset": []}
     hashes: dict[str, set[str]] = {cid: set() for cid in ids}
+    have_onset: dict[str, set[str]] = {cid: set() for cid in ids}
     born: dict[str, set[str]] = {}
     for n in fresh_names:
         v = {"non_physical": 0, "out_of_bounds_at_first_sample": [], "clean_start_departed_later": [],
@@ -157,10 +158,12 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
             if not graded(p):
                 continue
             o = p.get("onset")
-            if o is None:
+            if not isinstance(o, dict) or not o.get("first_sample_sha256"):
+                o = None
                 out["without_onset"].append(f"{n}/{cid}")
             else:
                 hashes[cid].add(o["first_sample_sha256"])
+                have_onset[cid].add(n)
             if p["status"] == "non-physical-branch":
                 v["non_physical"] += 1
                 if o is not None:
@@ -178,8 +181,21 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
     out["born_in_any_fresh"] = sorted(set().union(*born.values())) if born else []
     out["born_physical_in"] = {cid: sorted(n for n in fresh_names if cid in physical[n]) for cid in out["born_in_any_fresh"]}
     out["first_sample_differs_at"] = [cid for cid in ids if len(hashes[cid]) > 1]
-    # "Identical at every corner" is claimed only when every graded corner was compared in every setting.
-    out["first_sample_identical_across_fresh"] = not out["first_sample_differs_at"] and not out["without_onset"]
+    out["first_sample_missing_in"] = {
+        cid: [n for n in fresh_names if n not in have_onset[cid]]
+        for cid in ids
+        if len(have_onset[cid]) < len(fresh_names)
+    }
+    out["first_sample_not_compared_at"] = [
+        cid for cid in ids if len(fresh_names) < 2 or len(have_onset[cid]) < len(fresh_names)
+    ]
+    # Reserve the all-corners agreement claim for comparisons with onset evidence from every fresh setting.
+    out["first_sample_identical_across_fresh"] = (
+        len(fresh_names) >= 2
+        and bool(ids)
+        and not out["first_sample_differs_at"]
+        and not out["first_sample_not_compared_at"]
+    )
     return out
 
 
@@ -1116,15 +1132,34 @@ def render_md(rec: dict) -> str:
                 L.append("- " + ("Every physical landing under each fresh setting started with every saved node inside the bounds."
                                  if started_dirty == 0 else
                                  f"{started_dirty} physical landing(s) under the fresh settings started with a saved node out of bounds and recovered."))
+            if "first_sample_not_compared_at" in onset:
+                not_compared = onset["first_sample_not_compared_at"]
+            else:
+                not_compared = list(dict.fromkeys(x.split("/", 1)[-1] for x in onset.get("without_onset", [])))
+            missing_in = onset.get("first_sample_missing_in") or {}
             if onset["first_sample_identical_across_fresh"]:
                 L.append(f"- First stored sample identical across the fresh settings ({', '.join(fresh_names)}) at every graded corner.")
             elif onset["first_sample_differs_at"]:
                 L.append(f"- First stored sample differs across the fresh settings ({', '.join(fresh_names)}) at "
                          f"{len(onset['first_sample_differs_at'])} corner(s): "
                          + ", ".join(f"`{c}`" for c in onset["first_sample_differs_at"]) + ".")
+            elif len(fresh_names) < 2:
+                L.append(f"- First stored sample not compared across fresh settings (fewer than 2 fresh settings: {', '.join(fresh_names) or 'none'}).")
             else:
-                L.append(f"- First stored sample equal across the fresh settings ({', '.join(fresh_names)}) wherever both were graded, "
-                         "but not compared at every corner (see the next line).")
+                n_total = len(rec["comparison"]["rows"])
+                n_compared = max(0, n_total - len(not_compared))
+                if n_compared > 0:
+                    L.append(f"- First stored sample equal across the fresh settings ({', '.join(fresh_names)}) at the "
+                             f"{n_compared}/{n_total} corner(s) with onset data in every fresh setting; not compared at "
+                             f"{len(not_compared)} corner(s) (" + ", ".join(f"`{c}`" for c in not_compared) + ").")
+                else:
+                    L.append(f"- First stored sample not compared across every fresh setting ({', '.join(fresh_names)}) at any corner "
+                             f"(0/{n_total} corners have onset data in every fresh setting).")
+            missing_txt = ", ".join(
+                f"`{c}` (missing {', '.join(missing_in[c])})" if missing_in.get(c) else f"`{c}`"
+                for c in not_compared
+            ) or "none"
+            L.append(f"- Corners lacking comparable onset data across every fresh setting ({len(not_compared)}): {missing_txt}.")
             L.append("- Graded without an onset block: " + (", ".join(onset["without_onset"]) or "none") + ".")
         peak = S.get("fresh_maximum")
         if S.get("fresh_input_errors"):
@@ -1265,6 +1300,15 @@ def paired_outcome(old: dict, new: dict, trace: dict, same_inputs: bool) -> str:
             "nonconverged": "physical-start-nonconverged"}[new["status"]]
 
 
+def executed_pdk_stamp(job: dict) -> tuple[str, str, str] | None:
+    """Identify the runner PDK only when the receipt says the simulator used its models."""
+    pdk = job.get("runner_pdk") or {}
+    if pdk.get("stamp_scope") != "executed" or pdk.get("models_staged") is not False:
+        return None
+    stamp = (pdk.get("variant"), pdk.get("stamp_scheme"), pdk.get("stamp_sha256"))
+    return stamp if all(stamp) else None
+
+
 def physical_start_fields(man: dict, fresh: dict, input_errors: dict[str, list[str]]) -> dict:
     spec = sens(man)["variants"][PHYSICAL_START]
     control = physical_start_control(man)
@@ -1276,12 +1320,16 @@ def physical_start_fields(man: dict, fresh: dict, input_errors: dict[str, list[s
         trace = traces.get(cid, {})
         original_job = control["requests"]["baseline"]["split_by_process"][proc]
         job = fresh["requests"]["split_by_process"][proc]
-        old_stamp = original_job["runner_pdk"]["stamp_sha256"]
-        new_stamp = (job.get("runner_pdk") or {}).get("stamp_sha256")
+        old_stamp = executed_pdk_stamp(original_job)
+        new_stamp = executed_pdk_stamp(job)
         key = request_key(PHYSICAL_START, proc)
         errors = input_errors.get(key, []) + input_errors.get(PHYSICAL_START, [])
-        if new_stamp != old_stamp or new.get("ngspice") != old.get("ngspice"):
-            errors.append("Executing PDK or ngspice version missing or different from E12c")
+        if not old_stamp or not new_stamp:
+            errors.append("PDK comparison requires an executed-scope stamp for unstaged models on both splits")
+        elif new_stamp != old_stamp:
+            errors.append("Executed PDK stamp differs from E12c")
+        if not new.get("ngspice") or new["ngspice"] != old.get("ngspice"):
+            errors.append("Executing ngspice version missing or different from E12c")
         if not trace:
             errors.append(trace_error or "E12c Gear trace missing at this corner")
         outcome = paired_outcome(old, new, trace, not errors)
@@ -1334,7 +1382,10 @@ def render_physical_start(rec: dict) -> str:
         old, new = pair["control"], pair["fresh"]
         onset, start = old["onset"] or {}, new.get("initial_sample") or {}
         bad = ", ".join(onset.get("first_sample_out_of_bounds", [])) if onset else "unknown"
-        current_bad = (", ".join(start["outside_start_rails_v"]) or "none") if start else "unknown"
+        violations = start.get("outside_start_rails_v")
+        current_bad = (", ".join(violations) or "none") if violations is not None else "unknown"
+        if start.get("missing_nodes"):
+            current_bad += " (missing " + ", ".join(start["missing_nodes"]) + ")"
         lines.append(f"| {cid} | {_si(old['first_sample_s'])} / {_si(old['first_sample_vdd_v'])} | {bad} | "
                      f"{_si(old['resetn_trail_v'])} / {old['status']} | "
                      f"{_si(start.get('time_s'))} / {_si(start.get('vdd_v'))} | {current_bad} | "

@@ -377,6 +377,8 @@ class SplitCampaign(unittest.TestCase):
         self.run_campaign("--variant", rs.PHYSICAL_START, "--split-process", "--wait-for-capacity", "600")
         self.assertEqual(self.submit.call_count, 5)
         nodes = rs.sens(MAN)["variants"][rs.PHYSICAL_START]["initial_conditions"].split()[1:]
+        saved_voltages = [name for line in deck.splitlines() if line.startswith(".save ")
+                          for name in line.split()[1:] if name.startswith("v(")]
         control_traces = {}
         for proc in MAN["corners"]["process"]:
             split = self.rd / rs.PHYSICAL_START / f"split-{proc}" / rs.STATE / self.tag
@@ -393,6 +395,8 @@ class SplitCampaign(unittest.TestCase):
                 wave = qc.synth(rs.STATE, supply, n=61, released=cid != "tt_27c_2.97v")
                 for term in nodes:
                     wave.setdefault(term.split("=")[0], [0.0] * len(wave["time"]))
+                for name in saved_voltages:
+                    wave.setdefault(name, [0.0] * len(wave["time"]))
                 for name, y in wave.items():
                     if qc.is_node(name):
                         y[0] = 0.0
@@ -403,6 +407,10 @@ class SplitCampaign(unittest.TestCase):
                     wave["v(ptat)"][2] = -1.0  # physical again by the grading window
                 if cid == "ss_27c_3.30v":
                     wave["v(ptat)"][0] = 0.75  # inside final-supply bounds, outside unpowered rails
+                if cid == "tt_27c_3.63v":
+                    del wave["v(ctat)"]
+                if cid == "sf_27c_3.63v":
+                    del wave["v(vdd)"]
                 if cid == "sf_27c_3.30v":
                     del wave["v(xdut.xtemp.nc)"]
                 if cid == "fs_27c_2.97v":
@@ -418,7 +426,11 @@ class SplitCampaign(unittest.TestCase):
             record = self.record()
         pairs = record["pairs"]
         self.assertEqual(len(pairs), 18)
-        self.assertEqual(len(record["outcomes"]["recovered"]), 10)
+        self.assertEqual(pairs["tt_27c_3.63v"]["outcome"], "unassessable")
+        self.assertEqual(pairs["tt_27c_3.63v"]["fresh"]["initial_sample"]["missing_nodes"], ["v(ctat)"])
+        self.assertEqual(pairs["sf_27c_3.63v"]["outcome"], "unassessable")
+        self.assertEqual(pairs["sf_27c_3.63v"]["fresh"]["initial_sample"]["missing_nodes"], ["v(vdd)"])
+        self.assertEqual(len(record["outcomes"]["recovered"]), 8)
         self.assertEqual(pairs[rs.NOMINAL_CID]["outcome"], "recovered")
         self.assertEqual(pairs["fs_27c_2.97v"]["outcome"], "physical-start-nonconverged")
         self.assertEqual(pairs["fs_27c_3.63v"]["outcome"], "recovered-after-excursion")
@@ -431,6 +443,37 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(record["input_errors"], {})
         self.assertIsNone(record["fresh_maximum"])
         self.assertIn("ff_-40c_3.63v", rs.render_md(record))
+
+    def test_physical_start_requires_comparable_executed_model_receipts(self):
+        control = rs.physical_start_control(MAN)
+        splits = control["requests"]["baseline"]["split_by_process"]
+        ids = ["tt_27c_2.97v", "tt_27c_3.30v"]
+        points = {cid: {"process": "tt", "ngspice": "ngspice-47", "status": "ok",
+                        "initial_sample": {"time_s": 0, "vdd_v": 0, "missing_nodes": [],
+                                           "outside_start_rails_v": {}, "first_later_excursion": None}}
+                  for cid in ids}
+        traces = {cid: {"time_s": [0], "v(vdd)": [0]} for cid in ids}
+        pdk = splits["tt"]["runner_pdk"]
+        for changes, expected in [
+            ({}, "recovered"),
+            ({"stamp_scope": "image", "models_staged": True}, "unassessable"),
+            ({"stamp_scope": "image"}, "unassessable"),
+            ({"models_staged": True}, "unassessable"),
+            ({"stamp_scope": None}, "unassessable"),
+            ({"models_staged": None}, "unassessable"),
+            ({"stamp_sha256": None}, "unassessable"),
+            ({"stamp_sha256": "0" * 64}, "unassessable"),
+            ({"stamp_scheme": "other"}, "unassessable"),
+            ({"variant": "sky130B"}, "unassessable"),
+        ]:
+            job = {"runner_pdk": {**pdk, **changes}}
+            fresh = {"points": points, "requests": {"split_by_process": {"tt": job}}}
+            with self.subTest(changes=changes), patch.object(rs, "e12c_traces", return_value=(traces, "fixture", None)):
+                pairs = rs.physical_start_fields(MAN, fresh, {})["pairs"]
+                for cid in ids:
+                    self.assertEqual(pairs[cid]["outcome"], expected)
+                    if expected == "unassessable":
+                        self.assertIn("PDK", " ".join(pairs[cid]["comparison_errors"]))
 
     def test_physical_start_refuses_changed_submit_and_detects_changed_saved_deck(self):
         control = rs.physical_start_control(MAN)
@@ -841,8 +884,72 @@ class OnsetRecording(unittest.TestCase):
         self.assertFalse(out["first_sample_identical_across_fresh"])
         self.assertEqual(out["first_sample_differs_at"], [])
         self.assertEqual(out["without_onset"], [f"baseline/{ids[5]}"])
+        self.assertEqual(out["first_sample_not_compared_at"], [ids[5]])
+        self.assertEqual(out["first_sample_missing_in"], {ids[5]: ["baseline"]})
         self.assertEqual(out["per_variant"]["baseline"]["non_physical"], 3)
         self.assertEqual(out["per_variant"]["baseline"]["out_of_bounds_at_first_sample"], [ids[0]])
+
+    def test_missing_solver_waveform_withholds_all_corners_first_sample_agreement(self):
+        rec = json.loads((rc.HERE / "records" / "20261204-085238-5366e271-solver-sensitivity.json").read_text())
+        names = rec["fresh_variants"]
+        per = {n: {"points": dict(rec["points"][n])} for n in names}
+        ids = list(per["baseline"]["points"])
+
+        full = rs.onset_summary(per, names, ids)
+        self.assertTrue(full["first_sample_identical_across_fresh"])
+        self.assertEqual(full["first_sample_differs_at"], [])
+        self.assertEqual(full["first_sample_not_compared_at"], [])
+        self.assertEqual(full["first_sample_missing_in"], {})
+        self.assertEqual(full["without_onset"], [])
+        rec_full = copy.deepcopy(rec)
+        rec_full["comparison"]["summary"]["fresh_onset"] = full
+        full_onset_md = rs.render_md(rec_full).split("## Failure onset")[1].split("## ")[0]
+        self.assertIn(
+            "- First stored sample identical across the fresh settings (baseline, trap50) at every graded corner.",
+            full_onset_md,
+        )
+        self.assertIn("- Corners lacking comparable onset data across every fresh setting (0): none.", full_onset_md)
+
+        per["trap50"]["points"]["tt_27c_3.30v"] = {"status": "nonconverged"}
+        partial = rs.onset_summary(per, names, ids)
+        self.assertFalse(partial["first_sample_identical_across_fresh"])
+        self.assertEqual(partial["first_sample_differs_at"], [])
+        self.assertEqual(partial["without_onset"], [])
+        self.assertEqual(partial["first_sample_not_compared_at"], ["tt_27c_3.30v"])
+        self.assertEqual(partial["first_sample_missing_in"], {"tt_27c_3.30v": ["trap50"]})
+        rec_partial = copy.deepcopy(rec)
+        rec_partial["comparison"]["summary"]["fresh_onset"] = partial
+        partial_onset_md = rs.render_md(rec_partial).split("## Failure onset")[1].split("## ")[0]
+        self.assertNotIn("identical across the fresh settings", partial_onset_md)
+        self.assertIn(
+            "44/45 corner(s) with onset data in every fresh setting; not compared at 1 corner(s) (`tt_27c_3.30v`).",
+            partial_onset_md,
+        )
+        self.assertIn(
+            "- Corners lacking comparable onset data across every fresh setting (1): `tt_27c_3.30v` (missing trap50).",
+            partial_onset_md,
+        )
+
+        per["baseline"]["points"]["tt_27c_3.30v"] = {"status": "nonconverged"}
+        both_missing = rs.onset_summary(per, names, ids)
+        self.assertFalse(both_missing["first_sample_identical_across_fresh"])
+        self.assertEqual(both_missing["first_sample_differs_at"], [])
+        self.assertEqual(both_missing["first_sample_not_compared_at"], ["tt_27c_3.30v"])
+        self.assertEqual(both_missing["first_sample_missing_in"], {"tt_27c_3.30v": ["baseline", "trap50"]})
+
+        per["trap50"]["points"] = {cid: {"status": "nonconverged"} for cid in ids}
+        none_compared = rs.onset_summary(per, names, ids)
+        self.assertFalse(none_compared["first_sample_identical_across_fresh"])
+        self.assertEqual(len(none_compared["first_sample_not_compared_at"]), 45)
+        rec_none = copy.deepcopy(rec)
+        rec_none["comparison"]["summary"]["fresh_onset"] = none_compared
+        none_onset_md = rs.render_md(rec_none).split("## Failure onset")[1].split("## ")[0]
+        self.assertNotIn("identical across the fresh settings", none_onset_md)
+        self.assertIn("0/45 corners have onset data in every fresh setting", none_onset_md)
+
+        single = rs.onset_summary({"baseline": {"points": dict(rec["points"]["baseline"])}}, ["baseline"], ids)
+        self.assertFalse(single["first_sample_identical_across_fresh"])
+        self.assertEqual(len(single["first_sample_not_compared_at"]), 45)
 
     def test_inspection_covers_the_nominal_and_the_original_maximum_under_each_fresh_setting(self):
         fresh, ids, per = self.grid()
