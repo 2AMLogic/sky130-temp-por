@@ -3,12 +3,12 @@
 Current roadmap derived from GitHub label state. The region below is maintained by the Loom Guide role.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-03T22:24:08Z (snapshot; compare against live labels)_
+_Generated: 2026-12-04T01:16:50Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#595**: chore(loom): resync installed Loom to v0.20.82 *(held: champion merge-risk hold)*
+_None._
 
 ## Very Important
 
@@ -21,12 +21,13 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 `loom:important`; taken before unlabelled work.
 
 - **#467**: Bump layout klt pin past klayout-tools#6185 and re-render por_comparator with its hvi marker *(held)*
+- **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6)
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6)
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -38,22 +39,23 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#459**: T1 item 8: write the item-8 attestation inventory and run klt signoff --attest 8 on the characterization report
 - **#586**: Deduplicate shared grading logic between brownout_checker.py and glitch_checker.py
-- **#602**: Share the klt fixture-selection check across the corner-run and deck-transport tests
+- **#605**: Declare the ratified operating-temperature and supply rows in a klt sim request with limits + spec_row so items 5 and 8 can cite an envelope
+- **#609**: Track the DR-006 two-key decision for the block Iq limits
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
 - **#589**: refactor(sim): share glitch/brown-out grading blocks via brownout_checker *(held)*
-- **#603**: test(sim): share the klt fixture-selection check between the two stub-klt suites
+- **#613**: feat(sim): grade spec-row measurements in klt and cite the bias_core cold-start envelope for the two DR-003 rows
+- **#620**: docs(spec): record the DR-006 Iq two-key review — no limit released, reopen work in #618/#619
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#595**: chore(loom): resync installed Loom to v0.20.82 *(held: champion merge-risk hold)*
+_None._
 
 ## Proposed
 
@@ -67,6 +69,7 @@ Issues carrying `loom:curated`.
 - **#454**: T1 item 7: isolate the slow-process startup failure in the temp_por_top post-layout grid *(curated)* *(held)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
 - **#521**: Measure the 45-corner PEX ramp grid with per-rail RESETn thresholds and compare group-A recovery *(curated)* *(held)*
+- **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -81,15 +84,15 @@ Issues carrying `loom:curated`.
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 1 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| Important | 2 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
 | In Progress (`loom:building`) | 3 |
-| Held, no other bucket | 6 |
-| PRs awaiting review | 2 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 8 |
+| Held, no other bucket | 13 |
+| PRs awaiting review | 3 |
+| Approved PRs awaiting merge | 0 |
+| Curated | 9 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
