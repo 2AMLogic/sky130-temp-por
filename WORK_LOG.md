@@ -11,6 +11,11 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-04
 
+- **PR #631**: feat: predeclare and grade the E12c physical-start diagnostic
+- **PR #630**: fix(iq-top): require every fresh onset waveform for agreement claim
+- **PR #627**: chore(loom): resync installed Loom to v0.20.87
+- **PR #626**: sim(iq-top): record the Gear and trapezoidal settled-current grids on the current DUT (E12c)
+- **Issue #628** (closed): iq-top recorder reports first-sample agreement when a solver waveform is missing
 - **PR #624**: chore(loom): resync installed Loom to v0.20.86
 - **PR #622**: feat(iq-top): compare Gear and trapezoidal settled-current grids
 - **PR #620**: docs(spec): record the DR-006 Iq two-key review — no limit released, reopen work in #618/#619
