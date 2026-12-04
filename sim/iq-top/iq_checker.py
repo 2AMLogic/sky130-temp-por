@@ -15,6 +15,7 @@ can never be graded ``ok``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sys
@@ -71,6 +72,52 @@ def wstats(t, y, w):
     return {"mean": tmean(tt, yy), "min": min(yy), "max": max(yy), "n": len(tt), "max_gap_s": max(tt[i + 1] - tt[i] for i in range(len(tt) - 1))}
 
 
+def is_node(name: str) -> bool:
+    return name.startswith("v(") or name == "v(vdd)"
+
+
+def onset(wave: dict, vf: float, cfg: dict, trailing_bad: list[str]) -> dict:
+    """Where a waveform's non-physical state is first visible, read from the saved node voltages.
+
+    The first stored sample of a transient is the engine's initial solution, taken before any
+    integration step.  For this campaign's ramp it is the network at VDD = 0 V, where an unpowered
+    passive circuit holds no current and no node outside the rails.  With the same node bounds as
+    ``grade``, this reports which saved ``v(...)`` vectors are outside them at that sample and, for
+    the vectors outside them in the trailing window (``trailing_bad``), whether each was ever inside
+    and, if so, the sample at which it left them for the last time.  ``first_sample_sha256`` covers
+    every saved node voltage at the first sample, so two settings can be compared on it.
+    Descriptive only: no status depends on it.
+    """
+    t = wave.get("time", [])
+    nodes = sorted(name for name in wave if is_node(name))
+    rng = cfg["measurement"]["non_physical_branch"]["range_v"]
+    lo, hi = rng[0], vf + rng[1]
+
+    def inside(name, k):
+        return lo <= wave[name][k] <= hi
+
+    first = [name for name in nodes if not inside(name, 0)]
+    worst = max(first, key=lambda name: abs(wave[name][0])) if first else None
+    never, exits = [], []
+    for name in trailing_bad:
+        k = next((k for k in range(len(t) - 1, -1, -1) if inside(name, k)), None)
+        if k is None:
+            never.append(name)
+        elif k + 1 < len(t):
+            exits.append({"node": name, "t_s": t[k + 1], "v": wave[name][k + 1]})
+    state = json.dumps([[name, wave[name][0]] for name in nodes], separators=(",", ":"))
+    return {
+        "first_sample_s": t[0],
+        "first_sample_out_of_bounds": first,
+        "first_sample_worst": {"node": worst, "v": wave[worst][0]} if worst else None,
+        "first_sample_supply_current_a": -wave[TOTAL_VEC][0],
+        "first_sample_sha256": hashlib.sha256(state.encode()).hexdigest(),
+        "trailing_out_of_bounds": list(trailing_bad),
+        "never_inside_bounds": never,
+        "first_exit": min(exits, key=lambda e: e["t_s"]) if exits else None,
+    }
+
+
 def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dict:
     """Grade one point's waveform.  Returns a dict with ``status`` and the evidence."""
     m = cfg["measurement"]
@@ -117,11 +164,13 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
     # ---- physicality (non-physical-branch signature)
     lo, hi = m["non_physical_branch"]["range_v"][0], vf + m["non_physical_branch"]["range_v"][1]
     bad = []
+    bad_nodes = []
     for name, y in wave.items():
-        if name.startswith("v(") or name == "v(vdd)":
+        if is_node(name):
             st = wstats(t, y, tw)
             if st and (st["min"] < lo or st["max"] > hi):
                 bad.append(f"{name} in [{st['min']:.4g}, {st['max']:.4g}] V outside [{lo:.2f}, {hi:.2f}]")
+                bad_nodes.append(name)
     if mean_t <= 0:
         bad.append(f"settled total supply current {mean_t:.4g} A <= 0")
     floor = m["non_physical_branch"]["min_subcell_current_a"]
@@ -129,6 +178,7 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
         if v < floor:
             bad.append(f"sub-cell {k} settled supply current {v:.4g} A < {floor:g}")
     out["nonphysical_reasons"] = bad
+    out["onset"] = onset(wave, vf, cfg, bad_nodes)
     # ---- settling / state checks
     s = m["settling"]
     un = []

@@ -131,3 +131,15 @@ declared solver option and the saved inputs match their recorded hashes.
 Verify the common runner PDK, saved request waits and the binding waveform’s
 independent `-i(BVDD)` mean before citing that maximum in the superseding
 decision record for #609. Otherwise TBD-6 stays open.
+
+Run `iq-total-619-20261204-042832` (record
+`20261204-085238-5366e271-solver-sensitivity`, ten fleet jobs, all with a
+600 s wait) gave `baseline` 24/45 `ok`, identical to the E12b fresh `baseline`,
+and `trap50` 0/45 `ok`: 32 non-physical landings and 13 physical landings that
+fail only the trailing pk-pk check (2.4-9.5 %). The `ok` sets differ at all 24
+`baseline`-`ok` corners, so no maximum was released and TBD-6 stays open. At
+the 18 corners non-physical under both settings (all 15 points at 27 C and
+`ff_-40c`), the first stored sample, the engine's initial solution at VDD = 0 V,
+is already outside the node bounds and is identical under both settings. That is
+an observation about the starting point, not a demonstrated cause: a run from a
+physical initial state under the otherwise unchanged deck has not been made.
