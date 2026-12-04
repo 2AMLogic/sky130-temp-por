@@ -88,3 +88,46 @@ python3 sim/iq-top/run_iq_sensitivity.py run --run-id ID [--wait-for-capacity 18
 python3 sim/iq-top/run_iq_sensitivity.py run --run-id ID --retry-failed --variant trtol7 --split-process
 python3 sim/iq-top/run_iq_sensitivity.py record --run-id ID
 ```
+
+## Current-DUT integration-method comparison (issue #619)
+
+The predeclared pair is `baseline` (Gear) and `trap50` (trapezoidal), both at
+`trtol=50`. Run five disjoint nine-point requests per setting on a fleet
+submit worker configured for the artifact store. Use a new run ID for each
+campaign. The recorder joins E10 and the five named E12/E12b columns by corner
+ID and grades the two new settings independently over 25–30 ms.
+
+```sh
+run_id="iq-total-619-$(date -u +%Y%m%d-%H%M%S)"
+python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" \
+  --variant baseline --variant trap50 --split-process --wait-for-capacity 600
+# Retry any splits without a usable report, retaining the campaign layout and inputs.
+# python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" --retry-failed --wait-for-capacity 600
+python3 sim/iq-top/run_iq_sensitivity.py record --run-id "$run_id" --issue 619 \
+  --control-record sim/iq-top/records/20261204-002335-58edda92-solver-sensitivity.json \
+  --control-prefix prior_
+```
+
+To restrict a retry to one failed split, add `--variant trap50 --process fs`
+for the `trap50/fs` request. The driver checks the regenerated deck and request
+against the saved campaign inputs before submitting. A timeout report with
+errors at every corner is eligible for retry. A split with any non-error
+corner keeps its results.
+
+The recorder grades with the `experiment.json` saved at submission and
+includes that file with the deck snapshots. For older runs it recovers the
+manifest from the checkout or the submission commit by its recorded SHA-256.
+
+Inspect `tt_27c_3.30v` and `ff_-40c_3.63v` under each fresh setting for
+RESETn release, excursions beyond the checker’s node bounds, window-to-window
+drift and trailing ripple. A `waveform_too_large` diagnostic leaves the
+corner unresolved even if a scalar current was returned. Compare the first
+departure of the saved internal nodes at a failing and a recovered landing
+of the same corner before attributing a mechanism to the solver.
+
+Two 45/45 fresh grids with pairwise current agreement within 1% at every ID
+qualify for a measured maximum when the saved decks match apart from the
+declared solver option and the saved inputs match their recorded hashes.
+Verify the common runner PDK, saved request waits and the binding waveform’s
+independent `-i(BVDD)` mean before citing that maximum in the superseding
+decision record for #609. Otherwise TBD-6 stays open.

@@ -18,6 +18,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -48,7 +50,9 @@ def pt(status, i=None, **kw):
 
 class VariantSelection(unittest.TestCase):
     def test_manifest_declares_baseline_e12_controls_and_followup_variant(self):
-        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20"])
+        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20", "trap50"])
+        self.assertEqual(rs.sens(MAN)["followup_619"]["new_variants"], ["baseline", "trap50"])
+        self.assertEqual(rs.sens(MAN)["variants"]["trap50"]["options"], "method=trap trtol=50")
         self.assertIsNone(rs.sens(MAN)["variants"]["baseline"]["options"])
         self.assertEqual(rs.sens(MAN)["variants"]["trtol7"]["options"], "method=gear trtol=7")
         self.assertEqual(rs.sens(MAN)["variants"]["reltol2e-4"]["options"], "method=gear trtol=50 reltol=2e-4")
@@ -69,7 +73,7 @@ class VariantSelection(unittest.TestCase):
     def test_variant_reaches_deck_and_only_the_options_line_changes(self):
         head = original_head()
         base = rs.build_variant_netlist(head, "baseline", MAN).splitlines()
-        for name in ("trtol7", "reltol2e-4", "trtol20"):
+        for name in ("trtol7", "reltol2e-4", "trtol20", "trap50"):
             opts = rs.sens(MAN)["variants"][name]["options"]
             deck = rs.build_variant_netlist(head, name, MAN)
             self.assertEqual(deck.count(f".options {opts}"), 1)
@@ -81,8 +85,8 @@ class VariantSelection(unittest.TestCase):
     def test_decks_differ_between_variants_and_request_does_not(self):
         head = original_head()
         decks = {n: rs.build_variant_netlist(head, n, MAN) for n in rs.variant_names(MAN)}
-        self.assertEqual(len(set(decks.values())), 4)
-        self.assertEqual(len({rs.sha256(d) for d in decks.values()}), 4)
+        self.assertEqual(len(set(decks.values())), len(decks))
+        self.assertEqual(len({rs.sha256(d) for d in decks.values()}), len(decks))
         req = rs.build_variant_request(MAN)
         self.assertEqual(req, rc.build_request("netlist.spice", MAN, "batch"))
         self.assertEqual(req["backend"], "batch")  # the grid always goes to the fleet
@@ -129,6 +133,206 @@ class SplitResubmission(unittest.TestCase):
             st = [p["status"] for p in res["points"].values()]
             self.assertEqual(st.count("ok"), 6)  # synthetic wave sits at 3.3 V: the 2.97/3.63 V points are (correctly) not ok
             self.assertEqual(sum(1 for p in res["points"].values() if "NOT SUBMITTED" in p.get("reason", "")), 27)
+
+
+class SplitCampaign(unittest.TestCase):
+    """Exercise run, retry and record with local stand-ins for xschem and the fleet."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.rd = self.root / "pair"
+        self.meta_path = self.rd / "run.json"
+        self.tag = rs.sim_common.rate_tag(MAN["measurement"]["rate_v_per_s"])
+        self.enterContext(patch.object(rs, "BUILD", self.root))
+        self.enterContext(patch.object(rs, "HERE", self.root))
+        self.head = self.enterContext(patch.object(rs, "head_for_run", return_value=original_head()))
+        self.enterContext(patch.object(rs.evidence_store, "preflight_or_exit"))
+        self.enterContext(patch.object(rs.evidence_store, "STAGE_ROOT", self.root / "stage"))
+        self.enterContext(patch.object(rs.evidence_store, "store_or_exit", return_value=(None, None)))
+        self.enterContext(patch.object(rs.cr, "resolve_pdk", return_value=SimpleNamespace(
+            variant="sky130A", installed_commit="test", matches_pin=False)))
+        self.enterContext(patch.object(rs.sim_common, "klt_version", return_value="test"))
+        self.enterContext(patch.object(rs.sim_common, "host_tool_versions", return_value=dict.fromkeys(
+            ["platform", "python", "ngspice", "xschem"], "test")))
+        for v in MAN["corners"]["supply_v"]:
+            self.write_wave(self.root / f"wave-{v}.json", v)
+        self.submit = self.enterContext(patch.object(rs.sim_common, "submit_request", side_effect=self.fake_submit))
+
+    def write_wave(self, path, v, **params):
+        wave = qc.synth(rs.STATE, v, n=61, **params)
+        path.write_text(json.dumps({"variables": [{"name": k} for k in wave], "points": list(zip(*wave.values()))}))
+
+    def fake_submit(self, name, rate, run_dir, deck, req, label, points):
+        d = run_dir / name / self.tag
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(deck)
+        (d / "request.json").write_text(json.dumps(req))
+        corners = [{"process": p, "temperature_c": t, "supply_v": {"vset": v}, "status": "ok",
+                    "artifacts": {"waveform": str(self.root / f"wave-{v}.json")}}
+                   for p in req["corners"]["process"] for t in req["corners"]["temperature_c"]
+                   for v in req["corners"]["supply_v"]["vset"]]
+        (d / "report.json").write_text(json.dumps({"status": "ok", "corners": corners}))
+        return {"status": "ok"}
+
+    def run_campaign(self, *flags):
+        self.assertEqual(rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", *flags]), 0)
+
+    def start_pair(self, split=True):
+        self.run_campaign("--variant", "baseline", "--variant", "trap50", *(["--split-process"] if split else []))
+        self.submit.reset_mock()
+
+    def record(self, *flags):
+        self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test", *flags]), 0)
+        return json.loads(next((self.root / "records").glob("*.json")).read_text())
+
+    def test_general_retry_recovers_one_split_from_a_later_revision(self):
+        self.start_pair()
+        (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        meta = json.loads(self.meta_path.read_text())
+        meta["git"]["sha"] = "earlier-revision"
+        self.meta_path.write_text(json.dumps(meta))
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")
+        self.submit.assert_called_once()
+        name, _, _, _, req, _, points = self.submit.call_args.args
+        self.assertEqual((name, points), ("trap50/split-fs/iq-total", 9))
+        self.assertEqual(req["corners"]["process"], ["fs"])
+        self.assertEqual(req["batch"]["capacity_wait_s"], 600)
+        self.assertIsNotNone(self.record()["comparison"]["summary"]["fresh_maximum"])
+        self.run_campaign("--retry-failed", "--split-process")
+        self.submit.assert_called_once()
+
+    def test_whole_grid_retry_can_split_one_variant_and_remember_it(self):
+        self.start_pair(split=False)
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--split-process", "--process", "ss")
+        self.submit.assert_called_once()
+        self.submit.reset_mock()
+        (self.rd / "trap50/split-ss" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed")
+        self.submit.assert_called_once()
+        self.assertEqual(self.submit.call_args.args[0], "trap50/split-ss/iq-total")
+
+    def test_targeted_retry_replaces_only_the_timed_out_split(self):
+        self.start_pair()
+        split = self.rd / "trap50/split-fs" / rs.STATE / self.tag
+        expected_deck = (split / "netlist.spice").read_text()
+        expected_request = json.loads((split / "request.json").read_text())
+        expected_request["batch"]["capacity_wait_s"] = 600
+        timeout = json.loads((rc.HERE / "corners" / rs.E12_CONTROL_RECORD.stem / "trtol7.klt-report.json").read_text())
+        timeout["corners"] = [c for c in timeout["corners"] if c["process"] == "fs"]
+        timeout["corner_count"] = len(timeout["corners"])
+        self.assertEqual(timeout["corner_count"], 9)
+        (split / "report.json").write_text(json.dumps(timeout))
+        siblings = {p: p.read_bytes() for p in self.rd.glob("*/*/*/*/report.json") if p.parent != split}
+        self.assertEqual(len(siblings), 9)
+
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--split-process", "--process", "fs",
+                          "--wait-for-capacity", "600")
+        self.submit.assert_called_once()
+        name, _, _, deck, request, _, points = self.submit.call_args.args
+        self.assertEqual((name, points), ("trap50/split-fs/iq-total", 9))
+        self.assertEqual((deck, request), (expected_deck, expected_request))
+        self.assertEqual({p: p.read_bytes() for p in siblings}, siblings)
+        # Retain a split that returned some corner results, even when its overall status is error.
+        partial = json.loads((split / "report.json").read_text())
+        partial["status"] = "error"
+        partial["corners"][0] = timeout["corners"][0]
+        (split / "report.json").write_text(json.dumps(partial))
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")
+        self.submit.assert_called_once()
+
+    def test_record_grades_waveforms_with_the_submitted_manifest(self):
+        manifest = self.root / "experiment.json"
+        manifest.write_bytes(rc.MANIFEST.read_bytes())
+        self.enterContext(patch.object(rc, "MANIFEST", manifest))
+        self.start_pair()
+        split = self.rd / "trap50/split-fs" / rs.STATE / self.tag
+        report = json.loads((split / "report.json").read_text())
+        for v, params in [(3.3, {"i0": 21e-6}), (2.97, {"ptat": -0.4})]:
+            corner = next(c for c in report["corners"] if c["temperature_c"] == 27 and c["supply_v"]["vset"] == v)
+            path = split / f"wave-{v}.json"
+            self.write_wave(path, v, **params)
+            corner["artifacts"]["waveform"] = str(path)
+        (split / "report.json").write_text(json.dumps(report))
+
+        man = json.loads(manifest.read_text())
+        rs.sens(man)["comparison_criterion"]["agreement_rel_tol"] = 0.10
+        man["measurement"]["non_physical_branch"]["range_v"][0] = -0.5
+        manifest.write_text(json.dumps(man))
+        (self.rd / "baseline/split-tt" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")
+        record = self.record("--issue", "619", "--control-record", rs.sens(MAN)["followup_619"]["control_record"],
+                             "--control-prefix", "prior_")
+        archived = self.root / "netlist-snapshots" / record["record_id"] / "experiment.json"
+        self.assertEqual(rs.sha256(archived.read_text()), record["provenance"]["manifest_sha256"])
+        self.assertEqual(json.loads(archived.read_text()), MAN)
+        cmp = record["comparison"]
+        self.assertEqual(cmp["tolerance"], TOL)
+        self.assertEqual(cmp["summary"]["fresh_corners_disagree"], ["fs_27c_3.30v"])
+        self.assertEqual(record["points"]["trap50"]["fs_27c_2.97v"]["status"], "non-physical-branch")
+        self.assertIsNone(cmp["summary"]["fresh_maximum"])
+
+    def test_legacy_run_recovers_only_a_manifest_matching_its_hash(self):
+        self.start_pair()
+        (self.rd / "experiment.json").unlink()
+        meta = json.loads(self.meta_path.read_text())
+        current = self.root / "edited.json"
+        current.write_text("{}")
+        with patch.object(rc, "MANIFEST", current):
+            self.assertEqual(json.loads(rs.submitted_manifest(self.rd, meta)), MAN)
+            meta["manifest_sha256"] = rs.sha256("unavailable dirty manifest")
+            with self.assertRaisesRegex(SystemExit, meta["manifest_sha256"]):
+                rs.submitted_manifest(self.rd, meta)
+
+    def test_changed_inputs_refused_before_retry_or_metadata_write(self):
+        self.start_pair()
+        (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        original = self.meta_path.read_bytes()
+        dut = self.root / "changed.spice"
+        dut.write_text(rc.DUT_NETLIST.read_text() + "\nrload VDD VSS 33Meg\n")
+        with patch.object(rc, "DUT_NETLIST", dut), self.assertRaisesRegex(SystemExit, "DUT"):
+            self.run_campaign("--retry-failed")
+        self.head.return_value = original_head() + "\nrload VDD VSS 33Meg\n"
+        with self.assertRaisesRegex(SystemExit, "deck"):
+            self.run_campaign("--retry-failed")
+        self.head.return_value = original_head()
+        man = copy.deepcopy(MAN)
+        man["measurement"]["tstop_s"] *= 2
+        changed_manifest = self.root / "changed.json"
+        changed_manifest.write_text(json.dumps(man))
+        with patch.object(rc, "MANIFEST", changed_manifest), self.assertRaisesRegex(SystemExit, "request"):
+            self.run_campaign("--retry-failed")
+        self.submit.assert_not_called()
+        self.assertEqual(self.meta_path.read_bytes(), original)
+
+    def test_legacy_mixed_decks_withhold_maximum_despite_45_agreeing_corners(self):
+        self.start_pair()
+        deck = self.rd / "trap50/split-fs" / rs.STATE / self.tag / "netlist.spice"
+        deck.write_text(deck.read_text() + "\nrload VDD VSS 33Meg\n")
+        meta = json.loads(self.meta_path.read_text())
+        meta["hashes"]["trap50/split-fs"]["deck_sha256"] = rs.sha256(deck.read_text())
+        self.meta_path.write_text(json.dumps(meta))
+        record = self.record()
+        summary = record["comparison"]["summary"]
+        self.assertEqual(summary["fresh_corners_agree"], 45)
+        self.assertIsNone(summary["fresh_maximum"])
+        self.assertIn("trap50 has multiple recorded deck hashes", summary["fresh_input_errors"])
+        self.assertIn("Maximum withheld", rs.render_md(record))
+
+    def test_failed_split_diagnostic_and_surviving_waveform_reach_record(self):
+        self.start_pair()
+        failed = self.rd / "trap50/split-tt" / rs.STATE / self.tag
+        (failed / "report.json").write_text("null")
+        (failed / "klt.stderr").write_text("capacity refused")
+        record = self.record()
+        outcome = record["requests"]["trap50"]["split_by_process"]["tt"]["outcome"]
+        self.assertIn("NO JSON", outcome)
+        self.assertIn("capacity refused", outcome)
+        self.assertEqual(record["comparison"]["summary"]["per_variant_counts"]["trap50"],
+                         {"nonconverged": 9, "ok": 36})
+        self.assertIsNone(record["comparison"]["summary"]["fresh_maximum"])
+        check = next(c for c in record["sign_units_check"] if c["variant"] == "trap50")
+        self.assertEqual(check["status"], "ok")
+        self.assertFalse(check["corner_id"].startswith("tt_"))
 
 
 class InvalidWaveforms(unittest.TestCase):
@@ -327,6 +531,7 @@ class FollowupJoiningAndChecks(unittest.TestCase):
             self.assertEqual(chk["rendered_ua"], "23.456")
             self.assertTrue(chk["envelope_sign_opposite"])
             self.assertLess(chk["envelope_negated_rel_diff"], 1e-12)
+            self.assertIsNone(rs.verify_waveform_sign_units(Path(td), "trtol20", man, corner_id="ff_-40c_3.63v"))
 
     def test_render_md_preserves_e12_and_renders_followup_provenance(self):
         e12 = json.loads(rs.E12_CONTROL_RECORD.read_text())
@@ -357,6 +562,44 @@ class FollowupJoiningAndChecks(unittest.TestCase):
         self.assertIn("Nominal corner (`tt_27c_3.30v`)", fu_md)
         self.assertIn("control `20261011-073715-9d8605a-solver-sensitivity`", fu_md)
         self.assertNotIn("Split resubmissions ran from later commits", fu_md)
+
+
+class CurrentDutComparison(unittest.TestCase):
+    def test_followup_controls_keep_original_dut_and_split_hashes(self):
+        path = rc.REPO_ROOT / rs.sens(MAN)["followup_619"]["control_record"]
+        _, sources, _, _ = rs.load_control_record(path, MAN, prefix="prior_")
+        e12 = json.loads(rs.E12_CONTROL_RECORD.read_text())
+        inherited = sources["prior_e12_trtol7"]
+        self.assertEqual(inherited["record_id"], e12["record_id"])
+        self.assertEqual(inherited["dut_sha256"], e12["provenance"]["dut_sha256"])
+        self.assertEqual(inherited["hashes"]["prior_e12_trtol7/split-ff"],
+                         e12["provenance"]["hashes"]["trtol7/split-ff"])
+        self.assertEqual(sources["prior_trtol20"]["record_id"], path.stem)
+
+    def test_fresh_maximum_requires_complete_agreeing_grids(self):
+        fresh = ["baseline", "trap50"]
+        ids = [rc.corner_id(*g) for g in rc.grid(MAN)]
+        per = {n: {"points": {cid: pt("ok", 20e-6) for cid in ids}} for n in fresh}
+        per["historical"] = {"points": {cid: pt("ok", 99e-6) for cid in ids}}
+        first, second = ids[:2]
+
+        def summary():
+            return rs.compare(per, {}, MAN, list(per), fresh_names=fresh)["summary"]
+
+        per["trap50"]["points"][first] = pt("ok", 20.1e-6)
+        self.assertEqual(summary()["fresh_maximum"],
+                         {"variant": "trap50", "corner_id": first, "i_total_a": 20.1e-6})
+        per["trap50"]["points"][first] = pt("ok", 21e-6)
+        self.assertIsNone(summary()["fresh_maximum"])
+        per["trap50"]["points"][first] = pt("non-physical-branch", 21e-6)
+        del per["baseline"]["points"][second]
+        result = summary()
+        self.assertEqual(result["fresh_ok_set_differs_at"], [first, second])
+        self.assertIsNone(result["fresh_maximum"])
+        del per["baseline"]["points"][first]
+        per["baseline"]["points"][second] = pt("ok", 20e-6)
+        self.assertEqual(summary()["fresh_ok_set_differs_at"], [])
+        self.assertIsNone(summary()["fresh_maximum"])
 
 
 if __name__ == "__main__":

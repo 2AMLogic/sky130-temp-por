@@ -23,6 +23,7 @@ import copy
 import gzip
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -110,7 +111,10 @@ def rel_diff(a: float, b: float) -> float:
 
 def usable(pt: dict | None) -> bool:
     """A measurement is usable only if graded `ok` AND carries a finite current; invalid input never is."""
-    return bool(pt) and pt.get("status") == "ok" and not pt.get("invalid_input") and isinstance(pt.get("i_total_a"), (int, float)) and pt["i_total_a"] > 0
+    if not pt or pt.get("status") != "ok" or pt.get("invalid_input"):
+        return False
+    current = pt.get("i_total_a")
+    return type(current) in (int, float) and math.isfinite(current) and current > 0
 
 
 def agreement(currents: dict[str, float], tol: float) -> dict:
@@ -267,6 +271,16 @@ def summarize(
         out["fresh_corners_disagree"] = [r["id"] for r in fmulti if not r["fresh_agreement"]["agree"]]
         out["fresh_corners_all_ok"] = sum(1 for r in rows if r["fresh_agreement"]["n_ok"] == len(fresh_names))
         out["fresh_status_differs"] = [r["id"] for r in rows if len({r["runs"][n]["status"] for n in fresh_names}) > 1]
+        out["fresh_ok_set_differs_at"] = [
+            r["id"] for r in rows if 0 < r["fresh_agreement"]["n_ok"] < len(fresh_names)
+        ]
+        out["fresh_maximum"] = None
+        complete_and_agree = out["fresh_corners_all_ok"] == out["fresh_corners_agree"] == len(rows)
+        if rows and len(fresh_names) >= 2 and complete_and_agree:
+            current, cid, variant = max(
+                (r["runs"][n]["i_a"], r["id"], n) for r in rows for n in fresh_names
+            )
+            out["fresh_maximum"] = {"variant": variant, "corner_id": cid, "i_total_a": current}
         if fresh_classes is not None:
             fc: dict[str, int] = {}
             for v in fresh_classes.values():
@@ -289,7 +303,9 @@ def _read_request_capacity_wait(d: Path) -> float | None:
     if not rf.is_file():
         return None
     try:
-        return (json.loads(rf.read_text()).get("batch") or {}).get("capacity_wait_s")
+        request = json.loads(rf.read_text())
+        batch = request.get("batch") if isinstance(request, dict) else None
+        return batch.get("capacity_wait_s") if isinstance(batch, dict) else None
     except (ValueError, OSError):
         return None
 
@@ -325,8 +341,9 @@ def load_control_record(
             raise SystemExit(f"control record {rel} variant {orig_name!r} corner-ID mismatch (missing={missing[:5]}, extra={extra[:5]})")
         key = f"{prefix}{orig_name}"
         per_ctrl[key] = {"requests": copy.deepcopy(ctrl["requests"][orig_name]), "points": copy.deepcopy(pts)}
+        source = (ctrl.get("variant_sources") or {}).get(orig_name) or {}
         v_hashes = {}
-        for hk, hv in ctrl_hashes.items():
+        for hk, hv in (source.get("hashes") or ctrl_hashes).items():
             if hk == orig_name:
                 v_hashes[key] = hv
             elif hk.startswith(orig_name + "/"):
@@ -339,6 +356,9 @@ def load_control_record(
             "dut_sha256": (ctrl.get("provenance") or {}).get("dut_sha256"),
             "hashes": v_hashes,
         }
+        if source.get("kind") == "control-record":
+            # A joined E12 column in E12b retains its original DUT and source record.
+            sources[key] = {**source, "hashes": v_hashes}
         options[key] = (ctrl.get("variant_options") or {}).get(orig_name)
     pdk_block = ctrl.get("pdk") or {}
     ctrl_pdk_commit = pdk_block.get("pinned_commit") or pdk_block.get("installed_commit") or pdk_block.get("open_pdks_commit") or "unknown"
@@ -361,7 +381,7 @@ def load_control_record(
     return per_ctrl, sources, options, ctrl_summary
 
 
-def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict) -> dict | None:
+def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict, *, corner_id: str | None = None) -> dict | None:
     """Independently integrate ``-i(BVDD)`` over the trailing window on one returned waveform.
 
     Checks sign and units directly from the raw waveform file: trapezoid time-weighted mean of
@@ -371,19 +391,15 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict) -> dict |
     """
     rate_tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
     tw = man["measurement"]["trail_window_s"]
-    rep_dirs = [run_dir / variant / STATE / rate_tag] + [
-        run_dir / variant / f"split-{pr}" / STATE / rate_tag for pr in man["corners"]["process"]
-    ]
+    split_dirs = [run_dir / variant / f"split-{pr}" for pr in man["corners"]["process"]]
+    # Use the same attempt as analyze_variant when a whole-grid run was retried in splits.
+    rep_dirs = [d / STATE / rate_tag for d in split_dirs if d.is_dir()] or [run_dir / variant / STATE / rate_tag]
     candidates: list[tuple[int, str, float, Path, float | None]] = []
     for d in rep_dirs:
-        rf = d / "report.json"
-        if not rf.is_file():
+        rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
+        if rep is None:
             continue
-        try:
-            rep = json.loads(rf.read_text())
-        except (ValueError, OSError):
-            continue
-        for c in rep.get("corners", []):
+        for c in rep["corners"]:
             wp_str = (c.get("artifacts") or {}).get("waveform")
             if not wp_str:
                 continue
@@ -391,6 +407,8 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict) -> dict |
             if not wp.is_file():
                 continue
             cid = rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+            if corner_id is not None and cid != corner_id:
+                continue
             vf = c["supply_v"]["vset"]
             iq_meas = next((m.get("value") for m in c.get("measurements", []) if m.get("name") == "iq_trail_neg"), None)
             prio = 0 if cid == NOMINAL_CID else 1
@@ -434,9 +452,96 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict) -> dict |
     return best_non_ok
 
 
+def request_key(variant: str, process: str | None) -> str:
+    return variant if process is None else f"{variant}/split-{process}"
+
+
+def request_hash(request: dict) -> str:
+    return sha256(json.dumps(request, indent=2, sort_keys=True))
+
+
+def variant_hashes(meta: dict, variant: str) -> dict:
+    return {k: v for k, v in (meta.get("hashes") or {}).items() if k == variant or k.startswith(variant + "/")}
+
+
+def submitted_manifest(run_dir: Path, meta: dict) -> str:
+    """Recover the exact grading manifest, including for runs predating the snapshot."""
+    expected = meta["manifest_sha256"]
+    snapshot = run_dir / "experiment.json"
+    for path in (snapshot, rc.MANIFEST):
+        if path.is_file():
+            manifest = path.read_text()
+            if sha256(manifest) == expected:
+                return manifest
+    revision = meta["git"]["sha"]
+    blob = subprocess.run(["git", "cat-file", "blob", f"{revision}:sim/iq-top/experiment.json"],
+                          cwd=rc.REPO_ROOT, capture_output=True, text=True)
+    if blob.returncode == 0 and sha256(blob.stdout) == expected:
+        return blob.stdout
+    raise SystemExit(f"Cannot grade this run: restore the submitted experiment.json (sha256 {expected}) to {snapshot}")
+
+
+def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict) -> None:
+    """Check all original inputs before changing any hash or submitting any retry.
+
+    A retry may split a whole grid or change the fleet wait. Recreate each saved request
+    with its original process axis and a recorded wait to compare the simulation inputs.
+    """
+    if sha256(rc.DUT_NETLIST.read_text()) != meta["dut_sha256"]:
+        raise SystemExit("retry DUT differs from the original campaign")
+    waits = {meta.get("capacity_wait_s", 0)}
+    waits.update(r["capacity_wait_s"] for r in meta.get("retries", []))
+    for n, deck in decks.items():
+        saved = variant_hashes(meta, n)
+        if {h["deck_sha256"] for h in saved.values()} != {sha256(deck)}:
+            raise SystemExit(f"{n}: regenerated deck does not match the original campaign")
+        for key, h in saved.items():
+            proc = None if key == n else key.removeprefix(f"{n}/split-")
+            if not any(request_hash(build_variant_request(man, wait, proc)) == h["request_sha256"] for wait in waits):
+                raise SystemExit(f"{key}: regenerated request does not match the original campaign")
+
+
+def record_input_errors(run_dir: Path, meta: dict, man: dict, per_fresh: dict) -> list[str]:
+    """Verify the inputs behind the grades, including split runs made by older drivers."""
+    errors = []
+    common_decks = set()
+    baseline_option = sens(man)["options_line_in_testbench"]
+    tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+    for n, result in per_fresh.items():
+        saved = variant_hashes(meta, n)
+        if len({h["deck_sha256"] for h in saved.values()}) > 1:
+            errors.append(f"{n} has multiple recorded deck hashes")
+        opts = sens(man)["variants"][n]["options"]
+        option_line = "\n" + (f".options {opts}" if opts else baseline_option) + "\n"
+        requests = result["requests"]
+        for proc, report in requests.get("split_by_process", {None: requests}).items():
+            key = request_key(n, proc)
+            d = run_dir / key / STATE / tag
+            if "corner_count" not in report:  # analyze_state found no gradeable report
+                continue
+            try:
+                deck = (d / "netlist.spice").read_text()
+                request = json.loads((d / "request.json").read_text())
+            except (ValueError, OSError):
+                errors.append(f"{key} is missing readable deck or request evidence")
+                continue
+            if saved.get(key) != {"deck_sha256": sha256(deck), "request_sha256": request_hash(request)}:
+                errors.append(f"{key} inputs differ from the recorded hashes")
+            if request != build_variant_request(man, report.get("capacity_wait_s", 0), proc):
+                errors.append(f"{key} request differs from the declared simulation inputs")
+            if deck.count(option_line) != 1:
+                errors.append(f"{key} lacks the declared solver option")
+            else:
+                common_decks.add(sha256(deck.replace(option_line, f"\n{baseline_option}\n", 1)))
+    if len(common_decks) > 1:
+        errors.append("Fresh decks differ beyond the declared solver option")
+    return errors
+
+
 def cmd_run(args) -> int:
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
-    man = sim_common.load_manifest(rc.MANIFEST)
+    manifest = rc.MANIFEST.read_text()
+    man = json.loads(manifest)
     pdk = cr.resolve_pdk(cr.load_pin())
     gi = cr.git_state()
     sim_common.refuse_unsubmittable(gi, args.allow_dirty)
@@ -444,53 +549,75 @@ def cmd_run(args) -> int:
         raise SystemExit(f"source revision {gi['sha']} does not resolve")
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None)
-    names = args.variant or variant_names(man)
+    meta_path = run_dir / "run.json"
+    previous = json.loads(meta_path.read_text()) if args.retry_failed else {}
+    names = args.variant or previous.get("variants") or sens(man)["default_variants"]
     for n in names:
         if n not in sens(man)["variants"]:
             raise SystemExit(f"unknown solver variant {n!r}")
-    if args.retry_failed:
-        work = [n for n in names if args.split_process or not sim_common.report_usable(run_dir / n / STATE / sim_common.rate_tag(man["measurement"]["rate_v_per_s"]) / "report.json")]
-        say = sim_common.say
-        say(f"retrying {len(work)} variant request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}")
-    else:
-        work = list(names)
-    head = head_for_run(run_dir if not args.retry_failed else run_dir / "retry", pdk)
     rate = man["measurement"]["rate_v_per_s"]
-    hashes = {}
-    decks = {n: build_variant_netlist(head, n, man) for n in work}
-    procs = (list(args.process or man["corners"]["process"])) if args.split_process else [None]
-    for n in work:
-        for pr in procs:
-            req = build_variant_request(man, args.wait_for_capacity, pr)
-            hashes[n if pr is None else f"{n}/split-{pr}"] = {"deck_sha256": sha256(decks[n]), "request_sha256": sha256(json.dumps(req, indent=2, sort_keys=True))}
-    meta_path = run_dir / "run.json"
-    meta = json.loads(meta_path.read_text()) if args.retry_failed else {
+    tag = sim_common.rate_tag(rate)
+    work: dict[tuple[str, str | None], dict] = {}
+    for n in names:
+        # A whole-grid campaign can have been converted to splits for just this variant.
+        saved_processes = [key.removeprefix(f"{n}/split-") for key in variant_hashes(previous, n) if key != n]
+        if args.split_process:
+            processes = args.process or man["corners"]["process"]
+        elif saved_processes or previous.get("split_process"):
+            processes = args.process or saved_processes or man["corners"]["process"]
+        elif args.process:
+            raise SystemExit("--process requires a process-split campaign or --split-process")
+        else:
+            processes = [None]
+        for pr in processes:
+            key = request_key(n, pr)
+            if args.retry_failed and sim_common.report_usable(run_dir / key / STATE / tag / "report.json",
+                                                              require_corner_result=True):
+                continue
+            work[n, pr] = build_variant_request(man, args.wait_for_capacity, pr)
+    if args.retry_failed:
+        sim_common.say(f"retrying {len(work)} request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}")
+        if not work:
+            return 0
+    head = head_for_run(run_dir / "retry" if args.retry_failed else run_dir, pdk)
+    work_variants = {n for n, _ in work}
+    decks = {n: build_variant_netlist(head, n, man) for n in work_variants}
+    if args.retry_failed:
+        check_retry_inputs(previous, decks, man)
+    meta = previous if args.retry_failed else {
         "run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "variants": names, "capacity_wait_s": args.wait_for_capacity,
         "split_process": args.split_process, "klt_client": sim_common.klt_version(),
         "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": gi, "dut_sha256": sha256(rc.DUT_NETLIST.read_text()),
-        "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(rc.MANIFEST.read_text())}
-    meta.setdefault("hashes", {}).update(hashes)
+        "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(manifest)}
+    if not args.retry_failed:
+        (run_dir / "experiment.json").write_text(manifest)
+    meta.setdefault("hashes", {}).update({
+        request_key(n, pr): {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
+        for (n, pr), req in work.items()
+    })
+    if args.retry_failed:
+        processes = list(dict.fromkeys(pr for _, pr in work))
+        retry = {"at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
+                 "split_process": any(pr is not None for pr in processes), "processes": processes}
+        retries = meta.setdefault("retries", [])
+        retry_index = len(retries)
+        retries.append(retry)
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
-
-    def label(item) -> str:
-        n, pr = item
-        return n if pr is None else f"{n}/split-{pr}"
 
     def one(item):
         n, pr = item
-        if pr is None:
-            return sim_common.submit_request(f"{n}/{STATE}", rate, run_dir, decks[n], build_variant_request(man, args.wait_for_capacity), f" [{n}]", len(rc.grid(man)))
-        npts = len(man["corners"]["temperature_c"]) * len(man["corners"]["supply_v"])
-        return sim_common.submit_request(f"{n}/split-{pr}/{STATE}", rate, run_dir, decks[n], build_variant_request(man, args.wait_for_capacity, pr), f" [{n} process {pr}]", npts)
+        key = request_key(n, pr)
+        req = work[item]
+        corners = req["corners"]
+        npts = len(corners["process"]) * len(corners["temperature_c"]) * len(corners["supply_v"]["vset"])
+        return sim_common.submit_request(f"{key}/{STATE}", rate, run_dir, decks[n], req, f" [{key}]", npts)
 
-    results = sim_common.fan_out(one, [(n, pr) for n in work for pr in procs], args.jobs,
-                                 label=label, tag="variant")
+    results = sim_common.fan_out(one, work, args.jobs, label=lambda item: request_key(*item), tag="variant")
     meta = json.loads(meta_path.read_text())
-    key = "retries" if args.retry_failed else "submit_results"
     if args.retry_failed:
-        meta.setdefault(key, []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity, "split_process": args.split_process, "processes": procs, "results": results})
+        meta["retries"][retry_index]["results"] = results
     else:
-        meta[key] = results
+        meta["submit_results"] = results
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
     print(f"raw outputs: {run_dir}")
     return 0
@@ -596,6 +723,7 @@ def render_md(rec: dict) -> str:
           f"- **Fleet PDK commit**: {rec['fleet_pdk_note']}",
           f"- **Fleet**: {rec['fleet_note']}"]
     ctrl = rec.get("control_record")
+    prior_source = "record" if "fresh_ok_set_differs_at" in S else "E12"
     if ctrl:
         ctrl_pdk = ctrl.get("pdk_commit") or (ctrl.get("pdk") or {}).get("pinned_commit") or (ctrl.get("pdk") or {}).get("installed_commit") or "unknown"
         ctrl_ng = ctrl.get("fleet_ngspice") or (ctrl.get("tools") or {}).get("fleet_ngspice") or "unknown"
@@ -624,6 +752,8 @@ def render_md(rec: dict) -> str:
             first = r.get("first_whole_grid_attempt", {})
             outcome = f"whole-grid attempt: {first.get('outcome')} ({(first.get('first_attempt_diagnostic') or '')[:200]}); resubmitted split by MOS corner: {r['outcome']}"
             job = f"whole-grid {first.get('job_id')}; split {r['job_id']}"
+            if first.get("outcome") == sim_common.NOT_SUBMITTED:
+                outcome, job = r["outcome"], r["job_id"]
         opt_txt = rec["variant_options"][n] or "method=gear trtol=50 (unchanged control)"
         if has_sources:
             L.append(f"| {n} | {_variant_source_label(n, rec)} | `{opt_txt}` | `{h.get('deck_sha256', '-')}` | `{h.get('request_sha256', '-')}` | {outcome} | {job} |")
@@ -656,13 +786,26 @@ def render_md(rec: dict) -> str:
             f"- Same-campaign fresh runs ({', '.join(fresh_names)}) only: >= 2 `ok` at {S['fresh_corners_with_ge2_ok']} corner(s); agree within {rec['comparison']['tolerance']:.0%}: {S['fresh_corners_agree']}; disagree: {S['fresh_corners_disagree'] or 'none'}; all fresh `ok`: {S['fresh_corners_all_ok']}.",
             f"- Newly failing in fresh runs only (`ok` in E10, not `ok` in {', '.join(fresh_names)}): {len(fnf)}" + ("".join(f"; `{x['id']}` {x['runs']}" for x in fnf)) + ".",
         ]
+    if "fresh_ok_set_differs_at" in S:
+        differing = S["fresh_ok_set_differs_at"]
+        L.append(f"- Fresh physical, settled ID sets differ at {len(differing)} corners ({', '.join(differing) or 'none'}).")
+        peak = S["fresh_maximum"]
+        if S.get("fresh_input_errors"):
+            L.append("- Maximum withheld because the fresh inputs could not be verified. "
+                     + ". ".join(S["fresh_input_errors"]) + ".")
+        elif peak:
+            L.append(f"- Natural-release iq-total across the agreeing fresh grids is largest at "
+                     f"`{peak['corner_id']}` under `{peak['variant']}` ({f_ua(peak['i_total_a'])} µA).")
+        else:
+            L.append(f"- A complete-grid maximum requires two complete fresh grids agreeing within "
+                     f"{rec['comparison']['tolerance']:.0%} at every corner.")
     L.append("")
     nom = rec["comparison"].get("nominal")
     if nom:
         L += [f"## Nominal corner (`{nom['id']}`)",
               f"- E10 original: `{nom['original_status']}` ({f_ua(nom['original_i_a'])} uA)."]
         if nom.get("prior_class"):
-            L.append(f"- Prior E12 classification: **{nom['prior_class']}**.")
+            L.append(f"- Prior {prior_source} classification: **{nom['prior_class']}**.")
         for n in names:
             rn = nom["runs"][n]
             why = f" — {rn['reason']}" if rn.get("reason") else ""
@@ -679,7 +822,7 @@ def render_md(rec: dict) -> str:
     has_prior = any("prior_class" in c for c in rec["comparison"]["classes"].values())
     has_fresh_cls = bool(rec["comparison"].get("fresh_classes"))
     if has_prior and has_fresh_cls:
-        L += ["| point | prior E12 class | fresh-runs class | combined class | why |", "|---|---|---|---|---|"]
+        L += [f"| point | prior {prior_source} class | fresh-runs class | combined class | why |", "|---|---|---|---|---|"]
         fc = rec["comparison"]["fresh_classes"]
         for cid, c in rec["comparison"]["classes"].items():
             L.append(f"| {cid} | {c.get('prior_class', '-')} | {fc.get(cid, {}).get('class', '-')} | **{c['class']}** | {c['why']} |")
@@ -751,9 +894,10 @@ def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir
 
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
-    man = sim_common.load_manifest(rc.MANIFEST)
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
+    manifest = submitted_manifest(run_dir, meta)
+    man = json.loads(manifest)
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
     gi = cr.git_state()
@@ -794,18 +938,23 @@ def cmd_record(args) -> int:
             "kind": "fleet-run",
             "run_id": args.run_id,
             "capacity_wait_s": meta.get("capacity_wait_s"),
-            "hashes": {k: v for k, v in (meta.get("hashes") or {}).items() if k == n or k.startswith(n + "/")},
+            "hashes": variant_hashes(meta, n),
         }
     orig = json.loads(ORIGINAL_RECORD.read_text())["points"][STATE]
     base_name = "baseline" if "baseline" in per else (names[0] if names else "baseline")
     cmp_ = compare(
         per, orig, man, names,
         baseline_name=base_name,
-        fresh_names=fresh_names if ctrl_summary else None,
+        fresh_names=fresh_names,
         prior_classes=prior_classes,
     )
+    input_errors = record_input_errors(run_dir, meta, man, per_fresh)
+    if input_errors:
+        cmp_["summary"]["fresh_maximum"] = None
+        cmp_["summary"]["fresh_input_errors"] = input_errors
     cdir.mkdir(parents=True)
     sdir.mkdir(parents=True)
+    (sdir / "experiment.json").write_text(manifest)
     for n in fresh_names:
         _snapshot_variant_outputs(n, run_dir, man, sdir, cdir, traces)
     fresh_allp = [p for n in fresh_names for p in per_fresh[n]["points"].values()]
@@ -825,7 +974,13 @@ def cmd_record(args) -> int:
     n_res = sum(1 for p in allp if p.get("i_total_a") is not None)
     n_fresh_total = len(fresh_allp)
     n_fresh_res = sum(1 for p in fresh_allp if p.get("i_total_a") is not None)
-    sign_checks = [c for c in (verify_waveform_sign_units(run_dir, n, man) for n in fresh_names) if c is not None]
+    maximum = cmp_["summary"].get("fresh_maximum")
+    sign_checks = []
+    for n in fresh_names:
+        binding_id = maximum["corner_id"] if maximum and maximum["variant"] == n else None
+        check = verify_waveform_sign_units(run_dir, n, man, corner_id=binding_id)
+        if check is not None:
+            sign_checks.append(check)
     limits = [
         "Natural-release iq-total only; forced-low por-iq contention and the definition of incremental temp-iq (DR-006 blockers) are not addressed.",
         f"{len(names)} compared solver runs ({len(fresh_names)} fresh in this campaign) are a bounded sample, not an exhaustive sweep; a point that is non-physical in all runs is `reproduced-non-physical` for THESE settings only.",
@@ -844,12 +999,12 @@ def cmd_record(args) -> int:
     fresh_jobs = {n: reqs[n].get("job_id") for n in fresh_names}
     issue_num = args.issue or (sens(man).get("followup_608", {}).get("issue") if ctrl_summary else sens(man).get("issue", 160))
     title = (
-        f"Solver-sensitivity follow-up of the natural-release iq-total state (45-point grid; fresh {', '.join(fresh_names)} joined to E12 controls)"
+        f"Solver-sensitivity follow-up of the natural-release iq-total state (45-point grid; fresh {', '.join(fresh_names)} joined to {ctrl_summary['record_id']})"
         if ctrl_summary else
         f"Solver-sensitivity replicate of the natural-release iq-total state (45-point grid, {len(names)} solver settings)"
     )
     claim = (
-        f"EVIDENCE ONLY, NOT a spec claim and NOT a proposed ceiling. Issue #{issue_num} / DR-006: run {', '.join(fresh_names)} over the whole 45-point iq-total grid on the current as-drawn DUT, join by corner ID to the committed E10/E12 controls, and compare physical settled landings under the predeclared 1 % rule; no Iq ceiling is proposed and no ratified row is changed."
+        f"Issue #{issue_num} / DR-006. Compare natural-release iq-total for {', '.join(fresh_names)} on the current as-drawn DUT under the predeclared 1 % rule. Historical columns come from E10 and `{ctrl_summary['record_id']}`. The specification decision is recorded separately."
         if ctrl_summary else
         f"EVIDENCE ONLY, NOT a spec claim and NOT a proposed ceiling. Issue #{issue_num} / DR-006: re-run the whole 45-point iq-total grid under the control and solver variants and compare physical settled landings; no Iq ceiling is proposed and no ratified row is changed."
     )
@@ -868,7 +1023,7 @@ def cmd_record(args) -> int:
         "artifact_summary": str(art_summary.relative_to(rc.REPO_ROOT)) if art_summary else None,
         "netlist_snapshots": f"sim/iq-top/netlist-snapshots/{record_id}/",
         "driver": "sim/iq-top/run_iq_sensitivity.py",
-        "manifest": "sim/iq-top/experiment.json",
+        "manifest": f"sim/iq-top/netlist-snapshots/{record_id}/experiment.json",
         "original_record": "sim/iq-top/records/20261009-191705-df85523.md",
     }
     if ctrl_summary:
@@ -930,7 +1085,7 @@ def main(argv: list[str]) -> int:
     r.add_argument("--retry-failed", action="store_true")
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--allow-dirty", action="store_true")
-    r.add_argument("--process", action="append", help="with --split-process: resubmit only these MOS corners (e.g. after a fleet capacity refusal)")
+    r.add_argument("--process", action="append", help="restrict a process-split run or retry to these MOS corners")
     r.add_argument("--split-process", action="store_true", help="one fleet request per MOS corner (9 points each) for a variant whose single 45-corner job exceeds the fleet wall-clock ceiling")
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
