@@ -48,7 +48,9 @@ def pt(status, i=None, **kw):
 
 class VariantSelection(unittest.TestCase):
     def test_manifest_declares_baseline_e12_controls_and_followup_variant(self):
-        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20"])
+        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20", "trap50"])
+        self.assertEqual(rs.sens(MAN)["followup_619"]["new_variants"], ["baseline", "trap50"])
+        self.assertEqual(rs.sens(MAN)["variants"]["trap50"]["options"], "method=trap trtol=50")
         self.assertIsNone(rs.sens(MAN)["variants"]["baseline"]["options"])
         self.assertEqual(rs.sens(MAN)["variants"]["trtol7"]["options"], "method=gear trtol=7")
         self.assertEqual(rs.sens(MAN)["variants"]["reltol2e-4"]["options"], "method=gear trtol=50 reltol=2e-4")
@@ -69,7 +71,7 @@ class VariantSelection(unittest.TestCase):
     def test_variant_reaches_deck_and_only_the_options_line_changes(self):
         head = original_head()
         base = rs.build_variant_netlist(head, "baseline", MAN).splitlines()
-        for name in ("trtol7", "reltol2e-4", "trtol20"):
+        for name in ("trtol7", "reltol2e-4", "trtol20", "trap50"):
             opts = rs.sens(MAN)["variants"][name]["options"]
             deck = rs.build_variant_netlist(head, name, MAN)
             self.assertEqual(deck.count(f".options {opts}"), 1)
@@ -81,8 +83,8 @@ class VariantSelection(unittest.TestCase):
     def test_decks_differ_between_variants_and_request_does_not(self):
         head = original_head()
         decks = {n: rs.build_variant_netlist(head, n, MAN) for n in rs.variant_names(MAN)}
-        self.assertEqual(len(set(decks.values())), 4)
-        self.assertEqual(len({rs.sha256(d) for d in decks.values()}), 4)
+        self.assertEqual(len(set(decks.values())), len(decks))
+        self.assertEqual(len({rs.sha256(d) for d in decks.values()}), len(decks))
         req = rs.build_variant_request(MAN)
         self.assertEqual(req, rc.build_request("netlist.spice", MAN, "batch"))
         self.assertEqual(req["backend"], "batch")  # the grid always goes to the fleet
@@ -327,6 +329,7 @@ class FollowupJoiningAndChecks(unittest.TestCase):
             self.assertEqual(chk["rendered_ua"], "23.456")
             self.assertTrue(chk["envelope_sign_opposite"])
             self.assertLess(chk["envelope_negated_rel_diff"], 1e-12)
+            self.assertIsNone(rs.verify_waveform_sign_units(Path(td), "trtol20", man, corner_id="ff_-40c_3.63v"))
 
     def test_render_md_preserves_e12_and_renders_followup_provenance(self):
         e12 = json.loads(rs.E12_CONTROL_RECORD.read_text())
@@ -357,6 +360,44 @@ class FollowupJoiningAndChecks(unittest.TestCase):
         self.assertIn("Nominal corner (`tt_27c_3.30v`)", fu_md)
         self.assertIn("control `20261011-073715-9d8605a-solver-sensitivity`", fu_md)
         self.assertNotIn("Split resubmissions ran from later commits", fu_md)
+
+
+class CurrentDutComparison(unittest.TestCase):
+    def test_followup_controls_keep_original_dut_and_split_hashes(self):
+        path = rc.REPO_ROOT / rs.sens(MAN)["followup_619"]["control_record"]
+        _, sources, _, _ = rs.load_control_record(path, MAN, prefix="prior_")
+        e12 = json.loads(rs.E12_CONTROL_RECORD.read_text())
+        inherited = sources["prior_e12_trtol7"]
+        self.assertEqual(inherited["record_id"], e12["record_id"])
+        self.assertEqual(inherited["dut_sha256"], e12["provenance"]["dut_sha256"])
+        self.assertEqual(inherited["hashes"]["prior_e12_trtol7/split-ff"],
+                         e12["provenance"]["hashes"]["trtol7/split-ff"])
+        self.assertEqual(sources["prior_trtol20"]["record_id"], path.stem)
+
+    def test_fresh_maximum_requires_complete_agreeing_grids(self):
+        fresh = ["baseline", "trap50"]
+        ids = [rc.corner_id(*g) for g in rc.grid(MAN)]
+        per = {n: {"points": {cid: pt("ok", 20e-6) for cid in ids}} for n in fresh}
+        per["historical"] = {"points": {cid: pt("ok", 99e-6) for cid in ids}}
+        first, second = ids[:2]
+
+        def summary():
+            return rs.compare(per, {}, MAN, list(per), fresh_names=fresh)["summary"]
+
+        per["trap50"]["points"][first] = pt("ok", 20.1e-6)
+        self.assertEqual(summary()["fresh_maximum"],
+                         {"variant": "trap50", "corner_id": first, "i_total_a": 20.1e-6})
+        per["trap50"]["points"][first] = pt("ok", 21e-6)
+        self.assertIsNone(summary()["fresh_maximum"])
+        per["trap50"]["points"][first] = pt("non-physical-branch", 21e-6)
+        del per["baseline"]["points"][second]
+        result = summary()
+        self.assertEqual(result["fresh_ok_set_differs_at"], [first, second])
+        self.assertIsNone(result["fresh_maximum"])
+        del per["baseline"]["points"][first]
+        per["baseline"]["points"][second] = pt("ok", 20e-6)
+        self.assertEqual(summary()["fresh_ok_set_differs_at"], [])
+        self.assertIsNone(summary()["fresh_maximum"])
 
 
 if __name__ == "__main__":

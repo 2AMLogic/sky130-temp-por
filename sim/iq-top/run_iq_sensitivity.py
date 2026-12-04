@@ -23,6 +23,7 @@ import copy
 import gzip
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -110,7 +111,10 @@ def rel_diff(a: float, b: float) -> float:
 
 def usable(pt: dict | None) -> bool:
     """A measurement is usable only if graded `ok` AND carries a finite current; invalid input never is."""
-    return bool(pt) and pt.get("status") == "ok" and not pt.get("invalid_input") and isinstance(pt.get("i_total_a"), (int, float)) and pt["i_total_a"] > 0
+    if not pt or pt.get("status") != "ok" or pt.get("invalid_input"):
+        return False
+    current = pt.get("i_total_a")
+    return type(current) in (int, float) and math.isfinite(current) and current > 0
 
 
 def agreement(currents: dict[str, float], tol: float) -> dict:
@@ -267,6 +271,16 @@ def summarize(
         out["fresh_corners_disagree"] = [r["id"] for r in fmulti if not r["fresh_agreement"]["agree"]]
         out["fresh_corners_all_ok"] = sum(1 for r in rows if r["fresh_agreement"]["n_ok"] == len(fresh_names))
         out["fresh_status_differs"] = [r["id"] for r in rows if len({r["runs"][n]["status"] for n in fresh_names}) > 1]
+        out["fresh_ok_set_differs_at"] = [
+            r["id"] for r in rows if 0 < r["fresh_agreement"]["n_ok"] < len(fresh_names)
+        ]
+        out["fresh_maximum"] = None
+        complete_and_agree = out["fresh_corners_all_ok"] == out["fresh_corners_agree"] == len(rows)
+        if rows and len(fresh_names) >= 2 and complete_and_agree:
+            current, cid, variant = max(
+                (r["runs"][n]["i_a"], r["id"], n) for r in rows for n in fresh_names
+            )
+            out["fresh_maximum"] = {"variant": variant, "corner_id": cid, "i_total_a": current}
         if fresh_classes is not None:
             fc: dict[str, int] = {}
             for v in fresh_classes.values():
@@ -325,8 +339,9 @@ def load_control_record(
             raise SystemExit(f"control record {rel} variant {orig_name!r} corner-ID mismatch (missing={missing[:5]}, extra={extra[:5]})")
         key = f"{prefix}{orig_name}"
         per_ctrl[key] = {"requests": copy.deepcopy(ctrl["requests"][orig_name]), "points": copy.deepcopy(pts)}
+        source = (ctrl.get("variant_sources") or {}).get(orig_name) or {}
         v_hashes = {}
-        for hk, hv in ctrl_hashes.items():
+        for hk, hv in (source.get("hashes") or ctrl_hashes).items():
             if hk == orig_name:
                 v_hashes[key] = hv
             elif hk.startswith(orig_name + "/"):
@@ -339,6 +354,9 @@ def load_control_record(
             "dut_sha256": (ctrl.get("provenance") or {}).get("dut_sha256"),
             "hashes": v_hashes,
         }
+        if source.get("kind") == "control-record":
+            # A joined E12 column in E12b retains its original DUT and source record.
+            sources[key] = {**source, "hashes": v_hashes}
         options[key] = (ctrl.get("variant_options") or {}).get(orig_name)
     pdk_block = ctrl.get("pdk") or {}
     ctrl_pdk_commit = pdk_block.get("pinned_commit") or pdk_block.get("installed_commit") or pdk_block.get("open_pdks_commit") or "unknown"
@@ -361,7 +379,7 @@ def load_control_record(
     return per_ctrl, sources, options, ctrl_summary
 
 
-def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict) -> dict | None:
+def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict, *, corner_id: str | None = None) -> dict | None:
     """Independently integrate ``-i(BVDD)`` over the trailing window on one returned waveform.
 
     Checks sign and units directly from the raw waveform file: trapezoid time-weighted mean of
@@ -371,9 +389,9 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict) -> dict |
     """
     rate_tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
     tw = man["measurement"]["trail_window_s"]
-    rep_dirs = [run_dir / variant / STATE / rate_tag] + [
-        run_dir / variant / f"split-{pr}" / STATE / rate_tag for pr in man["corners"]["process"]
-    ]
+    split_dirs = [run_dir / variant / f"split-{pr}" for pr in man["corners"]["process"]]
+    # Use the same attempt as analyze_variant when a whole-grid run was retried in splits.
+    rep_dirs = [d / STATE / rate_tag for d in split_dirs if d.is_dir()] or [run_dir / variant / STATE / rate_tag]
     candidates: list[tuple[int, str, float, Path, float | None]] = []
     for d in rep_dirs:
         rf = d / "report.json"
@@ -391,6 +409,8 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict) -> dict |
             if not wp.is_file():
                 continue
             cid = rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+            if corner_id is not None and cid != corner_id:
+                continue
             vf = c["supply_v"]["vset"]
             iq_meas = next((m.get("value") for m in c.get("measurements", []) if m.get("name") == "iq_trail_neg"), None)
             prio = 0 if cid == NOMINAL_CID else 1
@@ -444,7 +464,9 @@ def cmd_run(args) -> int:
         raise SystemExit(f"source revision {gi['sha']} does not resolve")
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None)
-    names = args.variant or variant_names(man)
+    meta_path = run_dir / "run.json"
+    previous = json.loads(meta_path.read_text()) if args.retry_failed else {}
+    names = args.variant or previous.get("variants") or sens(man)["default_variants"]
     for n in names:
         if n not in sens(man)["variants"]:
             raise SystemExit(f"unknown solver variant {n!r}")
@@ -463,8 +485,7 @@ def cmd_run(args) -> int:
         for pr in procs:
             req = build_variant_request(man, args.wait_for_capacity, pr)
             hashes[n if pr is None else f"{n}/split-{pr}"] = {"deck_sha256": sha256(decks[n]), "request_sha256": sha256(json.dumps(req, indent=2, sort_keys=True))}
-    meta_path = run_dir / "run.json"
-    meta = json.loads(meta_path.read_text()) if args.retry_failed else {
+    meta = previous if args.retry_failed else {
         "run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "variants": names, "capacity_wait_s": args.wait_for_capacity,
         "split_process": args.split_process, "klt_client": sim_common.klt_version(),
         "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": gi, "dut_sha256": sha256(rc.DUT_NETLIST.read_text()),
@@ -596,6 +617,7 @@ def render_md(rec: dict) -> str:
           f"- **Fleet PDK commit**: {rec['fleet_pdk_note']}",
           f"- **Fleet**: {rec['fleet_note']}"]
     ctrl = rec.get("control_record")
+    prior_source = "record" if "fresh_ok_set_differs_at" in S else "E12"
     if ctrl:
         ctrl_pdk = ctrl.get("pdk_commit") or (ctrl.get("pdk") or {}).get("pinned_commit") or (ctrl.get("pdk") or {}).get("installed_commit") or "unknown"
         ctrl_ng = ctrl.get("fleet_ngspice") or (ctrl.get("tools") or {}).get("fleet_ngspice") or "unknown"
@@ -624,6 +646,8 @@ def render_md(rec: dict) -> str:
             first = r.get("first_whole_grid_attempt", {})
             outcome = f"whole-grid attempt: {first.get('outcome')} ({(first.get('first_attempt_diagnostic') or '')[:200]}); resubmitted split by MOS corner: {r['outcome']}"
             job = f"whole-grid {first.get('job_id')}; split {r['job_id']}"
+            if first.get("outcome") == sim_common.NOT_SUBMITTED:
+                outcome, job = r["outcome"], r["job_id"]
         opt_txt = rec["variant_options"][n] or "method=gear trtol=50 (unchanged control)"
         if has_sources:
             L.append(f"| {n} | {_variant_source_label(n, rec)} | `{opt_txt}` | `{h.get('deck_sha256', '-')}` | `{h.get('request_sha256', '-')}` | {outcome} | {job} |")
@@ -656,13 +680,23 @@ def render_md(rec: dict) -> str:
             f"- Same-campaign fresh runs ({', '.join(fresh_names)}) only: >= 2 `ok` at {S['fresh_corners_with_ge2_ok']} corner(s); agree within {rec['comparison']['tolerance']:.0%}: {S['fresh_corners_agree']}; disagree: {S['fresh_corners_disagree'] or 'none'}; all fresh `ok`: {S['fresh_corners_all_ok']}.",
             f"- Newly failing in fresh runs only (`ok` in E10, not `ok` in {', '.join(fresh_names)}): {len(fnf)}" + ("".join(f"; `{x['id']}` {x['runs']}" for x in fnf)) + ".",
         ]
+    if "fresh_ok_set_differs_at" in S:
+        differing = S["fresh_ok_set_differs_at"]
+        L.append(f"- Fresh physical, settled ID sets differ at {len(differing)} corners ({', '.join(differing) or 'none'}).")
+        peak = S["fresh_maximum"]
+        if peak:
+            L.append(f"- Natural-release iq-total across the agreeing fresh grids is largest at "
+                     f"`{peak['corner_id']}` under `{peak['variant']}` ({f_ua(peak['i_total_a'])} µA).")
+        else:
+            L.append(f"- A complete-grid maximum requires two complete fresh grids agreeing within "
+                     f"{rec['comparison']['tolerance']:.0%} at every corner.")
     L.append("")
     nom = rec["comparison"].get("nominal")
     if nom:
         L += [f"## Nominal corner (`{nom['id']}`)",
               f"- E10 original: `{nom['original_status']}` ({f_ua(nom['original_i_a'])} uA)."]
         if nom.get("prior_class"):
-            L.append(f"- Prior E12 classification: **{nom['prior_class']}**.")
+            L.append(f"- Prior {prior_source} classification: **{nom['prior_class']}**.")
         for n in names:
             rn = nom["runs"][n]
             why = f" — {rn['reason']}" if rn.get("reason") else ""
@@ -679,7 +713,7 @@ def render_md(rec: dict) -> str:
     has_prior = any("prior_class" in c for c in rec["comparison"]["classes"].values())
     has_fresh_cls = bool(rec["comparison"].get("fresh_classes"))
     if has_prior and has_fresh_cls:
-        L += ["| point | prior E12 class | fresh-runs class | combined class | why |", "|---|---|---|---|---|"]
+        L += [f"| point | prior {prior_source} class | fresh-runs class | combined class | why |", "|---|---|---|---|---|"]
         fc = rec["comparison"]["fresh_classes"]
         for cid, c in rec["comparison"]["classes"].items():
             L.append(f"| {cid} | {c.get('prior_class', '-')} | {fc.get(cid, {}).get('class', '-')} | **{c['class']}** | {c['why']} |")
@@ -801,7 +835,7 @@ def cmd_record(args) -> int:
     cmp_ = compare(
         per, orig, man, names,
         baseline_name=base_name,
-        fresh_names=fresh_names if ctrl_summary else None,
+        fresh_names=fresh_names,
         prior_classes=prior_classes,
     )
     cdir.mkdir(parents=True)
@@ -825,7 +859,13 @@ def cmd_record(args) -> int:
     n_res = sum(1 for p in allp if p.get("i_total_a") is not None)
     n_fresh_total = len(fresh_allp)
     n_fresh_res = sum(1 for p in fresh_allp if p.get("i_total_a") is not None)
-    sign_checks = [c for c in (verify_waveform_sign_units(run_dir, n, man) for n in fresh_names) if c is not None]
+    maximum = cmp_["summary"].get("fresh_maximum")
+    sign_checks = []
+    for n in fresh_names:
+        binding_id = maximum["corner_id"] if maximum and maximum["variant"] == n else None
+        check = verify_waveform_sign_units(run_dir, n, man, corner_id=binding_id)
+        if check is not None:
+            sign_checks.append(check)
     limits = [
         "Natural-release iq-total only; forced-low por-iq contention and the definition of incremental temp-iq (DR-006 blockers) are not addressed.",
         f"{len(names)} compared solver runs ({len(fresh_names)} fresh in this campaign) are a bounded sample, not an exhaustive sweep; a point that is non-physical in all runs is `reproduced-non-physical` for THESE settings only.",
@@ -844,12 +884,12 @@ def cmd_record(args) -> int:
     fresh_jobs = {n: reqs[n].get("job_id") for n in fresh_names}
     issue_num = args.issue or (sens(man).get("followup_608", {}).get("issue") if ctrl_summary else sens(man).get("issue", 160))
     title = (
-        f"Solver-sensitivity follow-up of the natural-release iq-total state (45-point grid; fresh {', '.join(fresh_names)} joined to E12 controls)"
+        f"Solver-sensitivity follow-up of the natural-release iq-total state (45-point grid; fresh {', '.join(fresh_names)} joined to {ctrl_summary['record_id']})"
         if ctrl_summary else
         f"Solver-sensitivity replicate of the natural-release iq-total state (45-point grid, {len(names)} solver settings)"
     )
     claim = (
-        f"EVIDENCE ONLY, NOT a spec claim and NOT a proposed ceiling. Issue #{issue_num} / DR-006: run {', '.join(fresh_names)} over the whole 45-point iq-total grid on the current as-drawn DUT, join by corner ID to the committed E10/E12 controls, and compare physical settled landings under the predeclared 1 % rule; no Iq ceiling is proposed and no ratified row is changed."
+        f"Issue #{issue_num} / DR-006. Compare natural-release iq-total for {', '.join(fresh_names)} on the current as-drawn DUT under the predeclared 1 % rule. Historical columns come from E10 and `{ctrl_summary['record_id']}`. The specification decision is recorded separately."
         if ctrl_summary else
         f"EVIDENCE ONLY, NOT a spec claim and NOT a proposed ceiling. Issue #{issue_num} / DR-006: re-run the whole 45-point iq-total grid under the control and solver variants and compare physical settled landings; no Iq ceiling is proposed and no ratified row is changed."
     )

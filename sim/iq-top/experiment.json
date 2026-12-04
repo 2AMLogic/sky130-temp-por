@@ -46,6 +46,7 @@
     "issue": 160,
     "scope": "iq-total (natural release) only, full 45-point grid per variant. Forced-low por-iq contention and the definition of incremental temp-iq are separate DR-006 blockers and are not addressed. Evidence only: no Iq ceiling is proposed and no ratified row changes.",
     "options_line_in_testbench": ".options method=gear trtol=50",
+    "default_variants": ["baseline", "trtol7", "reltol2e-4", "trtol20"],
     "variants": {
       "baseline": {
         "description": "Control: the unchanged generated deck of record 20261009-191705-df85523 (testbench `.options method=gear trtol=50`, tmax 10 us, default reltol). Re-run in this campaign so every variant is compared against a same-campaign control as well as against the original record.",
@@ -62,7 +63,17 @@
       "trtol20": {
         "description": "Issue #608 intermediate local-truncation-error acceptance: `.options method=gear trtol=20`, between the baseline (50) and the timeout-prone trtol7 (7). Predeclared before submission to test whether an intermediate truncation tolerance completes and yields a settled physical current at any of the five unresolved E12 points (tt_27c_3.30v, ss_27c_2.97v, ss_27c_3.63v, fs_125c_3.30v, fs_125c_3.63v) while checking all 45 corner identities against the committed E10/E12 controls. Replaces only the testbench options line.",
         "options": "method=gear trtol=20"
+      },
+      "trap50": {
+        "description": "Change the integration method alone for the paired run on the current as-drawn DUT.",
+        "options": "method=trap trtol=50"
       }
+    },
+    "followup_619": {
+      "new_variants": ["baseline", "trap50"],
+      "control_record": "sim/iq-top/records/20261204-002335-58edda92-solver-sensitivity.json",
+      "rationale": "E12 and E12b moved the failing corners by varying tolerances. The assembled ramp bench also tried trapezoidal integration. Hold trtol at 50 and the default reltol fixed in both fresh runs to isolate the integration method. Use five disjoint nine-point process requests per setting, each with a 600 s capacity wait. An oversized or missing waveform leaves its corner unresolved.",
+      "decision": "Compare physical, settled IDs across both fresh settings. Only two complete 45-point grids agreeing within 1% at every ID support a measured maximum for DR-006 TBD-6."
     },
     "followup_608": {
       "issue": 608,
