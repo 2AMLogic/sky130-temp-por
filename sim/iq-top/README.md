@@ -143,3 +143,31 @@ the 18 corners non-physical under both settings (all 15 points at 27 C and
 is already outside the node bounds and is identical under both settings. That is
 an observation about the starting point, not a demonstrated cause: a run from a
 physical initial state under the otherwise unchanged deck has not been made.
+
+## E12c physical-start diagnostic (issue #619)
+
+The `physical-start` variant adds the `.ic` line in `experiment.json` to the
+E12c Gear deck. During the initial operating-point solve, ngspice holds the
+nine PTAT and temperature-core nodes that violated the E12c first-sample
+bounds at 0 V. It releases those constraints for the transient. The five
+process splits cover all three supplies at 27 °C, plus all three at −40 °C
+for `ff` (18 distinct corners). Submission and recording compare each deck
+and request with its archived E12c Gear input.
+
+On a batch submit worker with the artifact broker configured, run
+
+```sh
+run_id="iq-total-619-physical-start-$(date -u +%Y%m%d-%H%M%S)"
+python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" \
+  --variant physical-start --split-process --wait-for-capacity 600
+# For a failed split, use the same run ID and add --retry-failed --process ff, for example.
+python3 sim/iq-top/run_iq_sensitivity.py record --run-id "$run_id"
+```
+
+The recorder joins each target to its E12c Gear grade and retrieves the
+digest-verified control trace for its measured first time and VDD. It checks
+the fresh DUT voltages against the rails at zero supply and reports the
+25–30 ms RESETn mean and settled-current grade. VSETN sets the ramp endpoint
+and is independently driven throughout. A missing waveform leaves the pair
+unassessable. Even 18 recoveries would leave the two complete agreeing grids
+required for a TBD-6 ceiling outstanding.

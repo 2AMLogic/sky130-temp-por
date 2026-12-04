@@ -50,7 +50,7 @@ def pt(status, i=None, **kw):
 
 class VariantSelection(unittest.TestCase):
     def test_manifest_declares_baseline_e12_controls_and_followup_variant(self):
-        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20", "trap50"])
+        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20", "trap50", "physical-start"])
         self.assertEqual(rs.sens(MAN)["followup_619"]["new_variants"], ["baseline", "trap50"])
         self.assertEqual(rs.sens(MAN)["variants"]["trap50"]["options"], "method=trap trtol=50")
         self.assertIsNone(rs.sens(MAN)["variants"]["baseline"]["options"])
@@ -104,6 +104,31 @@ class VariantSelection(unittest.TestCase):
 
 
 class SplitResubmission(unittest.TestCase):
+    def test_physical_start_targets_exactly_the_e12c_out_of_bounds_ids(self):
+        variant = "physical-start"
+        spec = rs.sens(MAN)["variants"][variant]
+        ctrl = json.loads((rc.REPO_ROOT / spec["control_record"]).read_text())
+        expected = {cid for cid, p in ctrl["points"]["baseline"].items()
+                    if p["onset"]["first_sample_out_of_bounds"]}
+        snapshots = rc.REPO_ROOT / ctrl["links"]["netlist_snapshots"]
+        gear = (snapshots / "baseline.netlist.spice").read_text()
+        deck = rs.variant_head(gear, variant, MAN)
+        self.assertEqual(deck.replace(spec["initial_conditions"] + "\n", ""), gear)
+        found = set()
+        for pr in MAN["corners"]["process"]:
+            req = rs.build_variant_request(MAN, 600, pr, variant)
+            original = json.loads((snapshots / f"baseline.split-{pr}.request.json").read_text())
+            temperatures = req["corners"]["temperature_c"]
+            for temp in temperatures:
+                found.update(rc.corner_id(pr, temp, v) for v in req["corners"]["supply_v"]["vset"])
+            original["corners"]["temperature_c"] = temperatures
+            self.assertEqual(req, original)
+        self.assertEqual(len(found), 18)
+        self.assertEqual(found, expected)
+        for wait, proc in [(0, "tt"), (599, "ff"), (600, None)]:
+            with self.assertRaises(SystemExit):
+                rs.build_variant_request(MAN, wait, proc, variant)
+
     def test_split_request_only_restricts_process_axis(self):
         full = rs.build_variant_request(MAN)
         one = rs.build_variant_request(MAN, process="ss")
@@ -342,6 +367,97 @@ class SplitCampaign(unittest.TestCase):
         check = next(c for c in record["sign_units_check"] if c["variant"] == "trap50")
         self.assertEqual(check["status"], "ok")
         self.assertFalse(check["corner_id"].startswith("tt_"))
+
+
+    def test_physical_start_recorder_joins_only_target_pairs_and_requires_both_waveforms(self):
+        control = rs.physical_start_control(MAN)
+        snapshot = rc.REPO_ROOT / control["links"]["netlist_snapshots"] / "baseline.netlist.spice"
+        deck = snapshot.read_text()
+        self.head.return_value = deck[deck.index("** klt-netlist-inputs"):deck.index("\n* temp_por_top -- generated")]
+        self.run_campaign("--variant", rs.PHYSICAL_START, "--split-process", "--wait-for-capacity", "600")
+        self.assertEqual(self.submit.call_count, 5)
+        nodes = rs.sens(MAN)["variants"][rs.PHYSICAL_START]["initial_conditions"].split()[1:]
+        control_traces = {}
+        for proc in MAN["corners"]["process"]:
+            split = self.rd / rs.PHYSICAL_START / f"split-{proc}" / rs.STATE / self.tag
+            path = split / "report.json"
+            report = json.loads(path.read_text())
+            pdk = control["requests"]["baseline"]["split_by_process"][proc]["runner_pdk"]
+            report["environment"] = {"remote": {"worker_environment": {"pdk": pdk}, "job_id": proc}}
+            log = split / "ngspice.log"
+            log.write_text("ngspice-47 done")
+            for corner in report["corners"]:
+                supply = corner["supply_v"]["vset"]
+                cid = rc.corner_id(proc, corner["temperature_c"], supply)
+                control_traces[cid] = {"v(vdd)": [0], "time_s": [0]}
+                wave = qc.synth(rs.STATE, supply, n=61, released=cid != "tt_27c_2.97v")
+                for term in nodes:
+                    wave.setdefault(term.split("=")[0], [0.0] * len(wave["time"]))
+                for name, y in wave.items():
+                    if qc.is_node(name):
+                        y[0] = 0.0
+                wave["v(vsetn)"] = [supply] * len(wave["time"])
+                if cid == "ff_-40c_3.63v":
+                    wave["v(ptat)"][-3:] = [-8.0] * 3
+                if cid == "fs_27c_3.63v":
+                    wave["v(ptat)"][2] = -1.0  # physical again by the grading window
+                if cid == "ss_27c_3.30v":
+                    wave["v(ptat)"][0] = 0.75  # inside final-supply bounds, outside unpowered rails
+                if cid == "sf_27c_3.30v":
+                    del wave["v(xdut.xtemp.nc)"]
+                if cid == "fs_27c_2.97v":
+                    wave = {name: values[:20] for name, values in wave.items()}
+                waveform_path = split / f"{cid}.json"
+                corner["artifacts"] = {"waveform": str(waveform_path), "log": str(log)}
+                if cid != "fs_27c_3.30v":
+                    waveform_path.write_text(json.dumps({"variables": [{"name": k} for k in wave],
+                                                         "points": list(zip(*wave.values()))}))
+            path.write_text(json.dumps(report))
+        del control_traces["ss_27c_2.97v"]
+        with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
+            record = self.record()
+        pairs = record["pairs"]
+        self.assertEqual(len(pairs), 18)
+        self.assertEqual(len(record["outcomes"]["recovered"]), 10)
+        self.assertEqual(pairs[rs.NOMINAL_CID]["outcome"], "recovered")
+        self.assertEqual(pairs["fs_27c_2.97v"]["outcome"], "physical-start-nonconverged")
+        self.assertEqual(pairs["fs_27c_3.63v"]["outcome"], "recovered-after-excursion")
+        self.assertEqual(pairs["tt_27c_2.97v"]["outcome"], "physical-start-unsettled")
+        self.assertEqual(pairs["ff_-40c_3.63v"]["outcome"], "physical-start-nonphysical-landing")
+        self.assertEqual(pairs["ss_27c_3.30v"]["outcome"], "physical-start-not-established")
+        for cid in ("sf_27c_3.30v", "fs_27c_3.30v", "ss_27c_2.97v"):
+            self.assertEqual(pairs[cid]["outcome"], "unassessable")
+        self.assertIn("no waveform", pairs["fs_27c_3.30v"]["fresh"]["reason"])
+        self.assertEqual(record["input_errors"], {})
+        self.assertIsNone(record["fresh_maximum"])
+        self.assertIn("ff_-40c_3.63v", rs.render_md(record))
+
+    def test_physical_start_refuses_changed_submit_and_detects_changed_saved_deck(self):
+        control = rs.physical_start_control(MAN)
+        snapshot = rc.REPO_ROOT / control["links"]["netlist_snapshots"] / "baseline.netlist.spice"
+        deck = snapshot.read_text()
+        self.head.return_value = deck[deck.index("** klt-netlist-inputs"):deck.index("\n* temp_por_top -- generated")]
+        flags = ("--variant", rs.PHYSICAL_START, "--split-process", "--wait-for-capacity", "600")
+        with patch.object(rs, "head_for_run", return_value=self.head.return_value.replace("m=1", "m=2")):
+            with self.assertRaisesRegex(ValueError, "match E12c Gear"):
+                self.run_campaign(*flags)
+        self.submit.assert_not_called()
+        self.assertEqual(rs.main(["run", "--run-id", "second", "--allow-dirty", *flags]), 0)
+        rd = self.root / "second"
+        split = rd / rs.PHYSICAL_START / "split-tt" / rs.STATE / self.tag
+        saved = split / "netlist.spice"
+        saved.write_text(saved.read_text().replace(".ic ", "* .ic "))
+        res = rs.analyze_variant(rs.PHYSICAL_START, rd, MAN, {})
+        errors = rs.record_input_errors(rd, json.loads((rd / "run.json").read_text()), MAN,
+                                        {rs.PHYSICAL_START: res})
+        self.assertTrue(any("declared .ic" in e for e in errors))
+        (split / "report.json").unlink()
+        self.submit.reset_mock()
+        self.assertEqual(rs.main(["run", "--run-id", "second", "--allow-dirty", "--retry-failed",
+                                  "--process", "tt", "--wait-for-capacity", "600"]), 0)
+        self.submit.assert_called_once()
+        request = self.submit.call_args.args[4]
+        self.assertEqual((request["corners"]["temperature_c"], request["batch"]["capacity_wait_s"]), ([27], 600))
 
 
 class InvalidWaveforms(unittest.TestCase):

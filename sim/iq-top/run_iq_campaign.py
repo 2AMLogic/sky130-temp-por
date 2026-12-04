@@ -188,7 +188,7 @@ def thin_uniform(wave: dict, keep: list[str], n: int = 400) -> dict:
     return {"time_s": [t[i] for i in idx], **{k: [wave[k][i] for i in idx] for k in keep if k in wave}}
 
 
-def analyze_state(state: str, run_dir: Path, man: dict, traces: dict) -> dict:
+def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=()) -> dict:
     rate = man["measurement"]["rate_v_per_s"]
     d = run_dir / state / sim_common.rate_tag(rate)
     req = {"state": state}
@@ -237,13 +237,15 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict) -> dict:
         g = qc.grade(wave, state, c["supply_v"]["vset"], man)
         pt.pop("reason", None)
         pt.update(g)
+        if initial_nodes and wave.get("time") and wave.get("v(vdd)") and not g.get("invalid_input"):
+            pt["initial_sample"] = qc.startup_observation(wave, man, initial_nodes, pt["supply_v"])
         if g["status"] != "nonconverged":
             iq_meas = pt["meas"].get("iq_trail_neg")
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None
-        if g.get("invalid_input"):  # NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
+        if not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
             continue
         keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)"]
-        traces.setdefault(state, {})[cid] = thin_uniform(wave, keep)
+        traces.setdefault(state, {})[cid] = thin_uniform(wave, [*keep, *initial_nodes])
     return {"requests": req, "points": pts}
 
 
