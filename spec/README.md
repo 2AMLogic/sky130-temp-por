@@ -11,7 +11,7 @@
   decision itself). The table below is the index of every `DR-*.md` file;
   the status is copied from each file's own `Status` line, and the last
   column names the README target-specification row(s) the record addresses.
-  `DR-004` through `DR-008` are all `proposed` recommendations awaiting the
+  `DR-004` through `DR-009` are all `proposed` recommendations awaiting the
   two-key ceremony (see [`ratification/`](../ratification/)) — none of them
   is ratified.
 
@@ -25,6 +25,7 @@
   | [`DR-006`](decision-records/DR-006-iq-rows-recommendation.md) | Recommended sky130 Iq rows (`[TBD-4..6]`) from the committed `sim/iq-top` evidence | `proposed` (recommendation only; ratification is the two-key ceremony) | Iq (block total): `[TBD-4]` por-iq, `[TBD-5]` temp-iq, `[TBD-6]` iq-total — finds them not yet recommendable (17 of 45 iq-total points non-`ok`) and names the missing experiments |
   | [`DR-007`](decision-records/DR-007-temp-core-accuracy-recommendation.md) | `temp_core` accuracy (`[TBD-1]`): the 3-sigma mismatch figure is real; recommended design change and a provisional budget | `proposed` (recommendation only; ratification is the two-key ceremony) | Temperature error, untrimmed `[TBD-1]` (both the untrimmed and 1-point-trim columns) |
   | [`DR-008`](decision-records/DR-008-relocate-ratified-target-spec-rows.md) | Relocate the two ratified target-spec rows (1 and 6) from README.md to `spec/target-spec.md` so README prose edits stop staling item 10 | `proposed` (restructure only; changes no value or row status; does not self-ratify) | rows 1 and 6 — location only |
+  | [`DR-009`](decision-records/DR-009-operating-range-row-check.md) | How the two ratified range rows are checked: `bias_core` cold-start branch selection and settling at each range endpoint, declared to `klt` with `limits` and `spec_row` (`sim/dr003-rows-startup-check/`) | `proposed` (a verification reading; changes no value or row status; does not self-ratify) | rows 1 and 6 — the check each is read by, no value change |
 - [`ratification/`](../ratification/) — the two-key ratification process
   (`market-key`, `ee-key`) `DR-003`'s recommendation and any future
   `target-spec.md` ratification goes through.

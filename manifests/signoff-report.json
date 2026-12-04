@@ -453,6 +453,15 @@
           ],
           "status": "unmet",
           "reason": "no_limits_checked"
+        },
+        {
+          "citation": "sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json",
+          "rows": [
+            "operating-temperature",
+            "supply"
+          ],
+          "status": "met",
+          "reason": null
         }
       ],
       "detail": {
@@ -472,10 +481,8 @@
           "supply-ramp"
         ],
         "uncovered_rows": [
-          "operating-temperature",
           "temperature-error",
           "por-hysteresis",
-          "supply",
           "iq"
         ],
         "declared_gaps": [
@@ -491,7 +498,10 @@
           "iq",
           "supply-ramp"
         ],
-        "row_sources": {}
+        "row_sources": {
+          "operating-temperature": "derived",
+          "supply": "derived"
+        }
       }
     },
     {
@@ -619,7 +629,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:a1f79d7e3eea4170890790e2cec0dca4bcc794a089b6ff5831c8fd212820a42f",
+        "content_hash": "sha256:23472e9d73fc605d6cadfe922f2f751dc9396dbd58e7f31d55ff7a0a155c49b6",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -628,15 +638,15 @@
             "path": "manifests/inventories/item-9.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:a1f79d7e3eea4170890790e2cec0dca4bcc794a089b6ff5831c8fd212820a42f",
+          "content_hash": "sha256:23472e9d73fc605d6cadfe922f2f751dc9396dbd58e7f31d55ff7a0a155c49b6",
           "input_verified": true,
-          "summary": "T1 item 9 (Testbenches shipped): 45/45 attestation checks passed (klt signoff --attest)",
+          "summary": "T1 item 9 (Testbenches shipped): 46/46 attestation checks passed (klt signoff --attest)",
           "source": "manifests/inventories/item-9.json",
           "attestation": {
             "producer": "klt signoff --attest",
             "inventory_schema_version": 1,
-            "check_count": 45,
-            "passed_count": 45
+            "check_count": 46,
+            "passed_count": 46
           }
         }
       }

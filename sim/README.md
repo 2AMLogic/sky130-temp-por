@@ -245,6 +245,19 @@ A run whose every unit was refused by the fleet stages no bytes; its record is
 written with `artifact_manifest` / `artifact_summary` set to `null` rather than
 an empty manifest.
 
+**One exception, for a campaign that declares spec rows.** When a
+`corner-run.py` measurement carries a `spec_row`, the run's klt netlist, request
+and report are also preserved in the tree, under
+`sim/<slug>/netlist-snapshots/<record-id>/batch/` (the report as
+`klt-report.json`), beside the append-only record: that envelope is the
+citable evidence `manifests/sky130-temp-por.json` and the item-8 inventory name
+for the row, so it has to be readable from a clean checkout. The netlist is
+byte-exact and hashes to the envelope's `provenance.input.content_hash`. Only
+`klt.stderr` and the corner logs of such a run go to the store -- a preserved
+file that was also a stored object of the same experiment fails
+`check_artifact_manifests.py`. `sim/dr003-rows-startup-check/` is the worked
+example.
+
 **Fail closed, no fallback.** If `$KLT_ARTIFACT_BROKER` is unset, the worker's
 `klt` lacks `artifact put`/`verify`, or the broker is unreachable, the run exits
 nonzero and commits nothing. `corner-run.py` checks before simulating; each
@@ -323,6 +336,7 @@ fetch needed to fix it.
 | `sim/brownout-top/` | bespoke `run_brownout_campaign.py` (`klt sim` batch fleet) | Issue #116 (child of #106): as-drawn brown-out of the assembled `temp_por_top` over independent dip floor x hold x falling-slew axes (+ recovery slew, + no-dip control) x the 45-point PVT grid, graded from full-resolution RESETn/POR_RAW/VDD/IBIAS waveforms with an explicit delivered-bias branch current. Exploratory, bounded grid with a declared expansion policy; PASS/FAIL/ERROR/NONPHYSICAL/UNRESOLVED/NOT_COVERED per point. Not a spec claim. Issue #153 adds a declared solver variant (`reltol2e-4`) and a companion re-run of all 21 requests (all 673 default-deck NONPHYSICAL points, plus 272 physical controls), with a per-point default-vs-tightened comparison. The default-deck record stays. The first tightened record (`records/20261011-214916-183a3fc.md`) is a pilot only. Both pilot jobs hit the fleet's 3600 s job limit, so no tightened point is graded yet. See `sim/brownout-top/README.md`. |
 | `sim/glitch-top/` | bespoke `run_glitch_campaign.py` (`klt sim` batch fleet) | Issue #117 (child of #106): two SEPARATELY reported glitch classes on the assembled `temp_por_top` -- POR_RAW-domain finite-impedance pulse injection (instrumented assembly, disclosed instrument lines, no-injection control) and VDD-level supply glitches (unmodified assembly, no-glitch control) -- over the 45-point PVT grid, graded from full-resolution RESETn/POR_RAW/VDD/IBIAS waveforms with an explicit delivered-bias branch current. Exploratory, bounded grid with a declared expansion policy; PASS/FAIL/ERROR/NONPHYSICAL/UNRESOLVED/NOT_COVERED per point, one record per class. Not a spec claim. See `sim/glitch-top/README.md`. |
 | `sim/por-output-chain-deglitch/` | `sim/bin/corner-run.py` + `experiment.json` (`klt sim` batch fleet) | Issue #349: the first cell-level record for `por_output_chain` (gap 3's second clause). The unchanged `design/por_output_chain.sym` driven from ideal comparator and bias inputs (1 uA into IBIAS, one POR_RAW PWL: 100 us sub-deglitch pulse, settle, real trip at 2 ms) over the full 45-point PVT matrix, one fleet request. Overall PASS 45/45: release delay 0.624-2.234 ms across corners (tt/27 C/3.3 V 1.204 ms), every release after the trip so the pulse was rejected by stimulus ordering; released/asserted RESETn levels and rail-band physicality guards on TIM/NDG/TRIP/RSTB. Harness-liveness windows only -- **not a spec claim** (no deglitch/pulse-width target exists in `spec/`). Also adds `--wait-for-capacity` (default 600 s) to the corner runner's batch submit path and the netlist-carried `set ng_nomodcheck` the fleet path needs for this cell's native device. See `sim/por-output-chain-deglitch/README.md`. |
+| `sim/dr003-rows-startup-check/` | `sim/bin/corner-run.py` + `experiment.json` (`klt sim` batch fleet) | Issue #605, DR-009: the two rows DR-003 ratified (`spec/target-spec.md`: operating temperature -40...+125 C, supply 2.97-3.63 V) checked by the reading DR-009 proposes -- at each range endpoint the block's shared reference core starts from a physical 0 V cold start and settles on its intended branch. The `bias-core-startup` bench, deck, matrix and windows, unchanged; every measurement declared twice, once per row, with its window as klt `limits` and the row id as `spec_row`, so klt grades it. Current record `20261203-234637-e3587f4a`: envelope `status: pass`, 45/45 corners, 900 of 900 limit checks applied, all 20 corners at the four endpoint combinations (-40/+125 C x 2.97/3.63 V over five process corners) pass; the envelope is preserved under `netlist-snapshots/` and cited by signoff items 5 and 8. **Scoped to `bias_core`**: it does not show `temp_core`, `por_comparator` or `temp_por_top` operating at the endpoints, nor any accuracy or ramp-rate behaviour. |
 
 These are the first, concrete increment of `spec/porting-plan.md` §4 item 1
 (sim-harness port) — infrastructure and harness-liveness evidence, not the
@@ -417,6 +431,17 @@ produces it (two `dc` sweeps are two requests, joined by process, temperature
 and supply before grading; a missing sweep result fails that corner). Each
 measurement is sent to klt as `meas_<name>` so it cannot replace a circuit node
 vector of the same name.
+
+A measurement may also carry `"spec_row": "<row id>"` (DR-009). It then reaches
+klt with its `min`/`max` as `limits` and the row id as `spec_row`, so **klt**
+grades it, `klt signoff` credits the row from the envelope, and the run
+preserves that envelope in the tree (see "New evidence goes to the artifact
+store"). A tag without a bound is refused: a row is credited only from a
+passing tagged measurement that carries a limit. klt's `spec_row` is
+single-valued, so a check that grades two rows is declared twice, once per row.
+Such a campaign is one request per record (`--quick` and multi-sweep decks are
+refused). Without a `spec_row` the request is what it always was -- name,
+expression, optional unit -- and this harness grades the value.
 
 Exit status: `0` all checks passed, `2` a record was written but something
 failed, `1` harness/setup error (no record written).
