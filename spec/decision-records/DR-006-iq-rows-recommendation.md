@@ -7,8 +7,8 @@
 - **Decided by**: Loom Builder agent, issue #136
 - **Revised**: 2026-12-04, Loom Builder agent, issue #609 — §3 re-reviewed against
   the solver-sensitivity records E12 (#160) and E12b (#608); §6 records the
-  two-key disposition. §1-§5 keep their 2026-10-09 text and numbers; §6
-  replaces the "missing experiment" lists of §3.
+  two-key disposition. §1-§5 retain the 2026-10-09 measurements. §3 clarifies
+  the reset measurement window, and §6 updates the missing experiments.
 
 ## Context
 
@@ -26,9 +26,9 @@ rows "are owned by a follow-on decision record"; this is that record.
 
 Every number in §1-§5 is read from record **20261009-191705-df85523** (no
 simulation was run for this DR); numbers marked "derived" are arithmetic on
-that record's numbers and are the only ones not printed in it. §6 reads the
-two later records it names. Per CLAUDE.md and `spec/porting-plan.md` §2.7, no
-gf180-temp-por number is used or compared against.
+that record's numbers and are the only ones not printed in it. §6 also cites
+the comparator, solver-sensitivity and pad-load records. Per CLAUDE.md and
+`spec/porting-plan.md` §2.7, no gf180-temp-por number is used or compared against.
 
 Value-tag conventions applied (`spec/porting-plan.md` §1.1 and §3.2): each
 row needs a named binding corner and a statistical-basis tag; Iq is a
@@ -219,18 +219,16 @@ none of the three rows is recommendable.
 **TBD-4, por-iq: not recommendable yet as a ratifiable value.** Data are
 complete (45/45 `ok`), so a provisional **[CWC]** observed maximum exists:
 **120.264 uA, binding corner ff / -40 C / 3.63 V** (record 20261009-191705-df85523). But the
-state itself is the problem. RESETn is a DUT output that releases above
-VPOR↑ (≈2.7 V, DR-004), so inside the 2.97-3.63 V envelope the por-iq state
-exists only because the testbench forces RESETn low with VRST. The record
-reports 46.343 / 72.622 / 112.162 uA (min/median/max, binding ff / -40 C /
+state itself is the problem. In E10's por-iq run, the testbench forces the
+RESETn output low with VRST throughout the 25-30 ms measurement window.
+See §6.2(a) for the unforced startup trace. The record reports
+46.343 / 72.622 / 112.162 uA (min/median/max, binding ff / -40 C /
 3.63 V) of that current as contention between the output stage and VRST, and
 "por-iq less contention" as 4.404 .. 8.102 uA (max at ff / -40 C / 3.63 V).
 Ratifying either figure would encode a testbench artifact (the 120 uA) or a
 number the record labels as not a proposed ceiling (the 8 uA). Missing
-experiment: an agreed, spec-level definition of the por-iq state in the
-envelope (e.g. what the integrator actually presents on RESETn, or a
-measurement with the contention path accounted for in a way that is itself a
-direct simulation), then the 45-point grid re-run in that state.
+experiment: an agreed supply condition and window for measuring settled
+por-iq with RESETn naturally low, then the 45-point grid in that state.
 
 **TBD-5, temp-iq: not recommendable yet.** The incremental
 iq-total - por-iq is **negative at every one of the 28 `ok` points**
@@ -327,49 +325,46 @@ derived from it.
 **(a) por-iq: the integrator's reset state and the forced-low contention.**
 `temp_por_top` has the pins `VDD VSS PTAT CTAT RESETn`. `RESETn` is an output
 and there is no reset or enable input: `temp_core.EN` is wired to `RESETn`
-inside the block (`design/netlist/temp_por_top.spice`). The only things an
-integrator can present to the block are VDD and a load on PTAT/CTAT.
+inside the block (`design/netlist/temp_por_top.spice`).
 
-- **The reset state an integrator gets is VDD-driven.** The block is in reset
-  (`RESETn` low, sensor off) only while VDD is below VPOR-up: 2.6908 V (sf,
-  -40 C) .. 2.7130 V (ss, 27 C), real-bias-core, provisional
-  ([DR-004](DR-004-por-threshold-hysteresis-ramp-recommendation.md) row 2a).
-  Inside the ratified 2.97-3.63 V envelope the natural state is the released
-  one (+257 mV margin at the 2.97 V floor; the mismatch tail is in the
-  characterization report, E8). **There is no in-envelope reset state for an
-  integrator to present; the real por-iq is a sub-VPOR-up quantity.**
-- **The measured por-iq state is a testbench construction.** E10 holds `RESETn`
-  low with a 0 V source (`VRST`) at 2.97-3.63 V, which the block would not do
-  on its own. The output stage's contention against that force is inside
-  `-i(BVDD)`: 46.343 / 72.622 / 112.162 uA (min / median / max) of the
-  50.836-120.264 uA measured, about 91-93 %. It is a current the block cannot
-  draw for an integrator. "por-iq less contention" (4.404-8.102 uA) is the
-  difference of two quantities, not a direct simulation of a state, and the
-  record labels it a comparison figure.
-- **Units if a value ever exists:** uA of positive supply draw, settled, at a
-  stated VDD below VPOR-up. That VDD has not been chosen.
+- **Natural reset during startup.** In E10's unforced `tt_-40c_2.97v` run
+  (graded `ok`), VDD is 2.970 V at both samples. At 0.982 ms, `RESETn` is
+  0.575 nV. At 25.068 ms, inside the settled-current window, it is 2.672 V.
+  The output-chain timer delays release after the rail rises. This shows
+  natural reset at the operating rail. Whether the current settles while
+  reset is still asserted is open. [E10 iq-total traces](../../sim/iq-top/corners/20261009-191705-df85523/iq-total.traces.json.gz)
+- The 2.6908-2.7130 V VPOR-up range in DR-004 row 2a is for the isolated
+  comparator with real bias. In E8, VPOR-up exceeded 2.97 V in 5 of 300
+  fresh mismatch draws. The assembled output has its own release timing.
+  [DR-004](DR-004-por-threshold-hysteresis-ramp-recommendation.md) · [E8](../../docs/characterization-report.md#e8)
+- **E10's settled por-iq measurement.** A 0 V source (`VRST`) holds `RESETn`
+  low throughout the 25-30 ms window. Contention against that source accounts
+  for 46.343 / 72.622 / 112.162 uA (minimum / median / maximum), or
+  91.03-93.45 % of the measured supply draw per corner. Subtracting it gives
+  4.404-8.102 uA. A direct unforced measurement requires a specified VDD,
+  ramp history and observation window in which reset holds and current settles.
 
 **(b) temp-iq: the derived nature and the load assumption.**
 
 - **Derived.** `temp-iq = iq-total - por-iq` per corner is the difference of two
   direct simulations, negative at every `ok` point (-83.759 .. -33.956 uA)
   because the por-iq half carries the contention and the iq-total half does
-  not. Two facts keep it from being a sensor current on this block: the
-  sensor's only enable is the POR's own output, so at any VDD where the block
-  is released the sensor is on and at any VDD where it is in reset the sensor
-  is off — the "same VDD, sensor on versus off" pair of natural states does
-  not exist, and the increment can only be formed under the forced `RESETn`.
-  And the only sensor-own figure, the `temp_core` sub-cell attribution delta
-  (2.740 .. 4.790 uA at the 28 `ok` points, ff / 125 C / 3.63 V), is attribution
-  inside the deck (the record's KCL check), not an independent verification.
+  not. The sensor follows `RESETn`. E10 observes both natural states at the
+  same VDD during startup and after release, but qualifies settled current
+  only after release in the unforced run. A meaningful increment needs
+  reproducible, settled measurements in both natural states at the same VDD.
+  The `temp_core` sub-cell attribution delta (2.740 .. 4.790 uA at the 28
+  `ok` points, largest at ff / 125 C / 3.63 V) comes from the same deck's
+  KCL check. Independent verification of a sensor-current value is still open.
 - **Load.** E10 leaves PTAT/CTAT open, so no sensor-output load current is in
   either state. [DR-005](DR-005-temp-buffer-scope-and-load-assumption.md) (b)
   fixes the reference load for claims at 1 TOhm, `Cload = 0`, and states a
-  `>= 1 GOhm` pad requirement. E18 (#598) measured the PTAT source resistance
-  at 3.19 MOhm, so a 1 GOhm load draws about 1.4 nA (-4.494 mV on PTAT) —
-  0.03-0.05 % of the attribution delta. The load choice is immaterial to any
-  uA ceiling, but the row must state it (DR-005 b.4) before a measurement of it
-  is usable as evidence.
+  proposed `>= 1 GOhm` PTAT pad requirement. At tt / 27 C / 3.3 V in E18's
+  `temp_core` and `bias_core` bench, the 1 GOhm PTAT load draws 1.410 nA.
+  The bench supply current (`guard_isup`) is 7.2797731 uA for `ref` and
+  7.2797734 uA for `ptat_1g`. The effect of loading on worst-corner supply
+  current remains open. Any proposed row must state its pad resistances and
+  capacitances. [E18 record](../../sim/temp-core-pad-load/records/20261203-211141-df3355b8.json)
 
 **(c) iq-total: physical grid coverage of the direct measurement.**
 
@@ -431,17 +426,17 @@ Why this is not a ceiling:
    partial landings across two netlists, two PDK pins and two ngspice versions
    is not that grid (24/45 in the current-DUT `baseline`).
 
-No candidate exists for por-iq (the measured state is not one the block can be
-in, and the real state has no settled-current record on the as-drawn DUT) or
-for temp-iq (negative as defined; the attribution delta is not the row's
-quantity).
+Por-iq has no candidate ceiling. Its only settled-current grid uses the
+reset clamp, and the startup trace leaves the unforced settling window open.
+Temp-iq also has no candidate ceiling. The forced comparison gives a negative
+increment, and the attribution delta measures a different quantity.
 
 ### 6.4 Disposition
 
 | Row | Missing evidence or decision | Owner | What reopens the decision |
 |---|---|---|---|
-| TBD-4 por-iq | (1) A spec-level choice of the quoting condition: a fixed in-reset VDD supplied by the integrator, or the maximum settled current over the integrator's ramp below VPOR-up. (2) A direct simulation of that state on the as-drawn DUT with no `VRST`, 45 points, same checks. (3) The `[CWC]` maximum of a 45/45 physical grid | (1) Operator ruling on the integrator's behalf; (2)-(3) an Iq campaign — both tracked in #618 | (1) ruled and (2) 45/45 physical |
-| TBD-5 temp-iq | (1) A spec-level definition: keep the gf180 increment, redefine the sensor's own current in the released state, or drop the separate ceiling so only por-iq and iq-total carry limits. (2) The load stated per DR-005 (b). (3) If the increment is kept, TBD-4 and TBD-6 closed first | (1) Operator ruling — #618; (2)-(3) the campaigns of #618 and #619 | (1) ruled, then (2)-(3) |
+| TBD-4 por-iq | Choose VDD, ramp history and observation window for the integrator's reset-current budget. On the as-drawn DUT, measure supply draw in uA without `VRST` and verify at each corner that `RESETn` stays asserted and current settles throughout the window. | Operator chooses the condition and the Iq campaign measures it (#618). | The condition is ruled and all 45 points yield physical, settled reset current for a `[CWC]` maximum. |
+| TBD-5 temp-iq | Choose the incremental block current, the sensor's own released current, or whole-block ceilings only. State the DR-005 (b) loads for a retained sensor row. Keeping the increment requires two qualified, settled natural states at the same VDD. | Operator rules in #618. The #618 and #619 campaigns supply the measurements. | Definition ruled, loads specified, and, for the increment, TBD-4 and TBD-6 closed with a comparable pair. |
 | TBD-6 iq-total | (1) A physical settled landing at the 7 never-`ok` corners, or a demonstrated cause of the non-physical landings plus a setting that avoids them. (2) One same-campaign 45/45 physical run on the current as-drawn DUT whose `ok` set does not move between two settings. (3) The `[CWC]` maximum of that run; post-layout re-verification per `spec/porting-plan.md` §3.6 before signoff | The assembled-block physicality work (#616 ramp bench, #153 brown-out) informs the setting; the settled-Iq campaign is tracked in #619 | (1) and (2) done, then a superseding DR proposes the value and a dedicated ratification PR goes to both keys with the #137 release check |
 
 Until then the item-5 `iq` row stays `"ratified": false` with no released
