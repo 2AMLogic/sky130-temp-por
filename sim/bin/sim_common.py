@@ -967,16 +967,24 @@ def refuse_unrecordable(gi: dict, drift: list[str] | None, allow_dirty: bool, al
         raise SystemExit(f"deck inputs changed between the submit commit and HEAD: {drift} -- the record would mis-attribute the evidence")
 
 
-def report_usable(report_path: Path) -> bool:
+def report_usable(report_path: Path, *, require_corner_result: bool = False) -> bool:
     """True when a klt report.json exists, is a JSON object and carries per-corner
-    results (the retry-failed predicate)."""
+    results. Campaigns can also require at least one non-error corner, since a
+    fleet timeout can return an error entry for every corner in the request."""
     if not report_path.is_file():
         return False
     try:
         rep = json.loads(report_path.read_text())
     except json.JSONDecodeError:
         return False
-    return isinstance(rep, dict) and "corners" in rep
+    if not isinstance(rep, dict) or "corners" not in rep:
+        return False
+    if not require_corner_result:
+        return True
+    corners = rep["corners"]
+    return isinstance(corners, list) and any(
+        isinstance(corner, dict) and corner.get("status") not in (None, "error") for corner in corners
+    )
 
 
 TRIAGE_CAP = 600

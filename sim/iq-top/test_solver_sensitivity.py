@@ -155,11 +155,12 @@ class SplitCampaign(unittest.TestCase):
         self.enterContext(patch.object(rs.sim_common, "host_tool_versions", return_value=dict.fromkeys(
             ["platform", "python", "ngspice", "xschem"], "test")))
         for v in MAN["corners"]["supply_v"]:
-            wave = qc.synth(rs.STATE, v, n=61)
-            (self.root / f"wave-{v}.json").write_text(json.dumps({
-                "variables": [{"name": k} for k in wave], "points": list(zip(*wave.values())),
-            }))
+            self.write_wave(self.root / f"wave-{v}.json", v)
         self.submit = self.enterContext(patch.object(rs.sim_common, "submit_request", side_effect=self.fake_submit))
+
+    def write_wave(self, path, v, **params):
+        wave = qc.synth(rs.STATE, v, n=61, **params)
+        path.write_text(json.dumps({"variables": [{"name": k} for k in wave], "points": list(zip(*wave.values()))}))
 
     def fake_submit(self, name, rate, run_dir, deck, req, label, points):
         d = run_dir / name / self.tag
@@ -180,8 +181,8 @@ class SplitCampaign(unittest.TestCase):
         self.run_campaign("--variant", "baseline", "--variant", "trap50", *(["--split-process"] if split else []))
         self.submit.reset_mock()
 
-    def record(self):
-        self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test"]), 0)
+    def record(self, *flags):
+        self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test", *flags]), 0)
         return json.loads(next((self.root / "records").glob("*.json")).read_text())
 
     def test_general_retry_recovers_one_split_from_a_later_revision(self):
@@ -210,6 +211,78 @@ class SplitCampaign(unittest.TestCase):
         self.submit.assert_called_once()
         self.assertEqual(self.submit.call_args.args[0], "trap50/split-ss/iq-total")
 
+    def test_targeted_retry_replaces_only_the_timed_out_split(self):
+        self.start_pair()
+        split = self.rd / "trap50/split-fs" / rs.STATE / self.tag
+        expected_deck = (split / "netlist.spice").read_text()
+        expected_request = json.loads((split / "request.json").read_text())
+        expected_request["batch"]["capacity_wait_s"] = 600
+        timeout = json.loads((rc.HERE / "corners" / rs.E12_CONTROL_RECORD.stem / "trtol7.klt-report.json").read_text())
+        timeout["corners"] = [c for c in timeout["corners"] if c["process"] == "fs"]
+        timeout["corner_count"] = len(timeout["corners"])
+        self.assertEqual(timeout["corner_count"], 9)
+        (split / "report.json").write_text(json.dumps(timeout))
+        siblings = {p: p.read_bytes() for p in self.rd.glob("*/*/*/*/report.json") if p.parent != split}
+        self.assertEqual(len(siblings), 9)
+
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--split-process", "--process", "fs",
+                          "--wait-for-capacity", "600")
+        self.submit.assert_called_once()
+        name, _, _, deck, request, _, points = self.submit.call_args.args
+        self.assertEqual((name, points), ("trap50/split-fs/iq-total", 9))
+        self.assertEqual((deck, request), (expected_deck, expected_request))
+        self.assertEqual({p: p.read_bytes() for p in siblings}, siblings)
+        # Retain a split that returned some corner results, even when its overall status is error.
+        partial = json.loads((split / "report.json").read_text())
+        partial["status"] = "error"
+        partial["corners"][0] = timeout["corners"][0]
+        (split / "report.json").write_text(json.dumps(partial))
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")
+        self.submit.assert_called_once()
+
+    def test_record_grades_waveforms_with_the_submitted_manifest(self):
+        manifest = self.root / "experiment.json"
+        manifest.write_bytes(rc.MANIFEST.read_bytes())
+        self.enterContext(patch.object(rc, "MANIFEST", manifest))
+        self.start_pair()
+        split = self.rd / "trap50/split-fs" / rs.STATE / self.tag
+        report = json.loads((split / "report.json").read_text())
+        for v, params in [(3.3, {"i0": 21e-6}), (2.97, {"ptat": -0.4})]:
+            corner = next(c for c in report["corners"] if c["temperature_c"] == 27 and c["supply_v"]["vset"] == v)
+            path = split / f"wave-{v}.json"
+            self.write_wave(path, v, **params)
+            corner["artifacts"]["waveform"] = str(path)
+        (split / "report.json").write_text(json.dumps(report))
+
+        man = json.loads(manifest.read_text())
+        rs.sens(man)["comparison_criterion"]["agreement_rel_tol"] = 0.10
+        man["measurement"]["non_physical_branch"]["range_v"][0] = -0.5
+        manifest.write_text(json.dumps(man))
+        (self.rd / "baseline/split-tt" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")
+        record = self.record("--issue", "619", "--control-record", rs.sens(MAN)["followup_619"]["control_record"],
+                             "--control-prefix", "prior_")
+        archived = self.root / "netlist-snapshots" / record["record_id"] / "experiment.json"
+        self.assertEqual(rs.sha256(archived.read_text()), record["provenance"]["manifest_sha256"])
+        self.assertEqual(json.loads(archived.read_text()), MAN)
+        cmp = record["comparison"]
+        self.assertEqual(cmp["tolerance"], TOL)
+        self.assertEqual(cmp["summary"]["fresh_corners_disagree"], ["fs_27c_3.30v"])
+        self.assertEqual(record["points"]["trap50"]["fs_27c_2.97v"]["status"], "non-physical-branch")
+        self.assertIsNone(cmp["summary"]["fresh_maximum"])
+
+    def test_legacy_run_recovers_only_a_manifest_matching_its_hash(self):
+        self.start_pair()
+        (self.rd / "experiment.json").unlink()
+        meta = json.loads(self.meta_path.read_text())
+        current = self.root / "edited.json"
+        current.write_text("{}")
+        with patch.object(rc, "MANIFEST", current):
+            self.assertEqual(json.loads(rs.submitted_manifest(self.rd, meta)), MAN)
+            meta["manifest_sha256"] = rs.sha256("unavailable dirty manifest")
+            with self.assertRaisesRegex(SystemExit, meta["manifest_sha256"]):
+                rs.submitted_manifest(self.rd, meta)
+
     def test_changed_inputs_refused_before_retry_or_metadata_write(self):
         self.start_pair()
         (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
@@ -224,7 +297,9 @@ class SplitCampaign(unittest.TestCase):
         self.head.return_value = original_head()
         man = copy.deepcopy(MAN)
         man["measurement"]["tstop_s"] *= 2
-        with patch.object(rs.sim_common, "load_manifest", return_value=man), self.assertRaisesRegex(SystemExit, "request"):
+        changed_manifest = self.root / "changed.json"
+        changed_manifest.write_text(json.dumps(man))
+        with patch.object(rc, "MANIFEST", changed_manifest), self.assertRaisesRegex(SystemExit, "request"):
             self.run_campaign("--retry-failed")
         self.submit.assert_not_called()
         self.assertEqual(self.meta_path.read_bytes(), original)

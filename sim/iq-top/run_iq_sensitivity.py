@@ -464,6 +464,23 @@ def variant_hashes(meta: dict, variant: str) -> dict:
     return {k: v for k, v in (meta.get("hashes") or {}).items() if k == variant or k.startswith(variant + "/")}
 
 
+def submitted_manifest(run_dir: Path, meta: dict) -> str:
+    """Recover the exact grading manifest, including for runs predating the snapshot."""
+    expected = meta["manifest_sha256"]
+    snapshot = run_dir / "experiment.json"
+    for path in (snapshot, rc.MANIFEST):
+        if path.is_file():
+            manifest = path.read_text()
+            if sha256(manifest) == expected:
+                return manifest
+    revision = meta["git"]["sha"]
+    blob = subprocess.run(["git", "cat-file", "blob", f"{revision}:sim/iq-top/experiment.json"],
+                          cwd=rc.REPO_ROOT, capture_output=True, text=True)
+    if blob.returncode == 0 and sha256(blob.stdout) == expected:
+        return blob.stdout
+    raise SystemExit(f"Cannot grade this run: restore the submitted experiment.json (sha256 {expected}) to {snapshot}")
+
+
 def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict) -> None:
     """Check all original inputs before changing any hash or submitting any retry.
 
@@ -523,7 +540,8 @@ def record_input_errors(run_dir: Path, meta: dict, man: dict, per_fresh: dict) -
 
 def cmd_run(args) -> int:
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
-    man = sim_common.load_manifest(rc.MANIFEST)
+    manifest = rc.MANIFEST.read_text()
+    man = json.loads(manifest)
     pdk = cr.resolve_pdk(cr.load_pin())
     gi = cr.git_state()
     sim_common.refuse_unsubmittable(gi, args.allow_dirty)
@@ -553,7 +571,8 @@ def cmd_run(args) -> int:
             processes = [None]
         for pr in processes:
             key = request_key(n, pr)
-            if args.retry_failed and sim_common.report_usable(run_dir / key / STATE / tag / "report.json"):
+            if args.retry_failed and sim_common.report_usable(run_dir / key / STATE / tag / "report.json",
+                                                              require_corner_result=True):
                 continue
             work[n, pr] = build_variant_request(man, args.wait_for_capacity, pr)
     if args.retry_failed:
@@ -569,7 +588,9 @@ def cmd_run(args) -> int:
         "run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "variants": names, "capacity_wait_s": args.wait_for_capacity,
         "split_process": args.split_process, "klt_client": sim_common.klt_version(),
         "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": gi, "dut_sha256": sha256(rc.DUT_NETLIST.read_text()),
-        "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(rc.MANIFEST.read_text())}
+        "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(manifest)}
+    if not args.retry_failed:
+        (run_dir / "experiment.json").write_text(manifest)
     meta.setdefault("hashes", {}).update({
         request_key(n, pr): {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
         for (n, pr), req in work.items()
@@ -873,9 +894,10 @@ def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir
 
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
-    man = sim_common.load_manifest(rc.MANIFEST)
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
+    manifest = submitted_manifest(run_dir, meta)
+    man = json.loads(manifest)
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
     gi = cr.git_state()
@@ -932,6 +954,7 @@ def cmd_record(args) -> int:
         cmp_["summary"]["fresh_input_errors"] = input_errors
     cdir.mkdir(parents=True)
     sdir.mkdir(parents=True)
+    (sdir / "experiment.json").write_text(manifest)
     for n in fresh_names:
         _snapshot_variant_outputs(n, run_dir, man, sdir, cdir, traces)
     fresh_allp = [p for n in fresh_names for p in per_fresh[n]["points"].values()]
@@ -1000,7 +1023,7 @@ def cmd_record(args) -> int:
         "artifact_summary": str(art_summary.relative_to(rc.REPO_ROOT)) if art_summary else None,
         "netlist_snapshots": f"sim/iq-top/netlist-snapshots/{record_id}/",
         "driver": "sim/iq-top/run_iq_sensitivity.py",
-        "manifest": "sim/iq-top/experiment.json",
+        "manifest": f"sim/iq-top/netlist-snapshots/{record_id}/experiment.json",
         "original_record": "sim/iq-top/records/20261009-191705-df85523.md",
     }
     if ctrl_summary:

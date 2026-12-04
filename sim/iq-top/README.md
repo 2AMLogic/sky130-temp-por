@@ -110,7 +110,13 @@ python3 sim/iq-top/run_iq_sensitivity.py record --run-id "$run_id" --issue 619 \
 
 To restrict a retry to one failed split, add `--variant trap50 --process fs`
 for the `trap50/fs` request. The driver checks the regenerated deck and request
-against the saved campaign inputs before submitting.
+against the saved campaign inputs before submitting. A timeout report with
+errors at every corner is eligible for retry. A split with any non-error
+corner keeps its results.
+
+The recorder grades with the `experiment.json` saved at submission and
+includes that file with the deck snapshots. For older runs it recovers the
+manifest from the checkout or the submission commit by its recorded SHA-256.
 
 Inspect `tt_27c_3.30v` and `ff_-40c_3.63v` under each fresh setting for
 RESETn release, excursions beyond the checker’s node bounds, window-to-window
