@@ -114,3 +114,9 @@ flow/build/
 # (.github/scripts/check_records_append_only.py) fails a change that ADDS any
 # file under sim/*/corners/, so nothing new can land through that exception.
 sim/.work/
+
+# Repo Skills machine-local install metadata (absolute source path + timestamp)
+.claude/skills/repo/.install-local.json
+
+# Repo Skills Codex-side machine-local install metadata (never committed)
+.agents/skills/repo/.install-local.json
