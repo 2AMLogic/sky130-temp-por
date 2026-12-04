@@ -109,11 +109,14 @@ def rel_diff(a: float, b: float) -> float:
     return abs(a - b) / min(abs(a), abs(b))
 
 
-def usable(pt: dict | None) -> bool:
-    """A measurement is usable only if graded `ok` AND carries a finite current; invalid input never is."""
+def usable(pt: dict | None, *, current_key: str = "i_total_a") -> bool:
+    """A measurement is usable only if graded `ok` AND carries a finite current; invalid input never is.
+
+    ``current_key`` names the current field: ``i_total_a`` on a raw point, ``i_a`` on a comparison-row cell.
+    """
     if not pt or pt.get("status") != "ok" or pt.get("invalid_input"):
         return False
-    current = pt.get("i_total_a")
+    current = pt.get(current_key)
     return type(current) in (int, float) and math.isfinite(current) and current > 0
 
 
@@ -123,14 +126,6 @@ GRADED = ("ok", "non-physical-branch", "unsettled")
 def graded(p: dict | None) -> bool:
     """A point graded from a valid full-resolution waveform: any status but `nonconverged`."""
     return bool(p) and p.get("status") in GRADED and not p.get("invalid_input")
-
-
-def cell_ok(cell: dict | None) -> bool:
-    """``usable`` for one cell of a comparison row (``status`` / ``i_a`` / ``invalid_input``)."""
-    if not cell or cell.get("status") != "ok" or cell.get("invalid_input"):
-        return False
-    current = cell.get("i_a")
-    return type(current) in (int, float) and math.isfinite(current) and current > 0
 
 
 def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
@@ -261,7 +256,7 @@ def reconcile(rows: list[dict], fresh_names: list[str], man: dict) -> dict:
         for r, (_, t, _) in zip(rows, points):
             cell = r["runs"][n]
             counts[cell["status"]] = counts.get(cell["status"], 0) + 1
-            if cell_ok(cell):
+            if usable(cell, current_key="i_a"):
                 by_t[str(t)] += 1
         out["per_setting"][n] = {
             "expected": len(points), "graded": sum(counts.get(s, 0) for s in GRADED), "status_counts": counts,
@@ -279,7 +274,7 @@ def replicate(rows: list[dict], fresh: str, controls: list[str], tol: float, dec
     """
     out = {}
     for c in controls:
-        ok = {v: {r["id"] for r in rows if cell_ok(r["runs"][v])} for v in (fresh, c)}
+        ok = {v: {r["id"] for r in rows if usable(r["runs"][v], current_key="i_a")} for v in (fresh, c)}
         rel = {r["id"]: rel_diff(r["runs"][fresh]["i_a"], r["runs"][c]["i_a"]) for r in rows if r["id"] in ok[fresh] & ok[c]}
         out[c] = {
             "fresh_variant": fresh, "deck_sha256": deck, "ok_fresh": len(ok[fresh]), "ok_control": len(ok[c]),
