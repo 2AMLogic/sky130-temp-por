@@ -76,6 +76,35 @@ def is_node(name: str) -> bool:
     return name.startswith("v(") or name == "v(vdd)"
 
 
+def first_later_excursion(wave, nodes, low, high):
+    for k in range(1, len(wave["time"])):
+        for name in nodes:
+            voltage = wave[name][k]
+            if not low <= voltage <= high:
+                return {"node": name, "time_s": wave["time"][k], "v": voltage}
+    return None
+
+
+def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float) -> dict:
+    """Check the DUT at the measured VDD. VSETN is the independently powered ramp setpoint."""
+    vdd = wave["v(vdd)"][0] if "v(vdd)" in wave else None
+    low, headroom = cfg["measurement"]["non_physical_branch"]["range_v"]
+    nodes = [name for name in wave if is_node(name) and name != "v(vsetn)"]
+    start_violations = None
+    if vdd is not None:
+        start_violations = {name: wave[name][0] for name in nodes if not low <= wave[name][0] <= vdd + headroom}
+    # Check later excursions against the same final-supply bounds used by grade().
+    return {
+        "first_later_excursion": first_later_excursion(wave, nodes, low, final_vdd + headroom),
+        "time_s": wave["time"][0],
+        "vdd_v": vdd,
+        "ramp_setpoint_v": wave["v(vsetn)"][0] if "v(vsetn)" in wave else None,
+        "initialized_nodes_v": {n: wave[n][0] for n in initial_nodes if n in wave},
+        "missing_nodes": sorted(set(initial_nodes).union(saved_nodes) - wave.keys()),
+        "outside_start_rails_v": start_violations,
+    }
+
+
 def onset(wave: dict, vf: float, cfg: dict, trailing_bad: list[str]) -> dict:
     """Where a waveform's non-physical state is first visible, read from the saved node voltages.
 
