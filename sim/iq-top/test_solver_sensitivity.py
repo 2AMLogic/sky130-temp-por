@@ -725,8 +725,72 @@ class OnsetRecording(unittest.TestCase):
         self.assertFalse(out["first_sample_identical_across_fresh"])
         self.assertEqual(out["first_sample_differs_at"], [])
         self.assertEqual(out["without_onset"], [f"baseline/{ids[5]}"])
+        self.assertEqual(out["first_sample_not_compared_at"], [ids[5]])
+        self.assertEqual(out["first_sample_missing_in"], {ids[5]: ["baseline"]})
         self.assertEqual(out["per_variant"]["baseline"]["non_physical"], 3)
         self.assertEqual(out["per_variant"]["baseline"]["out_of_bounds_at_first_sample"], [ids[0]])
+
+    def test_missing_solver_waveform_withholds_all_corners_first_sample_agreement(self):
+        rec = json.loads((rc.HERE / "records" / "20261204-085238-5366e271-solver-sensitivity.json").read_text())
+        names = rec["fresh_variants"]
+        per = {n: {"points": dict(rec["points"][n])} for n in names}
+        ids = list(per["baseline"]["points"])
+
+        full = rs.onset_summary(per, names, ids)
+        self.assertTrue(full["first_sample_identical_across_fresh"])
+        self.assertEqual(full["first_sample_differs_at"], [])
+        self.assertEqual(full["first_sample_not_compared_at"], [])
+        self.assertEqual(full["first_sample_missing_in"], {})
+        self.assertEqual(full["without_onset"], [])
+        rec_full = copy.deepcopy(rec)
+        rec_full["comparison"]["summary"]["fresh_onset"] = full
+        full_onset_md = rs.render_md(rec_full).split("## Failure onset")[1].split("## ")[0]
+        self.assertIn(
+            "- First stored sample identical across the fresh settings (baseline, trap50) at every graded corner.",
+            full_onset_md,
+        )
+        self.assertIn("- Corners lacking comparable onset data across every fresh setting (0): none.", full_onset_md)
+
+        per["trap50"]["points"]["tt_27c_3.30v"] = {"status": "nonconverged"}
+        partial = rs.onset_summary(per, names, ids)
+        self.assertFalse(partial["first_sample_identical_across_fresh"])
+        self.assertEqual(partial["first_sample_differs_at"], [])
+        self.assertEqual(partial["without_onset"], [])
+        self.assertEqual(partial["first_sample_not_compared_at"], ["tt_27c_3.30v"])
+        self.assertEqual(partial["first_sample_missing_in"], {"tt_27c_3.30v": ["trap50"]})
+        rec_partial = copy.deepcopy(rec)
+        rec_partial["comparison"]["summary"]["fresh_onset"] = partial
+        partial_onset_md = rs.render_md(rec_partial).split("## Failure onset")[1].split("## ")[0]
+        self.assertNotIn("identical across the fresh settings", partial_onset_md)
+        self.assertIn(
+            "44/45 corner(s) with onset data in every fresh setting; not compared at 1 corner(s) (`tt_27c_3.30v`).",
+            partial_onset_md,
+        )
+        self.assertIn(
+            "- Corners lacking comparable onset data across every fresh setting (1): `tt_27c_3.30v` (missing trap50).",
+            partial_onset_md,
+        )
+
+        per["baseline"]["points"]["tt_27c_3.30v"] = {"status": "nonconverged"}
+        both_missing = rs.onset_summary(per, names, ids)
+        self.assertFalse(both_missing["first_sample_identical_across_fresh"])
+        self.assertEqual(both_missing["first_sample_differs_at"], [])
+        self.assertEqual(both_missing["first_sample_not_compared_at"], ["tt_27c_3.30v"])
+        self.assertEqual(both_missing["first_sample_missing_in"], {"tt_27c_3.30v": ["baseline", "trap50"]})
+
+        per["trap50"]["points"] = {cid: {"status": "nonconverged"} for cid in ids}
+        none_compared = rs.onset_summary(per, names, ids)
+        self.assertFalse(none_compared["first_sample_identical_across_fresh"])
+        self.assertEqual(len(none_compared["first_sample_not_compared_at"]), 45)
+        rec_none = copy.deepcopy(rec)
+        rec_none["comparison"]["summary"]["fresh_onset"] = none_compared
+        none_onset_md = rs.render_md(rec_none).split("## Failure onset")[1].split("## ")[0]
+        self.assertNotIn("identical across the fresh settings", none_onset_md)
+        self.assertIn("0/45 corners have onset data in every fresh setting", none_onset_md)
+
+        single = rs.onset_summary({"baseline": {"points": dict(rec["points"]["baseline"])}}, ["baseline"], ids)
+        self.assertFalse(single["first_sample_identical_across_fresh"])
+        self.assertEqual(len(single["first_sample_not_compared_at"]), 45)
 
     def test_inspection_covers_the_nominal_and_the_original_maximum_under_each_fresh_setting(self):
         fresh, ids, per = self.grid()

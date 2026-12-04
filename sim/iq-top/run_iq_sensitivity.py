@@ -148,6 +148,7 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
     """
     out: dict = {"per_variant": {}, "first_sample_differs_at": [], "without_onset": []}
     hashes: dict[str, set[str]] = {cid: set() for cid in ids}
+    have_onset: dict[str, set[str]] = {cid: set() for cid in ids}
     born: dict[str, set[str]] = {}
     for n in fresh_names:
         v = {"non_physical": 0, "out_of_bounds_at_first_sample": [], "clean_start_departed_later": [],
@@ -158,10 +159,12 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
             if not graded(p):
                 continue
             o = p.get("onset")
-            if o is None:
+            if not isinstance(o, dict) or not o.get("first_sample_sha256"):
+                o = None
                 out["without_onset"].append(f"{n}/{cid}")
             else:
                 hashes[cid].add(o["first_sample_sha256"])
+                have_onset[cid].add(n)
             if p["status"] == "non-physical-branch":
                 v["non_physical"] += 1
                 if o is not None:
@@ -179,8 +182,21 @@ def onset_summary(per: dict, fresh_names: list[str], ids: list[str]) -> dict:
     out["born_in_any_fresh"] = sorted(set().union(*born.values())) if born else []
     out["born_physical_in"] = {cid: sorted(n for n in fresh_names if cid in physical[n]) for cid in out["born_in_any_fresh"]}
     out["first_sample_differs_at"] = [cid for cid in ids if len(hashes[cid]) > 1]
-    # "Identical at every corner" is claimed only when every graded corner was compared in every setting.
-    out["first_sample_identical_across_fresh"] = not out["first_sample_differs_at"] and not out["without_onset"]
+    out["first_sample_missing_in"] = {
+        cid: [n for n in fresh_names if n not in have_onset[cid]]
+        for cid in ids
+        if len(have_onset[cid]) < len(fresh_names)
+    }
+    out["first_sample_not_compared_at"] = [
+        cid for cid in ids if len(fresh_names) < 2 or len(have_onset[cid]) < len(fresh_names)
+    ]
+    # Reserve the all-corners agreement claim for comparisons with onset evidence from every fresh setting.
+    out["first_sample_identical_across_fresh"] = (
+        len(fresh_names) >= 2
+        and bool(ids)
+        and not out["first_sample_differs_at"]
+        and not out["first_sample_not_compared_at"]
+    )
     return out
 
 
@@ -1061,15 +1077,34 @@ def render_md(rec: dict) -> str:
                 L.append("- " + ("Every physical landing under each fresh setting started with every saved node inside the bounds."
                                  if started_dirty == 0 else
                                  f"{started_dirty} physical landing(s) under the fresh settings started with a saved node out of bounds and recovered."))
+            if "first_sample_not_compared_at" in onset:
+                not_compared = onset["first_sample_not_compared_at"]
+            else:
+                not_compared = list(dict.fromkeys(x.split("/", 1)[-1] for x in onset.get("without_onset", [])))
+            missing_in = onset.get("first_sample_missing_in") or {}
             if onset["first_sample_identical_across_fresh"]:
                 L.append(f"- First stored sample identical across the fresh settings ({', '.join(fresh_names)}) at every graded corner.")
             elif onset["first_sample_differs_at"]:
                 L.append(f"- First stored sample differs across the fresh settings ({', '.join(fresh_names)}) at "
                          f"{len(onset['first_sample_differs_at'])} corner(s): "
                          + ", ".join(f"`{c}`" for c in onset["first_sample_differs_at"]) + ".")
+            elif len(fresh_names) < 2:
+                L.append(f"- First stored sample not compared across fresh settings (fewer than 2 fresh settings: {', '.join(fresh_names) or 'none'}).")
             else:
-                L.append(f"- First stored sample equal across the fresh settings ({', '.join(fresh_names)}) wherever both were graded, "
-                         "but not compared at every corner (see the next line).")
+                n_total = len(rec["comparison"]["rows"])
+                n_compared = max(0, n_total - len(not_compared))
+                if n_compared > 0:
+                    L.append(f"- First stored sample equal across the fresh settings ({', '.join(fresh_names)}) at the "
+                             f"{n_compared}/{n_total} corner(s) with onset data in every fresh setting; not compared at "
+                             f"{len(not_compared)} corner(s) (" + ", ".join(f"`{c}`" for c in not_compared) + ").")
+                else:
+                    L.append(f"- First stored sample not compared across every fresh setting ({', '.join(fresh_names)}) at any corner "
+                             f"(0/{n_total} corners have onset data in every fresh setting).")
+            missing_txt = ", ".join(
+                f"`{c}` (missing {', '.join(missing_in[c])})" if missing_in.get(c) else f"`{c}`"
+                for c in not_compared
+            ) or "none"
+            L.append(f"- Corners lacking comparable onset data across every fresh setting ({len(not_compared)}): {missing_txt}.")
             L.append("- Graded without an onset block: " + (", ".join(onset["without_onset"]) or "none") + ".")
         peak = S.get("fresh_maximum")
         if S.get("fresh_input_errors"):
