@@ -333,7 +333,7 @@
         "passed": true,
         "value": {
           "name": "sky130A",
-          "revision": "c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+          "revision": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
         }
       },
       {
@@ -358,7 +358,7 @@
         "path": "manifests/inventories/item-9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:23472e9d73fc605d6cadfe922f2f751dc9396dbd58e7f31d55ff7a0a155c49b6"
+      "content_hash": "sha256:db5bd6d0c14f2cc2d2544895d1facf3f82985ae9542013b48511fb54f438b30f"
     }
   }
 }
