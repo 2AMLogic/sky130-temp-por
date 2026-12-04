@@ -47,9 +47,18 @@ def pt(status, i=None, **kw):
 
 
 class VariantSelection(unittest.TestCase):
-    def test_manifest_declares_baseline_and_two_variants(self):
-        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4"])
+    def test_manifest_declares_baseline_e12_controls_and_followup_variant(self):
+        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20"])
         self.assertIsNone(rs.sens(MAN)["variants"]["baseline"]["options"])
+        self.assertEqual(rs.sens(MAN)["variants"]["trtol7"]["options"], "method=gear trtol=7")
+        self.assertEqual(rs.sens(MAN)["variants"]["reltol2e-4"]["options"], "method=gear trtol=50 reltol=2e-4")
+        self.assertEqual(rs.sens(MAN)["variants"]["trtol20"]["options"], "method=gear trtol=20")
+        fu = rs.sens(MAN)["followup_608"]
+        self.assertEqual(fu["issue"], 608)
+        self.assertEqual(
+            fu["outstanding_e12_unresolved"],
+            ["tt_27c_3.30v", "ss_27c_2.97v", "ss_27c_3.63v", "fs_125c_3.30v", "fs_125c_3.63v"],
+        )
 
     def test_control_deck_is_byte_identical_to_original_build(self):
         head = original_head()
@@ -60,7 +69,7 @@ class VariantSelection(unittest.TestCase):
     def test_variant_reaches_deck_and_only_the_options_line_changes(self):
         head = original_head()
         base = rs.build_variant_netlist(head, "baseline", MAN).splitlines()
-        for name in ("trtol7", "reltol2e-4"):
+        for name in ("trtol7", "reltol2e-4", "trtol20"):
             opts = rs.sens(MAN)["variants"][name]["options"]
             deck = rs.build_variant_netlist(head, name, MAN)
             self.assertEqual(deck.count(f".options {opts}"), 1)
@@ -72,8 +81,8 @@ class VariantSelection(unittest.TestCase):
     def test_decks_differ_between_variants_and_request_does_not(self):
         head = original_head()
         decks = {n: rs.build_variant_netlist(head, n, MAN) for n in rs.variant_names(MAN)}
-        self.assertEqual(len(set(decks.values())), 3)
-        self.assertEqual(len({rs.sha256(d) for d in decks.values()}), 3)
+        self.assertEqual(len(set(decks.values())), 4)
+        self.assertEqual(len({rs.sha256(d) for d in decks.values()}), 4)
         req = rs.build_variant_request(MAN)
         self.assertEqual(req, rc.build_request("netlist.spice", MAN, "batch"))
         self.assertEqual(req["backend"], "batch")  # the grid always goes to the fleet
@@ -220,6 +229,134 @@ class Comparison(unittest.TestCase):
         for n in rs.variant_names(MAN):
             self.assertEqual(sum(out["summary"]["per_variant_counts"][n].values()), 45)
         self.assertEqual(out["summary"]["per_variant_counts"]["baseline"]["no-result"], 1)
+        self.assertEqual(out["nominal"]["id"], "tt_27c_3.30v")
+        self.assertEqual(out["nominal"]["classification"], "recovered-solver-sensitive")
+
+
+class FollowupJoiningAndChecks(unittest.TestCase):
+    """Issue #608 follow-up: E12 control joining, nominal reporting, sign/units check, and rendering."""
+
+    def test_load_e12_control_record_joins_all_45_corner_ids(self):
+        per_ctrl, sources, opts, summary = rs.load_control_record(
+            rs.E12_CONTROL_RECORD, MAN, prefix="e12_")
+        self.assertEqual(list(per_ctrl), ["e12_baseline", "e12_trtol7", "e12_reltol2e-4"])
+        expected_cids = {rc.corner_id(*g) for g in rc.grid(MAN)}
+        self.assertEqual(len(expected_cids), 45)
+        for k in per_ctrl:
+            self.assertEqual(set(per_ctrl[k]["points"]), expected_cids)
+            self.assertEqual(sources[k]["kind"], "control-record")
+            self.assertEqual(sources[k]["record_id"], "20261011-073715-9d8605a-solver-sensitivity")
+        self.assertIsNone(opts["e12_baseline"])
+        self.assertEqual(opts["e12_trtol7"], "method=gear trtol=7")
+        self.assertEqual(opts["e12_reltol2e-4"], "method=gear trtol=50 reltol=2e-4")
+        self.assertEqual(summary["pdk_commit"], "c6d73a35f524070e85faff4a6a9eef49553ebc2b")
+        self.assertEqual(summary["fleet_ngspice"], "ngspice-46")
+        self.assertEqual(summary["prior_classes"]["tt_27c_3.30v"]["class"], "unresolved")
+        unresolved = sorted(cid for cid, c in summary["prior_classes"].items() if c["class"] == "unresolved")
+        self.assertEqual(
+            unresolved,
+            sorted(["tt_27c_3.30v", "ss_27c_2.97v", "ss_27c_3.63v", "fs_125c_3.30v", "fs_125c_3.63v"]),
+        )
+
+    def test_load_control_record_refuses_missing_corner_id(self):
+        ctrl = json.loads(rs.E12_CONTROL_RECORD.read_text())
+        del ctrl["points"]["baseline"]["tt_27c_3.30v"]
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "bad_ctrl.json"
+            p.write_text(json.dumps(ctrl))
+            with self.assertRaises(SystemExit):
+                rs.load_control_record(p, MAN, prefix="e12_")
+
+    def test_compare_with_joined_controls_tracks_nominal_and_fresh_agreement(self):
+        orig = json.loads(rs.ORIGINAL_RECORD.read_text())["points"][rs.STATE]
+        per_ctrl, _, _, summary = rs.load_control_record(rs.E12_CONTROL_RECORD, MAN, prefix="e12_")
+        # Synthetic fresh baseline + trtol20: keep baseline identical to E10, recover ss_27c_2.97v in trtol20,
+        # leave nominal tt_27c_3.30v non-physical in both fresh runs (so nominal remains unresolved with missing e12_trtol7)
+        fresh_base = copy.deepcopy(per_ctrl["e12_baseline"]["points"])
+        fresh_t20 = copy.deepcopy(fresh_base)
+        fresh_t20["ss_27c_2.97v"] = pt("ok", 19.0e-6)
+        fresh_t20["tt_-40c_2.97v"] = pt("non-physical-branch", -5e-3)  # newly affected ok point
+        per = {
+            **per_ctrl,
+            "baseline": {"points": fresh_base},
+            "trtol20": {"points": fresh_t20},
+        }
+        names = ["e12_baseline", "e12_trtol7", "e12_reltol2e-4", "baseline", "trtol20"]
+        out = rs.compare(per, orig, MAN, names, fresh_names=["baseline", "trtol20"], prior_classes=summary["prior_classes"])
+        self.assertEqual(len(out["rows"]), 45)
+        self.assertEqual(len(out["classes"]), 17)
+        self.assertEqual(out["classes"]["ss_27c_2.97v"]["prior_class"], "unresolved")
+        self.assertEqual(out["classes"]["ss_27c_2.97v"]["class"], "recovered-solver-sensitive")
+        self.assertEqual(out["nominal"]["id"], "tt_27c_3.30v")
+        self.assertEqual(out["nominal"]["prior_class"], "unresolved")
+        self.assertEqual(out["nominal"]["classification"], "unresolved")
+        self.assertEqual(out["nominal"]["fresh_classification"], "reproduced-non-physical")
+        self.assertEqual([x["id"] for x in out["fresh_newly_failing"]], ["tt_-40c_2.97v"])
+
+    def test_verify_waveform_sign_units_matches_checker_and_opposite_envelope_sign(self):
+        man = copy.deepcopy(MAN)
+        man["corners"] = {"process": ["tt"], "temperature_c": [27.0], "supply_v": [3.3]}
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "trtol20" / rs.STATE / rc.sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+            d.mkdir(parents=True)
+            wave = qc.synth(rs.STATE, 3.3, i0=23.456e-6)
+            wcols = list(wave)
+            (d / "w.json").write_text(json.dumps({
+                "variables": [{"name": n} for n in wcols],
+                "points": [[wave[n][i] for n in wcols] for i in range(len(wave["time"]))],
+            }))
+            (d / "report.json").write_text(json.dumps({
+                "status": "ok",
+                "corner_count": 1,
+                "corners": [{
+                    "process": "tt",
+                    "temperature_c": 27.0,
+                    "supply_v": {"vset": 3.3},
+                    "status": "ok",
+                    "measurements": [{"name": "iq_trail_neg", "value": -23.456e-6}],
+                    "diagnostics": [],
+                    "artifacts": {"waveform": str(d / "w.json")},
+                }],
+            }))
+            chk = rs.verify_waveform_sign_units(Path(td), "trtol20", man)
+            self.assertIsNotNone(chk)
+            self.assertEqual(chk["corner_id"], "tt_27c_3.30v")
+            self.assertEqual(chk["status"], "ok")
+            self.assertAlmostEqual(chk["independent_neg_ibvdd_mean_a"], 23.456e-6, places=12)
+            self.assertLess(chk["abs_diff_a"], 1e-15)
+            self.assertEqual(chk["rendered_ua"], "23.456")
+            self.assertTrue(chk["envelope_sign_opposite"])
+            self.assertLess(chk["envelope_negated_rel_diff"], 1e-12)
+
+    def test_render_md_preserves_e12_and_renders_followup_provenance(self):
+        e12 = json.loads(rs.E12_CONTROL_RECORD.read_text())
+        md = rs.render_md(e12)
+        self.assertIn("20261011-073715-9d8605a-solver-sensitivity", md)
+        self.assertIn("Written by `sim/iq-top/run_iq_sensitivity.py record`.", md)
+        # Follow-up record fields render cleanly without E12-specific split prose
+        fu = copy.deepcopy(e12)
+        fu["title"] = "Follow-up test title"
+        fu["claim"] = "Follow-up test claim"
+        fu["source_revision_note"] = "`abc1234` on `feature/issue-608` (clean)"
+        fu["variant_sources"] = {
+            "baseline": {"kind": "control-record", "record_id": e12["record_id"], "source_variant": "baseline", "hashes": {}},
+            "trtol7": {"kind": "control-record", "record_id": e12["record_id"], "source_variant": "trtol7", "hashes": {}},
+            "reltol2e-4": {"kind": "fleet-run", "run_id": "test-run", "capacity_wait_s": 600, "hashes": {}},
+        }
+        fu["comparison"]["nominal"] = {
+            "id": "tt_27c_3.30v",
+            "original_status": "non-physical-branch",
+            "original_i_a": -1.5e-3,
+            "prior_class": "unresolved",
+            "runs": {v: {"status": "non-physical-branch", "i_a": -1.5e-3, "reason": "neg"} for v in fu["variants"]},
+            "classification": "unresolved",
+            "why": "test",
+        }
+        fu_md = rs.render_md(fu)
+        self.assertIn("Follow-up test claim", fu_md)
+        self.assertIn("Nominal corner (`tt_27c_3.30v`)", fu_md)
+        self.assertIn("control `20261011-073715-9d8605a-solver-sensitivity`", fu_md)
+        self.assertNotIn("Split resubmissions ran from later commits", fu_md)
 
 
 if __name__ == "__main__":
