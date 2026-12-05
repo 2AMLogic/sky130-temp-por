@@ -35,6 +35,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -427,8 +428,13 @@ class NoRunnerParsesTheReportItselfTest(unittest.TestCase):
         return src.split("\ndef main(", 1)[1]
 
     def test_every_deck_list_runner_is_in_the_table(self):
-        """A fourth `decks[]` runner must be added here, not given a fourth copy of the check."""
-        found = {p.parent.name for p in (REPO_ROOT / "sim").glob("*/run_*.py") if "deck_request(" in p.read_text()}
+        """A fourth `decks[]` runner must be added here, not given a fourth copy of the check.
+
+        Found by the helper that builds its request -- `deck_request()`, or
+        `deck_request_from_points()` since issue #641 -- matched as a whole name, so
+        `snapshot_deck_request()` alone does not make a runner a deck-list runner."""
+        found = {p.parent.name for p in (REPO_ROOT / "sim").glob("*/run_*.py")
+                 if re.search(r"(?<![A-Za-z_])deck_request(?:_from_points)?\(", p.read_text())}
         self.assertEqual(found, set(RUNNERS))
 
     def test_every_runner_takes_the_shared_path_in_main(self):

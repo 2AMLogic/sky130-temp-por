@@ -413,20 +413,8 @@ def deck_unit(point: Point, body: list[str], timeout: int) -> tuple[dict, dict[s
 
 
 def build_request(points: list[Point], body: list[str], pdk, backend: str, args) -> tuple[dict, dict[str, str]]:
-    units, files = [], {}
-    for point in points:
-        unit, unit_files = deck_unit(point, body, args.timeout)
-        units.append(unit)
-        files.update(unit_files)
-    request = sim_common.deck_request(
-        units,
-        backend,
-        timeout_s=args.timeout,
-        pdk_variant=pdk.variant,
-        capacity_wait_s=args.wait_for_capacity if backend == "batch" else 0,
-        max_workers=args.max_workers,
-    )
-    return request, files
+    return sim_common.deck_request_from_points(
+        points, lambda point, timeout: deck_unit(point, body, timeout), backend, pdk, args)
 
 
 MISSING_UNIT_NOTE = (

@@ -135,14 +135,8 @@ def deck_unit(pt: Point, body: dict, timeout: int) -> tuple[dict, dict[str, str]
 
 
 def build_request(points, body, pdk, backend, args):
-    units, files = [], {}
-    for pt in points:
-        u, f = deck_unit(pt, body, args.timeout)
-        units.append(u)
-        files.update(f)
-    req = sim_common.deck_request(units, backend, timeout_s=args.timeout, pdk_variant=pdk.variant,
-                                  capacity_wait_s=args.wait_for_capacity if backend == "batch" else 0, max_workers=args.max_workers)
-    return req, files
+    return sim_common.deck_request_from_points(
+        points, lambda pt, timeout: deck_unit(pt, body, timeout), backend, pdk, args)
 
 
 def unit_wave(out_dir: Path, pid: str) -> str | None:

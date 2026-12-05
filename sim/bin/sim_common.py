@@ -1223,6 +1223,34 @@ def deck_request(
     return req
 
 
+def deck_request_from_points(points, unit_fn, backend: str, pdk, args) -> tuple[dict, dict[str, str]]:
+    """The request-build loop every deck-transport driver shared by copy (issue #641).
+
+    `unit_fn(point, args.timeout)` returns one `decks[]` entry plus the files it ships,
+    keyed relative to the request file's own directory (see `deck_request()`); the units
+    keep point order and the files are merged in that same order.  The result goes
+    through `deck_request()` with the request-shape knobs read off the runner's parsed
+    `args` (`--timeout`, `--wait-for-capacity`, `--max-workers`), so that policy lives
+    in one place.  `deck_request()` writes `batch.capacity_wait_s` only on the batch
+    backend, so `args.wait_for_capacity` is passed as is: a local run carries no `batch`
+    block either way.  Returns `(request, files)`.
+    """
+    units, files = [], {}
+    for point in points:
+        unit, unit_files = unit_fn(point, args.timeout)
+        units.append(unit)
+        files.update(unit_files)
+    request = deck_request(
+        units,
+        backend,
+        timeout_s=args.timeout,
+        pdk_variant=pdk.variant,
+        capacity_wait_s=args.wait_for_capacity,
+        max_workers=args.max_workers,
+    )
+    return request, files
+
+
 def snapshot_deck_request(src: Path, corners_dir: Path, run_dir: Path, repo_root: Path) -> None:
     """Copy a deck-list submit's own artifacts into the record's committed evidence.
 
