@@ -9,7 +9,13 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-05
+
+- **PR #639**: chore(loom): resync installed Loom to v0.20.92
+
 ### 2026-12-04
+
+- **PR #638**: Install Repo Skills 0.27.8
 
 - **PR #636**: fix: attest item 9 with the cold-start PDK revision
 - **PR #632**: refactor(iq-top): share one eligibility predicate for points and comparison rows
