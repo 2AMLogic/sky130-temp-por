@@ -19,6 +19,12 @@ one field with one declaration now, and the source guards plus per-runner subpro
 probes there are what keep a twelfth hand-rolled copy of its flag from being written
 (issue #339).
 
+In between, the build loop itself: the three bespoke runners each carried the same
+points -> `decks[]` + files -> `deck_request(...)` loop until issue #641 moved it into
+`sim_common.deck_request_from_points()`.  `request.json` is recorded evidence with a
+contractual key order, so those tests pin the shared helper to the serialisation of the
+former per-driver copies and refuse a fourth hand-rolled one.
+
 Modelled on sim/bin/test_corner_run_batch.py.
 
 Run: python3 -I sim/bin/test_deck_transport.py
@@ -37,6 +43,7 @@ import sys
 import tempfile
 import unittest.mock
 from pathlib import Path
+from typing import ClassVar
 
 BIN = Path(__file__).resolve().parent
 REPO = BIN.parent.parent
@@ -83,6 +90,7 @@ def load(path: Path, name: str):
 
 OP = load(REPO / "sim" / "bias-core-op-branch" / "run_op_branch.py", "run_op_branch_mod")
 PNP = load(REPO / "sim" / "pnp-mismatch" / "run_pnp_mismatch.py", "run_pnp_mismatch_mod")
+EA = load(REPO / "sim" / "por-bias-ok-early-assert" / "run_early_assert.py", "run_early_assert_mod")
 
 
 def make_pdk() -> "cr.Pdk":
@@ -210,6 +218,135 @@ class PnpRequest(unittest.TestCase):
         for text in sections.values():
             self.assertIn("$PDK_ROOT/sky130A/", text)
             self.assertNotIn("/nonexistent/pdk-root", text)
+
+
+class EarlyAssertRequest(unittest.TestCase):
+    """The third deck-transport runner, whose `deck_unit` differs for real: it declares
+    the `outputs` klt must bring back.  The shared build loop must leave that alone."""
+
+    def setUp(self):
+        man = json.loads(EA.MANIFEST.read_text())
+        self.points = EA.build_points("pilot", man)[:4]
+        self.args = argparse.Namespace(timeout=900, max_workers=8, wait_for_capacity=600)
+        self.req, self.files = EA.build_request(self.points, {d: "* body" for d in EA.OFFSETS},
+                                                make_pdk(), "batch", self.args)
+
+    def test_one_request_covers_every_point_with_its_wave_output(self):
+        self.assertEqual([u["id"] for u in self.req["decks"]], [p.point_id for p in self.points])
+        for unit in self.req["decks"]:
+            self.assertEqual(unit["outputs"], [EA.WAVE])
+            self.assertEqual(unit["timeout_s"], 900)
+            self.assertIn(unit["deck"], self.files)
+            self.assertIn(unit["inputs"][0]["path"], self.files)
+        self.assertEqual(self.req["options"], {"timeout_s": 900, "max_workers": 8})
+        self.assertEqual(self.req["batch"], {"runner_version_check": "warn", "capacity_wait_s": 600})
+
+
+# ---------------------------------------------------------------------------
+# the build loop: one copy (issue #641)
+# ---------------------------------------------------------------------------
+
+# op-branch, pnp-mismatch and early-assert each carried the same loop -- points to
+# `decks[]` entries, files merged in point order, then one `deck_request(...)` call with
+# the same argument expression -- and each repeat of it had to be edited in lockstep
+# (`max_workers`, then `capacity_wait_s`).  `sim_common.deck_request_from_points()` is
+# now that loop, once.  `request.json` is recorded evidence whose key order is
+# contractual, so the helper is pinned here to the serialisation of the former copies,
+# and a fourth hand-rolled copy fails the source guard instead of landing.
+
+
+class DeckRequestFromPoints(unittest.TestCase):
+    """The oracle is the pre-#641 per-driver `build_request`, argument for argument,
+    including the `if backend == "batch"` guard on the capacity wait that
+    `deck_request()` already applies itself and the helper therefore drops."""
+
+    POINTS: ClassVar[tuple[str, ...]] = ("a", "b", "c")
+    ARGSETS: ClassVar[dict[str, argparse.Namespace]] = {
+        "the drivers' defaults": argparse.Namespace(timeout=600, max_workers=8, wait_for_capacity=600.0),
+        "no max_workers": argparse.Namespace(timeout=3600, max_workers=None, wait_for_capacity=600.0),
+        "a zero wait": argparse.Namespace(timeout=900, max_workers=8, wait_for_capacity=0.0),
+        "a fractional wait": argparse.Namespace(timeout=600, max_workers=4, wait_for_capacity=0.5),
+    }
+
+    @staticmethod
+    def unit(point: str, timeout: int) -> dict:
+        return {"id": point, "deck": f"units/{point}/deck.spice",
+                "inputs": [{"path": f"units/{point}/spiceinit", "name": ".spiceinit"}],
+                "timeout_s": timeout}
+
+    def former_copy(self, backend: str, args) -> tuple[dict, dict[str, str]]:
+        units, files = [], {}
+        for point in self.POINTS:
+            units.append(self.unit(point, args.timeout))
+            files[f"units/{point}/deck.spice"] = f"* {point}"
+        request = sim_common.deck_request(
+            units, backend, timeout_s=args.timeout, pdk_variant="sky130A",
+            capacity_wait_s=args.wait_for_capacity if backend == "batch" else 0,
+            max_workers=args.max_workers)
+        return request, files
+
+    def shared(self, backend: str, args) -> tuple[dict, dict[str, str]]:
+        def unit_fn(point, timeout):
+            return self.unit(point, timeout), {f"units/{point}/deck.spice": f"* {point}"}
+
+        return sim_common.deck_request_from_points(self.POINTS, unit_fn, backend, make_pdk(), args)
+
+    def test_serialises_exactly_as_the_former_per_driver_copies(self):
+        for backend in ("batch", "local"):
+            for label, args in self.ARGSETS.items():
+                with self.subTest(f"{backend}: {label}"):
+                    former, former_files = self.former_copy(backend, args)
+                    shared, shared_files = self.shared(backend, args)
+                    self.assertEqual(json.dumps(shared), json.dumps(former))
+                    self.assertEqual(shared, former)
+                    self.assertEqual(list(shared_files), list(former_files))
+                    self.assertEqual(shared_files, former_files)
+
+    def test_a_batch_wait_reaches_the_request_and_a_local_one_leaves_no_batch_block(self):
+        """The dropped conditional, stated as behaviour rather than as equality with the
+        old code: the same `args` give `capacity_wait_s` on batch and nothing on local."""
+        args = self.ARGSETS["the drivers' defaults"]
+        self.assertEqual(self.shared("batch", args)[0]["batch"],
+                         {"runner_version_check": "warn", "capacity_wait_s": 600.0})
+        self.assertNotIn("batch", self.shared("local", args)[0])
+
+    def test_units_keep_point_order_and_take_the_timeout_from_args(self):
+        request, files = self.shared("batch", self.ARGSETS["a zero wait"])
+        self.assertEqual([u["id"] for u in request["decks"]], list(self.POINTS))
+        self.assertEqual({u["timeout_s"] for u in request["decks"]}, {900})
+        self.assertEqual(list(files), [f"units/{p}/deck.spice" for p in self.POINTS])
+        self.assertNotIn("capacity_wait_s", request["batch"])
+
+    def test_an_empty_point_list_gives_an_empty_deck_list_and_no_files(self):
+        args = self.ARGSETS["the drivers' defaults"]
+        request, files = sim_common.deck_request_from_points(
+            [], lambda point, timeout: self.fail(f"unit_fn called for {point!r}"),
+            "local", make_pdk(), args)
+        self.assertEqual((request["decks"], files), ([], {}))
+        self.assertNotIn("batch", request)
+
+
+class BuildLoopIsDeclaredOnce(unittest.TestCase):
+    def test_no_runner_calls_deck_request_itself(self):
+        """The guard against a fourth copy: a `decks[]` runner hands its points to
+        `deck_request_from_points()`; the loop around `deck_request()` lives there only."""
+        offenders = [f"{rel}:{n}: {line.strip()}"
+                     for rel, src in runner_sources().items()
+                     for n, line in enumerate(src.splitlines(), start=1)
+                     if re.search(r"(?<![A-Za-z_])deck_request\(", line)]
+        self.assertEqual(offenders, [],
+                         "a runner calls sim_common.deck_request() itself instead of "
+                         "sim_common.deck_request_from_points():\n  " + "\n  ".join(offenders))
+
+    def test_every_runner_using_the_shared_loop_is_loaded_here(self):
+        """A fourth deck-transport runner joins this file's loaded runners or fails here,
+        so its own `deck_unit` differences get the coverage the first three have."""
+        using = {rel for rel, src in runner_sources().items() if "deck_request_from_points(" in src}
+        loaded = {Path(m.__file__).resolve().relative_to(REPO / "sim").as_posix() for m in (OP, PNP, EA)}
+        self.assertEqual(using, loaded,
+                         "a runner builds its request through deck_request_from_points() but is "
+                         "not loaded in this file, or vice versa:\n  "
+                         + "\n  ".join(sorted(using ^ loaded)))
 
 
 # ---------------------------------------------------------------------------
