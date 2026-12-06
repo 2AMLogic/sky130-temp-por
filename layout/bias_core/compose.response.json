@@ -13,7 +13,7 @@
     "x0": -332.75,
     "y0": -50.3,
     "x1": 5535.37,
-    "y1": 165.17000000000002
+    "y1": 165.17
   },
   "ports": [
     {
@@ -89,7 +89,7 @@
         "x0": -6.5,
         "y0": 94.0,
         "x1": 87.965,
-        "y1": 165.17000000000002
+        "y1": 165.17
       },
       "orientation": "none",
       "placed_cell_name": "mirror_amp__bias_core_mirror_amp",
@@ -101,7 +101,7 @@
       "generator": null,
       "cell_name": "bias_core_xq1_xqr",
       "source_path": "../bias_core_xq1_xqr/bias_core_xq1_xqr.gds",
-      "source_digest": "sha256:bae9234d5a6b26876803976ee31b3a3317af061904a599f24befbd7e8d5589f1",
+      "source_digest": "sha256:b342464efd3bddeb1bf861521aef308330f0e1b0bd4b2b7ff0df12b4d54babe1",
       "offset_um": {
         "x": 150.0,
         "y": 100.0
@@ -122,7 +122,7 @@
       "generator": null,
       "cell_name": "bias_core_pnp8_leg",
       "source_path": "../bias_core_pnp8_leg/bias_core_pnp8_leg.gds",
-      "source_digest": "sha256:10623e3b7d36b09c086ee90780140653abb5243aad1175ba1a8148bb4f2ce222",
+      "source_digest": "sha256:c51c5a34d2a0b5ec5606e159ba7b95ba3be5db5a4b58a3498bc99d60a0f5ec35",
       "offset_um": {
         "x": 200.0,
         "y": 100.0
@@ -173,7 +173,7 @@
         "x0": 5443.5,
         "y0": 94.0,
         "x1": 5529.99,
-        "y1": 143.17000000000002
+        "y1": 143.17
       },
       "orientation": "none",
       "placed_cell_name": "settle_flag__bias_core_settle_flag",
@@ -215,7 +215,7 @@
         "x0": -100.0,
         "y0": 9.915,
         "x1": -98.5,
-        "y1": 10.084999999999999
+        "y1": 10.085
       },
       "orientation": "none",
       "placed_cell_name": "stub_VDD__promo_stub",
@@ -236,7 +236,7 @@
         "x0": -104.0,
         "y0": 13.915,
         "x1": -102.5,
-        "y1": 14.084999999999999
+        "y1": 14.085
       },
       "orientation": "none",
       "placed_cell_name": "stub_VSS__promo_stub",
@@ -966,9 +966,9 @@
   },
   "warnings": [],
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
     "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130A",
@@ -976,7 +976,14 @@
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
       "ambiguous_sources": [
         "search root: ~/.volare"
-      ]
+      ],
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:02Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": null,
     "input": null

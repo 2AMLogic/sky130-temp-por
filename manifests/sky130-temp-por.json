@@ -8,11 +8,11 @@
     },
     "2": {
       "file": "manifests/attestations/item-2.json",
-      "content_hash": "sha256:75d4efd950229573e1bf5b0b5aa7e3c73e897a3e02675a90b51b9b1d915b7dcf"
+      "content_hash": "sha256:60701fabbff41726cb76412b9cb485fa12a499d6d68c8a7a94cf506063764224"
     },
     "3": {
       "file": "layout/temp_por_top/drc.json",
-      "content_hash": "sha256:9cb72633c130665766470dda2f789b68257223349ecd8d13e948e5218ae8f724"
+      "content_hash": "sha256:576e195ab9b2879a06270e698b8bb996e96f7199de8c5c9856d30e291943c11e"
     },
     "4": {
       "file": "layout/temp_por_top/lvs.json"
@@ -76,7 +76,7 @@
     "11": [
       {
         "file": "layout/temp_por_top/erc.json",
-        "content_hash": "sha256:9cb72633c130665766470dda2f789b68257223349ecd8d13e948e5218ae8f724"
+        "content_hash": "sha256:576e195ab9b2879a06270e698b8bb996e96f7199de8c5c9856d30e291943c11e"
       },
       {
         "file": "layout/temp_por_top/lvs.json"

@@ -13,7 +13,7 @@
     "x0": -5.0,
     "y0": -1.2750000000000001,
     "x1": 23.5,
-    "y1": 10.084999999999999
+    "y1": 10.085
   },
   "ports": [
     {
@@ -52,7 +52,7 @@
       "generator": "bjt_array",
       "cell_name": "pnp8",
       "source_path": "gen/array.gds",
-      "source_digest": "sha256:77703d978991f9d46dce36f9233d6a02ffab3c64f3f1c29a67739c26e4a3463a",
+      "source_digest": "sha256:6896809eba78368c3101532864e6b6ff2b5eb3638fe1f486481faccc34f517b0",
       "offset_um": {
         "x": 0.0,
         "y": 0.0
@@ -64,6 +64,7 @@
         "y1": 8.475
       },
       "orientation": "none",
+      "placed_cell_name": "array__pnp8",
       "abuts": []
     },
     {
@@ -81,9 +82,10 @@
         "x0": -5.0,
         "y0": 9.915,
         "x1": -3.5,
-        "y1": 10.084999999999999
+        "y1": 10.085
       },
       "orientation": "none",
+      "placed_cell_name": "stub_ec__promo_stub",
       "abuts": []
     },
     {
@@ -101,9 +103,10 @@
         "x0": 22.0,
         "y0": 8.915,
         "x1": 23.5,
-        "y1": 9.084999999999999
+        "y1": 9.085
       },
       "orientation": "none",
+      "placed_cell_name": "stub_vss__promo_stub",
       "abuts": []
     }
   ],
@@ -153,7 +156,7 @@
         }
       ],
       "routed": true,
-      "route_length_um": 40.76,
+      "route_length_um": 40.01,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -297,7 +300,7 @@
           "pins": [
             {
               "block": "array",
-              "port": "COLL_E"
+              "port": "Q5_B"
             },
             {
               "block": "stub_vss",
@@ -305,7 +308,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 8.380000000000004,
+          "route_length_um": 7.630000000000003,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -353,7 +356,7 @@
         }
       ],
       "routed": true,
-      "route_length_um": 47.86,
+      "route_length_um": 43.239999999999995,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -480,7 +483,7 @@
           "pins": [
             {
               "block": "array",
-              "port": "Q3_E"
+              "port": "Q7_E"
             },
             {
               "block": "stub_ec",
@@ -488,7 +491,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 14.32,
+          "route_length_um": 9.7,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -526,15 +529,24 @@
   },
   "warnings": [],
   "provenance": {
-    "klt_version": "0.7.1.dev1610+g758c6e224053",
-    "klayout_version": "0.30.12",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130A",
       "source": "search root: ~/.ciel",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
       "ambiguous_sources": [
         "search root: ~/.volare"
-      ]
+      ],
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:02Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": null,
     "input": null
