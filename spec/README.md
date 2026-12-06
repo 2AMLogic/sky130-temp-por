@@ -11,7 +11,7 @@
   decision itself). The table below is the index of every `DR-*.md` file;
   the status is copied from each file's own `Status` line, and the last
   column names the README target-specification row(s) the record addresses.
-  `DR-004` through `DR-009` are all `proposed` recommendations awaiting the
+  `DR-004` through `DR-010` are all `proposed` recommendations awaiting the
   two-key ceremony (see [`ratification/`](../ratification/)) — none of them
   is ratified.
 
@@ -26,6 +26,7 @@
   | [`DR-007`](decision-records/DR-007-temp-core-accuracy-recommendation.md) | `temp_core` accuracy (`[TBD-1]`): the 3-sigma mismatch figure is real; recommended design change and a provisional budget | `proposed` (recommendation only; ratification is the two-key ceremony) | Temperature error, untrimmed `[TBD-1]` (both the untrimmed and 1-point-trim columns) |
   | [`DR-008`](decision-records/DR-008-relocate-ratified-target-spec-rows.md) | Relocate the two ratified target-spec rows (1 and 6) from README.md to `spec/target-spec.md` so README prose edits stop staling item 10 | `proposed` (restructure only; changes no value or row status; does not self-ratify) | rows 1 and 6 — location only |
   | [`DR-009`](decision-records/DR-009-operating-range-row-check.md) | How the two ratified range rows are checked: `bias_core` cold-start branch selection and settling at each range endpoint, declared to `klt` with `limits` and `spec_row` (`sim/dr003-rows-startup-check/`) | `proposed` (a verification reading; changes no value or row status; does not self-ratify) | rows 1 and 6 — the check each is read by, no value change |
+  | [`DR-010`](decision-records/DR-010-por-iq-quoting-condition-and-temp-iq-definition.md) | por-iq quoting condition and temp-iq definition after the 2026-12-06 operator ruling (`fixed-core`): por-iq at a fixed in-reset VDD with natural reset and no reset clamp, temp-iq as the released `temp_core` supply current; with the first natural-reset measurement (`sim/iq-top/records/20261206-212751-d4cda11a`, issue #618) | `proposed` (records the ruling and its measurement; chooses no VDD and proposes no value; does not self-ratify) | Iq (block total): `[TBD-4]` por-iq (condition ruled, VDD value the integrator's) and `[TBD-5]` temp-iq (definition ruled) — supersedes DR-006 §6.4 for those two rows only; `[TBD-6]` stays with DR-006 |
 - [`ratification/`](../ratification/) — the two-key ratification process
   (`market-key`, `ee-key`) `DR-003`'s recommendation and any future
   `target-spec.md` ratification goes through.
