@@ -11,6 +11,8 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-05
 
+- **PR #642**: refactor(sim): share the deck-request build loop across deck-transport drivers
+- **Issue #641** (closed): Share the deck-request build loop across deck-transport drivers
 - **PR #639**: chore(loom): resync installed Loom to v0.20.92
 
 ### 2026-12-04
