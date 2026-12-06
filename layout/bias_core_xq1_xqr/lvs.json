@@ -20,7 +20,7 @@
   "options": {
     "combine_devices": false,
     "combine_devices_per_circuit": null,
-    "combine_devices_max_attempts": 5,
+    "combine_devices_max_attempts": 25,
     "flatten_layout": false,
     "flatten_reference": false,
     "netgen_setup": null,
@@ -43,7 +43,8 @@
       "VPWR",
       "VSS"
     ],
-    "finfet_bulk": null
+    "finfet_bulk": null,
+    "normalize_stacks": false
   },
   "hints_applied": null,
   "constant_nets_applied": null,
@@ -57,18 +58,26 @@
     "expected_nets": null,
     "unchecked_expected_pins": [],
     "excluded_pins": [],
+    "well_pin_method": null,
+    "substrate_pin_method": null,
     "findings": [],
     "finding_count": 0
   },
   "body_verification": {
-    "status": "verified",
-    "reason": null,
+    "status": "unchecked",
+    "reason": "no MOS device was eligible for the body check: the layout's top circuit extracted no 'nfet' or 'pfet' device, under either the deck's generic class names or their compare_mos_flavour-suffixed variants (e.g. 'nfet__<flavour>'), so there was no body terminal to inspect and this run verified nothing about the device bodies",
     "device_classes": [],
     "device_count": 0,
+    "inspected_count": 0,
     "findings": [],
     "finding_count": 0
   },
+  "top_level_pin_anchoring": {
+    "enabled": false,
+    "anchored_pin_count": 0
+  },
   "device_parameter_coverage": [],
+  "mismatches_omitted": false,
   "mismatch_count": 1,
   "error_count": 0,
   "category_counts": {
@@ -92,6 +101,17 @@
       "matched": 3
     }
   },
+  "pin_set_difference": {
+    "deck_synthesized_layout_pins": [],
+    "layout_only_pins": [],
+    "layout_only_pins_count": 0,
+    "layout_only_pins_truncated": false,
+    "reference_only_pins": [],
+    "reference_only_pins_count": 0,
+    "reference_only_pins_truncated": false
+  },
+  "ignored_layers": [],
+  "warnings": [],
   "device_classes": [
     "nfet",
     "pfet",
@@ -113,19 +133,26 @@
     "engine_version": "0.30.14",
     "netgen_binary": null,
     "layout_sha256": "7c2ab0a05a8c458513ed6b0fd8801d51595cfcb79e69bd9b7cd828c2a9117c78",
+    "layout_netlist_closure": [
+      {
+        "path": "layout/bias_core_xq1_xqr/bias_core_xq1_xqr.spice",
+        "scope": "repo",
+        "sha256": "7c2ab0a05a8c458513ed6b0fd8801d51595cfcb79e69bd9b7cd828c2a9117c78"
+      }
+    ],
     "reference_sha256": "80844212e289578b042b336e66ddfa33995657d868ec6b433d3c21d1d28b0405",
     "extracted_netlist": null
   },
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
     "klayout_version": "0.30.14",
     "pdk": null,
     "deck": {
       "name": "sky130",
-      "content_hash": "sha256:36027b82e3b16075e72b8e21775cde47ba7d08b7636efa4b73e9c34732a28efd",
-      "released": true
+      "content_hash": "sha256:cd1b585b69182eb6f9c540b988208779842f9431589af6598e9f3cb8391e4135",
+      "released": false
     },
     "input": {
       "content_hash": "sha256:7c2ab0a05a8c458513ed6b0fd8801d51595cfcb79e69bd9b7cd828c2a9117c78",
@@ -160,17 +187,23 @@
   "net_correspondence": [
     {
       "layout": "ER",
+      "layout_id": 1,
       "reference": "ER",
+      "reference_id": 1,
       "pin": true
     },
     {
       "layout": "NA",
+      "layout_id": 0,
       "reference": "NA",
+      "reference_id": 0,
       "pin": true
     },
     {
       "layout": "VSS",
+      "layout_id": 2,
       "reference": "VSS",
+      "reference_id": 2,
       "pin": true
     }
   ]

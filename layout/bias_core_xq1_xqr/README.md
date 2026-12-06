@@ -191,3 +191,23 @@ contain PR
 [#2320](https://github.com/2AMLogic/klayout-tools/pull/2320)'s fix
 (`ba1039d4`). See `layout/bias_core_pnp8_leg/README.md`'s own "Upstream
 status" section for the full #1894 → #2008 → #2312 write-up.
+
+## Regeneration at the `difftap.10` pin (issue #643)
+
+Regenerated at klt `ae519b7923a1` (`0.10.1.dev489+gae519b7923a1`,
+`layout/pdk.json`'s pin). The generator now draws the shared base well
+0.20 um past the base-tie taps; it drew 0.15 um, where sky130 `difftap.10`
+-- checked by this deck as `tap.enclosed.nwell.1` -- asks for 0.18 um. The
+well is the only geometry that changed (it grows 0.05 um per side); bbox,
+ports and routing are unchanged, so the hand-declared `ports[]` in
+`layout/bias_core/cell.json` needed no re-sync.
+
+- **`klt drc --deck sky130`: clean, 0 violations over 42 rules**,
+  `tap.enclosed.nwell.1` among them. The stream committed at `0.9.2` reads
+  5 findings of that rule.
+- **`klt extract`: 2 devices, 3 nets**, unchanged.
+- **`klt lvs` against `reference.spice`: `match`** -- 2/2 devices, 3/3
+  nets, 3/3 pins, the same `counts` and the same `PNP` scope (`NE` only)
+  as before. The newer envelope reports `body_verification` as `unchecked`
+  ("no MOS device was eligible"), where `0.9.2` wrote `verified` with
+  nothing inspected.

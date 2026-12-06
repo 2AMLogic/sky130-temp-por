@@ -5,14 +5,13 @@
 * pin CTAT
 * pin EN,RESETn
 * pin IBIAS,ibias
-* pin NC,ec
 * pin POR_RAW
 * pin PTAT
 * pin VDD,vdd
 * pin VREF,vref
 * pin VSS,vss
-.SUBCKT temp_por_top BIAS_OK|bias_ok CTAT EN|RESETn IBIAS|ibias NC|ec POR_RAW
-+ PTAT VDD|vdd VREF|vref VSS|vss
+.SUBCKT temp_por_top BIAS_OK|bias_ok CTAT EN|RESETn IBIAS|ibias POR_RAW PTAT
++ VDD|vdd VREF|vref VSS|vss
 * cell instance bias__bias_core_1 r0 *1 0,0
 Xbias__bias_core_1 VSS|vss VDD|vdd BIAS_OK|bias_ok VREF|vref IBIAS|ibias
 + bias__bias_core
@@ -23,7 +22,7 @@ Xcmp__por_comparator_1 VSS|vss BIAS_OK|bias_ok IBIAS|ibias VREF|vref POR_RAW
 Xpor__por_output_chain_1 VSS|vss IBIAS|ibias POR_RAW EN|RESETn VDD|vdd
 + por__por_output_chain
 * cell instance temp__temp_core_1 r0 *1 0,0
-Xtemp__temp_core_1 VSS|vss EN|RESETn IBIAS|ibias PTAT CTAT VDD|vdd NC|ec
+Xtemp__temp_core_1 VSS|vss EN|RESETn IBIAS|ibias PTAT CTAT VDD|vdd
 + temp__temp_core
 .ENDS temp_por_top
 
@@ -34,9 +33,8 @@ Xtemp__temp_core_1 VSS|vss EN|RESETn IBIAS|ibias PTAT CTAT VDD|vdd NC|ec
 * pin PTAT
 * pin CTAT
 * pin VDD|vdd
-* pin NC|ec
 .SUBCKT temp__temp_core VSS\x7cvss EN\x7cRESETn IBIAS\x7cibias PTAT CTAT
-+ VDD\x7cvdd NC\x7cec
++ VDD\x7cvdd
 * device instance $1 r0 *1 0,0 nfet
 M$1 ENB EN\x7cRESETn VSS\x7cvss VSS\x7cvss nfet L=0.5U W=1U AS=0.42P AD=0.42P
 + PS=2.84U PD=2.84U

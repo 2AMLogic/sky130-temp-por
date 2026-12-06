@@ -9,7 +9,7 @@
   "dbu_um": 0.001,
   "netlist_path": "bias_core.spice",
   "netlist_sha256": "4ae40d166b55a1ac3dbc0acffd6da80f215139e03fdfdc68cbb4aea53d2ee409",
-  "netlist_normalized_sha256": "4319baed6dfadbcf5143ff4e5b2f1620071a456eb840a0fc735ea8546079f28e",
+  "netlist_normalized_sha256": "cb65ea2b18ccd2ce2408d608a6c4ab555b28b2e66dbe96fcbdff84244d0344df",
   "status": "extracted",
   "device_count": 51,
   "net_count": 27,
@@ -1073,7 +1073,7 @@
           "array_index": null
         },
         {
-          "cell": "bjt_array",
+          "cell": "pnp8__core",
           "array_index": null
         }
       ]
@@ -1097,7 +1097,7 @@
           "array_index": null
         },
         {
-          "cell": "bjt_array",
+          "cell": "pnp8__core",
           "array_index": null
         }
       ]
@@ -1153,7 +1153,7 @@
           "array_index": null
         },
         {
-          "cell": "bjt_array",
+          "cell": "pnp8__core",
           "array_index": null
         }
       ]
@@ -1177,7 +1177,7 @@
           "array_index": null
         },
         {
-          "cell": "bjt_array",
+          "cell": "pnp8__core",
           "array_index": null
         }
       ]
@@ -1201,7 +1201,7 @@
           "array_index": null
         },
         {
-          "cell": "bjt_array",
+          "cell": "pnp8__core",
           "array_index": null
         }
       ]
@@ -1225,7 +1225,7 @@
           "array_index": null
         },
         {
-          "cell": "bjt_array",
+          "cell": "pnp8__core",
           "array_index": null
         }
       ]
@@ -1249,7 +1249,7 @@
           "array_index": null
         },
         {
-          "cell": "bjt_array",
+          "cell": "pnp8__core",
           "array_index": null
         }
       ]
@@ -1273,7 +1273,7 @@
           "array_index": null
         },
         {
-          "cell": "bjt_array",
+          "cell": "pnp8__core",
           "array_index": null
         }
       ]
@@ -1618,6 +1618,7 @@
       "name": "BIAS_OK|bias_ok",
       "pin": true,
       "device_count": 3,
+      "structural_id": null,
       "net_id": 23,
       "pin_index": 0,
       "label_positions_um": [
@@ -1642,6 +1643,7 @@
       "name": "IBIAS|ibias",
       "pin": true,
       "device_count": 1,
+      "structural_id": null,
       "net_id": 26,
       "pin_index": 1,
       "label_positions_um": [
@@ -1661,7 +1663,8 @@
       "name": "N1",
       "pin": true,
       "device_count": 4,
-      "net_id": 18,
+      "structural_id": null,
+      "net_id": 16,
       "pin_index": 2,
       "label_positions_um": [
         {
@@ -1675,7 +1678,8 @@
       "name": "N2",
       "pin": true,
       "device_count": 4,
-      "net_id": 5,
+      "structural_id": null,
+      "net_id": 4,
       "pin_index": 3,
       "label_positions_um": [
         {
@@ -1704,7 +1708,8 @@
       "name": "NA",
       "pin": true,
       "device_count": 4,
-      "net_id": 10,
+      "structural_id": null,
+      "net_id": 15,
       "pin_index": 4,
       "label_positions_um": [
         {
@@ -1738,7 +1743,8 @@
       "name": "NB",
       "pin": true,
       "device_count": 3,
-      "net_id": 4,
+      "structural_id": null,
+      "net_id": 3,
       "pin_index": 5,
       "label_positions_um": [
         {
@@ -1762,7 +1768,8 @@
       "name": "NBG",
       "pin": true,
       "device_count": 4,
-      "net_id": 8,
+      "structural_id": null,
+      "net_id": 9,
       "pin_index": 6,
       "label_positions_um": [
         {
@@ -1776,6 +1783,7 @@
       "name": "NT",
       "pin": true,
       "device_count": 3,
+      "structural_id": null,
       "net_id": 27,
       "pin_index": 7,
       "label_positions_um": [
@@ -1790,7 +1798,8 @@
       "name": "NZ",
       "pin": true,
       "device_count": 2,
-      "net_id": 3,
+      "structural_id": null,
+      "net_id": 5,
       "pin_index": 8,
       "label_positions_um": [
         {
@@ -1804,7 +1813,8 @@
       "name": "PB",
       "pin": true,
       "device_count": 9,
-      "net_id": 22,
+      "structural_id": null,
+      "net_id": 21,
       "pin_index": 9,
       "label_positions_um": [
         {
@@ -1843,7 +1853,8 @@
       "name": "PG",
       "pin": true,
       "device_count": 8,
-      "net_id": 21,
+      "structural_id": null,
+      "net_id": 20,
       "pin_index": 10,
       "label_positions_um": [
         {
@@ -1877,7 +1888,8 @@
       "name": "VDD|vdd",
       "pin": true,
       "device_count": 33,
-      "net_id": 6,
+      "structural_id": null,
+      "net_id": 22,
       "pin_index": 11,
       "label_positions_um": [
         {
@@ -1931,6 +1943,7 @@
       "name": "VREF|vref",
       "pin": true,
       "device_count": 2,
+      "structural_id": null,
       "net_id": 25,
       "pin_index": 12,
       "label_positions_um": [
@@ -1955,6 +1968,7 @@
       "name": "VSS|vss",
       "pin": true,
       "device_count": 55,
+      "structural_id": null,
       "net_id": 28,
       "pin_index": 13,
       "label_positions_um": [
@@ -2024,7 +2038,8 @@
       "name": "ec",
       "pin": true,
       "device_count": 9,
-      "net_id": 11,
+      "structural_id": null,
+      "net_id": 7,
       "pin_index": 14,
       "label_positions_um": [
         {
@@ -2053,6 +2068,7 @@
       "name": "er",
       "pin": true,
       "device_count": 2,
+      "structural_id": null,
       "net_id": 2,
       "pin_index": 15,
       "label_positions_um": [
@@ -2077,7 +2093,8 @@
       "name": "ks1",
       "pin": true,
       "device_count": 3,
-      "net_id": 16,
+      "structural_id": null,
+      "net_id": 14,
       "pin_index": 16,
       "label_positions_um": [
         {
@@ -2091,7 +2108,8 @@
       "name": "ks2",
       "pin": true,
       "device_count": 3,
-      "net_id": 15,
+      "structural_id": null,
+      "net_id": 13,
       "pin_index": 17,
       "label_positions_um": [
         {
@@ -2105,7 +2123,8 @@
       "name": "ks3",
       "pin": true,
       "device_count": 3,
-      "net_id": 14,
+      "structural_id": null,
+      "net_id": 12,
       "pin_index": 18,
       "label_positions_um": [
         {
@@ -2119,7 +2138,8 @@
       "name": "ks4",
       "pin": true,
       "device_count": 3,
-      "net_id": 13,
+      "structural_id": null,
+      "net_id": 11,
       "pin_index": 19,
       "label_positions_um": [
         {
@@ -2133,6 +2153,7 @@
       "name": "nbtop",
       "pin": true,
       "device_count": 3,
+      "structural_id": null,
       "net_id": 1,
       "pin_index": 20,
       "label_positions_um": [
@@ -2162,7 +2183,8 @@
       "name": "nkg",
       "pin": true,
       "device_count": 4,
-      "net_id": 20,
+      "structural_id": null,
+      "net_id": 19,
       "pin_index": 21,
       "label_positions_um": [
         {
@@ -2196,7 +2218,8 @@
       "name": "nkm",
       "pin": true,
       "device_count": 4,
-      "net_id": 12,
+      "structural_id": null,
+      "net_id": 10,
       "pin_index": 22,
       "label_positions_um": [
         {
@@ -2210,7 +2233,8 @@
       "name": "nokl",
       "pin": true,
       "device_count": 4,
-      "net_id": 9,
+      "structural_id": null,
+      "net_id": 18,
       "pin_index": 23,
       "label_positions_um": [
         {
@@ -2224,7 +2248,8 @@
       "name": "noko",
       "pin": true,
       "device_count": 4,
-      "net_id": 17,
+      "structural_id": null,
+      "net_id": 8,
       "pin_index": 24,
       "label_positions_um": [
         {
@@ -2238,7 +2263,8 @@
       "name": "nokx",
       "pin": true,
       "device_count": 6,
-      "net_id": 19,
+      "structural_id": null,
+      "net_id": 17,
       "pin_index": 25,
       "label_positions_um": [
         {
@@ -2267,6 +2293,7 @@
       "name": "tok",
       "pin": true,
       "device_count": 3,
+      "structural_id": null,
       "net_id": 24,
       "pin_index": 26,
       "label_positions_um": [
@@ -2280,11 +2307,11 @@
   ],
   "warnings": [
     "promoted 12 net(s) to top-level pins from label(s) found only below the top cell (inside instanced sub-cells): N1, NBG, NT, NZ, ks1, ks2, ks3, ks4, nkm, nokl, noko, tok -- these are internal nodes once instanced; pass top_cell_pins_only (--top-cell-pins) to keep them internal (issue #291)",
-    "net 'BIAS_OK|bias_ok' merges 2 distinct labels (BIAS_OK, bias_ok) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); this usually means two differently-named nets were shorted together in the layout -- see docs/cli/extract.md's 'Merged net labels' section.",
-    "net 'IBIAS|ibias' merges 2 distinct labels (IBIAS, ibias) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); this usually means two differently-named nets were shorted together in the layout -- see docs/cli/extract.md's 'Merged net labels' section.",
-    "net 'VDD|vdd' merges 2 distinct labels (VDD, vdd) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); this usually means two differently-named nets were shorted together in the layout -- see docs/cli/extract.md's 'Merged net labels' section.",
-    "net 'VREF|vref' merges 2 distinct labels (VREF, vref) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); this usually means two differently-named nets were shorted together in the layout -- see docs/cli/extract.md's 'Merged net labels' section.",
-    "net 'VSS|vss' merges 2 distinct labels (VSS, vss) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); this usually means two differently-named nets were shorted together in the layout -- see docs/cli/extract.md's 'Merged net labels' section.",
+    "net 'BIAS_OK|bias_ok' merges 2 distinct labels (BIAS_OK, bias_ok) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); the labels differ only in letter case, so this is usually one pin labelled twice. With --pins/--def-pins declaring one spelling, --rename-declared-pins renames the net to the declared name and records the alias in pin_renames.renamed -- see docs/cli/extract.md's 'Merged net labels' section.",
+    "net 'IBIAS|ibias' merges 2 distinct labels (IBIAS, ibias) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); the labels differ only in letter case, so this is usually one pin labelled twice. With --pins/--def-pins declaring one spelling, --rename-declared-pins renames the net to the declared name and records the alias in pin_renames.renamed -- see docs/cli/extract.md's 'Merged net labels' section.",
+    "net 'VDD|vdd' merges 2 distinct labels (VDD, vdd) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); the labels differ only in letter case, so this is usually one pin labelled twice. With --pins/--def-pins declaring one spelling, --rename-declared-pins renames the net to the declared name and records the alias in pin_renames.renamed -- see docs/cli/extract.md's 'Merged net labels' section.",
+    "net 'VREF|vref' merges 2 distinct labels (VREF, vref) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); the labels differ only in letter case, so this is usually one pin labelled twice. With --pins/--def-pins declaring one spelling, --rename-declared-pins renames the net to the declared name and records the alias in pin_renames.renamed -- see docs/cli/extract.md's 'Merged net labels' section.",
+    "net 'VSS|vss' merges 2 distinct labels (VSS, vss) onto one net -- KLayout joins multiple labels found on the same electrical net (as '|' here and in the written netlist, matching NetlistSpiceWriter's own node-name escaping); the labels differ only in letter case, so this is usually one pin labelled twice. With --pins/--def-pins declaring one spelling, --rename-declared-pins renames the net to the declared name and records the alias in pin_renames.renamed -- see docs/cli/extract.md's 'Merged net labels' section.",
     "2 drawn capacitors ('sky130_fd_pr__model__cap_mim') written as a fixed-value 'C' card (the deck's nominal area+perimeter value) -- PDK process corners (e.g. mimcap_ff/mimcap_ss) do not apply to it, so schematic-vs-extracted deltas at non-typical corners include a capacitor-corner term; pass --pdk to bind the PDK capacitor subcircuit instead. See docs/cli/extract.md's 'SPICE model binding' section.",
     "1 layer (95/20) carrying 39 shapes is outside 'sky130' deck's connectivity graph -- this geometry is invisible to extraction, so a net routed only through it extracts as multiple disconnected nets instead of one, which will silently mismatch a downstream `klt lvs` reference netlist -- see ignored_layers[] for the full per-layer shape counts. See docs/cli/extract.md's 'ignored_layers' field documentation."
   ],
@@ -2335,6 +2362,13 @@
   "unbiased_pmos_body_nets": [],
   "single_terminal_nets": [],
   "dead_metal": [],
+  "dead_metal_omitted": false,
+  "dead_metal_summary": {
+    "clusters": 0,
+    "shapes": 0,
+    "area_um2": 0.0,
+    "by_layer": []
+  },
   "matched_device_groups": [],
   "def_pin_promotion": null,
   "pin_renames": null,
@@ -2346,20 +2380,21 @@
   "probes": [],
   "pdk": null,
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
     "klayout_version": "0.30.14",
     "pdk": null,
     "deck": {
       "name": "sky130",
-      "content_hash": "sha256:36027b82e3b16075e72b8e21775cde47ba7d08b7636efa4b73e9c34732a28efd",
-      "released": true
+      "content_hash": "sha256:cd1b585b69182eb6f9c540b988208779842f9431589af6598e9f3cb8391e4135",
+      "released": false
     },
     "input": {
-      "content_hash": "sha256:b974a0a62b11d7a35d5cd76b0f17d476262e9c94d60f208936bc6533c1474673",
+      "content_hash": "sha256:3c81a956f53507e8021f2e9ec9dbbeba97d66065e5dfbca8c7053fa2e50d760a",
       "role": "layout"
-    }
+    },
+    "klayout_version_mismatch": true
   },
   "parasitics": null,
   "spef_path": null,
@@ -2371,14 +2406,17 @@
   },
   "timing": {
     "stages": {
-      "read_layout": 0.001,
+      "read_layout": 0.002,
+      "l2n_extract_netlist": 0.015,
       "device_extraction": 0.057,
       "diagnostics": 0.0,
+      "unsupported_devices": 0.0,
+      "unmodeled_marker_diagnostic": 0.0,
       "netlist_write": 0.001,
       "netlist_hash": 0.0,
-      "netlist_normalized_hash": 0.001
+      "netlist_normalized_hash": 0.002
     },
-    "total_seconds": 0.088,
+    "total_seconds": 0.105,
     "unattributed_seconds": 0.028
   }
 }

@@ -29,6 +29,15 @@ relaxed; nothing here edits existing records.
 > stays `unmet` until #454's signoff has a passing block-level report. The
 > `status: error` files below stay verbatim as the historical record.
 
+> **Staleness note (#643).** Every record under `records/` extracted the
+> pre-#643 stream `sha256:9cb72633…` (154 devices, 71 nets); the current
+> `../temp_por_top.gds` is `sha256:576e195a…1943c11e`, re-rendered at the
+> layout pin for sky130 `difftap.10`. Device and net counts are unchanged --
+> the geometry differences are the three `bjt_array` base wells, the
+> `temp_core` resistor end contacts and the router legs landing on those
+> ports -- but the parasitic deltas below were not measured against it. PEX
+> was **not** re-run for #643.
+
 ## What is here
 
 | file | what |

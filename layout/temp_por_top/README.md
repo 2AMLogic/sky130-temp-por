@@ -16,8 +16,9 @@ them in a left-hand channel, one metal plane per crossing net:
 VDD, VSS, RESETn, PTAT and CTAT are declared as top-level pins. No padring,
 seal ring or other chip-level structure (out of scope).
 
-Reproduce (klt `0.9.2`, commit `046ba74652fc`, `layout/pdk.json`'s
-`klt_commit_pin`):
+Reproduce (klt `0.10.1.dev489+gae519b7923a1`, commit `ae519b7923a1`,
+`layout/pdk.json`'s `klt_commit_pin` since #643; `0.9.2` / `046ba74652fc`
+before it):
 
     python3 layout/bin/compose-cell.py layout/temp_por_top/cell.json --check
 
@@ -109,3 +110,47 @@ Items 3, 4 and 11 of the signoff manifest cite this block's `drc.json`,
 Recomposed from the re-rendered `bias_core` (new `XMOKH`; `BIAS_OK` pin at `y=130.0`) with
 `klt 0.9.2`: DRC clean, `klt erc` clean, LVS `match` 154/154 devices, 71/71 nets (was 153/153 with no
 `XMOKH`). The item-2 attestation, manifest pins and signoff report were re-rendered with it.
+
+## Re-render at the `difftap.10` pin (issue #643)
+
+`layout/pdk.json` moved to the git commit `ae519b7923a1`
+(`0.10.1.dev489+gae519b7923a1`, KLayout `0.30.14`), the earliest klt build
+that draws the `bjt_array` base well 0.20 um past its base-tie taps and
+checks sky130 `difftap.10` as `tap.enclosed.nwell.1` (0.18 um asked). The
+re-rendered `bias_core` and `temp_core` streams were placed unchanged: the
+top's bbox, ports and 13 route legs are identical to the #473 render.
+
+- **DRC: clean, 0 violations over 115 rules**, `tap.enclosed.nwell.1`
+  among them. The stream committed at `0.9.2` reads 28 findings under this
+  deck (15 under `bias__bias_core`, 13 under `temp__temp_core`).
+- **ERC: `erc_status: clean`, 0 findings**, re-run as `klt erc <gds> <spec>
+  --deck sky130`; the `NT` two-island declaration and both well ties are
+  unchanged, and the 52 substrate bodies are the same set.
+- **LVS: `match`, 154/154 devices, 71/71 nets.** One count moved:
+  `counts.pins` 10 -> 9. The label-promoted sub-circuit pin `NC|ec` on
+  `temp__temp_core` (the placed `pnp8_leg` emitter net) is no longer a
+  top-level pin; this build keeps it internal to the `temp__temp_core`
+  instance, still paired with the reference's `TEMP_NC`. It was never a
+  designed top-level pin (those
+  are VDD, VSS, RESETn, PTAT and CTAT), and no device or net correspondence
+  changes. The envelope also carries fields `0.9.2` did not write: a
+  `pin_set_difference` diagnostic naming 7 layout-only and 3 reference-only
+  pin spellings (`VDD|VDD` vs `VDD`, `EN|RESETN` vs `RESETN`; `BIAS_OK`,
+  `IBIAS`, `POR_RAW` and `VREF` are top-level layout pins the reference
+  subckt does not declare), `body_verification` (115 devices inspected,
+  `verified`), a 4-entry `device_parameter_coverage`, an empty `warnings`
+  list, and a `dead_metal_summary` (`0.9.2` reported none: 12 li1
+  clusters, 10.79 um2). `extract.json` reports `pin_count` 9.
+
+`temp_core` is 3.54 um wider at this build (the `res_array` end-contact
+extension described in `layout/README.md`); the top's right edge stays
+where the un-re-rendered `por_comparator` sets it, 7998.47 um. The item-2
+attestation, the manifest pins for items 2, 3 and 11, and the signoff
+report were re-rendered with this GDS (`sha256:576e195a…1943c11e`); the
+report itself is still rendered with the CI build, klt `0.9.2` (see
+`manifests/README.md`). The committed `pex/` records predate this stream
+and were not re-run.
+
+The pin contains klayout-tools#6185 (`89b2cc61a9c4`), so the 5 V `hvi`
+re-render above no longer waits on a klt release -- only on #467. Nothing
+was re-drawn for it here and the compare is still flavour-blind.
