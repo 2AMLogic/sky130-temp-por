@@ -289,23 +289,30 @@ part of the claim and travel with it):
   recorded checks are *not* cited — DRC is clean (0 violations), ERC clean
   (0 findings), and an LVS `match` (154/154 devices, 71/71 nets) with the
   native-Vt `XMASSIST` included and no exclusion (#453 re-rendered the top
-  from the current leaf streams at klt `0.9.2`; the compare stays
+  from the current leaf streams at klt `0.9.2`, and #643 re-rendered it
+  again at the layout pin `ae519b7923a1`; the compare stays
   flavour-blind, see item 4 below). See
   `layout/temp_por_top/README.md`.
 - **Item 3 — DRC clean: `met`** via `layout/temp_por_top/drc.json` (`status:
   clean`, 0 violations), pinned to
-  `content_hash sha256:746e20de…48157e5`, the sha256 of the committed
+  `content_hash sha256:576e195a…1943c11e`, the sha256 of the committed
   `layout/temp_por_top/temp_por_top.gds` the run executed on, so the
   citation is provably fresh against the current artifact (CI re-asserts
   this). T1 is block-scoped (#259), so this grades the block's own layout,
   not a sub-block. **Scope disclosure, per item 3's own claimant-enforced
   rule:** the graded coverage gaps are quoted verbatim in the committed
-  report's `citation.coverage` block: 9 drawn layers with no rule (the
-  pin-text purposes `67/5`…`72/5`, plus `66/13` `poly.res` and `82/44`,
-  `83/20`); the skipped rules are `angle`/`ongrid` checks for layers this
+  report's `citation.coverage` block: 8 drawn layers with no rule (the
+  pin-text purposes `67/5`…`72/5`, plus `82/44` and `83/20`; it was 9
+  before #643, which moved the DRC to a build that checks `66/13`); the
+  skipped rules are `angle`/`ongrid` checks for layers this
   stream does not draw plus the `capm2.*`/`met4.enclosing.capm2.1`
   second-MiM rules; and `deck_scope` lists the deck chapters the run was
-  measured inside. A `met` verdict here does not assert those gaps were
+  measured inside. The envelope's own `coverage` adds two disclosures at
+  this build: `unmodeled_notes` states that the deck does not check
+  nsdm/psdm implant enclosure of diffusion or tap, and `ct.1` joins
+  `unmodeled_rules` (`difftap.10` leaves it, now checked). The deck also
+  records `released: false`, because the pinned build is a post-tag commit.
+  A `met` verdict here does not assert those gaps were
   acceptable — it asserts the run was clean inside the coverage it had, and
   this README is where the gaps are disclosed.
 - **Item 4 — LVS clean: `met`** via `layout/temp_por_top/lvs.json`. The
@@ -318,11 +325,17 @@ part of the claim and travel with it):
   flavour-blind — the extracted netlist bins MOS generically, so the match
   proves the card's topology and `L`/`W`, not the native-Vt flavour binding
   itself; a flavoured compare additionally needs the 28 5 V devices drawn
-  with their `hvi` marker, blocked at this pin by
+  with their `hvi` marker, blocked when the leaves were rendered by
   [klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025)
   (fix merged after `0.9.2` in
   [klayout-tools PR #6185](https://github.com/2AMLogic/klayout-tools/pull/6185),
-  `89b2cc61a9c4`). It also
+  `89b2cc61a9c4` — an ancestor of the layout pin since #643, so only the
+  leaf re-render, #467, is left). Since #643 the envelope reports
+  `counts.pins` 9 (was 10) and a `pin_set_difference` block: the dropped
+  entry was a label-promoted sub-circuit pin, not a designed top-level pin,
+  and the block names pin *spellings* (`VDD|VDD` vs `VDD`,
+  `EN|RESETN` vs `RESETN`), not opens — see
+  `layout/temp_por_top/README.md`. It also
   carries disclosed warnings: the `PNP` compare is scoped to `NE`, so `AE`
   is not verified; the reference has `R=0`/`C=0` placeholders on the
   `res_xhigh_po` and MiM caps, so their values are not compared; and the
@@ -466,11 +479,12 @@ part of the claim and travel with it):
 - **Item 11 — Power delivery (structural): `met`**
   (#259, #260). It cites the block-level
   `layout/temp_por_top/erc.json` (pinned to the GDS
-  `sha256:746e20de…48157e5`, the same pin as item 3) and item 4's
+  `sha256:576e195a…1943c11e`, the same pin as item 3) and item 4's
   `layout/temp_por_top/lvs.json`. The ERC run uses the block-specific supply
   spec (`layout/temp_por_top/erc-supply-spec.json`, with the `NT` well tie
   for the `temp_core` nwells of `XMI1`/`XMI2`) and reports
-  `erc_status: clean`; at klt `0.9.2` it is run with `--deck sky130`, which
+  `erc_status: clean`; at the layout pin (klt `0.10.1.dev489+gae519b7923a1`
+  since #643, `0.9.2` before it) it is run with `--deck sky130`, which
   the build needs to decide substrate isolation for `erc.supply_short`
   (without the deck the check reports `substrate_isolation_undecidable` and
   this row goes `unmet`). VDD and VSS are each one island at the top. The LVS

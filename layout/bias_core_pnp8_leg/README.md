@@ -201,3 +201,29 @@ This repo's evidence is regenerated against `klt 0.6.0` (`c622e8addb36`), and si
 #81 against `main` @ `0ce8c64842d9` (`layout/pdk.json`'s pin); both
 contain that fix — verified by direct
 reproduction (the `match` above), not by trusting the closed status.
+
+## Regeneration at the `difftap.10` pin (issue #643)
+
+Regenerated at klt `ae519b7923a1` (`0.10.1.dev489+gae519b7923a1`,
+`layout/pdk.json`'s pin). As in `bias_core_xq1_xqr`, the shared base well
+now sits 0.20 um past the base-tie taps instead of 0.15 um (sky130
+`difftap.10`, checked as `tap.enclosed.nwell.1`, asks 0.18 um); that is
+the only change inside the array. Bbox and the two top-level ports (`ec`,
+`vss`) are unchanged, so the hand-declared `ports[]` in
+`layout/bias_core/cell.json` and `layout/temp_core/cell.json` needed no
+re-sync.
+
+**The router moved two legs.** This stream was last rendered under KLayout
+0.30.12, and the pinned build's `gen-compose` anchors the two stub escapes
+differently: `vss` leaves from `Q5_B` to `stub_vss.CONN` (7.63 um; was
+`COLL_E`, 8.38 um) and `ec` from `Q7_E` to `stub_ec.CONN` (9.70 um; was
+`Q3_E`, 14.32 um). The old li1 escapes are gone; every other leg, every
+endpoint and the whole `vss`/`ec` membership are the same.
+
+- **`klt drc --deck sky130`: clean, 0 violations over 42 rules**,
+  `tap.enclosed.nwell.1` among them. The stream committed at `0.9.2` reads
+  10 findings of that rule.
+- **`klt extract`: 8 devices, 2 nets**, unchanged.
+- **`klt lvs` against `reference.spice`: `match`** -- 8/8 devices, 2/2
+  nets, 2/2 pins, the same `counts` as before; `body_verification` is now
+  reported `unchecked` rather than vacuously `verified`.

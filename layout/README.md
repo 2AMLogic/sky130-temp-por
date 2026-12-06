@@ -16,6 +16,93 @@ regeneration shifted hand-declared sub-block ports in
 `layout/bias_core/cell.json`, which were re-synced to each sub-block's
 `compose.response.json` (otherwise `bias_core` LVS regressed to 45/50).
 
+## Evidence regenerated for sky130 `difftap.10` (issue #643)
+
+`layout/pdk.json`'s pin moved from `0.9.2` / `046ba74652fc` to the git
+commit `ae519b7923a1` (`0.10.1.dev489+gae519b7923a1`). That is the earliest
+upstream build carrying both halves of the fix: `klt gen bjt_array` drawing
+its base well 0.20 um past the base-tie taps instead of 0.15 um
+([klayout-tools#9052](https://github.com/2AMLogic/klayout-tools/pull/9052),
+merged as `9c7e7241c0c7`), and the curated sky130 deck checking
+`difftap.10` as `tap.enclosed.nwell.1`, which asks for 0.18 um
+([klayout-tools#9037](https://github.com/2AMLogic/klayout-tools/issues/9037),
+merged as `ae519b7923a1`). No tagged release contains either (`v0.10.0`
+predates both), so this pin is a commit, not a PyPI version: install it with
+`uvx --from "git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7" klt …`
+or a worktree venv, never by changing a shared host's `klt`.
+
+Checked against the new deck, the streams committed at the old pin read 15
+`tap.enclosed.nwell.1` edge pairs in `bias_core.gds` (5 in
+`bias_core_xq1_xqr`'s array, 10 in `bias_core_pnp8_leg`'s) and 28 in
+`temp_por_top.gds` (the same 15 plus 13 from `temp_core`: 3 in its own 1x1
+`bjt_array` and 10 in its placed `pnp8_leg`). All
+three `klt gen bjt_array` calls in the repo carry the defect, so all three
+streams were regenerated and every cell containing them re-composed
+bottom-up with `layout/bin/compose-cell.py` at the pin:
+
+| Cell | DRC | LVS |
+|---|---|---|
+| `bias_core_xq1_xqr` | clean, 0 violations (42 rules) | `match` 2/2 devices, 3/3 nets |
+| `bias_core_pnp8_leg` | clean, 0 violations (42 rules) | `match` 8/8, 2/2 |
+| `temp_core` | clean, 0 violations (98 rules) | `match` 48/48, 24/24 |
+| `bias_core` | clean, 0 violations (110 rules) | `match` 51/51, 27/27 |
+| `temp_por_top` | clean, 0 violations (115 rules) | `match` 154/154, 71/71 |
+
+`tap.enclosed.nwell.1` is among the rules checked on all five, and every
+`drc.json` is field-identical to the `0.9.2` evidence outside provenance
+and coverage. LVS is `match` everywhere with the same `status`,
+`mismatch_count` and `error_count`; `counts` is identical except at
+`temp_por_top`, where `counts.pins` moves 10 -> 9 because a label-promoted
+sub-circuit pin (`NC|ec` on `temp__temp_core`) is now scoped as an
+instance-internal net -- see `layout/temp_por_top/README.md`. The newer
+envelopes also carry fields `0.9.2` did not write (`pin_set_difference`,
+`device_parameter_coverage`, `dead_metal_summary`, an explicit `warnings`
+list), and report `body_verification` differently for the two PNP-only
+cells: `verified` at `0.9.2` with nothing inspected is now `unchecked`,
+"no MOS device was eligible for the body check". None of it changes a
+verdict.
+`compose-cell.py --check` reports "rebuild matches committed evidence" for
+each cell.
+
+**What else moved, stated plainly.** Each base well grows 0.05 um per side
+(measured with the rule's own expression, `nwell.enclosing_check((tap -
+uhvi) & nsdm, 180)`: 5 / 10 / 3 edge pairs on the old arrays, 0 on the new
+ones at 199 nm); no port or cell bbox changed in `bias_core_xq1_xqr` or
+`bias_core_pnp8_leg`, so the hand-declared `ports[]` in
+`layout/bias_core/cell.json` and `layout/temp_core/cell.json` needed no
+re-sync. Re-composing `temp_core` at this build also picked up two
+generator changes unrelated to `difftap.10`: `klt gen res_array`
+(`flavor: xhigh`) extends each end contact by 1.77 um (sky130 `licon.1c` /
+`li.5`), which moves the five resistor ports and grows the cell from
+2794.11 to 2797.65 um wide, and `klt gen cap_array` moves the MiM
+top-plate stub 0.5 um. `gen-compose` then re-drew the legs landing on those
+moved ports and the two stub escape legs of `bias_core_pnp8_leg` (now
+anchored on `Q5_B` / `Q7_E` instead of `COLL_E` / `Q3_E`, both shorter).
+`temp_core`'s compose response gains two placement-hint warnings (`cc`
+0.21 um from `rz`, under a generator's own `drc_hints.foreign_clearance_um`);
+the real DRC is clean.
+
+The other leaf streams were **not** regenerated and still record the build
+that produced them: `bias_core_mirror_amp`, `bias_core_passives`,
+`bias_core_settle_flag`, `bias_core_startup`, `por_comparator` and
+`por_output_chain`. Read-only `--check` runs at the new pin show no DRC,
+extract or LVS verdict drift for any of them; only `bias_core_passives` and
+`por_comparator` would grow their bbox (the same resistor/cap change), so
+they embed unchanged and clean in the re-composed parents.
+
+Refreshed with the redrawn GDS: `erc.json` for `bias_core` and
+`temp_por_top` (both still `erc_status: clean`, 0 findings, same islands),
+`bias_core/pad-island-census.json` (still `ok`, 15 nets one island each),
+the T1 item-2 attestation, the manifest pins and the signoff report (see
+`manifests/README.md`). Not refreshed, and now stale against the current
+streams: the `downstream-check.*` files of the regenerated cells and the
+append-only `pex/` records.
+
+The pin also contains [klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185)
+(`89b2cc61a9c4`), the 5 V `hvi` marker fix that #467 tracks. No leaf was
+re-rendered for it here and `compare_mos_flavour` stays off, so the marker
+statements below still describe the committed streams.
+
 ## `klt` version pin: the commit, not the semver, is authoritative (issue #51)
 
 `layout/pdk.json` carries two fields for the `klt` build this evidence was

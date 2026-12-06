@@ -336,3 +336,34 @@ through the substrate.
 `design/netlist/temp_core.spice`, so a VDD tap would contradict the schematic
 and break LVS. This is expected, not a missing tap; the spec's `ties[]` can only
 grade a well against a supply net.
+
+## Re-render at the `difftap.10` pin (issue #643)
+
+Re-composed at klt `ae519b7923a1` (`0.10.1.dev489+gae519b7923a1`,
+`layout/pdk.json`'s pin) for the same reason as the two PNP cells: `klt gen
+bjt_array` drew its base well 0.15 um past the base-tie taps where sky130
+`difftap.10`, checked as `tap.enclosed.nwell.1`, asks 0.18 um. This cell
+carries two of the repo's three `bjt_array` instances -- its own 1x1 `xq1`
+stage and the placed `bias_core_pnp8_leg` -- and read 13 findings under the
+new deck (3 and 10). Both wells now sit 0.20 um out.
+
+**Two unrelated generator changes came with the build.** `klt gen
+res_array` with `flavor: xhigh` now extends each end contact by 1.77 um
+along the body axis (sky130 `licon.1c` / `li.5`): the resistor `L` is
+unchanged, but every resistor is a longer unit with moved ports (`R0_A`
++0.885 um, `R0_B` +2.655 um in the block frame), and the cell grows from
+2794.11 to 2797.65 um wide (drawn extent x -10.0..2797.65, 2807.7 x 80.9 um).
+`klt gen cap_array` moves `C0_TOP` from (0, 13.71) to (0.25, 14.21).
+`gen-compose` re-drew the ten legs landing on those moved ports -- same
+endpoints, lengths moving by up to 5.1 um (`PTAT_TRIM`) -- while the 59
+`mos_array` and `guard_ring` gen outputs are byte-identical to the
+committed ones. The compose response gains two placement-hint warnings
+(`cc` now 0.21 um from `rz`, under the generators' own
+`drc_hints.foreign_clearance_um` of 0.40 um); the real DRC is clean.
+
+- **`klt drc --deck sky130`: clean, 0 violations over 98 rules**,
+  `tap.enclosed.nwell.1` among them.
+- **`klt extract`: 48 devices, 24 nets**, unchanged; only the five
+  `res_xhigh_po` instance coordinates moved (+1.77 um in x).
+- **`klt lvs`: `match`** -- 48/48 devices, 24/24 nets, 0 errors, the same
+  `counts` as before.

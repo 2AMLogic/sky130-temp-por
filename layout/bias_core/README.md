@@ -343,3 +343,24 @@ to the landed card. `temp_por_top` follows (154/154 devices, 71/71 nets).
 `bias_core`. Both existing post-layout variants extract only `por_comparator`, so they cannot
 show the bias-core parasitic effect; a new extracted-bias_core variant is tracked in a follow-up
 issue. No threshold claim is made for the re-rendered layout.
+
+## Re-render at the `difftap.10` pin (issue #643)
+
+`bias_core_xq1_xqr` and `bias_core_pnp8_leg` were regenerated at klt `ae519b7923a1`
+(`layout/pdk.json`'s pin) so their `bjt_array` base wells enclose the base-tie taps by 0.20 um
+(sky130 `difftap.10`, checked as `tap.enclosed.nwell.1`, asks 0.18 um), and this cell was
+re-composed with them. The other four sub-blocks are untouched since their last render.
+
+- **`klt drc --deck sky130`: clean, 0 violations over 110 rules**, `tap.enclosed.nwell.1`
+  among them. The stream committed at `0.9.2` reads 15 findings of that rule under this
+  deck: 5 under `xq1_xqr`, 10 under `pnp8_leg`.
+- **`klt extract`: 51 devices, 27 nets**; **`klt lvs`: `match` 51/51 devices, 27/27 nets**,
+  the same `counts` as before.
+- **`klt erc`: `erc_status: clean`**, 0 findings, same islands. **Pad-island census: `ok`**,
+  15 nets one island each. Both were re-run on the new GDS and pin it.
+
+Bbox, the ports and all 23 route legs are unchanged, so the hand-declared `ports[]` in
+`cell.json` needed no re-sync. The only geometry that moved inside this cell is within the
+two PNP blocks: their wells, and `pnp8_leg`'s two stub escape legs, which the pinned build's
+router draws from `Q5_B` and `Q7_E` instead of `COLL_E` and `Q3_E` (see
+`layout/bias_core_pnp8_leg/README.md`).
