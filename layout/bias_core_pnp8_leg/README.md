@@ -208,10 +208,12 @@ Regenerated at klt `ae519b7923a1` (`0.10.1.dev489+gae519b7923a1`,
 `layout/pdk.json`'s pin). As in `bias_core_xq1_xqr`, the shared base well
 now sits 0.20 um past the base-tie taps instead of 0.15 um (sky130
 `difftap.10`, checked as `tap.enclosed.nwell.1`, asks 0.18 um); that is
-the only change inside the array. Bbox and the two top-level ports (`ec`,
-`vss`) are unchanged, so the hand-declared `ports[]` in
-`layout/bias_core/cell.json` and `layout/temp_core/cell.json` needed no
-re-sync.
+the only change inside the array. The `ec` and `vss` ports keep their
+coordinates. The cell's `compose.response.json` still reports an upper edge
+of 10.085 um, but a rerouted stub now extends li1 and met1 to 10.210 um in
+the GDS. Both parent assemblies read the bounds from that stream. After
+placement, the upper edge is 110.210 um in `bias_core` and 6.180 um in
+`temp_core`.
 
 **The router moved two legs.** This stream was last rendered under KLayout
 0.30.12, and the pinned build's `gen-compose` anchors the two stub escapes

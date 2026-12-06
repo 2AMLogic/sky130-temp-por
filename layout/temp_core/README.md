@@ -357,9 +357,11 @@ unchanged, but every resistor is a longer unit with moved ports (`R0_A`
 `gen-compose` re-drew the ten legs landing on those moved ports -- same
 endpoints, lengths moving by up to 5.1 um (`PTAT_TRIM`) -- while the 59
 `mos_array` and `guard_ring` gen outputs are byte-identical to the
-committed ones. The compose response gains two placement-hint warnings
-(`cc` now 0.21 um from `rz`, under the generators' own
-`drc_hints.foreign_clearance_um` of 0.40 um); the real DRC is clean.
+committed ones. The compose response flags the 0.21 um gap between `cc`
+and `rz` in both directions. Reading the `pnp8` bounds from its GDS puts
+its lower edge at −5.305 um and its upper edge at 6.180 um. The reported
+gap from `pnp8` to `rz` is 0.39 um, below the resistor's 0.40 um
+clearance hint. The sky130 DRC reports zero violations.
 
 - **`klt drc --deck sky130`: clean, 0 violations over 98 rules**,
   `tap.enclosed.nwell.1` among them.

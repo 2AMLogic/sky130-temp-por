@@ -67,10 +67,13 @@ each cell.
 **What else moved, stated plainly.** Each base well grows 0.05 um per side
 (measured with the rule's own expression, `nwell.enclosing_check((tap -
 uhvi) & nsdm, 180)`: 5 / 10 / 3 edge pairs on the old arrays, 0 on the new
-ones at 199 nm); no port or cell bbox changed in `bias_core_xq1_xqr` or
-`bias_core_pnp8_leg`, so the hand-declared `ports[]` in
-`layout/bias_core/cell.json` and `layout/temp_core/cell.json` needed no
-re-sync. Re-composing `temp_core` at this build also picked up two
+ones at 199 nm). Both PNP cells keep their port positions and generator-reported
+bounding boxes. In `bias_core_pnp8_leg`, rerouting a stub raised the upper
+edge of the drawn metal from 10.085 to 10.210 um. Both `bias_core` and
+`temp_core` now read this instance's bounds from its GDS for placement and
+clearance checks.
+
+Re-composing `temp_core` at this build also picked up two
 generator changes unrelated to `difftap.10`: `klt gen res_array`
 (`flavor: xhigh`) extends each end contact by 1.77 um (sky130 `licon.1c` /
 `li.5`), which moves the five resistor ports and grows the cell from
@@ -78,9 +81,10 @@ generator changes unrelated to `difftap.10`: `klt gen res_array`
 top-plate stub 0.5 um. `gen-compose` then re-drew the legs landing on those
 moved ports and the two stub escape legs of `bias_core_pnp8_leg` (now
 anchored on `Q5_B` / `Q7_E` instead of `COLL_E` / `Q3_E`, both shorter).
-`temp_core`'s compose response gains two placement-hint warnings (`cc`
-0.21 um from `rz`, under a generator's own `drc_hints.foreign_clearance_um`);
-the real DRC is clean.
+In `temp_core`, the compose response flags the 0.21 um gap between `cc`
+and `rz` in both directions. Using the drawn bounds of `pnp8` also exposes
+a 0.39 um gap to `rz`, below its 0.40 um clearance hint. The sky130 DRC
+reports zero violations.
 
 The other leaf streams were **not** regenerated and still record the build
 that produced them: `bias_core_mirror_amp`, `bias_core_passives`,

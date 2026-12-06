@@ -1480,9 +1480,9 @@
       },
       "bbox_um": {
         "x0": 271.38,
-        "y0": -5.0,
+        "y0": -5.305,
         "x1": 299.88,
-        "y1": 6.055
+        "y1": 6.18
       },
       "orientation": "none",
       "placed_cell_name": "pnp8__bias_core_pnp8_leg",
@@ -10809,6 +10809,7 @@
     "block 'nwt_mpc3' is placed 0.00um from block 'mpc3' (strategy: explicit), closer than mpc3's own declared drc_hints.min_spacing_um of 0.40um",
     "block 'j_ptat_mpc3_u0_d' is placed 0.08um from block 'mpc3' (strategy: explicit), closer than mpc3's own declared drc_hints.min_spacing_um of 0.40um",
     "block 'cc' is placed 0.21um from block 'rz' (strategy: explicit), closer than rz's own declared drc_hints.foreign_clearance_um of 0.40um",
+    "block 'pnp8' is placed 0.39um from block 'rz' (strategy: explicit), closer than rz's own declared drc_hints.foreign_clearance_um of 0.40um",
     "block 'rz' is placed 0.21um from block 'cc' (strategy: explicit), closer than cc's own declared drc_hints.foreign_clearance_um of 0.40um"
   ],
   "provenance": {
@@ -10820,9 +10821,6 @@
       "name": "sky130A",
       "source": "search root: ~/.ciel",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
-      "ambiguous_sources": [
-        "search root: ~/.volare"
-      ],
       "install": {
         "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
         "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",

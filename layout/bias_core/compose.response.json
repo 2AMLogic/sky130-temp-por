@@ -131,7 +131,7 @@
         "x0": 195.0,
         "y0": 98.725,
         "x1": 223.5,
-        "y1": 110.085
+        "y1": 110.21
       },
       "orientation": "none",
       "placed_cell_name": "pnp8_leg__bias_core_pnp8_leg",
@@ -974,9 +974,6 @@
       "name": "sky130A",
       "source": "search root: ~/.ciel",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
-      "ambiguous_sources": [
-        "search root: ~/.volare"
-      ],
       "install": {
         "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
         "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
