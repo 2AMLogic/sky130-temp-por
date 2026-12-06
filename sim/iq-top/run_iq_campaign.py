@@ -460,7 +460,9 @@ def render_natural_md(rec: dict) -> str:
           "- **Variant**: as-drawn -- the committed `design/netlist/temp_por_top.spice`; no netlist edit other than the 0 V attribution ammeters (see Attribution), and NO reset clamp anywhere in the deck.",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
-    L += [f"- **Fleet**: {rec['fleet_note']}",
+    sg = rec.get("submit_git") or {}
+    L += [f"- **Submitted from**: `{sg.get('sha')}` on `{sg.get('branch')}`" + (" (working tree dirty at submit time)" if sg.get("dirty") else " (clean working tree at submit time)"),
+          f"- **Fleet**: {rec['fleet_note']}",
           f"- **Corner matrix run**: process {', '.join(M['process'])}; temperature {M['temperature_c']} C; in-reset supply {M['supply_v']} V -- {M['n_points']} points in the natural-reset state; {M['n_with_value']} have a settled-window value, {M['n_ok']} are `ok` (full declared grid; no subset).",
           "- **Statistical convention**: N/A (corner-matrix measurement)", ""]
     L += ["## Ruled condition (issue #618)", f"- **Ruling**: {C['ruling']}", f"- **Status**: {C['status']}",
@@ -640,18 +642,23 @@ def released_temp_core(man: dict) -> dict:
     return out
 
 
-def absent_natural(pdk_d: dict, man: dict) -> list[str]:
+def absent_natural(pdk_d: dict, man: dict, crosschecked: bool) -> list[str]:
     """What the natural-reset record does not cover (stated, not hidden)."""
     nr = man["natural_reset"]
-    return [
+    out = [
         "Constant-VDD settled current only, on the E10 ramp history (10 kV/s from 0 V, then held): no slow-ramp, inrush or brown-out current is measured here (sim/supply-ramp-top, sim/brownout-top).",
         "No ll/hh passive-skew axis and no mismatch Monte Carlo: the {tt,ss,ff,sf,fs} x temperature x in-reset-supply grid only. A mismatch draw whose rising threshold lies below a swept point is not represented.",
         f"The in-reset supply axis {', '.join(f'{v:g}' for v in nr['supply_v'])} V is a predeclared sweep below DR-004's provisional VPOR-up,min, not a ruled value: {nr['vdd_choice']}",
         "No por-iq ceiling, no temp-iq ceiling and no in-reset VDD is proposed; DR-006 TBD-6 (iq-total) is untouched.",
         "The released temp_core (temp-iq) figures are READ from the committed iq-total records named in experiment.json, not re-simulated in this run; a whole-block released-current grid on the current DUT is issue #619.",
         "PTAT/CTAT are left open (no output buffer exists) in every state quoted, so no sensor-output load current is included; MASSIST's current is inside the por_output_chain attribution and is not separated.",
-        sim_common.fleet_pdk_sentence(pdk_d, "agreement with the local cross-check is this record's only evidence on the library itself"),
+        sim_common.fleet_pdk_sentence(
+            pdk_d, "agreement with the local cross-check is this record's only evidence on the library itself" if crosschecked
+            else "this record has no local cross-check, so the fleet waveforms are its only evidence on the library itself"),
     ]
+    if not crosschecked:
+        out.insert(0, "No local cross-check: the single-corner local probe did not finish inside the submit worker's time limit (a shared dispatch host, not a simulation box), so no fleet value is cross-checked against a local engine.")
+    return out
 
 
 def cmd_record(args) -> int:
@@ -754,6 +761,7 @@ def cmd_record(args) -> int:
         record = {
             **common,
             "kind": NATURAL_KIND,
+            "submit_git": meta.get("git"),  # the revision the fleet request was built from
             "experiment": {"slug": SLUG, "title": nr["title"], "claim": nr["claim"], "provenance": "schematic",
                            "provenance_source": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch (DUT: design/netlist/temp_por_top.spice, the committed export of design/temp_por_top.sch)",
                            "statistical_convention": "N/A (corner-matrix measurement, not a distribution claim)"},
@@ -766,7 +774,7 @@ def cmd_record(args) -> int:
             "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": nr["supply_v"],
                        "n_points": len(grid(man, NATURAL)), "n_with_value": sum(1 for p in all_pts if p.get("i_total_a") is not None),
                        "n_ok": sum(1 for p in all_pts if p["status"] == "ok")},
-            "definitions": DEFS_NATURAL, "absent_coverage": absent_natural(pdk_d, man), "not_proposed": nr["not_proposed"],
+            "definitions": DEFS_NATURAL, "absent_coverage": absent_natural(pdk_d, man, xc is not None), "not_proposed": nr["not_proposed"],
             "links": {"testbench": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch", "manifest": "sim/iq-top/experiment.json",
                       "driver": "sim/iq-top/run_iq_campaign.py", "checker": "sim/iq-top/iq_checker.py", **links_tail},
         }
