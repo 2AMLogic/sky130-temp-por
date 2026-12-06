@@ -17,6 +17,14 @@ Stages (each a subcommand):
 
 States: por-iq (RESETn forced low by a testbench source), iq-total (natural released
 state); temp-iq is derived as iq-total - por-iq, labelled incremental.
+
+Natural reset (issue #618, ``--state por-iq-natural``): the as-drawn DUT from 0 V with
+NO reset clamp, VSET swept over the in-reset supply axis of experiment.json
+``natural_reset`` x the shared process/temperature axes, submitted as one fleet request
+in its own run.  Its ``record`` is a separate record kind (``por-iq-natural``) rendered by
+``render_natural_md``: every point with its corner and status, the per-VDD statistics,
+and an explicit statement that the single quoting VDD is the integrator's to choose --
+no ceiling is proposed.
 """
 
 from __future__ import annotations
@@ -47,8 +55,11 @@ SLUG = "iq-top"
 MANIFEST = HERE / "experiment.json"
 DUT_NETLIST = sim_common.DUT_NETLIST
 BUILD = REPO_ROOT / "sim" / "build" / SLUG
-STATES = ["por-iq", "iq-total"]
-STATE_TAG = {"por-iq": "por", "iq-total": "total"}
+STATES = ["por-iq", "iq-total"]  # the two historical states of the 45-point grid
+NATURAL = qc.NATURAL  # natural reset (issue #618): its own supply axis, its own run/record
+ALL_STATES = [*STATES, NATURAL]
+NATURAL_KIND = "por-iq-natural-record"  # record `kind` that routes render_md to render_natural_md
+STATE_TAG = {"por-iq": "por", "iq-total": "total", NATURAL: "por_nat"}
 
 say = sim_common.say
 corner_id = sim_common.corner_id
@@ -64,9 +75,17 @@ INSTRUMENT = [
 ]
 
 
-def grid(man: dict):
+def supply_axis(man: dict, state: str | None) -> list:
+    """The supply axis of one state: the historical grid's, or natural reset's own."""
+    return man["natural_reset"]["supply_v"] if state == NATURAL else man["corners"]["supply_v"]
+
+
+def grid(man: dict, state: str | None = None):
+    """Corners of one state in submission order.  No state (or a historical one) is the
+    45-point grid; natural reset shares the process/temperature axes and substitutes
+    its in-reset supply axis (issue #618)."""
     c = man["corners"]
-    return [(p, t, v) for p in c["process"] for t in c["temperature_c"] for v in c["supply_v"]]
+    return [(p, t, v) for p in c["process"] for t in c["temperature_c"] for v in supply_axis(man, state)]
 
 
 # --------------------------------------------------------------------------
@@ -102,13 +121,13 @@ def build_netlist(head: str, state: str, man: dict) -> str:
     return banner + head + "\n" + instrumented_dut()
 
 
-def build_request(netlist_name: str, man: dict, backend: str, capacity_wait_s: float = 0) -> dict:
+def build_request(netlist_name: str, man: dict, backend: str, capacity_wait_s: float = 0, state: str | None = None) -> dict:
     m = man["measurement"]
     c = man["corners"]
     tw = m["trail_window_s"]
     return sim_common.base_request(
         netlist_name, backend,
-        {"process": c["process"], "supply_v": {"vset": c["supply_v"]}, "temperature_c": c["temperature_c"]},
+        {"process": c["process"], "supply_v": {"vset": supply_axis(man, state)}, "temperature_c": c["temperature_c"]},
         {"kind": "tran", "args": f"1u {m['tstop_s']:.9g} 0 {m['tmax_s']:.3g}"},
         [
             {"name": "iq_trail_neg", "spice": f".meas tran iq_trail_neg AVG i(bvdd) FROM={tw[0]:.9g} TO={tw[1]:.9g}", "unit": "A"},
@@ -117,6 +136,11 @@ def build_request(netlist_name: str, man: dict, backend: str, capacity_wait_s: f
         ],
         3000, capacity_wait_s,
     )
+
+
+def probe_supply(man: dict, state: str) -> float:
+    """The one supply a local cross-check probes: the historical 3.30 V, or natural reset's top point."""
+    return supply_axis(man, state)[-1] if state == NATURAL else 3.3
 
 
 def cmd_run(args) -> int:
@@ -140,8 +164,8 @@ def cmd_run(args) -> int:
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
 
     def one(state):
-        req = build_request("netlist.spice", man, "batch", args.wait_for_capacity)
-        return sim_common.submit_request(state, rate, run_dir, build_netlist(heads[state], state, man), req, "", len(grid(man)))
+        req = build_request("netlist.spice", man, "batch", args.wait_for_capacity, state)
+        return sim_common.submit_request(state, rate, run_dir, build_netlist(heads[state], state, man), req, "", len(grid(man, state)))
 
     results = sim_common.fan_out(one, work, args.jobs)
     old = json.loads((run_dir / "run.json").read_text())
@@ -163,11 +187,12 @@ def cmd_crosscheck(args) -> int:
         d = run_dir / "crosscheck" / STATE_TAG[state]
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(build_netlist(tb_netlist_head(state, run_dir / "xc", pdk), state, man))
-        req = build_request("netlist.spice", man, "local")
-        req["corners"] = {"process": ["tt"], "supply_v": {"vset": [3.3]}, "temperature_c": [27]}
+        req = build_request("netlist.spice", man, "local", 0, state)
+        pv = probe_supply(man, state)
+        req["corners"] = {"process": ["tt"], "supply_v": {"vset": [pv]}, "temperature_c": [27]}
         req["options"]["ngspice_init"] = sim_common.spiceinit_lines(SIM_DIR)
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
-        say(f"[crosscheck] {state}: one local corner (tt/27C/3.30V) on local ngspice")
+        say(f"[crosscheck] {state}: one local corner (tt/27C/{pv:g}V) on local ngspice")
         p = sim_common.run_local_probe(d)
         say(f"[crosscheck] {state}: exit {p.returncode}")
     return 0
@@ -207,7 +232,7 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
     d = run_dir / state / sim_common.rate_tag(rate)
     req = {"state": state}
     pts: dict[str, dict] = {}
-    for p, t, v in grid(man):
+    for p, t, v in grid(man, state):
         pts[corner_id(p, t, v)] = {"id": corner_id(p, t, v), "process": p, "temperature_c": t, "supply_v": v, "status": "nonconverged", "reason": sim_common.NOT_SUBMITTED}
     attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
     if attempts:
@@ -259,7 +284,7 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None
         if not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
             continue
-        keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)"]
+        keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)", qc.POR_RAW_VEC, "v(xdut.bias_ok)"]
         traces.setdefault(state, {})[cid] = thin_uniform(wave, [*keep, *initial_nodes])
     return {"requests": req, "points": pts}
 
@@ -332,6 +357,8 @@ def ua(x):
 
 
 def render_md(rec: dict) -> str:
+    if rec.get("kind") == NATURAL_KIND:
+        return render_natural_md(rec)
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
@@ -421,6 +448,95 @@ def render_md(rec: dict) -> str:
     return "\n".join(L)
 
 
+def render_natural_md(rec: dict) -> str:
+    """The natural-reset record (issue #618): the ruled condition, every point with its corner and
+    status, per-VDD statistics, and the explicit statement that the quoting VDD is not chosen."""
+    S, C, M = rec["summary"], rec["condition"], rec["matrix"]
+    st = NATURAL
+    r = rec["requests"][st]
+    L = [f"# Record {rec['record_id']}", ""]
+    L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
+    L += [f"- **Claim**: {rec['experiment']['claim']}",
+          "- **Variant**: as-drawn -- the committed `design/netlist/temp_por_top.spice`; no netlist edit other than the 0 V attribution ammeters (see Attribution), and NO reset clamp anywhere in the deck.",
+          f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
+    L += sim_common.render_pdk_tools_repo_state(rec)
+    L += [f"- **Fleet**: {rec['fleet_note']}",
+          f"- **Corner matrix run**: process {', '.join(M['process'])}; temperature {M['temperature_c']} C; in-reset supply {M['supply_v']} V -- {M['n_points']} points in the natural-reset state; {M['n_with_value']} have a settled-window value, {M['n_ok']} are `ok` (full declared grid; no subset).",
+          "- **Statistical convention**: N/A (corner-matrix measurement)", ""]
+    L += ["## Ruled condition (issue #618)", f"- **Ruling**: {C['ruling']}", f"- **Status**: {C['status']}",
+          f"- **In-reset supply axis**: {C['supply_v']} V. {C['supply_rationale']}",
+          f"- **VDD choice**: {C['vdd_choice']}",
+          f"- **Ramp history and window**: {C['measurement']} rate {C['rate_v_per_s']:g} V/s, tstop {C['tstop_s']:g} s, tmax {C['tmax_s']:g} s, previous window {C['prev_window_s']} s, trailing (measurement) window {C['trail_window_s']} s.",
+          f"- **Load**: PTAT/CTAT open (no Rload, Cload = 0), as in the E10 benches; the DR-005 (b) loads are stated under temp-iq below.", ""]
+    L += ["## Measurement definitions (exploratory; none is a ratified bound; no ceiling is proposed)"]
+    for k, v in rec["definitions"].items():
+        L.append(f"- **{k}**: {v}")
+    L += ["", "## Per-request fleet submission", "| state | outcome | job id | instance | lifecycle | runner klt | state | corners |", "|---|---|---|---|---|---|---|---|"]
+    L.append(f"| {st} | {r.get('outcome')} | {r.get('job_id')} | {r.get('instance_type')} | {r.get('lifecycle')} | {r.get('runner_klt_version')} | {r.get('state')} | {r.get('corner_count')} |")
+    for a in r.get("failed_earlier_attempts", []):
+        L.append(f"|  | earlier attempt: {a} | | | | | | |")
+    L.append("")
+    any_val = bool(S["all_with_value"])
+    L += ["## Result summary (uA; I = settled VDD supply current in natural reset, RESETn asserted throughout the window)"]
+    if not any_val:
+        L += ["**No point produced a value: the grid did not run (see the fleet outcome above).** No result is claimed; the issue stays open."]
+    L += ["", "| VDD | n ok / n | min | median | max | worst (max) corner | n incl. flagged | min..max incl. flagged |", "|---|---|---|---|---|---|---|---|"]
+    for v, e in S["per_supply"].items():
+        ok, al = e["ok_only"], e["all_with_value"]
+        worst = f"{e['worst_corner_max']['id']} ({ua(e['worst_corner_max']['i_total_a'])})" if e.get("worst_corner_max") else "-"
+        nok = e["counts"].get("ok", 0)
+        L.append(f"| {v} V | {nok} / {e['n']} | {ua(ok and ok['min'])} | {ua(ok and ok['median'])} | {ua(ok and ok['max'])} | {worst} | {al['n'] if al else 0} | {ua(al and al['min'])} .. {ua(al and al['max'])} |")
+    ok, al = S["ok_only"], S["all_with_value"]
+    worst = f"{S['worst_corner_max']['id']} ({ua(S['worst_corner_max']['i_total_a'])})" if S.get("worst_corner_max") else "-"
+    L.append(f"| all | {S['counts'].get('ok', 0)} / {S['n']} | {ua(ok and ok['min'])} | {ua(ok and ok['median'])} | {ua(ok and ok['max'])} | {worst} | {al['n'] if al else 0} | {ua(al and al['min'])} .. {ua(al and al['max'])} |")
+    L.append("")
+    L.append("Status counts: " + "; ".join(f"{k}: {v}" for k, v in sorted(S["counts"].items())) + ". Per VDD: " + "; ".join(f"{v} V {e['counts']}" for v, e in S["per_supply"].items()))
+    L += ["", "### Excluded / flagged points (not `ok`)"]
+    if not S["excluded"]:
+        L.append("- none.")
+    for x in S["excluded"]:
+        L.append(f"- `{x['id']}`: **{x['status']}** -- {x['why']}")
+    L += ["", "Statistics are given twice: `ok`-only and over every point that produced a settled-window value, flagged ones included. A point is excluded from the `ok` statistics ONLY by the documented checks (settling, RESETn assertion, the non-physical-branch signature), never because it is large or small.", ""]
+    rn, pr = S.get("resetn_trail_max_v"), S.get("por_raw_trail_max_v")
+    L += ["## RESETn stayed asserted (the state check, over the `ok` points)",
+          f"- Largest trailing-window maximum of v(RESETn) over the `ok` points: {('%.3g V' % rn) if rn is not None else 'n/a'} (limit {C['reset_low_max_v']:g} V).",
+          f"- Largest trailing-window maximum of the comparator output v(xdut.por_raw) over the `ok` points: {('%.3g V' % pr) if pr is not None else 'n/a'} (descriptive).",
+          "- No force source is in the deck: RESETn is low because the block is below its rising threshold, which is what the historical forced bench could not measure.", ""]
+    L += ["## Per-sub-cell attribution (ATTRIBUTION ONLY; never summed into the total) -- uA, `ok` points", "| VDD | bias_core min..max | por_comparator min..max | por_output_chain min..max | temp_core min..max |", "|---|---|---|---|---|"]
+    rng = lambda s: "-" if not s else f"{ua(s['min'])} .. {ua(s['max'])}"  # noqa: E731
+    for v in S["per_supply"]:
+        L.append(f"| {v} V | " + " | ".join(rng(S["attribution"][k]["per_supply"].get(v)) for k in qc.SUBCELLS) + " |")
+    L.append(f"| all | " + " | ".join(rng(S["attribution"][k]["ok_only"]) for k in qc.SUBCELLS) + " |")
+    d = S["sum_vs_direct_max_abs_rel"]
+    L += ["", f"- Direct-vs-attribution-sum discrepancy: max |sum - direct| / direct over `ok` points = {('%.3e' % d) if d is not None else 'n/a'} (a KCL check on the instrumentation, not an independent physical result).", ""]
+    L += ["## temp-iq per the same ruling: the RELEASED temp_core supply current (read from the committed iq-total records, not re-simulated here)", rec["temp_iq_definition"], ""]
+    L += ["| source record | points key | DUT git | n ok / n | min | median | max | worst (max) corner |", "|---|---|---|---|---|---|---|---|"]
+    for label, e in rec["released_temp_core"].items():
+        if "error" in e:
+            L.append(f"| `{e['record']}` ({label}) | - | - | unreadable: {e['error']} | | | | |")
+            continue
+        o = e["ok_only"]
+        w = f"{e['worst_corner_max'][1]} ({ua(e['worst_corner_max'][0])})" if e.get("worst_corner_max") else "-"
+        g = e.get("git") or {}
+        L.append(f"| `{e['record']}` ({label}) | `{e['points_key']}` | {g.get('sha')} ({g.get('branch')}) | {e['n_ok']} / {e['n_points']} | {ua(o and o['min'])} | {ua(o and o['median'])} | {ua(o and o['max'])} | {w} |")
+    L += ["", "These are attribution figures (the vstemp ammeter of the same deck), reported with their shared-bias boundary and loads as the definition requires; they are not a proposed ceiling, and the `ok` sets they come from are the iq-total records' own (DR-006 TBD-6, issue #619).", ""]
+    if rec.get("crosscheck"):
+        L += ["## Local cross-check (single corner tt / 27 C at the top in-reset supply, `--backend local`)", rec["crosscheck"]["text"], ""]
+    L += [f"## Per-point status (all {M['n_points']} points)", "", "| point | status | I (uA) | RESETn max (mV) | POR_RAW max (V) | drift | pk-pk | bias_core | por_comparator | por_output_chain | temp_core | note |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for pt in rec["points"][st].values():
+        sc = pt.get("subcell_a") or {}
+        note = "; ".join(pt.get("nonphysical_reasons", []) + pt.get("unsettled_reasons", []) + ([pt["reason"]] if pt.get("reason") else []))
+        f = lambda x: "-" if x is None else f"{x:.2e}"  # noqa: E731
+        rn_ = f"{pt['resetn_trail_max_v'] * 1e3:.3f}" if pt.get("resetn_trail_max_v") is not None else "-"
+        pr_ = f(pt.get("por_raw_trail_max_v"))
+        L.append(f"| {pt['id']} | {pt['status']} | {ua(pt.get('i_total_a'))} | {rn_} | {pr_} | {f(pt.get('drift_rel'))} | {f(pt.get('pk_pk_rel'))} | {ua(sc.get('bias_core'))} | {ua(sc.get('por_comparator'))} | {ua(sc.get('por_output_chain'))} | {ua(sc.get('temp_core'))} | {note} |")
+    L += ["", "## Absent coverage (stated, not hidden)"]
+    L += [f"- {a}" for a in rec["absent_coverage"]]
+    L += ["", f"## Not proposed", rec["not_proposed"], ""]
+    L += sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_campaign.py")
+    return "\n".join(L)
+
+
 def absent(pdk_d: dict) -> list[str]:
     """Five static limitations plus the one that depends on what this run observed.
 
@@ -455,12 +571,96 @@ DEFS = {
     "attribution": "four 0 V ammeters in series with each sub-cell's VDD pin, inserted by the driver in the generated deck (electrically ideal; same deck both states).",
 }
 
+DEFS_NATURAL = {
+    "state": "por-iq-natural = natural reset: RESETn asserted because VDD is held below the POR rising threshold. NO force source is in the deck (the historical forced bench and its i(VRST) contention do not apply); temp_core.EN follows RESETn, so the sensor is off.",
+    "reset check": f"`ok` requires RESETn to stay <= {qc.RESET_LOW_MAX_V:g} V for the WHOLE trailing (measurement) window, checked on the saved v(resetn) maximum, never assumed from VDD: a corner that releases inside the window is `unsettled` whatever its current. The comparator's own v(xdut.por_raw) maximum over the window is reported per point as description only.",
+    "measurement": DEFS["measurement"],
+    "settling": "the same settling and physicality rules as the historical states (1 % window-to-window drift, 2 % trailing pk-pk, 5 mV VDD tolerance, node bounds [-0.3 V, VDD+0.5 V], settled current > 0, sub-cell current >= -1 nA).",
+    "nonconverged": DEFS["nonconverged"],
+    "attribution": DEFS["attribution"],
+}
+
+
+def run_states(meta: dict) -> list[str]:
+    """The states a run submitted, which must form ONE record shape: the historical two-state
+    campaign, or the natural-reset run on its own (its grid and record differ)."""
+    states = list(meta.get("states", STATES))
+    if states not in (STATES, [NATURAL]):
+        raise SystemExit(f"run {meta.get('run_id')} holds states {states}: record the natural-reset run on its own (`run --state {NATURAL}`)")
+    return states
+
+
+def summarize_natural(pts: dict) -> dict:
+    """Per-supply and overall statistics of the natural-reset grid, `ok`-only and all-with-value."""
+    by_v: dict[float, list[dict]] = {}
+    for p in pts.values():
+        by_v.setdefault(p["supply_v"], []).append(p)
+
+    def block(items):
+        ok = [p for p in items if p["status"] == "ok"]
+        withval = [p for p in items if p.get("i_total_a") is not None]
+        b = {"n": len(items), "counts": {}, "ok_only": stats([p["i_total_a"] for p in ok]), "all_with_value": stats([p["i_total_a"] for p in withval])}
+        for p in items:
+            b["counts"][p["status"]] = b["counts"].get(p["status"], 0) + 1
+        if ok:
+            hi, lo = max(ok, key=lambda p: p["i_total_a"]), min(ok, key=lambda p: p["i_total_a"])
+            b["worst_corner_max"], b["best_corner_min"] = {"id": hi["id"], "i_total_a": hi["i_total_a"]}, {"id": lo["id"], "i_total_a": lo["i_total_a"]}
+        return b
+
+    s = block(list(pts.values()))
+    s["per_supply"] = {f"{v:g}": block(by_v[v]) for v in sorted(by_v)}
+    ok = [p for p in pts.values() if p["status"] == "ok"]
+    s["excluded"] = [{"id": p["id"], "status": p["status"], "why": "; ".join(p.get("nonphysical_reasons", []) + p.get("unsettled_reasons", []) + ([p["reason"]] if p.get("reason") else []))} for p in pts.values() if p["status"] != "ok"]
+    s["attribution"] = {k: {"ok_only": stats([p["subcell_a"][k] for p in ok]), "per_supply": {f"{v:g}": stats([p["subcell_a"][k] for p in by_v[v] if p["status"] == "ok"]) for v in sorted(by_v)}} for k in qc.SUBCELLS}
+    s["sum_vs_direct_max_abs_rel"] = max((abs(p["sum_minus_direct_rel"]) for p in ok), default=None)
+    # the evidence that reset held and the comparator agreed, over the `ok` points
+    s["resetn_trail_max_v"] = max((p["resetn_trail_max_v"] for p in ok), default=None)
+    pr = [p["por_raw_trail_max_v"] for p in ok if p.get("por_raw_trail_max_v") is not None]
+    s["por_raw_trail_max_v"] = max(pr) if pr else None
+    return s
+
+
+def released_temp_core(man: dict) -> dict:
+    """The released temp_core supply current (the ruled temp-iq) from each committed iq-total
+    record named in experiment.json -- read, not re-simulated (#619 owns that grid)."""
+    out = {}
+    src = man["natural_reset"]["released_sources"]
+    for label, path_key, key_key in (("current_dut", "current_dut", "current_dut_key"), ("pre_455_dut", "pre_455_dut", "pre_455_dut_key")):
+        rel = src[path_key]
+        try:
+            src_rec = json.loads((REPO_ROOT / rel).read_text())
+            pts = src_rec["points"][src[key_key]]
+        except (OSError, ValueError, KeyError) as e:
+            out[label] = {"record": rel, "error": f"{type(e).__name__}: {e}"}
+            continue
+        ok = [(cid, p["subcell_a"]["temp_core"]) for cid, p in pts.items() if p.get("status") == "ok" and p.get("subcell_a")]
+        vals = [v for _, v in ok]
+        out[label] = {"record": rel, "points_key": src[key_key], "git": src_rec.get("git"), "n_points": len(pts), "n_ok": len(ok),
+                      "ok_only": stats(vals), "worst_corner_max": max(((v, cid) for cid, v in ok), default=None)}
+    return out
+
+
+def absent_natural(pdk_d: dict, man: dict) -> list[str]:
+    """What the natural-reset record does not cover (stated, not hidden)."""
+    nr = man["natural_reset"]
+    return [
+        "Constant-VDD settled current only, on the E10 ramp history (10 kV/s from 0 V, then held): no slow-ramp, inrush or brown-out current is measured here (sim/supply-ramp-top, sim/brownout-top).",
+        "No ll/hh passive-skew axis and no mismatch Monte Carlo: the {tt,ss,ff,sf,fs} x temperature x in-reset-supply grid only. A mismatch draw whose rising threshold lies below a swept point is not represented.",
+        f"The in-reset supply axis {', '.join(f'{v:g}' for v in nr['supply_v'])} V is a predeclared sweep below DR-004's provisional VPOR-up,min, not a ruled value: {nr['vdd_choice']}",
+        "No por-iq ceiling, no temp-iq ceiling and no in-reset VDD is proposed; DR-006 TBD-6 (iq-total) is untouched.",
+        "The released temp_core (temp-iq) figures are READ from the committed iq-total records named in experiment.json, not re-simulated in this run; a whole-block released-current grid on the current DUT is issue #619.",
+        "PTAT/CTAT are left open (no output buffer exists) in every state quoted, so no sensor-output load current is included; MASSIST's current is inside the por_output_chain attribution and is not separated.",
+        sim_common.fleet_pdk_sentence(pdk_d, "agreement with the local cross-check is this record's only evidence on the library itself"),
+    ]
+
 
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
     man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
+    states = run_states(meta)
+    natural_only = states == [NATURAL]
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
     git_info = cr.git_state()
@@ -471,12 +671,12 @@ def cmd_record(args) -> int:
     corners_dir = evidence_store.stage_dir_for(SLUG, record_id)  # git-ignored scratch; stored below
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(SLUG, record_id)))
     traces: dict = {}
-    per = {st: analyze_state(st, run_dir, man, traces) for st in STATES}
-    temp = derive_temp_iq(per["por-iq"]["points"], per["iq-total"]["points"])
-    summary = summarize(per, temp)
+    per = {st: analyze_state(st, run_dir, man, traces) for st in states}
+    temp = None if natural_only else derive_temp_iq(per["por-iq"]["points"], per["iq-total"]["points"])
+    summary = summarize_natural(per[NATURAL]["points"]) if natural_only else summarize(per, temp)
     corners_dir.mkdir(parents=True)
     snap_dir.mkdir(parents=True)
-    for st in STATES:
+    for st in states:
         d = run_dir / st / sim_common.rate_tag(rate)
         for name in ("netlist.spice", "request.json"):
             if (d / name).is_file():
@@ -488,14 +688,15 @@ def cmd_record(args) -> int:
         if st in traces:
             with gzip.open(corners_dir / f"{st}.traces.json.gz", "wt") as fh:
                 json.dump(traces[st], fh)
-    # local cross-check
+    # local cross-check (one corner per state, at that state's probe supply)
     xc = None
     parts = []
     host_ng = sim_common.host_ngspice_tag()
-    for st in STATES:
+    for st in states:
         xp = run_dir / "crosscheck" / STATE_TAG[st] / "report.json"
         if not xp.is_file():
             continue
+        pv = probe_supply(man, st)
         try:
             xrep = json.loads(xp.read_text())
         except json.JSONDecodeError:
@@ -503,14 +704,14 @@ def cmd_record(args) -> int:
             continue
         xcor = (xrep.get("corners") or [None])[0]
         if not xcor or not (xcor.get("artifacts") or {}).get("waveform"):
-            parts.append(f"{st}: local probe returned no waveform ({xcor and xcor.get('status')}); UNRESOLVED -- the local {host_ng} probe produced no usable result for this state, so this state has NO local cross-check and the fleet value for tt/27C/3.30V is not cross-checked.")
+            parts.append(f"{st}: local probe returned no waveform ({xcor and xcor.get('status')}); UNRESOLVED -- the local {host_ng} probe produced no usable result for this state, so this state has NO local cross-check and the fleet value for tt/27C/{pv:.2f}V is not cross-checked.")
             continue
         try:
-            g = qc.grade(qc.load_wave(Path(xcor["artifacts"]["waveform"])), st, 3.3, man)
+            g = qc.grade(qc.load_wave(Path(xcor["artifacts"]["waveform"])), st, pv, man)
         except (ValueError, OSError, EOFError) as e:
             parts.append(f"{st}: local probe waveform invalid ({e}); no cross-check.")
             continue
-        fl = per[st]["points"].get("tt_27c_3.30v", {})
+        fl = per[st]["points"].get(corner_id("tt", 27, pv), {})
         txt = f"{st}: local {host_ng} status **{g['status']}**, I = {ua(g.get('i_total_a'))} uA"
         if "contention_a" in g:
             txt += f", contention {ua(g['contention_a'])} uA"
@@ -522,36 +723,68 @@ def cmd_record(args) -> int:
         parts.append(txt + ".")
     if parts:
         xc = {"text": " ".join(parts)}
-    all_pts = [p for st in STATES for p in per[st]["points"].values()]
+    all_pts = [p for st in states for p in per[st]["points"].values()]
     # This record states the fleet/host split in its own top-level `fleet_note` (jobs included)
     # and names its DUT in `Netlist provenance`, so the shared notes are not repeated in `tools`.
     pdk_d, tools_d = sim_common.record_pdk_tools(
-        pdk, pin, meta, all_pts, [per[s]["requests"] for s in STATES],
+        pdk, pin, meta, all_pts, [per[s]["requests"] for s in states],
         fleet_note=None, xschem_note=None,
     )
     pdk_d.update(sim_common.fleet_pdk_fields(
-        (per[s]["requests"].get("runner_pdk") for s in STATES), pin))
-    jobs = [per[s]["requests"].get("job_id") for s in STATES]
+        (per[s]["requests"].get("runner_pdk") for s in states), pin))
+    jobs = [per[s]["requests"].get("job_id") for s in states]
     fleet_note = (f"batch jobs {jobs}; runner klt {tools_d['fleet_runner_klt']}; fleet ngspice {tools_d['fleet_ngspice']}; client {meta['klt_client']}; "
                   "client/runner version skew accepted with batch.runner_version_check=warn")
     art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir)
-    record = {
+    links_tail = {"netlist_snapshots": f"sim/iq-top/netlist-snapshots/{record_id}/",
+                  "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
+                  "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None,
+                  "json": f"sim/iq-top/records/{record_id}.json", "record": f"sim/iq-top/records/{record_id}.md"}
+    common = {
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
-        "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
         "pdk": pdk_d,
         "tools": tools_d,
         "git": git_info, "fleet_note": fleet_note,
-        "matrix": {**man["corners"], "n_points_per_state": 45, "n_with_value": sum(1 for p in all_pts if p.get("i_total_a") is not None), "n_ok": sum(1 for p in all_pts if p["status"] == "ok")},
-        "definitions": DEFS, "requests": {s: per[s]["requests"] for s in STATES},
-        "points": {s: per[s]["points"] for s in STATES}, "temp_iq": temp, "summary": summary, "crosscheck": xc, "absent_coverage": absent(pdk_d),
-        "links": {"testbench_por": "sim/iq-top/testbench/tb_temp_por_iq_por.sch", "testbench_total": "sim/iq-top/testbench/tb_temp_por_iq_total.sch", "manifest": "sim/iq-top/experiment.json",
-                  "driver": "sim/iq-top/run_iq_campaign.py", "checker": "sim/iq-top/iq_checker.py", "netlist_snapshots": f"sim/iq-top/netlist-snapshots/{record_id}/",
-                  "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)), "artifact_summary": str(art_summary.relative_to(REPO_ROOT)), "json": f"sim/iq-top/records/{record_id}.json", "record": f"sim/iq-top/records/{record_id}.md"},
+        "requests": {s: per[s]["requests"] for s in states}, "points": {s: per[s]["points"] for s in states},
+        "summary": summary, "crosscheck": xc,
     }
+    if natural_only:
+        nr = man["natural_reset"]
+        m = man["measurement"]
+        record = {
+            **common,
+            "kind": NATURAL_KIND,
+            "experiment": {"slug": SLUG, "title": nr["title"], "claim": nr["claim"], "provenance": "schematic",
+                           "provenance_source": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch (DUT: design/netlist/temp_por_top.spice, the committed export of design/temp_por_top.sch)",
+                           "statistical_convention": "N/A (corner-matrix measurement, not a distribution claim)"},
+            "condition": {"ruling": nr["ruling"], "supply_v": nr["supply_v"], "supply_rationale": nr["supply_rationale"], "vdd_choice": nr["vdd_choice"],
+                          "measurement": nr["measurement"], "process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"],
+                          "rate_v_per_s": m["rate_v_per_s"], "tstop_s": m["tstop_s"], "tmax_s": m["tmax_s"], "prev_window_s": m["prev_window_s"],
+                          "trail_window_s": m["trail_window_s"], "reset_low_max_v": qc.RESET_LOW_MAX_V, "status": nr["status"]},
+            "temp_iq_definition": nr["temp_iq_definition"],
+            "released_temp_core": released_temp_core(man),
+            "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": nr["supply_v"],
+                       "n_points": len(grid(man, NATURAL)), "n_with_value": sum(1 for p in all_pts if p.get("i_total_a") is not None),
+                       "n_ok": sum(1 for p in all_pts if p["status"] == "ok")},
+            "definitions": DEFS_NATURAL, "absent_coverage": absent_natural(pdk_d, man), "not_proposed": nr["not_proposed"],
+            "links": {"testbench": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch", "manifest": "sim/iq-top/experiment.json",
+                      "driver": "sim/iq-top/run_iq_campaign.py", "checker": "sim/iq-top/iq_checker.py", **links_tail},
+        }
+        md = render_natural_md(record)
+    else:
+        record = {
+            **common,
+            "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
+            "matrix": {**man["corners"], "n_points_per_state": 45, "n_with_value": sum(1 for p in all_pts if p.get("i_total_a") is not None), "n_ok": sum(1 for p in all_pts if p["status"] == "ok")},
+            "definitions": DEFS, "temp_iq": temp, "absent_coverage": absent(pdk_d),
+            "links": {"testbench_por": "sim/iq-top/testbench/tb_temp_por_iq_por.sch", "testbench_total": "sim/iq-top/testbench/tb_temp_por_iq_total.sch", "manifest": "sim/iq-top/experiment.json",
+                      "driver": "sim/iq-top/run_iq_campaign.py", "checker": "sim/iq-top/iq_checker.py", **links_tail},
+        }
+        md = render_md(record)
     rec_dir.mkdir(parents=True, exist_ok=True)
     (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
-    (rec_dir / f"{record_id}.md").write_text(render_md(record))
-    print(f"record {record_id}: {record['matrix']['n_ok']} ok / 90, {record['matrix']['n_with_value']} with value; dirty={git_info['dirty']}")
+    (rec_dir / f"{record_id}.md").write_text(md)
+    print(f"record {record_id}: {record['matrix']['n_ok']} ok / {len(all_pts)}, {record['matrix']['n_with_value']} with value; dirty={git_info['dirty']}")
     return 0
 
 
@@ -570,16 +803,16 @@ def cmd_selftest(args) -> int:
     ok = all(r["ok"] for r in rows)
     # re-grade the committed fixtures from disk: the on-disk waveform is the evidence
     again = {}
-    for name, state in (("settled_constant_total", "iq-total"), ("drifting_total", "iq-total")):
+    for name, state, vf in (("settled_constant_total", "iq-total", 3.3), ("drifting_total", "iq-total", 3.3), ("settled_constant_por_natural", NATURAL, 2.68)):
         w = qc.load_wave(HERE / "selftest" / f"{name}.wave.json")
-        again[name] = qc.grade(w, state, 3.3, man)["status"]
-    ok = ok and again["settled_constant_total"] == "ok" and again["drifting_total"] == "unsettled"
+        again[name] = qc.grade(w, state, vf, man)["status"]
+    ok = ok and again["settled_constant_total"] == "ok" and again["drifting_total"] == "unsettled" and again["settled_constant_por_natural"] == "ok"
     doc = {"record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
            "kind": "settling/physicality checker self-test (synthetic currents, no simulation)", "git": git_info, "cases": rows, "fixtures_regraded_from_disk": again, "overall_pass": ok}
     L = [f"# Record {record_id}", "", f"- **Record ID**: {record_id}", "- **Experiment**: `iq-top` -- settling/physicality checker self-test",
-         "- **Claim**: proves `iq_checker.py` does not pass a drifting or non-released current as settled, and does pass a clean constant one (so it is not vacuous), on synthetic currents with known answers. No simulation involved; the campaign records use the same code and thresholds (`experiment.json` `measurement`).",
+         "- **Claim**: proves `iq_checker.py` does not pass a drifting or non-released current as settled, does pass a clean constant one (so it is not vacuous), and (issue #618) grades a natural-reset trace WITHOUT a force-current vector while rejecting one that releases inside the window -- on synthetic currents with known answers. No simulation involved; the campaign records use the same code and thresholds (`experiment.json` `measurement`).",
          f"- **Repo state**: `{git_info['sha']}` on `{git_info['branch']}`" + (" (working tree dirty at run time)" if git_info["dirty"] else " (clean working tree)"),
-         "- **Netlist provenance**: synthetic waveforms generated by `iq_checker.synth()`; two are committed under `sim/iq-top/selftest/`.", "",
+         "- **Netlist provenance**: synthetic waveforms generated by `iq_checker.synth()`; three are committed under `sim/iq-top/selftest/`.", "",
          "| case | state | expected | got | drift | pk-pk | ok | reasons |", "|---|---|---|---|---|---|---|---|"]
     for r in rows:
         f = lambda x: "-" if x is None else f"{x:.3e}"  # noqa: E731
@@ -595,7 +828,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--state", action="append", choices=STATES)
+    r.add_argument("--state", action="append", choices=ALL_STATES, help=f"submit one state (default: the two historical states; {NATURAL} is its own run and record)")
     r.add_argument("--jobs", type=int, default=2)
     r.add_argument("--run-id")
     r.add_argument("--retry-failed", action="store_true")
@@ -603,7 +836,7 @@ def main(argv: list[str]) -> int:
     r.add_argument("--allow-dirty", action="store_true", help="submit from a dirty tree (debugging only; such a run's source revision does not resolve)")
     x = sub.add_parser("crosscheck")
     x.add_argument("--run-id", required=True)
-    x.add_argument("--state", action="append", choices=STATES)
+    x.add_argument("--state", action="append", choices=ALL_STATES)
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
     sim_common.add_record_args(c)
