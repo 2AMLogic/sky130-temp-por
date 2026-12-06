@@ -37,7 +37,6 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -807,12 +806,6 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
             self.cli("bias-core-op-branch/run_op_branch.py", "--help", expect="help")
         self.assertIn("reached `klt`", str(caught.exception))
 
-    @unittest.skipUnless(
-        os.environ.get("KLT_ARTIFACT_BROKER") and shutil.which("klt"),
-        "the trip fires at the broker-gated capability probe inside cmd_run; without "
-        "KLT_ARTIFACT_BROKER and a real klt on PATH, evidence_store.preflight() "
-        "raises before any klt call, the marker stays empty, and this would pass "
-        "for the wrong reason")
     def test_an_argv_argparse_accepts_fails_the_suite_at_the_tripwire(self):
         """The direct testbench for this class's guarantee: `--run-id not-a-number`
         parses on every runner (see SUBMIT_FREE_TOKENS), so an argv argparse ACCEPTS
@@ -821,13 +814,25 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
         evidence_store.preflight_or_exit, the first `klt` an accepted argv gets to)
         instead of being stopped by argparse.  The tripwire refused it, so no
         campaign is built and nothing reaches the real tool; measured idempotent
-        (0.1 s, no sim/build, clean `git status`)."""
-        with self.assertRaises(AssertionError) as caught:
-            self.cli("temp-core-accuracy-mc/run_accuracy_mc.py",
-                     "--run-id", NOT_A_NUMBER, expect="rejected")
+        (0.1 s, no sim/build, clean `git status`).
+
+        That gate is broker-gated: with $KLT_ARTIFACT_BROKER unset, preflight()
+        raises before any `klt` call and the tripwire never trips.  #415 therefore
+        skipped the test unless the host had a broker setting and a real `klt`,
+        which left the regression unexercised in ordinary CI.  preflight() only
+        consults the setting -- the probe goes to `klt` by bare name, and the
+        tripwire answers it -- so a test-local dummy value is all the test needs,
+        and it runs everywhere (issue #499).  What keeps the dummy from passing for
+        a different reason is the marker's exact content: one line, and it is the
+        capability probe itself."""
+        with unittest.mock.patch.dict(os.environ, {"KLT_ARTIFACT_BROKER": "tripwire-test.invalid"}):
+            with self.assertRaises(AssertionError) as caught:
+                self.cli("temp-core-accuracy-mc/run_accuracy_mc.py",
+                         "--run-id", NOT_A_NUMBER, expect="rejected")
         msg = str(caught.exception)
         self.assertIn("reached `klt`", msg)
         self.assertIn("artifact put --help", msg)
+        self.assertEqual(self.tripwire_log.read_text(), "artifact put --help\n")
 
     def test_every_probe_subprocess_runs_behind_the_tripwire(self):
         """The guard is wired into the environment, not asserted per argv: whatever the
