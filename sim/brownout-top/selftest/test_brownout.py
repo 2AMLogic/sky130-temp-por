@@ -181,18 +181,26 @@ class Accounting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             run_dir = Path(td)
             r = rb.plan_requests(MAN)[0]
-            (run_dir / r["tag"]).mkdir()
-            (run_dir / r["tag"] / "report.json").write_text(json.dumps({"status": "error", "error": {"message": "fleet capacity refused"}}))
+            jobs = rb.plan_jobs(MAN, r)
+            for j in jobs:  # every declared job of the request was refused by the fleet
+                rb.job_dir(run_dir, r, j).mkdir(parents=True)
+                (rb.job_dir(run_dir, r, j) / "report.json").write_text(json.dumps({"status": "error", "error": {"message": "fleet capacity refused"}}))
             res = rb.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)
             self.assertEqual({p["outcome"] for p in res["points"]}, {"NOT_COVERED"})
-            self.assertIn("capacity", res["info"]["outcome"])
+            self.assertEqual(len(res["info"]["jobs"]), len(jobs))
+            self.assertTrue(all("capacity" in j["outcome"] for j in res["info"]["jobs"]))
+            self.assertEqual(res["info"]["job_id"], [])  # no job reached the fleet
+            fails = rb.submit_failures([res["info"]])
+            self.assertEqual(len(fails), len(jobs))
+            self.assertEqual({f["job"] for f in fails}, {j["job"] for j in jobs})
 
     def test_klu_announcement_captured_from_runner_log(self):
         with tempfile.TemporaryDirectory() as td:
             run_dir = Path(td)
             r = rb.plan_requests(MAN)[0]
-            d = run_dir / r["tag"]
-            d.mkdir()
+            job = next(j for j in rb.plan_jobs(MAN, r) if ("tt", 27, 3.3) in j["corners"])
+            d = rb.job_dir(run_dir, r, job)
+            d.mkdir(parents=True)
             log = d / "ng.log"
             log.write_text("Circuit: tb\nUsing KLU as Direct Linear Solver\nngspice-46 done\n")
             (d / "report.json").write_text(json.dumps({
@@ -204,6 +212,8 @@ class Accounting(unittest.TestCase):
             self.assertEqual(len(graded), 1)
             self.assertEqual(graded[0]["outcome"], "ERROR")  # no waveform: never graded
             self.assertTrue(graded[0]["netlist_klu_announced"])
+            self.assertEqual((graded[0]["job"], graded[0]["job_id"]), (job["job"], "j1"))  # provenance: the job that ran it
+            self.assertEqual(sum(p["outcome"] == "NOT_COVERED" for p in res["points"]), 44)
 
     def test_record_id_collision_refuses_overwrite(self):
         fixed = _dt.datetime(2030, 1, 2, 3, 4, 5, tzinfo=_dt.timezone.utc)
@@ -577,11 +587,22 @@ class TightenedRerunRunner(unittest.TestCase):
             self.assertEqual((cmp["controls"]["n_changed"], cmp["controls"]["n_not_covered"]), (0, 272))  # uncovered is not "changed"
             self.assertEqual(cmp["targets"]["transitions"], {"NOT_COVERED": 673})
             self.assertEqual(len(cmp["accounting"]["requests_without_job"]), 21)
+            # the declared split: every request is 15 jobs, none reached the fleet, all listed
+            self.assertEqual((rec["matrix"]["n_jobs_declared"], rec["matrix"]["n_jobs_with_fleet_job"]), (315, 0))
+            a = cmp["accounting"]
+            self.assertEqual((a["jobs_declared"], a["jobs_with_fleet_job"], len(a["jobs_without_job"])), (315, 0, 315))
+            self.assertEqual(a["jobs_without_job"][0], "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__tt_-40c")
+            self.assertEqual(a["points_lacking_usable_result"], 945)
+            self.assertEqual(sum(len(q["tightened_jobs"]) for q in cmp["requests"]), 315)
+            self.assertTrue(all(r["tightened_job_id"] is None for r in cmp["rows"]))
             self.assertEqual(rec["companion_of"], "20261010-222529-41bde9f")
             self.assertEqual(rec["solver_variant"]["options_extra"], ["reltol=2e-4", "klu"])
             md = next((here / "records").glob("*.md")).read_text()
             self.assertIn("Companion of", md)
             self.assertIn("Pilot runtime projection", md)
+            self.assertIn("Per-job fleet submissions", md)
+            self.assertIn("Tightened fleet jobs (the declared split", md)
+            self.assertEqual(len(list((here / "netlist-snapshots").glob("*/run.json"))), 1)
             self.assertTrue(list((here / "netlist-snapshots").glob("*/cost-projection-*.json")))
 
     @unittest.skipUnless(TightenedRerunDeclared.SRC.is_file(), "source record not on disk")
@@ -590,6 +611,325 @@ class TightenedRerunRunner(unittest.TestCase):
         got = subprocess.run(["git", "-C", str(rb.REPO_ROOT), "diff", "--quiet", "origin/main", "--",
                               "sim/brownout-top/records/20261010-222529-41bde9f.json", "sim/brownout-top/records/20261010-222529-41bde9f.md"], check=False)
         self.assertIn(got.returncode, (0, 128))  # 128 = no origin/main ref in this checkout (not a diff)
+
+
+class JobSplit(unittest.TestCase):
+    """The declared fleet-job split (issue #153, operator ruling 2026-12-06: fewer points per job, same tolerance)."""
+
+    GI = {"sha": "abc1234", "sha_full": "c" * 40, "branch": "t", "dirty": False, "pushed_to_remote": True, "remote_branches": []}
+
+    @staticmethod
+    def _man(**js):
+        man = json.loads(json.dumps(MAN))
+        man["tightened_rerun"]["job_split"].update(js)
+        return man
+
+    def test_declaration_records_the_ruling_and_keeps_the_tolerance(self):
+        rr, js = MAN["tightened_rerun"], MAN["tightened_rerun"]["job_split"]
+        self.assertIn("2026-12-06", js["decision"])
+        self.assertIn("option a", js["decision"])
+        self.assertEqual(js["groups_per_job"], 1)
+        self.assertEqual((rr["variant"], rr["job_limit_s"]), ("reltol2e-4-klu", 3600))
+        self.assertEqual(MAN["solver_variants"]["reltol2e-4-klu"]["options_extra"], ["reltol=2e-4", "klu"])
+        self.assertIn("UNCHANGED", rr["physicality_bounds"])
+        self.assertEqual({g["tag"] for g in js["pilot_groups"]}, {"control", "cube_v1.2_h0.0001_f50000_r10000", "recovery_v1.2_h0.0001_f2000_r100000"})
+
+    def test_jobs_partition_every_request_exactly_once(self):
+        n = MAN["tightened_rerun"]["job_split"]["groups_per_job"]
+        for r in rb.plan_requests(MAN):
+            jobs = rb.plan_jobs(MAN, r)
+            flat = [c for j in jobs for c in j["corners"]]
+            self.assertEqual(sorted(flat), sorted(rb.corners_of(MAN)))
+            self.assertEqual(len(flat), 45)
+            self.assertEqual(len({j["job"] for j in jobs}), len(jobs))
+            self.assertEqual(len(jobs), 15)
+            for j in jobs:
+                self.assertEqual(len({c[0] for c in j["corners"]}), 1)  # one process corner: exactly a klt corner matrix
+                self.assertEqual(sorted({c[2] for c in j["corners"]}), sorted(MAN["corners"]["supply_v"]))  # every starting supply
+                self.assertEqual(len(j["corners"]), 3 * len(j["temperatures_c"]))
+                self.assertTrue(j["job"].startswith(r["tag"] + "__"))
+                self.assertEqual(len(j["temperatures_c"]), 1 if j["pilot"] else n)
+        pilots = [j for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r) if j["pilot"]]
+        self.assertEqual({(j["tag"], j["process"], j["temperatures_c"][0]) for j in pilots},
+                         {("control", "tt", -40), ("cube_v1.2_h0.0001_f50000_r10000", "tt", 27), ("recovery_v1.2_h0.0001_f2000_r100000", "tt", -40)})
+
+    def test_repacking_keeps_pilot_jobs_and_covers_the_rest(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        one, three = rb.plan_jobs(MAN, r), rb.plan_jobs(self._man(groups_per_job=3), r)
+        self.assertEqual([j for j in one if j["pilot"]], [j for j in three if j["pilot"]])
+        self.assertEqual([len(j["temperatures_c"]) for j in three if not j["pilot"]], [2, 3, 3, 3, 3])  # tt/-40 C is the pilot group
+        self.assertEqual(sorted(c for j in three for c in j["corners"]), sorted(rb.corners_of(MAN)))
+        self.assertEqual(len(three), 6)
+
+    def test_no_declared_split_is_one_job_per_request(self):
+        man = self._man()
+        del man["tightened_rerun"]["job_split"]
+        r = rb.plan_requests(man)[0]
+        jobs = rb.plan_jobs(man, r)
+        self.assertEqual(len(jobs), 1)
+        self.assertIsNone(jobs[0]["job"])
+        self.assertEqual(rb.job_dir(Path("/x"), r, jobs[0]), Path("/x") / r["tag"])
+        self.assertEqual(rb.build_job_request(jobs[0], r, man, "batch"), rb.build_request(r, man, "batch"))
+
+    def test_bad_split_refuses(self):
+        for bad in ({"groups_per_job": 0}, {"groups_per_job": 4}, {"groups_per_job": 1.5}, {"groups_per_job": True}):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                rb.plan_jobs(self._man(**bad), rb.plan_requests(MAN)[0])
+        for bad in ({"tag": "control", "process": "xx", "temperature_c": 27}, {"tag": "nope", "process": "tt", "temperature_c": 27},
+                    {"tag": "control", "process": "tt", "temperature_c": 4}):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                rb.plan_jobs(self._man(pilot_groups=[bad]), rb.plan_requests(MAN)[0])
+
+    def test_job_request_changes_only_the_corner_matrix(self):
+        r = rb.plan_requests(MAN)[0]
+        whole = rb.build_request(r, MAN, "batch", 600)
+        for j in rb.plan_jobs(MAN, r):
+            q = rb.build_job_request(j, r, MAN, "batch", 600)
+            self.assertEqual(q["corners"], {"process": [j["process"]], "supply_v": {"vset": MAN["corners"]["supply_v"]}, "temperature_c": j["temperatures_c"]})
+            self.assertEqual({k: v for k, v in q.items() if k != "corners"}, {k: v for k, v in whole.items() if k != "corners"})
+            self.assertEqual((q["options"]["timeout_s"], q["batch"]["capacity_wait_s"]), (7200, 600))
+        head = "* head\n.options method=gear trtol=50\n"
+        deck = rb.build_netlist(head, r, MAN, "reltol2e-4-klu")
+        self.assertIn(".options method=gear trtol=50 reltol=2e-4 klu", deck)
+
+    def _run(self, td, argv, reports=None):
+        """cmd_run with the fleet replaced by a recorder; ``reports`` maps job label -> report klt would have written."""
+        calls = []
+
+        def fake_submit(d, netlist, request, msg, done, files=None):
+            calls.append({"label": done, "netlist": netlist, "request": request, "dir": d})
+            d.mkdir(parents=True, exist_ok=True)
+            if reports and done in reports:
+                (d / "report.json").write_text(json.dumps(reports[done]))
+            return {"exit": 0, "status": "pass"}
+        with mock.patch.object(rb, "BUILD", Path(td)), mock.patch.object(rb, "source_state", return_value=self.GI), \
+                mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), mock.patch.object(rb.cr, "resolve_pdk"), \
+                mock.patch.object(rb.cr, "load_pin"), mock.patch.object(rb, "tb_netlist_head", return_value="* head\n.options method=gear trtol=50\n"), mock.patch.object(rb, "deck_drift", return_value=[]), \
+                mock.patch.object(rb.sim_common, "submit_prepared", side_effect=fake_submit):
+            rb.main(argv)
+        return calls
+
+    PILOT = {"cube_v2_h1em05_f2000_r10000": 0}
+    USABLE = {"status": "pass", "environment": {"remote": {"job_id": "klt-sim-p", "state": "done", "elapsed_seconds": 900}}, "corners": []}
+
+    def test_pilot_run_submits_only_pilot_jobs_with_the_request_deck(self):
+        man = MAN
+        pilots = [j for r in rb.plan_requests(man) for j in rb.plan_jobs(man, r) if j["pilot"]]
+        with tempfile.TemporaryDirectory() as td:
+            calls = self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--wait-for-capacity", "600"], reports={j["job"]: self.USABLE for j in pilots})
+            self.assertEqual({c["label"] for c in calls}, {j["job"] for j in pilots})
+            self.assertEqual(len(calls), 3)
+            for c, j in zip(sorted(calls, key=lambda c: c["label"]), sorted(pilots, key=lambda j: j["job"])):
+                self.assertEqual(c["dir"], Path(td) / "r1" / j["tag"] / j["job"])
+                self.assertEqual(len(c["request"]["corners"]["temperature_c"]), 1)
+                self.assertEqual(len(j["corners"]), 3)
+                self.assertIn(f"request {j['tag']} (", c["netlist"])  # the request's own deck, variant applied
+                self.assertIn("reltol=2e-4 klu", c["netlist"])
+                self.assertEqual(c["request"]["batch"]["capacity_wait_s"], 600)
+            meta = json.loads((Path(td) / "r1" / "run.json").read_text())
+            self.assertEqual(meta["solver_variant"], "reltol2e-4-klu")
+            self.assertEqual(meta["job_split"]["groups_per_job"], 1)
+            self.assertEqual(meta["submitted_jobs"], [j["job"] for j in pilots])
+            self.assertEqual(sorted(meta["submitted_tags"]), sorted({j["tag"] for j in pilots}))
+            self.assertEqual(meta["deferred_over_limit"], [])
+
+    def test_remainder_needs_a_projection_and_defers_over_limit_jobs(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            pilot_jobs = [j["job"] for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r) if j["pilot"]]
+            self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot"], reports={j: self.USABLE for j in pilot_jobs})
+            run = ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"]
+            with self.assertRaises(SystemExit) as cm:
+                self._run(td, run)
+            self.assertIn("cost projection", str(cm.exception))
+            # a projection with one job over the limit: that job is deferred, every other job is submitted once
+            over = "cube_v2_h1em05_f2000_r10000__ss_27c"
+            (td / "r1" / "cost-projection-20300101-000000.json").write_text(json.dumps(
+                {"scope": "jobs", "limit_s": 3600, "projection": [{"job": over, "over_limit": True}, {"job": "control__tt_-40c", "over_limit": False}]}))
+            calls = self._run(td, run)
+            labels = [c["label"] for c in calls]
+            self.assertEqual(len(labels), 311)  # 315 declared - 3 pilot jobs (usable reports) - 1 deferred
+            self.assertEqual(len(set(labels)), 311)
+            self.assertNotIn(over, labels)
+            self.assertFalse({j for j in pilot_jobs} & set(labels))
+            meta = json.loads((td / "r1" / "run.json").read_text())
+            self.assertEqual(meta["retries"][0]["deferred_over_limit"], [over])
+            self.assertEqual(len(meta["retries"][0]["submitted_jobs"]), 311)
+            self.assertEqual(meta["job_split"]["pilot_groups"], MAN["tightened_rerun"]["job_split"]["pilot_groups"])
+            # --allow-over-limit submits the deferred job; --only-job selects exactly one declared job
+            calls = self._run(td, run + ["--allow-over-limit", "--only-job", over], reports={over: self.USABLE})
+            self.assertEqual([c["label"] for c in calls], [over])
+            # nothing left without a usable report -> no submit at all
+            calls = self._run(td, run + ["--allow-over-limit", "--only-job", over])
+            self.assertEqual(calls, [])
+            with self.assertRaises(SystemExit):
+                self._run(td, run + ["--only-job", "no-such-job"])
+
+    def test_pilot_flags_need_a_declared_split(self):
+        man = self._man()
+        del man["tightened_rerun"]["job_split"]
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(rb.sim_common, "load_manifest", return_value=man), self.assertRaises(SystemExit):
+                self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot"])
+            self.assertFalse((Path(td) / "r1").exists())
+
+    def test_analyze_split_request_joins_jobs_and_keeps_missing_ones(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        jobs = rb.plan_jobs(MAN, r)
+        pilot, second, third = jobs[0], next(j for j in jobs if not j["pilot"]), [j for j in jobs if not j["pilot"]][1]
+        self.assertTrue(pilot["pilot"])
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            d = rb.job_dir(run_dir, r, pilot)
+            d.mkdir(parents=True)
+            (d / "report.json").write_text(json.dumps({
+                "status": "pass", "environment": {"remote": {"job_id": "klt-sim-p1", "state": "done", "elapsed_seconds": 900.0}}, "corner_count": 3,
+                "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "error", "runtime_s": 870.0, "artifacts": {}, "diagnostics": [], "measurements": []}
+                            for v in (2.97, 3.3, 3.63)]}))
+            d2 = rb.job_dir(run_dir, r, second)
+            d2.mkdir(parents=True)
+            (d2 / "attempt1").mkdir()
+            (d2 / "attempt1" / "report.json").write_text(json.dumps({"status": "error", "error": {"message": "batch_no_capacity"}}))
+            (d2 / "report.json").write_text(json.dumps({"status": "error", "error": {"message": "batch_no_capacity: fleet full"}}))
+            res = rb.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)
+            pts = res["points"]
+            self.assertEqual(len(pts), 45)
+            self.assertEqual(len({p["id"] for p in pts}), 45)
+            self.assertEqual([p["id"] for p in pts], [rb.corner_id(*c) for c in rb.corners_of(MAN)])
+            got = {p["id"]: p for p in pts}
+            for _, t, v in pilot["corners"]:
+                p = got[rb.corner_id("tt", t, v)]
+                self.assertEqual((p["outcome"], p["job"], p["job_id"]), ("ERROR", pilot["job"], "klt-sim-p1"))
+                self.assertEqual(p["runtime_s"], 870.0)
+            for c in second["corners"]:
+                p = got[rb.corner_id(*c)]
+                self.assertEqual((p["outcome"], p["job"], p["job_id"]), ("NOT_COVERED", second["job"], None))
+                self.assertIn("fleet full", p["reason"])
+            self.assertTrue(all(got[rb.corner_id(*c)]["reason"] == rb.sim_common.NOT_SUBMITTED for c in third["corners"]))
+            info = res["info"]
+            self.assertEqual(len(info["jobs"]), 15)
+            self.assertEqual((info["job_id"], info["elapsed_seconds"], info["state"]), (["klt-sim-p1"], 900.0, "done"))
+            self.assertEqual(info["outcome"], "1/15 job(s) pass")
+            self.assertEqual(info["jobs"][1]["failed_earlier_attempts"], ["batch_no_capacity"])
+            self.assertEqual([f["job"] for f in rb.submit_failures([info])], [j["job"] for j in jobs[1:]])
+            summ = rb.summarize(pts)
+            self.assertEqual((summ["total"]["ERROR"], summ["total"]["NOT_COVERED"]), (3, 42))
+
+    def test_analyze_refuses_a_corner_reported_twice_or_by_the_wrong_job(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        jobs = rb.plan_jobs(MAN, r)
+        a, b = jobs[0], next(j for j in jobs if not j["pilot"])
+        corner = lambda p, t, v: {"process": p, "supply_v": {"vset": v}, "temperature_c": t, "status": "error", "artifacts": {}, "diagnostics": [], "measurements": []}  # noqa: E731
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            for j, cs in ((a, a["corners"] + b["corners"][:1]),):
+                d = rb.job_dir(run_dir, r, j)
+                d.mkdir(parents=True)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [corner(*c) for c in cs]}))
+            with self.assertRaises(SystemExit):
+                rb.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)  # a corner outside its own job
+            import shutil
+            shutil.rmtree(rb.job_dir(run_dir, r, a))
+            for j in (a, b):
+                d = rb.job_dir(run_dir, r, j)
+                d.mkdir(parents=True)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [corner(*c) for c in j["corners"] + [(j["corners"][0])]] * 1}))
+            with self.assertRaises(SystemExit):
+                rb.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)  # the same corner twice inside one job
+
+    def test_comparison_carries_job_provenance_and_missing_job_accounting(self):
+        src = {"record_id": "s", "requests": [{"tag": "a", "job_id": "klt-sim-old-a", "elapsed_seconds": 100}],
+               "points": [_cpt("a", "p1", "NONPHYSICAL", 10.0, phys=False), _cpt("a", "p2", "PASS", 12.0, phys=True), _cpt("a", "p3", "NONPHYSICAL", 10.0, phys=False)]}
+
+        def pt(cid, outcome, job, job_id, runtime=None, phys=None, reason="fleet refused"):
+            p = _cpt("a", cid, outcome, runtime, phys)
+            p.update(job=job, job_id=job_id)
+            if outcome == "NOT_COVERED":
+                p["reason"] = reason
+            return p
+        rerun = [pt("p1", "PASS", "a__tt_-40c", "klt-sim-1", 20.0, phys=True), pt("p2", "FAIL", "a__tt_-40c", "klt-sim-1", 20.0, phys=True, ),
+                 pt("p3", "NOT_COVERED", "a__ss_27c", None, reason="NOT SUBMITTED / no report")]
+        reqs = [{"tag": "a", "job_id": ["klt-sim-1"], "elapsed_seconds": 900, "outcome": "1/2 job(s) pass", "jobs": [
+            {"job": "a__tt_-40c", "pilot": True, "corners": ["p1", "p2"], "job_id": "klt-sim-1", "state": "done", "elapsed_seconds": 900, "outcome": "pass", "failed_earlier_attempts": ["batch_no_capacity"]},
+            {"job": "a__ss_27c", "pilot": False, "corners": ["p3"], "job_id": None, "state": None, "elapsed_seconds": None, "outcome": "NOT SUBMITTED / no report", "failed_earlier_attempts": []}]}]
+        cmp = rb.build_comparison(src, rerun, reqs, {"key": "reltol2e-4-klu", "options_extra": ["reltol=2e-4", "klu"]}, ["a"])
+        rows = {(x["tag"], x["id"]): x for x in cmp["rows"]}
+        self.assertEqual((rows[("a", "p1")]["tightened_job"], rows[("a", "p1")]["tightened_job_id"]), ("a__tt_-40c", "klt-sim-1"))
+        self.assertEqual(rows[("a", "p3")]["tightened_job_id"], None)  # no fleet job: the point says so
+        self.assertEqual(rows[("a", "p2")]["tightened_outcome"], "FAIL")  # a changed control stays visible with its job
+        self.assertEqual(cmp["controls"]["changed"][0]["tightened_job_id"], "klt-sim-1")
+        a = cmp["accounting"]
+        self.assertEqual((a["jobs_declared"], a["jobs_with_fleet_job"], a["jobs_without_job"]), (2, 1, ["a/a__ss_27c"]))
+        self.assertEqual((a["points_lacking_usable_result"], a["requests_without_job"]), (1, []))
+        q = cmp["requests"][0]
+        self.assertEqual(q["tightened_job_id"], "klt-sim-1")
+        self.assertEqual([(j["job"], j["n_points"], j["not_covered"], len(j["earlier_attempts"])) for j in q["tightened_jobs"]],
+                         [("a__tt_-40c", 2, 0, 1), ("a__ss_27c", 1, 1, 0)])
+        md = "\n".join(rb.render_comparison_md(cmp))
+        self.assertIn("Tightened fleet jobs (the declared split", md)
+        self.assertIn("| a | a__ss_27c | no | 1 | None |", md)
+        self.assertIn("klt-sim-1", md)
+
+    def test_job_cost_projection_uses_worst_corner_ratio_and_flags_unfittable(self):
+        src = {"requests": [{"tag": "a", "elapsed_seconds": 100.0}, {"tag": "b", "elapsed_seconds": 400.0}],
+               "points": [{"tag": "a", "id": "tt_-40c_2.97v", "runtime_s": 10.0}, {"tag": "a", "id": "tt_-40c_3.30v", "runtime_s": 10.0}, {"tag": "a", "id": "tt_-40c_3.63v", "runtime_s": 10.0},
+                          {"tag": "a", "id": "ss_27c_2.97v", "runtime_s": 10.0}, {"tag": "a", "id": "ss_27c_3.30v", "runtime_s": 10.0}, {"tag": "a", "id": "ss_27c_3.63v", "runtime_s": 10.0},
+                          {"tag": "b", "id": "tt_-40c_2.97v", "runtime_s": 350.0}, {"tag": "b", "id": "tt_-40c_3.30v", "runtime_s": 350.0}, {"tag": "b", "id": "tt_-40c_3.63v", "runtime_s": 350.0}]}
+        src["requests"] = [{"tag": "a", "elapsed_seconds": 10.0}, {"tag": "b", "elapsed_seconds": 400.0}]  # parallelism 60/10 = 6 and 1050/400 = 2.6
+        pilots = {"a/a__tt_-40c": {"tag": "a", "job": "a__tt_-40c", "job_id": "klt-sim-1", "state": "done", "elapsed_seconds": 130.0, "timed_out": False,
+                                   "corners": {"tt_-40c_2.97v": 100.0, "tt_-40c_3.30v": 100.0, "tt_-40c_3.63v": 90.0}},
+                  "b/b__tt_-40c": {"tag": "b", "job": "b__tt_-40c", "job_id": "klt-sim-2", "state": "timeout", "elapsed_seconds": 3605.0, "timed_out": True,
+                                   "corners": {"tt_-40c_2.97v": None, "tt_-40c_3.30v": None, "tt_-40c_3.63v": None}}}
+        jobs = [{"tag": "a", "job": "a__tt_-40c", "pilot": True, "corners": [("tt", -40, 2.97), ("tt", -40, 3.3), ("tt", -40, 3.63)]},
+                {"tag": "a", "job": "a__ss_27c", "pilot": False, "corners": [("ss", 27, 2.97), ("ss", 27, 3.3), ("ss", 27, 3.63)]},
+                {"tag": "b", "job": "b__tt_-40c", "pilot": True, "corners": [("tt", -40, 2.97), ("tt", -40, 3.3), ("tt", -40, 3.63)]},
+                {"tag": "c", "job": "c__tt_-40c", "pilot": False, "corners": [("tt", -40, 2.97), ("tt", -40, 3.3), ("tt", -40, 3.63)]}]
+        res = rb.project_job_cost(src, pilots, jobs, 3600.0)
+        self.assertEqual(res["workers"], 2)  # the SMALLEST whole-job parallelism the source record shows (2.6 -> 2)
+        self.assertEqual(res["worst_measured_ratio"], 10.0)  # 100/10, 100/10, 90/9 -> the largest measured per-corner ratio
+        self.assertTrue(res["lower_bound"])
+        self.assertAlmostEqual(res["lower_bound_ratio"], (3605.0 - 30.0) / 350.0)  # a timed-out pilot: (elapsed - overhead) / its slowest default-deck corner
+        self.assertAlmostEqual(res["ratio"], res["lower_bound_ratio"])  # the lower bound exceeds the measured ratio, so it governs
+        self.assertAlmostEqual(res["overhead_s"], 30.0)  # 130 s elapsed - its longest corner (100 s)
+        p = {x["job"]: x for x in res["projection"]}
+        self.assertAlmostEqual(p["a__ss_27c"]["projected_elapsed_s"], 2 * 10.0 * res["ratio"] + 30.0)  # 3 corners on 2 runners, + overhead
+        self.assertFalse(p["a__ss_27c"]["over_limit"])
+        self.assertIsNone(p["c__tt_-40c"]["over_limit"])  # no default-deck runtime in the source: counted, not hidden
+        self.assertTrue(p["b__tt_-40c"]["corner_over_limit"])  # one corner alone outruns the limit: no split can fit it
+        self.assertTrue(p["b__tt_-40c"]["over_limit"])
+        self.assertEqual((res["n_unprojected"], res["n_corner_over_limit"], res["points_no_split_can_fit"]), (1, 1, 3))
+        done_only = rb.project_job_cost(src, {"a/a__tt_-40c": pilots["a/a__tt_-40c"]}, jobs, 3600.0)
+        self.assertFalse(done_only["lower_bound"])
+        self.assertEqual(done_only["ratio"], 10.0)
+        none = rb.project_job_cost(src, {}, jobs, 3600.0)  # nothing measured: nothing projected, nothing hidden
+        self.assertIsNone(none["ratio"])
+        self.assertEqual(none["n_unprojected"], 4)
+
+    def test_read_pilot_jobs_reads_only_declared_pilot_jobs(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+            jobs = rb.plan_jobs(MAN, r)
+            for j in (jobs[0], next(x for x in jobs if not x["pilot"])):
+                d = rb.job_dir(run_dir, r, j)
+                d.mkdir(parents=True)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "environment": {"remote": {"job_id": "klt-sim-x", "state": "done", "elapsed_seconds": 5.0}},
+                                                           "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": -40, "status": "pass", "runtime_s": 4.0}]}))
+            got = rb.read_pilot_jobs(MAN, run_dir)
+            self.assertEqual(list(got), [f"control/{jobs[0]['job']}"])
+            self.assertEqual(got[f"control/{jobs[0]['job']}"]["corners"], {"tt_-40c_3.30v": 4.0})
+            self.assertFalse(got[f"control/{jobs[0]['job']}"]["timed_out"])
+
+    @unittest.skipUnless(TightenedRerunDeclared.SRC.is_file(), "source record not on disk")
+    def test_every_pilot_group_is_the_slowest_default_deck_group_of_its_request(self):
+        src = json.loads(TightenedRerunDeclared.SRC.read_text())
+        sums: dict = {}
+        for p in src["points"]:
+            sums[(p["tag"], p["process"], p["temperature_c"])] = sums.get((p["tag"], p["process"], p["temperature_c"]), 0.0) + p["runtime_s"]
+        for g in MAN["tightened_rerun"]["job_split"]["pilot_groups"]:
+            groups = {k: v for k, v in sums.items() if k[0] == g["tag"]}
+            self.assertEqual(max(groups, key=groups.get), (g["tag"], g["process"], g["temperature_c"]))
+
 
 
 if __name__ == "__main__":

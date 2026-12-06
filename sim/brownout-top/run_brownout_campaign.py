@@ -28,6 +28,16 @@ extra ``.options`` are appended to the testbench's options line.  A tightened
 run is restricted to ``tightened_rerun.rerun_tags`` and its record carries a
 per-point default-vs-tightened comparison against the source record.
 
+Fleet jobs (issue #153, operator ruling 2026-12-06 -- option a, fewer points
+per job): ``tightened_rerun.job_split`` in experiment.json declares how each
+45-point request is cut into fleet jobs that fit the runner's whole-job limit.
+Every job is one process corner x its temperatures x every starting supply, so
+it is exactly a klt corner matrix; the jobs partition the request.  The deck is
+the request's deck, unchanged.  Each job keeps its request tag and PVT identity
+and gets its own fleet job id; ``run --pilot`` submits only the declared pilot
+jobs, ``cost`` projects every job from their measured per-corner runtime, and
+the remainder (``run --retry-failed``) is refused until that projection exists.
+
 Append-only: ``record`` and ``selftest`` refuse to overwrite any existing path.
 """
 
@@ -210,16 +220,102 @@ def build_request(req: dict, man: dict, backend: str, capacity_wait_s: float = 0
     )
 
 
-def submit_one(req: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None) -> dict:
-    """Submit one request; klt waits out a fleet capacity refusal itself (``batch.capacity_wait_s``).
+# --------------------------------------------------------------------------
+# declared fleet jobs (issue #153, operator ruling 2026-12-06: fewer points per job)
+# --------------------------------------------------------------------------
+
+
+def corner_groups(man: dict) -> list[tuple[str, float]]:
+    """(process, temperature) groups in matrix order; a group holds every starting supply."""
+    c = man["corners"]
+    return [(p, t) for p in c["process"] for t in c["temperature_c"]]
+
+
+def job_split_of(man: dict) -> dict:
+    """``tightened_rerun.job_split``, validated; ``{}`` when no split is declared (one job per request)."""
+    js = (man.get("tightened_rerun") or {}).get("job_split") or {}
+    if js:
+        n = js.get("groups_per_job")
+        n_t = len(man["corners"]["temperature_c"])
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= n_t:
+            raise SystemExit(f"tightened_rerun.job_split.groups_per_job must be an integer in 1..{n_t} (declared: {n!r})")
+    return js
+
+
+def _job(man: dict, req: dict, proc: str, temps: list[float], pilot: bool) -> dict:
+    span = f"{cr.fmt_temp(temps[0])}c" + (f"-{cr.fmt_temp(temps[-1])}c" if len(temps) > 1 else "")
+    return {"job": f"{req['tag']}__{proc}_{span}", "tag": req["tag"], "process": proc, "temperatures_c": list(temps), "pilot": pilot,
+            "corners": [(proc, t, v) for t in temps for v in man["corners"]["supply_v"]]}
+
+
+def plan_jobs(man: dict, req: dict) -> list[dict]:
+    """The declared fleet jobs of one request; together they partition the request's 45 corners.
+
+    Without ``tightened_rerun.job_split`` the request is ONE job (``job`` None: the request's own
+    directory, the layout of every record before the split).  With it the corners are grouped by
+    (process, temperature) -- 15 groups x 3 starting supplies -- each declared pilot group is its
+    own single-group job, and the remaining groups of a process corner, in matrix order, are packed
+    consecutively into jobs of at most ``groups_per_job`` groups.  A job never spans two process
+    corners, so it is exactly expressible as a klt corner matrix.  The deck, stimulus, tstop, tmax
+    and timeout declaration are the request's, unchanged: only the corner matrix shrinks.
+    """
+    js = job_split_of(man)
+    c = man["corners"]
+    if not js:
+        return [{"job": None, "tag": req["tag"], "process": None, "temperatures_c": list(c["temperature_c"]), "pilot": False, "corners": corners_of(man)}]
+    pilots = {(g["tag"], g["process"], float(g["temperature_c"])) for g in js.get("pilot_groups") or []}
+    known = {(r["tag"], p, t) for r in plan_requests(man) for p, t in corner_groups(man)}
+    if pilots - known:
+        raise SystemExit(f"tightened_rerun.job_split.pilot_groups names undeclared request/group(s): {sorted(pilots - known)}")
+    jobs = []
+    for p in c["process"]:
+        rest = []
+        for pp, t in corner_groups(man):
+            if pp != p:
+                continue
+            if (req["tag"], p, t) in pilots:
+                jobs.append(_job(man, req, p, [t], True))
+            else:
+                rest.append(t)
+        for i in range(0, len(rest), js["groups_per_job"]):
+            jobs.append(_job(man, req, p, rest[i:i + js["groups_per_job"]], False))
+    flat = [x for j in jobs for x in j["corners"]]
+    if sorted(flat) != sorted(corners_of(man)) or len(flat) != len(set(flat)):
+        raise SystemExit(f"{req['tag']}: the declared jobs do not partition the corner matrix exactly once -- refusing")
+    names = [j["job"] for j in jobs]
+    if len(set(names)) != len(names):
+        raise SystemExit(f"{req['tag']}: fleet job id collision in the declared split")
+    return jobs
+
+
+def job_dir(run_dir: Path, req: dict, job: dict) -> Path:
+    """A job's run directory: the request's own when the request is one job, else a sub-directory named after the job."""
+    d = run_dir / req["tag"]
+    return d if job["job"] is None else d / job["job"]
+
+
+def job_label(job: dict) -> str:
+    return job["job"] or job["tag"]
+
+
+def build_job_request(job: dict, req: dict, man: dict, backend: str, capacity_wait_s: float = 0) -> dict:
+    """The request's fleet request with the corner matrix cut down to one declared job.  Nothing else differs."""
+    r = build_request(req, man, backend, capacity_wait_s)
+    if job["job"] is not None:
+        r["corners"] = {"process": [job["process"]], "supply_v": {"vset": list(man["corners"]["supply_v"])}, "temperature_c": list(job["temperatures_c"])}
+    return r
+
+
+def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None) -> dict:
+    """Submit one declared job; klt waits out a fleet capacity refusal itself (``batch.capacity_wait_s``).
 
     An earlier attempt's report is archived (attemptN/), never overwritten or hidden.
     """
-    d = run_dir / req["tag"]
+    d = job_dir(run_dir, req, job)
     res = sim_common.submit_prepared(
-        d, build_netlist(head, req, man, variant_key), build_request(req, man, "batch", capacity_wait_s),
-        f"{req['tag']}: {declared_counts(man)['points_per_request']} points -> batch fleet", req["tag"])
-    return {"tag": req["tag"], **res}
+        d, build_netlist(head, req, man, variant_key), build_job_request(job, req, man, "batch", capacity_wait_s),
+        f"{job_label(job)}: {len(job['corners'])} points -> batch fleet", job_label(job))
+    return {"tag": req["tag"], "job": job["job"], **res}
 
 
 # --------------------------------------------------------------------------
@@ -289,26 +385,70 @@ def cmd_run(args) -> int:
         reqs = [r for r in reqs if r["tag"] in args.only]
         if not reqs:
             raise SystemExit("--only matched no declared request")
+    split = job_split_of(man)
+    if (args.pilot or args.only_job) and not split:
+        raise SystemExit("--pilot / --only-job need a declared tightened_rerun.job_split")
+    units = [(r, j) for r in reqs for j in plan_jobs(man, r)]
+    if args.only_job:
+        want = set(args.only_job)
+        unknown = want - {j["job"] for _, j in units}
+        if unknown:
+            raise SystemExit(f"--only-job names no declared job of the selected request(s): {sorted(unknown)}")
+        units = [(r, j) for r, j in units if j["job"] in want]
+    if args.pilot:
+        units = [(r, j) for r, j in units if j["pilot"]]
+        if not units:
+            raise SystemExit("--pilot matched no declared pilot job (tightened_rerun.job_split.pilot_groups)")
+    if args.retry_failed:
+        units = [(r, j) for r, j in units if not sim_common.report_usable(job_dir(run_dir, r, j) / "report.json")]
+        say(f"retrying {len(units)} job(s) without a usable report (variant {variant_key}), capacity_wait_s={args.wait_for_capacity}")
+    deferred = []
+    if split and any(not j["pilot"] for _, j in units):
+        # the declared cost rule: pilot jobs are timed and EVERY job is projected against the
+        # per-job limit before any non-pilot job is submitted; a job projected over the limit is
+        # deferred with that projection on record, not run into a certain whole-job timeout
+        projections = sorted(run_dir.glob("cost-projection-*.json"))
+        if not projections and not args.allow_unprojected:
+            raise SystemExit(f"refusing to submit non-pilot job(s) of a split run before a pilot cost projection exists: run `cost --run-id {run_id}` "
+                             "once the pilot jobs return (tightened_rerun.cost_rule in experiment.json); --allow-unprojected overrides")
+        if projections and not args.allow_over_limit:
+            latest = json.loads(projections[-1].read_text())
+            over = {x["job"] for x in latest.get("projection", []) if x.get("over_limit")}
+            deferred = [job_label(j) for _, j in units if j["job"] in over]
+            units = [(r, j) for r, j in units if j["job"] not in over]
+            if deferred:
+                say(f"deferring {len(deferred)} job(s) the latest projection puts over the limit ({projections[-1].name}; --allow-over-limit submits them)")
+    if not units and deferred:
+        print(f"nothing to submit for run {run_id}: {len(deferred)} selected job(s) deferred as projected over the limit")
+        (run_dir / "deferred-over-limit.json").write_text(json.dumps({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "jobs": deferred}, indent=2) + "\n")
+        return 0
+    if not units:
+        print(f"nothing to submit for run {run_id}: every selected job already has a usable report")
+        return 0
     if not args.retry_failed:
         run_dir.mkdir(parents=True)
-    if args.retry_failed:
-        reqs = [r for r in reqs if not sim_common.report_usable(run_dir / r["tag"] / "report.json")]
-        say(f"retrying {len(reqs)} request(s) without a usable report (variant {variant_key}), capacity_wait_s={args.wait_for_capacity}")
     head = tb_netlist_head(run_dir / ("retry" if args.retry_failed else "."), pdk)
+    snap = {"groups_per_job": split.get("groups_per_job"), "pilot_groups": list(split.get("pilot_groups") or [])} if split else None
     if meta is None:
         meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "klt_client": sim_common.klt_version(),
                 "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "declared": declared_counts(man), "solver_variant": variant_key, "capacity_wait_s": args.wait_for_capacity,
-                "submitted_tags": [r["tag"] for r in reqs]}
+                "job_split": snap, "submitted_tags": list(dict.fromkeys(r["tag"] for r, _ in units)), "submitted_jobs": [job_label(j) for _, j in units],
+                "deferred_over_limit": deferred}
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
-    say(f"run id {run_id}: {len(reqs)} request(s), solver variant {variant_key}")
+    elif snap and (meta.get("job_split") or {}).get("pilot_groups") != snap["pilot_groups"]:
+        raise SystemExit(f"refusing to continue run {run_id}: tightened_rerun.job_split.pilot_groups differ from its first submit "
+                         f"({(meta.get('job_split') or {}).get('pilot_groups')} -> {snap['pilot_groups']}); the pilot jobs already in the run would no longer be declared")
+    say(f"run id {run_id}: {len(units)} fleet job(s) over {len(meta['submitted_tags'])} request(s), solver variant {variant_key}"
+        + (f", {snap['groups_per_job']} group(s) per job" if snap else ""))
     results = sim_common.fan_out(
-        lambda r: submit_one(r, head, man, run_dir, args.wait_for_capacity, variant_key),
-        reqs, args.jobs)
+        lambda u: submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key),
+        units, args.jobs, label=lambda u: job_label(u[1]))
     old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
     if args.retry_failed:
         old.setdefault("retries", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
-                                             "source": gi, "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
-                                             "submitted_tags": [r["tag"] for r in reqs], "results": results})
+                                              "source": gi, "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
+                                              "job_split": snap, "submitted_tags": list(dict.fromkeys(r["tag"] for r, _ in units)),
+                                              "submitted_jobs": [job_label(j) for _, j in units], "deferred_over_limit": deferred, "results": results})
     else:
         old["submit_results"] = results
     (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
@@ -350,6 +490,98 @@ def project_cost(src_rec: dict, pilots: dict, tags: list[str], limit_s: float) -
             "n_over_limit": sum(1 for p in proj if p["over_limit"]), "n_unprojected": sum(1 for p in proj if p["over_limit"] is None)}
 
 
+def job_timed_out(rep: dict) -> bool:
+    """A fleet report whose job hit the whole-job limit (status state or klt's per-corner diagnostic)."""
+    remote = (rep.get("environment") or {}).get("remote") or {}
+    return remote.get("state") == "timeout" or any(dg.get("code") == "batch_job_timeout" for c in rep.get("corners", []) for dg in c.get("diagnostics", []))
+
+
+def read_pilot_jobs(man: dict, run_dir: Path) -> dict:
+    """Every declared pilot job that returned a report: ``"<tag>/<job>"`` -> its measured fleet evidence.
+
+    ``corners`` maps corner id -> the runtime the runner measured for it on the tightened deck (a job
+    that hit the whole-job limit reports an error entry per corner and no usable runtime).
+    """
+    out = {}
+    for r in plan_requests(man):
+        for j in plan_jobs(man, r):
+            if not j["pilot"]:
+                continue
+            rp = job_dir(run_dir, r, j) / "report.json"
+            if not sim_common.report_usable(rp):
+                continue
+            rep = json.loads(rp.read_text())
+            remote = (rep.get("environment") or {}).get("remote") or {}
+            out[f"{r['tag']}/{j['job']}"] = {
+                "tag": r["tag"], "job": j["job"], "job_id": remote.get("job_id"), "state": remote.get("state"),
+                "elapsed_seconds": remote.get("elapsed_seconds"), "instance_type": remote.get("instance_type"), "timed_out": job_timed_out(rep),
+                "corners": {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]): c.get("runtime_s") for c in rep.get("corners", [])}}
+    return out
+
+
+def project_job_cost(src_rec: dict, pilots: dict, jobs: list[dict], limit_s: float) -> dict:
+    """Project every declared job's tightened fleet elapsed time from per-corner pilot measurements.
+
+    ``pilots`` is ``read_pilot_jobs`` over the run; ``jobs`` is ``plan_jobs`` over the rerun set.
+    The per-corner ratio is the tightened runtime over the SAME point's default-deck runtime in the
+    source record; the LARGEST measured ratio is applied to every corner's default-deck runtime,
+    whichever corner it favours (conservative).  A job's projection is the list-scheduling makespan
+    of its projected corner runtimes over ``workers`` parallel runners -- the smallest whole-job
+    parallelism the source record shows (corner-runtime sum / elapsed) -- plus the largest job
+    overhead the completed pilots show (elapsed minus the job's longest corner).  A pilot that hit
+    the job limit lost its corner runtimes: it contributes only a LOWER bound, (elapsed - overhead)
+    over its slowest default-deck corner, and the whole projection is marked ``lower_bound``.
+    A job whose ``corner_over_limit`` is true holds a corner that alone outruns the limit: no
+    split of the request can make that job fit.
+    """
+    src_rt = {(p["tag"], p["id"]): p.get("runtime_s") for p in src_rec.get("points", [])}
+    sum_by: dict = {}
+    for (tag, _), rt in src_rt.items():
+        sum_by[tag] = sum_by.get(tag, 0.0) + (rt or 0.0)
+    par = [sum_by[q["tag"]] / q["elapsed_seconds"] for q in src_rec.get("requests", []) if q.get("elapsed_seconds") and sum_by.get(q["tag"])]
+    workers = max(1, int(min(par))) if par else 1
+    done = [p for p in pilots.values() if not p["timed_out"]]
+    overhead = max((p["elapsed_seconds"] - max((x or 0.0) for x in p["corners"].values()) for p in done
+                    if p.get("elapsed_seconds") and p["corners"]), default=0.0)
+    ratios, lost = [], []
+    for key, p in pilots.items():
+        mine = [(cid, rt) for cid, rt in p["corners"].items() if rt and src_rt.get((p["tag"], cid))]
+        d = [src_rt[(p["tag"], cid)] for cid in p["corners"] if src_rt.get((p["tag"], cid))]
+        if p["timed_out"] or not mine:
+            lost.append({"pilot": key, "job_id": p["job_id"], "elapsed_s": p["elapsed_seconds"],
+                         "lower_bound_ratio": ((p["elapsed_seconds"] - overhead) / min(d)) if (d and p.get("elapsed_seconds")) else None})
+        else:
+            ratios += [rt / src_rt[(p["tag"], cid)] for cid, rt in mine]
+    worst = max(ratios) if ratios else None
+    lb = max((x["lower_bound_ratio"] for x in lost if x["lower_bound_ratio"]), default=None)
+    ratio = max((x for x in (worst, lb) if x is not None), default=None)
+
+    def makespan(rts: list[float]) -> float:
+        load = [0.0] * workers
+        for x in sorted(rts, reverse=True):
+            i = load.index(min(load))
+            load[i] += x
+        return max(load)
+
+    proj = []
+    for j in jobs:
+        d = [src_rt.get((j["tag"], corner_id(*c))) for c in j["corners"]]
+        rts = [x * ratio for x in d] if (ratio is not None and all(d)) else None
+        est = makespan(rts) + overhead if rts is not None else None
+        slow = max(rts) + overhead if rts is not None else None
+        proj.append({"tag": j["tag"], "job": j["job"], "pilot": j["pilot"], "n_points": len(d), "default_corner_sum_s": sum(d) if all(d) else None,
+                     "projected_elapsed_s": est, "over_limit": None if est is None else est > limit_s,
+                     "slowest_corner_projected_s": slow, "corner_over_limit": None if slow is None else slow > limit_s})
+    return {"basis": "per-corner pilot runtime over the same point's default-deck runtime (largest measured ratio, applied to every corner), "
+                     "list-scheduled on the smallest whole-job parallelism the source record shows, plus the largest observed job overhead",
+            "limit_s": limit_s, "workers": workers, "overhead_s": overhead, "ratio": ratio, "worst_measured_ratio": worst, "lower_bound_ratio": lb,
+            "lower_bound": bool(lost), "pilots": list(pilots.values()), "lost_pilots": lost, "projection": proj,
+            "n_over_limit": sum(1 for x in proj if x["over_limit"]),
+            "n_unprojected": sum(1 for x in proj if x["over_limit"] is None),
+            "n_corner_over_limit": sum(1 for x in proj if x["corner_over_limit"]),
+            "points_no_split_can_fit": sum(x["n_points"] for x in proj if x["corner_over_limit"])}
+
+
 def cmd_cost(args) -> int:
     """Pilot-based runtime projection for the tightened rerun (no submission; reads pilot reports of an existing run)."""
     man = sim_common.load_manifest(MANIFEST)
@@ -357,35 +589,60 @@ def cmd_cost(args) -> int:
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
     src_rec = json.loads((REPO_ROOT / rr["source_record"]).read_text())
-    pilots = {}
-    for tag in selected_rerun_tags(man):
-        rp = run_dir / tag / "report.json"
-        if not sim_common.report_usable(rp):
-            continue
-        rep = json.loads(rp.read_text())
-        remote = (rep.get("environment") or {}).get("remote") or {}
-        timed_out = remote.get("state") == "timeout" or any(dg.get("code") == "batch_job_timeout" for c in rep.get("corners", []) for dg in c.get("diagnostics", []))
-        pilots[tag] = {"elapsed_s": remote.get("elapsed_seconds"), "corner_runtime_sum_s": sum((c.get("runtime_s") or 0.0) for c in rep.get("corners", [])),
-                       "timed_out": timed_out, "job_id": remote.get("job_id"), "instance_type": remote.get("instance_type"), "state": remote.get("state")}
-    if not pilots:
-        raise SystemExit(f"no usable pilot report under {run_dir}")
     limit = float(args.limit_s) if args.limit_s else float(rr.get("job_limit_s", 7200))
-    res = project_cost(src_rec, pilots, selected_rerun_tags(man), limit)
-    res["limit_source"] = f"--limit-s {args.limit_s:g} ({args.limit_note or 'no note given'})" if args.limit_s else "experiment.json tightened_rerun.job_limit_s"
-    for p in res["pilots"]:
-        p.update({k: pilots[p["tag"]][k] for k in ("job_id", "instance_type", "state")})
+    limit_source = f"--limit-s {args.limit_s:g} ({args.limit_note or 'no note given'})" if args.limit_s else f"{MANIFEST.name} tightened_rerun.job_limit_s"
     now = datetime.now(timezone.utc)
-    res.update({"at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run_id": args.run_id, "solver_variant": meta.get("solver_variant"), "source_record": rr["source_record"]})
+    if job_split_of(man):
+        pilots = read_pilot_jobs(man, run_dir)
+        if not pilots:
+            raise SystemExit(f"no usable pilot job report under {run_dir}")
+        jobs = [j for r in plan_requests(man) if r["tag"] in set(selected_rerun_tags(man)) for j in plan_jobs(man, r)]
+        res = project_job_cost(src_rec, pilots, jobs, limit)
+        res["groups_per_job"] = job_split_of(man).get("groups_per_job")
+        for p in res["pilots"]:
+            print(f"pilot {p['tag']}/{p['job']} job {p['job_id']} ({p['state']}) elapsed {fmt(p['elapsed_seconds'], '.0f')} s; "
+                  + ("HIT THE JOB LIMIT, corner runtimes lost" if p["timed_out"] else "corner runtimes " + ", ".join(f"{cid} {fmt(rt, '.0f')} s" for cid, rt in p["corners"].items())))
+        for x in res["lost_pilots"]:
+            if x["lower_bound_ratio"]:
+                print(f"  {x['pilot']}: ratio is at least x{x['lower_bound_ratio']:.2f} (lower bound from a {fmt(x['elapsed_s'], '.0f')} s timeout)")
+        print(f"ratio x{'>=' if res['lower_bound'] else ''}{fmt(res['ratio'], '.2f')}{' (LOWER BOUND: a pilot hit the job limit)' if res['lower_bound'] else ''}"
+              f" on {res['workers']} runner(s); job overhead {fmt(res['overhead_s'], '.0f')} s; limit {res['limit_s']:.0f} s")
+        for x in res["projection"]:
+            print(f"  {x['job']:<58} {x['n_points']:>2} pts  default sum {fmt(x['default_corner_sum_s'], '.0f'):>6} s -> projected {fmt(x['projected_elapsed_s'], '.0f'):>6} s"
+                  f"{'  OVER LIMIT' if x['over_limit'] else ''}{'  CORNER ALONE OVER LIMIT' if x['corner_over_limit'] else ''}{'  (pilot)' if x['pilot'] else ''}")
+        print(f"{res['n_over_limit']} job(s) projected over the limit; {res['n_corner_over_limit']} job(s) ({res['points_no_split_can_fit']} point(s)) hold a corner "
+              f"that alone outruns it; {res['n_unprojected']} not projected")
+    else:
+        pilots = {}
+        for tag in selected_rerun_tags(man):
+            rp = run_dir / tag / "report.json"
+            if not sim_common.report_usable(rp):
+                continue
+            rep = json.loads(rp.read_text())
+            remote = (rep.get("environment") or {}).get("remote") or {}
+            timed_out = remote.get("state") == "timeout" or any(dg.get("code") == "batch_job_timeout" for c in rep.get("corners", []) for dg in c.get("diagnostics", []))
+            pilots[tag] = {"elapsed_s": remote.get("elapsed_seconds"), "corner_runtime_sum_s": sum((c.get("runtime_s") or 0.0) for c in rep.get("corners", [])),
+                           "timed_out": timed_out, "job_id": remote.get("job_id"), "instance_type": remote.get("instance_type"), "state": remote.get("state")}
+        if not pilots:
+            raise SystemExit(f"no usable pilot report under {run_dir}")
+        res = project_cost(src_rec, pilots, selected_rerun_tags(man), limit)
+        res["limit_source"] = limit_source
+        for p in res["pilots"]:
+            p.update({k: pilots[p["tag"]][k] for k in ("job_id", "instance_type", "state")})
+        for p in res["pilots"]:
+            print(f"pilot {p['tag']:<36} job {p['job_id']} ({p['state']}) elapsed {fmt(p['default_elapsed_s'], '.0f')} -> {fmt(p['tightened_elapsed_s'], '.0f')} s "
+                  f"(x{'>=' if p['timed_out'] else ''}{fmt(p['elapsed_ratio'], '.2f')}); corner-sum x{fmt(p['corner_sum_ratio'], '.2f')}")
+        print(f"worst ratio x{'>=' if res['lower_bound'] else ''}{fmt(res['worst_ratio'], '.2f')}{' (LOWER BOUND: a pilot hit the job limit)' if res['lower_bound'] else ''}; limit {res['limit_s']:.0f} s")
+        for p in res["projection"]:
+            print(f"  {p['tag']:<36} default {fmt(p['default_elapsed_s'], '.0f'):>6} s -> projected {fmt(p['projected_tightened_elapsed_s'], '.0f'):>6} s"
+                  f"{'  OVER LIMIT' if p['over_limit'] else ''}{'  (pilot)' if p['pilot'] else ''}")
+        print(f"{res['n_over_limit']} request(s) projected over the limit")
+    res.update({"at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run_id": args.run_id, "solver_variant": meta.get("solver_variant"), "source_record": rr["source_record"],
+                "scope": "jobs" if job_split_of(man) else "requests"})
+    res.setdefault("limit_source", limit_source)
     out = run_dir / f"cost-projection-{now:%Y%m%d-%H%M%S}.json"
     out.write_text(json.dumps(res, indent=2) + "\n")
-    for p in res["pilots"]:
-        print(f"pilot {p['tag']:<36} job {p['job_id']} ({p['state']}) elapsed {fmt(p['default_elapsed_s'], '.0f')} -> {fmt(p['tightened_elapsed_s'], '.0f')} s "
-              f"(x{'>=' if p['timed_out'] else ''}{fmt(p['elapsed_ratio'], '.2f')}); corner-sum x{fmt(p['corner_sum_ratio'], '.2f')}")
-    print(f"worst ratio x{'>=' if res['lower_bound'] else ''}{fmt(res['worst_ratio'], '.2f')}{' (LOWER BOUND: a pilot hit the job limit)' if res['lower_bound'] else ''}; limit {res['limit_s']:.0f} s")
-    for p in res["projection"]:
-        print(f"  {p['tag']:<36} default {fmt(p['default_elapsed_s'], '.0f'):>6} s -> projected {fmt(p['projected_tightened_elapsed_s'], '.0f'):>6} s"
-              f"{'  OVER LIMIT' if p['over_limit'] else ''}{'  (pilot)' if p['pilot'] else ''}")
-    print(f"{res['n_over_limit']} request(s) projected over the limit; written {out}")
+    print(f"written {out}")
     return 0
 
 
@@ -424,77 +681,131 @@ def cmd_probe(args) -> int:
 # --------------------------------------------------------------------------
 
 
+def _uncovered(req: dict, job: dict, p, t, v, why: str, job_id=None) -> dict:
+    return {"id": corner_id(p, t, v), "tag": req["tag"], "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED",
+            "job": job["job"], "job_id": job_id, "reason": why}
+
+
 def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool) -> dict:
-    """All 45 declared points of one request.  Every declared point appears, covered or not."""
-    d = run_dir / req["tag"]
+    """All 45 declared points of one request.  Every declared point appears exactly once, covered or not.
+
+    A split request (``tightened_rerun.job_split``) reads every declared job's own directory and a
+    point carries the job that ran it (``job``) and that job's fleet id (``job_id``); the request's
+    ``jobs`` rows hold each job's own provenance, attempts and outcome.  A corner reported by two
+    jobs, by a job it was not declared in, or one outside the declared matrix, refuses the request:
+    the partition is broken.
+    """
     st = stim_of(req)
     declared = corners_of(man)
     info = {"tag": req["tag"], "kind": req["kind"], "stimulus": st, "tstop_s": tstop_of(req, man), "tmax_s": tmax_of(req, man)}
-    attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
-    if attempts:
-        info["failed_earlier_attempts"] = attempts
-    rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
-    pts = []
-    if rep is None:
-        info["outcome"] = why
-        for p, t, v in declared:
-            pts.append({"id": corner_id(p, t, v), "tag": req["tag"], "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED", "reason": why})
-        return {"info": info, "points": pts}
-    info["netlist_sha256_submitted"] = file_sha256(d / "netlist.spice")
-    info["netlist_sha256_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
-    info["netlist_matches_report"] = info["netlist_sha256_submitted"] is not None and info["netlist_sha256_submitted"] == info["netlist_sha256_reported"]
-    info.update(sim_common.fleet_job_fields(rep))
-    # Both PDK values this job's report carries, each under a key that says whose it is:
-    # the stamp of the machine that RAN the corners (`sim_common.runner_pdk()`, the repo's
-    # one reader of it) and, separately, the PDK the submitting CLIENT resolved for
-    # itself.  This record used to store the client's value as `pdk.fleet_pdk_report`
-    # (issue #328); only a request that reached the fleet carries either key at all, so a
-    # request that never ran is not counted as a job that reported no stamp.
-    info["runner_pdk"] = sim_common.runner_pdk(rep)
-    info["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
-    seen = set()
-    for c in rep.get("corners", []):
-        proc, vf, temp = c["process"], c["supply_v"]["vset"], c["temperature_c"]
-        cid = corner_id(proc, temp, vf)
-        seen.add(cid)
-        art = c.get("artifacts") or {}
-        wave_path = Path(art["waveform"]) if art.get("waveform") else None
-        log_text = Path(art["log"]).read_text() if art.get("log") and Path(art["log"]).is_file() else ""
-        pt = {"id": cid, "tag": req["tag"], "process": proc, "temperature_c": temp, "supply_v": vf, "klt_status": c.get("status"), "runtime_s": c.get("runtime_s"),
-              "ngspice": sim_common.fleet_ngspice(log_text),
-              "netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None), "measurements": {m["name"]: m.get("value") for m in c.get("measurements", [])},
-              "diagnostics": [{"severity": dg.get("severity"), "code": dg.get("code"), "message": scrub(dg.get("message", ""), run_dir)[:400]} for dg in c.get("diagnostics", [])]}
-        wave, load_err = None, None
-        if wave_path is not None and wave_path.is_file():
-            try:
-                wave = sim_common.load_wave(wave_path)
-            except Exception as err:  # noqa: BLE001
-                load_err = f"waveform unreadable: {err!r}"
-        res = bc.analyze(wave, vf, st, man["stimulus"]["observation_after_recovery_s"])
-        if wave is None:
-            res["detail"] = load_err or "no waveform artifact for this corner"
-            res["error_class"] = sim_common.classify_error(c, log_text)
-        pt["outcome"] = res["verdict"]
-        pt["check"] = res
-        if wave is not None and res["verdict"] != "ERROR":
-            rows = bc.compress(wave)
-            stt = bc.transitions_from_stored(rows, vf, st["t0"])
-            pt["stored_trace"] = {"rows": len(rows), "full_samples": len(wave["time"]), "n_assert": stt["n_assert"], "n_release": stt["n_release"],
-                                  "agrees_with_full_resolution": stt["n_assert"] == res["resetn"]["n_assert"] and stt["n_release"] == res["resetn"]["n_release_after_t0"]}
+    jobs = plan_jobs(man, req)
+    pts: dict = {}
+    rows = []
+    for job in jobs:
+        d = job_dir(run_dir, req, job)
+        label = job_label(job)
+        row = {"job": job["job"], "pilot": job["pilot"], "corners": [corner_id(*c) for c in job["corners"]]}
+        attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
+        if attempts:
+            row["failed_earlier_attempts"] = attempts
+        rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
+        if rep is None:
+            row["outcome"] = why
+            pts.update({corner_id(p, t, v): _uncovered(req, job, p, t, v, why) for p, t, v in job["corners"]})
+            rows.append(row)
+            continue
+        row["netlist_sha256_submitted"] = file_sha256(d / "netlist.spice")
+        row["netlist_sha256_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
+        row["netlist_matches_report"] = row["netlist_sha256_submitted"] is not None and row["netlist_sha256_submitted"] == row["netlist_sha256_reported"]
+        row.update(sim_common.fleet_job_fields(rep))
+        row["runner_pdk"] = sim_common.runner_pdk(rep)
+        row["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
+        seen = set()
+        declared_here = set(row["corners"])
+        for c in rep.get("corners", []):
+            proc, vf, temp = c["process"], c["supply_v"]["vset"], c["temperature_c"]
+            cid = corner_id(proc, temp, vf)
+            if cid not in declared_here:
+                raise SystemExit(f"{req['tag']}/{label}: the report names corner {cid} outside this job's declared corners -- refusing a broken partition")
+            if cid in pts or cid in seen:
+                raise SystemExit(f"{req['tag']}: corner {cid} is reported by more than one declared job -- refusing a broken partition")
+            seen.add(cid)
+            art = c.get("artifacts") or {}
+            wave_path = Path(art["waveform"]) if art.get("waveform") else None
+            log_text = Path(art["log"]).read_text() if art.get("log") and Path(art["log"]).is_file() else ""
+            pt = {"id": cid, "tag": req["tag"], "process": proc, "temperature_c": temp, "supply_v": vf, "klt_status": c.get("status"), "runtime_s": c.get("runtime_s"),
+                  "job": job["job"], "job_id": row["job_id"],
+                  "ngspice": sim_common.fleet_ngspice(log_text),
+                  "netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None), "measurements": {m["name"]: m.get("value") for m in c.get("measurements", [])},
+                  "diagnostics": [{"severity": dg.get("severity"), "code": dg.get("code"), "message": scrub(dg.get("message", ""), run_dir)[:400]} for dg in c.get("diagnostics", [])]}
+            wave, load_err = None, None
+            if wave_path is not None and wave_path.is_file():
+                try:
+                    wave = sim_common.load_wave(wave_path)
+                except Exception as err:  # noqa: BLE001
+                    load_err = f"waveform unreadable: {err!r}"
+            res = bc.analyze(wave, vf, st, man["stimulus"]["observation_after_recovery_s"])
+            if wave is None:
+                res["detail"] = load_err or "no waveform artifact for this corner"
+                res["error_class"] = sim_common.classify_error(c, log_text)
+            pt["outcome"] = res["verdict"]
+            pt["check"] = res
+            if wave is not None and res["verdict"] != "ERROR":
+                rows_c = bc.compress(wave)
+                stt = bc.transitions_from_stored(rows_c, vf, st["t0"])
+                pt["stored_trace"] = {"rows": len(rows_c), "full_samples": len(wave["time"]), "n_assert": stt["n_assert"], "n_release": stt["n_release"],
+                                      "agrees_with_full_resolution": stt["n_assert"] == res["resetn"]["n_assert"] and stt["n_release"] == res["resetn"]["n_release_after_t0"]}
+                if write:
+                    bc.write_trace(corners_dir / label / f"{cid}.trace.csv.gz", rows_c)
             if write:
-                bc.write_trace(corners_dir / req["tag"] / f"{cid}.trace.csv.gz", rows)
-        if write:
-            header = [f"# point: {SLUG} {req['tag']} {cid}",
-                      f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V vlow={st['vlow']:g} hold={st['th']:g}s fall={st['sf']:g}V/s recovery={st['sr']:g}V/s tstop={tstop_of(req, man):.6g}s",
-                      f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
-            (corners_dir / req["tag"]).mkdir(parents=True, exist_ok=True)
-            (corners_dir / req["tag"] / f"{cid}.log").write_text(sim_common.point_log(c, header, run_dir, REPO_ROOT))
-        pts.append(pt)
+                header = [f"# point: {SLUG} {label} {cid}",
+                          f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V vlow={st['vlow']:g} hold={st['th']:g}s fall={st['sf']:g}V/s recovery={st['sr']:g}V/s tstop={tstop_of(req, man):.6g}s",
+                          f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
+                (corners_dir / label).mkdir(parents=True, exist_ok=True)
+                (corners_dir / label / f"{cid}.log").write_text(sim_common.point_log(c, header, run_dir, REPO_ROOT))
+            pts[cid] = pt
+        pts.update({corner_id(p, t, v): _uncovered(req, job, p, t, v, "corner absent from an otherwise returned report", row["job_id"])
+                    for p, t, v in job["corners"] if corner_id(p, t, v) not in seen})
+        rows.append(row)
+    out = []
     for p, t, v in declared:
         cid = corner_id(p, t, v)
-        if cid not in seen:
-            pts.append({"id": cid, "tag": req["tag"], "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED", "reason": "corner absent from an otherwise returned report"})
-    return {"info": info, "points": pts}
+        out.append(pts.pop(cid) or _uncovered(req, {"job": None}, p, t, v, "not part of any declared job"))
+    if pts:
+        raise SystemExit(f"{req['tag']}: job report(s) name corner(s) outside the declared matrix: {sorted(pts)} -- refusing")
+    if jobs[0]["job"] is None:
+        # one job = the request itself: the job row's provenance IS the request's (every record before the split)
+        info.update({k: v for k, v in rows[0].items() if k not in ("job", "pilot", "corners")})
+    else:
+        ran = [x for x in rows if x.get("job_id")]
+        info["jobs"] = rows
+        info["job_id"] = [x["job_id"] for x in ran]
+        info["elapsed_seconds"] = sum((x.get("elapsed_seconds") or 0.0) for x in ran) if ran else None
+        info["state"] = ", ".join(sorted({str(x.get("state")) for x in ran})) if ran else None
+        info["outcome"] = "pass" if rows and all(str(x.get("outcome")) == "pass" for x in rows) else \
+            f"{sum(1 for x in rows if str(x.get('outcome')) == 'pass')}/{len(rows)} job(s) pass"
+        for k in ("instance_type", "lifecycle", "runner_klt_version", "client_klt_version"):
+            info[k] = sim_common.joined_versions(rows, k) if ran else None
+        info["corner_count"] = sum((x.get("corner_count") or 0) for x in ran) if ran else None
+        info["netlist_matches_report"] = all(x.get("netlist_matches_report") for x in ran) if ran else None
+        info["runner_pdk"] = ran[0]["runner_pdk"] if ran else {}
+        info["client_pdk_report"] = ran[0]["client_pdk_report"] if ran else {}
+        info["failed_earlier_attempts"] = [f"{x['job']}: {m}" for x in rows for m in x.get("failed_earlier_attempts") or []]
+    return {"info": info, "points": out}
+
+
+def submit_failures(requests: list[dict]) -> list[dict]:
+    """Declared jobs that never got a fleet job id and ended in a non-passing outcome.
+
+    Refused by the fleet, never submitted, or klt failing ahead of its report: each is recorded with
+    its request tag and job, never dropped (a split request has one row per job).
+    """
+    out = []
+    for q in requests:
+        for j in q.get("jobs") or [dict(q, job=None)]:
+            if j.get("job_id") is None and j.get("outcome") and j["outcome"] not in ("ok", "OK", "PASS", "pass"):
+                out.append({"tag": q["tag"], "job": j.get("job"), "reason": j["outcome"]})
+    return out
 
 
 OUTCOMES = ("PASS", "FAIL", "ERROR", "NONPHYSICAL", "UNRESOLVED", "NOT_COVERED")
@@ -548,6 +859,13 @@ def _physical_flag(p: dict):
     return ((p.get("check") or {}).get("physical") or {}).get("ok")
 
 
+def _job_ids(x):
+    """A request's fleet job id(s) as one display string; None when it never reached the fleet."""
+    if isinstance(x, (list, tuple)):
+        return ", ".join(str(i) for i in x) or None
+    return x
+
+
 def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | None = None, variant: dict | None = None,
                      selected_tags: list[str] | None = None) -> dict:
     """Join the source (default-deck) record with this run's tightened points on (request tag, corner id).
@@ -557,6 +875,8 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
     NOT_COVERED rows (kept, never dropped).  ``selected_tags`` is the predeclared rerun set (request
     tags); a point outside it is still listed, with ``selected`` False, so nothing disappears.
     Roles: a source-NONPHYSICAL point is a ``target``, a source-physical point a ``control``.
+    A split run's rows carry the declared job that ran the point (``tightened_job``) and that
+    job's fleet id; its per-request rows list every declared job with its own fleet provenance.
     """
     src: dict = {}
     for p in src_rec.get("points", []):
@@ -579,7 +899,11 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
                      "selected": True if sel is None else p["tag"] in sel,
                      "default_outcome": s.get("outcome"), "tightened_outcome": outcome,
                      "default_physical": _physical_flag(s), "tightened_physical": _physical_flag(p),
-                     "default_job_id": (src_jobs.get(p["tag"]) or {}).get("job_id"), "tightened_job_id": (new_jobs.get(p["tag"]) or {}).get("job_id"),
+                     "default_job_id": _job_ids((src_jobs.get(p["tag"]) or {}).get("job_id")),
+                     # a split point names its own job's fleet id (None when that job never ran); a whole-request
+                     # point (no ``job`` key, every record before the split) takes its request's
+                     "tightened_job": p.get("job"),
+                     "tightened_job_id": _job_ids(p.get("job_id") if "job" in p else (new_jobs.get(p["tag"]) or {}).get("job_id")),
                      "default_runtime_s": s.get("runtime_s"), "tightened_runtime_s": p.get("runtime_s"),
                      "default_fail_codes": list((s.get("check") or {}).get("fail_codes") or []),
                      "tightened_fail_codes": list((p.get("check") or {}).get("fail_codes") or []),
@@ -611,20 +935,32 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
     for tag in dict.fromkeys(r["tag"] for r in rows):
         sq, nq = src_jobs.get(tag) or {}, new_jobs.get(tag) or {}
         mine = [r for r in rows if r["tag"] == tag]
+        job_rows = []
+        for j in nq.get("jobs") or []:
+            jm = [r for r in mine if r.get("tightened_job") == j["job"]]
+            job_rows.append({"job": j["job"], "pilot": j.get("pilot"), "n_points": len(jm), "fleet_job_id": j.get("job_id"), "state": j.get("state"),
+                             "elapsed_s": j.get("elapsed_seconds"), "outcome": j.get("outcome"), "earlier_attempts": j.get("failed_earlier_attempts") or [],
+                             "not_covered": sum(r["tightened_outcome"] == "NOT_COVERED" for r in jm), "error": sum(r["tightened_outcome"] == "ERROR" for r in jm)})
         req_rows.append({"tag": tag, "selected": mine[0]["selected"], "n_points": len(mine),
                          "n_targets": sum(r["role"] == "target" for r in mine), "n_controls": sum(r["role"] == "control" for r in mine),
                          "default_job_id": sq.get("job_id"), "default_elapsed_s": sq.get("elapsed_seconds"),
-                         "tightened_job_id": nq.get("job_id"), "tightened_elapsed_s": nq.get("elapsed_seconds"),
+                         "tightened_job_id": _job_ids(nq.get("job_id")), "tightened_elapsed_s": nq.get("elapsed_seconds"),
                          "tightened_fleet_outcome": nq.get("outcome"), "tightened_earlier_attempts": nq.get("failed_earlier_attempts") or [],
                          "tightened_not_covered": sum(r["tightened_outcome"] == "NOT_COVERED" for r in mine),
-                         "tightened_error": sum(r["tightened_outcome"] == "ERROR" for r in mine)})
+                         "tightened_error": sum(r["tightened_outcome"] == "ERROR" for r in mine),
+                         "tightened_jobs": job_rows})
     sel_rows = [r for r in rows if r["selected"]]
     accounting = {"selected_points": len(sel_rows), "selected_targets": sum(r["role"] == "target" for r in sel_rows),
                   "excluded_points": len(rows) - len(sel_rows),
                   "unselected_targets": sum(1 for r in rows if r["role"] == "target" and not r["selected"]),
                   "tightened_not_covered": sum(r["tightened_outcome"] == "NOT_COVERED" for r in rows),
                   "tightened_error": sum(r["tightened_outcome"] == "ERROR" for r in rows),
+                  "points_lacking_usable_result": sum(r["tightened_outcome"] in ("NOT_COVERED", "ERROR") for r in rows),
                   "requests_without_job": [q["tag"] for q in req_rows if q["selected"] and not q["tightened_job_id"]]}
+    all_jobs = [dict(j, tag=q["tag"]) for q in req_rows for j in q["tightened_jobs"]]
+    accounting.update({"jobs_declared": len(all_jobs), "jobs_with_fleet_job": sum(1 for j in all_jobs if j["fleet_job_id"]),
+                       "jobs_without_job": [f"{j['tag']}/{j['job']}" for j in all_jobs if not j["fleet_job_id"]],
+                       "jobs_timed_out": [f"{j['tag']}/{j['job']}" for j in all_jobs if str(j.get("state")) == "timeout"]})
     solver = None
     if variant is not None:
         solver = {"default": {"key": "default", "options_extra": []},
@@ -655,6 +991,11 @@ def render_comparison_md(cmp: dict) -> list[str]:
         L.append(f"- **Accounting**: {a['selected_points']} selected point(s) ({a['selected_targets']} source-NONPHYSICAL targets), {a['excluded_points']} excluded "
                  f"({a['unselected_targets']} of them targets); tightened NOT_COVERED {a['tightened_not_covered']}, ERROR {a['tightened_error']}; "
                  f"selected requests with no tightened fleet job: {', '.join(a['requests_without_job']) or 'none'}.")
+        if a.get("jobs_declared"):
+            L.append(f"- **Declared fleet jobs** (split per `tightened_rerun.job_split`): {a['jobs_declared']} job(s), {a['jobs_with_fleet_job']} with a fleet job id; "
+                     f"{len(a['jobs_without_job'])} without one ({', '.join(a['jobs_without_job']) or 'none'}); {len(a['jobs_timed_out'])} hit the whole-job limit"
+                     f" ({', '.join(a['jobs_timed_out']) or 'none'}); {a['points_lacking_usable_result']} point(s) still lack a usable tightened result (NOT_COVERED or ERROR)"
+                     + (f"; {len(a['deferred_over_limit'])} job(s) deferred as projected over the limit ({', '.join(a['deferred_over_limit'])})" if a.get("deferred_over_limit") else "") + ".")
     if cmp.get("solver"):
         sv = cmp["solver"]["tightened"]
         L.append(f"- **Solver settings**: default = the testbench's declared `.options method=gear trtol=50`; tightened `{sv['key']}` = the same line + `{' '.join(sv['options_extra'])}`.")
@@ -671,24 +1012,34 @@ def render_comparison_md(cmp: dict) -> list[str]:
             L.append(f"| {q['tag']} | {'yes' if q['selected'] else 'no'} | {q['n_targets']} / {q['n_controls']} | {q['default_job_id']} | {fmt(q['default_elapsed_s'], '.0f')} | "
                      f"{q['tightened_job_id']} | {fmt(q['tightened_elapsed_s'], '.0f')} | {str(q['tightened_fleet_outcome'])[:60]} | {q['tightened_not_covered']} | {q['tightened_error']} | {len(q['tightened_earlier_attempts'])} |")
         L.append("")
+        if any(q["tightened_jobs"] for q in cmp["requests"]):
+            L.append("### Tightened fleet jobs (the declared split; one row per job)")
+            L.append("")
+            L.append("| request | job | pilot | points | fleet job | state | elapsed (s) | fleet outcome | NOT_COVERED | ERROR | earlier attempts |")
+            L.append("|---|---|---|---|---|---|---|---|---|---|---|")
+            for q in cmp["requests"]:
+                for j in q["tightened_jobs"]:
+                    L.append(f"| {q['tag']} | {j['job']} | {'yes' if j['pilot'] else 'no'} | {j['n_points']} | {j['fleet_job_id']} | {j['state']} | {fmt(j['elapsed_s'], '.0f')} | "
+                             f"{str(j['outcome'])[:60]} | {j['not_covered']} | {j['error']} | {len(j['earlier_attempts'])} |")
+            L.append("")
     if c["changed"]:
         L.append("### Changed control points (source physical)")
         L.append("")
-        L.append("| request | point | default | tightened | tightened physical | default note | tightened note |")
-        L.append("|---|---|---|---|---|---|---|")
+        L.append("| request | point | default | tightened | tightened physical | tightened fleet job | default note | tightened note |")
+        L.append("|---|---|---|---|---|---|---|---|")
         for r in c["changed"]:
-            L.append(f"| {r['tag']} | {r['id']} | {r['default_outcome']} | {r['tightened_outcome']} | {r['tightened_physical']} | {r.get('default_note', '')} | {r['tightened_note']} |")
+            L.append(f"| {r['tag']} | {r['id']} | {r['default_outcome']} | {r['tightened_outcome']} | {r['tightened_physical']} | {r.get('tightened_job_id')} | {r.get('default_note', '')} | {r['tightened_note']} |")
         L.append("")
     L.append("### Per-point comparison")
     L.append("")
     L.append("Physical = the checker's physicality flag under the unchanged bounds (None = not graded: NOT_COVERED or ERROR).")
     L.append("")
-    L.append("| request | point | role | default | tightened | physical default -> tightened | runtime default -> tightened (s) | tightened note |")
-    L.append("|---|---|---|---|---|---|---|---|")
+    L.append("| request | point | role | default | tightened | physical default -> tightened | runtime default -> tightened (s) | tightened fleet job | tightened note |")
+    L.append("|---|---|---|---|---|---|---|---|---|")
     for r in cmp["rows"]:
         rt_s = f"{fmt(r['default_runtime_s'], '.0f')} -> {fmt(r['tightened_runtime_s'], '.0f')}" if r.get("tightened_runtime_s") else fmt(r["default_runtime_s"], ".0f")
         role = r.get("role", "") + ("" if r.get("selected", True) else " (excluded)")
-        L.append(f"| {r['tag']} | {r['id']} | {role} | {r['default_outcome']} | {r['tightened_outcome']} | {r.get('default_physical')} -> {r['tightened_physical']} | {rt_s} | {r['tightened_note']} |")
+        L.append(f"| {r['tag']} | {r['id']} | {role} | {r['default_outcome']} | {r['tightened_outcome']} | {r.get('default_physical')} -> {r['tightened_physical']} | {rt_s} | {r.get('tightened_job_id')} | {r['tightened_note']} |")
     L.append("")
     return L
 
@@ -702,10 +1053,12 @@ def render_md(rec: dict) -> str:
     t, g = rec["tools"], rec["git"]
     rs = rec["run_source"]
     L.append(f"- **Simulation source commit** (grid submitted from): `{rs.get('sha_full')}` (dirty at submit: {rs.get('dirty')}; pushed to a remote branch at submit: {rs.get('pushed_to_remote')})")
-    later = [(x.get("at_utc"), x.get("source") or {}, x.get("submitted_tags") or []) for x in (rec.get("run_meta") or {}).get("retries") or [] if x.get("source")]
+    later = [(x.get("at_utc"), x.get("source") or {}, x.get("submitted_tags") or [], x.get("submitted_jobs") or [], x.get("job_split") or {}) for x in
+             (rec.get("run_meta") or {}).get("retries") or [] if x.get("source")]
     if later:
         L.append("- **Later submit batches into this run** (each refused deck drift since the first submit): "
-                 + "; ".join(f"{at} from `{s.get('sha_full')}` (dirty {s.get('dirty')}, pushed {s.get('pushed_to_remote')}), {len(tags)} request(s)" for at, s, tags in later))
+                 + "; ".join(f"{at} from `{src.get('sha_full')}` (dirty {src.get('dirty')}, pushed {src.get('pushed_to_remote')}), {len(tags)} request(s) / {len(jobs)} job(s)"
+                             + (f" at {sp.get('groups_per_job')} group(s) per job" if sp else "") for at, src, tags, jobs, sp in later))
     L.append(f"- **Grading source commit** (checker/record written from): `{g['sha_full']}` (dirty at grading: {g['dirty']}; pushed: {g['pushed_to_remote']})")
     dd = rec["deck_drift"]
     L.append("- **Deck inputs between the two commits** (" + ", ".join(f"`{x}`" for x in DECK_INPUTS) + "): "
@@ -720,6 +1073,12 @@ def render_md(rec: dict) -> str:
     m = rec["matrix"]
     L.append("- **Corner matrix**: process " + ", ".join(m["process"]) + "; temperature " + ", ".join(f"{cr.fmt_temp(x)} C" for x in m["temperature_c"]) + "; starting supply " + ", ".join(f"{v:.2f} V" for v in m["supply_v"]))
     L.append(f"- **Declared**: {m['n_requests']} request(s) x {m['points_per_request']} = {m['n_points']} points; {m['n_requests_submitted']} request(s) with a usable report; {m['n_points_graded']} points graded, {m['n_points_not_covered']} NOT_COVERED (never counted as covered).")
+    if m.get("job_split"):
+        L.append(f"- **Fleet jobs**: every request is submitted as declared jobs of at most {m['job_split']['groups_per_job']} (process, temperature) group(s), "
+                 f"{m['points_per_job'] // len(rec['matrix']['temperature_c'])} starting suppl{'y' if m['points_per_job'] // len(rec['matrix']['temperature_c']) == 1 else 'ies'} per group, "
+                 f"per the operator ruling of 2026-12-06 (option a: fewer points per job, same tolerance; experiment.json `tightened_rerun.job_split`): "
+                 f"{m.get('n_jobs_declared')} job(s) declared, {m.get('n_jobs_with_fleet_job')} reached the fleet, {m.get('n_jobs_timed_out', 0)} hit the whole-job limit. "
+                 "A pilot job is a declared single-group timing job; its points count like any other.")
     sv = rec.get("solver_variant") or {}
     if sv.get("key", "default") != "default":
         L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); circuit, stimulus, windows, tmax, checker and physicality bounds unchanged. {sv.get('label', '')}")
@@ -743,8 +1102,19 @@ def render_md(rec: dict) -> str:
     L.append("|" + "---|" * (10 + len(OUTCOMES)))
     for r in rec["requests"]:
         st, c = r["stimulus"], s["by_request"][r["tag"]]
-        L.append(f"| {r['tag']} | {r['kind']} | {st['vlow']:g} | {st['th']:g} | {st['sf']:g} | {st['sr']:g} | {r['tstop_s'] * 1e3:.4g} | {r['tmax_s'] * 1e6:.3g} | {str(r.get('outcome'))[:60]} | {r.get('job_id')} | " + " | ".join(str(c[o]) for o in OUTCOMES) + " |")
+        L.append(f"| {r['tag']} | {r['kind']} | {st['vlow']:g} | {st['th']:g} | {st['sf']:g} | {st['sr']:g} | {r['tstop_s'] * 1e3:.4g} | {r['tmax_s'] * 1e6:.3g} | {str(r.get('outcome'))[:60]} | {_job_ids(r.get('job_id'))} | " + " | ".join(str(c[o]) for o in OUTCOMES) + " |")
     L.append("")
+    if any(r.get("jobs") for r in rec["requests"]):
+        L.append("## Per-job fleet submissions (the declared split)")
+        L.append("Each request's 45 points are cut into declared jobs (one process corner x its temperatures x every starting supply). `job` is the declared job id, `pilot` marks a declared timing pilot job; an earlier attempt is a refused or failed submit that was archived, never overwritten.")
+        L.append("")
+        L.append("| request | job | pilot | points | fleet job | instance | state | elapsed (s) | fleet outcome | netlist = report | earlier attempts |")
+        L.append("|---|---|---|---|---|---|---|---|---|---|---|")
+        for r in rec["requests"]:
+            for j in r.get("jobs") or []:
+                L.append(f"| {r['tag']} | {j['job']} | {'yes' if j.get('pilot') else 'no'} | {len(j['corners'])} | {j.get('job_id')} | {j.get('instance_type')} | {j.get('state')} | {fmt(j.get('elapsed_seconds'), '.0f')} | "
+                         f"{str(j.get('outcome'))[:60]} | {j.get('netlist_matches_report')} | {len(j.get('failed_earlier_attempts') or [])} |")
+        L.append("")
     L.append("## Per-corner table")
     L.append("Columns: outcome; asserts = RESETn assertions after t0; req = required-to-assert (dwell below V_MUST); VDD@assert; t_assert/t_release (ms, absolute); baseline ok; Ibias delivered baseline / min / end (uA, = +id of XMPIB); IBIAS node baseline / min (V); max sample gap vs required (us); note = failure codes, else unresolved reasons or error class.")
     for r in rec["requests"]:
@@ -780,6 +1150,14 @@ def render_md(rec: dict) -> str:
         L.append("## Pilot runtime projection (made before the remaining requests were submitted)")
         L.append("")
         for cp in rec["cost_projections"]:
+            if cp.get("scope") == "jobs":
+                L.append(f"- {cp.get('at_utc')} (per-job projection at {cp.get('groups_per_job')} group(s) per job): " + "; ".join(
+                    f"`{p['tag']}/{p['job']}` fleet job {p.get('job_id')} ({p.get('state')}) {fmt(p.get('elapsed_seconds'), '.0f')} s, "
+                    + ("hit the whole-job limit, corner runtimes lost" if p.get("timed_out") else "corner runtimes " + ", ".join(f"{cid} {fmt(rt, '.0f')} s" for cid, rt in (p.get("corners") or {}).items()))
+                    for p in cp["pilots"])
+                    + f". Ratio x{'>=' if cp.get('lower_bound') else ''}{fmt(cp.get('ratio'), '.2f')} on {cp.get('workers')} runner(s), job overhead {fmt(cp.get('overhead_s'), '.0f')} s, against the {cp['limit_s']:.0f} s per-job limit: "
+                    + f"{cp.get('n_over_limit')} job(s) projected over it, {cp.get('n_corner_over_limit')} job(s) ({cp.get('points_no_split_can_fit')} point(s)) holding a corner that alone outruns it, {cp.get('n_unprojected')} not projected. Basis: {cp.get('basis')}.")
+                continue
             L.append(f"- {cp.get('at_utc')}: pilots " + ", ".join(f"`{p['tag']}` job {p.get('job_id')} {fmt(p['default_elapsed_s'], '.0f')} -> {fmt(p['tightened_elapsed_s'], '.0f')} s ({p.get('state') or 'done'}; elapsed x{'>=' if p.get('timed_out') else ''}{fmt(p['elapsed_ratio'], '.2f')}, corner-sum x{fmt(p['corner_sum_ratio'], '.2f')})" for p in cp["pilots"])
                      + (f"; limit from {cp['limit_source']}" if cp.get("limit_source") else "") + f"; worst ratio x{'>=' if cp.get('lower_bound') else ''}{fmt(cp['worst_ratio'], '.2f')}{' (lower bound: a pilot hit the job limit, its corner runtimes were lost)' if cp.get('lower_bound') else ''} against the {cp['limit_s']:.0f} s per-job limit; {cp['n_over_limit']} request(s) projected over it. "
                      + "Projected max: " + fmt(max((p["projected_tightened_elapsed_s"] or 0) for p in cp["projection"]), ".0f") + " s.")
@@ -789,7 +1167,7 @@ def render_md(rec: dict) -> str:
     if rec.get("submit_failures"):
         L.append("## Fleet submit failures / refusals (recorded, no local fallback)")
         for f in rec["submit_failures"]:
-            L.append(f"- `{f['tag']}`: {f['reason']}")
+            L.append(f"- `{f['tag']}{'' if f.get('job') is None else '/' + f['job']}`: {f['reason']}")
         L.append("")
     L.append("## Absent coverage (stated, not hidden)")
     for a in rec["absent_coverage"]:
@@ -841,8 +1219,8 @@ def cmd_record(args) -> int:
         res = analyze_request(r, run_dir, man, corners_dir, write=True)
         points += res["points"]
         requests.append(res["info"])
-        src = run_dir / r["tag"]
-        sim_common.snapshot_request_artifacts(src, r["tag"], snap_dir, corners_dir, run_dir, REPO_ROOT)
+        for j in plan_jobs(man, r):
+            sim_common.snapshot_request_artifacts(job_dir(run_dir, r, j), job_label(j), snap_dir, corners_dir, run_dir, REPO_ROOT)
     snap_dir.mkdir(parents=True, exist_ok=True)
     if (run_dir / "run.json").is_file():
         shutil.copyfile(run_dir / "run.json", snap_dir / "run.json")
@@ -850,12 +1228,12 @@ def cmd_record(args) -> int:
     for cf in cost_files:
         shutil.copyfile(cf, snap_dir / cf.name)
     cost_projections = [json.loads(cf.read_text()) for cf in cost_files]
-    fails = sim_common.submit_failures(requests)
+    fails = submit_failures(requests)
     pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, points, requests)
     # The fleet half of the PDK block: the SET of stamps the runners that executed this
     # record's requests reported, with its coverage.  Each request's own stamp and the
     # client-resolved PDK it was submitted with stay beside that request under `requests`.
-    pdk_d.update(sim_common.fleet_pdk_fields((q.get("runner_pdk") for q in requests), pin))
+    pdk_d.update(sim_common.fleet_pdk_fields((j.get("runner_pdk") for q in requests for j in (q.get("jobs") or [q])), pin))
     tools_d["fleet_klu_points"] = sum(1 for p in points if p.get("netlist_klu_announced"))
     cnt = declared_counts(man)
     n_graded = sum(1 for p in points if p["outcome"] != "NOT_COVERED")
@@ -871,6 +1249,10 @@ def cmd_record(args) -> int:
         src_rec = json.loads(src_path.read_text())
         comparison = build_comparison(src_rec, points, requests, variant, selected_rerun_tags(man) if rerun.get("variant") == variant["key"] else None)
         t, c = comparison["targets"], comparison["controls"]
+        deferred = list(meta.get("deferred_over_limit") or [])
+        for batch in meta.get("retries") or []:
+            deferred += batch.get("deferred_over_limit") or []
+        comparison["accounting"]["deferred_over_limit"] = sorted(set(deferred))
         say(f"comparison vs {comparison['source_record']}: {comparison['points_compared']} points; targets {t['n']} -> {t['transitions']}; controls {c['n']} with {c['n_changed']} changed, {c.get('n_error', 0)} ERROR, {c.get('n_not_covered', 0)} NOT_COVERED")
     art_manifest, art_summary = evidence_store.store_or_exit(HERE.name, record_id, corners_dir)
     ph = man["grading"]
@@ -881,10 +1263,14 @@ def cmd_record(args) -> int:
         "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
         "pdk": pdk_d,
         "tools": tools_d,
-        "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift, "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "retries")},
+        "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift,
+        "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries")},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
                    "n_requests": cnt["requests"], "points_per_request": cnt["points_per_request"], "n_points": cnt["points"],
                    "n_requests_submitted": sum(1 for q in requests if q.get("job_id")), "n_points_graded": n_graded, "n_points_not_covered": cnt["points"] - n_graded,
+                   "job_split": meta.get("job_split"), "n_jobs_declared": sum(len(q.get("jobs") or []) for q in requests) or None,
+                   "n_jobs_with_fleet_job": sum(1 for q in requests for j in (q.get("jobs") or []) if j.get("job_id")) if any(q.get("jobs") for q in requests) else None,
+                   "n_jobs_timed_out": sum(1 for q in requests for j in (q.get("jobs") or []) if str(j.get("state")) == "timeout") if any(q.get("jobs") for q in requests) else None,
                    "is_subset": n_graded != cnt["points"], "subset_reason": None if n_graded == cnt["points"] else "see NOT_COVERED rows and submit failures"},
         "definitions": {"levels": ph["levels"], "assertion": ph["assertion"], "detectability": ph["detectability"], "baseline": ph["baseline"], "recovery": ph["recovery"],
                         "delivered bias": ph["delivered_bias"], "resolution": ph["resolution"], "physicality": ph["physicality"], "verdicts": ph["verdicts"],
@@ -938,7 +1324,11 @@ def main(argv: list[str]) -> int:
     r.add_argument("--run-id")
     r.add_argument("--variant", help="declared solver variant key (experiment.json solver_variants); default deck if omitted")
     r.add_argument("--only", action="append", help="submit only this declared request tag (repeatable); the rest stay NOT_COVERED")
+    r.add_argument("--only-job", action="append", help="submit only this declared fleet job id (repeatable; needs tightened_rerun.job_split)")
+    r.add_argument("--pilot", action="store_true", help="submit only the declared pilot jobs (tightened_rerun.job_split.pilot_groups) for timing")
     r.add_argument("--retry-failed", action="store_true")
+    r.add_argument("--allow-unprojected", action="store_true", help="submit non-pilot jobs of a split run without a pilot cost projection on disk (the declared cost rule is otherwise enforced)")
+    r.add_argument("--allow-over-limit", action="store_true", help="submit the jobs the latest cost projection puts over the per-job limit (they are deferred by default)")
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--allow-dirty", action="store_true")
     x = sub.add_parser("probe")

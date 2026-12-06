@@ -21,7 +21,7 @@ edit is not used (committed XMN1 is L=20 W=0.42).
 | `experiment.json` | the manifest: PVT axes, stimulus construction, the numeric exploratory grid and rationale, expansion policy, grading definitions, declared solver variants and the #153 tightened re-run set |
 | `testbench/tb_temp_por_brownout.sch` | assembled-DUT testbench; BVDD builds power-up + one dip from `.param`s |
 | `brownout_checker.py` | pure-stdlib waveform grader (+ synthetic cases) |
-| `run_brownout_campaign.py` | `plan` / `run` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant |
+| `run_brownout_campaign.py` | `plan` / `run` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split` |
 | `selftest/test_brownout.py` | unit tests (axes independence, counts, accounting, append-only) |
 | `selftest/*.wave.json.gz` | committed synthetic fixtures re-graded by the tests/self-test |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence |
@@ -128,31 +128,68 @@ variant**, not a circuit change. The variant and the re-run set were committed i
   decision.
 * Changed control verdicts are evidence. Both outcomes are kept, and control
   agreement is not a precondition for publishing.
+* **Fleet-job split** (operator ruling 2026-12-06, option a: fewer points per
+  job, same tolerance; `tightened_rerun.job_split`). The two 45-point KLU
+  pilots timed out like the SPARSE ones (`records/20261012-015426-2af9353-klu-pilot-timeout.md`),
+  so a 45-point request is no longer submitted as one job. Each request's 45
+  corners are grouped by (process, temperature): 15 groups of 3 starting
+  supplies. Each declared pilot group is its own single-group job; the other
+  groups of a process corner are packed into jobs of at most `groups_per_job`
+  groups. A job is one process corner x its temperatures x every supply, so it
+  is exactly a klt corner matrix. Job id: `<tag>__<process>_<first temp>c[-<last temp>c]`.
+  The deck, `timeout_s`, stimulus and checker are the request's, unchanged.
+  Every point keeps its request tag and PVT identity and gains the job that ran
+  it and that job's fleet id.
 
 ```bash
-# pilot (tightened_rerun.pilot_tags) from a clean pushed commit, then project cost
-KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> \
-    --only control --only cube_v1.2_h0.0001_f50000_r10000
+# 1. pilot: ONLY the declared single-group timing jobs (job_split.pilot_groups), from a clean pushed commit
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> --pilot --wait-for-capacity 600
+
+# 2. measure the pilot corners and project EVERY declared job against the 3600 s limit (no submission)
 python3 sim/brownout-top/run_brownout_campaign.py cost --run-id <id>
-# remaining requests into the SAME run (refuses deck drift since the first submit; each batch's commit is recorded)
-KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> --retry-failed [--only <tag> ...]
-# grade + companion record; --compare-source defaults to tightened_rerun.source_record
+
+# 3. re-declare tightened_rerun.job_split.groups_per_job in experiment.json to the largest value whose
+#    every projected job fits the limit, and commit + push that before the remainder is submitted
+
+# 4. remainder into the SAME run (refuses before a projection exists; defers jobs projected over the limit)
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> --retry-failed --wait-for-capacity 600 [--only <tag> ...]
+#    capacity refusals / lost jobs: repeat the same command (earlier attempts are archived)
+
+# 5. grade + companion record; --compare-source defaults to tightened_rerun.source_record
 python3 sim/brownout-top/run_brownout_campaign.py record --variant reltol2e-4-klu --run-id <id>
 ```
 
-`--retry-failed` submits every selected request that does not yet have a usable
-report, including requests that have never been submitted. Earlier attempts are
-archived.
+`--pilot` submits only the declared pilot jobs. The pilot jobs are the slowest
+default-deck (process, temperature) group of `control` and of
+`cube_v1.2_h0.0001_f50000_r10000`, plus that of the slowest request of the grid,
+`recovery_v1.2_h0.0001_f2000_r100000`, so each returns in about one tightened
+corner runtime. `cost` takes each measured pilot corner over the same point's
+default-deck runtime, applies the largest ratio to every corner, and
+list-schedules each job on the smallest whole-job parallelism the source record
+shows, plus the observed job overhead. A pilot that hit the limit yields only a
+lower bound and the projection says so. A job whose slowest corner alone is
+projected past the limit cannot be made to fit by any split; `cost` reports
+those jobs and their points.
+
+`--retry-failed` submits every selected job that does not yet have a usable
+report, including jobs never submitted. Before any non-pilot job goes out, the
+run must hold a `cost-projection-*.json` (`--allow-unprojected` overrides), and
+a job the latest projection puts over the limit is deferred rather than run
+into a certain timeout (`--allow-over-limit` submits it). A deferred, refused or
+timed-out job stays NOT_COVERED or ERROR with its attempt and outcome in the
+record. `--only-job <job id>` selects single declared jobs.
 
 The record carries `comparison` in its JSON twin, with one row per declared point.
 Each row holds the request tag, PVT id, role (`target` = source NONPHYSICAL,
 `control` = source PASS/FAIL) and selected/excluded status. It also holds the
 default and tightened verdicts, both physicality flags, both job ids, per-corner
 runtimes and fail codes. Per-request rows give job ids, elapsed time, fleet outcome,
-earlier attempts and NOT_COVERED/ERROR counts. The markdown twin renders the
-transition matrix, the changed controls, the per-request job table and the
+earlier attempts and NOT_COVERED/ERROR counts; with the split, each request also
+lists every declared job with its own fleet job id, state, elapsed time, outcome,
+earlier attempts and counts, and each point names the job that ran it. The markdown twin renders the
+transition matrix, the changed controls, the per-request and per-job job tables and the
 per-point table. The comparison refuses a broken join in either direction. A
-refused or unsubmitted request stays NOT_COVERED, and an uncovered control is
+refused or unsubmitted job stays NOT_COVERED, and an uncovered control is
 counted separately rather than as a changed verdict. The pilot cost projections
 (`cost-projection-*.json`) are copied into the netlist snapshot and summarized in
 the record. The default-deck record is never edited. The new record names it as
@@ -176,6 +213,7 @@ Spec/design are never edited to improve results; a failing cell is evidence.
 | `records/20261010-222529-41bde9f.md` (+ `.json`) | Declared 945-point grid, simulated at `bcf00bf` (21 fleet jobs) and graded at `41bde9f`. Deck inputs are identical between the two commits, and every submitted netlist's sha256 matches its fleet report. **PASS 267, FAIL 5, NONPHYSICAL 673, ERROR 0, UNRESOLVED 0, NOT_COVERED 0.** |
 | `records/20261010-222928-0265c45-checker-selftest.md` | Checker self-test: 16/16 synthetic cases give the expected verdict. |
 | `records/20261011-214916-183a3fc.md` (+ `.json`) | #153 tightened-solver (`reltol2e-4`) **pilot**, a companion of `20261010-222529-41bde9f`. It is not the re-grade. Two pilot requests (`control`, `cube_v1.2_h0.0001_f50000_r10000`; jobs `klt-sim-c3ba332c37d3`, `klt-sim-fd2409da90fb`) hit the fleet's enforced 3600 s whole-job limit, and klt discarded every corner. Each request was first refused 5 times at the shared fleet's concurrency cap. The cost rule held the other 19 requests back. **ERROR 90, NOT_COVERED 855; no tightened point graded.** The per-point comparison covers all 945 points. |
+| `records/20261012-015426-2af9353-klu-pilot-timeout.md` | The two `reltol2e-4-klu` 45-point pilot jobs (`klt-sim-b97aa43a40fe`, `klt-sim-51ab91d6e2e6`), written up on 2026-12-06 from the builder's report on #153. Both hit the 3600 s limit with 0 / 45 corners. Not graded and not a result. No snapshot exists and the fleet no longer holds either job. |
 
 How to read the graded record:
 
