@@ -789,6 +789,7 @@ class JobSplit(unittest.TestCase):
         with mock.patch.object(rb, "BUILD", Path(td)), mock.patch.object(rb, "source_state", return_value=self.GI), \
                 mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), mock.patch.object(rb.cr, "resolve_pdk"), \
                 mock.patch.object(rb.cr, "load_pin"), mock.patch.object(rb, "tb_netlist_head", return_value="* head\n.options method=gear trtol=50\n"), mock.patch.object(rb, "deck_drift", return_value=[]), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), \
                 mock.patch.object(rb.sim_common, "submit_prepared", side_effect=fake_submit):
             rb.main(argv)
         return calls
