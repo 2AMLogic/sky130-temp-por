@@ -11,6 +11,7 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-06
 
+- **PR #649**: test(sim): run the deck-transport tripwire test everywhere
 - **PR #646**: fix(layout): regenerate the bjt_array streams at the sky130 difftap.10 pin (klt ae519b7923a1)
 - **Issue #643** (closed): Regenerate bias_core's bjt_array with klt >= 9c7e7241 (sky130 difftap.10 base-well enclosure)
 
