@@ -142,6 +142,21 @@ variant**, not a circuit change. The variant and the re-run set were committed i
   The deck, `timeout_s`, stimulus and checker are the request's, unchanged.
   Every point keeps its request tag and PVT identity and gains the job that ran
   it and that job's fleet id.
+* **Waveform artifact cap** (`tightened_rerun.waveform_cap`, declared
+  2026-12-07 before the remainder was submitted). One pilot point
+  (`cube_v1.2_h0.0001_f50000_r10000` tt/27 C/3.63 V, job `klt-sim-842feeea6ef0`)
+  converged in 273 s but wrote a 1.44 GB `waveform.raw` over klt's default
+  1 GiB `options.waveform_max_bytes`, so klt skipped the waveform conversion
+  and the point is ERROR (ungraded). Every job submitted after the declaration
+  carries `options.waveform_max_bytes = 4294967296` (4 GiB). It is a klt
+  artifact-conversion option: the simulated deck, solver, stimulus, windows,
+  checker and physicality bounds are unchanged, and `waveform_vectors`,
+  `save_vectors` and `waveform_decimate` are not used (they change what the
+  physicality and resolution rules read). The three pilot jobs ran under the
+  default cap and are kept as they ran; each job's request snapshot and the
+  record's per-job `wave cap` column say which cap it ran under. A rawfile
+  over the declared cap stays ERROR with the `waveform_too_large` diagnostic
+  on record; the cap is not raised again inside a run.
 
 ```bash
 # 1. pilot: ONLY the declared single-group timing jobs (job_split.pilot_groups), from a clean pushed commit.
@@ -197,7 +212,12 @@ skipped and said so; `--reattach` attaches again and archives the earlier
 report. `--retry-failed` refuses a run with launched-but-uncollected jobs, so
 no job is launched twice. The run directory is local to the host and worktree
 that submitted; from elsewhere, attach by hand with the same request:
-`klt sim <job dir>/request.json --backend batch --attach <job id> -o <job dir>/out --format json > <job dir>/report.json`.
+`klt sim <job dir>/request.json --backend batch --attach <job id> -o <job dir>/out --format json > <job dir>/report.json`,
+or rebuild the run directory (each job's `netlist.spice` and `request.json`
+from the same manifest, a `job.json` naming the fleet job id, and a `run.json`
+whose `source` is the commit the jobs were launched from) and let `collect`
+attach; `klt sim --job-status <job id>` says whether the fleet still holds the
+job. Nothing is re-launched either way.
 
 The record carries `comparison` in its JSON twin, with one row per declared point.
 Each row holds the request tag, PVT id, role (`target` = source NONPHYSICAL,
