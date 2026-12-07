@@ -1137,7 +1137,8 @@ def file_sha256(path: Path) -> str | None:
 def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple[str, float, float]], info: dict, t0: float, *,
                  grade, compress, transitions, write_trace, log_header,
                  row_keys: dict | None = None, point_fields=None, report_fields=None, refuse=None,
-                 corners_dir: Path | None = None, write: bool = False) -> dict:
+                 corners_dir: Path | None = None, write: bool = False,
+                 subdir: str | None = None, out_name: str | None = None) -> dict:
     """One fleet request's per-point record: every declared point, graded or NOT_COVERED.
 
     The walk `run_brownout_campaign.analyze_request()` and `run_glitch_campaign.
@@ -1165,12 +1166,17 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
         row_keys                  extra keys on every point row, NOT_COVERED rows too
         point_fields(c, log_text) extra keys on each reported corner's row
         report_fields(rep)        extra `info` keys read from the loaded report
+        subdir / out_name        optional: a sub-directory of the request's own to walk
+                                  (one declared fleet job of a split request) and the
+                                  directory under `corners_dir` its trace and `.log` go
+                                  to; default: the request's own directory, `<tag>/`
 
     A corner with no waveform is never graded: it is ERROR with `error_class` from
     `classify_error()`, unless `refuse` supplied the result.  With `write`, the trace
     (`.trace.csv.gz`) and `.log` go under `corners_dir/<tag>/`.
     """
-    d = run_dir / req["tag"]
+    d = run_dir / req["tag"] / subdir if subdir else run_dir / req["tag"]
+    out = corners_dir / (out_name or req["tag"]) if corners_dir is not None else None
     row_keys = row_keys or {}
     attempts = attempt_messages(d, run_dir, repo_root)
     if attempts:
@@ -1231,11 +1237,11 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
             pt["stored_trace"] = {"rows": len(rows), "full_samples": len(wave["time"]), "n_assert": stt["n_assert"], "n_release": stt["n_release"],
                                   "agrees_with_full_resolution": stt["n_assert"] == n_as and stt["n_release"] == n_rel}
             if write:
-                write_trace(corners_dir / req["tag"] / f"{cid}.trace.csv.gz", rows)
+                write_trace(out / f"{cid}.trace.csv.gz", rows)
         if write:
             header = log_header(c, pt, proc, temp, vf)
-            (corners_dir / req["tag"]).mkdir(parents=True, exist_ok=True)
-            (corners_dir / req["tag"] / f"{cid}.log").write_text(point_log(c, header, run_dir, repo_root))
+            out.mkdir(parents=True, exist_ok=True)
+            (out / f"{cid}.log").write_text(point_log(c, header, run_dir, repo_root))
         pts.append(pt)
     for p, t, v in declared:
         cid = corner_id(p, t, v)
@@ -1245,8 +1251,34 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
     return {"info": info, "points": pts}
 
 
+def _archive_attempt(d: Path, keep_receipt: bool = False) -> None:
+    """Move d's current report.json / klt.stderr / job.json into attemptN/ (N = the first free number): never overwritten.
+
+    `keep_receipt` leaves `job.json` in place: an attach re-reads the same job, so its launch receipt must stay
+    reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.
+    """
+    names = [n for n in ("report.json", "klt.stderr", "job.json") if (d / n).is_file() and not (keep_receipt and n == "job.json")]
+    if not names:
+        return
+    n = 1
+    while (d / f"attempt{n}").exists():
+        n += 1
+    (d / f"attempt{n}").mkdir()
+    for name in names:
+        shutil.move(str(d / name), str(d / f"attempt{n}" / name))
+
+
+def _klt_report_status(stdout: str) -> str:
+    """The status a klt `--format json` document carries: `?` without one, `NO-JSON` when stdout is not a JSON object."""
+    try:
+        body = json.loads(stdout)
+    except json.JSONDecodeError:
+        body = None
+    return body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
+
+
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                    files: dict[str, str] | None = None) -> dict:
+                    files: dict[str, str] | None = None, submit_only: bool = False) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
     An earlier attempt's report.json/klt.stderr is archived to attemptN/, never
@@ -1259,19 +1291,18 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     text, written before the submit so each `decks[].deck`/`inputs[].path` resolves
     against the request file's own directory (see `deck_request()`).
 
+    With `submit_only` the run is `klt sim --submit-only`: the job is launched and klt
+    returns at once with its receipt, kept as `job.json` -- not a report, so nothing is
+    gradeable until `attach_submitted()` has collected the job. A job can then outlive
+    the session that launched it.
+
     Returns `{"exit", "status"}`: klt's own exit code, and the report's `status` --
     `?` when the object carries none, `NO-JSON` when stdout is not a JSON object
     (klt failed ahead of its report; the diagnostic is the saved `klt.stderr`).
+    A `--submit-only` run adds `"job_id"` (None when the launch was refused).
     """
     d.mkdir(parents=True, exist_ok=True)
-    if (d / "report.json").is_file():  # archive an earlier attempt, never overwrite
-        n = 1
-        while (d / f"attempt{n}").exists():
-            n += 1
-        (d / f"attempt{n}").mkdir()
-        for name in ("report.json", "klt.stderr"):
-            if (d / name).is_file():
-                shutil.move(str(d / name), str(d / f"attempt{n}" / name))
+    _archive_attempt(d)
     if netlist is not None:
         (d / "netlist.spice").write_text(netlist)
     for rel, text in (files or {}).items():
@@ -1280,17 +1311,41 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
         unit_file.write_text(text)
     (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
     cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "-o", str(d / "out"), "--format", "json"]
+    if submit_only:
+        cmd.append("--submit-only")
     say(f"[submit] {submit_msg}")
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
+    (d / "klt.stderr").write_text(p.stderr)
+    if submit_only:
+        (d / "job.json").write_text(p.stdout)
+        try:
+            body = json.loads(p.stdout)
+        except json.JSONDecodeError:
+            body = None
+        res = {"exit": p.returncode, "status": _klt_report_status(p.stdout), "job_id": body.get("job_id") if isinstance(body, dict) else None}
+    else:
+        (d / "report.json").write_text(p.stdout)
+        res = {"exit": p.returncode, "status": _klt_report_status(p.stdout)}
+    say(f"[done]   {done_label}: exit {p.returncode}, report status {res['status']}")
+    return res
+
+
+def attach_submitted(d: Path, job_id: str) -> dict:
+    """Collect a `--submit-only` job of `d/request.json`: `klt sim --attach JOB_ID`, which never re-launches.
+
+    Waits for the job (bounded by the request's own `batch.poll_timeout_s`) and writes its report as
+    `report.json` exactly as the blocking submit would have; an earlier report of the job is archived
+    like a retry's; the launch receipt (`job.json`) stays in place. Returns `{"job_id", "exit", "status"}`.
+    """
+    _archive_attempt(d, keep_receipt=True)
+    cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
+    say(f"[attach] {d.name}: fleet job {job_id}")
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
     (d / "report.json").write_text(p.stdout)
     (d / "klt.stderr").write_text(p.stderr)
-    try:
-        body = json.loads(p.stdout)
-    except json.JSONDecodeError:
-        body = None
-    status = body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
-    say(f"[done]   {done_label}: exit {p.returncode}, report status {status}")
-    return {"exit": p.returncode, "status": status}
+    res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout)}
+    say(f"[done]   {d.name}: exit {p.returncode}, report status {res['status']}")
+    return res
 
 
 def submit_request(

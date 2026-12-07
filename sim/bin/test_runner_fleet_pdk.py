@@ -130,10 +130,12 @@ def one_point_manifest(mod, **kw):
 
 def _brownout(run_dir: Path, pin: dict, **kw) -> dict:
     man = one_point_manifest(rb, supply_v=[SUPPLY])
+    man["tightened_rerun"]["job_split"] = {"groups_per_job": 1, "pilot_groups": []}
     r = rb.plan_requests(man)[0]
-    write_report(run_dir / r["tag"], **kw)
+    job, = rb.plan_jobs(man, r)
+    write_report(rb.job_dir(run_dir, r, job), **kw)
     res = rb.analyze_request(r, run_dir, man, run_dir / "corners", write=False)
-    return sim_common.fleet_pdk_fields([res["info"].get("runner_pdk")], pin)
+    return sim_common.fleet_pdk_fields((j.get("runner_pdk") for j in res["info"]["jobs"]), pin)
 
 
 def _glitch(run_dir: Path, pin: dict, **kw) -> dict:
