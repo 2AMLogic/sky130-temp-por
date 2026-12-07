@@ -18,7 +18,30 @@
     "iq-total": {
       "testbench": "testbench/tb_temp_por_iq_total.sch",
       "description": "Natural released state: RESETn left to the DUT (released after the one-shot, temp_core enabled by RESETn). Measured directly in its own simulation, never as por-iq + temp-iq."
+    },
+    "por-iq-natural": {
+      "testbench": "testbench/tb_temp_por_iq_por_nat.sch",
+      "description": "Natural reset (issue #618): RESETn asserted because VDD is held below the POR rising threshold, with NO force source in the deck -- the in-reset state an integrator can actually present, which the forced por-iq bench could not measure. Same ramp history (10 kV/s from 0 V, held to 30 ms), windows, settling and physicality definitions as the other two states; graded WITHOUT the i(vrst) force-current vector, and `ok` additionally requires RESETn to stay <= 0.05 V for the whole trailing window (a corner that releases there is `unsettled`). Its supply axis is natural_reset.supply_v, not corners.supply_v; process and temperature axes are shared with corners."
     }
+  },
+  "natural_reset": {
+    "issue": 618,
+    "title": "Assembled temp_por_top supply current in NATURAL RESET (por-iq-natural, no reset clamp) over the in-reset supply axis x process x temperature",
+    "claim": "Issue #618 -- EVIDENCE ONLY, NOT a spec claim and NOT a proposed ceiling. Records the settled VDD supply current of the unchanged assembled design/netlist/temp_por_top.spice in its natural in-reset state: from a physical 0 V start, VDD brought to each point of the predeclared in-reset supply axis and held, RESETn asserted by the block itself with NO force source in the deck, over {tt, ss, ff, sf, fs} x {-40, 27, 125 C}. This is the por-iq quoting condition the operator ruled (fixed in-reset VDD); the single VDD at which por-iq is quoted is the integrator's to supply and is NOT chosen here. Every point carries an explicit status (ok / non-physical-branch / unsettled / nonconverged); a corner that releases RESETn inside the measurement window is `unsettled`, never passed. The same record restates the ruled temp-iq definition (released temp_core supply current) with figures read from the committed iq-total records.",
+    "status": "PREDECLARED measurement condition, not a ratified bound and not a proposed ceiling. The ruling fixed the FORM of the por-iq quoting condition; its VDD value and every ceiling number stay open.",
+    "ruling": "Operator ruling 2026-12-06 (@rjwalters, attended /fleet:decide round 20261206-r27, slate F): option `fixed-core` -- por-iq is quoted at a FIXED in-reset VDD, and temp-iq is redefined as a released temp_core supply-current ceiling.",
+    "supply_v": [2.2, 2.4, 2.5, 2.6, 2.68],
+    "supply_rationale": "Every point is below VPOR-up,min = 2.6908 V (sf, -40 C) of DR-004 row 2a (real-bias-core comparator, PVT grid, provisional, as of 2026-10-09), the lowest rising threshold on the grid, so every process x temperature corner is expected to stay in reset without a force; the checker verifies that per point instead of assuming it. 2.68 V is the top of the guaranteed in-reset window (10.8 mV below VPOR-up,min) and is expected to carry the largest in-reset current. 2.60 V lies inside the hysteresis band (VPOR-down < VDD < VPOR-up): a rail that fell from above and parked here stays in reset. 2.50 V is just below VPOR-down,min = 2.5353 V (sf, -40 C, DR-004 row 2a). 2.40 V and 2.20 V extend the trend down toward the bias core's own start (BIAS_OK asserts near 1.82 V on the E17 bench), so a reader can see where the in-reset draw begins to fall with the rail.",
+    "vdd_choice": "The single in-reset VDD at which por-iq is quoted is the integrator's to supply (issue #618: the always-on rail minimum or por-digital-min-vdd; neither has been supplied). No swept point is selected here and no ceiling is proposed: every point is recorded with its process, temperature, supply and status so the choice can be made on the data.",
+    "measurement": "Identical to the `measurement` block: transient from a physical 0 V start, VDD = min(final, 1e4 V/s * t) held to 30 ms; I = -i(BVDD) time-weighted over the trailing 25-30 ms window; the same 1 % window-to-window drift, 2 % trailing pk-pk, 5 mV VDD tolerance and [-0.3 V, VDD+0.5 V] node-bounds physicality checks. Loads: PTAT/CTAT open (Rload = none, Cload = 0), exactly as the E10 benches.",
+    "temp_iq_definition": "Per the same ruling, temp-iq is the RELEASED temp_core supply current: i(v.xdut.vstemp), the 0 V ammeter in series with the temp_core VDD pin, in the natural released (iq-total) state. Boundary: that ammeter closes on temp_core alone -- it carries the sensor's own mirror and loop (XMBD, XMPASS, the PTAT/CTAT branches) and EXCLUDES bias_core, which generates the shared IBIAS and is drawn separately by i(v.xdut.vsbias); a budget that counts the sensor as the only IBIAS user must add that share. Loads: the released-state records leave PTAT/CTAT open, which is inside the DR-005 (b) reference load (1 TOhm to VSS, Cload = 0); at the DR-005 (b) pad requirement (1 GOhm) E18 (record 20261203-211141-df3355b8, tt/27C/3.3V) measures 1.4096 V across the PTAT load, 1.410 nA, and guard_isup 7.2797731 uA (ref) vs 7.2797734 uA (ptat_1g), a relative change of 4.1e-8. The released sensor-branch figures are read from the committed iq-total records, not re-simulated here: whole-block released-current coverage is issue #619.",
+    "released_sources": {
+      "current_dut": "sim/iq-top/records/20261204-085238-5366e271-solver-sensitivity.json",
+      "current_dut_key": "baseline",
+      "pre_455_dut": "sim/iq-top/records/20261009-191705-df85523.json",
+      "pre_455_dut_key": "iq-total"
+    },
+    "not_proposed": "No por-iq ceiling, no temp-iq ceiling and no choice of in-reset VDD is made by this campaign. DR-006 TBD-6 (iq-total) is untouched and stays with issue #619."
   },
   "measurement": {
     "status": "EXPLORATORY measurement definitions chosen for this campaign; none is a ratified bound.",

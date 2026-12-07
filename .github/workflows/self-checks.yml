@@ -153,6 +153,9 @@ jobs:
       - name: Iq solver-sensitivity harness (variant reaches deck, invalid waveforms unusable, classification rules)
         run: python3 -I sim/iq-top/test_solver_sensitivity.py
 
+      - name: Iq natural-reset por-iq (checker grades without the force vector, an in-window release is unsettled, in-reset grid and record round-trip; issue 618)
+        run: python3 -I sim/iq-top/test_natural_reset.py
+
       - name: Re-assertion diagnosis matrix and verdict rules (issue #142)
         run: python3 -I sim/supply-ramp-top/test_reassert_diagnosis.py
 

@@ -9,6 +9,11 @@
   the solver-sensitivity records E12 (#160) and E12b (#608); §6 records the
   two-key disposition. §1-§5 retain the 2026-10-09 measurements. §3 clarifies
   the reset measurement window, and §6 updates the missing experiments.
+- **Revised**: 2026-12-06, Loom Builder agent, issue #618 — the two open rulings
+  of §6.4 (the TBD-4 por-iq quoting condition and the TBD-5 temp-iq definition)
+  are decided in [DR-010](DR-010-por-iq-quoting-condition-and-temp-iq-definition.md),
+  which supersedes §6.4 for those two rows and records the first natural-reset
+  measurement. The TBD-6 row, §1-§5 and §6.1-§6.3 are unchanged.
 
 ## Context
 
