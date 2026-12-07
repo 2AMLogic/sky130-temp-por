@@ -645,7 +645,9 @@ class TightenedRerunRunner(unittest.TestCase):
             split = rb.job_split_of(MAN)
             (build / "run1" / "run.json").write_text(json.dumps(
                 {"klt_client": "test", "solver_variant": "reltol2e-4-klu", "source": {"dirty": False, "sha_full": "c" * 40},
-                 "job_split": {"groups_per_job": split["groups_per_job"], "pilot_groups": split["pilot_groups"]}}))
+                 "job_split": {"groups_per_job": 1, "pilot_groups": split["pilot_groups"]},
+                 "retries": [{"at_utc": "2030-01-02T00:00:00Z", "source": {"sha_full": "d" * 40, "dirty": False, "pushed_to_remote": True}, "submitted_tags": ["control"], "submitted_jobs": ["control__ss_27c-125c"],
+                              "job_split": {"groups_per_job": 3, "pilot_groups": split["pilot_groups"]}, "deferred_over_limit": []}]}))
             (build / "run1" / "cost-projection-20300101-000000.json").write_text(json.dumps(
                 {"at_utc": "2030-01-01T00:00:00Z", "limit_s": 3600, "worst_ratio": 2.0, "n_over_limit": 0,
                  "pilots": [{"tag": "control", "job_id": "klt-sim-x", "default_elapsed_s": 450, "tightened_elapsed_s": 900, "elapsed_ratio": 2.0, "corner_sum_ratio": 1.9}],
@@ -679,6 +681,19 @@ class TightenedRerunRunner(unittest.TestCase):
             self.assertIn("3 starting supplies per group", md)
             self.assertIn("Per-job fleet submissions", md)
             self.assertIn("Tightened fleet jobs (the declared split", md)
+            # a run re-declared between its pilot batch and its remainder says both values, never just the first
+            self.assertIn("declared jobs of at most 1 in the first submit batch and 3 in the later one(s) (process, temperature) group(s)", md)
+            self.assertIn("Later submit batches into this run", md)
+            self.assertIn("at 3 group(s) per job", md)
+            self.assertEqual(rb.groups_per_job_text({"matrix": {"job_split": {"groups_per_job": 3}}, "run_meta": {"retries": [{"job_split": {"groups_per_job": 3}}]}}), "3")
+            self.assertEqual(rb.groups_per_job_text({"matrix": {"job_split": {"groups_per_job": 3}}, "run_meta": {}}), "3")
+            self.assertEqual(rb.groups_per_job_text({"matrix": {"job_split": {"groups_per_job": 1}}, "run_meta": {"retries": [{}, {"job_split": {"groups_per_job": 3}}, {"job_split": {"groups_per_job": 2}}]}}),
+                             "1 in the first submit batch and 2/3 in the later one(s)")
+            # the declared waveform cap is in the record, with the pilot jobs' own (default) cap in the per-job table
+            self.assertEqual(rec["waveform_cap"]["bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
+            self.assertIn("- **Waveform artifact cap**: `options.waveform_max_bytes` = 4 GiB (4294967296 B)", md)
+            self.assertIn("| wave cap | netlist = report |", md)
+            self.assertTrue(all(j["waveform_max_bytes"] is None for q in rec["requests"] for j in q.get("jobs") or []))  # no request on disk: klt default, not assumed
             self.assertEqual(len(list((here / "netlist-snapshots").glob("*/run.json"))), 1)
             self.assertTrue(list((here / "netlist-snapshots").glob("*/cost-projection-*.json")))
 

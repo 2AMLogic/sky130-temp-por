@@ -1114,6 +1114,19 @@ def render_comparison_md(cmp: dict) -> list[str]:
     return L
 
 
+def groups_per_job_text(rec: dict) -> str:
+    """The ``groups_per_job`` a split run's submit batches used, for the record's Fleet-jobs line.
+
+    One value when every batch declared the same split; otherwise the first batch's and each later
+    batch's (a run is re-declared between its pilot and its remainder under ``tightened_rerun.sizing_rule``).
+    """
+    first = ((rec.get("matrix") or {}).get("job_split") or {}).get("groups_per_job")
+    later = sorted({(b.get("job_split") or {}).get("groups_per_job") for b in (rec.get("run_meta") or {}).get("retries") or []} - {None})
+    if not later or later == [first]:
+        return str(first)
+    return f"{first} in the first submit batch and {'/'.join(str(x) for x in later)} in the later one(s)"
+
+
 def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], rec["experiment"]["slug"], rec["experiment"]["title"])
@@ -1146,7 +1159,7 @@ def render_md(rec: dict) -> str:
     if m.get("job_split"):
         supplies_per_group = len(m["supply_v"])
         supply_label = "supply" if supplies_per_group == 1 else "supplies"
-        L.append(f"- **Fleet jobs**: every request is submitted as declared jobs of at most {m['job_split']['groups_per_job']} (process, temperature) group(s), "
+        L.append(f"- **Fleet jobs**: every request is submitted as declared jobs of at most {groups_per_job_text(rec)} (process, temperature) group(s), "
                  f"{supplies_per_group} starting {supply_label} per group, "
                  f"per the operator ruling of 2026-12-06 (option a: fewer points per job, same tolerance; experiment.json `tightened_rerun.job_split`): "
                  f"{m.get('n_jobs_declared')} job(s) declared, {m.get('n_jobs_with_fleet_job')} reached the fleet, {m.get('n_jobs_timed_out', 0)} hit the whole-job limit. "
