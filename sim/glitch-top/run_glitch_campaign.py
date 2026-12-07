@@ -48,13 +48,12 @@ sys.path.insert(0, str(SIM_DIR / "brownout-top"))
 
 import evidence_store  # noqa: E402
 import glitch_checker as gc  # noqa: E402
-import run_brownout_campaign as rb  # noqa: E402  (generic helpers: provenance, corner ids, outcomes, scrub)
+import run_brownout_campaign as rb  # noqa: E402  (generic helpers: provenance, corner ids, outcomes)
 import sim_common  # noqa: E402
 
 cr = sim_common.load_corner_run()
 say = sim_common.say
 fmt = sim_common.fmt
-scrub = rb.scrub
 
 SLUG = "glitch-top"
 MANIFEST = HERE / "experiment.json"
@@ -69,7 +68,7 @@ PRE_NODE_PHASES = ("pre-glitch", "pre-dip")
 POST_NODE_PHASES = ("post-glitch", "post-dip")
 
 corner_id, corners_of = rb.corner_id, rb.corners_of
-file_sha256, source_state = rb.file_sha256, rb.source_state
+source_state = rb.source_state
 
 # the two instrument lines (exact text; the selftest and the deck attribution check compare against these)
 INJ_MARK = "* GLITCH-TOP INSTRUMENT (not part of the design): POR_RAW injection"
@@ -358,89 +357,33 @@ def cmd_probe(args) -> int:
 
 def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool) -> dict:
     """All 45 declared points of one request.  Every declared point appears, covered or not."""
-    d = run_dir / req["tag"]
-    st = stim_of(req)
-    cls = req["cls"]
+    d, cls = run_dir / req["tag"], req["cls"]
     A = cls == gc.CLASS_A
-    t_obs = man["stimulus"]["observation_after_recovery_s"]
-    declared = corners_of(man)
-    info = {"tag": req["tag"], "class": cls, "kind": req["kind"], "stimulus": st, "tstop_s": tstop_of(req, man), "tmax_s": tmax_of(req, man)}
-    attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
-    if attempts:
-        info["failed_earlier_attempts"] = attempts
-    rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
-    pts = []
-    if rep is None:
-        info["outcome"] = why
-        for p, t, v in declared:
-            pts.append({"id": corner_id(p, t, v), "tag": req["tag"], "class": cls, "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED", "reason": why})
-        return {"info": info, "points": pts}
-    info["netlist_sha256_submitted"] = file_sha256(d / "netlist.spice")
-    info["netlist_sha256_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
-    info["netlist_matches_report"] = info["netlist_sha256_submitted"] is not None and info["netlist_sha256_submitted"] == info["netlist_sha256_reported"]
-    info.update(sim_common.fleet_job_fields(rep))
-    info["request_id"] = (rep.get("environment") or {}).get("request_id") or rep.get("request_id")
-    # Both PDK values this job's report carries, each under a key that says whose it is:
-    # the stamp of the machine that RAN the corners (`sim_common.runner_pdk()`, the repo's
-    # one reader of it) and, separately, the PDK the submitting CLIENT resolved for
-    # itself.  This record used to store the client's value as `pdk.fleet_pdk_report`
-    # (issue #328); only a request that reached the fleet carries either key at all, so a
-    # request that never ran is not counted as a job that reported no stamp.
-    info["runner_pdk"] = sim_common.runner_pdk(rep)
-    info["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
-    seen = set()
-    for c in rep.get("corners", []):
-        proc, vf, temp = c["process"], c["supply_v"]["vset"], c["temperature_c"]
-        cid = corner_id(proc, temp, vf)
-        seen.add(cid)
-        art = c.get("artifacts") or {}
-        wave_path = Path(art["waveform"]) if art.get("waveform") else None
-        log_text = Path(art["log"]).read_text() if art.get("log") and Path(art["log"]).is_file() else ""
-        deck_text = Path(art["deck"]).read_text() if art.get("deck") and Path(art["deck"]).is_file() else ""
-        pt = {"id": cid, "tag": req["tag"], "class": cls, "process": proc, "temperature_c": temp, "supply_v": vf, "klt_status": c.get("status"), "runtime_s": c.get("runtime_s"),
-              "ngspice": sim_common.fleet_ngspice(log_text), "measurements": {m["name"]: m.get("value") for m in c.get("measurements", [])},
-              "diagnostics": [{"severity": dg.get("severity"), "code": dg.get("code"), "message": scrub(dg.get("message", ""), run_dir)[:400]} for dg in c.get("diagnostics", [])]}
-        wave, load_err = None, None
-        if wave_path is not None and wave_path.is_file():
-            try:
-                wave = sim_common.load_wave(wave_path)
-            except Exception as err:  # noqa: BLE001
-                load_err = f"waveform unreadable: {err!r}"
-        attr = attribute_point((d / "netlist.spice").read_text() if (d / "netlist.spice").is_file() else "", info["netlist_matches_report"], deck_text, req, proc, temp)
-        res = gc.analyze(cls, wave, vf, st, t_obs)
-        if attr:
-            res = {"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [], "class": cls, "detail": "deck_attribution: " + "; ".join(attr), "error_class": "deck_attribution"}
-        elif wave is None:
-            res["detail"] = load_err or "no waveform artifact for this corner"
-            res["error_class"] = sim_common.classify_error(c, log_text)
-        pt["outcome"] = res["verdict"]
-        pt["check"] = res
-        if wave is not None and res["verdict"] != "ERROR":
-            rows = gc.compress(wave, A and bool(st["gen"]))
-            stt = gc.bc.transitions_from_stored(rows, vf, st["t0"])
-            n_as = res["resetn"]["n_assert"]
-            n_rel = res["resetn"]["n_release_after_t0"]
-            pt["stored_trace"] = {"rows": len(rows), "full_samples": len(wave["time"]), "n_assert": stt["n_assert"], "n_release": stt["n_release"],
-                                  "agrees_with_full_resolution": stt["n_assert"] == n_as and stt["n_release"] == n_rel}
-            if write:
-                gc.write_trace(corners_dir / req["tag"] / f"{cid}.trace.csv.gz", rows, A and bool(st["gen"]))
-        if write:
-            if A:
-                desc = f"rinj={st['rinj']:g}ohm flat_width={st['tw']:g}s edge={st['te']:g}s gen={st['gen']:g}"
-            else:
-                desc = f"vlow={st['vlow']:g}V hold={st['th']:g}s slew(sf=sr)={st['sf']:g}V/s"
-            header = [f"# point: {SLUG} {cls} {req['tag']} {cid}",
-                      f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V {desc} tstop={tstop_of(req, man):.6g}s",
-                      f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
-            (corners_dir / req["tag"]).mkdir(parents=True, exist_ok=True)
-            (corners_dir / req["tag"] / f"{cid}.log").write_text(sim_common.point_log(c, header, run_dir, REPO_ROOT))
-        pts.append(pt)
-    for p, t, v in declared:
-        cid = corner_id(p, t, v)
-        if cid not in seen:
-            pts.append({"id": cid, "tag": req["tag"], "class": cls, "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED",
-                        "reason": "corner absent from an otherwise returned report"})
-    return {"info": info, "points": pts}
+    st, t_obs = stim_of(req), man["stimulus"]["observation_after_recovery_s"]
+    with_inj = A and bool(st["gen"])
+    tstop = tstop_of(req, man)
+    info = {"tag": req["tag"], "class": cls, "kind": req["kind"], "stimulus": st, "tstop_s": tstop, "tmax_s": tmax_of(req, man)}
+
+    def refuse(c, deck_text, proc, temp, matches_report):
+        bad = attribute_point((d / "netlist.spice").read_text() if (d / "netlist.spice").is_file() else "", matches_report, deck_text, req, proc, temp)
+        return ({"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [], "class": cls, "detail": "deck_attribution: " + "; ".join(bad), "error_class": "deck_attribution"}
+                if bad else None)
+
+    def log_header(c, pt, proc, temp, vf):
+        desc = (f"rinj={st['rinj']:g}ohm flat_width={st['tw']:g}s edge={st['te']:g}s gen={st['gen']:g}" if A
+                else f"vlow={st['vlow']:g}V hold={st['th']:g}s slew(sf=sr)={st['sf']:g}V/s")
+        return [f"# point: {SLUG} {cls} {req['tag']} {pt['id']}",
+                f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V {desc} tstop={tstop:.6g}s",
+                f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
+
+    return sim_common.walk_request(
+        req, run_dir, REPO_ROOT, corners_of(man), info, st["t0"],
+        grade=lambda wave, vf: gc.analyze(cls, wave, vf, st, t_obs), refuse=refuse,
+        compress=functools.partial(gc.compress, with_inj=with_inj), transitions=gc.bc.transitions_from_stored,
+        write_trace=functools.partial(gc.write_trace, with_inj=with_inj), log_header=log_header,
+        row_keys={"class": cls},
+        report_fields=lambda rep: {"request_id": (rep.get("environment") or {}).get("request_id") or rep.get("request_id")},
+        corners_dir=corners_dir, write=write)
 
 
 def summarize(points: list[dict]) -> dict:

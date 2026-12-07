@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import argparse
 import functools
-import hashlib
 import json
 import os
 import shutil
@@ -65,7 +64,6 @@ MODEL_LIB = sim_common.MODEL_LIB
 say = sim_common.say
 fmt = sim_common.fmt
 corner_id = sim_common.corner_id
-scrub = functools.partial(sim_common.scrub, repo_root=REPO_ROOT)
 
 
 def corners_of(man: dict) -> list[tuple[str, float, float]]:
@@ -225,10 +223,6 @@ def submit_one(req: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: 
 # --------------------------------------------------------------------------
 # provenance
 # --------------------------------------------------------------------------
-
-
-def file_sha256(path: Path) -> str | None:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
 # Inputs that shape the simulated deck.  If any of them differs between the
@@ -426,75 +420,22 @@ def cmd_probe(args) -> int:
 
 def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool) -> dict:
     """All 45 declared points of one request.  Every declared point appears, covered or not."""
-    d = run_dir / req["tag"]
     st = stim_of(req)
-    declared = corners_of(man)
-    info = {"tag": req["tag"], "kind": req["kind"], "stimulus": st, "tstop_s": tstop_of(req, man), "tmax_s": tmax_of(req, man)}
-    attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
-    if attempts:
-        info["failed_earlier_attempts"] = attempts
-    rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
-    pts = []
-    if rep is None:
-        info["outcome"] = why
-        for p, t, v in declared:
-            pts.append({"id": corner_id(p, t, v), "tag": req["tag"], "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED", "reason": why})
-        return {"info": info, "points": pts}
-    info["netlist_sha256_submitted"] = file_sha256(d / "netlist.spice")
-    info["netlist_sha256_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
-    info["netlist_matches_report"] = info["netlist_sha256_submitted"] is not None and info["netlist_sha256_submitted"] == info["netlist_sha256_reported"]
-    info.update(sim_common.fleet_job_fields(rep))
-    # Both PDK values this job's report carries, each under a key that says whose it is:
-    # the stamp of the machine that RAN the corners (`sim_common.runner_pdk()`, the repo's
-    # one reader of it) and, separately, the PDK the submitting CLIENT resolved for
-    # itself.  This record used to store the client's value as `pdk.fleet_pdk_report`
-    # (issue #328); only a request that reached the fleet carries either key at all, so a
-    # request that never ran is not counted as a job that reported no stamp.
-    info["runner_pdk"] = sim_common.runner_pdk(rep)
-    info["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
-    seen = set()
-    for c in rep.get("corners", []):
-        proc, vf, temp = c["process"], c["supply_v"]["vset"], c["temperature_c"]
-        cid = corner_id(proc, temp, vf)
-        seen.add(cid)
-        art = c.get("artifacts") or {}
-        wave_path = Path(art["waveform"]) if art.get("waveform") else None
-        log_text = Path(art["log"]).read_text() if art.get("log") and Path(art["log"]).is_file() else ""
-        pt = {"id": cid, "tag": req["tag"], "process": proc, "temperature_c": temp, "supply_v": vf, "klt_status": c.get("status"), "runtime_s": c.get("runtime_s"),
-              "ngspice": sim_common.fleet_ngspice(log_text),
-              "netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None), "measurements": {m["name"]: m.get("value") for m in c.get("measurements", [])},
-              "diagnostics": [{"severity": dg.get("severity"), "code": dg.get("code"), "message": scrub(dg.get("message", ""), run_dir)[:400]} for dg in c.get("diagnostics", [])]}
-        wave, load_err = None, None
-        if wave_path is not None and wave_path.is_file():
-            try:
-                wave = sim_common.load_wave(wave_path)
-            except Exception as err:  # noqa: BLE001
-                load_err = f"waveform unreadable: {err!r}"
-        res = bc.analyze(wave, vf, st, man["stimulus"]["observation_after_recovery_s"])
-        if wave is None:
-            res["detail"] = load_err or "no waveform artifact for this corner"
-            res["error_class"] = sim_common.classify_error(c, log_text)
-        pt["outcome"] = res["verdict"]
-        pt["check"] = res
-        if wave is not None and res["verdict"] != "ERROR":
-            rows = bc.compress(wave)
-            stt = bc.transitions_from_stored(rows, vf, st["t0"])
-            pt["stored_trace"] = {"rows": len(rows), "full_samples": len(wave["time"]), "n_assert": stt["n_assert"], "n_release": stt["n_release"],
-                                  "agrees_with_full_resolution": stt["n_assert"] == res["resetn"]["n_assert"] and stt["n_release"] == res["resetn"]["n_release_after_t0"]}
-            if write:
-                bc.write_trace(corners_dir / req["tag"] / f"{cid}.trace.csv.gz", rows)
-        if write:
-            header = [f"# point: {SLUG} {req['tag']} {cid}",
-                      f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V vlow={st['vlow']:g} hold={st['th']:g}s fall={st['sf']:g}V/s recovery={st['sr']:g}V/s tstop={tstop_of(req, man):.6g}s",
-                      f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
-            (corners_dir / req["tag"]).mkdir(parents=True, exist_ok=True)
-            (corners_dir / req["tag"] / f"{cid}.log").write_text(sim_common.point_log(c, header, run_dir, REPO_ROOT))
-        pts.append(pt)
-    for p, t, v in declared:
-        cid = corner_id(p, t, v)
-        if cid not in seen:
-            pts.append({"id": cid, "tag": req["tag"], "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED", "reason": "corner absent from an otherwise returned report"})
-    return {"info": info, "points": pts}
+    t_obs = man["stimulus"]["observation_after_recovery_s"]
+    tstop = tstop_of(req, man)
+    info = {"tag": req["tag"], "kind": req["kind"], "stimulus": st, "tstop_s": tstop, "tmax_s": tmax_of(req, man)}
+
+    def log_header(c, pt, proc, temp, vf):
+        return [f"# point: {SLUG} {req['tag']} {pt['id']}",
+                f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V vlow={st['vlow']:g} hold={st['th']:g}s fall={st['sf']:g}V/s recovery={st['sr']:g}V/s tstop={tstop:.6g}s",
+                f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
+
+    return sim_common.walk_request(
+        req, run_dir, REPO_ROOT, corners_of(man), info, st["t0"],
+        grade=lambda wave, vf: bc.analyze(wave, vf, st, t_obs),
+        compress=bc.compress, transitions=bc.transitions_from_stored, write_trace=bc.write_trace, log_header=log_header,
+        point_fields=lambda c, log_text: {"netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None)},
+        corners_dir=corners_dir, write=write)
 
 
 OUTCOMES = ("PASS", "FAIL", "ERROR", "NONPHYSICAL", "UNRESOLVED", "NOT_COVERED")
