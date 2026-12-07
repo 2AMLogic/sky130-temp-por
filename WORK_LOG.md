@@ -9,6 +9,15 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-07
+
+- **PR #652**: chore(loom): resync installed Loom to v0.20.101
+- **PR #653**: refactor(sim): share the brown-out and glitch drivers' analyze_request walk through sim_common
+- **PR #655**: refactor(sim): share the deck-list drivers' main() scaffold
+- **PR #648**: feat(iq-top): measure por-iq in natural reset and record the ruled Iq definitions (DR-010)
+- **Issue #654** (closed): sim: share the deck-list drivers' main() scaffold through sim_common (#641 residue: 85 identical lines in two drivers, 6 lockstep edits in 13 days)
+- **Issue #499** (closed): Remove the installed klt and broker prerequisites from the deck-transport tripwire test
+
 ### 2026-12-06
 
 - **PR #649**: test(sim): run the deck-transport tripwire test everywhere
