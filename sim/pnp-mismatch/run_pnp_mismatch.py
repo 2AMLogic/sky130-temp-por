@@ -67,7 +67,7 @@ import shutil
 import statistics
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -77,7 +77,6 @@ DECK = HERE / "testbench" / "tb_pnp_mismatch.spice"
 BUILD_DIR = SIM_DIR / "build" / "pnp-mismatch"
 
 sys.path.insert(0, str(SIM_DIR / "bin"))
-import evidence_store  # noqa: E402
 import sim_common  # noqa: E402
 from sim_common import (  # noqa: E402
     add_common_args,
@@ -888,42 +887,19 @@ def run_probe(args, pdk, points: list[Point]) -> int:
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
-    if not (args.dry_run or args.probe):
-        # Fail closed before anything is submitted: new evidence goes to the artifact
-        # store and there is no fallback that commits raw bytes (sim/README.md).
-        evidence_store.preflight_or_exit()
+    sim_common.preflight_evidence_store(args)
     if not DECK.is_file():
         raise cr.HarnessError(f"missing testbench: {DECK}")
     if args.samples < 2:
         raise cr.HarnessError("--samples must be at least 2 (sigma needs N-1 > 0)")
+    pdk = sim_common.resolve_pinned_pdk(args)
 
-    pin = cr.load_pin()
-    pdk = cr.resolve_pdk(pin)
-    if not pdk.matches_pin and not args.allow_pdk_mismatch:
-        raise cr.HarnessError(
-            cr.pdk_mismatch_message(pdk, pin)
-            + "\n  or re-run with --allow-pdk-mismatch (the record will say so)"
-        )
     points = build_points(args.samples)
     if args.probe:
         return run_probe(args, pdk, points)
 
-    git_info = cr.git_state()
-    now = datetime.now(timezone.utc)
-    record_id = f"{now:%Y%m%d}-{now:%H%M%S}-{git_info['sha']}"
-
-    records_dir = HERE / "records"
-    snapshots_dir = HERE / "netlist-snapshots"
-    # Raw per-point logs stage in git-ignored scratch and are stored in the fleet
-    # artifact store below; only the manifest and its summary are committed.
-    corners_dir = evidence_store.stage_dir_for(SLUG, record_id)
-    art_manifest_path = evidence_store.manifest_path(SLUG, record_id)
-    record_md = records_dir / f"{record_id}.md"
-    record_json = records_dir / f"{record_id}.json"
-    snapshot = snapshots_dir / f"{record_id}.spice"
-    sim_common.refuse_existing(
-        (record_md, record_json, snapshot, corners_dir, art_manifest_path)
-    )
+    record_id, git_info, now = sim_common.deck_record_id()
+    paths = sim_common.deck_evidence_paths(HERE, SLUG, record_id)
 
     request, files = build_request(points, pdk, "batch", args)
     run_dir = BUILD_DIR / record_id
@@ -947,15 +923,13 @@ def main(argv: list[str]) -> int:
         return 0
 
     submit_dir = run_dir / "batch"
-    outcome = sim_common.submit_prepared(
+    report, units = sim_common.submit_deck_list(
         submit_dir,
-        None,
         request,
+        files,
         f"{SLUG}: {len(points)} Monte Carlo decks -> batch fleet",
         SLUG,
-        files=files,
     )
-    report, units = sim_common.require_deck_report(submit_dir, outcome)
 
     results: dict[str, dict] = {}
     ordered: list[dict] = []
@@ -971,12 +945,12 @@ def main(argv: list[str]) -> int:
         exit_code = unit.get("exit_code")
         rc = -1 if exit_code is None else int(exit_code)
         timed_out = bool(unit.get("timed_out"))
-        write_log(corners_dir, point, pdk, record_id, now, files, raw, rc, timed_out)
+        write_log(paths.stage_dir, point, pdk, record_id, now, files, raw, rc, timed_out)
         if rc != 0 or timed_out:
             raise cr.HarnessError(
                 f"ngspice exit {rc}{' (timeout)' if timed_out else ''} for {point.corner_id} "
                 f"on the fleet; diagnostics {unit.get('diagnostics')}; see "
-                f"{(corners_dir / (point.corner_id + '.log')).relative_to(REPO_ROOT)}"
+                f"{(paths.stage_dir / (point.corner_id + '.log')).relative_to(REPO_ROOT)}"
             )
         samples = parse_samples(raw, ALL_VECTORS)
         if not samples:
@@ -996,26 +970,17 @@ def main(argv: list[str]) -> int:
             f"{'PASS' if res['pass'] else 'FAIL'}  n={res['parsed_samples']}  {head}"
         )
 
-    sim_common.snapshot_deck_request(submit_dir, corners_dir, run_dir, REPO_ROOT)
-
-    # Store the staged bytes first: on failure nothing is written under
-    # sim/pnp-mismatch/ or manifests/ and the bytes stay for a retry.
-    art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir)
+    art_manifest, art_summary = sim_common.store_deck_evidence(submit_dir, run_dir, REPO_ROOT, paths)
 
     cross = seed_stability(results)
     overall = all(r["pass"] for r in ordered) and all(c["pass"] for c in cross)
 
-    snapshots_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(DECK, snapshot)
+    paths.snapshot.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(DECK, paths.snapshot)
 
-    pdk_block, tools_block, batch_block = sim_common.deck_list_record_blocks(
-        pdk,
-        pin,
-        report,
-        points=ordered,
-        capacity_wait_s=args.wait_for_capacity,
-        attempts=sim_common.attempt_messages(submit_dir, run_dir, REPO_ROOT),
-    )
+    pdk_block, tools_block, batch_block = sim_common.deck_record_blocks(
+        submit_dir, run_dir, REPO_ROOT, pdk, report,
+        points=ordered, capacity_wait_s=args.wait_for_capacity)
     # This experiment's own claim about HOW the samples were drawn -- not fleet
     # provenance, so it stays here rather than in the shared `batch` builder.
     batch_block["sampling_method"] = (
@@ -1027,22 +992,15 @@ def main(argv: list[str]) -> int:
     )
 
     record = {
-        "record_id": record_id,
-        "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "author": args.author or cr.default_author(),
-        "supersedes": args.supersedes,
-        "experiment": {
-            "slug": SLUG,
-            "title": TITLE,
-            "claim": CLAIM,
-            "provenance": "schematic",
-            "provenance_source": str(DECK.relative_to(REPO_ROOT)),
-            "statistical_convention": (
+        **sim_common.deck_record_head(
+            record_id, now, args, slug=SLUG, title=TITLE, claim=CLAIM,
+            provenance_source=DECK.relative_to(REPO_ROOT),
+            statistical_convention=(
                 f"N = {args.samples} Monte Carlo samples per local-mismatch point "
                 f"(section {MM_SECTION}: MC_MM_SWITCH=1, MC_PR_SWITCH=0); 1 sigma sample "
                 f"standard deviation (N-1), fixed setseed {SEED_A}"
             ),
-        },
+        ),
         "mismatch_model": {
             "local_switch": "MC_MM_SWITCH (per-instance AGAUSS, set by the .lib section: "
             "0 in tt/ss/ff/sf/fs/tt, 1 in *_mm)",
@@ -1085,21 +1043,21 @@ def main(argv: list[str]) -> int:
         "links": {
             "testbench": str(DECK.relative_to(REPO_ROOT)),
             "run_script": str((HERE / "run_pnp_mismatch.py").relative_to(REPO_ROOT)),
-            "netlist_snapshot": str(snapshot.relative_to(REPO_ROOT)),
+            "netlist_snapshot": str(paths.snapshot.relative_to(REPO_ROOT)),
             "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
             "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
-            "json_record": str(record_json.relative_to(REPO_ROOT)),
-            "record": str(record_md.relative_to(REPO_ROOT)),
+            "json_record": str(paths.record_json.relative_to(REPO_ROOT)),
+            "record": str(paths.record_md.relative_to(REPO_ROOT)),
         },
     }
 
-    records_dir.mkdir(parents=True, exist_ok=True)
-    record_json.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
-    record_md.write_text(render_record(record))
+    paths.record_md.parent.mkdir(parents=True, exist_ok=True)
+    paths.record_json.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    paths.record_md.write_text(render_record(record))
 
     print()
-    print(f"record  : {record_md.relative_to(REPO_ROOT)}")
-    print(f"json    : {record_json.relative_to(REPO_ROOT)}")
+    print(f"record  : {paths.record_md.relative_to(REPO_ROOT)}")
+    print(f"json    : {paths.record_json.relative_to(REPO_ROOT)}")
     print(f"logs    : stored; {art_manifest.relative_to(REPO_ROOT)}")
     print(f"overall : {'PASS' if overall else 'FAIL'}")
     return 0 if overall else 2

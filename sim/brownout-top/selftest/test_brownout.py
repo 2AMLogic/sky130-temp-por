@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as _dt
+import hashlib
 import json
 import os
 import subprocess
@@ -214,6 +215,76 @@ class Accounting(unittest.TestCase):
             self.assertTrue(graded[0]["netlist_klu_announced"])
             self.assertEqual((graded[0]["job"], graded[0]["job_id"]), (job["job"], "j1"))  # provenance: the job that ran it
             self.assertEqual(sum(p["outcome"] == "NOT_COVERED" for p in res["points"]), 44)
+
+    def test_graded_corner_writes_its_trace_and_log_and_the_rest_stay_not_covered(self):
+        import gzip
+        with gzip.open(HERE / "recovery_ok.wave.json.gz", "rt") as fh:
+            r = {**rb.plan_requests(MAN)[0], **json.load(fh)["stimulus"]}  # the fixture's own dip: its waveform grades PASS
+        with tempfile.TemporaryDirectory() as td:
+            run_dir, corners_dir = Path(td), Path(td) / "corners"
+            job = next(j for j in rb.plan_jobs(MAN, r) if ("tt", 27, 3.3) in j["corners"])  # the declared job that owns this point
+            d = rb.job_dir(run_dir, r, job)
+            d.mkdir(parents=True)
+            netlist = rb.build_netlist("* head\n", r)
+            (d / "netlist.spice").write_text(netlist)
+            deck, log = d / "corner.spice", d / "ng.log"
+            deck.write_text(".temp 27\n.include netlist.spice\n")
+            log.write_text("Using KLU as Direct Linear Solver\nngspice-46 done\n")
+            (d / "report.json").write_text(json.dumps({
+                "status": "ok", "environment": {"netlist_sha256": hashlib.sha256(netlist.encode()).hexdigest(), "request_id": "req-1", "remote": {"job_id": "klt-sim-1", "state": "done"}},
+                "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": 27, "status": "ok", "runtime_s": 1.0,
+                             "artifacts": {"waveform": str(HERE / "recovery_ok.wave.json.gz"), "log": str(log), "deck": str(deck)},
+                             "diagnostics": [{"severity": "warning", "code": "ngspice_warn", "message": f"under {run_dir}"}], "measurements": [{"name": "vdd_min", "value": 1.2}]}]}))
+            res = rb.analyze_request(r, run_dir, MAN, corners_dir, write=True)
+            row = next(j for j in res["info"]["jobs"] if j["job"] == job["job"])
+            self.assertTrue(row["netlist_matches_report"])
+            self.assertNotIn("request_id", row)  # the brown-out request record carries no request_id or class key
+            self.assertEqual(res["info"]["job_id"], ["klt-sim-1"])
+            graded = [p for p in res["points"] if p["id"] == "tt_27c_3.30v"]
+            self.assertEqual(len(graded), 1)
+            p = graded[0]
+            self.assertNotIn("class", p)
+            self.assertEqual((p["outcome"], p["netlist_klu_announced"], p["ngspice"], p["measurements"]), ("PASS", True, "ngspice-46", {"vdd_min": 1.2}))
+            self.assertEqual(p["diagnostics"], [{"severity": "warning", "code": "ngspice_warn", "message": "under <build>"}])
+            self.assertEqual((p["job"], p["job_id"]), (job["job"], "klt-sim-1"))  # provenance: the job that ran it
+            self.assertTrue(p["stored_trace"]["agrees_with_full_resolution"])
+            rest = [q for q in res["points"] if q["id"] != "tt_27c_3.30v"]
+            self.assertEqual(len(rest), 44)
+            siblings = [q for q in rest if q["job"] == job["job"]]
+            self.assertEqual(len(siblings), len(job["corners"]) - 1)
+            self.assertEqual({(q["outcome"], q["reason"], q["job_id"]) for q in siblings}, {("NOT_COVERED", "corner absent from an otherwise returned report", "klt-sim-1")})
+            self.assertEqual({(q["outcome"], q["reason"], q["job_id"]) for q in rest if q["job"] != job["job"]}, {("NOT_COVERED", rb.sim_common.NOT_SUBMITTED, None)})
+            written = corners_dir / job["job"]
+            self.assertEqual(sorted(x.name for x in written.iterdir()), ["tt_27c_3.30v.log", "tt_27c_3.30v.trace.csv.gz"])
+            self.assertTrue((written / "tt_27c_3.30v.log").read_text().startswith(
+                f"# point: brownout-top {job['job']} tt_27c_3.30v\n# process=tt temp=27C start_supply=3.30V vlow=1.2 hold=0.0001s fall=50000V/s recovery=100000V/s tstop="))
+            with gzip.open(written / "tt_27c_3.30v.trace.csv.gz", "rt") as fh:
+                self.assertEqual(len(fh.read().splitlines()), p["stored_trace"]["rows"] + 1)
+            self.assertFalse((corners_dir / r["tag"]).exists())  # a split request writes under its jobs' names only
+
+    def test_without_a_declared_split_the_request_directory_is_walked_in_place(self):
+        man = json.loads(json.dumps(MAN))
+        del man["tightened_rerun"]["job_split"]
+        with tempfile.TemporaryDirectory() as td:
+            run_dir, corners_dir = Path(td), Path(td) / "corners"
+            r = rb.plan_requests(man)[0]
+            self.assertEqual([j["job"] for j in rb.plan_jobs(man, r)], [None])
+            d = run_dir / r["tag"]
+            d.mkdir()
+            log = d / "ng.log"
+            log.write_text("Using KLU as Direct Linear Solver\nngspice-46 done\n")
+            (d / "report.json").write_text(json.dumps({
+                "status": "ok", "environment": {"remote": {"job_id": "klt-sim-0", "state": "done", "elapsed_seconds": 1.0}},
+                "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": 27, "status": "error", "runtime_s": 1.0,
+                             "artifacts": {"log": str(log)}, "diagnostics": [], "measurements": []}]}))
+            res = rb.analyze_request(r, run_dir, man, corners_dir, write=False)
+            self.assertNotIn("jobs", res["info"])  # the request's own provenance: the layout of every record before the split
+            self.assertEqual(res["info"]["job_id"], "klt-sim-0")
+            got = {p["id"]: p for p in res["points"]}
+            self.assertEqual((len(got), got["tt_27c_3.30v"]["job"], got["tt_27c_3.30v"]["job_id"]), (45, None, "klt-sim-0"))
+            self.assertEqual(got["tt_27c_3.30v"]["netlist_klu_announced"], True)
+            rest = [q for q in res["points"] if q["id"] != "tt_27c_3.30v"]
+            self.assertEqual({(q["outcome"], q["reason"], q["job_id"]) for q in rest}, {("NOT_COVERED", "corner absent from an otherwise returned report", "klt-sim-0")})
 
     def test_record_id_collision_refuses_overwrite(self):
         fixed = _dt.datetime(2030, 1, 2, 3, 4, 5, tzinfo=_dt.timezone.utc)

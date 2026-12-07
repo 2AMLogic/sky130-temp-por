@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import argparse
 import functools
-import hashlib
 import json
 import os
 import shutil
@@ -75,7 +74,6 @@ MODEL_LIB = sim_common.MODEL_LIB
 say = sim_common.say
 fmt = sim_common.fmt
 corner_id = sim_common.corner_id
-scrub = functools.partial(sim_common.scrub, repo_root=REPO_ROOT)
 
 
 def corners_of(man: dict) -> list[tuple[str, float, float]]:
@@ -321,10 +319,6 @@ def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capaci
 # --------------------------------------------------------------------------
 # provenance
 # --------------------------------------------------------------------------
-
-
-def file_sha256(path: Path) -> str | None:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
 # Inputs that shape the simulated deck.  If any of them differs between the
@@ -686,86 +680,70 @@ def _uncovered(req: dict, job: dict, p, t, v, why: str, job_id=None) -> dict:
             "job": job["job"], "job_id": job_id, "reason": why}
 
 
+def _point_log_header(label: str, st: dict, tstop: float):
+    """The per-point ``.log`` header of one job: ``label`` is the job id, or the request tag without a split."""
+    def log_header(c, pt, proc, temp, vf):
+        return [f"# point: {SLUG} {label} {pt['id']}",
+                f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V vlow={st['vlow']:g} hold={st['th']:g}s fall={st['sf']:g}V/s recovery={st['sr']:g}V/s tstop={tstop:.6g}s",
+                f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
+    return log_header
+
+
+def _refuse_broken_partition(req: dict, job: dict, d: Path, mine: set, claimed: set) -> None:
+    """Refuse a job report that names a corner outside the job, or one another declared job (or this report twice) already delivered.
+
+    Read before the walk, so a broken partition refuses the request before any trace or log is written.
+    """
+    rp = d / "report.json"
+    if not sim_common.report_usable(rp):
+        return
+    seen = set()
+    for c in json.loads(rp.read_text()).get("corners", []):
+        cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+        if cid not in mine:
+            raise SystemExit(f"{req['tag']}/{job_label(job)}: the report names corner {cid} outside this job's declared corners -- refusing a broken partition")
+        if cid in claimed or cid in seen:
+            raise SystemExit(f"{req['tag']}: corner {cid} is reported by more than one declared job -- refusing a broken partition")
+        seen.add(cid)
+    claimed |= seen
+
+
 def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool) -> dict:
     """All 45 declared points of one request.  Every declared point appears exactly once, covered or not.
 
-    A split request (``tightened_rerun.job_split``) reads every declared job's own directory and a
-    point carries the job that ran it (``job``) and that job's fleet id (``job_id``); the request's
-    ``jobs`` rows hold each job's own provenance, attempts and outcome.  A corner reported by two
-    jobs, by a job it was not declared in, or one outside the declared matrix, refuses the request:
-    the partition is broken.
+    One ``sim_common.walk_request`` per declared job (the walk the glitch driver shares), each over
+    the job's own directory and its own slice of the matrix.  A split request
+    (``tightened_rerun.job_split``) reads every declared job's own directory and a point carries the
+    job that ran it (``job``) and that job's fleet id (``job_id``, None when that job never reached
+    the fleet); the request's ``jobs`` rows hold each job's own provenance, attempts and outcome.
+    A corner reported by two jobs, by a job it was not declared in, or one outside the declared
+    matrix, refuses the request: the partition is broken.
     """
     st = stim_of(req)
+    t_obs = man["stimulus"]["observation_after_recovery_s"]
+    tstop = tstop_of(req, man)
     declared = corners_of(man)
-    info = {"tag": req["tag"], "kind": req["kind"], "stimulus": st, "tstop_s": tstop_of(req, man), "tmax_s": tmax_of(req, man)}
+    info = {"tag": req["tag"], "kind": req["kind"], "stimulus": st, "tstop_s": tstop, "tmax_s": tmax_of(req, man)}
     jobs = plan_jobs(man, req)
     pts: dict = {}
     rows = []
+    claimed: set = set()
     for job in jobs:
-        d = job_dir(run_dir, req, job)
         label = job_label(job)
-        row = {"job": job["job"], "pilot": job["pilot"], "corners": [corner_id(*c) for c in job["corners"]]}
-        attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
-        if attempts:
-            row["failed_earlier_attempts"] = attempts
-        rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
-        if rep is None:
-            row["outcome"] = why
-            pts.update({corner_id(p, t, v): _uncovered(req, job, p, t, v, why) for p, t, v in job["corners"]})
-            rows.append(row)
-            continue
-        row["netlist_sha256_submitted"] = file_sha256(d / "netlist.spice")
-        row["netlist_sha256_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
-        row["netlist_matches_report"] = row["netlist_sha256_submitted"] is not None and row["netlist_sha256_submitted"] == row["netlist_sha256_reported"]
-        row.update(sim_common.fleet_job_fields(rep))
-        row["runner_pdk"] = sim_common.runner_pdk(rep)
-        row["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
-        seen = set()
-        declared_here = set(row["corners"])
-        for c in rep.get("corners", []):
-            proc, vf, temp = c["process"], c["supply_v"]["vset"], c["temperature_c"]
-            cid = corner_id(proc, temp, vf)
-            if cid not in declared_here:
-                raise SystemExit(f"{req['tag']}/{label}: the report names corner {cid} outside this job's declared corners -- refusing a broken partition")
-            if cid in pts or cid in seen:
-                raise SystemExit(f"{req['tag']}: corner {cid} is reported by more than one declared job -- refusing a broken partition")
-            seen.add(cid)
-            art = c.get("artifacts") or {}
-            wave_path = Path(art["waveform"]) if art.get("waveform") else None
-            log_text = Path(art["log"]).read_text() if art.get("log") and Path(art["log"]).is_file() else ""
-            pt = {"id": cid, "tag": req["tag"], "process": proc, "temperature_c": temp, "supply_v": vf, "klt_status": c.get("status"), "runtime_s": c.get("runtime_s"),
-                  "job": job["job"], "job_id": row["job_id"],
-                  "ngspice": sim_common.fleet_ngspice(log_text),
-                  "netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None), "measurements": {m["name"]: m.get("value") for m in c.get("measurements", [])},
-                  "diagnostics": [{"severity": dg.get("severity"), "code": dg.get("code"), "message": scrub(dg.get("message", ""), run_dir)[:400]} for dg in c.get("diagnostics", [])]}
-            wave, load_err = None, None
-            if wave_path is not None and wave_path.is_file():
-                try:
-                    wave = sim_common.load_wave(wave_path)
-                except Exception as err:  # noqa: BLE001
-                    load_err = f"waveform unreadable: {err!r}"
-            res = bc.analyze(wave, vf, st, man["stimulus"]["observation_after_recovery_s"])
-            if wave is None:
-                res["detail"] = load_err or "no waveform artifact for this corner"
-                res["error_class"] = sim_common.classify_error(c, log_text)
-            pt["outcome"] = res["verdict"]
-            pt["check"] = res
-            if wave is not None and res["verdict"] != "ERROR":
-                rows_c = bc.compress(wave)
-                stt = bc.transitions_from_stored(rows_c, vf, st["t0"])
-                pt["stored_trace"] = {"rows": len(rows_c), "full_samples": len(wave["time"]), "n_assert": stt["n_assert"], "n_release": stt["n_release"],
-                                      "agrees_with_full_resolution": stt["n_assert"] == res["resetn"]["n_assert"] and stt["n_release"] == res["resetn"]["n_release_after_t0"]}
-                if write:
-                    bc.write_trace(corners_dir / label / f"{cid}.trace.csv.gz", rows_c)
-            if write:
-                header = [f"# point: {SLUG} {label} {cid}",
-                          f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V vlow={st['vlow']:g} hold={st['th']:g}s fall={st['sf']:g}V/s recovery={st['sr']:g}V/s tstop={tstop_of(req, man):.6g}s",
-                          f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
-                (corners_dir / label).mkdir(parents=True, exist_ok=True)
-                (corners_dir / label / f"{cid}.log").write_text(sim_common.point_log(c, header, run_dir, REPO_ROOT))
-            pts[cid] = pt
-        pts.update({corner_id(p, t, v): _uncovered(req, job, p, t, v, "corner absent from an otherwise returned report", row["job_id"])
-                    for p, t, v in job["corners"] if corner_id(p, t, v) not in seen})
+        mine = [corner_id(*c) for c in job["corners"]]
+        _refuse_broken_partition(req, job, job_dir(run_dir, req, job), set(mine), claimed)
+        row = {"job": job["job"], "pilot": job["pilot"], "corners": list(mine)}
+        res = sim_common.walk_request(
+            req, run_dir, REPO_ROOT, job["corners"], row, st["t0"],
+            grade=lambda wave, vf: bc.analyze(wave, vf, st, t_obs),
+            compress=bc.compress, transitions=bc.transitions_from_stored, write_trace=bc.write_trace,
+            log_header=_point_log_header(label, st, tstop),
+            row_keys={"job": job["job"]},
+            point_fields=lambda c, log_text: {"netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None)},
+            corners_dir=corners_dir, write=write, subdir=job["job"], out_name=label)
+        for p in res["points"]:
+            p["job_id"] = row.get("job_id")
+            pts[p["id"]] = p
         rows.append(row)
     out = []
     for p, t, v in declared:

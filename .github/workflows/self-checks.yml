@@ -96,6 +96,9 @@ jobs:
       - name: sim_common deck-list report check tests (malformed, empty and unit-less fleet output refuses with klt's own stderr after one submit; a partial report reaches each campaign's grader)
         run: python3 -I sim/bin/test_sim_common_deck_report.py
 
+      - name: sim_common deck-list main() scaffold tests (gate, record id, evidence paths, submit, store, provenance blocks and record head pinned to the former per-driver copies and to the committed .json twins; each driver driven through main() past the store)
+        run: python3 -I sim/bin/test_sim_common_deck_scaffold.py
+
       - name: Every fleet runner records the PDK its runners reported, never the client's (one contract, all seven runners)
         run: python3 -I sim/bin/test_runner_fleet_pdk.py
 
@@ -152,6 +155,9 @@ jobs:
 
       - name: Iq solver-sensitivity harness (variant reaches deck, invalid waveforms unusable, classification rules)
         run: python3 -I sim/iq-top/test_solver_sensitivity.py
+
+      - name: Iq natural-reset por-iq (checker grades without the force vector, an in-window release is unsettled, in-reset grid and record round-trip; issue 618)
+        run: python3 -I sim/iq-top/test_natural_reset.py
 
       - name: Re-assertion diagnosis matrix and verdict rules (issue #142)
         run: python3 -I sim/supply-ramp-top/test_reassert_diagnosis.py

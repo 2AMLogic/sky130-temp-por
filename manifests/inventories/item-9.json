@@ -22,6 +22,7 @@
     "sim/iq-top/run_iq_campaign.py",
     "sim/iq-top/run_iq_sensitivity.py",
     "sim/iq-top/testbench/tb_temp_por_iq_por.sch",
+    "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch",
     "sim/iq-top/testbench/tb_temp_por_iq_total.sch",
     "sim/native-device-characterization/experiment.json",
     "sim/native-device-characterization/testbench/tb_native_device_char.sch",
