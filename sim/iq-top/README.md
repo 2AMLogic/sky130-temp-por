@@ -15,12 +15,19 @@ record would use the records. No change to `design/` or `spec/`.
 | por-iq | RESETn asserted (low), forced by a 0 V source `VRST` on `RESETn` in the **testbench** (DUT netlist untouched) | directly |
 | iq-total | natural released state, temp_core enabled by RESETn | directly, own simulation (never a sum) |
 | temp-iq | `iq-total - por-iq` per corner, labelled **incremental** | derived |
+| por-iq-natural | RESETn asserted because VDD is held below the rising threshold; **no force source in the deck** (issue #618) | directly, own run and record |
 
 `RESETn` is a DUT output that releases on its own above VPOR-rise, so holding it
 low at a valid VDD needs a force. `VRST`'s own current is not in the VDD
 measurement; the output stage's contention against it (MOP pushing RESETn high)
 flows VDD -> MOP -> RESETn -> VRST, **is** inside `-i(BVDD)`, and is reported
-separately as `i(VRST)` (por-iq is also given less that contention).
+separately as `i(VRST)` (por-iq is also given less that contention). That
+contention is a testbench artifact, which is why the operator ruling of
+2026-12-06 (issue #618, `/fleet:decide` r27 slate F, option `fixed-core`) moved
+the por-iq quoting condition to a **fixed in-reset VDD with natural reset**, and
+redefined temp-iq as the **released `temp_core` supply current**; see
+[Natural-reset por-iq](#natural-reset-por-iq-issue-618) and
+[DR-010](../../spec/decision-records/DR-010-por-iq-quoting-condition-and-temp-iq-definition.md).
 
 ## Measurement
 
@@ -46,11 +53,13 @@ attribution-sum discrepancy is reported (it checks the instrumentation, KCL).
 
 | file | role |
 |---|---|
-| `experiment.json` | claim, grid, state definitions, measurement/settling/physicality definitions |
-| `testbench/tb_temp_por_iq_{por,total}.sch` | the two testbenches |
-| `run_iq_campaign.py` | `run` (batch fleet), `crosscheck` (one local corner), `record`, `selftest` |
-| `iq_checker.py` | settling/physicality grading + synthetic selftest cases |
+| `experiment.json` | claim, grid, state definitions, measurement/settling/physicality definitions; `natural_reset` (issue #618): the ruled condition, the in-reset supply axis, the temp-iq definition and the records its released figures are read from |
+| `testbench/tb_temp_por_iq_{por,total}.sch` | the two historical testbenches |
+| `testbench/tb_temp_por_iq_por_nat.sch` | the natural-reset testbench (no `VRST`) |
+| `run_iq_campaign.py` | `run` (batch fleet), `crosscheck` (one local corner), `record`, `selftest`; `--state por-iq-natural` is its own run and record kind |
+| `iq_checker.py` | settling/physicality grading + synthetic selftest cases; the force-current vector is required only of the forced bench |
 | `run_iq_sensitivity.py`, `test_solver_sensitivity.py` | issue #160 iq-total solver-sensitivity replicate (`run`, `record`) and its stdlib unit tests |
+| `test_campaign_isolation.py`, `test_natural_reset.py` | stdlib unit tests: one bad waveform does not lose the matrix; the natural-reset checker, grid, campaign and record |
 | `selftest/` | committed synthetic settled / drifting waveforms |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence; a correction is a new record with `Supersedes` |
 
@@ -66,6 +75,47 @@ python3 sim/iq-top/run_iq_campaign.py record --run-id ID
 
 The grid is never run locally. A fleet refusal is recorded verbatim in the
 record and the issue stays open.
+
+## Natural-reset por-iq (issue #618)
+
+**Ruling** (operator, 2026-12-06, attended `/fleet:decide` r27, slate F):
+option `fixed-core` -- por-iq is quoted at a **fixed in-reset VDD** with natural
+reset, and temp-iq is redefined as a **released `temp_core` supply-current
+ceiling**. The ruling fixes the condition's form, not its VDD: the single
+in-reset VDD is the integrator's to supply and has not been supplied.
+
+**What is run.** The as-drawn DUT from a 0 V start with **no** reset clamp
+(`tb_temp_por_iq_por_nat.sch`), VSET over the predeclared in-reset axis
+`experiment.json` `natural_reset.supply_v` = {2.2, 2.4, 2.5, 2.6, 2.68} V -- every
+point below DR-004's provisional VPOR-up,min (2.6908 V, sf/-40 C) -- crossed
+with the shared process and temperature axes (75 points), as ONE fleet request
+in its own run:
+
+```
+run_id="iq-nat-618-$(date -u +%Y%m%d-%H%M%S)"
+python3 sim/iq-top/run_iq_campaign.py run --state por-iq-natural --run-id "$run_id" --wait-for-capacity 600
+python3 sim/iq-top/run_iq_campaign.py run --state por-iq-natural --run-id "$run_id" --retry-failed --wait-for-capacity 600   # only if a request has no usable report
+python3 sim/iq-top/run_iq_campaign.py crosscheck --state por-iq-natural --run-id "$run_id"   # one local corner at the top in-reset supply
+python3 sim/iq-top/run_iq_campaign.py record --run-id "$run_id"
+```
+
+**How it is graded.** `iq_checker.grade` treats `por-iq-natural` like the forced
+bench except that it needs **no** `i(vrst)` vector (there is no force source to
+read) and `ok` requires RESETn to stay below 50 mV for the whole trailing
+(measurement) window -- a corner that releases inside the window is `unsettled`
+whatever its current. The settling, VDD-on-target and physicality checks are
+unchanged, and `v(xdut.por_raw)` is reported per point as description only.
+
+**What the record says.** Every point with its process, temperature, supply and
+status; per-VDD and overall `ok`-only / all-with-value statistics; the largest
+RESETn and POR_RAW maxima over the `ok` points; the explicit statement that the
+quoting VDD is **not** chosen and **no ceiling is proposed**; and, for the ruled
+temp-iq definition, the released `temp_core` supply current read from the
+committed iq-total records named in `experiment.json` (`released_sources`), with
+its shared-bias boundary (the `vstemp` ammeter closes on `temp_core` alone;
+`bias_core` is excluded and drawn by `vsbias`) and the DR-005 (b) loads. That
+sensor figure is not re-simulated here: whole-block released-current coverage is
+issue #619, and TBD-6 (iq-total) stays with DR-006.
 
 ## Solver-sensitivity replicate (issue #160)
 

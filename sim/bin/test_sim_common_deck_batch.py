@@ -39,6 +39,7 @@ Run: python3 -I sim/bin/test_sim_common_deck_batch.py
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -51,7 +52,11 @@ import sim_common as sc  # noqa: E402
 
 # The three deck-list runners and their record directories.  A fourth deck-list runner
 # must be added here, not given a fourth copy of the block: `RunnerTableTest` derives
-# this table from the call sites, so a runner missing from it fails the suite.
+# this table from the call sites, so a runner missing from it fails the suite.  Since
+# issue #654 a runner reaches the builder through `sim_common.deck_record_blocks()` (the
+# same call with its archived-attempt plumbing), so either name is a call site.
+BUILDER_CALL = re.compile(r"(?<![A-Za-z_])deck_(?:list_)?record_blocks\(")
+
 RUNNERS = {
     "pnp-mismatch": "run_pnp_mismatch.py",
     "bias-core-op-branch": "run_op_branch.py",
@@ -146,10 +151,11 @@ class RunnerTableTest(unittest.TestCase):
 
     @staticmethod
     def deck_list_runners() -> dict[str, str]:
-        """`{slug: script}` of every `sim/*/run_*.py` that calls `deck_list_record_blocks(`."""
+        """`{slug: script}` of every `sim/*/run_*.py` that builds its blocks through
+        `deck_list_record_blocks()` -- directly, or through `deck_record_blocks()`."""
         out = {}
         for f in sorted((REPO_ROOT / "sim").glob("*/run_*.py")):
-            if "deck_list_record_blocks(" in f.read_text():
+            if BUILDER_CALL.search(f.read_text()):
                 out[f.parent.name] = f.name
         return out
 
@@ -310,7 +316,9 @@ class NoHandRolledCopyTest(unittest.TestCase):
     def test_every_runner_goes_through_the_helpers(self):
         for rel, src in self.runner_sources():
             with self.subTest(runner=rel):
-                self.assertIn("deck_list_record_blocks(", src)
+                self.assertRegex(src, BUILDER_CALL,
+                                 "build the blocks via sim_common.deck_list_record_blocks() "
+                                 "(or deck_record_blocks(), issue #654)")
                 self.assertIn("deck_list_batch_clause(", src)
 
 

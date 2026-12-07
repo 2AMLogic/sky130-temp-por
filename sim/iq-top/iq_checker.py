@@ -11,6 +11,13 @@ Statuses: ok | non-physical-branch | unsettled | nonconverged.  Structurally or
 numerically invalid input (NaN/inf, unequal columns, non-increasing time) is
 reported as ``nonconverged`` with ``invalid_input: True`` and a ``reason``; it
 can never be graded ``ok``.
+
+States (issue #618): ``por-iq`` is the historical FORCED bench, whose deck holds
+RESETn low with a 0 V source and so must carry ``i(vrst)``; ``por-iq-natural``
+is natural reset (VDD below the rising threshold, no force source in the deck)
+and is graded WITHOUT a force-current vector -- RESETn must simply stay below
+50 mV for the whole measurement window.  ``iq-total`` is the released state.
+Settling and physicality checks are the same in all three.
 """
 
 from __future__ import annotations
@@ -31,7 +38,14 @@ SUBCELLS = {
     "temp_core": "i(v.xdut.vstemp)",
 }
 TOTAL_VEC = "i(bvdd)"  # supply current = -i(BVDD)
-FORCE_VEC = "i(vrst)"  # por-iq only: current into the RESETn forcing source
+FORCE_VEC = "i(vrst)"  # the forced bench only: current into the RESETn forcing source
+POR_RAW_VEC = "v(xdut.por_raw)"  # comparator decision; descriptive in natural reset
+
+FORCED = "por-iq"              # historical bench: VRST holds RESETn low, i(VRST) is required
+NATURAL = "por-iq-natural"     # natural reset: no force source in the deck
+RELEASED = "iq-total"
+RESET_LOW_STATES = (FORCED, NATURAL)
+RESET_LOW_MAX_V = 0.05  # RESETn is asserted while its trailing-window maximum is below this
 
 
 def validate_wave(wave: dict) -> str | None:
@@ -154,7 +168,9 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
     if bad_input:
         return {"status": "nonconverged", "invalid_input": True, "reason": bad_input}
     t = wave.get("time", [])
-    need = [TOTAL_VEC, "v(vdd)", "v(resetn)", *SUBCELLS.values()] + ([FORCE_VEC] if state == "por-iq" else [])
+    # The force-current vector belongs to the forced bench alone; natural reset has no
+    # force source, so requiring it there would grade every natural point nonconverged.
+    need = [TOTAL_VEC, "v(vdd)", "v(resetn)", *SUBCELLS.values()] + ([FORCE_VEC] if state == FORCED else [])
     missing = [n for n in need if n not in wave]
     if len(t) < 10 or missing:
         return {"status": "nonconverged", "reason": f"waveform missing/short (samples={len(t)}, missing vectors={missing})"}
@@ -186,10 +202,12 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
     out["vdd_trail_v"] = vdd["mean"]
     out["resetn_trail_v"] = rst["mean"]
     out["resetn_trail_max_v"] = rst["max"]
-    if state == "por-iq":
+    if state == FORCED:
         f = wstats(t, wave[FORCE_VEC], tw)
         out["contention_a"] = f["mean"]  # current the DUT pushes into the forcing source
         out["i_total_less_contention_a"] = mean_t - f["mean"]
+    if POR_RAW_VEC in wave:  # descriptive: the comparator's own decision over the window
+        out["por_raw_trail_max_v"] = wstats(t, wave[POR_RAW_VEC], tw)["max"]
     # ---- physicality (non-physical-branch signature)
     lo, hi = m["non_physical_branch"]["range_v"][0], vf + m["non_physical_branch"]["range_v"][1]
     bad = []
@@ -217,10 +235,14 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
         un.append(f"trailing pk-pk {out['pk_pk_rel']:.3%} > {s['max_trailing_window_pk_pk']:.0%}")
     if abs(out["vdd_trail_v"] - vf) > s["vdd_tolerance_v"]:
         un.append(f"VDD {out['vdd_trail_v']:.4f} V not within {s['vdd_tolerance_v']} V of {vf}")
-    if state == "iq-total" and not out["resetn_trail_v"] > 0.8 * vf:
+    if state == RELEASED and not out["resetn_trail_v"] > 0.8 * vf:
         un.append(f"RESETn not released (trailing mean {out['resetn_trail_v']:.3f} V <= 0.8*VDD)")
-    if state == "por-iq" and out["resetn_trail_max_v"] > 0.05:
+    if state == FORCED and out["resetn_trail_max_v"] > RESET_LOW_MAX_V:
         un.append(f"RESETn not held low (max {out['resetn_trail_max_v']:.3f} V)")
+    if state == NATURAL and out["resetn_trail_max_v"] > RESET_LOW_MAX_V:
+        # A release inside the measurement window means VDD is not below this corner's
+        # rising threshold: the current is not an in-reset current, whatever its value.
+        un.append(f"RESETn not asserted in natural reset (trailing max {out['resetn_trail_max_v']:.3f} V > {RESET_LOW_MAX_V:g} V)")
     out["unsettled_reasons"] = un
     out["status"] = "non-physical-branch" if bad else ("unsettled" if un else "ok")
     return out
@@ -231,21 +253,28 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
 # --------------------------------------------------------------------------
 
 
-def synth(state: str, vf: float = 3.3, *, i0=20e-6, drift=0.0, ripple=0.0, released=True, neg=False, tstop=0.03, n=3001, ptat=1.4):
+def synth(state: str, vf: float = 3.3, *, i0=20e-6, drift=0.0, ripple=0.0, released=True, neg=False, tstop=0.03, n=3001, ptat=1.4, release_at=None):
+    """Synthetic one-state current.  ``release_at`` (fraction of tstop) makes RESETn rise
+    at that instant and stay high -- a natural-reset trace that releases INSIDE the
+    measurement window (``release_at=0.87`` is 26.1 ms of a 30 ms run) while the supply
+    current stays constant, so only the RESETn check can catch it."""
     t = [tstop * k / (n - 1) for k in range(n)]
 
     def cur(base):
         sgn = -1.0 if neg else 1.0
         return [sgn * base * (1 + drift * (x / tstop) + ripple * (1 if k % 2 else -1)) for k, x in enumerate(t)]
 
-    fr = {"bias_core": 0.1, "por_comparator": 0.2, "por_output_chain": 0.3, "temp_core": 0.4 if state == "iq-total" else 0.0}
+    fr = {"bias_core": 0.1, "por_comparator": 0.2, "por_output_chain": 0.3, "temp_core": 0.4 if state == RELEASED else 0.0}
     tot = sum(fr.values())
     w = {"time": t, "v(vdd)": [vf] * n, "v(ptat)": [ptat] * n, "v(ctat)": [0.6] * n}
-    w["v(resetn)"] = [(vf if (state == "iq-total" and released) else 0.0)] * n
+    if release_at is not None:
+        w["v(resetn)"] = [(vf if x >= release_at * tstop else 0.0) for x in t]
+    else:
+        w["v(resetn)"] = [(vf if (state == RELEASED and released) else 0.0)] * n
     w["i(bvdd)"] = [-x for x in cur(i0)]
     for k, v in SUBCELLS.items():
         w[v] = cur(i0 * fr[k] / tot)
-    if state == "por-iq":
+    if state == FORCED:
         w["i(vrst)"] = [0.0] * n
     return w
 
@@ -253,18 +282,30 @@ def synth(state: str, vf: float = 3.3, *, i0=20e-6, drift=0.0, ripple=0.0, relea
 def selftest_cases(cfg: dict):
     """(name, waveform, state, vf, expected_status)"""
     cases = [
-        ("settled_constant_por", synth("por-iq"), "por-iq", 3.3, "ok"),
-        ("settled_constant_total", synth("iq-total"), "iq-total", 3.3, "ok"),
-        ("drifting_total", synth("iq-total", drift=0.5), "iq-total", 3.3, "unsettled"),
-        ("drifting_por", synth("por-iq", drift=0.5), "por-iq", 3.3, "unsettled"),
-        ("ripple_5pct_total", synth("iq-total", ripple=0.05), "iq-total", 3.3, "unsettled"),
-        ("not_released_total", synth("iq-total", released=False), "iq-total", 3.3, "unsettled"),
-        ("negative_supply_current", synth("iq-total", neg=True), "iq-total", 3.3, "non-physical-branch"),
-        ("railed_ptat", synth("iq-total", ptat=5.0), "iq-total", 3.3, "non-physical-branch"),
+        ("settled_constant_por", synth(FORCED), FORCED, 3.3, "ok"),
+        ("settled_constant_total", synth(RELEASED), RELEASED, 3.3, "ok"),
+        ("drifting_total", synth(RELEASED, drift=0.5), RELEASED, 3.3, "unsettled"),
+        ("drifting_por", synth(FORCED, drift=0.5), FORCED, 3.3, "unsettled"),
+        ("ripple_5pct_total", synth(RELEASED, ripple=0.05), RELEASED, 3.3, "unsettled"),
+        ("not_released_total", synth(RELEASED, released=False), RELEASED, 3.3, "unsettled"),
+        ("negative_supply_current", synth(RELEASED, neg=True), RELEASED, 3.3, "non-physical-branch"),
+        ("railed_ptat", synth(RELEASED, ptat=5.0), RELEASED, 3.3, "non-physical-branch"),
+        # natural reset (issue #618): no force-current vector, RESETn low because VDD is low
+        ("settled_constant_por_natural", synth(NATURAL, 2.68), NATURAL, 2.68, "ok"),
+        ("released_in_window_por_natural", synth(NATURAL, 2.68, release_at=0.87), NATURAL, 2.68, "unsettled"),
+        ("released_before_window_por_natural", synth(NATURAL, 2.68, release_at=0.5), NATURAL, 2.68, "unsettled"),
+        ("drifting_por_natural", synth(NATURAL, 2.68, drift=0.5), NATURAL, 2.68, "unsettled"),
+        ("negative_supply_current_por_natural", synth(NATURAL, 2.68, neg=True), NATURAL, 2.68, "non-physical-branch"),
+        ("railed_ptat_por_natural", synth(NATURAL, 2.68, ptat=5.0), NATURAL, 2.68, "non-physical-branch"),
     ]
     short = synth("iq-total")
     cut = {k: v[:1500] for k, v in short.items()}
     cases.append(("ended_before_trailing_window", cut, "iq-total", 3.3, "nonconverged"))
+    # the force-current requirement is specific to the forced bench: it still fails there
+    noforce = {k: v for k, v in synth(FORCED).items() if k != FORCE_VEC}
+    cases.append(("forced_por_without_force_vector", noforce, FORCED, 3.3, "nonconverged"))
+    # and a natural-reset trace that still carries the force vector is graded on its RESETn
+    cases.append(("natural_with_force_vector_graded", {**synth(NATURAL, 2.68), FORCE_VEC: [0.0] * 3001}, NATURAL, 2.68, "ok"))
     return cases + invalid_cases()
 
 
@@ -349,7 +390,7 @@ def run_selftest(cfg: dict, fixture_dir: Path | None = None):
         rows.append({"case": name, "state": state, "expected": want, "got": g["status"], "ok": g["status"] == want,
                      "drift_rel": g.get("drift_rel"), "pk_pk_rel": g.get("pk_pk_rel"), "i_total_a": g.get("i_total_a"),
                      "sum_minus_direct_rel": g.get("sum_minus_direct_rel"), "reasons": g.get("unsettled_reasons", []) + g.get("nonphysical_reasons", []) + ([g["reason"]] if "reason" in g else [])})
-        if fixture_dir is not None and name in ("settled_constant_total", "drifting_total"):
+        if fixture_dir is not None and name in ("settled_constant_total", "drifting_total", "settled_constant_por_natural"):
             names = list(wave)
             doc = {"variables": [{"name": n} for n in names], "points": [[wave[n][i] for n in names] for i in range(0, len(wave["time"]), 10)]}
             write_wave_fixture(fixture_dir / f"{name}.wave.json", doc)
@@ -418,6 +459,21 @@ def main() -> int:
     gd = grade({k: [v[i] for i in keep] for k, v in wd.items()}, "iq-total", 3.3, cfg)
     if gd["status"] != "unsettled":
         fails.append("irregular_drift")
+    # natural reset (issue #618): the ok trace has no force vector and no contention field;
+    # the in-window release is caught by the RESETn check alone (its current is constant)
+    gn = grade(synth(NATURAL, 2.68), NATURAL, 2.68, cfg)
+    if FORCE_VEC in synth(NATURAL, 2.68) or "contention_a" in gn or gn["status"] != "ok":
+        fails.append("natural_reset_no_force_vector")
+        print(f"FAIL natural_reset_no_force_vector: status {gn['status']}")
+    gr = grade(synth(NATURAL, 2.68, release_at=0.87), NATURAL, 2.68, cfg)
+    why = gr.get("unsettled_reasons", [])
+    if gr["status"] != "unsettled" or len(why) != 1 or "not asserted in natural reset" not in why[0] or gr["drift_rel"] > 1e-12:
+        fails.append("natural_reset_release_detected_by_resetn_only")
+        print(f"FAIL natural_reset_release_detected_by_resetn_only: status {gr['status']} reasons {why}")
+    gf = grade({k: v for k, v in synth(FORCED).items() if k != FORCE_VEC}, FORCED, 3.3, cfg)
+    if gf["status"] != "nonconverged" or FORCE_VEC not in gf.get("reason", ""):
+        fails.append("forced_bench_requires_force_vector")
+        print(f"FAIL forced_bench_requires_force_vector: {gf}")
     for name, ok in selftest_load_wave_cases():
         print(f"{'PASS' if ok else 'FAIL'} {name}")
         if not ok:
