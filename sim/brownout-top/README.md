@@ -135,7 +135,9 @@ variant**, not a circuit change. The variant and the re-run set were committed i
   corners are grouped by (process, temperature): 15 groups of 3 starting
   supplies. Each declared pilot group is its own single-group job; the other
   groups of a process corner are packed into jobs of at most `groups_per_job`
-  groups. A job is one process corner x its temperatures x every supply, so it
+  groups (`groups_per_job` is 3, 9 points per job, since the 2026-12-07 pilot
+  measurement; it was 1 for the pilot stage). A job is one process corner x
+  its temperatures x every supply, so it
   is exactly a klt corner matrix. Job id: `<tag>__<process>_<first temp>c[-<last temp>c]`.
   The deck, `timeout_s`, stimulus and checker are the request's, unchanged.
   Every point keeps its request tag and PVT identity and gains the job that ran

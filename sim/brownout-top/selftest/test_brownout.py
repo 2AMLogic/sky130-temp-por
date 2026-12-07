@@ -659,13 +659,14 @@ class TightenedRerunRunner(unittest.TestCase):
             self.assertEqual((cmp["controls"]["n_changed"], cmp["controls"]["n_not_covered"]), (0, 272))  # uncovered is not "changed"
             self.assertEqual(cmp["targets"]["transitions"], {"NOT_COVERED": 673})
             self.assertEqual(len(cmp["accounting"]["requests_without_job"]), 21)
-            # the declared split: every request is 15 jobs, none reached the fleet, all listed
-            self.assertEqual((rec["matrix"]["n_jobs_declared"], rec["matrix"]["n_jobs_with_fleet_job"]), (315, 0))
+            # the declared split: every job of every request is listed, none reached the fleet
+            n_jobs = sum(len(rb.plan_jobs(MAN, r)) for r in rb.plan_requests(MAN))
+            self.assertEqual((rec["matrix"]["n_jobs_declared"], rec["matrix"]["n_jobs_with_fleet_job"]), (n_jobs, 0))
             a = cmp["accounting"]
-            self.assertEqual((a["jobs_declared"], a["jobs_with_fleet_job"], len(a["jobs_without_job"])), (315, 0, 315))
-            self.assertEqual(a["jobs_without_job"][0], "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__tt_-40c")
+            self.assertEqual((a["jobs_declared"], a["jobs_with_fleet_job"], len(a["jobs_without_job"])), (n_jobs, 0, n_jobs))
+            self.assertEqual(a["jobs_without_job"][0], "cube_v2_h1em05_f2000_r10000/" + rb.plan_jobs(MAN, rb.plan_requests(MAN)[0])[0]["job"])
             self.assertEqual(a["points_lacking_usable_result"], 945)
-            self.assertEqual(sum(len(q["tightened_jobs"]) for q in cmp["requests"]), 315)
+            self.assertEqual(sum(len(q["tightened_jobs"]) for q in cmp["requests"]), n_jobs)
             self.assertTrue(all(r["tightened_job_id"] is None for r in cmp["rows"]))
             self.assertEqual(rec["companion_of"], "20261010-222529-41bde9f")
             self.assertEqual(rec["solver_variant"]["options_extra"], ["reltol=2e-4", "klu"])
@@ -700,7 +701,8 @@ class JobSplit(unittest.TestCase):
         rr, js = MAN["tightened_rerun"], MAN["tightened_rerun"]["job_split"]
         self.assertIn("2026-12-06", js["decision"])
         self.assertIn("option a", js["decision"])
-        self.assertEqual(js["groups_per_job"], 1)
+        self.assertEqual(js["groups_per_job"], 3)  # re-declared from the pilot stage's 1 per sizing_rule, once the pilots had been measured
+        self.assertIn("sizing_rule", js["groups_per_job_note"])
         self.assertEqual((rr["variant"], rr["job_limit_s"]), ("reltol2e-4-klu", 3600))
         self.assertEqual(MAN["solver_variants"]["reltol2e-4-klu"]["options_extra"], ["reltol=2e-4", "klu"])
         self.assertIn("UNCHANGED", rr["physicality_bounds"])
@@ -714,13 +716,15 @@ class JobSplit(unittest.TestCase):
             self.assertEqual(sorted(flat), sorted(rb.corners_of(MAN)))
             self.assertEqual(len(flat), 45)
             self.assertEqual(len({j["job"] for j in jobs}), len(jobs))
-            self.assertEqual(len(jobs), 15)
+            pilots_here = {g["process"] for g in MAN["tightened_rerun"]["job_split"]["pilot_groups"] if g["tag"] == r["tag"]}
+            n_t = len(MAN["corners"]["temperature_c"])
+            self.assertEqual(len(jobs), sum(1 * (p in pilots_here) + -(-(n_t - (p in pilots_here)) // n) for p in MAN["corners"]["process"]))
             for j in jobs:
                 self.assertEqual(len({c[0] for c in j["corners"]}), 1)  # one process corner: exactly a klt corner matrix
                 self.assertEqual(sorted({c[2] for c in j["corners"]}), sorted(MAN["corners"]["supply_v"]))  # every starting supply
                 self.assertEqual(len(j["corners"]), 3 * len(j["temperatures_c"]))
                 self.assertTrue(j["job"].startswith(r["tag"] + "__"))
-                self.assertEqual(len(j["temperatures_c"]), 1 if j["pilot"] else n)
+                self.assertEqual(len(j["temperatures_c"]), 1 if j["pilot"] else n if j["process"] not in pilots_here else n_t - 1)
         pilots = [j for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r) if j["pilot"]]
         self.assertEqual({(j["tag"], j["process"], j["temperatures_c"][0]) for j in pilots},
                          {("control", "tt", -40), ("cube_v1.2_h0.0001_f50000_r10000", "tt", 27), ("recovery_v1.2_h0.0001_f2000_r100000", "tt", -40)})
@@ -804,7 +808,7 @@ class JobSplit(unittest.TestCase):
                 self.assertEqual(c["request"]["batch"]["capacity_wait_s"], 600)
             meta = json.loads((Path(td) / "r1" / "run.json").read_text())
             self.assertEqual(meta["solver_variant"], "reltol2e-4-klu")
-            self.assertEqual(meta["job_split"]["groups_per_job"], 1)
+            self.assertEqual(meta["job_split"]["groups_per_job"], MAN["tightened_rerun"]["job_split"]["groups_per_job"])
             self.assertEqual(meta["submitted_jobs"], [j["job"] for j in pilots])
             self.assertEqual(sorted(meta["submitted_tags"]), sorted({j["tag"] for j in pilots}))
             self.assertEqual(meta["deferred_over_limit"], [])
@@ -819,18 +823,20 @@ class JobSplit(unittest.TestCase):
                 self._run(td, run)
             self.assertIn("cost projection", str(cm.exception))
             # a projection with one job over the limit: that job is deferred, every other job is submitted once
-            over = "cube_v2_h1em05_f2000_r10000__ss_27c"
+            all_jobs = [j for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r)]
+            over = next(j["job"] for j in all_jobs if not j["pilot"])
+            n_sub = len(all_jobs) - len(pilot_jobs) - 1
             (td / "r1" / "cost-projection-20300101-000000.json").write_text(json.dumps(
                 {"scope": "jobs", "limit_s": 3600, "projection": [{"job": over, "over_limit": True}, {"job": "control__tt_-40c", "over_limit": False}]}))
             calls = self._run(td, run)
             labels = [c["label"] for c in calls]
-            self.assertEqual(len(labels), 311)  # 315 declared - 3 pilot jobs (usable reports) - 1 deferred
-            self.assertEqual(len(set(labels)), 311)
+            self.assertEqual(len(labels), n_sub)  # every declared job - the pilot jobs (usable reports) - 1 deferred
+            self.assertEqual(len(set(labels)), n_sub)
             self.assertNotIn(over, labels)
             self.assertFalse({j for j in pilot_jobs} & set(labels))
             meta = json.loads((td / "r1" / "run.json").read_text())
             self.assertEqual(meta["retries"][0]["deferred_over_limit"], [over])
-            self.assertEqual(len(meta["retries"][0]["submitted_jobs"]), 311)
+            self.assertEqual(len(meta["retries"][0]["submitted_jobs"]), n_sub)
             self.assertEqual(meta["job_split"]["pilot_groups"], MAN["tightened_rerun"]["job_split"]["pilot_groups"])
             # --allow-over-limit submits the deferred job; --only-job selects exactly one declared job
             calls = self._run(td, run + ["--allow-over-limit", "--only-job", over], reports={over: self.USABLE})
@@ -957,9 +963,9 @@ class JobSplit(unittest.TestCase):
                 self.assertIn("fleet full", p["reason"])
             self.assertTrue(all(got[rb.corner_id(*c)]["reason"] == rb.sim_common.NOT_SUBMITTED for c in third["corners"]))
             info = res["info"]
-            self.assertEqual(len(info["jobs"]), 15)
+            self.assertEqual(len(info["jobs"]), len(jobs))
             self.assertEqual((info["job_id"], info["elapsed_seconds"], info["state"]), (["klt-sim-p1"], 900.0, "done"))
-            self.assertEqual(info["outcome"], "1/15 job(s) pass")
+            self.assertEqual(info["outcome"], f"1/{len(jobs)} job(s) pass")
             self.assertEqual(info["jobs"][1]["failed_earlier_attempts"], ["batch_no_capacity"])
             self.assertEqual([f["job"] for f in rb.submit_failures([info])], [j["job"] for j in jobs[1:]])
             summ = rb.summarize(pts)
