@@ -642,7 +642,10 @@ class TightenedRerunRunner(unittest.TestCase):
             build, here = td / "build", td / "here"
             (build / "run1").mkdir(parents=True)
             here.mkdir()
-            (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "solver_variant": "reltol2e-4-klu", "source": {"dirty": False, "sha_full": "c" * 40}}))
+            split = rb.job_split_of(MAN)
+            (build / "run1" / "run.json").write_text(json.dumps(
+                {"klt_client": "test", "solver_variant": "reltol2e-4-klu", "source": {"dirty": False, "sha_full": "c" * 40},
+                 "job_split": {"groups_per_job": split["groups_per_job"], "pilot_groups": split["pilot_groups"]}}))
             (build / "run1" / "cost-projection-20300101-000000.json").write_text(json.dumps(
                 {"at_utc": "2030-01-01T00:00:00Z", "limit_s": 3600, "worst_ratio": 2.0, "n_over_limit": 0,
                  "pilots": [{"tag": "control", "job_id": "klt-sim-x", "default_elapsed_s": 450, "tightened_elapsed_s": 900, "elapsed_ratio": 2.0, "corner_sum_ratio": 1.9}],
@@ -673,6 +676,7 @@ class TightenedRerunRunner(unittest.TestCase):
             md = next((here / "records").glob("*.md")).read_text()
             self.assertIn("Companion of", md)
             self.assertIn("Pilot runtime projection", md)
+            self.assertIn("3 starting supplies per group", md)
             self.assertIn("Per-job fleet submissions", md)
             self.assertIn("Tightened fleet jobs (the declared split", md)
             self.assertEqual(len(list((here / "netlist-snapshots").glob("*/run.json"))), 1)

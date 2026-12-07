@@ -1048,13 +1048,13 @@ def render_comparison_md(cmp: dict) -> list[str]:
             L.append(f"| {q['tag']} | {'yes' if q['selected'] else 'no'} | {q['n_targets']} / {q['n_controls']} | {q['default_job_id']} | {fmt(q['default_elapsed_s'], '.0f')} | "
                      f"{q['tightened_job_id']} | {fmt(q['tightened_elapsed_s'], '.0f')} | {str(q['tightened_fleet_outcome'])[:60]} | {q['tightened_not_covered']} | {q['tightened_error']} | {len(q['tightened_earlier_attempts'])} |")
         L.append("")
-        if any(q["tightened_jobs"] for q in cmp["requests"]):
+        if any(q.get("tightened_jobs") for q in cmp["requests"]):
             L.append("### Tightened fleet jobs (the declared split; one row per job)")
             L.append("")
             L.append("| request | job | pilot | points | fleet job | state | elapsed (s) | fleet outcome | NOT_COVERED | ERROR | earlier attempts |")
             L.append("|---|---|---|---|---|---|---|---|---|---|---|")
             for q in cmp["requests"]:
-                for j in q["tightened_jobs"]:
+                for j in q.get("tightened_jobs", ()):
                     L.append(f"| {q['tag']} | {j['job']} | {'yes' if j['pilot'] else 'no'} | {j['n_points']} | {j['fleet_job_id']} | {j['state']} | {fmt(j['elapsed_s'], '.0f')} | "
                              f"{str(j['outcome'])[:60]} | {j['not_covered']} | {j['error']} | {len(j['earlier_attempts'])} |")
             L.append("")
@@ -1110,8 +1110,10 @@ def render_md(rec: dict) -> str:
     L.append("- **Corner matrix**: process " + ", ".join(m["process"]) + "; temperature " + ", ".join(f"{cr.fmt_temp(x)} C" for x in m["temperature_c"]) + "; starting supply " + ", ".join(f"{v:.2f} V" for v in m["supply_v"]))
     L.append(f"- **Declared**: {m['n_requests']} request(s) x {m['points_per_request']} = {m['n_points']} points; {m['n_requests_submitted']} request(s) with a usable report; {m['n_points_graded']} points graded, {m['n_points_not_covered']} NOT_COVERED (never counted as covered).")
     if m.get("job_split"):
+        supplies_per_group = len(m["supply_v"])
+        supply_label = "supply" if supplies_per_group == 1 else "supplies"
         L.append(f"- **Fleet jobs**: every request is submitted as declared jobs of at most {m['job_split']['groups_per_job']} (process, temperature) group(s), "
-                 f"{m['points_per_job'] // len(rec['matrix']['temperature_c'])} starting suppl{'y' if m['points_per_job'] // len(rec['matrix']['temperature_c']) == 1 else 'ies'} per group, "
+                 f"{supplies_per_group} starting {supply_label} per group, "
                  f"per the operator ruling of 2026-12-06 (option a: fewer points per job, same tolerance; experiment.json `tightened_rerun.job_split`): "
                  f"{m.get('n_jobs_declared')} job(s) declared, {m.get('n_jobs_with_fleet_job')} reached the fleet, {m.get('n_jobs_timed_out', 0)} hit the whole-job limit. "
                  "A pilot job is a declared single-group timing job; its points count like any other.")
