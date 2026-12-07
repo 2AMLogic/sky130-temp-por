@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as _dt
+import hashlib
 import json
 import os
 import subprocess
@@ -204,6 +205,44 @@ class Accounting(unittest.TestCase):
             self.assertEqual(len(graded), 1)
             self.assertEqual(graded[0]["outcome"], "ERROR")  # no waveform: never graded
             self.assertTrue(graded[0]["netlist_klu_announced"])
+
+    def test_graded_corner_writes_its_trace_and_log_and_the_rest_stay_not_covered(self):
+        import gzip
+        with gzip.open(HERE / "recovery_ok.wave.json.gz", "rt") as fh:
+            r = {**rb.plan_requests(MAN)[0], **json.load(fh)["stimulus"]}  # the fixture's own dip: its waveform grades PASS
+        with tempfile.TemporaryDirectory() as td:
+            run_dir, corners_dir = Path(td), Path(td) / "corners"
+            d = run_dir / r["tag"]
+            d.mkdir()
+            netlist = rb.build_netlist("* head\n", r)
+            (d / "netlist.spice").write_text(netlist)
+            deck, log = d / "corner.spice", d / "ng.log"
+            deck.write_text(".temp 27\n.include netlist.spice\n")
+            log.write_text("Using KLU as Direct Linear Solver\nngspice-46 done\n")
+            (d / "report.json").write_text(json.dumps({
+                "status": "ok", "environment": {"netlist_sha256": hashlib.sha256(netlist.encode()).hexdigest(), "request_id": "req-1"},
+                "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": 27, "status": "ok", "runtime_s": 1.0,
+                             "artifacts": {"waveform": str(HERE / "recovery_ok.wave.json.gz"), "log": str(log), "deck": str(deck)},
+                             "diagnostics": [{"severity": "warning", "code": "ngspice_warn", "message": f"under {run_dir}"}], "measurements": [{"name": "vdd_min", "value": 1.2}]}]}))
+            res = rb.analyze_request(r, run_dir, MAN, corners_dir, write=True)
+            self.assertTrue(res["info"]["netlist_matches_report"])
+            self.assertNotIn("request_id", res["info"])  # the brown-out request record carries no request_id or class key
+            graded = [p for p in res["points"] if p["id"] == "tt_27c_3.30v"]
+            self.assertEqual(len(graded), 1)
+            p = graded[0]
+            self.assertNotIn("class", p)
+            self.assertEqual((p["outcome"], p["netlist_klu_announced"], p["ngspice"], p["measurements"]), ("PASS", True, "ngspice-46", {"vdd_min": 1.2}))
+            self.assertEqual(p["diagnostics"], [{"severity": "warning", "code": "ngspice_warn", "message": "under <build>"}])
+            self.assertTrue(p["stored_trace"]["agrees_with_full_resolution"])
+            rest = [q for q in res["points"] if q["id"] != "tt_27c_3.30v"]
+            self.assertEqual(len(rest), 44)
+            self.assertEqual({(q["outcome"], q["reason"]) for q in rest}, {("NOT_COVERED", "corner absent from an otherwise returned report")})
+            written = corners_dir / r["tag"]
+            self.assertEqual(sorted(x.name for x in written.iterdir()), ["tt_27c_3.30v.log", "tt_27c_3.30v.trace.csv.gz"])
+            self.assertTrue((written / "tt_27c_3.30v.log").read_text().startswith(
+                f"# point: brownout-top {r['tag']} tt_27c_3.30v\n# process=tt temp=27C start_supply=3.30V vlow=1.2 hold=0.0001s fall=50000V/s recovery=100000V/s tstop="))
+            with gzip.open(written / "tt_27c_3.30v.trace.csv.gz", "rt") as fh:
+                self.assertEqual(len(fh.read().splitlines()), p["stored_trace"]["rows"] + 1)
 
     def test_record_id_collision_refuses_overwrite(self):
         fixed = _dt.datetime(2030, 1, 2, 3, 4, 5, tzinfo=_dt.timezone.utc)

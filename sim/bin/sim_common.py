@@ -122,6 +122,17 @@ and/or `corner-run.py` itself):
                           a deck-list record's `pdk`/`tools`/`batch` blocks
                           with their archived attempts, and the head every
                           bespoke driver's record opens with (issue #654)
+    walk_request()/file_sha256()
+                          the per-request grading walk the brown-out and
+                          glitch drivers each carried as a private copy
+                          (issue #651): archived attempts, report triage,
+                          the submitted-vs-reported netlist sha256, the fleet
+                          job and runner/client PDK fields, every reported
+                          corner (waveform load, grade, stored-trace
+                          agreement, `.log`) and the NOT_COVERED tail -- with
+                          each campaign's grade call, trace codec, log header
+                          and extra keys passed in, so both records keep
+                          their exact shape
 """
 
 from __future__ import annotations
@@ -130,6 +141,7 @@ import argparse
 import concurrent.futures
 import functools
 import gzip
+import hashlib
 import importlib.util
 import json
 import os
@@ -1115,6 +1127,122 @@ def attempt_messages(d: Path, run_dir: Path, repo_root: Path, cap: int = 400) ->
         return (int(n) if n.isdigit() else 0, p.name)
 
     return [scrub(attempt_message(ad), run_dir, repo_root)[:cap] for ad in sorted(d.glob("attempt*"), key=order)]
+
+
+def file_sha256(path: Path) -> str | None:
+    """A file's sha256 hex digest, or None when it is not on disk (never an invented value)."""
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple[str, float, float]], info: dict, t0: float, *,
+                 grade, compress, transitions, write_trace, log_header,
+                 row_keys: dict | None = None, point_fields=None, report_fields=None, refuse=None,
+                 corners_dir: Path | None = None, write: bool = False) -> dict:
+    """One fleet request's per-point record: every declared point, graded or NOT_COVERED.
+
+    The walk `run_brownout_campaign.analyze_request()` and `run_glitch_campaign.
+    analyze_request()` each carried as a private copy (57 identical lines, four lockstep
+    edits in two days -- issue #651).  The walk owns what is the same in every campaign:
+    the archived-attempt lines, the report triage (`load_request_report()`), the
+    submitted-vs-reported netlist sha256, the fleet job fields (`fleet_job_fields()`) and
+    the runner / client PDK pair, then each reported corner -- artifacts, waveform load,
+    grade, the `stored_trace` agreement block, the `.log` through `point_log()` -- and
+    the NOT_COVERED tail for declared corners the report left out.
+
+    `info` is the request's record so far (tag, kind, stimulus, tstop_s, tmax_s, ...);
+    the walk completes it in place and returns `{"info": info, "points": [...]}`.  What
+    differs per campaign is passed in, and each driver's record keeps its exact keys:
+
+        grade(wave, vf)           the checker's verdict for one corner's waveform
+        refuse(c, deck_text, proc, temp, matches_report)
+                                  optional: the point's result when the driver will not
+                                  grade that corner at all (the glitch deck attribution),
+                                  else None.  It replaces the grade; it does not skip it
+        compress(wave) / transitions(rows, vf, t0) / write_trace(path, rows)
+                                  the checker's event-preserving trace codec
+        log_header(c, pt, proc, temp, vf)
+                                  the point `.log`'s header lines (written when `write`)
+        row_keys                  extra keys on every point row, NOT_COVERED rows too
+        point_fields(c, log_text) extra keys on each reported corner's row
+        report_fields(rep)        extra `info` keys read from the loaded report
+
+    A corner with no waveform is never graded: it is ERROR with `error_class` from
+    `classify_error()`, unless `refuse` supplied the result.  With `write`, the trace
+    (`.trace.csv.gz`) and `.log` go under `corners_dir/<tag>/`.
+    """
+    d = run_dir / req["tag"]
+    row_keys = row_keys or {}
+    attempts = attempt_messages(d, run_dir, repo_root)
+    if attempts:
+        info["failed_earlier_attempts"] = attempts
+    rep, why = load_request_report(d, run_dir, repo_root)
+    pts = []
+    if rep is None:
+        info["outcome"] = why
+        for p, t, v in declared:
+            pts.append({"id": corner_id(p, t, v), "tag": req["tag"], **row_keys, "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED", "reason": why})
+        return {"info": info, "points": pts}
+    info["netlist_sha256_submitted"] = file_sha256(d / "netlist.spice")
+    info["netlist_sha256_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
+    info["netlist_matches_report"] = info["netlist_sha256_submitted"] is not None and info["netlist_sha256_submitted"] == info["netlist_sha256_reported"]
+    info.update(fleet_job_fields(rep))
+    if report_fields is not None:
+        info.update(report_fields(rep))
+    # Both PDK values this job's report carries, each under a key that says whose it is:
+    # the stamp of the machine that RAN the corners (`runner_pdk()`, the repo's
+    # one reader of it) and, separately, the PDK the submitting CLIENT resolved for
+    # itself.  This record used to store the client's value as `pdk.fleet_pdk_report`
+    # (issue #328); only a request that reached the fleet carries either key at all, so a
+    # request that never ran is not counted as a job that reported no stamp.
+    info["runner_pdk"] = runner_pdk(rep)
+    info["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
+    seen = set()
+    for c in rep.get("corners", []):
+        proc, vf, temp = c["process"], c["supply_v"]["vset"], c["temperature_c"]
+        cid = corner_id(proc, temp, vf)
+        seen.add(cid)
+        art = c.get("artifacts") or {}
+        wave_path = Path(art["waveform"]) if art.get("waveform") else None
+        log_text = Path(art["log"]).read_text() if art.get("log") and Path(art["log"]).is_file() else ""
+        deck_text = Path(art["deck"]).read_text() if art.get("deck") and Path(art["deck"]).is_file() else ""
+        pt = {"id": cid, "tag": req["tag"], **row_keys, "process": proc, "temperature_c": temp, "supply_v": vf, "klt_status": c.get("status"), "runtime_s": c.get("runtime_s"),
+              "ngspice": fleet_ngspice(log_text), **(point_fields(c, log_text) if point_fields is not None else {}),
+              "measurements": {m["name"]: m.get("value") for m in c.get("measurements", [])},
+              "diagnostics": [{"severity": dg.get("severity"), "code": dg.get("code"), "message": scrub(dg.get("message", ""), run_dir, repo_root)[:400]} for dg in c.get("diagnostics", [])]}
+        wave, load_err = None, None
+        if wave_path is not None and wave_path.is_file():
+            try:
+                wave = load_wave(wave_path)
+            except Exception as err:  # noqa: BLE001
+                load_err = f"waveform unreadable: {err!r}"
+        res = grade(wave, vf)
+        refused = refuse(c, deck_text, proc, temp, info["netlist_matches_report"]) if refuse is not None else None
+        if refused:
+            res = refused
+        elif wave is None:
+            res["detail"] = load_err or "no waveform artifact for this corner"
+            res["error_class"] = classify_error(c, log_text)
+        pt["outcome"] = res["verdict"]
+        pt["check"] = res
+        if wave is not None and res["verdict"] != "ERROR":
+            rows = compress(wave)
+            stt = transitions(rows, vf, t0)
+            n_as, n_rel = res["resetn"]["n_assert"], res["resetn"]["n_release_after_t0"]
+            pt["stored_trace"] = {"rows": len(rows), "full_samples": len(wave["time"]), "n_assert": stt["n_assert"], "n_release": stt["n_release"],
+                                  "agrees_with_full_resolution": stt["n_assert"] == n_as and stt["n_release"] == n_rel}
+            if write:
+                write_trace(corners_dir / req["tag"] / f"{cid}.trace.csv.gz", rows)
+        if write:
+            header = log_header(c, pt, proc, temp, vf)
+            (corners_dir / req["tag"]).mkdir(parents=True, exist_ok=True)
+            (corners_dir / req["tag"] / f"{cid}.log").write_text(point_log(c, header, run_dir, repo_root))
+        pts.append(pt)
+    for p, t, v in declared:
+        cid = corner_id(p, t, v)
+        if cid not in seen:
+            pts.append({"id": cid, "tag": req["tag"], **row_keys, "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED",
+                        "reason": "corner absent from an otherwise returned report"})
+    return {"info": info, "points": pts}
 
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,

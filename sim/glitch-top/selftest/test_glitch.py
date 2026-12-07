@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import gzip
+import hashlib
 import json
 import os
 import sys
@@ -46,6 +47,22 @@ def _fake_store():
     stack.enter_context(mock.patch.object(rg.evidence_store, "preflight_or_exit", return_value=None))
     stack.enter_context(mock.patch.object(rg.evidence_store, "store_or_exit", side_effect=store))
     return stack
+
+
+def _attributable_request(run_dir: Path, r: dict, wave: Path, *, netlist_on_disk=True, corner_temp=27.0) -> None:
+    """One class-A request whose report carries a single tt/3.3 V corner with `wave` on disk, beside the submitted
+    netlist and the corner deck that make it attributable -- or not, per the flags."""
+    d = run_dir / r["tag"]
+    d.mkdir()
+    netlist = rg.build_netlist("* head\n", r)
+    if netlist_on_disk:
+        (d / "netlist.spice").write_text(netlist)
+    (d / "ng.log").write_text("ngspice-46 done\n")
+    (d / "corner.spice").write_text(f".lib /opt/pdk/sky130A/libs.tech/combined/sky130.lib.spice tt\n.temp {corner_temp:g}\n.include netlist.spice\n")
+    (d / "report.json").write_text(json.dumps({
+        "status": "ok", "environment": {"netlist_sha256": hashlib.sha256(netlist.encode()).hexdigest(), "request_id": "req-1"},
+        "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": 27.0, "status": "ok", "runtime_s": 1.0,
+                     "artifacts": {"waveform": str(wave), "log": str(d / "ng.log"), "deck": str(d / "corner.spice")}, "diagnostics": [], "measurements": []}]}))
 
 
 class CheckerCases(unittest.TestCase):
@@ -321,6 +338,47 @@ class Accounting(unittest.TestCase):
             res = rg.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)
             self.assertEqual({p["outcome"] for p in res["points"]}, {"NOT_COVERED"})
             self.assertIn("capacity", res["info"]["outcome"])
+
+    def test_attributable_corner_is_graded_and_written_with_its_class_on_every_row(self):
+        wave = HERE / "A_required_assertion_recovers.wave.json.gz"
+        with gzip.open(wave, "rt") as fh:
+            r = {**rg.plan_requests(MAN, A)[0], **json.load(fh)["stimulus"]}  # the fixture's own pulse: its waveform grades PASS
+        with tempfile.TemporaryDirectory() as td:
+            run_dir, corners_dir = Path(td), Path(td) / "corners"
+            _attributable_request(run_dir, r, wave)
+            res = rg.analyze_request(r, run_dir, MAN, corners_dir, write=True)
+            self.assertEqual((res["info"]["request_id"], res["info"]["netlist_matches_report"], res["info"]["class"]), ("req-1", True, A))
+            self.assertTrue(all(q["class"] == A for q in res["points"]))  # the reported corner AND the 44 absent ones
+            self.assertEqual(sum(q["outcome"] == "NOT_COVERED" for q in res["points"]), 44)
+            graded = [q for q in res["points"] if q["id"] == "tt_27c_3.30v"]
+            self.assertEqual(len(graded), 1)
+            self.assertEqual(graded[0]["outcome"], "PASS")
+            self.assertNotIn("netlist_klu_announced", graded[0])  # that key is the brown-out record's
+            self.assertTrue(graded[0]["stored_trace"]["agrees_with_full_resolution"])
+            written = corners_dir / r["tag"]
+            self.assertEqual(sorted(x.name for x in written.iterdir()), ["tt_27c_3.30v.log", "tt_27c_3.30v.trace.csv.gz"])
+            self.assertTrue((written / "tt_27c_3.30v.log").read_text().startswith(f"# point: glitch-top {A} {r['tag']} tt_27c_3.30v\n"))
+            with gzip.open(written / "tt_27c_3.30v.trace.csv.gz", "rt") as fh:
+                lines = fh.read().splitlines()
+            self.assertTrue(lines[0].startswith("# t_s,vdd_v,resetn_v,por_raw_v,ibias_node_v,ibias_delivered_a,ginj_drive,i_inj_a"))  # the injected class keeps its injection columns
+            self.assertEqual(len(lines), graded[0]["stored_trace"]["rows"] + 1)
+
+    def test_unattributable_corner_is_an_error_even_with_a_waveform(self):
+        wave = HERE / "A_required_assertion_recovers.wave.json.gz"
+        with gzip.open(wave, "rt") as fh:
+            r = {**rg.plan_requests(MAN, A)[0], **json.load(fh)["stimulus"]}
+        for broken, kw in (("submitted netlist not on disk", {"netlist_on_disk": False}), ("corner deck temperature differs from 27", {"corner_temp": 125.0})):
+            with self.subTest(broken), tempfile.TemporaryDirectory() as td:
+                run_dir, corners_dir = Path(td), Path(td) / "corners"
+                _attributable_request(run_dir, r, wave, **kw)
+                res = rg.analyze_request(r, run_dir, MAN, corners_dir, write=True)
+                graded = [q for q in res["points"] if q["id"] == "tt_27c_3.30v"]
+                self.assertEqual(len(graded), 1)
+                self.assertEqual((graded[0]["outcome"], graded[0]["check"]["error_class"]), ("ERROR", "deck_attribution"))
+                self.assertIn(broken, graded[0]["check"]["detail"])
+                self.assertNotIn("stored_trace", graded[0])  # a refused point stores no trace, but its log is still evidence
+                self.assertEqual([x.name for x in (corners_dir / r["tag"]).iterdir()], ["tt_27c_3.30v.log"])
+                self.assertIn("outcome: ERROR", (corners_dir / r["tag"] / "tt_27c_3.30v.log").read_text())
 
     def test_record_writes_one_record_per_class_and_refuses_overwrite(self):
         fixed = _dt.datetime(2030, 1, 2, 3, 4, 5, tzinfo=_dt.timezone.utc)
