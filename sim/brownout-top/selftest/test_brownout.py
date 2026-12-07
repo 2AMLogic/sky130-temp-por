@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -767,9 +768,13 @@ class JobSplit(unittest.TestCase):
         """cmd_run with the fleet replaced by a recorder; ``reports`` maps job label -> report klt would have written."""
         calls = []
 
-        def fake_submit(d, netlist, request, msg, done, files=None):
-            calls.append({"label": done, "netlist": netlist, "request": request, "dir": d})
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+            jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
+            calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
             d.mkdir(parents=True, exist_ok=True)
+            if submit_only:
+                (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid, "unit_count": len(request["corners"]["temperature_c"]) * len(request["corners"]["supply_v"]["vset"])}))
+                return {"exit": 0, "status": "submitted", "job_id": jid}
             if reports and done in reports:
                 (d / "report.json").write_text(json.dumps(reports[done]))
             return {"exit": 0, "status": "pass"}
@@ -843,6 +848,80 @@ class JobSplit(unittest.TestCase):
             with mock.patch.object(rb.sim_common, "load_manifest", return_value=man), self.assertRaises(SystemExit):
                 self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot"])
             self.assertFalse((Path(td) / "r1").exists())
+
+    def test_submit_only_launches_and_collect_attaches_without_relaunching(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            pilots = sorted(j["job"] for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r) if j["pilot"])
+            calls = self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+            self.assertEqual(sorted(c["label"] for c in calls), pilots)
+            self.assertTrue(all(c["submit_only"] for c in calls))
+            self.assertTrue(all((c["dir"] / "job.json").is_file() and not (c["dir"] / "report.json").exists() for c in calls))
+            meta = json.loads((td / "r1" / "run.json").read_text())
+            self.assertEqual(meta["submit_mode"], "submit-only")
+            ids = {r["job"]: r["job_id"] for r in meta["submit_results"]}
+            self.assertEqual((sorted(ids), all(ids.values())), (pilots, True))
+            self.assertEqual(rb.read_pilot_jobs(MAN, td / "r1"), {})  # a receipt is not a report: nothing is gradeable until collected
+            with self.assertRaises(SystemExit) as cm:  # a retry before collecting would launch the same jobs twice
+                self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
+            self.assertIn("collect --run-id r1", str(cm.exception))
+            refused = td / "r1" / "control" / "control__zz_27c"  # a launch the fleet refused: a receipt without a job id
+            refused.mkdir(parents=True)
+            (refused / "job.json").write_text(json.dumps({"status": "error", "error": {"code": "batch_no_capacity"}}))
+            argv = []
+
+            def fake_attach(d, job_id):
+                argv.append((d, job_id))
+                (d / "report.json").write_text(json.dumps(self.USABLE))
+                return {"job_id": job_id, "exit": 0, "status": "pass"}
+            with mock.patch.object(rb, "BUILD", td), mock.patch.object(rb.sim_common, "attach_submitted", side_effect=fake_attach) as att, \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(rb.main(["collect", "--run-id", "r1"]), 0)
+                self.assertEqual(sorted(a[1] for a in argv), sorted(ids.values()))
+                self.assertEqual(sorted(a[0] for a in argv), sorted(c["dir"] for c in calls))
+                self.assertIn("control__zz_27c: its launch receipt names no job id", out.getvalue())
+                self.assertEqual(len(rb.read_pilot_jobs(MAN, td / "r1")), 3)  # collected: the pilot reports are where `cost` reads them
+                out.seek(0)
+                out.truncate(0)
+                rb.main(["collect", "--run-id", "r1"])
+                self.assertEqual(att.call_count, 3)
+                self.assertIn("nothing to collect", out.getvalue())
+                rb.main(["collect", "--run-id", "r1", "--reattach"])
+                self.assertEqual(att.call_count, 6)
+            meta = json.loads((td / "r1" / "run.json").read_text())
+            self.assertEqual([sorted(r["job_id"] for r in c["results"]) for c in meta["collects"]], [sorted(ids.values()), sorted(ids.values())])
+            (td / "r2").mkdir()
+            (td / "r2" / "run.json").write_text(json.dumps({"run_id": "r2", "submit_mode": "blocking"}))
+            with mock.patch.object(rb, "BUILD", td), self.assertRaises(SystemExit):
+                rb.main(["collect", "--run-id", "r2"])  # a blocking run has nothing to attach to
+
+    def test_submit_only_and_attach_are_klts_asynchronous_forms(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "job"
+            cmds = []
+
+            def fake_run(cmd, capture_output, text, timeout):
+                cmds.append(cmd)
+                out = json.dumps({"status": "submitted", "job_id": "klt-sim-abc", "unit_count": 3}) if "--submit-only" in cmd else json.dumps({"status": "pass", "corners": []})
+                return subprocess.CompletedProcess(cmd, 0, out, "")
+            with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_run):
+                res = rb.sim_common.submit_prepared(d, "* head\n", {"backend": "batch"}, "pilot: launch", "pilot", submit_only=True)
+                self.assertEqual(res, {"exit": 0, "status": "submitted", "job_id": "klt-sim-abc"})
+                self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-abc")
+                self.assertFalse((d / "report.json").exists())
+                self.assertEqual((cmds[0][2], cmds[0][-1]), (str(d / "request.json"), "--submit-only"))
+                self.assertNotIn("--attach", cmds[0])
+                res = rb.sim_common.attach_submitted(d, "klt-sim-abc")
+                self.assertEqual(res, {"job_id": "klt-sim-abc", "exit": 0, "status": "pass"})
+            self.assertEqual((cmds[1][2], cmds[1][cmds[1].index("--attach") + 1], cmds[1][cmds[1].index("-o") + 1]), (str(d / "request.json"), "klt-sim-abc", str(d / "out")))
+            self.assertNotIn("--submit-only", cmds[1])
+            self.assertEqual(json.loads((d / "report.json").read_text())["status"], "pass")
+            refused = subprocess.CompletedProcess([], 1, json.dumps({"status": "error", "error": {"code": "batch_no_capacity"}}), "fleet full")
+            with mock.patch.object(rb.sim_common.subprocess, "run", return_value=refused):
+                res = rb.sim_common.submit_prepared(d, "* head\n", {"backend": "batch"}, "pilot: launch", "pilot", submit_only=True)
+            self.assertEqual((res["exit"], res["job_id"], res["status"]), (1, None, "error"))
+            self.assertEqual(json.loads(sorted(d.glob("attempt*/report.json"))[-1].read_text())["status"], "pass")  # the collected report was archived, not overwritten
+            self.assertTrue((d / "job.json").is_file())
 
     def test_analyze_split_request_joins_jobs_and_keeps_missing_ones(self):
         r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")

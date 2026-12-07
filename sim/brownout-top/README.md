@@ -21,7 +21,7 @@ edit is not used (committed XMN1 is L=20 W=0.42).
 | `experiment.json` | the manifest: PVT axes, stimulus construction, the numeric exploratory grid and rationale, expansion policy, grading definitions, declared solver variants and the #153 tightened re-run set |
 | `testbench/tb_temp_por_brownout.sch` | assembled-DUT testbench; BVDD builds power-up + one dip from `.param`s |
 | `brownout_checker.py` | pure-stdlib waveform grader (+ synthetic cases) |
-| `run_brownout_campaign.py` | `plan` / `run` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split` |
+| `run_brownout_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches |
 | `selftest/test_brownout.py` | unit tests (axes independence, counts, accounting, append-only) |
 | `selftest/*.wave.json.gz` | committed synthetic fixtures re-graded by the tests/self-test |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence |
@@ -142,8 +142,14 @@ variant**, not a circuit change. The variant and the re-run set were committed i
   it and that job's fleet id.
 
 ```bash
-# 1. pilot: ONLY the declared single-group timing jobs (job_split.pilot_groups), from a clean pushed commit
-KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> --pilot --wait-for-capacity 600
+# 1. pilot: ONLY the declared single-group timing jobs (job_split.pilot_groups), from a clean pushed commit.
+#    --submit-only launches them and returns at once, so the jobs outlive the session that launched them
+#    (a Builder step is often shorter than a fleet job)
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> --pilot --submit-only --wait-for-capacity 600
+
+# 1b. later, on the same host and worktree (the run directory is local, under sim/build/): attach to every
+#     launched job, wait for it and write its report; nothing is launched
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py collect --run-id <id>
 
 # 2. measure the pilot corners and project EVERY declared job against the 3600 s limit (no submission)
 python3 sim/brownout-top/run_brownout_campaign.py cost --run-id <id>
@@ -178,6 +184,18 @@ a job the latest projection puts over the limit is deferred rather than run
 into a certain timeout (`--allow-over-limit` submits it). A deferred, refused or
 timed-out job stays NOT_COVERED or ERROR with its attempt and outcome in the
 record. `--only-job <job id>` selects single declared jobs.
+
+`run --submit-only` launches each selected job with `klt sim --submit-only` and
+keeps the receipt as `job.json` in the job directory (`run.json` records
+`submit_mode`). A receipt is not a report, so nothing is gradeable until
+`collect --run-id <id>` has attached to the job (`klt sim --attach <job id>`,
+which waits for it) and written `report.json`. `collect` never launches: a
+receipt without a job id (a refused launch) and an already collected job are
+skipped and said so; `--reattach` attaches again and archives the earlier
+report. `--retry-failed` refuses a run with launched-but-uncollected jobs, so
+no job is launched twice. The run directory is local to the host and worktree
+that submitted; from elsewhere, attach by hand with the same request:
+`klt sim <job dir>/request.json --backend batch --attach <job id> -o <job dir>/out --format json > <job dir>/report.json`.
 
 The record carries `comparison` in its JSON twin, with one row per declared point.
 Each row holds the request tag, PVT id, role (`target` = source NONPHYSICAL,

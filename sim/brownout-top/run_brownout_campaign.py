@@ -12,6 +12,10 @@ Subcommands
              batch``).  Refuses a dirty tree or an unpushed source SHA unless
              ``--allow-dirty``; the state is recorded either way.  A submit
              failure is kept as evidence -- there is NO local fallback.
+             ``--submit-only`` launches the selected jobs and returns at once
+             (each receipt is kept as ``job.json``); ``collect`` attaches later.
+  collect    attach to every launched (``--submit-only``) job of a run and
+             write its report; ``klt sim --attach`` never launches anything.
   probe      ONE single-corner LOCAL request (``--backend local``): netlist /
              channel-name validation only, never a grid.
   record     grade every retrieved waveform with brownout_checker.py and write
@@ -304,15 +308,18 @@ def build_job_request(job: dict, req: dict, man: dict, backend: str, capacity_wa
     return r
 
 
-def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None) -> dict:
+def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None,
+               submit_only: bool = False) -> dict:
     """Submit one declared job; klt waits out a fleet capacity refusal itself (``batch.capacity_wait_s``).
 
-    An earlier attempt's report is archived (attemptN/), never overwritten or hidden.
+    An earlier attempt's report is archived (attemptN/), never overwritten or hidden.  With
+    ``submit_only`` the job is only launched (``klt sim --submit-only``) and its receipt is kept as
+    ``job.json``; ``collect`` attaches to it later, so the job can outlive this session.
     """
     d = job_dir(run_dir, req, job)
     res = sim_common.submit_prepared(
         d, build_netlist(head, req, man, variant_key), build_job_request(job, req, man, "batch", capacity_wait_s),
-        f"{job_label(job)}: {len(job['corners'])} points -> batch fleet", job_label(job))
+        f"{job_label(job)}: {len(job['corners'])} points -> batch fleet" + (" (launch only)" if submit_only else ""), job_label(job), submit_only=submit_only)
     return {"tag": req["tag"], "job": job["job"], **res}
 
 
@@ -368,6 +375,10 @@ def cmd_run(args) -> int:
         drift = deck_drift((meta.get("source") or {}).get("sha_full"), gi.get("sha_full"))
         if drift is None or drift:
             raise SystemExit(f"refusing to continue run {run_id}: deck inputs differ from (or cannot be compared with) its first submit commit: {drift}")
+        pending = [p.parent.name for p in launched_receipts(run_dir) if not (p.parent / "report.json").is_file()]
+        if pending:
+            raise SystemExit(f"refusing to continue run {run_id}: {len(pending)} job(s) were launched with --submit-only and are not collected yet "
+                             f"(first: {pending[0]}); run `collect --run-id {run_id}` first -- a retry would launch them twice")
     reqs = plan_requests(man)
     rerun = man.get("tightened_rerun") or {}
     if variant_key != "default" and rerun.get("variant") == variant_key:
@@ -426,6 +437,7 @@ def cmd_run(args) -> int:
     if meta is None:
         meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "klt_client": sim_common.klt_version(),
                 "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "declared": declared_counts(man), "solver_variant": variant_key, "capacity_wait_s": args.wait_for_capacity,
+                "submit_mode": "submit-only" if args.submit_only else "blocking",
                 "job_split": snap, "submitted_tags": list(dict.fromkeys(r["tag"] for r, _ in units)), "submitted_jobs": [job_label(j) for _, j in units],
                 "deferred_over_limit": deferred}
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
@@ -433,14 +445,15 @@ def cmd_run(args) -> int:
         raise SystemExit(f"refusing to continue run {run_id}: tightened_rerun.job_split.pilot_groups differ from its first submit "
                          f"({(meta.get('job_split') or {}).get('pilot_groups')} -> {snap['pilot_groups']}); the pilot jobs already in the run would no longer be declared")
     say(f"run id {run_id}: {len(units)} fleet job(s) over {len(meta['submitted_tags'])} request(s), solver variant {variant_key}"
-        + (f", {snap['groups_per_job']} group(s) per job" if snap else ""))
+        + (f", {snap['groups_per_job']} group(s) per job" if snap else "") + (", launch only (--submit-only)" if args.submit_only else ""))
     results = sim_common.fan_out(
-        lambda u: submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key),
+        lambda u: submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only),
         units, args.jobs, label=lambda u: job_label(u[1]))
     old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
     if args.retry_failed:
         old.setdefault("retries", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
                                               "source": gi, "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
+                                              "submit_mode": "submit-only" if args.submit_only else "blocking",
                                               "job_split": snap, "submitted_tags": list(dict.fromkeys(r["tag"] for r, _ in units)),
                                               "submitted_jobs": [job_label(j) for _, j in units], "deferred_over_limit": deferred, "results": results})
     else:
@@ -488,6 +501,51 @@ def job_timed_out(rep: dict) -> bool:
     """A fleet report whose job hit the whole-job limit (status state or klt's per-corner diagnostic)."""
     remote = (rep.get("environment") or {}).get("remote") or {}
     return remote.get("state") == "timeout" or any(dg.get("code") == "batch_job_timeout" for c in rep.get("corners", []) for dg in c.get("diagnostics", []))
+
+
+def launched_receipts(run_dir: Path) -> list[Path]:
+    """The launch receipts (``job.json``) of a ``--submit-only`` run: one per job directory, archived attempts excluded."""
+    return sorted([*run_dir.glob("*/job.json"), *run_dir.glob("*/*/job.json")])
+
+
+def cmd_collect(args) -> int:
+    """Attach to every launched (``--submit-only``) job of a run that holds no usable report yet and write its report.
+
+    ``klt sim --attach`` waits for each job and never launches anything; a receipt without a job id
+    (a refused launch) and a job already collected are skipped and said so.  Each attach is recorded
+    in the run's ``collects``.
+    """
+    run_dir = BUILD / args.run_id
+    meta = json.loads((run_dir / "run.json").read_text())
+    if meta.get("submit_mode") != "submit-only":
+        raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
+    receipts = launched_receipts(run_dir)
+    if not receipts:
+        raise SystemExit(f"no launch receipt (job.json) under {run_dir}")
+    units = []
+    for rp in receipts:
+        d = rp.parent
+        try:
+            job_id = json.loads(rp.read_text()).get("job_id")
+        except json.JSONDecodeError:
+            job_id = None
+        name = str(d.relative_to(run_dir))
+        if not job_id:
+            say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
+        elif sim_common.report_usable(d / "report.json") and not args.reattach:
+            say(f"[skip]   {name}: already collected (--reattach attaches again)")
+        else:
+            units.append((d, job_id))
+    if not units:
+        print(f"nothing to collect for run {args.run_id}")
+        return 0
+    say(f"attaching to {len(units)} fleet job(s) of run {args.run_id}; klt waits for each, nothing is launched")
+    results = sim_common.fan_out(lambda u: sim_common.attach_submitted(u[0], u[1]), units, args.jobs, label=lambda u: str(u[0].relative_to(run_dir)))
+    old = json.loads((run_dir / "run.json").read_text())
+    old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results})
+    (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
+    print(f"raw outputs: {run_dir}")
+    return 0
 
 
 def read_pilot_jobs(man: dict, run_dir: Path) -> dict:
@@ -1242,7 +1300,7 @@ def cmd_record(args) -> int:
         "pdk": pdk_d,
         "tools": tools_d,
         "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift,
-        "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries")},
+        "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects")},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
                    "n_requests": cnt["requests"], "points_per_request": cnt["points_per_request"], "n_points": cnt["points"],
                    "n_requests_submitted": sum(1 for q in requests if q.get("job_id")), "n_points_graded": n_graded, "n_points_not_covered": cnt["points"] - n_graded,
@@ -1305,10 +1363,15 @@ def main(argv: list[str]) -> int:
     r.add_argument("--only-job", action="append", help="submit only this declared fleet job id (repeatable; needs tightened_rerun.job_split)")
     r.add_argument("--pilot", action="store_true", help="submit only the declared pilot jobs (tightened_rerun.job_split.pilot_groups) for timing")
     r.add_argument("--retry-failed", action="store_true")
+    r.add_argument("--submit-only", action="store_true", help="launch each selected job and return at once (klt sim --submit-only); collect later with `collect --run-id`")
     r.add_argument("--allow-unprojected", action="store_true", help="submit non-pilot jobs of a split run without a pilot cost projection on disk (the declared cost rule is otherwise enforced)")
     r.add_argument("--allow-over-limit", action="store_true", help="submit the jobs the latest cost projection puts over the per-job limit (they are deferred by default)")
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--allow-dirty", action="store_true")
+    a = sub.add_parser("collect")
+    a.add_argument("--run-id", required=True, help="a run launched with `run --submit-only`; attaches to each of its jobs and writes the reports")
+    a.add_argument("--jobs", type=int, default=2, help="concurrent attaches (max 2)")
+    a.add_argument("--reattach", action="store_true", help="attach again to jobs that already hold a usable report (the earlier report is archived)")
     x = sub.add_parser("probe")
     x.add_argument("--tag", required=True)
     x.add_argument("--variant", help="declared solver variant key (experiment.json solver_variants); default deck if omitted")
@@ -1332,7 +1395,7 @@ def main(argv: list[str]) -> int:
     k.add_argument("--limit-s", type=float, help="project against this per-job limit instead (e.g. the limit the fleet harness actually enforced); recorded with --limit-note")
     k.add_argument("--limit-note", help="where the --limit-s value comes from")
     args = ap.parse_args(argv)
-    return {"plan": cmd_plan, "run": cmd_run, "probe": cmd_probe, "record": cmd_record, "selftest": cmd_selftest, "cost": cmd_cost}[args.cmd](args)
+    return {"plan": cmd_plan, "run": cmd_run, "collect": cmd_collect, "probe": cmd_probe, "record": cmd_record, "selftest": cmd_selftest, "cost": cmd_cost}[args.cmd](args)
 
 
 if __name__ == "__main__":
