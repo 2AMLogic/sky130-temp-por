@@ -16,6 +16,10 @@ Subcommands
              (each receipt is kept as ``job.json``); ``collect`` attaches later.
   collect    attach to every launched (``--submit-only``) job of a run and
              write its report; ``klt sim --attach`` never launches anything.
+             ``--grade`` grades each job as its attach returns (the record's
+             own walk) and drops its waveform files from the run directory:
+             the rows, per-point ``.log`` and trace stay in the run's grade
+             cache, which ``record`` reads while it is fresh for the report.
   probe      ONE single-corner LOCAL request (``--backend local``): netlist /
              channel-name validation only, never a grid.
   record     grade every retrieved waveform with brownout_checker.py and write
@@ -908,6 +912,15 @@ def cmd_collect(args) -> int:
         if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
             say(f"[warn]   {u[0].relative_to(run_dir)}: fleet job {u[1]} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
                 "against this job's deck and corner matrix (recorded in the launch ledger)")
+        if args.grade:
+            # the record's own walk, now, while the waveforms are here; what it keeps stays in the run's grade cache
+            g = grade_job(args.run_id, u[2], u[3], run_dir, man)
+            if g is None:
+                say(f"[skip]   {u[0].relative_to(run_dir)}: " + ("no usable report to grade" if not sim_common.report_usable(u[0] / "report.json") else "already graded for this report"))
+            else:
+                ledger_append(args.run_id, g)
+                say(f"[graded] {u[0].relative_to(run_dir)}: " + ", ".join(f"{k} {n}" for k, n in g["outcomes"].items())
+                    + f"; {g['waveform_files_pruned']} waveform file(s) ({g['waveform_bytes_pruned'] / 1024 ** 3:.2f} GiB) dropped after grading")
         return res
     results = sim_common.fan_out(attach, units, args.jobs, label=lambda u: str(u[0].relative_to(run_dir)))
     old = json.loads((run_dir / "run.json").read_text())
@@ -1274,6 +1287,156 @@ def _refuse_broken_partition(req: dict, job: dict, d: Path, mine: set, claimed: 
     claimed |= seen
 
 
+def _walk_job(req: dict, job: dict, run_dir: Path, man: dict, row: dict, corners_dir: Path | None, write: bool, subdir: str | None) -> dict:
+    """One declared job's walk: the request's grade, compress and trace callbacks over the job's own directory and corners.
+
+    ``subdir`` None walks the request's own directory (no declared split); a split passes the job id.  The
+    one grading path of this driver, shared by ``analyze_request`` (the record) and ``grade_job`` (a job
+    graded as it is collected).
+    """
+    st = stim_of(req)
+    t_obs = man["stimulus"]["observation_after_recovery_s"]
+    return sim_common.walk_request(
+        req, run_dir, REPO_ROOT, job["corners"], row, st["t0"],
+        grade=lambda wave, vf: bc.analyze(wave, vf, st, t_obs),
+        compress=bc.compress, transitions=bc.transitions_from_stored, write_trace=bc.write_trace,
+        log_header=_point_log_header(job_label(job), st, tstop_of(req, man)),
+        row_keys={"job": job["job"]},
+        point_fields=lambda c, log_text: {"netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None)},
+        corners_dir=corners_dir, write=write, subdir=subdir, out_name=job_label(job))
+
+
+def _waveform_paths(d: Path, rep: dict) -> list[Path]:
+    """The waveform files a collected report names under its job directory: ``artifacts.waveform`` (the JSON the checker reads) and ``artifacts.raw``."""
+    out = []
+    for c in rep.get("corners", []) if isinstance(rep, dict) else []:
+        art = c.get("artifacts") or {}
+        for k in ("waveform", "raw"):
+            if art.get(k):
+                p = Path(art[k])
+                if p.is_absolute() and d in p.parents and p not in out:
+                    out.append(p)
+    return out
+
+def _refuse_pruned_waveforms(req: dict, job: dict, d: Path) -> None:
+    """Refuse a report that names waveforms nobody holds: a corner would grade ERROR ``no waveform artifact`` and read as a simulation failure.
+
+    It happens when a job's waveforms were dropped after it was graded (``collect --grade``) and the grade
+    cache is stale (the report was replaced by a later attach) or gone with the run directory.  The fix is
+    to attach and grade again, never to record an ERROR the runner did not produce.
+    """
+    rp = d / "report.json"
+    if not sim_common.report_usable(rp):
+        return
+    try:
+        rep = json.loads(rp.read_text())
+    except json.JSONDecodeError:
+        return
+    gone = [p for p in _waveform_paths(d, rep) if not p.is_file()]
+    if gone:
+        raise SystemExit(f"{req['tag']}/{job_label(job)}: its report names {len(gone)} waveform file(s) that are not on disk (first: {gone[0].name}) and this "
+                         "report has no fresh grade cache -- the waveforms were dropped after an earlier grade, or the run directory was rebuilt; "
+                         f"attach and grade the job again: `collect --run-id <id> --grade --reattach`")
+
+
+# --------------------------------------------------------------------------
+# grade cache (issue #153): a job graded as it is collected
+# --------------------------------------------------------------------------
+
+GRADE_CACHE_NAME = "graded.json"
+
+
+def grade_cache_dir(run_dir: Path) -> Path:
+    """A run's grade cache: one directory per declared job graded by ``collect --grade`` (``graded/<job>/graded.json`` plus its ``.log`` and trace files)."""
+    return run_dir / "graded"
+
+
+def _fresh_grade(run_dir: Path, label: str, d: Path):
+    """The cached grade of job ``label`` when it is fresh for the report in ``d`` (same sha256); None otherwise."""
+    p = grade_cache_dir(run_dir) / label / GRADE_CACHE_NAME
+    if not p.is_file() or not sim_common.report_usable(d / "report.json"):
+        return None
+    try:
+        g = json.loads(p.read_text())
+    except json.JSONDecodeError:
+        return None
+    return g if isinstance(g, dict) and g.get("report_sha256") and g["report_sha256"] == sim_common.file_sha256(d / "report.json") else None
+
+
+def stage_cached_grade(run_dir: Path, label: str, corners_dir: Path | None) -> None:
+    """Copy a cached job's ``.log`` and trace files into the record's evidence stage, where a fresh walk would have written them."""
+    src = grade_cache_dir(run_dir) / label
+    if corners_dir is None or not src.is_dir():
+        return
+    (corners_dir / label).mkdir(parents=True, exist_ok=True)
+    for f in sorted(src.iterdir()):
+        if f.is_file() and f.name != GRADE_CACHE_NAME:
+            shutil.copyfile(f, corners_dir / label / f.name)
+
+
+def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> dict | None:
+    """Grade one collected job now and drop its waveforms; returns the ``graded`` ledger event, or None without a usable report.
+
+    A 9-point tightened job brings home 6-14 GiB of waveform (two files per corner) and the whole
+    run is about 1 TiB, more than any worker holds at once.  The record needs each waveform once, so
+    ``collect --grade`` runs the record's own walk (``_walk_job``: same checker, same callbacks) as
+    the attach returns and keeps what the record keeps of the job -- its rows and each point's
+    ``.log`` and trace -- under ``graded/<job>/``; the waveform files are removed only after the
+    cache is written.  ``record`` reads the cache while it is fresh for the job's report.
+    """
+    d = job_dir(run_dir, req, job)
+    if not sim_common.report_usable(d / "report.json"):
+        return None
+    label = job_label(job)
+    cache = grade_cache_dir(run_dir) / label
+    if _fresh_grade(run_dir, label, d) is not None:
+        return None  # already graded for exactly this report
+    cache.mkdir(parents=True, exist_ok=True)
+    row = {"job": job["job"], "pilot": job["pilot"], "corners": [corner_id(*c) for c in job["corners"]]}
+    rq = d / "request.json"
+    if job["job"] is not None and rq.is_file():
+        row["waveform_max_bytes"] = (json.loads(rq.read_text()).get("options") or {}).get("waveform_max_bytes")
+    res = _walk_job(req, job, run_dir, man, row, grade_cache_dir(run_dir), True, job["job"])
+    rep = json.loads((d / "report.json").read_text())
+    remote = (rep.get("environment") or {}).get("remote") or {}
+    doc = {"label": label, "tag": req["tag"], "job": job["job"], "fleet_job_id": row.get("job_id"), "report_sha256": sim_common.file_sha256(d / "report.json"),
+           "graded_at_utc": _utc(), "host": _host(), "info": res["info"], "points": res["points"], "waveforms_pruned": []}
+    (cache / GRADE_CACHE_NAME).write_text(json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
+    pruned = []
+    for p in _waveform_paths(d, rep):
+        if p.is_file():
+            pruned.append({"file": str(p.relative_to(d)), "bytes": p.stat().st_size})
+            p.unlink()
+    doc["waveforms_pruned"] = pruned
+    (cache / GRADE_CACHE_NAME).write_text(json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
+    return {"event": "graded", "tag": req["tag"], "job": job["job"], "fleet_job_id": row.get("job_id"), "report_sha256": doc["report_sha256"],
+            "state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": rep.get("status"),
+            "outcomes": _outcome_counts(res["points"]), "cache": _rel(cache / GRADE_CACHE_NAME),
+            "waveform_files_pruned": len(pruned), "waveform_bytes_pruned": sum(x["bytes"] for x in pruned)}
+
+
+def _outcome_counts(points: list[dict]) -> dict:
+    n: dict = {}
+    for p in points:
+        n[p["outcome"]] = n.get(p["outcome"], 0) + 1
+    return {k: n[k] for k in OUTCOMES if k in n}
+
+
+def grade_cache_summary(run_id: str) -> dict | None:
+    """The ``graded`` events of a run's ledger as the record cites them; None when no job was graded as collected."""
+    ev = [e for e in ledger_read(run_id) if e["event"] == "graded"]
+    if not ev:
+        return None
+    per_job = {ledger_key(e["tag"], e.get("job")): {"fleet_job_id": e.get("fleet_job_id"), "outcomes": e.get("outcomes"), "waveform_files_pruned": e.get("waveform_files_pruned")} for e in ev}
+    return {"jobs": list(per_job), "per_job": per_job,
+            "waveform_files_pruned": sum(e.get("waveform_files_pruned") or 0 for e in ev),
+            "waveform_bytes_pruned": sum(e.get("waveform_bytes_pruned") or 0 for e in ev),
+            "outcomes": {k: sum((e.get("outcomes") or {}).get(k, 0) for e in ev) for k in OUTCOMES if any((e.get("outcomes") or {}).get(k) for e in ev)},
+            "basis": "collect --grade ran the record's own walk as each attach returned and kept each job's rows, per-point .log and trace "
+                     "(run-local grade cache, read by `record` while fresh for the job's report sha256); the waveform files were then dropped "
+                     "from the run directory. Each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle."}
+
+
 def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool, ledger: dict | None = None) -> dict:
     """All 45 declared points of one request.  Every declared point appears exactly once, covered or not.
 
@@ -1285,12 +1448,15 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
     A corner reported by two jobs, by a job it was not declared in, or one outside the declared
     matrix, refuses the request: the partition is broken.  ``ledger`` (the run's launch ledger,
     folded by ``ledger_jobs``) adds each job's launch standing to its row.
+
+    A job that ``collect --grade`` graded as it was collected is read from the run's grade cache when
+    the cache is fresh for the job's report (same sha256): the same rows the walk gave then, and with
+    ``write`` the ``.log`` and trace it kept are staged in place of ones a fresh walk would write.
+    A stale or absent cache falls back to the walk, which refuses waveforms that were dropped.
     """
     st = stim_of(req)
-    t_obs = man["stimulus"]["observation_after_recovery_s"]
-    tstop = tstop_of(req, man)
     declared = corners_of(man)
-    info = {"tag": req["tag"], "kind": req["kind"], "stimulus": st, "tstop_s": tstop, "tmax_s": tmax_of(req, man)}
+    info = {"tag": req["tag"], "kind": req["kind"], "stimulus": st, "tstop_s": tstop_of(req, man), "tmax_s": tmax_of(req, man)}
     jobs = plan_jobs(man, req)
     pts: dict = {}
     rows = []
@@ -1298,7 +1464,8 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
     for job in jobs:
         label = job_label(job)
         mine = [corner_id(*c) for c in job["corners"]]
-        _refuse_broken_partition(req, job, job_dir(run_dir, req, job), set(mine), claimed)
+        d = job_dir(run_dir, req, job)
+        _refuse_broken_partition(req, job, d, set(mine), claimed)
         row = {"job": job["job"], "pilot": job["pilot"], "corners": list(mine)}
         if ledger is not None and ledger_key(req["tag"], job["job"]) in ledger:
             # the launch standing the ledger recorded for this job (fleet job, launch time and commit, collected state)
@@ -1306,16 +1473,17 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
         if jobs[0]["job"] is not None:
             # a split run: the cap this job's request was submitted under (tightened_rerun.waveform_cap;
             # None = klt's default, every job launched before the declaration) -- read from the request, never assumed
-            rq = job_dir(run_dir, req, job) / "request.json"
+            rq = d / "request.json"
             row["waveform_max_bytes"] = (json.loads(rq.read_text()).get("options") or {}).get("waveform_max_bytes") if rq.is_file() else None
-        res = sim_common.walk_request(
-            req, run_dir, REPO_ROOT, job["corners"], row, st["t0"],
-            grade=lambda wave, vf: bc.analyze(wave, vf, st, t_obs),
-            compress=bc.compress, transitions=bc.transitions_from_stored, write_trace=bc.write_trace,
-            log_header=_point_log_header(label, st, tstop),
-            row_keys={"job": job["job"]},
-            point_fields=lambda c, log_text: {"netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None)},
-            corners_dir=corners_dir, write=write, subdir=job["job"], out_name=label)
+        cached = _fresh_grade(run_dir, label, d)
+        if cached is not None:
+            row = {**cached["info"], **({"launch": row["launch"]} if "launch" in row else {})}
+            res = {"info": row, "points": cached["points"]}
+            if write:
+                stage_cached_grade(run_dir, label, corners_dir)
+        else:
+            _refuse_pruned_waveforms(req, job, d)
+            res = _walk_job(req, job, run_dir, man, row, corners_dir, write, job["job"])
         for p in res["points"]:
             p["job_id"] = row.get("job_id")
             pts[p["id"]] = p
@@ -1639,6 +1807,13 @@ def render_md(rec: dict) -> str:
     if rl:
         L.append(f"- **Run directory rebuilt from the launch ledger** on {rl.get('host')} at {rl.get('at_utc')} ({rl.get('events')} event(s), ledger sha256 `{rl.get('sha256')}`): "
                  "the fleet job ids below come from the ledger, not from this host's receipts")
+    gc = (rec.get("run_meta") or {}).get("grade_cache")
+    if gc:
+        oc = ", ".join(f"{k} {n}" for k, n in (gc.get("outcomes") or {}).items())
+        L.append(f"- **Jobs graded as collected** (`collect --grade`): {len(gc['jobs'])} job(s) ({', '.join(f'`{j}`' for j in gc['jobs'])}) were graded by the record's own walk "
+                 f"as their attach returned and read back from the run's grade cache (fresh for each report's sha256): {oc}. After grading, {gc['waveform_files_pruned']} waveform "
+                 f"file(s) ({gc['waveform_bytes_pruned'] / 1024 ** 3:.1f} GiB) were dropped from the run directory; the per-point `.log` and trace of every such point are in this "
+                 "record's evidence, and each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle.")
     later = [(x.get("at_utc"), x.get("source") or {}, x.get("submitted_tags") or [], x.get("submitted_jobs") or [], x.get("job_split") or {}) for x in
              (rec.get("run_meta") or {}).get("retries") or [] if x.get("source")]
     if later:
@@ -1883,7 +2058,8 @@ def cmd_record(args) -> int:
         "pdk": pdk_d,
         "tools": tools_d,
         "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift,
-        "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects", "restored_from_ledger")},
+        "run_meta": {**{k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects", "restored_from_ledger")},
+                     "grade_cache": grade_cache_summary(args.run_id)},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
                    "n_requests": cnt["requests"], "points_per_request": cnt["points_per_request"], "n_points": cnt["points"],
                    "n_requests_submitted": sum(1 for q in requests if q.get("job_id")), "n_points_graded": n_graded, "n_points_not_covered": cnt["points"] - n_graded,
@@ -1956,6 +2132,9 @@ def main(argv: list[str]) -> int:
     a.add_argument("--jobs", type=int, default=2, help="concurrent attaches (max 2)")
     a.add_argument("--reattach", action="store_true", help="attach again to jobs that already hold a usable report (the earlier report is archived)")
     a.add_argument("--variant", help="needed only when the run has no run.json yet: the solver variant it was launched with")
+    a.add_argument("--grade", action="store_true",
+                   help="grade each job as its attach returns (the record's own walk) and drop its waveform files from the run directory; "
+                        "the rows, per-point .log and trace stay in the run's grade cache for `record`")
     e = sub.add_parser("restore")
     e.add_argument("--run-id", required=True, help="rebuild this run's missing job directories from sim/brownout-top/launch-ledger/<run-id>.jsonl; nothing is launched")
     e.add_argument("--variant", help="needed only when the run has no run.json yet")

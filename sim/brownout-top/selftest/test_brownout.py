@@ -1468,5 +1468,140 @@ class LaunchLedger(unittest.TestCase):
         self.assertEqual(rb._launch_text({"launch_event": None, "n_refused": 2}), "not launched, 2 refusal(s)")
 
 
+class GradeAsCollected(unittest.TestCase):
+    """``collect --grade``: a job is graded as its attach returns and its waveforms dropped; ``record`` reads the grade cache.
+
+    A 9-point tightened job brings home 6-14 GiB of waveform and the whole run is about 1 TiB, more than a
+    worker holds at once.  The record needs each waveform once, so the walk the record would run happens
+    at collect time and keeps what the record keeps of it (per-point ``.log`` and trace, the job's rows).
+    """
+
+    GI = JobSplit.GI
+    TAG = "cube_v1.2_h0.0001_f50000_r10000"
+    CORNER = "tt_27c_3.30v"
+
+    def setUp(self):
+        import gzip
+        self.td = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.td, ignore_errors=True)
+        patcher = mock.patch.object(rb, "HERE", self.td / "here")  # the ledger lives under HERE
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        with gzip.open(HERE / "recovery_ok.wave.json.gz", "rt") as fh:
+            fx = json.load(fh)  # the fixture's own dip: its waveform grades PASS
+        real = rb.plan_requests
+        patcher = mock.patch.object(rb, "plan_requests", side_effect=lambda man: [{**x, **fx["stimulus"]} if x["tag"] == self.TAG else x for x in real(man)])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        run_dir = self.td / "r1"
+        self.req = next(x for x in rb.plan_requests(MAN) if x["tag"] == self.TAG)
+        self.job = next(j for j in rb.plan_jobs(MAN, self.req) if j["pilot"])  # the declared job that owns this point
+        self.label = rb.job_label(self.job)
+        self.d = rb.job_dir(run_dir, self.req, self.job)
+        self.d.mkdir(parents=True)
+        self.netlist = rb.build_netlist("* head\n.options method=gear trtol=50\n", self.req, MAN, "reltol2e-4-klu")
+        (self.d / "netlist.spice").write_text(self.netlist)
+        (self.d / "request.json").write_text(json.dumps(rb.build_job_request(self.job, self.req, MAN, "batch", 600, 2 ** 30), indent=2) + "\n")
+        (self.d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-1"}))
+        (run_dir / "run.json").write_text(json.dumps(
+            {"run_id": "r1", "submit_mode": "submit-only", "solver_variant": "reltol2e-4-klu", "klt_client": "test", "source": {"dirty": False, "sha_full": "c" * 40},
+             "job_split": {"groups_per_job": 1, "pilot_groups": rb.job_split_of(MAN)["pilot_groups"]}}))
+        self.art = self.d / "out" / "artifacts" / "tt_2p300V_27C"
+
+    def _fake_attach(self, cmd, capture_output, text, timeout):
+        """``klt sim --attach``: the job's report with its artifacts installed under the job directory, as klt leaves them."""
+        self.art.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(HERE / "recovery_ok.wave.json.gz", self.art / "waveform.raw.json.gz")
+        (self.art / "waveform.raw").write_text("binary rawfile\n")
+        deck, log = self.art / "corner.cir", self.art / "ngspice.log"
+        deck.write_text(".temp 27\n.include netlist.spice\n")
+        log.write_text("Using KLU as Direct Linear Solver\nngspice-46 done\n")
+        report = {"status": "pass", "environment": {"netlist_sha256": hashlib.sha256(self.netlist.encode()).hexdigest(),
+                                                    "remote": {"job_id": "klt-sim-1", "state": "done", "elapsed_seconds": 139.0}},
+                  "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": 27, "status": "pass", "runtime_s": 92.0,
+                               "artifacts": {"waveform": str(self.art / "waveform.raw.json.gz"), "raw": str(self.art / "waveform.raw"), "log": str(log), "deck": str(deck)},
+                               "diagnostics": [], "measurements": [{"name": "vdd_min", "value": 1.2}]}]}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(report), "")
+
+    def _collect(self, *flags):
+        out = io.StringIO()
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fake_attach), \
+                contextlib.redirect_stdout(out):
+            rc = rb.main(["collect", "--run-id", "r1", *flags])
+        return rc, out.getvalue()
+
+    def test_collect_grade_grades_each_attached_job_then_drops_its_waveforms(self):
+        cache = self.td / "r1" / "graded" / self.label
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertIn(f"[graded] {self.TAG}/{self.label}: PASS 1, NOT_COVERED 2; 2 waveform file(s)", out)
+        g = json.loads((cache / "graded.json").read_text())
+        self.assertEqual(g["report_sha256"], rb.sim_common.file_sha256(self.d / "report.json"))
+        p = next(x for x in g["points"] if x["id"] == self.CORNER)
+        self.assertEqual((p["outcome"], p["job"], p["netlist_klu_announced"]), ("PASS", self.job["job"], True))
+        self.assertTrue(p["stored_trace"]["agrees_with_full_resolution"])
+        self.assertNotIn("job_id", p)  # the walk's own rows: analyze_request stamps the fleet id, from a cache or a waveform alike
+        self.assertEqual((g["info"]["job_id"], g["info"]["state"], g["info"]["waveform_max_bytes"]), ("klt-sim-1", "done", 2 ** 30))
+        self.assertEqual(sorted(x.name for x in cache.iterdir()), ["graded.json", f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"])
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log"])  # the waveforms are gone; the deck and log stay
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["collected", "graded"])
+        self.assertEqual((events[1]["tag"], events[1]["job"], events[1]["fleet_job_id"], events[1]["report_sha256"]),
+                         (self.TAG, self.job["job"], "klt-sim-1", g["report_sha256"]))
+        self.assertEqual(events[1]["outcomes"], {"NOT_COVERED": 2, "PASS": 1})
+        self.assertEqual((events[1]["waveform_files_pruned"], events[1]["waveform_bytes_pruned"]), (2, (HERE / "recovery_ok.wave.json.gz").stat().st_size + len("binary rawfile\n")))
+        # the record reads the cache and stages the evidence it kept: the same point a fresh grade gives
+        corners = self.td / "stage"
+        res = rb.analyze_request(self.req, self.td / "r1", MAN, corners, write=True)
+        q = next(x for x in res["points"] if x["id"] == self.CORNER)
+        self.assertEqual(q, {**p, "job_id": "klt-sim-1"})
+        row = next(j for j in res["info"]["jobs"] if j["job"] == self.job["job"])
+        self.assertEqual((row["job_id"], row["elapsed_seconds"], row["netlist_matches_report"]), ("klt-sim-1", 139.0, True))
+        staged = corners / self.label
+        self.assertEqual(sorted(x.name for x in staged.iterdir()), [f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"])
+        self.assertEqual((staged / f"{self.CORNER}.log").read_text(), (cache / f"{self.CORNER}.log").read_text())
+        # collecting again neither attaches nor grades anything twice
+        rc, out = self._collect("--grade")
+        self.assertIn("nothing to collect", out)
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["collected", "graded"])
+
+    def test_a_stale_or_absent_cache_over_pruned_waveforms_refuses_instead_of_grading_error(self):
+        self._collect("--grade")
+        rep = json.loads((self.d / "report.json").read_text())
+        rep["environment"]["remote"]["elapsed_seconds"] = 140.0
+        (self.d / "report.json").write_text(json.dumps(rep))  # a later --reattach replaced the report; the waveforms are already gone
+        with self.assertRaises(SystemExit) as cm:
+            rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage", write=True)
+        self.assertIn("--grade --reattach", str(cm.exception))
+        shutil.rmtree(self.td / "r1" / "graded")
+        with self.assertRaises(SystemExit) as cm:  # and with no cache at all: never a silent ERROR grade
+            rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage", write=True)
+        self.assertIn("waveform file(s) that are not on disk", str(cm.exception))
+
+    def test_collect_without_grade_keeps_the_waveforms_and_writes_no_cache(self):
+        rc, out = self._collect()
+        self.assertEqual((rc, rb.grade_cache_dir(self.td / "r1").exists()), (0, False))
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log", "waveform.raw", "waveform.raw.json.gz"])
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["collected"])
+
+    def test_record_cites_the_grade_cache(self):
+        self._collect("--grade")
+        ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI), \
+                mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb.evidence_store, "stage_dir_for", return_value=self.td / "record-stage"), \
+                _fake_store(), contextlib.redirect_stdout(io.StringIO()):  # a private stage dir: another record test may share this second's record id
+            self.assertEqual(rb.cmd_record(ns), 0)
+        rec = json.loads(next((self.td / "here" / "records").glob("*.json")).read_text())
+        gc = rec["run_meta"]["grade_cache"]
+        self.assertEqual((gc["jobs"], gc["waveform_files_pruned"], gc["waveform_bytes_pruned"] > 0), ([f"{self.TAG}/{self.label}"], 2, True))
+        self.assertEqual((gc["outcomes"], gc["per_job"][f"{self.TAG}/{self.label}"]["fleet_job_id"]), ({"NOT_COVERED": 2, "PASS": 1}, "klt-sim-1"))
+        self.assertEqual(rec["launch_ledger"]["event_counts"]["graded"], 1)
+        self.assertEqual(rec["points"][0]["outcome"], "NOT_COVERED")  # the walk itself is untouched: nothing else was collected
+        md = next((self.td / "here" / "records").glob("*.md")).read_text()
+        self.assertIn("graded as collected", md)
+        self.assertIn(f"`{self.TAG}/{self.label}`", md.split("graded as collected")[1][:400])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
