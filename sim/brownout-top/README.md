@@ -21,10 +21,10 @@ edit is not used (committed XMN1 is L=20 W=0.42).
 | `experiment.json` | the manifest: PVT axes, stimulus construction, the numeric exploratory grid and rationale, expansion policy, grading definitions, declared solver variants and the #153 tightened re-run set |
 | `testbench/tb_temp_por_brownout.sch` | assembled-DUT testbench; BVDD builds power-up + one dip from `.param`s |
 | `brownout_checker.py` | pure-stdlib waveform grader (+ synthetic cases) |
-| `run_brownout_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches |
+| `run_brownout_campaign.py` | `plan` / `run` / `collect` / `restore` / `adopt` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches; every launch is appended to the run's launch ledger, from which `restore` / `adopt` rebuild a run directory on another host |
 | `selftest/test_brownout.py` | unit tests (axes independence, counts, accounting, append-only) |
 | `selftest/*.wave.json.gz` | committed synthetic fixtures re-graded by the tests/self-test |
-| `records/`, `corners/`, `netlist-snapshots/` | append-only evidence |
+| `records/`, `corners/`, `netlist-snapshots/`, `launch-ledger/` | append-only evidence (the launch ledger: one JSON event per fleet launch, adoption, refusal and attach) |
 
 ## Stimulus
 
@@ -218,6 +218,45 @@ from the same manifest, a `job.json` naming the fleet job id, and a `run.json`
 whose `source` is the commit the jobs were launched from) and let `collect`
 attach; `klt sim --job-status <job id>` says whether the fleet still holds the
 job. Nothing is re-launched either way.
+
+**Launch ledger** (`launch-ledger/<run-id>.jsonl`, in the repository). Every
+fleet launch is appended to the run's ledger as it happens: one JSON event per
+line with the declared job, the fleet job id, the deck and request sha256, the
+commit launched from and the klt receipt (`launched`, with the receipt;
+`refused`, with klt's error envelope). `collect` appends `collected` (fleet
+state, elapsed time, whether the report's deck and corners are this job's).
+The ledger is committed with the step, so a Builder step that ends before its
+fleet jobs return (twice on #153) no longer strands the receipts in a
+git-ignored run directory on its own host.
+
+```bash
+# on another host (fresh worktree): the run directory is rebuilt from the ledger before anything else
+python3 sim/brownout-top/run_brownout_campaign.py restore --run-id <id> [--variant <key>]   # explicit; `collect` and `run --retry-failed` do it themselves
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py collect --run-id <id> [--variant <key>]
+
+# fleet jobs whose launching host is gone: register them from the jobs' own uploaded inputs
+# (read-only: inputs/request.json + inputs/netlist.cir of each job's S3 prefix, an optional index.json)
+python3 sim/brownout-top/run_brownout_campaign.py adopt --run-id <id> --variant reltol2e-4-klu \
+    --job-inputs <dir> --source-sha <commit the jobs were launched from> [--abandon <fleet job id> ...]
+```
+
+`restore` regenerates each missing job's deck and request from the manifest and
+refuses unless they hash to the digests recorded at launch; the receipt is
+written back as `job.json`; `run.json` is created from the ledger's earliest
+launch (its source commit, the variant, the declared split) and says it was
+rebuilt. The `--retry-failed` guard against a double launch reads the ledger as
+well as the local receipts. `adopt` matches each fleet job to the **one**
+declared job whose deck hashes to its uploaded `netlist.cir` and whose corner
+matrix is its uploaded request's (the runner-side form klt uploads: deck renamed
+to `netlist.cir`, `local-parallel`, no `batch` block), requires every other
+request key to equal the regenerated one, takes the waveform cap from the job's
+own request (the pilot jobs ran under klt's default), rebuilds the job directory
+with a receipt naming the fleet job id, and appends `adopted`. `--abandon`
+records a fleet job that will never be collected (staged but never launched) and
+writes nothing for it, so the job is submitted afresh by the next
+`run --retry-failed`. Neither command launches anything. The record cites the
+ledger (path, sha256, event counts, each job's launch standing, refusals,
+abandoned fleet jobs).
 
 The record carries `comparison` in its JSON twin, with one row per declared point.
 Each row holds the request tag, PVT id, role (`target` = source NONPHYSICAL,

@@ -25,6 +25,23 @@ Subcommands
   selftest   run the checker's synthetic cases and write a self-test record.
   cost       (issue #153) project the tightened-solver rerun's per-job fleet time
              from pilot reports already in a run directory; no submission.
+  restore    (issue #153) rebuild a run directory's missing job directories from
+              the run's launch ledger (the ledger is the receipt of every fleet
+              launch, kept inside the repository); ``collect`` and
+              ``run --retry-failed`` do this themselves first.
+  adopt      (issue #153) register fleet jobs whose launching host is gone, from
+              the jobs' own uploaded inputs (``inputs/request.json`` +
+              ``inputs/netlist.cir`` read from the job's S3 prefix); verifies
+              each one against the declared job it is matched to.  Launches
+              nothing.
+
+Launch ledger (issue #153): every fleet launch is appended, as it happens, to
+``launch-ledger/<run-id>.jsonl`` inside the repository (one JSON event per
+line) -- declared job, fleet job id, deck and request digests, the commit it
+was launched from, the klt receipt.  The run directory stays git-ignored, but
+the receipt of what was launched no longer lives only in it: a step that ends
+before its fleet jobs return (twice on #153) no longer strands the collection
+on its own host.
 
 Solver variants (issue #153): ``run/probe/record --variant <key>`` select a
 variant declared in experiment.json ``solver_variants``; only the declared
@@ -49,10 +66,14 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import json
 import os
 import shutil
+import socket
+import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -308,10 +329,16 @@ def build_job_request(job: dict, req: dict, man: dict, backend: str, capacity_wa
     """
     r = build_request(req, man, backend, capacity_wait_s)
     if job["job"] is not None:
-        r["corners"] = {"process": [job["process"]], "supply_v": {"vset": list(man["corners"]["supply_v"])}, "temperature_c": list(job["temperatures_c"])}
+        r["corners"] = job_matrix(man, job)
     if waveform_max_bytes is not None:
         r["options"]["waveform_max_bytes"] = waveform_max_bytes
     return r
+
+
+def job_matrix(man: dict, job: dict) -> dict:
+    """One declared job's corner matrix: its process corner x its temperatures x every starting supply."""
+    c = man["corners"]
+    return {"process": [job["process"]], "supply_v": {"vset": list(c["supply_v"])}, "temperature_c": list(job["temperatures_c"])}
 
 
 def waveform_cap_of(man: dict, variant_key: str | None) -> int | None:
@@ -344,6 +371,295 @@ def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capaci
         build_job_request(job, req, man, "batch", capacity_wait_s, waveform_cap_of(man, variant_key)),
         f"{job_label(job)}: {len(job['corners'])} points -> batch fleet" + (" (launch only)" if submit_only else ""), job_label(job), submit_only=submit_only)
     return {"tag": req["tag"], "job": job["job"], **res}
+
+
+# --------------------------------------------------------------------------
+# launch ledger (issue #153)
+# --------------------------------------------------------------------------
+
+LEDGER_NAME = "launch-ledger"
+LAUNCH_EVENTS = ("launched", "adopted")
+# The keys of a fleet job's uploaded request (klt's runner-side form) that must equal the client
+# request this runner regenerates.  ``netlist``/``backend`` differ by construction (klt renames the
+# deck to netlist.cir and the job instance runs ``local-parallel``) and the ``batch`` block is
+# client-only, so neither is compared.
+FLEET_REQUEST_KEYS = ("models", "corners", "analysis", "measurements", "options")
+_ledger_lock = threading.Lock()
+
+
+def _utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _host() -> str:
+    return os.environ.get("LOOM_HOST_ID") or socket.gethostname()
+
+
+def _sha(text: str | bytes) -> str:
+    return hashlib.sha256(text.encode() if isinstance(text, str) else text).hexdigest()
+
+
+def _json_text(doc) -> str:
+    return json.dumps(doc, indent=2) + "\n"
+
+
+def ledger_path(run_id: str) -> Path:
+    """A run's launch ledger: one JSON event per line, inside the repository (committed with the step)."""
+    return HERE / LEDGER_NAME / f"{run_id}.jsonl"
+
+
+def _rel(p: Path) -> str:
+    """A ledger path as the repository cites it (relative when it lies inside it)."""
+    try:
+        return str(p.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(p)
+
+
+def ledger_key(tag: str, job: str | None) -> str:
+    """A declared job's ledger key: ``<tag>/<job>`` with a split, the request tag without one (the run-directory layout)."""
+    return f"{tag}/{job}" if job else tag
+
+
+def ledger_append(run_id: str, event: dict) -> dict:
+    """Append one event to a run's launch ledger; returns it as written (``seq``, ``at_utc``, ``host``, ``run_id`` added).
+
+    Thread-safe (``fan_out`` launches from a pool): one line per event, written whole under the lock.
+    """
+    p = ledger_path(run_id)
+    with _ledger_lock:
+        n = sum(1 for ln in p.read_text().splitlines() if ln.strip()) if p.is_file() else 0
+        row = {"seq": n + 1, "at_utc": _utc(), "host": _host(), "run_id": run_id, **event}
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a") as fh:
+            fh.write(json.dumps(row, sort_keys=True) + "\n")
+    return row
+
+
+def ledger_read(run_id: str) -> list[dict]:
+    """A run's ledger events in file order (oldest first); ``[]`` when there is none.  A damaged line refuses."""
+    p = ledger_path(run_id)
+    if not p.is_file():
+        return []
+    out = []
+    for i, ln in enumerate(p.read_text().splitlines(), 1):
+        if not ln.strip():
+            continue
+        try:
+            row = json.loads(ln)
+        except json.JSONDecodeError as err:
+            raise SystemExit(f"{p}: line {i} is not JSON ({err}) -- refusing a damaged launch ledger") from err
+        if not isinstance(row, dict) or not {"seq", "event", "tag", "job", "fleet_job_id"} <= set(row):
+            raise SystemExit(f"{p}: line {i} is not a launch-ledger event -- refusing a damaged launch ledger")
+        out.append(row)
+    return out
+
+
+def ledger_jobs(run_id: str) -> dict:
+    """Fold a run's ledger into one row per declared job (keyed ``<tag>/<job>``).
+
+    Each row keeps every event of a kind and derives the job's standing: ``launches`` (``launched`` and
+    ``adopted`` events, oldest launch first by the fleet's own launch time), ``refused``, ``collected``
+    (by fleet job id), ``abandoned`` (by fleet job id), ``fleet_job_id`` (the current launch: None once
+    abandoned), ``pending`` (launched, not collected, not abandoned: a retry must not launch it twice)
+    and ``receipt_event`` (the event a restored ``job.json`` is written from).
+    """
+    out: dict = {}
+    for e in ledger_read(run_id):
+        s = out.setdefault(ledger_key(e["tag"], e.get("job")), {"key": ledger_key(e["tag"], e.get("job")), "tag": e["tag"], "job": e.get("job"), "events": []})
+        s["events"].append({"seq": e["seq"], "at_utc": e["at_utc"], "event": e["event"], "fleet_job_id": e.get("fleet_job_id")})
+        if e["event"] == "collected":
+            s.setdefault("collected", {}).setdefault(e.get("fleet_job_id"), []).append(e)
+        elif e["event"] == "abandoned":
+            s.setdefault("abandoned", {})[e.get("fleet_job_id")] = e
+        else:
+            s.setdefault(e["event"], []).append(e)
+    for s in out.values():
+        s["launches"] = sorted([*s.get("launched", []), *s.get("adopted", [])], key=lambda e: (e.get("launched_at") or e["at_utc"], e["seq"]))
+        cur = s["launches"][-1] if s["launches"] else None
+        fid = cur.get("fleet_job_id") if cur else None
+        if fid in s.get("abandoned", {}):
+            cur, fid = None, None
+        s["fleet_job_id"] = fid
+        s["pending"] = bool(fid) and fid not in s.get("collected", {})
+        last = [e for e in [*s["launches"], *s.get("refused", [])]]
+        s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
+    return out
+
+
+def ledger_summary(run_id: str) -> dict | None:
+    """The launch ledger of a run as a record cites it: path, digest, counts and one standing per declared job.  None without a ledger."""
+    p = ledger_path(run_id)
+    if not p.is_file():
+        return None
+    events = ledger_read(run_id)
+    jobs = ledger_jobs(run_id)
+
+    def standing(s: dict) -> dict:
+        cur = s["launches"][-1] if s["launches"] else None
+        col = (s.get("collected", {}).get(s["fleet_job_id"]) or [None])[-1] if s["fleet_job_id"] else None
+        return {"tag": s["tag"], "job": s["job"], "fleet_job_id": s["fleet_job_id"], "launch_event": cur["event"] if cur else None,
+                "launched_at": cur.get("launched_at") if cur else None, "launch_source_sha": (cur.get("source") or {}).get("sha") if cur else None,
+                "launch_host": cur.get("host") if cur else None, "collected_at": col["at_utc"] if col else None, "collected_state": (col or {}).get("state"),
+                "pending": s["pending"], "n_launches": len(s["launches"]), "n_refused": len(s.get("refused", [])),
+                "abandoned": sorted(s.get("abandoned", {})), "last_event": s["events"][-1]["event"]}
+
+    def refusal(e: dict) -> dict:
+        r = e.get("refusal") or {}
+        return {"at_utc": e["at_utc"], "tag": e["tag"], "job": e.get("job"), "code": r.get("code"), "message": (r.get("message") or "")[:200], "status": e.get("status")}
+    return {"path": _rel(p), "sha256": sim_common.file_sha256(p), "events": len(events),
+            "event_counts": {k: sum(1 for e in events if e["event"] == k) for k in sorted({e["event"] for e in events})},
+            "jobs": {k: standing(s) for k, s in sorted(jobs.items())},
+            "refusals": [refusal(e) for e in events if e["event"] == "refused"],
+            "abandoned": [{"tag": e["tag"], "job": e.get("job"), "fleet_job_id": e.get("fleet_job_id"), "reason": e.get("reason"), "at_utc": e["at_utc"]}
+                          for e in events if e["event"] == "abandoned"],
+            "pending": [k for k, s in sorted(jobs.items()) if s["pending"]]}
+
+
+def _receipt_body(d: Path, name: str) -> dict | None:
+    try:
+        body = json.loads((d / name).read_text()) if (d / name).is_file() else None
+    except json.JSONDecodeError:
+        body = None
+    return body if isinstance(body, dict) else None
+
+
+def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key: str | None, capacity_wait_s: float, res: dict, gi: dict,
+                  submit_only: bool) -> dict:
+    """Record one submit as the ledger event it is: ``launched`` (fleet job id, receipt) or ``refused`` (no job id)."""
+    d = job_dir(run_dir, req, job)
+    body = _receipt_body(d, "job.json" if submit_only else "report.json")
+    remote = ((body or {}).get("environment") or {}).get("remote") or {}
+    fleet = res.get("job_id") or remote.get("job_id")
+    err = (body or {}).get("error") or {}
+    request = _receipt_body(d, "request.json") or {}
+    stderr = (d / "klt.stderr").read_text()[-300:] if (d / "klt.stderr").is_file() else ""
+    ev = {"event": "launched" if fleet else "refused", "tag": req["tag"], "job": job["job"], "fleet_job_id": fleet, "solver_variant": variant_key,
+          "submit_mode": "submit-only" if submit_only else "blocking", "capacity_wait_s": capacity_wait_s, "klt_exit": res.get("exit"), "status": res.get("status"),
+          "source": {k: gi.get(k) for k in ("sha", "sha_full", "branch", "dirty", "pushed_to_remote")}, "klt_client": sim_common.klt_version(),
+          "netlist_sha256": sim_common.file_sha256(d / "netlist.spice"), "request_sha256": sim_common.file_sha256(d / "request.json"),
+          "waveform_max_bytes": (request.get("options") or {}).get("waveform_max_bytes"), "launched_at": (body or {}).get("launched_at"),
+          "receipt": body if (submit_only and body) else None,
+          "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300]},
+          "collect": None if submit_only else {"state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
+    return ledger_append(run_id, ev)
+
+
+def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> dict:
+    """Record one attach: the report's fleet state, whether its deck is the one on disk, and whether it ran this job's corners."""
+    rep = _receipt_body(d, "report.json") or {}
+    remote = (rep.get("environment") or {}).get("remote") or {}
+    mine = {corner_id(*c) for c in job["corners"]}
+    try:
+        got = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep.get("corners") or []}
+    except (TypeError, KeyError):
+        got = set()
+    sub = sim_common.file_sha256(d / "netlist.spice")
+    reported = (rep.get("environment") or {}).get("netlist_sha256")
+    return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": res.get("job_id"), "klt_exit": res.get("exit"),
+                                  "status": res.get("status"), "state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"),
+                                  "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
+                                  "netlist_matches_report": sub is not None and sub == reported,
+                                  "corners_match": (got == mine) if got else None})
+
+
+def declared_units(man: dict, variant_key: str | None) -> dict:
+    """``(tag, job id) -> (request, job)`` for every declared job the variant may run."""
+    reqs = plan_requests(man)
+    if variant_key != "default" and (man.get("tightened_rerun") or {}).get("variant") == variant_key:
+        allowed = set(selected_rerun_tags(man))
+        reqs = [r for r in reqs if r["tag"] in allowed]
+    return {(r["tag"], j["job"]): (r, j) for r in reqs for j in plan_jobs(man, r)}
+
+
+def restore_needed(run_id: str, run_dir: Path, man: dict, variant_key: str | None) -> list[tuple]:
+    """The ledger's jobs with no directory here yet: ``[(key, req, job, event), ...]``.  An existing directory is never rebuilt."""
+    declared = declared_units(man, variant_key)
+    out = []
+    for key, s in sorted(ledger_jobs(run_id).items()):
+        ev = s.get("receipt_event")
+        if ev is None or (ev["event"] == "refused" and ev.get("receipt") is None):
+            continue  # nothing to attach to and no refusal receipt to keep: a blocking submit left nothing to restore
+        if (s["tag"], s["job"]) not in declared:
+            raise SystemExit(f"launch ledger {ledger_path(run_id).name} names {key}, which the manifest does not declare -- refusing")
+        req, job = declared[(s["tag"], s["job"])]
+        d = job_dir(run_dir, req, job)
+        if not ((d / "job.json").is_file() or (d / "report.json").is_file()):
+            out.append((key, req, job, ev))
+    return out
+
+
+def restore_apply(run_id: str, run_dir: Path, man: dict, variant_key: str, head: str, plan: list[tuple]) -> dict:
+    """Rebuild the job directories ``restore_needed`` listed, then ``run.json`` when missing.
+
+    The deck and request are regenerated from the manifest and must hash to the digests the ledger recorded at
+    launch (a deck the manifest no longer reproduces refuses); the receipt klt printed at launch is written back
+    as ``job.json``.  ``run.json`` is created from the ledger's earliest launch: its source commit, the variant,
+    the declared split.  Nothing is launched.
+    """
+    built = []
+    for key, req, job, ev in plan:  # every deck and request is regenerated and verified before anything is written
+        netlist = build_netlist(head, req, man, variant_key)
+        request = _json_text(build_job_request(job, req, man, "batch", ev.get("capacity_wait_s") or 0, ev.get("waveform_max_bytes")))
+        for name, text, sha in (("netlist.spice", netlist, ev.get("netlist_sha256")), ("request.json", request, ev.get("request_sha256"))):
+            if sha and _sha(text) != sha:
+                raise SystemExit(f"{key}: the manifest regenerates {name} with sha256 {_sha(text)[:12]}, but the ledger recorded {sha[:12]} at launch -- "
+                                 "refusing to restore a job whose deck or request is not the one the fleet ran")
+        receipt = ev.get("receipt") if ev.get("receipt") is not None else {"schema_version": 1, "status": "submitted", "job_id": ev.get("fleet_job_id")}
+        built.append((key, job_dir(run_dir, req, job), netlist, request,
+                      _json_text({**receipt, "restored_from_ledger": {"path": _rel(ledger_path(run_id)), "seq": ev["seq"], "at_utc": ev["at_utc"]}})))
+    created = []
+    for key, d, netlist, request, receipt in built:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(netlist)
+        (d / "request.json").write_text(request)
+        (d / "job.json").write_text(receipt)
+        created.append(key)
+    run_json = _run_json_from_ledger(run_id, run_dir, man, variant_key)
+    return {"created": created, "events": len(ledger_read(run_id)), "run_json": run_json}
+
+
+def _run_json_from_ledger(run_id: str, run_dir: Path, man: dict, variant_key: str) -> dict | None:
+    """``run.json`` for a run directory rebuilt from its ledger: the earliest launch's source commit, the variant, the declared split.
+
+    Written only when missing (an existing ``run.json`` is never touched); its ``restored_from_ledger`` block
+    names the ledger and its digest.  None when the ledger is empty or the file already exists.
+    """
+    if (run_dir / "run.json").is_file():
+        return None
+    events = ledger_read(run_id)
+    first = min((e for e in events if e["event"] in (*LAUNCH_EVENTS, "refused")), key=lambda e: e["seq"], default=None)
+    if first is None:
+        return None
+    split = job_split_of(man)
+    run_json = {"run_id": run_id, "started_utc": first["at_utc"], "source": first.get("source") or {}, "klt_client": first.get("klt_client") or sim_common.klt_version(),
+                "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "declared": declared_counts(man), "solver_variant": variant_key,
+                "capacity_wait_s": first.get("capacity_wait_s"), "submit_mode": "submit-only",
+                "job_split": {"groups_per_job": split.get("groups_per_job"), "pilot_groups": list(split.get("pilot_groups") or [])} if split else None,
+                "submitted_tags": list(dict.fromkeys(e["tag"] for e in events if e["event"] in LAUNCH_EVENTS)),
+                "submitted_jobs": list(dict.fromkeys(ledger_key(e["tag"], e.get("job")) for e in events if e["event"] in LAUNCH_EVENTS)), "deferred_over_limit": [],
+                "restored_from_ledger": {"at_utc": _utc(), "host": _host(), "events": len(events), "sha256": sim_common.file_sha256(ledger_path(run_id))}}
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run.json").write_text(_json_text(run_json))
+    return run_json
+
+
+def restore_run(run_id: str, run_dir: Path, man: dict, variant_key: str, pdk=None) -> dict:
+    """``restore_needed`` + ``restore_apply``; resolves the PDK and netlists the testbench only when something is to be rebuilt."""
+    plan = restore_needed(run_id, run_dir, man, variant_key)
+    if not plan:
+        return {"created": [], "events": len(ledger_read(run_id)), "run_json": None}
+    return restore_apply(run_id, run_dir, man, variant_key, tb_netlist_head(run_dir / "restore", pdk or cr.resolve_pdk(cr.load_pin())), plan)
+
+
+def pending_launches(run_id: str, run_dir: Path) -> list[str]:
+    """Jobs launched (``--submit-only``, here or on another host) and not collected: a retry would launch them twice.
+
+    The local receipts are the run directory's own; the launch ledger adds the ones another host launched,
+    unless a report for that job has arrived here since.
+    """
+    pending = [str(p.parent.relative_to(run_dir)) for p in launched_receipts(run_dir) if not (p.parent / "report.json").is_file()]
+    return sorted(set(pending) | {k for k, s in ledger_jobs(run_id).items() if s["pending"] and not (run_dir / k / "report.json").is_file()})
 
 
 # --------------------------------------------------------------------------
@@ -398,7 +714,13 @@ def cmd_run(args) -> int:
         drift = deck_drift((meta.get("source") or {}).get("sha_full"), gi.get("sha_full"))
         if drift is None or drift:
             raise SystemExit(f"refusing to continue run {run_id}: deck inputs differ from (or cannot be compared with) its first submit commit: {drift}")
-        pending = [p.parent.name for p in launched_receipts(run_dir) if not (p.parent / "report.json").is_file()]
+    if args.retry_failed:
+        # the launch ledger is the cross-host receipt: rebuild what another host launched before the
+        # pending guard below judges anything, so no pending launch hides in a run directory that is gone
+        restored = restore_run(run_id, run_dir, man, variant_key, pdk)
+        if restored["created"]:
+            say(f"restored {len(restored['created'])} launched job(s) of run {run_id} from {_rel(ledger_path(run_id))} (fleet job ids from the ledger; nothing launched)")
+        pending = pending_launches(run_id, run_dir)
         if pending:
             raise SystemExit(f"refusing to continue run {run_id}: {len(pending)} job(s) were launched with --submit-only and are not collected yet "
                              f"(first: {pending[0]}); run `collect --run-id {run_id}` first -- a retry would launch them twice")
@@ -469,9 +791,11 @@ def cmd_run(args) -> int:
                          f"({(meta.get('job_split') or {}).get('pilot_groups')} -> {snap['pilot_groups']}); the pilot jobs already in the run would no longer be declared")
     say(f"run id {run_id}: {len(units)} fleet job(s) over {len(meta['submitted_tags'])} request(s), solver variant {variant_key}"
         + (f", {snap['groups_per_job']} group(s) per job" if snap else "") + (", launch only (--submit-only)" if args.submit_only else ""))
-    results = sim_common.fan_out(
-        lambda u: submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only),
-        units, args.jobs, label=lambda u: job_label(u[1]))
+    def launch(u):
+        res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only)
+        ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only)
+        return res
+    results = sim_common.fan_out(launch, units, args.jobs, label=lambda u: job_label(u[1]))
     old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
     if args.retry_failed:
         old.setdefault("retries", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
@@ -536,20 +860,32 @@ def cmd_collect(args) -> int:
 
     ``klt sim --attach`` waits for each job and never launches anything; a receipt without a job id
     (a refused launch) and a job already collected are skipped and said so.  Each attach is recorded
-    in the run's ``collects``.
+    in the run's ``collects`` and in the launch ledger.  A run directory missing jobs the ledger says
+    were launched (another host launched them) is rebuilt from the ledger first.
     """
+    man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
-    meta = json.loads((run_dir / "run.json").read_text())
+    rp = run_dir / "run.json"
+    if not rp.is_file() and not ledger_read(args.run_id):
+        raise SystemExit(f"{rp} does not exist and run {args.run_id} has no launch ledger")
+    variant_key = args.variant or (json.loads(rp.read_text()).get("solver_variant") if rp.is_file() else None)
+    if not variant_key:
+        raise SystemExit(f"give --variant when run {args.run_id} has no run.json yet")
+    restored = restore_run(args.run_id, run_dir, man, variant_key)
+    if restored["created"]:
+        say(f"restored {len(restored['created'])} launched job(s) of run {args.run_id} from {_rel(ledger_path(args.run_id))} (fleet job ids from the ledger; nothing launched)")
+    meta = json.loads(rp.read_text())
     if meta.get("submit_mode") != "submit-only":
         raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
     receipts = launched_receipts(run_dir)
     if not receipts:
         raise SystemExit(f"no launch receipt (job.json) under {run_dir}")
+    declared = {ledger_key(r["tag"], j["job"]): (r, j) for (r, j) in declared_units(man, meta.get("solver_variant")).values()}
     units = []
-    for rp in receipts:
-        d = rp.parent
+    for rpath in receipts:
+        d = rpath.parent
         try:
-            job_id = json.loads(rp.read_text()).get("job_id")
+            job_id = json.loads(rpath.read_text()).get("job_id")
         except json.JSONDecodeError:
             job_id = None
         name = str(d.relative_to(run_dir))
@@ -557,13 +893,23 @@ def cmd_collect(args) -> int:
             say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
         elif sim_common.report_usable(d / "report.json") and not args.reattach:
             say(f"[skip]   {name}: already collected (--reattach attaches again)")
+        elif name not in declared:
+            raise SystemExit(f"{name}: a launch receipt for no declared job of this manifest -- refusing to attach an unknown job")
         else:
-            units.append((d, job_id))
+            units.append((d, job_id, *declared[name]))
     if not units:
         print(f"nothing to collect for run {args.run_id}")
         return 0
     say(f"attaching to {len(units)} fleet job(s) of run {args.run_id}; klt waits for each, nothing is launched")
-    results = sim_common.fan_out(lambda u: sim_common.attach_submitted(u[0], u[1]), units, args.jobs, label=lambda u: str(u[0].relative_to(run_dir)))
+
+    def attach(u):
+        res = sim_common.attach_submitted(u[0], u[1])
+        ev = ledger_collected(args.run_id, u[2], u[3], u[0], res)
+        if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
+            say(f"[warn]   {u[0].relative_to(run_dir)}: fleet job {u[1]} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
+                "against this job's deck and corner matrix (recorded in the launch ledger)")
+        return res
+    results = sim_common.fan_out(attach, units, args.jobs, label=lambda u: str(u[0].relative_to(run_dir)))
     old = json.loads((run_dir / "run.json").read_text())
     old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results})
     (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
@@ -721,6 +1067,145 @@ def cmd_cost(args) -> int:
     return 0
 
 
+def cmd_restore(args) -> int:
+    """Rebuild a run directory from its launch ledger: the explicit form of what ``collect`` and ``run --retry-failed`` do first."""
+    man = sim_common.load_manifest(MANIFEST)
+    run_dir = BUILD / args.run_id
+    rp = run_dir / "run.json"
+    variant_key = args.variant or (json.loads(rp.read_text()).get("solver_variant") if rp.is_file() else None)
+    if not variant_key:
+        raise SystemExit(f"give --variant: run {args.run_id} has no run.json to read it from")
+    variant_of(man, variant_key)
+    if not ledger_read(args.run_id):
+        raise SystemExit(f"run {args.run_id} has no launch ledger at {ledger_path(args.run_id)}")
+    res = restore_run(args.run_id, run_dir, man, variant_key)
+    jobs = ledger_jobs(args.run_id)
+    print(f"run {args.run_id}: {res['events']} ledger event(s) over {len(jobs)} declared job(s); rebuilt {len(res['created'])} job director(y/ies) "
+          f"under {run_dir} from {_rel(ledger_path(args.run_id))}; {len(pending_launches(args.run_id, run_dir))} launched and not collected "
+          f"(`collect --run-id {args.run_id}` attaches to them); nothing launched")
+    for key in res["created"]:
+        print(f"  restored {key}: fleet job {jobs[key]['fleet_job_id']}")
+    return 0
+
+
+def adopted_source(args) -> dict:
+    """The git state of the commit adopted jobs were launched from, resolved with git; never assumed open or pushed."""
+    sha = (args.source_sha or "").strip()
+    if not sha:
+        raise SystemExit("--source-sha is required: the commit the adopted jobs were launched from (the run refuses a dirty or unpushed tree at submit)")
+    p = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "--verify", "--quiet", sha + "^{commit}"], capture_output=True, text=True)
+    full = p.stdout.strip()
+    if p.returncode != 0 or len(full) != 40:
+        raise SystemExit(f"--source-sha {sha!r} is not a commit of this repository")
+    contains = subprocess.run(["git", "-C", str(REPO_ROOT), "branch", "-r", "--contains", full], capture_output=True, text=True).stdout
+    return {"sha": full[:7], "sha_full": full, "branch": None, "dirty": False, "pushed_to_remote": bool(contains.strip()),
+            "remote_branches": [b.strip() for b in contains.splitlines()][:5],
+            "basis": "the commit named by --source-sha, resolved with git; the run refuses a dirty or unpushed tree at submit"}
+
+
+def cmd_adopt(args) -> int:
+    """Register fleet jobs launched by a step whose run directory is gone (their receipts stranded on another host).
+
+    ``--job-inputs DIR`` holds, per fleet job, the inputs klt uploaded for it -- ``DIR/<fleet job id>/netlist.cir`` and
+    ``DIR/<fleet job id>/request.json``, read from the job's S3 prefix ``inputs/`` -- and optionally ``DIR/index.json``
+    (``{fleet job id: {...}}``, e.g. the prefix's upload time and ``status.json`` as read; kept as evidence).  Each job is
+    matched to the ONE declared job whose regenerated deck hashes to its uploaded deck and whose corner matrix is its
+    uploaded request's; every other key of the uploaded request must equal the regenerated one.  A fleet job named with
+    ``--abandon`` is recorded as abandoned (``--abandon-reason``) and nothing is written for it.  Every adopted job is
+    appended to the run's launch ledger as an ``adopted`` event and its job directory is rebuilt (deck, request, a receipt
+    naming the fleet job id), so ``collect`` attaches to it.  Launches nothing; an existing job directory is never touched.
+    """
+    man = sim_common.load_manifest(MANIFEST)
+    run_dir = BUILD / args.run_id
+    rp = run_dir / "run.json"
+    meta = json.loads(rp.read_text()) if rp.is_file() else {}
+    variant_key = args.variant or meta.get("solver_variant")
+    if not variant_key:
+        raise SystemExit("give --variant: the solver variant the adopted jobs were launched with (run.json is absent)")
+    if meta and meta.get("solver_variant") != variant_key:
+        raise SystemExit(f"run {args.run_id} was submitted with solver variant '{meta.get('solver_variant')}'; refusing to mix variants in one run")
+    variant_of(man, variant_key)
+    ids = sorted(p.name for p in args.job_inputs.iterdir() if p.is_dir()) if args.job_inputs.is_dir() else []
+    if not ids:
+        raise SystemExit(f"--job-inputs {args.job_inputs} holds no <fleet job id>/ directory")
+    unknown = set(args.abandon or []) - set(ids)
+    if unknown:
+        raise SystemExit(f"--abandon names fleet job(s) absent from --job-inputs: {sorted(unknown)}")
+    index_path = args.job_inputs / "index.json"
+    index = json.loads(index_path.read_text()) if index_path.is_file() else {}
+    source = adopted_source(args)
+    head = tb_netlist_head(run_dir / "adopt", cr.resolve_pdk(cr.load_pin()))
+    decks: dict = {}
+    for r, j in declared_units(man, variant_key).values():
+        decks.setdefault(_sha(build_netlist(head, r, man, variant_key)), []).append((r, j))
+    known = ledger_jobs(args.run_id)
+    adopted, abandoned, kept = [], [], []
+    for fid in ids:
+        d = args.job_inputs / fid
+        nl, rq = d / "netlist.cir", d / "request.json"
+        if not (nl.is_file() and rq.is_file()):
+            raise SystemExit(f"{fid}: {d} lacks netlist.cir or request.json (the job's uploaded inputs)")
+        fleet_req = json.loads(rq.read_text())
+        sha = sim_common.file_sha256(nl)
+        cands = [(r, j) for r, j in decks.get(sha, []) if fleet_req.get("corners") == job_matrix(man, j)]
+        if len(cands) != 1:
+            raise SystemExit(f"{fid}: its uploaded deck and corner matrix match {len(cands)} declared job(s) of the manifest, need exactly one -- refusing to guess")
+        req, job = cands[0]
+        key = ledger_key(req["tag"], job["job"])
+        info = index.get(fid) or {}
+        base = {"tag": req["tag"], "job": job["job"], "fleet_job_id": fid, "solver_variant": variant_key, "source": source,
+                "launched_at": info.get("uploaded_at") or args.launched_at, "evidence": args.evidence, "klt_client": sim_common.klt_version(),
+                "fleet_inputs": {"netlist_sha256": sha, "request_sha256": sim_common.file_sha256(rq), "index": info}}
+        s = known.get(key) or {}
+        if fid in (args.abandon or []):
+            if fid in s.get("abandoned", {}):
+                kept.append(f"{key}: {fid} (already abandoned in the ledger)")
+            else:
+                ledger_append(args.run_id, {**base, "event": "abandoned", "reason": args.abandon_reason})
+                abandoned.append(f"{key}: {fid}")
+            continue
+        if any(e.get("fleet_job_id") == fid for e in s.get("launches", [])):
+            kept.append(f"{key}: {fid} (already in the ledger)")
+            continue
+        others = sorted({e["fleet_job_id"] for e in s.get("launches", []) if e.get("fleet_job_id") and e.get("fleet_job_id") != fid})
+        if others:
+            raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
+        cap = (fleet_req.get("options") or {}).get("waveform_max_bytes")
+        request = build_job_request(job, req, man, "batch", args.wait_for_capacity, cap)
+        bad = [k for k in FLEET_REQUEST_KEYS if json.loads(json.dumps(request.get(k))) != fleet_req.get(k)]
+        if bad:
+            raise SystemExit(f"{fid}: its uploaded request differs from the regenerated one in {bad} -- refusing to adopt it as {key}")
+        netlist = build_netlist(head, req, man, variant_key)
+        jd = job_dir(run_dir, req, job)
+        if (jd / "job.json").is_file() or (jd / "report.json").is_file():
+            kept.append(f"{key}: {jd.name} already has a receipt or a report here")
+            continue
+        jd.mkdir(parents=True, exist_ok=True)
+        (jd / "netlist.spice").write_text(netlist)
+        (jd / "request.json").write_text(_json_text(request))
+        (jd / "fleet-inputs").mkdir(exist_ok=True)
+        shutil.copyfile(nl, jd / "fleet-inputs" / "netlist.cir")
+        shutil.copyfile(rq, jd / "fleet-inputs" / "request.json")
+        receipt = {"schema_version": 1, "status": "submitted", "job_id": fid, "unit_count": len(job["corners"]), "launched_at": base["launched_at"],
+                   "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
+        (jd / "job.json").write_text(_json_text(receipt))
+        ledger_append(args.run_id, {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
+                                    "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": receipt})
+        adopted.append(f"{key}: {fid}")
+    run_json = _run_json_from_ledger(args.run_id, run_dir, man, variant_key)
+    print(f"run {args.run_id}: adopted {len(adopted)} fleet job(s), {len(abandoned)} abandoned, {len(kept)} left as they are; ledger {_rel(ledger_path(args.run_id))}")
+    for line in adopted:
+        print(f"  adopted   {line}")
+    for line in abandoned:
+        print(f"  abandoned {line}")
+    for line in kept:
+        print(f"  kept      {line}")
+    if run_json:
+        print(f"run.json written from the ledger: source {run_json['source'].get('sha_full')}, solver variant {variant_key}")
+    print(f"nothing launched; `collect --run-id {args.run_id}` attaches to the adopted jobs")
+    return 0
+
+
 def cmd_probe(args) -> int:
     """ONE single-corner local request for netlist/channel validation.  Never a grid."""
     man = sim_common.load_manifest(MANIFEST)
@@ -789,7 +1274,7 @@ def _refuse_broken_partition(req: dict, job: dict, d: Path, mine: set, claimed: 
     claimed |= seen
 
 
-def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool) -> dict:
+def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool, ledger: dict | None = None) -> dict:
     """All 45 declared points of one request.  Every declared point appears exactly once, covered or not.
 
     One ``sim_common.walk_request`` per declared job (the walk the glitch driver shares), each over
@@ -798,7 +1283,8 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
     job that ran it (``job``) and that job's fleet id (``job_id``, None when that job never reached
     the fleet); the request's ``jobs`` rows hold each job's own provenance, attempts and outcome.
     A corner reported by two jobs, by a job it was not declared in, or one outside the declared
-    matrix, refuses the request: the partition is broken.
+    matrix, refuses the request: the partition is broken.  ``ledger`` (the run's launch ledger,
+    folded by ``ledger_jobs``) adds each job's launch standing to its row.
     """
     st = stim_of(req)
     t_obs = man["stimulus"]["observation_after_recovery_s"]
@@ -814,6 +1300,9 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
         mine = [corner_id(*c) for c in job["corners"]]
         _refuse_broken_partition(req, job, job_dir(run_dir, req, job), set(mine), claimed)
         row = {"job": job["job"], "pilot": job["pilot"], "corners": list(mine)}
+        if ledger is not None and ledger_key(req["tag"], job["job"]) in ledger:
+            # the launch standing the ledger recorded for this job (fleet job, launch time and commit, collected state)
+            row["launch"] = ledger[ledger_key(req["tag"], job["job"])]
         if jobs[0]["job"] is not None:
             # a split run: the cap this job's request was submitted under (tightened_rerun.waveform_cap;
             # None = klt's default, every job launched before the declaration) -- read from the request, never assumed
@@ -928,6 +1417,16 @@ def _job_ids(x):
     if isinstance(x, (list, tuple)):
         return ", ".join(str(i) for i in x) or None
     return x
+
+
+def _launch_text(l: dict | None) -> str:
+    """A job's launch standing from the ledger, for the per-job table: ``adopted 2026-12-07T17:23:14Z from c913bb71, not collected``."""
+    if not l:
+        return "-"
+    if not l.get("launch_event"):
+        return "not launched" + (f", {l['n_refused']} refusal(s)" if l.get("n_refused") else "")
+    return (f"{l['launch_event']} {l.get('launched_at') or 'time unknown'} from {l.get('launch_source_sha') or '?'}"
+            + (f", collected {l['collected_state']}" if l.get("collected_at") else ", not collected"))
 
 
 def _cap_label(x) -> str:
@@ -1136,6 +1635,10 @@ def render_md(rec: dict) -> str:
     t, g = rec["tools"], rec["git"]
     rs = rec["run_source"]
     L.append(f"- **Simulation source commit** (grid submitted from): `{rs.get('sha_full')}` (dirty at submit: {rs.get('dirty')}; pushed to a remote branch at submit: {rs.get('pushed_to_remote')})")
+    rl = (rec.get("run_meta") or {}).get("restored_from_ledger")
+    if rl:
+        L.append(f"- **Run directory rebuilt from the launch ledger** on {rl.get('host')} at {rl.get('at_utc')} ({rl.get('events')} event(s), ledger sha256 `{rl.get('sha256')}`): "
+                 "the fleet job ids below come from the ledger, not from this host's receipts")
     later = [(x.get("at_utc"), x.get("source") or {}, x.get("submitted_tags") or [], x.get("submitted_jobs") or [], x.get("job_split") or {}) for x in
              (rec.get("run_meta") or {}).get("retries") or [] if x.get("source")]
     if later:
@@ -1197,14 +1700,37 @@ def render_md(rec: dict) -> str:
         L.append("## Per-job fleet submissions (the declared split)")
         L.append("Each request's 45 points are cut into declared jobs (one process corner x its temperatures x every starting supply). `job` is the declared job id, `pilot` marks a declared timing pilot job; an earlier attempt is a refused or failed submit that was archived, never overwritten.")
         L.append("")
-        L.append("| request | job | pilot | points | fleet job | instance | state | elapsed (s) | fleet outcome | wave cap | netlist = report | earlier attempts |")
-        L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        L.append("| request | job | pilot | points | fleet job | instance | state | elapsed (s) | fleet outcome | wave cap | netlist = report | earlier attempts | launch (ledger) |")
+        L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for r in rec["requests"]:
             for j in r.get("jobs") or []:
                 L.append(f"| {r['tag']} | {j['job']} | {'yes' if j.get('pilot') else 'no'} | {len(j['corners'])} | {j.get('job_id')} | {j.get('instance_type')} | {j.get('state')} | {fmt(j.get('elapsed_seconds'), '.0f')} | "
-                         f"{str(j.get('outcome'))[:60]} | {_cap_label(j.get('waveform_max_bytes'))} | {j.get('netlist_matches_report')} | {len(j.get('failed_earlier_attempts') or [])} |")
+                         f"{str(j.get('outcome'))[:60]} | {_cap_label(j.get('waveform_max_bytes'))} | {j.get('netlist_matches_report')} | {len(j.get('failed_earlier_attempts') or [])} | {_launch_text(j.get('launch'))} |")
         L.append("")
         L.append("`wave cap` is the `options.waveform_max_bytes` the job's request carried (`klt default` = 1 GiB, every job launched before `tightened_rerun.waveform_cap` was declared): a klt artifact-conversion cap, not part of the simulated deck.")
+        L.append("")
+    ll = rec.get("launch_ledger")
+    if ll:
+        L.append("## Launch ledger")
+        L.append("")
+        c = ll.get("event_counts") or {}
+        L.append(f"`{ll['path']}` (sha256 `{ll['sha256']}`, {ll['events']} event(s) when this record was written: "
+                 + ", ".join(f"{k} {c[k]}" for k in sorted(c)) + ") is the receipt of every fleet launch of this run, appended as each launch, "
+                 "refusal, adoption or attach happened: declared job, fleet job id, deck and request digests, the commit launched from, the klt receipt. "
+                 "It lives in the repository so a step that ends before its fleet jobs return does not strand the collection on its own host.")
+        L.append("")
+        L.append(f"Launched and not collected when this record was written: {len(ll.get('pending') or [])} job(s)" + (f" ({', '.join(ll['pending'])})" if ll.get("pending") else "") + ".")
+        L.append("")
+        L.append("| declared job | launch | fleet job | launched at | launch commit | launch host | collected at | fleet state | refusals |")
+        L.append("|---|---|---|---|---|---|---|---|---|")
+        for k, s in (ll.get("jobs") or {}).items():
+            L.append(f"| {k} | {s.get('launch_event') or 'not launched'} | {s.get('fleet_job_id')} | {s.get('launched_at')} | {s.get('launch_source_sha')} | {s.get('launch_host')} | "
+                     f"{s.get('collected_at')} | {s.get('collected_state')} | {s.get('n_refused', 0)} |")
+        L.append("")
+        for f in ll.get("refusals") or []:
+            L.append(f"- refused {f['at_utc']} `{f['tag']}{'' if f.get('job') is None else '/' + f['job']}`: {f.get('code') or f.get('status')} {f.get('message', '')[:160]}")
+        for f in ll.get("abandoned") or []:
+            L.append(f"- abandoned `{f['tag']}{'' if f.get('job') is None else '/' + f['job']}` fleet job {f.get('fleet_job_id')} (recorded {f['at_utc']}): {f.get('reason')}")
         L.append("")
     L.append("## Per-corner table")
     L.append("Columns: outcome; asserts = RESETn assertions after t0; req = required-to-assert (dwell below V_MUST); VDD@assert; t_assert/t_release (ms, absolute); baseline ok; Ibias delivered baseline / min / end (uA, = +id of XMPIB); IBIAS node baseline / min (V); max sample gap vs required (us); note = failure codes, else unresolved reasons or error class.")
@@ -1305,9 +1831,10 @@ def cmd_record(args) -> int:
     snap_dir = HERE / "netlist-snapshots" / record_id
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(HERE.name, record_id)))
     reqs = plan_requests(man)
+    ledger = ledger_summary(args.run_id)
     points, requests = [], []
     for r in reqs:
-        res = analyze_request(r, run_dir, man, corners_dir, write=True)
+        res = analyze_request(r, run_dir, man, corners_dir, write=True, ledger=(ledger or {}).get("jobs"))
         points += res["points"]
         requests.append(res["info"])
         for j in plan_jobs(man, r):
@@ -1349,14 +1876,14 @@ def cmd_record(args) -> int:
     ph = man["grading"]
     record = {
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
-        "solver_variant": variant, "comparison": comparison, "cost_projections": cost_projections,
+        "solver_variant": variant, "comparison": comparison, "cost_projections": cost_projections, "launch_ledger": ledger,
         "waveform_cap": rerun.get("waveform_cap") if (rerun.get("variant") == variant["key"] and rerun.get("waveform_cap")) else None,
         "companion_of": (comparison or {}).get("source_record"),
         "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
         "pdk": pdk_d,
         "tools": tools_d,
         "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift,
-        "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects")},
+        "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects", "restored_from_ledger")},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
                    "n_requests": cnt["requests"], "points_per_request": cnt["points_per_request"], "n_points": cnt["points"],
                    "n_requests_submitted": sum(1 for q in requests if q.get("job_id")), "n_points_graded": n_graded, "n_points_not_covered": cnt["points"] - n_graded,
@@ -1428,6 +1955,21 @@ def main(argv: list[str]) -> int:
     a.add_argument("--run-id", required=True, help="a run launched with `run --submit-only`; attaches to each of its jobs and writes the reports")
     a.add_argument("--jobs", type=int, default=2, help="concurrent attaches (max 2)")
     a.add_argument("--reattach", action="store_true", help="attach again to jobs that already hold a usable report (the earlier report is archived)")
+    a.add_argument("--variant", help="needed only when the run has no run.json yet: the solver variant it was launched with")
+    e = sub.add_parser("restore")
+    e.add_argument("--run-id", required=True, help="rebuild this run's missing job directories from sim/brownout-top/launch-ledger/<run-id>.jsonl; nothing is launched")
+    e.add_argument("--variant", help="needed only when the run has no run.json yet")
+    a = sub.add_parser("adopt")
+    a.add_argument("--run-id", required=True)
+    a.add_argument("--variant", help="needed only when the run has no run.json yet: the solver variant the fleet jobs were launched with")
+    a.add_argument("--job-inputs", type=Path, required=True,
+                   help="directory holding <fleet job id>/netlist.cir + <fleet job id>/request.json as uploaded to the fleet (read from the job's S3 prefix inputs/), plus an optional index.json")
+    a.add_argument("--source-sha", required=True, help="the commit the adopted jobs were launched from")
+    a.add_argument("--abandon", action="append", help="record this fleet job of --job-inputs as abandoned (never attached); repeatable")
+    a.add_argument("--abandon-reason", default="staged on the fleet but never launched; the client that staged it is gone")
+    a.add_argument("--evidence", default="identity established from the job's uploaded inputs (netlist.cir + request.json read from its S3 prefix)")
+    a.add_argument("--launched-at", help="launch time of the batch when index.json gives none")
+    sim_common.add_capacity_wait_arg(a)
     x = sub.add_parser("probe")
     x.add_argument("--tag", required=True)
     x.add_argument("--variant", help="declared solver variant key (experiment.json solver_variants); default deck if omitted")
@@ -1451,7 +1993,8 @@ def main(argv: list[str]) -> int:
     k.add_argument("--limit-s", type=float, help="project against this per-job limit instead (e.g. the limit the fleet harness actually enforced); recorded with --limit-note")
     k.add_argument("--limit-note", help="where the --limit-s value comes from")
     args = ap.parse_args(argv)
-    return {"plan": cmd_plan, "run": cmd_run, "collect": cmd_collect, "probe": cmd_probe, "record": cmd_record, "selftest": cmd_selftest, "cost": cmd_cost}[args.cmd](args)
+    return {"plan": cmd_plan, "run": cmd_run, "collect": cmd_collect, "restore": cmd_restore, "adopt": cmd_adopt, "probe": cmd_probe, "record": cmd_record,
+            "selftest": cmd_selftest, "cost": cmd_cost}[args.cmd](args)
 
 
 if __name__ == "__main__":
