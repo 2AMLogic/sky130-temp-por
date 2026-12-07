@@ -105,6 +105,23 @@ and/or `corner-run.py` itself):
                           that keeps klt's exit code, report status, stderr
                           and request path for a stdout that was not a
                           usable report
+    preflight_evidence_store()/resolve_pinned_pdk()
+                          the gate every bespoke driver opens with (issue
+                          #654): fail closed on the evidence store unless the
+                          invocation records nothing, then resolve the pinned
+                          PDK or raise the one `--allow-pdk-mismatch` refusal
+    deck_record_id()/deck_evidence_paths()
+                          the record id a bespoke driver mints, and the five
+                          paths its record appends to, after refusing to reuse
+                          any (issue #654)
+    submit_deck_list()/store_deck_evidence()
+                          the two paired calls a deck-list driver's `main()`
+                          made around its own grading: submit + report check,
+                          then snapshot + store (issue #654)
+    deck_record_blocks()/deck_record_head()
+                          a deck-list record's `pdk`/`tools`/`batch` blocks
+                          with their archived attempts, and the head every
+                          bespoke driver's record opens with (issue #654)
 """
 
 from __future__ import annotations
@@ -124,6 +141,9 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
+
+import evidence_store
 
 BIN_DIR = Path(__file__).resolve().parent
 
@@ -1463,6 +1483,185 @@ def log_solver(log_text: str) -> str | None:
     """
     m = _SOLVER_RE.search(log_text)
     return m.group(1).strip() if m else None
+
+
+# --------------------------------------------------------------------------
+# the bespoke deck-list drivers' main() scaffold (issue #654)
+# --------------------------------------------------------------------------
+# `run_op_branch.py`, `run_pnp_mismatch.py` and `run_early_assert.py` each opened
+# `main()` with the same skeleton around their own campaign, and six hoists in
+# thirteen days (#319, #325, #350, #338, #314, #528; then #641) each rewrote the
+# lines that CALL the hoisted leaf, in every driver that had them.  The calls are
+# shared too now; a `main()` reads gate, build, dry-run, submit, grade, store,
+# record, with the per-campaign pieces inline between the shared calls.  What stays
+# in a driver is what differs outright: its dry-run print, its per-point loop, its
+# record's own keys and `links` names, and how it writes the record (`default=str`
+# on two of the three).
+
+
+def preflight_evidence_store(args) -> None:
+    """Fail closed on the evidence store before a run submits anything.
+
+    Skipped for the two invocations that record nothing -- `--dry-run` and a
+    `--probe` of one point -- which is the rule each driver's `main()` wrote out by
+    hand: new evidence goes to the artifact store and there is no fallback that
+    commits raw bytes (sim/README.md).  The store's own refusal passes through as
+    is; it already says why and exits.
+    """
+    if not (args.dry_run or args.probe):
+        evidence_store.preflight_or_exit()
+
+
+def resolve_pinned_pdk(args):
+    """The pinned PDK a run resolved, or the one refusal every pin guard raises.
+
+    `load_pin()` -> `resolve_pdk()` -> the `--allow-pdk-mismatch` gate, as
+    `corner-run.py` and four bespoke drivers wrote it.  The refusal is the text
+    `corner-run.py` raises for the same override -- the record states a mismatch
+    either way (`pdk.matches_pin`) -- so the hint cannot drift per driver again.
+    """
+    cr = load_corner_run()
+    pin = cr.load_pin()
+    pdk = cr.resolve_pdk(pin)
+    if not pdk.matches_pin and not args.allow_pdk_mismatch:
+        raise cr.HarnessError(
+            cr.pdk_mismatch_message(pdk, pin)
+            + "\n  or re-run with --allow-pdk-mismatch (the record will say so)"
+        )
+    return pdk
+
+
+def deck_record_id(suffix: str = "") -> tuple[str, dict, datetime]:
+    """Mint a bespoke driver's record id with the provenance it is minted from.
+
+    Returns ``(record_id, git_info, now)``: the ``<timestamp>-<short sha>`` id
+    (`open_run()`'s expression for the campaign runners), the `git_state()` the sha
+    came from -- the record's ``git`` block -- and the ``now`` its ``timestamp`` is
+    rendered from, so one call yields all three and they agree.  ``suffix`` is
+    appended to the id: `run_early_assert.py` names its grid that way.
+    """
+    git_info = load_corner_run().git_state()
+    now = datetime.now(timezone.utc)
+    return f"{now:%Y%m%d}-{now:%H%M%S}-{git_info['sha']}{suffix}", git_info, now
+
+
+class DeckEvidencePaths(NamedTuple):
+    """Where one deck-list record appends: `deck_evidence_paths()`'s result.
+
+    The identity it belongs to (``slug``, ``record_id``) rides with the paths, so the
+    helpers that store and that build the record's provenance take this one object.
+    """
+
+    slug: str
+    record_id: str
+    record_md: Path
+    record_json: Path
+    snapshot: Path
+    stage_dir: Path
+    art_manifest_path: Path
+
+
+def deck_evidence_paths(here: Path, slug: str, record_id: str) -> DeckEvidencePaths:
+    """The five paths one deck-list record appends to, after refusing to reuse any.
+
+    Under ``here`` (the driver's experiment directory): the committed ``.md`` and
+    ``.json`` record and the netlist snapshot; the store's stage directory, where the
+    raw per-point evidence stages in git-ignored scratch; and the artifact manifest
+    its store writes -- only the manifest and its summary are committed.  Any that
+    already exists aborts the run (`refuse_existing()`), checked in the order the
+    drivers listed them so a collision is told about the same path it always was.
+    Callable before or after a dry run: `run_early_assert.py` prints its plan first.
+    """
+    paths = DeckEvidencePaths(
+        slug=slug,
+        record_id=record_id,
+        record_md=here / "records" / f"{record_id}.md",
+        record_json=here / "records" / f"{record_id}.json",
+        snapshot=here / "netlist-snapshots" / f"{record_id}.spice",
+        stage_dir=evidence_store.stage_dir_for(slug, record_id),
+        art_manifest_path=evidence_store.manifest_path(slug, record_id),
+    )
+    refuse_existing((paths.record_md, paths.record_json, paths.snapshot,
+                     paths.stage_dir, paths.art_manifest_path))
+    return paths
+
+
+def submit_deck_list(submit_dir: Path, request: dict, files: dict[str, str],
+                     submit_msg: str, done_label: str) -> tuple[dict, dict[str, dict]]:
+    """Submit one `decks[]` request to the fleet and return its usable `(report, units)`.
+
+    `submit_prepared()` then `require_deck_report()`, the two calls every deck-list
+    driver made back to back: the run still ends after ONE submission when the fleet's
+    report cannot be graded, with what the fleet said in hand (issue #528).  A deck
+    request carries no `netlist`; its decks ride as `files`.
+    """
+    outcome = submit_prepared(submit_dir, None, request, submit_msg, done_label, files=files)
+    return require_deck_report(submit_dir, outcome)
+
+
+def store_deck_evidence(submit_dir: Path, run_dir: Path, repo_root: Path,
+                        paths: DeckEvidencePaths) -> tuple[Path, Path]:
+    """Snapshot the submit into the staged evidence, then store it; `(manifest, summary)`.
+
+    The order is the point: the request as submitted, klt's report and its stderr are
+    copied into the stage directory first (`snapshot_deck_request()`), and the staged
+    bytes go to the artifact store BEFORE anything is written under `sim/<experiment>/`
+    or `manifests/` -- on a store failure nothing is committed and the bytes stay for a
+    retry.  The store's own refusal passes through as is.
+    """
+    snapshot_deck_request(submit_dir, paths.stage_dir, run_dir, repo_root)
+    return evidence_store.store_or_exit(paths.slug, paths.record_id, paths.stage_dir)
+
+
+def deck_record_blocks(submit_dir: Path, run_dir: Path, repo_root: Path, pdk, report: dict, *,
+                       points, capacity_wait_s) -> tuple[dict, dict, dict]:
+    """A deck-list record's `pdk`, `tools` and `batch` blocks, after the submit.
+
+    `deck_list_record_blocks()` fed the attempts archived under ``submit_dir`` --
+    `attempt_messages()` reads a re-submit's `attemptN/` off the same three paths --
+    and the pin the ``pdk`` was resolved from (``pdk.pin``).  ``points`` stays a
+    keyword: a reader of the call site must be able to see WHICH of the runner's
+    result lists the per-point banners are read from.  An experiment's own claim
+    about its run is still added at the call site (`run_pnp_mismatch.py`'s
+    `sampling_method`), never here (issue #350 scope note).
+    """
+    return deck_list_record_blocks(
+        pdk,
+        pdk.pin,
+        report,
+        points=points,
+        capacity_wait_s=capacity_wait_s,
+        attempts=attempt_messages(submit_dir, run_dir, repo_root),
+    )
+
+
+def deck_record_head(record_id: str, now: datetime, args, *, slug: str, title: str, claim: str,
+                     provenance_source, statistical_convention: str) -> dict:
+    """The head of a bespoke driver's record: the keys all three wrote identically.
+
+    ``record_id``, ``timestamp``, ``author``, ``supersedes`` and the ``experiment``
+    block -- ``slug``, ``title``, ``claim``, the ``schematic`` provenance and its
+    source (a path relative to the repo root), and the statistical convention.
+    Returns the dict alone, so a driver's ``main()`` splats it into its own record
+    and keeps its per-campaign keys, and its own ``links`` key names, inline.  The
+    values are what the hand-written literals minted (the committed records are the
+    oracle), and the JSON is written ``sort_keys=True``, so a splat of this helper is
+    the same bytes.
+    """
+    return {
+        "record_id": record_id,
+        "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "author": args.author or load_corner_run().default_author(),
+        "supersedes": args.supersedes,
+        "experiment": {
+            "slug": slug,
+            "title": title,
+            "claim": claim,
+            "provenance": "schematic",
+            "provenance_source": str(provenance_source),
+            "statistical_convention": statistical_convention,
+        },
+    }
 
 
 def spiceinit_text(sim_dir: Path, *, disable: tuple[str, ...] = (), extra: tuple[str, ...] = (), by: str = "") -> str:

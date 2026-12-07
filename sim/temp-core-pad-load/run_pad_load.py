@@ -462,12 +462,8 @@ def run_probe(args, man: dict, pdk) -> int:
 def main(argv) -> int:
     args = parse_args(argv)
     man = load_manifest()
-    if not (args.dry_run or args.probe):
-        evidence_store.preflight_or_exit()
-    pin = cr.load_pin()
-    pdk = cr.resolve_pdk(pin)
-    if not pdk.matches_pin and not args.allow_pdk_mismatch:
-        raise cr.HarnessError(cr.pdk_mismatch_message(pdk, pin) + "\n  or re-run with --allow-pdk-mismatch")
+    sim_common.preflight_evidence_store(args)
+    pdk = sim_common.resolve_pinned_pdk(args)
     if args.probe:
         return run_probe(args, man, pdk)
     cases = man["cases"]
@@ -536,10 +532,10 @@ def main(argv) -> int:
     snap.mkdir(parents=True)
     (snap / "netlist.spice").write_text(deck)
     (snap / "request.json").write_text(json.dumps(req, indent=2) + "\n")
-    pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, {"klt_client": sim_common.klt_version()}, points=points,
+    pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pdk.pin, {"klt_client": sim_common.klt_version()}, points=points,
                                                  requests=[(report.get("environment") or {}).get("remote") or {}],
                                                  xschem_note=None)
-    fleet = observed_provenance(report, pin)
+    fleet = observed_provenance(report, pdk.pin)
     pdk_d.update(fleet)
     rec = {
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),

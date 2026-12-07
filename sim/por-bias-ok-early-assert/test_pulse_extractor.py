@@ -138,8 +138,9 @@ class RecordRendering(unittest.TestCase):
         src = Path(rea.__file__).read_text()
         self.assertIn('"ngspice": sim_common.fleet_ngspice(raw) if u else None', src,
                       "tools.fleet_ngspice is derived from this per-point banner (issue #297)")
-        self.assertIn('"json": str(rec_json.relative_to(REPO_ROOT))', src)
-        self.assertIn('"record": str(rec_md.relative_to(REPO_ROOT))', src)
+        # the two twin links, spelled off the evidence paths since issue #654
+        self.assertIn('"json": str(paths.record_json.relative_to(REPO_ROOT))', src)
+        self.assertIn('"record": str(paths.record_md.relative_to(REPO_ROOT))', src)
         self.assertNotIn("pdk_line", src)
         self.assertNotIn("import subprocess", src)
 

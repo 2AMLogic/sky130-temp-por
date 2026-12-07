@@ -20,7 +20,6 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +32,6 @@ NETLIST_DIR = REPO_ROOT / "design" / "netlist"
 BUILD_DIR = SIM_DIR / "build" / SLUG
 sys.path.insert(0, str(SIM_DIR / "bin"))
 sys.path.insert(0, str(HERE))
-import evidence_store  # noqa: E402
 import pulse_extractor  # noqa: E402
 import sim_common  # noqa: E402
 
@@ -242,18 +240,12 @@ def parse_args(argv):
 def main(argv) -> int:
     args = parse_args(argv)
     man = json.loads(MANIFEST.read_text())
-    if not (args.dry_run or args.probe):
-        evidence_store.preflight_or_exit()
-    pin = cr.load_pin()
-    pdk = cr.resolve_pdk(pin)
-    if not pdk.matches_pin and not args.allow_pdk_mismatch:
-        raise cr.HarnessError(cr.pdk_mismatch_message(pdk, pin) + "\n  or re-run with --allow-pdk-mismatch")
+    sim_common.preflight_evidence_store(args)
+    pdk = sim_common.resolve_pinned_pdk(args)
     if args.probe:
         return run_probe(args, pdk, man)
     points = build_points(args.grid, man)
-    git_info = cr.git_state()
-    now = datetime.now(timezone.utc)
-    record_id = f"{now:%Y%m%d}-{now:%H%M%S}-{git_info['sha']}-{args.grid}"
+    record_id, git_info, now = sim_common.deck_record_id(f"-{args.grid}")
     run_dir = BUILD_DIR / record_id
     run_dir.mkdir(parents=True, exist_ok=True)
     head = sim_common.netlist_tb_head(TESTBENCH, run_dir / "tb", pdk)
@@ -266,42 +258,36 @@ def main(argv) -> int:
         print(files[f"units/{points[0].point_id}/deck.spice"][:1500])
         print("(dry run: nothing submitted)")
         return 0
-    records_dir, snaps = HERE / "records", HERE / "netlist-snapshots"
-    stage = evidence_store.stage_dir_for(SLUG, record_id)
-    rec_md, rec_json, snap = records_dir / f"{record_id}.md", records_dir / f"{record_id}.json", snaps / f"{record_id}.spice"
-    sim_common.refuse_existing((rec_md, rec_json, snap, stage, evidence_store.manifest_path(SLUG, record_id)))
+    paths = sim_common.deck_evidence_paths(HERE, SLUG, record_id)
     sub = run_dir / "batch"
-    outcome = sim_common.submit_prepared(sub, None, request, f"{SLUG}: {len(points)} decks -> batch fleet", SLUG, files=files)
-    report, units = sim_common.require_deck_report(sub, outcome)
-    stage.mkdir(parents=True, exist_ok=True)
+    report, units = sim_common.submit_deck_list(sub, request, files, f"{SLUG}: {len(points)} decks -> batch fleet", SLUG)
+    paths.stage_dir.mkdir(parents=True, exist_ok=True)
     results = []
     for pt in points:
         wave = unit_wave(sub / "out", pt.point_id)
         g = grade(pt, wave, settle_seconds(man))
         u = units.get(pt.point_id)
         raw = sim_common.deck_streams(report, u) if u else "*** no unit returned"
-        (stage / f"{pt.point_id}.log").write_text(files[f"units/{pt.point_id}/deck.spice"] + "\n----- ngspice output -----\n" + raw[-20000:])
+        (paths.stage_dir / f"{pt.point_id}.log").write_text(files[f"units/{pt.point_id}/deck.spice"] + "\n----- ngspice output -----\n" + raw[-20000:])
         if wave:
-            (stage / f"{pt.point_id}.wave.dat").write_text(wave)
+            (paths.stage_dir / f"{pt.point_id}.wave.dat").write_text(wave)
         results.append({"point_id": pt.point_id, "process": pt.proc, "temperature_c": pt.temp_c, "rate_v_per_s": pt.rate,
                         "start": pt.start, "device": pt.device, "offset_mv": pt.offset_mv, "grade": g,
                         "ngspice": sim_common.fleet_ngspice(raw) if u else None,
                         "solver": sim_common.log_solver(raw) if u else None})
         print(f"{pt.point_id:<40} {g['class']:<17} bias_ok={vv(g.get('bias_ok_up_v'))} por_up={vv(g.get('por_up_v'))} pulses={g.get('pulse_count')}")
-    sim_common.snapshot_deck_request(sub, stage, run_dir, REPO_ROOT)
-    art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, stage)
-    snap.parent.mkdir(parents=True, exist_ok=True)
-    snap.write_text("\n".join(f"* ===== derived netlist, offset device {d} =====\n{b}\n" for d, b in body.items()) + ".end\n")
-    pdk_block, tools_block, batch_block = sim_common.deck_list_record_blocks(
-        pdk, pin, report, points=results, capacity_wait_s=args.wait_for_capacity,
-        attempts=sim_common.attempt_messages(sub, run_dir, REPO_ROOT))
+    art_manifest, art_summary = sim_common.store_deck_evidence(sub, run_dir, REPO_ROOT, paths)
+    paths.snapshot.parent.mkdir(parents=True, exist_ok=True)
+    paths.snapshot.write_text("\n".join(f"* ===== derived netlist, offset device {d} =====\n{b}\n" for d, b in body.items()) + ".end\n")
+    pdk_block, tools_block, batch_block = sim_common.deck_record_blocks(
+        sub, run_dir, REPO_ROOT, pdk, report, points=results, capacity_wait_s=args.wait_for_capacity)
     procs = sorted({p.proc for p in points})
     full = args.grid == "full"
     rec = {
-        "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),
-        "supersedes": args.supersedes, "grid": args.grid,
-        "experiment": {"slug": SLUG, "title": man["title"], "claim": man["claim"], "provenance": "schematic",
-                       "provenance_source": str(TESTBENCH.relative_to(REPO_ROOT)), "statistical_convention": man["statistical_convention"]},
+        **sim_common.deck_record_head(record_id, now, args, slug=SLUG, title=man["title"], claim=man["claim"],
+                                      provenance_source=TESTBENCH.relative_to(REPO_ROOT),
+                                      statistical_convention=man["statistical_convention"]),
+        "grid": args.grid,
         "pdk": pdk_block, "tools": tools_block, "backend": "batch", "batch": batch_block,
         "git": git_info,
         "matrix": {"process": procs, "temperature_c": sorted({p.temp_c for p in points}), "rate_v_per_s": sorted({p.rate for p in points}),
@@ -312,14 +298,14 @@ def main(argv) -> int:
                        "PILOT record at the single ss/-40C corner (where the mc14 pulse was seen) to bracket the pulse onset before the full grid; not a PVT claim")},
         "points": results, "verdict": verdict(results),
         "links": {"testbench": str(TESTBENCH.relative_to(REPO_ROOT)), "runner": str(Path(__file__).resolve().relative_to(REPO_ROOT)),
-                  "netlist_snapshot": str(snap.relative_to(REPO_ROOT)), "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
+                  "netlist_snapshot": str(paths.snapshot.relative_to(REPO_ROOT)), "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
                   "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
-                  "json": str(rec_json.relative_to(REPO_ROOT)), "record": str(rec_md.relative_to(REPO_ROOT))},
+                  "json": str(paths.record_json.relative_to(REPO_ROOT)), "record": str(paths.record_md.relative_to(REPO_ROOT))},
     }
-    records_dir.mkdir(parents=True, exist_ok=True)
-    rec_json.write_text(json.dumps(rec, indent=2, sort_keys=True, default=str) + "\n")
-    rec_md.write_text(render_md(rec))
-    print(f"record: {rec_md.relative_to(REPO_ROOT)}\nverdict: {rec['verdict']}")
+    paths.record_md.parent.mkdir(parents=True, exist_ok=True)
+    paths.record_json.write_text(json.dumps(rec, indent=2, sort_keys=True, default=str) + "\n")
+    paths.record_md.write_text(render_md(rec))
+    print(f"record: {paths.record_md.relative_to(REPO_ROOT)}\nverdict: {rec['verdict']}")
     return 0
 
 
