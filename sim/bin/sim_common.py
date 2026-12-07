@@ -1251,9 +1251,13 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
     return {"info": info, "points": pts}
 
 
-def _archive_attempt(d: Path) -> None:
-    """Move d's current report.json / klt.stderr / job.json into attemptN/ (N = the first free number): never overwritten."""
-    names = [n for n in ("report.json", "klt.stderr", "job.json") if (d / n).is_file()]
+def _archive_attempt(d: Path, keep_receipt: bool = False) -> None:
+    """Move d's current report.json / klt.stderr / job.json into attemptN/ (N = the first free number): never overwritten.
+
+    `keep_receipt` leaves `job.json` in place: an attach re-reads the same job, so its launch receipt must stay
+    reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.
+    """
+    names = [n for n in ("report.json", "klt.stderr", "job.json") if (d / n).is_file() and not (keep_receipt and n == "job.json")]
     if not names:
         return
     n = 1
@@ -1331,9 +1335,9 @@ def attach_submitted(d: Path, job_id: str) -> dict:
 
     Waits for the job (bounded by the request's own `batch.poll_timeout_s`) and writes its report as
     `report.json` exactly as the blocking submit would have; an earlier report of the job is archived
-    like a retry's. Returns `{"job_id", "exit", "status"}`.
+    like a retry's; the launch receipt (`job.json`) stays in place. Returns `{"job_id", "exit", "status"}`.
     """
-    _archive_attempt(d)
+    _archive_attempt(d, keep_receipt=True)
     cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
     say(f"[attach] {d.name}: fleet job {job_id}")
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)

@@ -881,11 +881,16 @@ class JobSplit(unittest.TestCase):
             (refused / "job.json").write_text(json.dumps({"status": "error", "error": {"code": "batch_no_capacity"}}))
             argv = []
 
-            def fake_attach(d, job_id):
+            real_attach = rb.sim_common.attach_submitted
+
+            def spy_attach(d, job_id):  # the real attach_submitted (archiving included); only klt itself is faked
                 argv.append((d, job_id))
-                (d / "report.json").write_text(json.dumps(self.USABLE))
-                return {"job_id": job_id, "exit": 0, "status": "pass"}
-            with mock.patch.object(rb, "BUILD", td), mock.patch.object(rb.sim_common, "attach_submitted", side_effect=fake_attach) as att, \
+                return real_attach(d, job_id)
+
+            def fake_klt(cmd, capture_output, text, timeout):
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(self.USABLE), "")
+            with mock.patch.object(rb, "BUILD", td), mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach) as att, \
+                    mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_klt), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(rb.main(["collect", "--run-id", "r1"]), 0)
                 self.assertEqual(sorted(a[1] for a in argv), sorted(ids.values()))
@@ -899,6 +904,7 @@ class JobSplit(unittest.TestCase):
                 self.assertIn("nothing to collect", out.getvalue())
                 rb.main(["collect", "--run-id", "r1", "--reattach"])
                 self.assertEqual(att.call_count, 6)
+                self.assertTrue(all((c["dir"] / "job.json").is_file() for c in calls))  # the receipt survives attach: re-collect stays reachable
             meta = json.loads((td / "r1" / "run.json").read_text())
             self.assertEqual([sorted(r["job_id"] for r in c["results"]) for c in meta["collects"]], [sorted(ids.values()), sorted(ids.values())])
             (td / "r2").mkdir()
