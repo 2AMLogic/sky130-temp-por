@@ -23,7 +23,10 @@ Three layers, innermost first:
   * each of the three runners driven in-process through ``main()`` to the point where it
     stops, with PDK resolution, git state, netlisting and the artifact store stubbed: a
     refusal after exactly ONE submission with nothing recorded, and a partial report
-    passed through to the campaign's own missing-unit policy.
+    passed through to the campaign's own missing-unit policy.  (Since issue #654 the
+    runners reach this check through ``sim_common.submit_deck_list()``, the submit and
+    the check in one helper; a run taken PAST the store is
+    ``test_sim_common_deck_scaffold.py``'s.)
 
 Stdlib only: no SPICE, no PDK, no fleet, no klt, no record or manifest written.
 
@@ -438,9 +441,14 @@ class NoRunnerParsesTheReportItselfTest(unittest.TestCase):
         self.assertEqual(found, set(RUNNERS))
 
     def test_every_runner_takes_the_shared_path_in_main(self):
+        """`main()` reaches the check through `submit_deck_list()` since issue #654 (the
+        submit and the report check it used to call back to back, in one helper), so
+        the shared call is what is counted here; `test_sim_common_deck_scaffold.py`
+        pins that helper to this one, and the two `drive()` cases above still verify
+        all three runners in-process."""
         for slug, (mod, _, _) in RUNNERS.items():
             with self.subTest(runner=slug):
-                self.assertEqual(self.main_body(mod).count("require_deck_report("), 1)
+                self.assertEqual(self.main_body(mod).count("submit_deck_list("), 1)
 
     def test_no_runner_reads_the_report_or_the_stderr_itself_after_the_submit(self):
         """The three former copies, by the text they were written in: an unguarded re-parse
