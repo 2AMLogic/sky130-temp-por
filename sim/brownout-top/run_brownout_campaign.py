@@ -300,12 +300,34 @@ def job_label(job: dict) -> str:
     return job["job"] or job["tag"]
 
 
-def build_job_request(job: dict, req: dict, man: dict, backend: str, capacity_wait_s: float = 0) -> dict:
-    """The request's fleet request with the corner matrix cut down to one declared job.  Nothing else differs."""
+def build_job_request(job: dict, req: dict, man: dict, backend: str, capacity_wait_s: float = 0, waveform_max_bytes: int | None = None) -> dict:
+    """The request's fleet request with the corner matrix cut down to one declared job.  Nothing else differs.
+
+    ``waveform_max_bytes`` (``tightened_rerun.waveform_cap``, see ``waveform_cap_of``) adds klt's
+    ``options.waveform_max_bytes`` artifact-conversion cap; it is not part of the simulated deck.
+    """
     r = build_request(req, man, backend, capacity_wait_s)
     if job["job"] is not None:
         r["corners"] = {"process": [job["process"]], "supply_v": {"vset": list(man["corners"]["supply_v"])}, "temperature_c": list(job["temperatures_c"])}
+    if waveform_max_bytes is not None:
+        r["options"]["waveform_max_bytes"] = waveform_max_bytes
     return r
+
+
+def waveform_cap_of(man: dict, variant_key: str | None) -> int | None:
+    """``tightened_rerun.waveform_cap.bytes`` for the declared rerun variant; None for every other variant.
+
+    Only the rerun variant's fleet jobs carry the cap: the default deck's request and the local
+    probe stay byte-identical to the source record's.  A declared value that is not a positive
+    integer refuses before anything is submitted.
+    """
+    rr = man.get("tightened_rerun") or {}
+    cap = (rr.get("waveform_cap") or {}).get("bytes")
+    if cap is None or variant_key != rr.get("variant"):
+        return None
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+        raise SystemExit(f"tightened_rerun.waveform_cap.bytes must be a positive integer byte count (declared: {cap!r})")
+    return cap
 
 
 def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None,
@@ -318,7 +340,8 @@ def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capaci
     """
     d = job_dir(run_dir, req, job)
     res = sim_common.submit_prepared(
-        d, build_netlist(head, req, man, variant_key), build_job_request(job, req, man, "batch", capacity_wait_s),
+        d, build_netlist(head, req, man, variant_key),
+        build_job_request(job, req, man, "batch", capacity_wait_s, waveform_cap_of(man, variant_key)),
         f"{job_label(job)}: {len(job['corners'])} points -> batch fleet" + (" (launch only)" if submit_only else ""), job_label(job), submit_only=submit_only)
     return {"tag": req["tag"], "job": job["job"], **res}
 
@@ -791,6 +814,11 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
         mine = [corner_id(*c) for c in job["corners"]]
         _refuse_broken_partition(req, job, job_dir(run_dir, req, job), set(mine), claimed)
         row = {"job": job["job"], "pilot": job["pilot"], "corners": list(mine)}
+        if jobs[0]["job"] is not None:
+            # a split run: the cap this job's request was submitted under (tightened_rerun.waveform_cap;
+            # None = klt's default, every job launched before the declaration) -- read from the request, never assumed
+            rq = job_dir(run_dir, req, job) / "request.json"
+            row["waveform_max_bytes"] = (json.loads(rq.read_text()).get("options") or {}).get("waveform_max_bytes") if rq.is_file() else None
         res = sim_common.walk_request(
             req, run_dir, REPO_ROOT, job["corners"], row, st["t0"],
             grade=lambda wave, vf: bc.analyze(wave, vf, st, t_obs),
@@ -902,6 +930,11 @@ def _job_ids(x):
     return x
 
 
+def _cap_label(x) -> str:
+    """A job's ``options.waveform_max_bytes`` for display: ``4 GiB``; ``klt default`` when its request carried none (every job launched before tightened_rerun.waveform_cap)."""
+    return "klt default" if x is None else f"{x / 1024 ** 3:g} GiB"
+
+
 def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | None = None, variant: dict | None = None,
                      selected_tags: list[str] | None = None) -> dict:
     """Join the source (default-deck) record with this run's tightened points on (request tag, corner id).
@@ -976,6 +1009,7 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
             jm = [r for r in mine if r.get("tightened_job") == j["job"]]
             job_rows.append({"job": j["job"], "pilot": j.get("pilot"), "n_points": len(jm), "fleet_job_id": j.get("job_id"), "state": j.get("state"),
                              "elapsed_s": j.get("elapsed_seconds"), "outcome": j.get("outcome"), "earlier_attempts": j.get("failed_earlier_attempts") or [],
+                             "waveform_max_bytes": j.get("waveform_max_bytes"),
                              "not_covered": sum(r["tightened_outcome"] == "NOT_COVERED" for r in jm), "error": sum(r["tightened_outcome"] == "ERROR" for r in jm)})
         req_rows.append({"tag": tag, "selected": mine[0]["selected"], "n_points": len(mine),
                          "n_targets": sum(r["role"] == "target" for r in mine), "n_controls": sum(r["role"] == "control" for r in mine),
@@ -1051,12 +1085,12 @@ def render_comparison_md(cmp: dict) -> list[str]:
         if any(q.get("tightened_jobs") for q in cmp["requests"]):
             L.append("### Tightened fleet jobs (the declared split; one row per job)")
             L.append("")
-            L.append("| request | job | pilot | points | fleet job | state | elapsed (s) | fleet outcome | NOT_COVERED | ERROR | earlier attempts |")
-            L.append("|---|---|---|---|---|---|---|---|---|---|---|")
+            L.append("| request | job | pilot | points | fleet job | state | elapsed (s) | fleet outcome | wave cap | NOT_COVERED | ERROR | earlier attempts |")
+            L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
             for q in cmp["requests"]:
                 for j in q.get("tightened_jobs", ()):
                     L.append(f"| {q['tag']} | {j['job']} | {'yes' if j['pilot'] else 'no'} | {j['n_points']} | {j['fleet_job_id']} | {j['state']} | {fmt(j['elapsed_s'], '.0f')} | "
-                             f"{str(j['outcome'])[:60]} | {j['not_covered']} | {j['error']} | {len(j['earlier_attempts'])} |")
+                             f"{str(j['outcome'])[:60]} | {_cap_label(j.get('waveform_max_bytes'))} | {j['not_covered']} | {j['error']} | {len(j['earlier_attempts'])} |")
             L.append("")
     if c["changed"]:
         L.append("### Changed control points (source physical)")
@@ -1078,6 +1112,19 @@ def render_comparison_md(cmp: dict) -> list[str]:
         L.append(f"| {r['tag']} | {r['id']} | {role} | {r['default_outcome']} | {r['tightened_outcome']} | {r.get('default_physical')} -> {r['tightened_physical']} | {rt_s} | {r.get('tightened_job_id')} | {r['tightened_note']} |")
     L.append("")
     return L
+
+
+def groups_per_job_text(rec: dict) -> str:
+    """The ``groups_per_job`` a split run's submit batches used, for the record's Fleet-jobs line.
+
+    One value when every batch declared the same split; otherwise the first batch's and each later
+    batch's (a run is re-declared between its pilot and its remainder under ``tightened_rerun.sizing_rule``).
+    """
+    first = ((rec.get("matrix") or {}).get("job_split") or {}).get("groups_per_job")
+    later = sorted({(b.get("job_split") or {}).get("groups_per_job") for b in (rec.get("run_meta") or {}).get("retries") or []} - {None})
+    if not later or later == [first]:
+        return str(first)
+    return f"{first} in the first submit batch and {'/'.join(str(x) for x in later)} in the later one(s)"
 
 
 def render_md(rec: dict) -> str:
@@ -1112,7 +1159,7 @@ def render_md(rec: dict) -> str:
     if m.get("job_split"):
         supplies_per_group = len(m["supply_v"])
         supply_label = "supply" if supplies_per_group == 1 else "supplies"
-        L.append(f"- **Fleet jobs**: every request is submitted as declared jobs of at most {m['job_split']['groups_per_job']} (process, temperature) group(s), "
+        L.append(f"- **Fleet jobs**: every request is submitted as declared jobs of at most {groups_per_job_text(rec)} (process, temperature) group(s), "
                  f"{supplies_per_group} starting {supply_label} per group, "
                  f"per the operator ruling of 2026-12-06 (option a: fewer points per job, same tolerance; experiment.json `tightened_rerun.job_split`): "
                  f"{m.get('n_jobs_declared')} job(s) declared, {m.get('n_jobs_with_fleet_job')} reached the fleet, {m.get('n_jobs_timed_out', 0)} hit the whole-job limit. "
@@ -1120,6 +1167,10 @@ def render_md(rec: dict) -> str:
     sv = rec.get("solver_variant") or {}
     if sv.get("key", "default") != "default":
         L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); circuit, stimulus, windows, tmax, checker and physicality bounds unchanged. {sv.get('label', '')}")
+    wc = rec.get("waveform_cap")
+    if wc:
+        L.append(f"- **Waveform artifact cap**: `options.waveform_max_bytes` = {_cap_label(wc['bytes'])} ({wc['bytes']} B) on every job submitted after the declaration in experiment.json `tightened_rerun.waveform_cap`; "
+                 f"jobs launched before it ran under klt's default 1 GiB and are kept as they ran (per-job `wave cap` column below). A klt artifact-conversion cap, not part of the simulated deck: a rawfile over it is ERROR with the `waveform_too_large` diagnostic on record.")
     L.append("- **Statistical convention**: N/A (corner-matrix check)")
     L.append("- **PTAT/CTAT loading**: open (no output buffer exists); RESETn unloaded; no ideal bias/sensor substitution; committed XMN1 L=20 W=0.42, no diagnostic edits.")
     L.append("")
@@ -1146,12 +1197,14 @@ def render_md(rec: dict) -> str:
         L.append("## Per-job fleet submissions (the declared split)")
         L.append("Each request's 45 points are cut into declared jobs (one process corner x its temperatures x every starting supply). `job` is the declared job id, `pilot` marks a declared timing pilot job; an earlier attempt is a refused or failed submit that was archived, never overwritten.")
         L.append("")
-        L.append("| request | job | pilot | points | fleet job | instance | state | elapsed (s) | fleet outcome | netlist = report | earlier attempts |")
-        L.append("|---|---|---|---|---|---|---|---|---|---|---|")
+        L.append("| request | job | pilot | points | fleet job | instance | state | elapsed (s) | fleet outcome | wave cap | netlist = report | earlier attempts |")
+        L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
         for r in rec["requests"]:
             for j in r.get("jobs") or []:
                 L.append(f"| {r['tag']} | {j['job']} | {'yes' if j.get('pilot') else 'no'} | {len(j['corners'])} | {j.get('job_id')} | {j.get('instance_type')} | {j.get('state')} | {fmt(j.get('elapsed_seconds'), '.0f')} | "
-                         f"{str(j.get('outcome'))[:60]} | {j.get('netlist_matches_report')} | {len(j.get('failed_earlier_attempts') or [])} |")
+                         f"{str(j.get('outcome'))[:60]} | {_cap_label(j.get('waveform_max_bytes'))} | {j.get('netlist_matches_report')} | {len(j.get('failed_earlier_attempts') or [])} |")
+        L.append("")
+        L.append("`wave cap` is the `options.waveform_max_bytes` the job's request carried (`klt default` = 1 GiB, every job launched before `tightened_rerun.waveform_cap` was declared): a klt artifact-conversion cap, not part of the simulated deck.")
         L.append("")
     L.append("## Per-corner table")
     L.append("Columns: outcome; asserts = RESETn assertions after t0; req = required-to-assert (dwell below V_MUST); VDD@assert; t_assert/t_release (ms, absolute); baseline ok; Ibias delivered baseline / min / end (uA, = +id of XMPIB); IBIAS node baseline / min (V); max sample gap vs required (us); note = failure codes, else unresolved reasons or error class.")
@@ -1297,6 +1350,7 @@ def cmd_record(args) -> int:
     record = {
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
         "solver_variant": variant, "comparison": comparison, "cost_projections": cost_projections,
+        "waveform_cap": rerun.get("waveform_cap") if (rerun.get("variant") == variant["key"] and rerun.get("waveform_cap")) else None,
         "companion_of": (comparison or {}).get("source_record"),
         "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
         "pdk": pdk_d,

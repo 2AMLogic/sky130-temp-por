@@ -142,6 +142,21 @@ variant**, not a circuit change. The variant and the re-run set were committed i
   The deck, `timeout_s`, stimulus and checker are the request's, unchanged.
   Every point keeps its request tag and PVT identity and gains the job that ran
   it and that job's fleet id.
+* **Waveform artifact cap** (`tightened_rerun.waveform_cap`, declared
+  2026-12-07 before the remainder was submitted). One pilot point
+  (`cube_v1.2_h0.0001_f50000_r10000` tt/27 C/3.63 V, job `klt-sim-842feeea6ef0`)
+  converged in 273 s but wrote a 1.44 GB `waveform.raw` over klt's default
+  1 GiB `options.waveform_max_bytes`, so klt skipped the waveform conversion
+  and the point is ERROR (ungraded). Every job submitted after the declaration
+  carries `options.waveform_max_bytes = 4294967296` (4 GiB). It is a klt
+  artifact-conversion option: the simulated deck, solver, stimulus, windows,
+  checker and physicality bounds are unchanged, and `waveform_vectors`,
+  `save_vectors` and `waveform_decimate` are not used (they change what the
+  physicality and resolution rules read). The three pilot jobs ran under the
+  default cap and are kept as they ran; each job's request snapshot and the
+  record's per-job `wave cap` column say which cap it ran under. A rawfile
+  over the declared cap stays ERROR with the `waveform_too_large` diagnostic
+  on record; the cap is not raised again inside a run.
 
 ```bash
 # 1. pilot: ONLY the declared single-group timing jobs (job_split.pilot_groups), from a clean pushed commit.
@@ -197,7 +212,12 @@ skipped and said so; `--reattach` attaches again and archives the earlier
 report. `--retry-failed` refuses a run with launched-but-uncollected jobs, so
 no job is launched twice. The run directory is local to the host and worktree
 that submitted; from elsewhere, attach by hand with the same request:
-`klt sim <job dir>/request.json --backend batch --attach <job id> -o <job dir>/out --format json > <job dir>/report.json`.
+`klt sim <job dir>/request.json --backend batch --attach <job id> -o <job dir>/out --format json > <job dir>/report.json`,
+or rebuild the run directory (each job's `netlist.spice` and `request.json`
+from the same manifest, a `job.json` naming the fleet job id, and a `run.json`
+whose `source` is the commit the jobs were launched from) and let `collect`
+attach; `klt sim --job-status <job id>` says whether the fleet still holds the
+job. Nothing is re-launched either way.
 
 The record carries `comparison` in its JSON twin, with one row per declared point.
 Each row holds the request tag, PVT id, role (`target` = source NONPHYSICAL,
@@ -234,6 +254,7 @@ Spec/design are never edited to improve results; a failing cell is evidence.
 | `records/20261010-222928-0265c45-checker-selftest.md` | Checker self-test: 16/16 synthetic cases give the expected verdict. |
 | `records/20261011-214916-183a3fc.md` (+ `.json`) | #153 tightened-solver (`reltol2e-4`) **pilot**, a companion of `20261010-222529-41bde9f`. It is not the re-grade. Two pilot requests (`control`, `cube_v1.2_h0.0001_f50000_r10000`; jobs `klt-sim-c3ba332c37d3`, `klt-sim-fd2409da90fb`) hit the fleet's enforced 3600 s whole-job limit, and klt discarded every corner. Each request was first refused 5 times at the shared fleet's concurrency cap. The cost rule held the other 19 requests back. **ERROR 90, NOT_COVERED 855; no tightened point graded.** The per-point comparison covers all 945 points. |
 | `records/20261012-015426-2af9353-klu-pilot-timeout.md` | The two `reltol2e-4-klu` 45-point pilot jobs (`klt-sim-b97aa43a40fe`, `klt-sim-51ab91d6e2e6`), written up on 2026-12-06 from the builder's report on #153. Both hit the 3600 s limit with 0 / 45 corners. Not graded and not a result. No snapshot exists and the fleet no longer holds either job. |
+| `records/20261207-171525-6cb5dd6c.md` (+ `.json`) | #153 `reltol2e-4-klu` **pilot stage** (Progress item 2), companion of `20261010-222529-41bde9f`. The three declared single-group pilot jobs (`control__tt_-40c` `klt-sim-91dac7423753` 139 s, `cube_v1.2_h0.0001_f50000_r10000__tt_27c` `klt-sim-842feeea6ef0` 285 s, `recovery_v1.2_h0.0001_f2000_r100000__tt_-40c` `klt-sim-304b8d5271c3` 163 s) all returned inside the 3600 s limit. **PASS 4, NONPHYSICAL 4, ERROR 1 of 9 points graded; 936 NOT_COVERED.** Not the re-grade: the projection from these corners (ratio x1.30, 7 runners, 32 s overhead) puts every declared 3-group job under the limit (largest 1390 s). The jobs were launched from `b8e3aef2` on another host and attached here by id; the one ERROR is the 1.44 GB `waveform.raw` over klt's default 1 GiB cap (`tightened_rerun.waveform_cap`). |
 
 How to read the graded record:
 

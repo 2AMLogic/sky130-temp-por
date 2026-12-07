@@ -66,14 +66,14 @@
         "role": "testbench",
         "path": "sim/brownout-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:e97cf0aab523f0f645bb634450fed29a41eb34c2a6dc359d0872aec4ee7d7be0"
+        "content_hash": "sha256:e04fe4b1f4ab00cf5e5ef8be91cbb37cc856085817f0997793a64342ca1f6c5b"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/brownout-top/run_brownout_campaign.py",
         "passed": true,
-        "content_hash": "sha256:114c4c89875a5f84e4455c7fd78e35968a8184d00ab0316ad46105af8f314b74"
+        "content_hash": "sha256:0f1ef823444b8dcc8dda901126a3e3f9f455b591479d4281c3d712e638b3969e"
       },
       {
         "check": "present",
