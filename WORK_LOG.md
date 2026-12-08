@@ -22,7 +22,7 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **PR #660**: sim(brownout-top): record the reltol2e-4-klu pilot stage and declare the 4 GiB waveform artifact cap
 - **PR #658**: feat: split brown-out tightened rerun into declared fleet jobs
 - **Issue #659** (closed): brownout split harness: unreachable NOT_COVERED fallback and a diverged submit_failures duplicate
-- **Issue #651** (closed): sim: share the brown-out and glitch drivers' analyze_request walk through sim_common (57 identical lines, 4 lockstep edits in two days)
+- **Issue #651** (closed): sim: share the brown-out and glitch drivers' duplicated analyze_request walk through sim_common (57 identical lines, 4 lockstep edits in two days)
 - **PR #652**: chore(loom): resync installed Loom to v0.20.101
 - **PR #653**: refactor(sim): share the brown-out and glitch drivers' analyze_request walk through sim_common
 - **PR #655**: refactor(sim): share the deck-list drivers' main() scaffold
