@@ -713,14 +713,48 @@ def _run_json_from_ledger(run_id: str, run_dir: Path, man: dict, variant_key: st
 
 def restore_run(run_id: str, run_dir: Path, man: dict, variant_key: str, pdk=None) -> dict:
     """``restore_needed`` + ``restore_apply`` (the PDK and the testbench netlist are resolved only when something is to be rebuilt),
-    then ``restore_grades``: the stored grade caches and reports of jobs this run directory lacks."""
+    then ``restore_grades``: the stored grade caches and reports of jobs this run directory lacks, and
+    ``restore_cost_projections``: the run's committed pilot cost projections."""
     plan = restore_needed(run_id, run_dir, man, variant_key)
     if not plan:
         res = {"created": [], "events": len(ledger_read(run_id)), "run_json": None}
     else:
         res = restore_apply(run_id, run_dir, man, variant_key, tb_netlist_head(run_dir / "restore", pdk or cr.resolve_pdk(cr.load_pin())), plan)
     res["grades"] = restore_grades(run_id, run_dir, man, variant_key)
+    res["projections"] = restore_cost_projections(run_id, run_dir)
     return res
+
+
+def restore_cost_projections(run_id: str, run_dir: Path) -> list[str]:
+    """Copy a run's committed pilot cost projections from its records' netlist snapshots into a run directory that lacks them.
+
+    ``run --retry-failed`` submits no non-pilot job of a split run before a ``cost-projection-*.json`` exists in the run
+    directory, and ``record`` summarizes the ones it finds there.  A run directory rebuilt from the ledger on another host
+    holds none, while each record of the run copied them into ``netlist-snapshots/<record id>/``.  A record belongs to the
+    run when its ``run_meta.run_id`` and the projection's own ``run_id`` say so; a projection already in the run directory is
+    never replaced.  The file names copied; nothing is projected or launched.
+    """
+    copied = []
+    for rp in sorted((HERE / "records").glob("*.json")):
+        try:
+            rec = json.loads(rp.read_text())
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(rec, dict) or (rec.get("run_meta") or {}).get("run_id") != run_id:
+            continue
+        for cf in sorted((HERE / "netlist-snapshots" / rp.stem).glob("cost-projection-*.json")):
+            if (run_dir / cf.name).is_file():
+                continue
+            try:
+                own = json.loads(cf.read_text()).get("run_id")
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            if own != run_id:
+                continue
+            run_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(cf, run_dir / cf.name)
+            copied.append(cf.name)
+    return copied
 
 
 def pending_launches(run_id: str, run_dir: Path) -> list[str]:
@@ -793,6 +827,8 @@ def cmd_run(args) -> int:
             say(f"restored {len(restored['created'])} launched job(s) of run {run_id} from {_rel(ledger_path(run_id))} (fleet job ids from the ledger; nothing launched)")
         if restored["grades"]:
             say(f"fetched {len(restored['grades'])} stored grade cache(s) of run {run_id} from the fleet artifact store (their reports are here now; nothing launched)")
+        if restored["projections"]:
+            say(f"restored {len(restored['projections'])} pilot cost projection(s) of run {run_id} from its records' netlist snapshots")
         pending = pending_launches(run_id, run_dir)
         if pending:
             raise SystemExit(f"refusing to continue run {run_id}: {len(pending)} job(s) were launched with --submit-only and are not collected yet "
@@ -977,6 +1013,8 @@ def cmd_collect(args) -> int:
         say(f"restored {len(restored['created'])} launched job(s) of run {args.run_id} from {_rel(ledger_path(args.run_id))} (fleet job ids from the ledger; nothing launched)")
     if restored["grades"]:
         say(f"fetched {len(restored['grades'])} stored grade cache(s) of run {args.run_id} from the fleet artifact store (cited in the launch ledger; nothing attached)")
+    if restored["projections"]:
+        say(f"restored {len(restored['projections'])} pilot cost projection(s) of run {args.run_id} from its records' netlist snapshots")
     meta = json.loads(rp.read_text())
     if meta.get("submit_mode") != "submit-only":
         raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
@@ -1221,6 +1259,8 @@ def cmd_restore(args) -> int:
         print(f"  restored {key}: fleet job {jobs[key]['fleet_job_id']}")
     for key in res["grades"]:
         print(f"  fetched grade cache {key}")
+    for name in res["projections"]:
+        print(f"  restored pilot cost projection {name}")
     return 0
 
 
@@ -2242,6 +2282,8 @@ def cmd_record(args) -> int:
     if restored["created"] or restored["grades"]:
         say(f"restored {len(restored['created'])} job director(y/ies) and fetched {len(restored['grades'])} stored grade cache(s) of run {args.run_id} "
             f"from {_rel(ledger_path(args.run_id))} (nothing launched, nothing attached)")
+    if restored["projections"]:
+        say(f"restored {len(restored['projections'])} pilot cost projection(s) of run {args.run_id} from its records' netlist snapshots")
     meta = json.loads(rp.read_text())
     if run_variant is not None and variant_key != run_variant:
         raise SystemExit(f"run {args.run_id} was submitted with solver variant '{run_variant}', not '{variant_key}'")

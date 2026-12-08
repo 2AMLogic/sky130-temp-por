@@ -280,7 +280,11 @@ records a fleet job that will never be collected (staged but never launched) and
 writes nothing for it, so the job is submitted afresh by the next
 `run --retry-failed`. Neither command launches anything. The record cites the
 ledger (path, sha256, event counts, each job's launch standing, refusals,
-abandoned fleet jobs).
+abandoned fleet jobs). The run's committed pilot cost projections come back
+too: a record of the run (`run_meta.run_id`) copied them into its netlist
+snapshot, and `restore` copies each one the run directory lacks back in, so
+`--retry-failed` finds the projection its cost rule requires and `record`
+summarizes it.
 
 **Grade cache** (`collect --grade`). A 9-point tightened job brings home 6-14 GiB of
 waveform (`waveform.raw` and `waveform.raw.json` per corner) and the whole run is

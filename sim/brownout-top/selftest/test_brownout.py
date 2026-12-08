@@ -1313,6 +1313,38 @@ class LaunchLedger(unittest.TestCase):
             JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
         self.assertIn("cost projection", str(cm.exception))
 
+    def test_restore_brings_back_the_runs_committed_cost_projections(self):
+        """A run directory rebuilt from the ledger lacks the pilot projection `--retry-failed` requires; the run's own record holds it."""
+        JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only"])
+        here = self.td / "here"
+        (here / "records").mkdir()
+        (here / "records" / "20261207-171525-abc1234.json").write_text(json.dumps({"record_id": "20261207-171525-abc1234", "run_meta": {"run_id": "r1"}}))
+        snap = here / "netlist-snapshots" / "20261207-171525-abc1234"
+        snap.mkdir(parents=True)
+        proj = {"run_id": "r1", "scope": "jobs", "limit_s": 3600, "projection": []}
+        (snap / "cost-projection-20261207-170507.json").write_text(json.dumps(proj))
+        (snap / "cost-projection-20261207-170508.json").write_text(json.dumps({**proj, "run_id": "r0"}))  # misfiled under this run's record: not this run's
+        (snap / "run.json").write_text("{}")  # the snapshot holds more than projections
+        (here / "records" / "20261011-214916-abc1234.json").write_text(json.dumps({"record_id": "20261011-214916-abc1234", "run_meta": {"run_id": "r0"}}))
+        (here / "records" / "damaged.json").write_text("{not json")  # said nothing about: skipped, not fatal
+        other = here / "netlist-snapshots" / "20261011-214916-abc1234"
+        other.mkdir(parents=True)
+        (other / "cost-projection-20261011-214812.json").write_text(json.dumps({**proj, "run_id": "r0"}))
+        HEAD = mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD)
+        rc, out = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=HEAD)
+        self.assertEqual(rc, 0)
+        self.assertIn("restored pilot cost projection cost-projection-20261207-170507.json", out)
+        self.assertEqual([p.name for p in (self.td / "r1").glob("cost-projection-*.json")], ["cost-projection-20261207-170507.json"])
+        self.assertEqual(json.loads((self.td / "r1" / "cost-projection-20261207-170507.json").read_text()), proj)
+        # a projection already in the run directory is never replaced, and nothing is said the second time
+        (self.td / "r1" / "cost-projection-20261207-170507.json").write_text("kept")
+        rc, out = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=HEAD)
+        self.assertEqual((rc, "restored pilot cost projection" in out, (self.td / "r1" / "cost-projection-20261207-170507.json").read_text()), (0, False, "kept"))
+        # the retry that needed it no longer stops at the missing projection: only the pending launches refuse
+        with self.assertRaises(SystemExit) as cm:
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
+        self.assertIn("a retry would launch them twice", str(cm.exception))
+
     def test_restore_refuses_a_deck_the_manifest_no_longer_reproduces(self):
         JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only"])
         p = self.td / "here" / "launch-ledger" / "r1.jsonl"
