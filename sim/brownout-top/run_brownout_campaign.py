@@ -649,11 +649,15 @@ def _run_json_from_ledger(run_id: str, run_dir: Path, man: dict, variant_key: st
 
 
 def restore_run(run_id: str, run_dir: Path, man: dict, variant_key: str, pdk=None) -> dict:
-    """``restore_needed`` + ``restore_apply``; resolves the PDK and netlists the testbench only when something is to be rebuilt."""
+    """``restore_needed`` + ``restore_apply`` (the PDK and the testbench netlist are resolved only when something is to be rebuilt),
+    then ``restore_grades``: the stored grade caches and reports of jobs this run directory lacks."""
     plan = restore_needed(run_id, run_dir, man, variant_key)
     if not plan:
-        return {"created": [], "events": len(ledger_read(run_id)), "run_json": None}
-    return restore_apply(run_id, run_dir, man, variant_key, tb_netlist_head(run_dir / "restore", pdk or cr.resolve_pdk(cr.load_pin())), plan)
+        res = {"created": [], "events": len(ledger_read(run_id)), "run_json": None}
+    else:
+        res = restore_apply(run_id, run_dir, man, variant_key, tb_netlist_head(run_dir / "restore", pdk or cr.resolve_pdk(cr.load_pin())), plan)
+    res["grades"] = restore_grades(run_id, run_dir, man, variant_key)
+    return res
 
 
 def pending_launches(run_id: str, run_dir: Path) -> list[str]:
@@ -724,6 +728,8 @@ def cmd_run(args) -> int:
         restored = restore_run(run_id, run_dir, man, variant_key, pdk)
         if restored["created"]:
             say(f"restored {len(restored['created'])} launched job(s) of run {run_id} from {_rel(ledger_path(run_id))} (fleet job ids from the ledger; nothing launched)")
+        if restored["grades"]:
+            say(f"fetched {len(restored['grades'])} stored grade cache(s) of run {run_id} from the fleet artifact store (their reports are here now; nothing launched)")
         pending = pending_launches(run_id, run_dir)
         if pending:
             raise SystemExit(f"refusing to continue run {run_id}: {len(pending)} job(s) were launched with --submit-only and are not collected yet "
@@ -878,6 +884,8 @@ def cmd_collect(args) -> int:
     restored = restore_run(args.run_id, run_dir, man, variant_key)
     if restored["created"]:
         say(f"restored {len(restored['created'])} launched job(s) of run {args.run_id} from {_rel(ledger_path(args.run_id))} (fleet job ids from the ledger; nothing launched)")
+    if restored["grades"]:
+        say(f"fetched {len(restored['grades'])} stored grade cache(s) of run {args.run_id} from the fleet artifact store (cited in the launch ledger; nothing attached)")
     meta = json.loads(rp.read_text())
     if meta.get("submit_mode") != "submit-only":
         raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
@@ -905,6 +913,7 @@ def cmd_collect(args) -> int:
         print(f"nothing to collect for run {args.run_id}")
         return 0
     say(f"attaching to {len(units)} fleet job(s) of run {args.run_id}; klt waits for each, nothing is launched")
+    graded: list[tuple[dict, dict, dict]] = []  # (request, job, graded event): stored together once every attach has returned
 
     def attach(u):
         res = sim_common.attach_submitted(u[0], u[1])
@@ -918,11 +927,16 @@ def cmd_collect(args) -> int:
             if g is None:
                 say(f"[skip]   {u[0].relative_to(run_dir)}: " + ("no usable report to grade" if not sim_common.report_usable(u[0] / "report.json") else "already graded for this report"))
             else:
-                ledger_append(args.run_id, g)
+                gev = ledger_append(args.run_id, g)
+                graded.append((u[2], u[3], gev))
                 say(f"[graded] {u[0].relative_to(run_dir)}: " + ", ".join(f"{k} {n}" for k, n in g["outcomes"].items())
                     + f"; {g['waveform_files_pruned']} waveform file(s) ({g['waveform_bytes_pruned'] / 1024 ** 3:.2f} GiB) dropped after grading")
         return res
     results = sim_common.fan_out(attach, units, args.jobs, label=lambda u: str(u[0].relative_to(run_dir)))
+    if graded:
+        # what was kept of each job leaves this host: a step that ends here no longer takes the grades with it
+        st = store_grades(args.run_id, graded, run_dir)
+        say(f"[stored] {st['jobs']} graded job(s) in the fleet artifact store under {_rel(st['manifest'])}; each cited in the launch ledger ({STORE_EVENT})")
     old = json.loads((run_dir / "run.json").read_text())
     old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results})
     (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
@@ -1094,10 +1108,12 @@ def cmd_restore(args) -> int:
     res = restore_run(args.run_id, run_dir, man, variant_key)
     jobs = ledger_jobs(args.run_id)
     print(f"run {args.run_id}: {res['events']} ledger event(s) over {len(jobs)} declared job(s); rebuilt {len(res['created'])} job director(y/ies) "
-          f"under {run_dir} from {_rel(ledger_path(args.run_id))}; {len(pending_launches(args.run_id, run_dir))} launched and not collected "
-          f"(`collect --run-id {args.run_id}` attaches to them); nothing launched")
+          f"and fetched {len(res['grades'])} stored grade cache(s) under {run_dir} from {_rel(ledger_path(args.run_id))}; "
+          f"{len(pending_launches(args.run_id, run_dir))} launched and not collected (`collect --run-id {args.run_id}` attaches to them); nothing launched")
     for key in res["created"]:
         print(f"  restored {key}: fleet job {jobs[key]['fleet_job_id']}")
+    for key in res["grades"]:
+        print(f"  fetched grade cache {key}")
     return 0
 
 
@@ -1414,6 +1430,106 @@ def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> di
             "outcomes": _outcome_counts(res["points"]), "cache": _rel(cache / GRADE_CACHE_NAME),
             "waveform_files_pruned": len(pruned), "waveform_bytes_pruned": sum(x["bytes"] for x in pruned)}
 
+STORE_EVENT = "grade_stored"
+
+
+def store_grades(run_id: str, graded: list[tuple[dict, dict, dict]], run_dir: Path) -> dict | None:
+    """Put what ``collect --grade`` kept of each job into the fleet artifact store and cite it per job.
+
+    ``graded`` is ``[(request, job, graded ledger event), ...]``.  One NEW manifest per collect
+    (``manifests/artifacts/<slug>-<run-id>-graded-<UTC>.{manifest.json,summary.md}``; never merged into or edited
+    afterwards, so the committed evidence stays append-only) holds every job staged under its label:
+    ``graded.json``, each point's ``.log`` and trace, and the report the grade is bound to.  Each job then gets
+    a ``grade_stored`` event naming the manifest and its digest, the job's entry prefix in it and the sha256 of
+    every entry -- what ``restore_grades`` fetches on a host that never saw the waveforms.  The staged copy is
+    removed once it is stored.  None when nothing was graded.
+    """
+    if not graded:
+        return None
+    store_id = f"{run_id}-graded-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
+    stage = evidence_store.stage_dir_for(HERE.name, store_id)
+    for req, job, _ in graded:
+        dst = stage / job_label(job)
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in sorted((grade_cache_dir(run_dir) / job_label(job)).iterdir()):
+            if f.is_file():
+                shutil.copyfile(f, dst / f.name)
+        shutil.copyfile(job_dir(run_dir, req, job) / "report.json", dst / "report.json")
+    manifest, summary = evidence_store.store_or_exit(HERE.name, store_id, stage)
+    by_label: dict = {}
+    for e in json.loads(manifest.read_text()).get("entries", []):
+        parts = e["name"].split("/")
+        by_label.setdefault(parts[-2], {})[parts[-1]] = {"entry": e["name"], "sha256": e["sha256"]}
+    shutil.rmtree(stage)
+    manifest_sha = sim_common.file_sha256(manifest)
+    stored = []
+    for req, job, ev in graded:
+        label = job_label(job)
+        ent = by_label.get(label)
+        if not ent or "graded.json" not in ent or "report.json" not in ent:
+            raise SystemExit(f"{req['tag']}/{label}: {manifest.name} holds no complete grade for this job -- refusing to cite a store that lacks it")
+        stored.append(ledger_append(run_id, {"event": STORE_EVENT, "tag": req["tag"], "job": job["job"], "fleet_job_id": ev.get("fleet_job_id"), "graded_seq": ev["seq"],
+                                            "report_sha256": ev["report_sha256"], "klt_client": sim_common.klt_version(),
+                                            "store": {"id": store_id, "manifest": _rel(manifest), "summary": _rel(summary), "manifest_sha256": manifest_sha,
+                                                      "prefix": next(iter(ent.values()))["entry"].rsplit("/", 1)[0] + "/",
+                                                      "entries": {k: v["sha256"] for k, v in sorted(ent.items())}}}))
+    return {"id": store_id, "manifest": manifest, "summary": summary, "jobs": len(stored)}
+
+
+def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> list[str]:
+    """Fetch the stored grade caches this run directory lacks: the ``"<tag>/<job>"`` keys fetched.
+
+    A job whose latest ``graded`` event a ``grade_stored`` event answers, and whose report is not on disk (the
+    run directory was rebuilt here, or the job was graded on another host), gets its entries back from the
+    manifest the ledger cites: ``klt artifact get`` writes a file only when it re-hashes to the manifest digest,
+    and each file is hashed again against the ledger's own digest before it moves into the run's grade cache.
+    The report then goes back into the job directory, where ``_fresh_grade`` binds it to the grade.  A report
+    already on disk is never replaced: a cache that does not match it is the walk's to refuse.  A job graded
+    but never stored (the put failed, or it was graded before the store existed) is left alone: it has to be
+    attached and graded again.  Launches and attaches nothing.
+    """
+    declared = declared_units(man, variant_key)
+    fetched = []
+    for key, s in sorted(ledger_jobs(run_id).items()):
+        ev = (s.get("graded") or [None])[-1]
+        st = next((x for x in reversed(s.get(STORE_EVENT, [])) if x.get("graded_seq") == ev["seq"]), None) if ev else None
+        if st is None:
+            continue
+        req, job = declared[(s["tag"], s["job"])]
+        d = job_dir(run_dir, req, job)
+        if (d / "report.json").is_file():
+            continue
+        store = st["store"]
+        label = job_label(job)
+        manifest = REPO_ROOT / store["manifest"]
+        if sim_common.file_sha256(manifest) != store["manifest_sha256"]:
+            raise SystemExit(f"{key}: {store['manifest']} does not hash to the digest launch ledger {_rel(ledger_path(run_id))} recorded for it (seq {st['seq']}) -- "
+                             "refusing a changed manifest")
+        scratch = run_dir / "grade-fetch" / store["id"]
+        try:
+            evidence_store.fetch_run(manifest, scratch, store["prefix"])
+        except evidence_store.StoreError as err:
+            raise SystemExit(f"{key}: {err}") from err
+        got = scratch / store["prefix"]
+        files = {}
+        for name, sha in store["entries"].items():
+            p = got / name
+            if sim_common.file_sha256(p) != sha:
+                raise SystemExit(f"{key}: {store['manifest']}#{store['prefix']}{name} did not restore to the digest the launch ledger recorded -- refusing")
+            files[name] = p
+        cache = grade_cache_dir(run_dir) / label
+        shutil.rmtree(cache, ignore_errors=True)  # a stale cache: the report it was bound to is not the one restored
+        cache.mkdir(parents=True)
+        d.mkdir(parents=True, exist_ok=True)
+        for name, p in files.items():
+            # the report goes back to the job directory (the record stages its scrubbed twin itself); the cache holds what the record stages as-is
+            shutil.move(str(p), str(d / name if name == "report.json" else cache / name))
+        shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
+        if _fresh_grade(run_dir, label, d) is None:
+            raise SystemExit(f"{key}: the report restored from {store['manifest']} is not the one its stored grade is bound to -- refusing")
+        fetched.append(key)
+    return fetched
+
 
 def _outcome_counts(points: list[dict]) -> dict:
     n: dict = {}
@@ -1423,15 +1539,23 @@ def _outcome_counts(points: list[dict]) -> dict:
 
 
 def grade_cache_summary(run_id: str) -> dict | None:
-    """The ``graded`` events of a run's ledger as the record cites them; None when no job was graded as collected."""
-    ev = [e for e in ledger_read(run_id) if e["event"] == "graded"]
+    """The ``graded`` and ``grade_stored`` events of a run's ledger as the record cites them; None when no job was graded as collected."""
+    events = ledger_read(run_id)
+    ev = [e for e in events if e["event"] == "graded"]
     if not ev:
         return None
     per_job = {ledger_key(e["tag"], e.get("job")): {"fleet_job_id": e.get("fleet_job_id"), "outcomes": e.get("outcomes"), "waveform_files_pruned": e.get("waveform_files_pruned")} for e in ev}
+    stored = {ledger_key(e["tag"], e.get("job")): {k: (e.get("store") or {}).get(k) for k in ("id", "manifest", "manifest_sha256", "prefix")}
+              for e in events if e["event"] == STORE_EVENT and isinstance(e.get("store"), dict)}
     return {"jobs": list(per_job), "per_job": per_job,
             "waveform_files_pruned": sum(e.get("waveform_files_pruned") or 0 for e in ev),
             "waveform_bytes_pruned": sum(e.get("waveform_bytes_pruned") or 0 for e in ev),
             "outcomes": {k: sum((e.get("outcomes") or {}).get(k, 0) for e in ev) for k in OUTCOMES if any((e.get("outcomes") or {}).get(k) for e in ev)},
+            "store": {"jobs": sorted(stored), "manifests": sorted({v["manifest"] for v in stored.values() if v["manifest"]}), "per_job": stored,
+                      "basis": "collect --grade put what it kept of each job (rows, per-point .log and trace, the report) into the fleet artifact store under one new "
+                               "manifest per collect and cited it per job (`grade_stored`: manifest, its sha256, the job's entry prefix and digests); `restore` fetches a "
+                               "job's entries back, re-hashes them against the ledger and writes its report into the job directory, so a host that never saw the "
+                               "waveforms grades from the cache. A job graded but never stored is attached and graded again."},
             "basis": "collect --grade ran the record's own walk as each attach returned and kept each job's rows, per-point .log and trace "
                      "(run-local grade cache, read by `record` while fresh for the job's report sha256); the waveform files were then dropped "
                      "from the run directory. Each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle."}
@@ -1814,6 +1938,12 @@ def render_md(rec: dict) -> str:
                  f"as their attach returned and read back from the run's grade cache (fresh for each report's sha256): {oc}. After grading, {gc['waveform_files_pruned']} waveform "
                  f"file(s) ({gc['waveform_bytes_pruned'] / 1024 ** 3:.1f} GiB) were dropped from the run directory; the per-point `.log` and trace of every such point are in this "
                  "record's evidence, and each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle.")
+        gs = gc.get("store") or {}
+        if gs.get("jobs"):
+            L.append(f"- **Grades kept in the fleet artifact store**: {len(gs['jobs'])} job(s) ({', '.join(f'`{j}`' for j in gs['jobs'])}) under "
+                     f"{', '.join(f'`{m}`' for m in gs['manifests'])} (rows, per-point `.log` and trace, and the report each grade is bound to; one new manifest per "
+                     "collect, each job cited in the launch ledger by manifest digest and entry digests). A host that never saw the waveforms fetches a job's entries "
+                     "back, re-hashes them against the ledger and grades from them; a job graded but never stored is attached and graded again.")
     later = [(x.get("at_utc"), x.get("source") or {}, x.get("submitted_tags") or [], x.get("submitted_jobs") or [], x.get("job_split") or {}) for x in
              (rec.get("run_meta") or {}).get("retries") or [] if x.get("source")]
     if later:
@@ -1988,14 +2118,25 @@ def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
     man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
-    meta = json.loads((run_dir / "run.json").read_text())
-    run_variant = meta.get("solver_variant", "default")
-    variant_key = args.variant or run_variant or "default"
-    if variant_key != run_variant:
-        raise SystemExit(f"run {args.run_id} was submitted with solver variant '{run_variant}', not '{variant_key}'")
+    rp = run_dir / "run.json"
+    if not rp.is_file() and not ledger_read(args.run_id):
+        raise SystemExit(f"{rp} does not exist and run {args.run_id} has no launch ledger")
+    run_variant = json.loads(rp.read_text()).get("solver_variant", "default") if rp.is_file() else None
+    variant_key = args.variant or run_variant
+    if not variant_key:
+        raise SystemExit(f"give --variant when run {args.run_id} has no run.json yet")
     variant = variant_of(man, variant_key)
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
+    # a host that never saw this run grades it from the ledger and the grade store: the job directories and
+    # the stored grades are rebuilt here first (nothing is launched or attached)
+    restored = restore_run(args.run_id, run_dir, man, variant_key, pdk)
+    if restored["created"] or restored["grades"]:
+        say(f"restored {len(restored['created'])} job director(y/ies) and fetched {len(restored['grades'])} stored grade cache(s) of run {args.run_id} "
+            f"from {_rel(ledger_path(args.run_id))} (nothing launched, nothing attached)")
+    meta = json.loads(rp.read_text())
+    if run_variant is not None and variant_key != run_variant:
+        raise SystemExit(f"run {args.run_id} was submitted with solver variant '{run_variant}', not '{variant_key}'")
     gi = source_state()
     drift = deck_drift((meta.get("source") or {}).get("sha_full"), gi.get("sha_full"))
     sim_common.refuse_unrecordable(gi, drift, args.allow_dirty, args.allow_deck_drift)
@@ -2075,7 +2216,7 @@ def cmd_record(args) -> int:
         "absent_coverage": absent(man), "follow_on": Path(args.notes_file).read_text().strip() if args.notes_file else "",
         "links": {"testbench": "sim/brownout-top/testbench/tb_temp_por_brownout.sch", "manifest": "sim/brownout-top/experiment.json",
                   "driver": "sim/brownout-top/run_brownout_campaign.py", "checker": "sim/brownout-top/brownout_checker.py",
-                  "netlist_snapshots": f"sim/brownout-top/netlist-snapshots/{record_id}/", "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)), "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
+                  "netlist_snapshots": f"sim/brownout-top/netlist-snapshots/{record_id}/", "artifact_manifest": _rel(art_manifest), "artifact_summary": _rel(art_summary),
                   "json": f"sim/brownout-top/records/{record_id}.json", "record": f"sim/brownout-top/records/{record_id}.md"},
     }
     rec_dir.mkdir(parents=True, exist_ok=True)
