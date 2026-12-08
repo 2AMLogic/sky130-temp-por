@@ -4,13 +4,25 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Archives
 
+- [2026-10](work_log/WORK_LOG_2026-10.md)
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
 
 ## Entries
 
+### 2026-12-08
+
+- **PR #664**: sim(brownout-top): collect the adopted #153 jobs, store grades in the artifact store, launch 62 remainder jobs
+- **PR #663**: feat(brownout-top): launch ledger, cross-host restore/adopt and grade-as-collected for the tightened rerun
+- **PR #662**: chore(loom): resync installed Loom to v0.20.112
+
 ### 2026-12-07
 
+- **PR #661**: chore(loom): resync installed Loom to v0.20.108
+- **PR #660**: sim(brownout-top): record the reltol2e-4-klu pilot stage and declare the 4 GiB waveform artifact cap
+- **PR #658**: feat: split brown-out tightened rerun into declared fleet jobs
+- **Issue #659** (closed): brownout split harness: unreachable NOT_COVERED fallback and a diverged submit_failures duplicate
+- **Issue #651** (closed): sim: share the brown-out and glitch drivers' duplicated analyze_request walk through sim_common (57 identical lines, 4 lockstep edits in two days)
 - **PR #652**: chore(loom): resync installed Loom to v0.20.101
 - **PR #653**: refactor(sim): share the brown-out and glitch drivers' analyze_request walk through sim_common
 - **PR #655**: refactor(sim): share the deck-list drivers' main() scaffold
@@ -534,16 +546,4 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **Issue #103** (closed): CI: run the repo's existing self-checks (netlist export, checker selftests) on every push
 - **Issue #98** (closed): Record assembled temp_por_top supply-ramp behavior across rates and PVT
 - **Issue #82** (closed): T1 item 2: lay out por_comparator (21 devices) with the compose-cell recipe, DRC clean and LVS matched
-
-### 2026-10-08
-
-- **Issue #34** (closed): T1 item 2/10 continued: remaining bias_core device groups + full-cell assembly
-- **PR #91**: bias_core: wire all cross-block nets on met3-met5, LVS match 50/50 devices, 27/27 nets (#81)
-- **PR #87**: docs: block-level characterization report (T1 item 8)
-- **PR #83**: spec: ratify DR-003 via the two-key ceremony (operating temperature + supply rows only)
-- **Issue #81** (closed): bias_core: wire the nine remaining cross-block nets on the met3–met5 planes klayout-tools#2738 added (T1 items 4 and 11)
-- **Issue #64** (closed): bias_core: wire remaining cross-block nets (pg/pb/n2/na/nbtop/VREF/nokx) once layer-assignment tooling improves
-- **Issue #40** (closed): bias_core: full-cell assembly (compose all device-group sub-blocks)
-- **Issue #31** (closed): T1 item 8/10: aggregate a block-level characterization report
-- **Issue #78** (closed): Run the two-key ratification ceremony on DR-003 (target-spec table)
 
