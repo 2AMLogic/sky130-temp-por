@@ -1787,6 +1787,8 @@ class GradeStore(_GradedRun):
         with contextlib.ExitStack() as stack:
             for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI),
                       mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD),
+                      mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None),  # the fail-closed preflight has its own test; no broker on CI
+                      mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),  # $PDK_ROOT/sky130A is absent on CI
                       *store_patches, contextlib.redirect_stdout(out)]:
                 stack.enter_context(p)
             self.assertEqual(rb.cmd_record(ns), 0)
