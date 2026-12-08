@@ -1789,6 +1789,7 @@ class GradeStore(_GradedRun):
                       mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD),
                       mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None),  # the fail-closed preflight has its own test; no broker on CI
                       mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),  # $PDK_ROOT/sky130A is absent on CI
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"),  # restore_run -> _run_json_from_ledger shells out to `klt --version`; no klt on the self-checks runner
                       *store_patches, contextlib.redirect_stdout(out)]:
                 stack.enter_context(p)
             self.assertEqual(rb.cmd_record(ns), 0)
