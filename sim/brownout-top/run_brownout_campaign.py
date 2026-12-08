@@ -20,6 +20,9 @@ Subcommands
              own walk) and drops its waveform files from the run directory:
              the rows, per-point ``.log`` and trace stay in the run's grade
              cache, which ``record`` reads while it is fresh for the report.
+             A job the fleet reports Spot-reclaimed (``klt sim --job-status``)
+             is recorded from that status, not attached; ``run --retry-failed``
+             submits it again.  ``--only-job`` collects named jobs only.
   probe      ONE single-corner LOCAL request (``--backend local``): netlist /
              channel-name validation only, never a grid.
   record     grade every retrieved waveform with brownout_checker.py and write
@@ -465,8 +468,9 @@ def ledger_jobs(run_id: str) -> dict:
     Each row keeps every event of a kind and derives the job's standing: ``launches`` (``launched`` and
     ``adopted`` events, oldest launch first by the fleet's own launch time), ``refused``, ``collected``
     (by fleet job id), ``abandoned`` (by fleet job id), ``fleet_job_id`` (the current launch: None once
-    abandoned), ``pending`` (launched, not collected, not abandoned: a retry must not launch it twice)
-    and ``receipt_event`` (the event a restored ``job.json`` is written from).
+    abandoned), ``pending`` (launched, not collected, not abandoned: a retry must not launch it twice),
+    ``interrupted`` (the current launch ended by Spot reclamation, with the ``basis`` that says so) and
+    ``receipt_event`` (the event a restored ``job.json`` is written from).
     """
     out: dict = {}
     for e in ledger_read(run_id):
@@ -488,6 +492,10 @@ def ledger_jobs(run_id: str) -> dict:
         s["pending"] = bool(fid) and fid not in s.get("collected", {})
         last = [e for e in [*s["launches"], *s.get("refused", [])]]
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
+        # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
+        # batch_job_interrupted, after --reattach) or only the fleet's status (collect's job_status probe) records it
+        col = (s.get("collected", {}).get(fid) or [None])[-1] if fid else None
+        s["interrupted"] = {"fleet_job_id": fid, "basis": col.get("basis")} if (col or {}).get("state") == "interrupted" else None
     return out
 
 
@@ -505,7 +513,7 @@ def ledger_summary(run_id: str) -> dict | None:
         return {"tag": s["tag"], "job": s["job"], "fleet_job_id": s["fleet_job_id"], "launch_event": cur["event"] if cur else None,
                 "launched_at": cur.get("launched_at") if cur else None, "launch_source_sha": (cur.get("source") or {}).get("sha") if cur else None,
                 "launch_host": cur.get("host") if cur else None, "collected_at": col["at_utc"] if col else None, "collected_state": (col or {}).get("state"),
-                "pending": s["pending"], "n_launches": len(s["launches"]), "n_refused": len(s.get("refused", [])),
+                "interrupted": s["interrupted"], "pending": s["pending"], "n_launches": len(s["launches"]), "n_refused": len(s.get("refused", [])),
                 "abandoned": sorted(s.get("abandoned", {})), "last_event": s["events"][-1]["event"]}
 
     def refusal(e: dict) -> dict:
@@ -564,7 +572,60 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
                                   "status": res.get("status"), "state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"),
                                   "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
                                   "netlist_matches_report": sub is not None and sub == reported,
-                                  "corners_match": (got == mine) if got else None})
+                                  "corners_match": (got == mine) if got else None, "basis": REPORT_BASIS})
+
+
+#: How a ``collected`` event learned the job's state: from the report klt attached, or from the fleet's own
+#: ``status.json`` (``klt sim --job-status``) for a Spot-reclaimed job that never produced one.
+REPORT_BASIS = "report"
+JOB_STATUS_BASIS = "klt sim --job-status (the fleet reports the job interrupted; no report exists: the job never completed)"
+
+
+def ledger_interrupted(run_id: str, req: dict, job: dict, d: Path, job_id: str, status: dict) -> dict:
+    """Record a Spot-reclaimed launch as collected on the fleet's own word: its ``status.json``, read by ``job_status``.
+
+    The job produced no report and never will, so there is nothing to grade; an attach would only poll until
+    klt's ``batch.interrupted_grace_s`` runs out and then print what the status already says.  The event keeps the
+    status fields and the digest of the deck that was launched, and says it has no report (``basis``).
+    """
+    return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": job_id, "klt_exit": None,
+                                  "status": "interrupted", "state": status.get("state"), "elapsed_seconds": status.get("elapsed_seconds"), "report_status": None,
+                                  "netlist_sha256": sim_common.file_sha256(d / "netlist.spice"), "report_netlist_sha256": None,
+                                  "netlist_matches_report": None, "corners_match": None, "basis": JOB_STATUS_BASIS,
+                                  "fleet_status": {k: status.get(k) for k in ("job_id", "state", "terminal", "known_state", "detail", "started_at", "updated_at",
+                                                                              "elapsed_seconds", "stale", "stale_seconds")}})
+
+
+def interrupted_past_grace(status: dict, request: dict) -> bool:
+    """A fleet status that says ``interrupted`` and has not changed for longer than klt's interrupted grace.
+
+    klt keeps an attach polling a reclaimed job for ``batch.interrupted_grace_s`` (its default, 1800 s) in case the
+    fleet's reconcile relaunches it; past that window klt itself resubmits the job under a new id.  The age is
+    taken from the status's own ``updated_at`` (``stale_seconds`` when that does not parse).
+    """
+    if status.get("state") != "interrupted":
+        return False
+    try:
+        seen = datetime.strptime(status["updated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - seen).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        age = status.get("stale_seconds")
+    grace = (request.get("batch") or {}).get("interrupted_grace_s")
+    grace = grace if isinstance(grace, (int, float)) and not isinstance(grace, bool) else 1800.0
+    return isinstance(age, (int, float)) and not isinstance(age, bool) and age >= grace
+
+
+def report_interrupted(rp: Path) -> bool:
+    """A report that says the fleet reclaimed the job and no corner was observed: ``environment.remote.state`` ``interrupted``,
+    or every corner carrying klt's ``batch_job_interrupted`` diagnostic.  Such a report holds no result (the fleet's own
+    wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried."""
+    if not sim_common.report_usable(rp):
+        return False
+    rep = json.loads(rp.read_text())
+    if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
+        return True
+    corners = rep.get("corners") or []
+    return bool(corners) and all(any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics", [])) for c in corners)
 
 
 def declared_units(man: dict, variant_key: str | None) -> dict:
@@ -584,6 +645,8 @@ def restore_needed(run_id: str, run_dir: Path, man: dict, variant_key: str | Non
         ev = s.get("receipt_event")
         if ev is None or (ev["event"] == "refused" and ev.get("receipt") is None):
             continue  # nothing to attach to and no refusal receipt to keep: a blocking submit left nothing to restore
+        if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
+            continue  # a Spot-reclaimed launch recorded from the fleet's status: no report exists or will arrive, so there is nothing to attach to
         if (s["tag"], s["job"]) not in declared:
             raise SystemExit(f"launch ledger {ledger_path(run_id).name} names {key}, which the manifest does not declare -- refusing")
         req, job = declared[(s["tag"], s["job"])]
@@ -760,8 +823,29 @@ def cmd_run(args) -> int:
         if not units:
             raise SystemExit("--pilot matched no declared pilot job (tightened_rerun.job_split.pilot_groups)")
     if args.retry_failed:
-        units = [(r, j) for r, j in units if not sim_common.report_usable(job_dir(run_dir, r, j) / "report.json")]
-        say(f"retrying {len(units)} job(s) without a usable report (variant {variant_key}), capacity_wait_s={args.wait_for_capacity}")
+        retry, kept = [], []
+        standing = ledger_jobs(run_id)
+        for r, j in units:
+            # submitted again: no usable report (never launched, refused, abandoned), a launch the fleet reports
+            # Spot-reclaimed, or a report that says so (no corner observed)
+            key = ledger_key(r["tag"], j["job"])
+            s = standing.get(key) or {}
+            rp = job_dir(run_dir, r, j) / "report.json"
+            if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
+                retry.append((r, j, True))
+            elif report_interrupted(rp):
+                retry.append((r, j, True))
+            elif not sim_common.report_usable(rp):
+                if s.get("fleet_job_id") in s.get("collected", {}):
+                    kept.append(f"{key}: fleet job {s['fleet_job_id']} was collected before but holds no usable report here")  # attached again, never launched twice
+                else:
+                    retry.append((r, j, False))
+        units = [(r, j) for r, j, _ in retry]
+        n_reclaimed = sum(1 for _, _, x in retry if x)
+        say(f"retrying {len(units)} job(s) without a usable report (variant {variant_key}), capacity_wait_s={args.wait_for_capacity}"
+            + (f"; {n_reclaimed} of them Spot-reclaimed on their last launch" if n_reclaimed else ""))
+        for line in kept:
+            say(f"[kept]   {line}; `collect --run-id {run_id}` attaches to it again, a retry would launch it twice")
     deferred = []
     if split and any(not j["pilot"] for _, j in units):
         # the declared cost rule: pilot jobs are timed and EVERY job is projected against the
@@ -872,6 +956,13 @@ def cmd_collect(args) -> int:
     (a refused launch) and a job already collected are skipped and said so.  Each attach is recorded
     in the run's ``collects`` and in the launch ledger.  A run directory missing jobs the ledger says
     were launched (another host launched them) is rebuilt from the ledger first.
+
+    Before an attach the fleet is asked for the job's state (``klt sim --job-status``): a job Spot reclaimed
+    past klt's interrupted grace, which the fleet's reconcile has not relaunched, is recorded as collected
+    from that status and its receipt archived as the attempt it was -- an attach would only poll out the
+    grace to print the same state -- so ``run --retry-failed`` submits the declared job again.  ``--reattach``
+    attaches regardless.  ``--only-job`` narrows a collect to the named declared jobs, so a long run can be
+    collected in chunks whose grades are each stored (``--grade``) before the next chunk begins.
     """
     man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
@@ -893,6 +984,8 @@ def cmd_collect(args) -> int:
     if not receipts:
         raise SystemExit(f"no launch receipt (job.json) under {run_dir}")
     declared = {ledger_key(r["tag"], j["job"]): (r, j) for (r, j) in declared_units(man, meta.get("solver_variant")).values()}
+    if args.only_job and set(args.only_job) - {j["job"] for _, j in declared.values()}:
+        raise SystemExit(f"--only-job names no declared job of this manifest: {sorted(set(args.only_job) - {j['job'] for _, j in declared.values()})}")
     units = []
     for rpath in receipts:
         d = rpath.parent
@@ -907,6 +1000,8 @@ def cmd_collect(args) -> int:
             say(f"[skip]   {name}: already collected (--reattach attaches again)")
         elif name not in declared:
             raise SystemExit(f"{name}: a launch receipt for no declared job of this manifest -- refusing to attach an unknown job")
+        elif args.only_job and declared[name][1]["job"] not in args.only_job:
+            continue
         else:
             units.append((d, job_id, *declared[name]))
     if not units:
@@ -916,20 +1011,32 @@ def cmd_collect(args) -> int:
     graded: list[tuple[dict, dict, dict]] = []  # (request, job, graded event): stored together once every attach has returned
 
     def attach(u):
-        res = sim_common.attach_submitted(u[0], u[1])
-        ev = ledger_collected(args.run_id, u[2], u[3], u[0], res)
+        d, job_id, req, job = u
+        name = str(d.relative_to(run_dir))
+        if not args.reattach:
+            # the fleet's own word first: a job Spot reclaimed past klt's interrupted grace is recorded without an
+            # attach (which would only poll out that grace to print the same state); --reattach attaches regardless
+            status = sim_common.job_status(d, job_id)
+            if status and interrupted_past_grace(status, json.loads((d / "request.json").read_text())):
+                sim_common.archive_interrupted(d, status)
+                ev = ledger_interrupted(args.run_id, req, job, d, job_id, status)
+                say(f"[reclaimed] {name}: fleet job {job_id} was reclaimed by Spot {ev['elapsed_seconds']} s into its run and the fleet has not "
+                    "relaunched it; recorded in the launch ledger from `klt sim --job-status`, nothing attached -- `run --retry-failed` submits it again")
+                return {"job_id": job_id, "exit": None, "status": "interrupted", "reclaimed": True}
+        res = sim_common.attach_submitted(d, job_id)
+        ev = ledger_collected(args.run_id, req, job, d, res)
         if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
-            say(f"[warn]   {u[0].relative_to(run_dir)}: fleet job {u[1]} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
+            say(f"[warn]   {name}: fleet job {job_id} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
                 "against this job's deck and corner matrix (recorded in the launch ledger)")
         if args.grade:
             # the record's own walk, now, while the waveforms are here; what it keeps stays in the run's grade cache
-            g = grade_job(args.run_id, u[2], u[3], run_dir, man)
+            g = grade_job(args.run_id, req, job, run_dir, man)
             if g is None:
-                say(f"[skip]   {u[0].relative_to(run_dir)}: " + ("no usable report to grade" if not sim_common.report_usable(u[0] / "report.json") else "already graded for this report"))
+                say(f"[skip]   {name}: " + ("no usable report to grade" if not sim_common.report_usable(d / "report.json") else "already graded for this report"))
             else:
                 gev = ledger_append(args.run_id, g)
-                graded.append((u[2], u[3], gev))
-                say(f"[graded] {u[0].relative_to(run_dir)}: " + ", ".join(f"{k} {n}" for k, n in g["outcomes"].items())
+                graded.append((req, job, gev))
+                say(f"[graded] {name}: " + ", ".join(f"{k} {n}" for k, n in g["outcomes"].items())
                     + f"; {g['waveform_files_pruned']} waveform file(s) ({g['waveform_bytes_pruned'] / 1024 ** 3:.2f} GiB) dropped after grading")
         return res
     results = sim_common.fan_out(attach, units, args.jobs, label=lambda u: str(u[0].relative_to(run_dir)))
@@ -1718,7 +1825,8 @@ def _launch_text(l: dict | None) -> str:
     if not l.get("launch_event"):
         return "not launched" + (f", {l['n_refused']} refusal(s)" if l.get("n_refused") else "")
     return (f"{l['launch_event']} {l.get('launched_at') or 'time unknown'} from {l.get('launch_source_sha') or '?'}"
-            + (f", collected {l['collected_state']}" if l.get("collected_at") else ", not collected"))
+            + (", Spot-reclaimed, no result" if l.get("interrupted") and l.get("collected_at") else
+               f", collected {l['collected_state']}" if l.get("collected_at") else ", not collected"))
 
 
 def _cap_label(x) -> str:
@@ -2271,7 +2379,8 @@ def main(argv: list[str]) -> int:
     a = sub.add_parser("collect")
     a.add_argument("--run-id", required=True, help="a run launched with `run --submit-only`; attaches to each of its jobs and writes the reports")
     a.add_argument("--jobs", type=int, default=2, help="concurrent attaches (max 2)")
-    a.add_argument("--reattach", action="store_true", help="attach again to jobs that already hold a usable report (the earlier report is archived)")
+    a.add_argument("--reattach", action="store_true", help="attach again to jobs that already hold a usable report (the earlier report is archived); also attach to a job the fleet reports Spot-reclaimed")
+    a.add_argument("--only-job", action="append", help="attach only to this declared fleet job id (repeatable); the other launched jobs stay uncollected")
     a.add_argument("--variant", help="needed only when the run has no run.json yet: the solver variant it was launched with")
     a.add_argument("--grade", action="store_true",
                    help="grade each job as its attach returns (the record's own walk) and drop its waveform files from the run directory; "

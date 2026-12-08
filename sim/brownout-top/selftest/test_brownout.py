@@ -1285,6 +1285,8 @@ class LaunchLedger(unittest.TestCase):
             return real_attach(d, job_id)
 
         def fake_klt(cmd, capture_output, text, timeout):
+            if "--job-status" in cmd:  # collect asks the fleet for the job's state before it attaches
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"job_id": cmd[cmd.index("--job-status") + 1], "state": "done", "elapsed_seconds": 139}), "")
             report = {"status": "pass", "environment": {"remote": {"job_id": cmd[cmd.index("--attach") + 1], "state": "done", "elapsed_seconds": 139.0},
                                                         "netlist_sha256": hashlib.sha256((Path(cmd[2]).parent / "netlist.spice").read_bytes()).hexdigest()},
                       "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "pass"} for v in (2.97, 3.3, 3.63)]}
@@ -1334,6 +1336,231 @@ class LaunchLedger(unittest.TestCase):
                                                                "source": {"sha_full": "c" * 40}, "receipt": {"job_id": "klt-sim-z"}}) + "\n")
                 rb.restore_needed("r2", self.td / "r2", MAN, "reltol2e-4-klu")
         self.assertEqual(rb.restore_needed("r3", self.td / "nope", MAN, "reltol2e-4-klu"), [])  # no ledger: nothing to rebuild
+
+    RECLAIMED = "cube_v1.2_h0.0001_f50000_r10000__tt_27c"
+    RECLAIM_KEY = f"cube_v1.2_h0.0001_f50000_r10000/{RECLAIMED}"
+    RECLAIM_DETAIL = "spot reclamation notice received; job did not complete \u2014 re-run it"
+
+    def _pilots(self):
+        """A pilot submit-only run: the launch receipts (label -> fleet job id) and each job directory."""
+        calls = JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        return {c["label"]: json.loads((c["dir"] / "job.json").read_text())["job_id"] for c in calls}
+
+    @staticmethod
+    def _fleet(status_of):
+        """A fake klt for ``collect``: ``--job-status`` answered by ``status_of(job id)``, ``--attach`` as a job that ran to done."""
+        def fake_klt(cmd, capture_output, text, timeout):
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(status_of(cmd[cmd.index("--job-status") + 1])), "")
+            report = {"status": "pass", "environment": {"remote": {"job_id": cmd[cmd.index("--attach") + 1], "state": "done", "elapsed_seconds": 139.0},
+                                                        "netlist_sha256": hashlib.sha256((Path(cmd[2]).parent / "netlist.spice").read_bytes()).hexdigest()},
+                      "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "pass"} for v in (2.97, 3.3, 3.63)]}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(report), "")
+        return fake_klt
+
+    @staticmethod
+    def _done(jid):
+        return {"job_id": jid, "state": "done", "elapsed_seconds": 139}
+
+    def _reclaimed(self, age_s, **extra):
+        seen = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(seconds=age_s)
+        return {"state": "interrupted", "terminal": False, "detail": self.RECLAIM_DETAIL, "updated_at": seen.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "elapsed_seconds": 472, "stale": True, "stale_seconds": float(age_s), **extra}
+
+    def _collect(self, status_of, *flags):
+        argv, real_attach = [], rb.sim_common.attach_submitted
+
+        def spy_attach(d, job_id):  # the real attach_submitted; only klt itself is faked
+            argv.append(job_id)
+            return real_attach(d, job_id)
+
+        rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu", *flags],
+                             att=mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach),
+                             klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fleet(status_of)),
+                             tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        return rc, out, argv
+
+    def _retry(self):
+        """``run --retry-failed --submit-only`` with only klt faked: the real ``submit_prepared`` (archiving included), a new job id per launch."""
+        launched = []
+
+        def fake_klt(cmd, capture_output, text, timeout):
+            launched.append(Path(cmd[2]).parent.name)
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"schema_version": 1, "status": "submitted", "job_id": f"klt-sim-new-{len(launched)}"}), "")
+        stack, out = self._patches(klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_klt),
+                                   tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD), state=mock.patch.object(rb, "source_state", return_value=self.GI),
+                                   drift=mock.patch.object(rb, "deck_drift", return_value=[]), store=mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None))
+        with stack:
+            rc = rb.main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        return rc, out.getvalue(), launched
+
+    def test_a_spot_reclaimed_job_is_recorded_from_the_fleet_status_and_submitted_again(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        rc, out, attached = self._collect(lambda jid: self._reclaimed(3600, job_id=jid) if jid == gone else self._done(jid))
+        self.assertEqual(rc, 0)
+        self.assertEqual(sorted(attached), sorted(set(ids.values()) - {gone}))  # no attach: it would only poll out klt's grace to print the same state
+        self.assertIn(f"[reclaimed] {self.RECLAIM_KEY}: fleet job {gone} was reclaimed by Spot 472 s into its run", out)
+        d = self.td / "r1" / self.RECLAIM_KEY
+        # the receipt is archived as the attempt it was, the fleet's status beside it; the job directory is a never-submitted one again
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ["attempt1", "netlist.spice", "request.json"])
+        self.assertEqual(sorted(p.name for p in (d / "attempt1").iterdir()), ["fleet-status.json", "job.json"])
+        status = json.loads((d / "attempt1" / "fleet-status.json").read_text())
+        self.assertEqual((json.loads((d / "attempt1" / "job.json").read_text())["job_id"], status["state"]), (gone, "interrupted"))
+        self.assertEqual(rb.sim_common.attempt_messages(d, self.td / "r1", self.td),
+                         [f"fleet job {gone} interrupted: {self.RECLAIM_DETAIL} (472 s before the reclaim; {status['updated_at']}; no report: klt sim --job-status)"])
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched"] * 3 + ["collected"] * 3)
+        ev = next(e for e in events if e["event"] == "collected" and e["fleet_job_id"] == gone)
+        self.assertEqual((ev["state"], ev["elapsed_seconds"], ev["report_status"], ev["basis"], ev["fleet_status"]["detail"], ev["netlist_sha256"]),
+                         ("interrupted", 472, None, rb.JOB_STATUS_BASIS, self.RECLAIM_DETAIL, hashlib.sha256((d / "netlist.spice").read_bytes()).hexdigest()))
+        self.assertTrue(all(e["basis"] == rb.REPORT_BASIS for e in events if e["event"] == "collected" and e["fleet_job_id"] != gone))
+        jobs = rb.ledger_jobs("r1")
+        self.assertEqual((jobs[self.RECLAIM_KEY]["interrupted"], jobs[self.RECLAIM_KEY]["pending"], jobs[self.RECLAIM_KEY]["fleet_job_id"]),
+                         ({"basis": rb.JOB_STATUS_BASIS, "fleet_job_id": gone}, False, gone))
+        self.assertEqual(rb.ledger_summary("r1")["jobs"][self.RECLAIM_KEY]["interrupted"], jobs[self.RECLAIM_KEY]["interrupted"])
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])  # nothing a retry could launch twice
+        rc, out, submits = self._retry()
+        self.assertEqual((rc, submits), (0, [self.RECLAIMED]))  # the retry submits exactly the reclaimed job, under a new fleet job id
+        self.assertIn("retrying 1 job(s) without a usable report (variant reltol2e-4-klu), capacity_wait_s=600.0; 1 of them Spot-reclaimed on their last launch", out)
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-new-1")
+        self.assertTrue((d / "attempt1" / "fleet-status.json").is_file())  # the reclaimed attempt stays on record
+        s = rb.ledger_jobs("r1")[self.RECLAIM_KEY]
+        self.assertEqual(([e["fleet_job_id"] for e in s["launches"]], s["interrupted"], s["pending"]), ([gone, "klt-sim-new-1"], None, True))
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.RECLAIM_KEY])
+        with self.assertRaises(SystemExit) as cm:
+            self._retry()
+        self.assertIn(f"1 job(s) were launched with --submit-only and are not collected yet (first: {self.RECLAIM_KEY})", str(cm.exception))
+
+    def test_a_fresh_host_restores_nothing_for_a_reclaimed_launch_and_never_resubmits_a_collected_job(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        self._collect(lambda jid: self._reclaimed(3600, job_id=jid) if jid == gone else self._done(jid))
+        shutil.rmtree(self.td / "r1")  # the collecting host's run directory is gone; only the ledger survives
+        rc, out = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertIn("rebuilt 2 job director(y/ies)", out)  # the two collected jobs' receipts, so `collect` can attach again; the reclaimed launch has nothing to attach to
+        self.assertFalse((self.td / "r1" / self.RECLAIM_KEY).exists())
+        self.assertIn("2 launched and not collected", out)
+        with self.assertRaises(SystemExit) as cm:  # and until they are attached again, the retry guard holds on the ledger's word
+            self._retry()
+        self.assertIn("2 job(s) were launched with --submit-only and are not collected yet", str(cm.exception))
+        rc, out, attached = self._collect(self._done)
+        self.assertEqual(sorted(attached), sorted(set(ids.values()) - {gone}))
+        rc, out, launched = self._retry()  # the two are collected: never launched twice; the reclaimed job is submitted again
+        self.assertEqual((rc, launched), (0, [self.RECLAIMED]))
+        self.assertNotIn("[kept]", out)
+
+    def test_a_job_whose_attach_failed_is_attached_again_never_launched_twice(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        argv, real_attach = [], rb.sim_common.attach_submitted
+
+        def spy_attach(d, job_id):
+            argv.append(job_id)
+            return real_attach(d, job_id)
+
+        def flaky_klt(cmd, capture_output, text, timeout):  # one attach fails: klt prints no report, its envelope goes to stderr
+            if "--attach" in cmd and cmd[cmd.index("--attach") + 1] == gone:
+                return subprocess.CompletedProcess(cmd, 1, "", json.dumps({"error": {"code": "outdir_locked", "message": "owned by another run"}}))
+            return self._fleet(self._done)(cmd, capture_output, text, timeout)
+        rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu"],
+                             att=mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach),
+                             klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=flaky_klt),
+                             tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(sorted(argv), sorted(ids.values()))
+        ev = next(e for e in rb.ledger_read("r1") if e["event"] == "collected" and e["fleet_job_id"] == gone)
+        self.assertEqual((ev["state"], ev["basis"]), (None, rb.REPORT_BASIS))
+        rc, out, launched = self._retry()  # the job ran on the fleet; a retry attaches again rather than paying for it twice
+        self.assertEqual((rc, launched), (0, []))
+        self.assertIn(f"[kept]   {self.RECLAIM_KEY}: fleet job {gone} was collected before but holds no usable report here; `collect --run-id r1` attaches to it again, a retry would launch it twice", out)
+        rc, out, attached = self._collect(self._done)
+        self.assertEqual(attached, [gone])
+
+    def test_a_freshly_reclaimed_job_is_attached_and_reattach_attaches_regardless(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        rc, out, attached = self._collect(lambda jid: self._reclaimed(60, job_id=jid) if jid == gone else self._done(jid))
+        self.assertEqual(sorted(attached), sorted(ids.values()))  # inside klt's grace the attach waits for the fleet's reconcile, as klt designs it
+        self.assertNotIn("[reclaimed]", out)
+        self.assertTrue(all(e["basis"] == rb.REPORT_BASIS for e in rb.ledger_read("r1") if e["event"] == "collected"))
+        rc, out, attached = self._collect(lambda jid: self._reclaimed(3600, job_id=jid) if jid == gone else self._done(jid), "--reattach")
+        self.assertEqual(sorted(attached), sorted(ids.values()))  # past the grace too, when asked explicitly
+        self.assertNotIn("[reclaimed]", out)
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched"] * 3 + ["collected"] * 6)
+        self.assertTrue(all(not s["interrupted"] for s in rb.ledger_jobs("r1").values()))
+
+    def test_an_unknown_fleet_status_falls_back_to_the_attach(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        envelope = {"schema_version": 1, "error": {"command": "sim", "code": "batch_job_not_found", "message": "no batch job under jobs/"}}
+        rc, out, attached = self._collect(lambda jid: envelope if jid == gone else self._done(jid))
+        self.assertEqual(sorted(attached), sorted(ids.values()))  # klt's error envelope is "not known", never a state
+        self.assertNotIn("[reclaimed]", out)
+        self.assertTrue(all(e["basis"] == rb.REPORT_BASIS for e in rb.ledger_read("r1") if e["event"] == "collected"))
+
+    def test_a_report_that_says_reclaimed_is_submitted_again_and_kept_as_the_earlier_attempt(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        d = self.td / "r1" / self.RECLAIM_KEY
+
+        def attach_reclaimed(cmd, capture_output, text, timeout):  # the attach klt gives once its grace ran out: every corner batch_job_interrupted
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(self._reclaimed(60, job_id=cmd[cmd.index("--job-status") + 1])), "")
+            report = {"status": "error", "environment": {"remote": {"job_id": cmd[cmd.index("--attach") + 1], "state": "interrupted", "elapsed_seconds": 472.0}},
+                      "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": 27, "status": "error",
+                                   "diagnostics": [{"severity": "error", "code": "batch_job_interrupted", "message": "reclaimed"}]} for v in (2.97, 3.3, 3.63)]}
+            return subprocess.CompletedProcess(cmd, 4, json.dumps(report), "")
+        real_attach = rb.sim_common.attach_submitted
+        rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu"],
+                             att=mock.patch.object(rb.sim_common, "attach_submitted", side_effect=real_attach),
+                             klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=attach_reclaimed),
+                             tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertTrue(rb.report_interrupted(d / "report.json"))
+        s = rb.ledger_jobs("r1")[self.RECLAIM_KEY]
+        self.assertEqual((s["interrupted"], s["pending"]), ({"basis": rb.REPORT_BASIS, "fleet_job_id": gone}, False))
+        self.assertEqual(rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu"), [])  # its receipt is here; a report exists, so a fresh host restores it
+        rc, out, launched = self._retry()
+        self.assertEqual((rc, sorted(launched)), (0, sorted(ids)))  # a report that holds no result: submitted again (every job here), each report archived as the earlier attempt
+        self.assertEqual(sorted(p.name for p in (d / "attempt1").iterdir()), ["job.json", "klt.stderr", "report.json"])
+        self.assertEqual((json.loads((d / "attempt1" / "report.json").read_text())["environment"]["remote"]["state"],
+                          json.loads((d / "job.json").read_text())["job_id"].startswith("klt-sim-new-"), (d / "report.json").is_file()), ("interrupted", True, False))
+        self.assertIn("3 of them Spot-reclaimed on their last launch", out)
+
+    def test_collect_only_job_narrows_the_attach_and_leaves_the_rest_pending(self):
+        ids = self._pilots()
+        rc, out, attached = self._collect(self._done, "--only-job", "control__tt_-40c")
+        self.assertEqual((rc, attached), (0, [ids["control__tt_-40c"]]))
+        with self.assertRaises(SystemExit) as cm:
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--submit-only"])
+        self.assertIn("2 job(s) were launched with --submit-only and are not collected yet", str(cm.exception))
+        rc, out, attached = self._collect(self._done, "--only-job", self.RECLAIMED, "--only-job", "recovery_v1.2_h0.0001_f2000_r100000__tt_-40c")
+        self.assertEqual(sorted(attached), sorted(set(ids.values()) - {ids["control__tt_-40c"]}))
+        self.assertIn("control/control__tt_-40c: already collected", out)
+        with self.assertRaises(SystemExit) as cm:
+            self._collect(self._done, "--only-job", "no-such-job")
+        self.assertIn("--only-job names no declared job of this manifest: ['no-such-job']", str(cm.exception))
+
+    def test_interrupted_predicates(self):
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "report.json"
+            self.assertFalse(rb.report_interrupted(rp))
+            for rep, want in [({"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}, True),
+                              ({"environment": {"remote": {"state": "interrupted"}}, "corners": []}, True),
+                              ({"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}, {"diagnostics": [{"code": "batch_job_timeout"}]}]}, False),
+                              ({"corners": [{"diagnostics": [{"code": "batch_job_timeout"}]}]}, False), ({"corners": []}, False)]:
+                with self.subTest(rep=rep):
+                    rp.write_text(json.dumps(rep))
+                    self.assertEqual(rb.report_interrupted(rp), want)
+        self.assertTrue(rb.interrupted_past_grace(self._reclaimed(3600), {}))
+        self.assertFalse(rb.interrupted_past_grace(self._reclaimed(60), {}))
+        self.assertFalse(rb.interrupted_past_grace(self._done("x"), {}))
+        self.assertFalse(rb.interrupted_past_grace(dict(self._reclaimed(3600), state="running"), {}))
+        self.assertTrue(rb.interrupted_past_grace(self._reclaimed(3600, updated_at="not a time"), {}))  # stale_seconds when updated_at does not parse
+        self.assertTrue(rb.interrupted_past_grace(self._reclaimed(60), {"batch": {"interrupted_grace_s": 30}}))  # the request's own grace wins
+        self.assertFalse(rb.interrupted_past_grace(self._reclaimed(3600), {"batch": {"interrupted_grace_s": 7200}}))
+        self.assertFalse(rb.interrupted_past_grace(dict(self._reclaimed(60), updated_at=None, stale_seconds=None), {}))
 
     def _fleet_inputs(self, root, units, cap=True, timeout_s=7200):
         """Per fleet job, what klt uploaded: the deck and the runner-side request form; plus the S3 listing's index."""
