@@ -1442,7 +1442,8 @@ class LaunchLedger(unittest.TestCase):
             rb.ledger_append("run1", ev)
         ns = mock.Mock(run_id="run1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
         with mock.patch.object(rb, "BUILD", build), mock.patch.object(rb, "source_state", return_value=self.GI), \
-                mock.patch.object(rb, "deck_drift", return_value=[]), _fake_store():
+                mock.patch.object(rb, "deck_drift", return_value=[]), _fake_store(), \
+                mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD):  # record rebuilds the two launched jobs from the ledger first
             self.assertEqual(rb.cmd_record(ns), 0)
         rec = json.loads(next((here / "records").glob("*.json")).read_text())
         ll = rec["launch_ledger"]
@@ -1451,6 +1452,7 @@ class LaunchLedger(unittest.TestCase):
         self.assertEqual(ll["pending"], [f"{req['tag']}/{jobs[2]['job']}"])
         self.assertEqual(len(ll["sha256"]), 64)
         self.assertEqual(rec["run_meta"]["restored_from_ledger"]["host"], "h")
+        self.assertEqual(sorted(p.parent.name for p in (build / "run1").glob(f"{req['tag']}/*/job.json")), sorted(jobs[i]["job"] for i in (0, 2)))  # the launched and the adopted job, no other
         rows = {j["job"]: j for j in rec["requests"][0]["jobs"]}
         self.assertEqual((rows[jobs[0]["job"]]["launch"]["fleet_job_id"], rows[jobs[0]["job"]]["launch"]["collected_state"], rows[jobs[0]["job"]]["launch"]["pending"]),
                          ("klt-sim-1", "done", False))
@@ -1468,13 +1470,8 @@ class LaunchLedger(unittest.TestCase):
         self.assertEqual(rb._launch_text({"launch_event": None, "n_refused": 2}), "not launched, 2 refusal(s)")
 
 
-class GradeAsCollected(unittest.TestCase):
-    """``collect --grade``: a job is graded as its attach returns and its waveforms dropped; ``record`` reads the grade cache.
-
-    A 9-point tightened job brings home 6-14 GiB of waveform and the whole run is about 1 TiB, more than a
-    worker holds at once.  The record needs each waveform once, so the walk the record would run happens
-    at collect time and keeps what the record keeps of it (per-point ``.log`` and trace, the job's rows).
-    """
+class _GradedRun(unittest.TestCase):
+    """Fixture: one declared pilot job of a submit-only run, attached by a fake ``klt sim --attach`` that installs its artifacts."""
 
     GI = JobSplit.GI
     TAG = "cube_v1.2_h0.0001_f50000_r10000"
@@ -1499,14 +1496,59 @@ class GradeAsCollected(unittest.TestCase):
         self.label = rb.job_label(self.job)
         self.d = rb.job_dir(run_dir, self.req, self.job)
         self.d.mkdir(parents=True)
-        self.netlist = rb.build_netlist("* head\n.options method=gear trtol=50\n", self.req, MAN, "reltol2e-4-klu")
+        self.HEAD = "* head\n.options method=gear trtol=50\n"
+        self.netlist = rb.build_netlist(self.HEAD, self.req, MAN, "reltol2e-4-klu")
         (self.d / "netlist.spice").write_text(self.netlist)
         (self.d / "request.json").write_text(json.dumps(rb.build_job_request(self.job, self.req, MAN, "batch", 600, 2 ** 30), indent=2) + "\n")
         (self.d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-1"}))
         (run_dir / "run.json").write_text(json.dumps(
             {"run_id": "r1", "submit_mode": "submit-only", "solver_variant": "reltol2e-4-klu", "klt_client": "test", "source": {"dirty": False, "sha_full": "c" * 40},
              "job_split": {"groups_per_job": 1, "pilot_groups": rb.job_split_of(MAN)["pilot_groups"]}}))
+        # every receipt in a run directory has its launch event: what a host that never saw the directory rebuilds from
+        rb.ledger_append("r1", {"event": "launched", "tag": self.TAG, "job": self.job["job"], "fleet_job_id": "klt-sim-1", "solver_variant": "reltol2e-4-klu",
+                                "submit_mode": "submit-only", "capacity_wait_s": 600, "source": self.GI, "netlist_sha256": hashlib.sha256(self.netlist.encode()).hexdigest(),
+                                "request_sha256": rb.sim_common.file_sha256(self.d / "request.json"), "waveform_max_bytes": 2 ** 30, "launched_at": "2026-12-07T11:19:00Z",
+                                "receipt": json.loads((self.d / "job.json").read_text()), "refusal": None})
         self.art = self.d / "out" / "artifacts" / "tt_2p300V_27C"
+
+    class MemStore:
+        """In-memory stand-in for the fleet artifact store: entry names as klt declares them, the bytes as staged, a real manifest file
+        (under a private root: the repository's manifests/artifacts/ is committed evidence)."""
+
+        def __init__(self, root):
+            self.root, self.objects, self.fetches, self.stores = root, {}, [], []
+            self.manifest = self.summary = None
+
+        def store(self, bench, store_id, stage_dir):
+            self.stores.append((bench, store_id, stage_dir))
+            entries = [{"name": f"stage/{store_id}/{p.relative_to(stage_dir)}", "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                       for p in sorted(stage_dir.rglob("*")) if p.is_file()]
+            self.manifest = self.root / "manifests" / "artifacts" / f"{bench}-{store_id}.manifest.json"
+            self.summary = self.manifest.with_name(f"{bench}-{store_id}.summary.md")
+            self.manifest.parent.mkdir(parents=True, exist_ok=True)
+            self.manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}))
+            self.summary.write_text("summary\n")
+            self.objects[self.manifest.name] = {e["name"]: (stage_dir / e["name"].split(f"stage/{store_id}/")[1]).read_bytes() for e in entries}
+            return self.manifest, self.summary
+
+        def fetch(self, manifest, dest, prefix=None):
+            self.fetches.append((manifest.name, prefix))
+            n = 0
+            for name, data in self.objects[manifest.name].items():
+                if prefix and not name.startswith(prefix):
+                    continue
+                (dest / name).parent.mkdir(parents=True, exist_ok=True)
+                (dest / name).write_bytes(data)
+                n += 1
+            return n
+
+    def _store(self):
+        """The artifact store replaced by one ``MemStore`` per test (no broker, no klt), the stage under the test's own directory."""
+        if getattr(self, "ms", None) is None:
+            self.ms = self.MemStore(self.td)
+        return self.ms, [mock.patch.object(rb.evidence_store, "store_or_exit", side_effect=self.ms.store),
+                         mock.patch.object(rb.evidence_store, "fetch_run", side_effect=self.ms.fetch),
+                         mock.patch.object(rb.evidence_store, "stage_dir_for", side_effect=lambda bench, run_id: self.td / "stage" / run_id)]
 
     def _fake_attach(self, cmd, capture_output, text, timeout):
         """``klt sim --attach``: the job's report with its artifacts installed under the job directory, as klt leaves them."""
@@ -1525,11 +1567,23 @@ class GradeAsCollected(unittest.TestCase):
 
     def _collect(self, *flags):
         out = io.StringIO()
-        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"), \
-                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fake_attach), \
-                contextlib.redirect_stdout(out):
+        _, store_patches = self._store()
+        with contextlib.ExitStack() as stack:
+            for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fake_attach),
+                      *store_patches, contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
             rc = rb.main(["collect", "--run-id", "r1", *flags])
         return rc, out.getvalue()
+
+
+class GradeAsCollected(_GradedRun):
+    """``collect --grade``: a job is graded as its attach returns and its waveforms dropped; ``record`` reads the grade cache.
+
+    A 9-point tightened job brings home 6-14 GiB of waveform and the whole run is about 1 TiB, more than a
+    worker holds at once.  The record needs each waveform once, so the walk the record would run happens
+    at collect time and keeps what the record keeps of it (per-point ``.log`` and trace, the job's rows).
+    """
 
     def test_collect_grade_grades_each_attached_job_then_drops_its_waveforms(self):
         cache = self.td / "r1" / "graded" / self.label
@@ -1546,11 +1600,11 @@ class GradeAsCollected(unittest.TestCase):
         self.assertEqual(sorted(x.name for x in cache.iterdir()), ["graded.json", f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"])
         self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log"])  # the waveforms are gone; the deck and log stay
         events = rb.ledger_read("r1")
-        self.assertEqual([e["event"] for e in events], ["collected", "graded"])
-        self.assertEqual((events[1]["tag"], events[1]["job"], events[1]["fleet_job_id"], events[1]["report_sha256"]),
+        self.assertEqual([e["event"] for e in events], ["launched", "collected", "graded", "grade_stored"])
+        self.assertEqual((events[2]["tag"], events[2]["job"], events[2]["fleet_job_id"], events[2]["report_sha256"]),
                          (self.TAG, self.job["job"], "klt-sim-1", g["report_sha256"]))
-        self.assertEqual(events[1]["outcomes"], {"NOT_COVERED": 2, "PASS": 1})
-        self.assertEqual((events[1]["waveform_files_pruned"], events[1]["waveform_bytes_pruned"]), (2, (HERE / "recovery_ok.wave.json.gz").stat().st_size + len("binary rawfile\n")))
+        self.assertEqual(events[2]["outcomes"], {"NOT_COVERED": 2, "PASS": 1})
+        self.assertEqual((events[2]["waveform_files_pruned"], events[2]["waveform_bytes_pruned"]), (2, (HERE / "recovery_ok.wave.json.gz").stat().st_size + len("binary rawfile\n")))
         # the record reads the cache and stages the evidence it kept: the same point a fresh grade gives
         corners = self.td / "stage"
         res = rb.analyze_request(self.req, self.td / "r1", MAN, corners, write=True)
@@ -1561,10 +1615,10 @@ class GradeAsCollected(unittest.TestCase):
         staged = corners / self.label
         self.assertEqual(sorted(x.name for x in staged.iterdir()), [f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"])
         self.assertEqual((staged / f"{self.CORNER}.log").read_text(), (cache / f"{self.CORNER}.log").read_text())
-        # collecting again neither attaches nor grades anything twice
+        # collecting again neither attaches, grades nor stores anything twice
         rc, out = self._collect("--grade")
         self.assertIn("nothing to collect", out)
-        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["collected", "graded"])
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected", "graded", "grade_stored"])
 
     def test_a_stale_or_absent_cache_over_pruned_waveforms_refuses_instead_of_grading_error(self):
         self._collect("--grade")
@@ -1583,7 +1637,7 @@ class GradeAsCollected(unittest.TestCase):
         rc, out = self._collect()
         self.assertEqual((rc, rb.grade_cache_dir(self.td / "r1").exists()), (0, False))
         self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log", "waveform.raw", "waveform.raw.json.gz"])
-        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["collected"])
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected"])
 
     def test_record_cites_the_grade_cache(self):
         self._collect("--grade")
@@ -1601,6 +1655,158 @@ class GradeAsCollected(unittest.TestCase):
         md = next((self.td / "here" / "records").glob("*.md")).read_text()
         self.assertIn("graded as collected", md)
         self.assertIn(f"`{self.TAG}/{self.label}`", md.split("graded as collected")[1][:400])
+
+
+class GradeStore(_GradedRun):
+    """The grade cache outlives its host (issue #153: a run directory was lost at a host boundary three times).
+
+    ``collect --grade`` stores what it kept of each job -- rows, per-point ``.log`` and trace, the report -- in the
+    fleet artifact store under one new manifest and cites it per job (``grade_stored``).  A run directory rebuilt
+    from the ledger on another host fetches it back, so ``record`` grades from the cache there without attaching
+    again and no waveform is downloaded twice.
+    """
+
+    def _restore(self):
+        out = io.StringIO()
+        ms, store_patches = self._store()
+        with contextlib.ExitStack() as stack:
+            for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD),
+                      *store_patches, contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
+            rc = rb.main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        return rc, out.getvalue()
+
+    def _files(self, d):
+        return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob("*")) if p.is_file()}
+
+    def test_collect_grade_stores_each_graded_job_and_cites_it(self):
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertIn("1 graded job(s) in the fleet artifact store", out)
+        ms, (bench, store_id, stage), label = self.ms, self.ms.stores[0], self.label
+        self.assertEqual((bench, store_id.startswith("r1-graded-"), stage, self._files(stage)), (rb.HERE.name, True, self.td / "stage" / store_id, {}))  # the stage is scratch: gone once stored
+        cache = self.td / "r1" / "graded" / label
+        files = {p.name: rb.sim_common.file_sha256(p) for p in sorted(cache.iterdir())}
+        files["report.json"] = rb.sim_common.file_sha256(self.d / "report.json")
+        self.assertEqual(sorted(files), sorted([self.CORNER + ".log", self.CORNER + ".trace.csv.gz", "graded.json", "report.json"]))
+        self.assertEqual(sorted(ms.objects[ms.manifest.name]), sorted(f"stage/{store_id}/{label}/{n}" for n in files))
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched", "collected", "graded", "grade_stored"])
+        st = events[3]
+        self.assertEqual((st["tag"], st["job"], st["fleet_job_id"], st["graded_seq"], st["report_sha256"]), (self.TAG, self.job["job"], "klt-sim-1", 3, events[2]["report_sha256"]))
+        self.assertEqual((st["store"]["id"], st["store"]["manifest"], st["store"]["summary"]), (store_id, str(ms.manifest), str(ms.summary)))
+        self.assertEqual(st["store"]["manifest_sha256"], rb.sim_common.file_sha256(ms.manifest))
+        self.assertEqual(st["store"]["prefix"], f"stage/{store_id}/{label}/")
+        self.assertEqual(st["store"]["entries"], files)  # what the manifest says klt stored: the ledger never invents a digest
+        self.assertTrue(st["host"])
+        summary = rb.grade_cache_summary("r1")["store"]
+        self.assertEqual((summary["jobs"], summary["manifests"], summary["per_job"][f"{self.TAG}/{label}"]["prefix"]), ([f"{self.TAG}/{label}"], [str(ms.manifest)], st["store"]["prefix"]))
+        self.assertEqual(rb._rel(rb.REPO_ROOT / "manifests" / "artifacts" / "x.manifest.json"), "manifests/artifacts/x.manifest.json")  # inside the repository the citation is repo-relative
+
+    def test_a_fresh_host_restores_the_grade_cache_and_the_report_from_the_store(self):
+        rc, _ = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        ms, store_id = self.ms, self.ms.stores[0][1]
+        cache = self._files(self.td / "r1" / "graded" / self.label)
+        report = (self.d / "report.json").read_bytes()
+        g = json.loads(cache["graded.json"])
+        n_events = len(rb.ledger_read("r1"))
+        shutil.rmtree(self.td / "r1")  # the collecting host's run directory is gone; the ledger and the store survive
+        rc, out = self._restore()
+        self.assertEqual(rc, 0)
+        self.assertIn("fetched 1 stored grade cache(s)", out)
+        self.assertIn(f"  fetched grade cache {self.TAG}/{self.label}", out)
+        self.assertEqual((self.d / "report.json").read_bytes(), report)
+        self.assertEqual((self.d / "netlist.spice").read_text(), self.netlist)
+        self.assertEqual(self._files(self.td / "r1" / "graded" / self.label), cache)  # the cache holds what the record stages; the report went back to the job directory
+        self.assertEqual(self._files(self.td / "r1" / "grade-fetch"), {})  # the fetch scratch is emptied
+        self.assertEqual(ms.fetches, [(ms.manifest.name, f"stage/{store_id}/{self.label}/")])
+        self.assertEqual(len(rb.ledger_read("r1")), n_events)  # a restore is not an event: nothing was launched, attached or graded
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])  # its report is here: a retry would not launch it twice
+        res = rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage-rec", write=True)
+        p = next(x for x in g["points"] if x["id"] == self.CORNER)
+        q = next(x for x in res["points"] if x["id"] == self.CORNER)
+        self.assertEqual(q, {**p, "job_id": "klt-sim-1"})  # the point the collecting host graded, value for value
+        self.assertEqual(sorted(x.name for x in (self.td / "stage-rec" / self.label).iterdir()), [f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"])
+        for n in (f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"):
+            self.assertEqual((self.td / "stage-rec" / self.label / n).read_bytes(), cache[n])
+        out = io.StringIO()  # and collect neither attaches nor grades nor stores anything a second time
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=AssertionError("attached again")), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(rb.main(["collect", "--run-id", "r1", "--grade"]), 0)
+        self.assertIn("nothing to collect", out.getvalue())
+        self.assertEqual((len(ms.stores), len(ms.fetches), len(rb.ledger_read("r1"))), (1, 1, n_events))
+        # a tampered stored grade refuses: the ledger's digests, not the store's good intentions, decide what is restored
+        rows = [json.loads(ln) for ln in (self.td / "here" / "launch-ledger" / "r1.jsonl").read_text().splitlines()]
+        rows[3]["store"]["entries"]["graded.json"] = "0" * 64
+        (self.td / "here" / "launch-ledger" / "r1.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+        (self.d / "report.json").unlink()
+        shutil.rmtree(self.td / "r1" / "graded")
+        with self.assertRaises(SystemExit) as cm:
+            self._restore()
+        self.assertIn("did not restore to the digest the launch ledger recorded", str(cm.exception))
+        self.assertEqual(((self.d / "report.json").exists(), rb.grade_cache_dir(self.td / "r1").exists()), (False, False))  # nothing half-restored
+
+    def test_a_grade_that_was_never_stored_is_not_restored(self):
+        ms = self.MemStore(self.td)
+        out = io.StringIO()
+        with mock.patch.object(rb.evidence_store, "store_or_exit", side_effect=SystemExit("evidence not stored, nothing committed: broker down")) as store, \
+                mock.patch.object(rb.evidence_store, "fetch_run", side_effect=ms.fetch), \
+                mock.patch.object(rb.evidence_store, "stage_dir_for", side_effect=lambda bench, run_id: self.td / "stage" / run_id), \
+                mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fake_attach), \
+                contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:  # the put failed: said, and the ledger never cites a store that does not hold the job
+                rb.main(["collect", "--run-id", "r1", "--grade"])
+        self.assertIn("evidence not stored", str(cm.exception))
+        self.assertEqual(store.call_count, 1)
+        self.assertIn("[graded] cube_v1.2_h0.0001_f50000_r10000/", out.getvalue())  # the grade itself happened and is on record
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected", "graded"])
+        shutil.rmtree(self.td / "r1")
+        out = io.StringIO()
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD), \
+                mock.patch.object(rb.evidence_store, "fetch_run", side_effect=ms.fetch), contextlib.redirect_stdout(out):
+            self.assertEqual(rb.main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"]), 0)
+        self.assertIn("fetched 0 stored grade cache(s)", out.getvalue())
+        self.assertEqual((ms.fetches, rb.grade_cache_dir(self.td / "r1").exists(), (self.d / "report.json").exists()), ([], False, False))
+        res = rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage-rec", write=False)
+        self.assertEqual(next(x for x in res["points"] if x["id"] == self.CORNER)["outcome"], "NOT_COVERED")
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [f"{self.TAG}/{self.label}"])  # so `collect` attaches to it again
+
+    def test_record_on_a_fresh_host_reads_the_stored_grade(self):
+        rc, _ = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        ms = self.ms
+        g = json.loads((self.td / "r1" / "graded" / self.label / "graded.json").read_text())
+        shutil.rmtree(self.td / "r1")
+        ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        _, store_patches = self._store()
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI),
+                      mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD),
+                      mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None),  # the fail-closed preflight has its own test; no broker on CI
+                      mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),  # $PDK_ROOT/sky130A is absent on CI
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"),  # restore_run -> _run_json_from_ledger shells out to `klt --version`; no klt on the self-checks runner
+                      *store_patches, contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
+            self.assertEqual(rb.cmd_record(ns), 0)
+        self.assertIn("restored 1 job director(y/ies) and fetched 1 stored grade cache(s)", out.getvalue())
+        rec = json.loads(next((self.td / "here" / "records").glob("*.json")).read_text())
+        self.assertEqual(rec["run_meta"]["restored_from_ledger"]["events"], 4)
+        p = next(x for x in g["points"] if x["id"] == self.CORNER)
+        rp = next(x for x in rec["points"] if x["id"] == self.CORNER and x.get("job") == self.job["job"])
+        self.assertEqual(rp, {k: v for k, v in {**p, "job_id": "klt-sim-1"}.items() if k in rp})  # the record's compact row: every field it keeps is the collecting host's, value for value
+        self.assertEqual((rp["outcome"], rp["job_id"]), (p["outcome"], "klt-sim-1"))
+        row = next(j for q in rec["requests"] for j in (q.get("jobs") or []) if j.get("job") == self.job["job"])
+        self.assertEqual((row["job_id"], row["elapsed_seconds"], row["netlist_matches_report"]), ("klt-sim-1", 139.0, True))
+        store = rec["run_meta"]["grade_cache"]["store"]
+        self.assertEqual((store["jobs"], store["manifests"]), ([f"{self.TAG}/{self.label}"], [str(ms.manifest.with_name(ms.fetches[0][0]))]))  # the collect's manifest, not the record's own
+        md = next((self.td / "here" / "records").glob("*.md")).read_text()
+        self.assertIn("Grades kept in the fleet artifact store", md)
+        self.assertIn(ms.fetches[0][0], md)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,8 @@ StoreError is raised.
 
 The broker URL is never read into, logged by, or written to the repo.
 
-Library use:  preflight(); store_run(bench, run_id, stage_dir) -> (manifest, summary)
+Library use:  preflight(); store_run(bench, run_id, stage_dir) -> (manifest, summary);
+             fetch_run(manifest, dest, prefix=None) -> n (restore what a run stored)
 Self-test:    evidence_store.py --selftest   (fake klt on PATH, no broker needed)
 """
 from __future__ import annotations
@@ -134,6 +135,27 @@ def store_run(bench: str, run_id: str, stage_dir: Path) -> tuple[Path, Path]:
         summary.unlink(missing_ok=True)
         raise
     return manifest, summary
+
+
+def fetch_run(manifest: Path, dest: Path, prefix: str | None = None) -> int:
+    """Restore a stored manifest's entries at their manifest names under ``dest``; returns how many were handled.
+
+    With ``prefix`` only the entries whose name starts with it.  ``klt artifact get`` writes a file only when
+    its bytes re-hash to the manifest's digest and leaves one that already does alone (an interrupted restore
+    resumes), so what lands under ``dest`` is exactly what was stored.  StoreError when klt fails; nothing
+    is written by this function itself.
+    """
+    proc = _klt("artifact", "get", str(manifest), "--all", "-o", str(dest), "--format", "json", *(["--prefix", prefix] if prefix else []))
+    if proc.returncode != 0:
+        raise StoreError(f"`klt artifact get` failed (rc={proc.returncode}): {(proc.stderr or proc.stdout).strip()[:500]}")
+    try:
+        env = json.loads(proc.stdout)
+        n = int(env.get("entry_count", 0))
+    except (ValueError, AttributeError):
+        raise StoreError("`klt artifact get` printed no JSON envelope")
+    if env.get("failed_count"):
+        raise StoreError(f"`klt artifact get` left {env['failed_count']} entries unrestored under {dest}")
+    return n
 
 
 def preflight_or_exit() -> None:
