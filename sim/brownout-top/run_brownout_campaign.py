@@ -781,6 +781,19 @@ DECK_INPUTS = ("design/netlist", "sim/brownout-top/testbench", "sim/spiceinit", 
 deck_drift = functools.partial(sim_common.deck_drift, REPO_ROOT, DECK_INPUTS)
 
 
+def source_deck_drift(src_rec: dict, record_sha: str | None) -> dict:
+    """Deck-affecting paths changed between the commit that generated the comparison SOURCE record's decks and the
+    commit this record's decks were generated at.  ``deck_drift`` only spans one run's own submit/grade commits; a
+    comparison between two records is only a solver-only comparison when this is ``[]`` (None = not determinable)."""
+    src_sha = (src_rec.get("run_source") or {}).get("sha_full")
+    paths = deck_drift(src_sha, record_sha)
+    commits = None
+    if paths:
+        p = subprocess.run(["git", "-C", str(REPO_ROOT), "log", "--oneline", f"{src_sha}..{record_sha}", "--", *DECK_INPUTS], capture_output=True, text=True)
+        commits = None if p.returncode != 0 else [ln for ln in p.stdout.splitlines() if ln.strip()]
+    return {"source_record": src_rec.get("record_id"), "source_sha": src_sha, "record_sha": record_sha, "paths": paths, "commits": commits}
+
+
 def source_state() -> dict:
     g = cr.git_state()
     sha_full = cr.git("rev-parse", "HEAD")
@@ -1981,9 +1994,26 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
             "runtime_ratio": runtime, "rows": rows}
 
 
+def source_drift_md(sd: dict) -> list[str]:
+    """What the two compared arms share: the deck inputs between the source record's generating commit and this record's."""
+    inputs = ", ".join(f"`{x}`" for x in DECK_INPUTS)
+    src, rec = (sd.get("source_sha") or "?"), (sd.get("record_sha") or "?")
+    if sd.get("paths") == []:
+        return [f"**Circuit and deck inputs**: identical between the source record's generating commit `{src}` and this record's `{rec}` ({inputs}), so the solver options are the only difference between the two arms.", ""]
+    if sd.get("paths") is None:
+        return [f"**Circuit and deck inputs: NOT DETERMINABLE** between the source record's generating commit `{src}` and this record's `{rec}` ({inputs}); the per-point deltas below cannot be attributed to the solver alone.", ""]
+    L = [f"**Circuit and deck inputs: CHANGED** between the source record's generating commit `{src}` and this record's `{rec}` ({inputs}): " + ", ".join(f"`{x}`" for x in sd["paths"]) + ". "
+         "The two arms therefore differ in the circuit **and** the solver options: every per-point delta below is a joint solver + design effect, and the control arm does not isolate the solver."]
+    if sd.get("commits"):
+        L += ["", "Commits touching those inputs between the two:", ""] + [f"- `{c}`" for c in sd["commits"]]
+    return L + [""]
+
+
 def render_comparison_md(cmp: dict) -> list[str]:
     L = [f"## Tightened-vs-default comparison (source record `{cmp['source_record']}`)", "",
-         "Every declared point appears exactly once: the **default** verdict is the source record's outcome for that point, the **tightened** verdict is this record's. Same circuit, stimulus, windows, checker and physicality bounds; only the declared solver options differ.", ""]
+         "Every declared point appears exactly once: the **default** verdict is the source record's outcome for that point, the **tightened** verdict is this record's. The declared solver options differ; the stimulus, windows, checker and physicality bounds are the source record's.", ""]
+    sd = cmp.get("source_deck_drift") or {}
+    L += source_drift_md(sd)
     L.append("### Transition matrix (default -> tightened)")
     L.append("")
     L.append("| default \\ tightened | " + " | ".join(OUTCOMES) + " |")
@@ -2122,7 +2152,7 @@ def render_md(rec: dict) -> str:
                  "A pilot job is a declared single-group timing job; its points count like any other.")
     sv = rec.get("solver_variant") or {}
     if sv.get("key", "default") != "default":
-        L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); circuit, stimulus, windows, tmax, checker and physicality bounds unchanged. {sv.get('label', '')}")
+        L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); within this run's own decks the circuit, stimulus, windows, tmax, checker and physicality bounds are unchanged; whether they match the comparison source record's is the deck-input line under the comparison heading. {sv.get('label', '')}")
     wc = rec.get("waveform_cap")
     if wc:
         L.append(f"- **Waveform artifact cap**: `options.waveform_max_bytes` = {_cap_label(wc['bytes'])} ({wc['bytes']} B) on every job submitted after the declaration in experiment.json `tightened_rerun.waveform_cap`; "
@@ -2332,6 +2362,7 @@ def cmd_record(args) -> int:
             raise SystemExit(f"--compare-source {src_path} does not exist")
         src_rec = json.loads(src_path.read_text())
         comparison = build_comparison(src_rec, points, requests, variant, selected_rerun_tags(man) if rerun.get("variant") == variant["key"] else None)
+        comparison["source_deck_drift"] = source_deck_drift(src_rec, gi.get("sha_full"))
         t, c = comparison["targets"], comparison["controls"]
         deferred = list(meta.get("deferred_over_limit") or [])
         for batch in meta.get("retries") or []:
@@ -2349,6 +2380,7 @@ def cmd_record(args) -> int:
         "pdk": pdk_d,
         "tools": tools_d,
         "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift,
+        "source_deck_drift": (comparison or {}).get("source_deck_drift"),
         "run_meta": {**{k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects", "restored_from_ledger")},
                      "grade_cache": grade_cache_summary(args.run_id)},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
