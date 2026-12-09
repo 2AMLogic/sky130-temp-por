@@ -1101,8 +1101,23 @@ def _json_document(text: str):
     return None
 
 
+#: Where an archived attempt keeps the fleet's own status of a job that never completed (Spot-reclaimed):
+#: ``archive_interrupted`` writes it, ``attempt_message`` reads it.
+FLEET_STATUS_NAME = "fleet-status.json"
+
+
 def attempt_message(ad: Path) -> str:
-    """One archived attempt's outcome: the report's error/status, else klt's stderr error envelope."""
+    """One archived attempt's outcome: the report's error/status, else klt's stderr error envelope.
+
+    An attempt the fleet ended by Spot reclamation holds no report: its outcome is the fleet's own
+    status (``FLEET_STATUS_NAME``, written by ``archive_interrupted`` from ``klt sim --job-status``).
+    """
+    f = ad / FLEET_STATUS_NAME
+    if f.is_file():
+        body = _json_document(f.read_text())
+        if isinstance(body, dict) and body.get("state"):
+            return (f"fleet job {body.get('job_id')} {body['state']}: {body.get('detail')} "
+                    f"({body.get('elapsed_seconds')} s before the reclaim; {body.get('updated_at')}; no report: klt sim --job-status)")
     for name in ("report.json", "klt.stderr"):
         f = ad / name
         if not f.is_file():
@@ -1120,7 +1135,8 @@ def attempt_messages(d: Path, run_dir: Path, repo_root: Path, cap: int = 400) ->
     `submit_prepared` archives each superseded submit as `attemptN/report.json`
     (klt's stdout) + `attemptN/klt.stderr`; both are read, because klt writes its
     `--format json` error envelope to stderr when it refuses before any report exists.
-    Sorted numerically, so attempt10 follows attempt9 rather than attempt1.
+    A Spot-reclaimed attempt keeps its receipt and the fleet's status instead
+    (`archive_interrupted`).  Sorted numerically, so attempt10 follows attempt9 rather than attempt1.
     """
     def order(p: Path) -> tuple[int, str]:
         n = p.name[len("attempt"):]
@@ -1251,21 +1267,44 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
     return {"info": info, "points": pts}
 
 
-def _archive_attempt(d: Path, keep_receipt: bool = False) -> None:
-    """Move d's current report.json / klt.stderr / job.json into attemptN/ (N = the first free number): never overwritten.
-
-    `keep_receipt` leaves `job.json` in place: an attach re-reads the same job, so its launch receipt must stay
-    reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.
-    """
-    names = [n for n in ("report.json", "klt.stderr", "job.json") if (d / n).is_file() and not (keep_receipt and n == "job.json")]
-    if not names:
-        return
+def _next_attempt(d: Path) -> Path:
+    """The next free ``attemptN/`` under ``d`` (N = the first free number)."""
     n = 1
     while (d / f"attempt{n}").exists():
         n += 1
-    (d / f"attempt{n}").mkdir()
+    return d / f"attempt{n}"
+
+
+def _archive_attempt(d: Path, keep_receipt: bool = False) -> Path | None:
+    """Move d's current report.json / klt.stderr / job.json into attemptN/ (N = the first free number): never overwritten.
+
+    `keep_receipt` leaves `job.json` in place: an attach re-reads the same job, so its launch receipt must stay
+    reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.  Returns the attempt
+    directory, or None when there was nothing to archive.
+    """
+    names = [n for n in ("report.json", "klt.stderr", "job.json") if (d / n).is_file() and not (keep_receipt and n == "job.json")]
+    if not names:
+        return None
+    ad = _next_attempt(d)
+    ad.mkdir()
     for name in names:
-        shutil.move(str(d / name), str(d / f"attempt{n}" / name))
+        shutil.move(str(d / name), str(ad / name))
+    return ad
+
+
+def archive_interrupted(d: Path, status: dict) -> Path:
+    """Archive the launch receipt of a Spot-interrupted job as the attempt it was, with the fleet's own status beside it.
+
+    ``status`` is ``job_status()``'s document.  The job never completed, so there is no report to keep: the
+    attempt directory holds the receipt (``job.json``), klt's stderr and ``FLEET_STATUS_NAME`` -- what
+    ``attempt_message`` reads, so the record names the reclamation as this attempt's outcome instead of an
+    unparseable report.  The job directory itself is left as a never-submitted one, so ``run --retry-failed``
+    submits the declared job again.
+    """
+    ad = _archive_attempt(d) or _next_attempt(d)
+    ad.mkdir(exist_ok=True)
+    (ad / FLEET_STATUS_NAME).write_text(json.dumps(status, indent=2, sort_keys=True) + "\n")
+    return ad
 
 
 def _klt_report_status(stdout: str) -> str:
@@ -1346,6 +1385,20 @@ def attach_submitted(d: Path, job_id: str) -> dict:
     res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout)}
     say(f"[done]   {d.name}: exit {p.returncode}, report status {res['status']}")
     return res
+
+
+def job_status(d: Path, job_id: str) -> dict | None:
+    """The fleet's own record of a ``--submit-only`` job of ``d/request.json``: ``klt sim --job-status JOB_ID``.
+
+    One ``status.json`` read (``state`` ``done`` / ``running`` / ``interrupted`` / ..., ``detail``,
+    ``elapsed_seconds``, ``updated_at``); submits and launches nothing.  None when klt did not name a state:
+    its error envelope (an unknown job id), a non-JSON answer or a failed klt is "not known", never a state,
+    so a caller falls back to the attach.
+    """
+    cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--job-status", job_id, "--format", "json"]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    body = _json_document(p.stdout)
+    return body if isinstance(body, dict) and isinstance(body.get("state"), str) else None
 
 
 def submit_request(

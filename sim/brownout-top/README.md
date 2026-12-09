@@ -21,7 +21,7 @@ edit is not used (committed XMN1 is L=20 W=0.42).
 | `experiment.json` | the manifest: PVT axes, stimulus construction, the numeric exploratory grid and rationale, expansion policy, grading definitions, declared solver variants and the #153 tightened re-run set |
 | `testbench/tb_temp_por_brownout.sch` | assembled-DUT testbench; BVDD builds power-up + one dip from `.param`s |
 | `brownout_checker.py` | pure-stdlib waveform grader (+ synthetic cases) |
-| `run_brownout_campaign.py` | `plan` / `run` / `collect` / `restore` / `adopt` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches (`collect --grade` grades each job as it returns and drops its waveforms); every launch is appended to the run's launch ledger, from which `restore` / `adopt` rebuild a run directory on another host |
+| `run_brownout_campaign.py` | `plan` / `run` / `collect` / `restore` / `adopt` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches (`collect --grade` grades each job as it returns and drops its waveforms, `--only-job` collects named jobs); a job the fleet reports Spot-reclaimed is recorded from its status and submitted again by the next retry; every launch is appended to the run's launch ledger, from which `restore` / `adopt` rebuild a run directory on another host |
 | `selftest/test_brownout.py` | unit tests (axes independence, counts, accounting, append-only) |
 | `selftest/*.wave.json.gz` | committed synthetic fixtures re-graded by the tests/self-test |
 | `records/`, `corners/`, `netlist-snapshots/`, `launch-ledger/` | append-only evidence (the launch ledger: one JSON event per fleet launch, adoption, refusal and attach) |
@@ -210,15 +210,38 @@ keeps the receipt as `job.json` in the job directory (`run.json` records
 which waits for it) and written `report.json`. `collect` never launches: a
 receipt without a job id (a refused launch) and an already collected job are
 skipped and said so; `--reattach` attaches again and archives the earlier
-report. `--retry-failed` refuses a run with launched-but-uncollected jobs, so
-no job is launched twice. The run directory is local to the host and worktree
-that submitted; from elsewhere, attach by hand with the same request:
+report. `--only-job <job id>` (repeatable) attaches to the named declared jobs
+only, so a long run is collected in chunks and each `collect --grade` stores its
+chunk's grades before the next chunk begins. `--retry-failed` refuses a run with
+launched-but-uncollected jobs, and keeps (says `[kept]`, never launches) a job
+the ledger records as collected whose report is not usable here — a failed
+attach, or a report left on another host; `collect` attaches to it again. The
+run directory is local to the host and worktree that submitted; from elsewhere,
+attach by hand with the same request:
 `klt sim <job dir>/request.json --backend batch --attach <job id> -o <job dir>/out --format json > <job dir>/report.json`,
 or rebuild the run directory (each job's `netlist.spice` and `request.json`
 from the same manifest, a `job.json` naming the fleet job id, and a `run.json`
 whose `source` is the commit the jobs were launched from) and let `collect`
 attach; `klt sim --job-status <job id>` says whether the fleet still holds the
 job. Nothing is re-launched either way.
+
+**Spot-reclaimed jobs.** The fleet runs on Spot instances. A reclaimed job's
+`status.json` says `interrupted`; klt's attach only polls it for
+`batch.interrupted_grace_s` (1800 s unless the request says otherwise) while the
+fleet's reconcile may relaunch it, and then reports every corner
+`batch_job_interrupted`. `collect` therefore asks the fleet for each job's state
+first (`klt sim --job-status`): a job that has been `interrupted` for longer
+than that grace is recorded in the launch ledger as collected from that status
+(the event's `basis` says so; no report exists), its receipt is archived as
+`attemptN/` with the status beside it, and nothing is attached — `run
+--retry-failed` submits the declared job again under a new fleet job id, and
+the record's earlier-attempts line names the reclamation. A job reclaimed inside
+the grace is attached as before, and `--reattach` attaches regardless. A job
+whose only report says `batch_job_interrupted` is submitted again by
+`--retry-failed` too, that report archived as the attempt's evidence; a
+whole-job timeout is not retried. Should the fleet's reconcile relaunch the old
+job after all, the resubmitted job is paid for twice — the exposure klt's own
+`--resume` accepts, bounded by the same grace.
 
 **Launch ledger** (`launch-ledger/<run-id>.jsonl`, in the repository). Every
 fleet launch is appended to the run's ledger as it happens: one JSON event per
@@ -257,7 +280,11 @@ records a fleet job that will never be collected (staged but never launched) and
 writes nothing for it, so the job is submitted afresh by the next
 `run --retry-failed`. Neither command launches anything. The record cites the
 ledger (path, sha256, event counts, each job's launch standing, refusals,
-abandoned fleet jobs).
+abandoned fleet jobs). The run's committed pilot cost projections come back
+too: a record of the run (`run_meta.run_id`) copied them into its netlist
+snapshot, and `restore` copies each one the run directory lacks back in, so
+`--retry-failed` finds the projection its cost rule requires and `record`
+summarizes it.
 
 **Grade cache** (`collect --grade`). A 9-point tightened job brings home 6-14 GiB of
 waveform (`waveform.raw` and `waveform.raw.json` per corner) and the whole run is

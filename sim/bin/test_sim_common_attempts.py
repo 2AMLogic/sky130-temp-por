@@ -12,10 +12,12 @@ Run: python3 -I sim/bin/test_sim_common_attempts.py
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
@@ -126,6 +128,63 @@ class AttemptMessagesTest(unittest.TestCase):
             d = Path(td) / "r"
             _attempt(d, 1, report=json.dumps({"error": {"message": "y" * 900}}))
             self.assertEqual(len(sc.attempt_messages(d, Path(td), Path(td), cap=700)[0]), 700)
+
+
+RECLAIMED = {"job_id": "klt-sim-abc", "state": "interrupted", "terminal": False, "detail": "spot reclamation notice received; job did not complete",
+             "updated_at": "2026-12-08T16:33:35Z", "elapsed_seconds": 281, "stale": True, "stale_seconds": 5200.3}
+
+
+class ArchiveInterruptedTest(unittest.TestCase):
+    """A Spot-reclaimed launch is archived as the attempt it was: its receipt plus the fleet's status, never a fabricated report."""
+
+    def test_receipt_and_status_land_in_one_attempt_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "r"
+            d.mkdir()
+            (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-abc"}))
+            (d / "klt.stderr").write_text("klt: batch job klt-sim-abc submitting to s3://<bucket>/jobs/klt-sim-abc\n")
+            (d / "netlist.spice").write_text("* deck\n")
+            ad = sc.archive_interrupted(d, RECLAIMED)
+            self.assertEqual((ad, ad.name), (d / "attempt1", "attempt1"))
+            self.assertEqual(sorted(p.name for p in ad.iterdir()), ["fleet-status.json", "job.json", "klt.stderr"])
+            self.assertEqual(json.loads((ad / "fleet-status.json").read_text()), RECLAIMED)
+            self.assertEqual(sorted(p.name for p in d.iterdir()), ["attempt1", "netlist.spice"])  # as never submitted: a retry launches it again
+            self.assertEqual(sc.attempt_messages(d, Path(td), Path(td)),
+                             ["fleet job klt-sim-abc interrupted: spot reclamation notice received; job did not complete "
+                              "(281 s before the reclaim; 2026-12-08T16:33:35Z; no report: klt sim --job-status)"])
+            # without a receipt (the status alone) the status is still kept, as its own attempt
+            ad2 = sc.archive_interrupted(d, dict(RECLAIMED, job_id="klt-sim-def"))
+            self.assertEqual((ad2.name, sorted(p.name for p in ad2.iterdir())), ("attempt2", ["fleet-status.json"]))
+            self.assertEqual([m.split(":")[0] for m in sc.attempt_messages(d, Path(td), Path(td))], ["fleet job klt-sim-abc interrupted", "fleet job klt-sim-def interrupted"])
+
+    def test_a_real_report_still_wins_in_attempt_order(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "r"
+            _attempt(d, 1, report=json.dumps({"error": {"message": "cap"}}))
+            sc.archive_interrupted(d, RECLAIMED)
+            self.assertEqual(len(sc.attempt_messages(d, Path(td), Path(td))), 2)
+            self.assertEqual(sc.attempt_messages(d, Path(td), Path(td))[0], "cap")
+
+
+class JobStatusTest(unittest.TestCase):
+    def test_state_is_read_and_an_envelope_is_not_a_state(self):
+        cmds = []
+        answers = {"--job-status": json.dumps(RECLAIMED)}
+
+        def fake_run(cmd, capture_output, text, timeout):
+            cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, answers["--job-status"], "")
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "job"
+            with mock.patch.object(sc.subprocess, "run", side_effect=fake_run):
+                self.assertEqual(sc.job_status(d, "klt-sim-abc"), RECLAIMED)
+            self.assertEqual(cmds, [["klt", "sim", str(d / "request.json"), "--backend", "batch", "--job-status", "klt-sim-abc", "--format", "json"]])
+            answers["--job-status"] = json.dumps({"schema_version": 1, "error": {"code": "batch_job_not_found", "message": "no batch job"}})
+            with mock.patch.object(sc.subprocess, "run", side_effect=fake_run):
+                self.assertIsNone(sc.job_status(d, "klt-sim-zzz"))
+            answers["--job-status"] = "klt sim: boom"
+            with mock.patch.object(sc.subprocess, "run", side_effect=fake_run):
+                self.assertIsNone(sc.job_status(d, "klt-sim-zzz"))
 
 
 class ClassifyErrorTest(unittest.TestCase):
