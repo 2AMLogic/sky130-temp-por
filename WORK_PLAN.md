@@ -3,7 +3,7 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-08T19:42:00Z (snapshot; compare against live labels)_
+_Generated: 2026-12-17T19:58:25Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -22,7 +22,9 @@ _None._
 `loom:important`; taken before unlabelled work.
 
 - **#153**: brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
+- **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456)
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(held)*
+- **#634**: Route the iq-total physical-start run to a broker-enabled batch submit worker *(held)*
 
 ## Ready
 
@@ -41,13 +43,12 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#153**: brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
-- **#586**: Deduplicate shared grading logic between brownout_checker.py and glitch_checker.py
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#589**: refactor(sim): share glitch/brown-out grading blocks via brownout_checker *(held)*
+_None._
 
 ## Approved (Awaiting Merge)
 
@@ -84,11 +85,11 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 2 |
-| Important | 2 |
+| Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
-| Held, no other bucket | 14 |
-| PRs awaiting review | 1 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 13 |
+| PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 10 |
 | Architect / Hermit proposals | 1 |
