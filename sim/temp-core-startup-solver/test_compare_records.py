@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Stubbed-input tests for the solver sweep's predecessor-to-successor comparison (issue #675).
+
+`compare_records.py` is what an evidence re-qualification quotes, so the three things it
+asserts are pinned here on stubs: a point verdict change is found in both directions with
+the values behind it, the deltas over points passing in both come from the predecessor's
+recorded value at whatever resolution it recorded one (and never from nowhere), and a pair
+whose inputs or DUT differ is reported as not like-for-like instead of compared.
+
+Stdlib only: no SPICE, no PDK, no fleet, no record written.
+
+Run: python3 -I sim/temp-core-startup-solver/test_compare_records.py
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import compare_records as cr  # noqa: E402
+
+rss = cr.rss
+COMBO = "en-high__base"
+G = "ptat={}; ctat=0.5; isup=4e-06; na=0.5; nb=0.5; bias_ok=3.3; ptat_settled=1e-10; ctat_settled=1e-10"
+LOG = "corner c2  combo en-high__base  verdict-input status=pass\ngraded: ptat=1.25; ctat=0.5; isup=4e-06  fails=[]\n"
+
+
+def record(status, n_pass=0, failing=None, points=None, six_verdict="NOT-REPRODUCED", windows=None):
+    summary = {f"{s}__{v}": {"status": "NOT-RUN", "refusal": {"code": "batch_no_capacity"}} for s in rss.SCENARIOS for v in rss.VARIANTS}
+    if status == "ran":
+        summary[COMBO] = {"status": "ran", "n_pass": n_pass, "failing": failing or {}, "points": points or {}}
+    six = {f"{s}:{c}": {"verdict": six_verdict} for s, cids in rss.SIX.items() for c in cids}
+    six["en-high:c1"] = {"verdict": six_verdict, "variants": {"base": {"status": "pass", "m": {"ptat": 1.0, "ctat": 0.5, "isup": 4e-06}}}}
+    return {"id": "r", "pins": ["c" * 40], "supersedes": None,
+            "json": {"summary": summary, "six_points": six, "windows": windows or rss.WINDOWS, "variants": {k: list(v) for k, v in rss.VARIANTS.items()}}}
+
+
+def ptat(v):
+    return G.format(v)
+
+
+OLD = record("ran", n_pass=2, failing={"c3": {"status": "fail", "ptat": -2.0, "ctat": 0.7, "isup": 1e-06}})
+NEW = record("ran", n_pass=3, points={"c1": {"status": "pass", "graded": ptat(1.5)}, "c2": {"status": "pass", "graded": ptat(1.25)},
+                                      "c3": {"status": "pass", "graded": ptat(1.4)}})
+PASS_TO_FAIL = record("ran", n_pass=2, failing={"c1": {"status": "fail", "ptat": 9.0, "ctat": 0.7, "isup": -1e-03}},
+                      points={"c1": {"status": "fail", "graded": ptat(9.0)}, "c2": {"status": "pass", "graded": ptat(1.25)},
+                              "c3": {"status": "pass", "graded": ptat(1.4)}})
+NEW["json"]["six_points"]["en-delayed:sf_-40c_2.97v"]["verdict"] = "REAL-FAILURE"
+
+
+def logs(combo, corner):
+    return LOG if corner == "c2" else None
+
+
+class GradedLineTest(unittest.TestCase):
+    def test_pairs_including_exponents_and_signs(self):
+        self.assertEqual(cr.graded("graded: ptat=1.5; isup=-4e-06; ctat=2E-3  fails=[]"), {"ptat": 1.5, "isup": -4e-06, "ctat": 2e-3})
+        self.assertEqual(cr.graded("graded: waveform short"), {})
+
+    def test_predecessor_value_comes_from_the_fullest_source_it_recorded(self):
+        old = OLD["json"]
+        self.assertEqual(cr.predecessor_value(old, COMBO, "c1", None), ({"ptat": 1.0, "ctat": 0.5, "isup": 4e-06}, cr.JSON_SIX))
+        self.assertEqual(cr.predecessor_value(old, COMBO, "c3", None), ({"ptat": -2.0, "ctat": 0.7, "isup": 1e-06}, cr.JSON_FAILING))
+        self.assertEqual(cr.predecessor_value(old, COMBO, "c2", LOG)[1], cr.LOG)
+        self.assertEqual(cr.predecessor_value(old, COMBO, "c2", None), (None, cr.NONE))
+
+
+class ComboRowTest(unittest.TestCase):
+    def test_fail_to_pass_is_a_verdict_change_with_both_values(self):
+        row = cr.combo_row(OLD["json"], NEW["json"], COMBO, logs)
+        self.assertEqual([(c["corner"], c["from"], c["to"]) for c in row["changes"]], [("c3", "fail", "pass")])
+        self.assertEqual(row["changes"][0]["old"]["ptat"], -2.0)
+        self.assertEqual(row["changes"][0]["new"]["ptat"], 1.4)
+
+    def test_pass_to_fail_is_found_too(self):
+        row = cr.combo_row(OLD["json"], PASS_TO_FAIL["json"], COMBO, logs)
+        self.assertEqual([(c["corner"], c["from"], c["to"]) for c in row["changes"]], [("c1", "pass", "fail"), ("c3", "fail", "pass")])
+
+    def test_deltas_cover_only_points_passing_in_both_at_the_predecessor_s_resolution(self):
+        row = cr.combo_row(OLD["json"], NEW["json"], COMBO, logs)
+        self.assertEqual(row["delta"]["ptat"], {"abs": 0.5, "at": "c1", "source": cr.JSON_SIX})
+        self.assertEqual(row["delta"]["ctat"], {"abs": 0.0, "at": "c1", "source": cr.JSON_SIX})
+        self.assertEqual(row["value_sources"], {cr.JSON_SIX: 1, cr.JSON_FAILING: 0, cr.LOG: 1, cr.NONE: 0})
+        row = cr.combo_row(OLD["json"], NEW["json"], COMBO, lambda c, k: None)
+        self.assertEqual(row["delta"]["ptat"]["at"], "c1")  # c2 has no predecessor value: skipped, not read as 0
+        self.assertEqual(row["value_sources"][cr.NONE], 1)
+
+    def test_a_combo_the_predecessor_never_ran_is_not_compared(self):
+        row = cr.combo_row(OLD["json"], NEW["json"], "en-delayed__trtol7", logs)
+        self.assertEqual((row["old"], row["new"], row["changes"], row["delta"]), ("NOT-RUN", "NOT-RUN", [], {}))
+
+
+class CompareTest(unittest.TestCase):
+    def pair(self, old, new, old_deck, new_deck):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a", Path(tmp) / "b"
+            a.mkdir()
+            b.mkdir()
+            (a / f"{COMBO}.spice").write_text(old_deck)
+            (b / f"{COMBO}.spice").write_text(new_deck)
+            return cr.compare(old, new, logs, a, b)
+
+    def test_like_for_like_pair_names_pins_and_every_change(self):
+        deck = rss.build_netlist("en-high", "base")
+        c = self.pair(OLD, NEW, deck, deck)
+        self.assertTrue(c["inputs_equivalent"] and c["dut_identical"])
+        self.assertEqual(c["old"]["pins"], ["c" * 40])
+        self.assertEqual([(ch["combo"], ch["corner"]) for ch in c["changes"]], [(COMBO, "c3")])
+        self.assertEqual(c["six_changed"], ["en-delayed:sf_-40c_2.97v"])
+        text = "\n".join(cr.render(c))
+        self.assertIn("| en-delayed__trtol7 | NOT-RUN | NOT-RUN | - | - | - |", text)
+        self.assertIn("Issue-point verdict changes: 1 (en-delayed:sf_-40c_2.97v)", text)
+        self.assertIn("old ptat=-2, ctat=0.7, isup=1e-06 (json twin (failing points)); new ptat=1.4, ctat=0.5, isup=4e-06", text)
+        self.assertIn("ptat 0.5 at `c1` (json twin (six issue points))", text)
+        self.assertIn("1 corner logs at 6 significant digits; 0 points have no predecessor value", text)
+
+    def test_a_changed_dut_or_windows_is_not_a_like_for_like_pair(self):
+        deck = rss.build_netlist("en-high", "base")
+        line = "XR2TRIM PTAT_TRIM VSS VSS sky130_fd_pr__res_xhigh_po W=2 L=450.88 mult=1 m=1"
+        self.assertIn(line, deck)
+        c = self.pair(OLD, NEW, deck, deck.replace(line, line.replace("L=450.88", "L=450.89")))
+        self.assertFalse(c["dut_identical"])
+        self.assertEqual(c["decks"][f"{COMBO}.spice"]["noncomment_diff_lines"], ["+" + line.replace("L=450.88", "L=450.89"), "-" + line])
+        c = self.pair(OLD, NEW, deck, deck.replace("DUT = committed", "DUT = frozen (committed"))
+        self.assertTrue(c["dut_identical"])  # a comment line is not a circuit difference
+        self.assertEqual(c["decks"][f"{COMBO}.spice"]["noncomment_diff_lines"], [])
+        old = record("ran", windows={**rss.WINDOWS, "ptat": [0.3, 2.7]})
+        self.assertFalse(self.pair(old, NEW, deck, deck)["inputs_equivalent"])
+
+
+if __name__ == "__main__":
+    unittest.main()
