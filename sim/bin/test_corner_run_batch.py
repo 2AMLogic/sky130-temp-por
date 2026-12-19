@@ -959,6 +959,252 @@ class CliDispatch(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------
+# archived netlist snapshots (issue #673): a like-for-like re-run of a
+# superseded record whose circuit has since changed runs that record's own
+# committed netlist instead of netlisting the live testbench
+# ----------------------------------------------------------------------
+
+ARCHIVED_SNAPSHOT = "sim/old-experiment/netlist-snapshots/20260101-000000-oldbeef.spice"
+OLD_ID = "20260101-000000-oldbeef"
+ARCHIVED_BODY = "** sch_path: sim/experiment/tb.sch\nV1 VDD 0 'vsup'\nR_OLD VDD 0 7k\n"
+
+
+class ArchivedNetlistSnapshot(unittest.TestCase):
+    """`--netlist-snapshot` ships the committed snapshot's own bytes and the record
+    names it. The simulator is a fake that captures the netlist; the evidence store
+    writes its two committed files into the tmp repo, so `main()` runs to the end."""
+
+    REC_ID = "20260101-120000-deadbee"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="corner-run-snapshot-")
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.root = root
+        self.exp_dir = root / "sim" / "experiment"
+        self.exp_dir.mkdir(parents=True)
+        manifest = json.loads((EXPERIMENT / "experiment.json").read_text())
+        manifest["schematic"] = "tb.sch"
+        (self.exp_dir / "experiment.json").write_text(json.dumps(manifest))
+        (self.exp_dir / "tb.sch").write_text("v {xschem}\n")
+        self.archived = root / ARCHIVED_SNAPSHOT
+        self.archived.parent.mkdir(parents=True)
+        self.archived.write_text(ARCHIVED_BODY + ".end\n")
+        # the predecessor's record, naming the snapshot it ran
+        pred = self.exp_dir / "records" / f"{OLD_ID}.json"
+        pred.parent.mkdir()
+        pred.write_text(json.dumps({"links": {"netlist_snapshot": ARCHIVED_SNAPSHOT}}))
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "seed")
+        self.netlists, self.shipped = [], []
+
+        def fake_netlist(schematic, out_dir, pdk):
+            self.netlists.append(schematic)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            f = out_dir / "tb.spice"
+            f.write_text("V1 VDD 0 'vsup'\nR_LIVE VDD 0 1k\n.end\n")
+            return f
+
+        def fake_batch(exp, matrix, netlist, request, run_dir, subdir="batch"):
+            self.shipped.append(netlist)
+            return fake_report(matrix), {
+                "pdk": {"installed_commit": PINNED, "lib_file": "x"}, "ngspice": "ngspice (fleet)",
+                "batch": {"job_id": "j", "status": "pass", "runner_klt": "r", "klt_client": "klt stub",
+                          "fleet_pdk_name": "sky130A", "fleet_pdk_version": "v",
+                          "client_pdk_version": "c", "models_lib_sha256": "ab" * 32},
+            }
+
+        def fake_store(bench, run_id, stage_dir):
+            manifest = evidence_store.manifest_path(bench, run_id)
+            summary = evidence_store.summary_path(bench, run_id)
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text("{}\n")
+            summary.write_text("summary\n")
+            return manifest, summary
+
+        for patch in (
+            mock.patch.object(cr, "datetime", FixedDatetime),
+            mock.patch.object(cr, "git_state", lambda: {"sha": "deadbee", "branch": "t", "dirty": False}),
+            mock.patch.object(cr, "resolve_pdk", lambda pin: make_pdk()),
+            mock.patch.object(cr, "REPO_ROOT", root),
+            mock.patch.object(cr, "BUILD_DIR", root / "build"),
+            mock.patch.object(cr, "tool_versions",
+                              lambda: {"ngspice": "n", "xschem": "x", "platform": "p", "python": "3"}),
+            mock.patch.object(cr, "netlist_with_klt", fake_netlist),
+            mock.patch.object(cr, "submit_batch", fake_batch),
+            mock.patch.object(cr, "run_local", lambda *a: self.fail("a grid never runs locally")),
+            mock.patch.object(evidence_store, "STAGE_ROOT", root / ".stage"),
+            mock.patch.object(evidence_store, "MANIFEST_DIR", root / ".manifests"),
+            mock.patch.object(evidence_store, "preflight", lambda: None),
+            mock.patch.object(evidence_store, "store_run", fake_store),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def git(self, *args):
+        # a real repository: the resolver's Git checks are not mocked
+        subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            check=True, capture_output=True,
+        )
+
+    def record_md(self):
+        return (self.exp_dir / "records" / f"{self.REC_ID}.md").read_text()
+
+    def assertNothingRan(self):
+        self.assertEqual((self.netlists, self.shipped), ([], []))
+        self.assertFalse((self.exp_dir / "records" / f"{self.REC_ID}.json").exists())
+
+    def record_json(self):
+        return json.loads((self.exp_dir / "records" / f"{self.REC_ID}.json").read_text())
+
+    def test_the_committed_snapshot_is_shipped_and_the_live_testbench_is_not_netlisted(self):
+        # `fake_report`'s near-constant vref trips the spread guard, so the record is
+        # written with Overall FAIL (exit 2); what is under test here is its provenance.
+        self.assertIn(
+            cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                     "--netlist-snapshot", str(self.archived)]),
+            (0, 2),
+        )
+        self.assertEqual(self.netlists, [])
+        self.assertIn("R_OLD VDD 0 7k", self.shipped[0])
+        self.assertNotIn("R_LIVE", self.shipped[0])
+        rec = self.record_json()
+        self.assertEqual(rec["supersedes"], "20260101-000000-oldbeef")
+        self.assertEqual(rec["experiment"]["provenance"], "schematic")
+        self.assertEqual(rec["experiment"]["provenance_source"], ARCHIVED_SNAPSHOT)
+        self.assertEqual(
+            rec["experiment"]["archived_netlist"],
+            {"snapshot": ARCHIVED_SNAPSHOT, "live_testbench_not_netlisted": "sim/experiment/tb.sch"},
+        )
+        self.assertEqual(rec["links"]["archived_netlist"], ARCHIVED_SNAPSHOT)
+        # the new record's own snapshot is the archived bytes, unmodified
+        new_snapshot = self.exp_dir / "netlist-snapshots" / f"{self.REC_ID}.spice"
+        self.assertEqual(new_snapshot.read_text(), self.archived.read_text())
+        md = self.record_md()
+        self.assertIn(
+            f"- **Netlist provenance**: schematic (`{ARCHIVED_SNAPSHOT}`)", md
+        )
+        self.assertIn(
+            f"- **Netlist source**: archived netlist snapshot `{ARCHIVED_SNAPSHOT}` -- the "
+            "superseded record's own frozen netlist, run unchanged for a like-for-like "
+            "comparison; the live testbench `sim/experiment/tb.sch` was not netlisted for "
+            "this record",
+            md,
+        )
+        self.assertIn(f"  - Archived netlist snapshot run: `{ARCHIVED_SNAPSHOT}`", md)
+
+    def test_without_the_flag_the_live_testbench_is_netlisted_and_no_source_is_named(self):
+        cr.main([str(self.exp_dir)])
+        self.assertEqual(len(self.netlists), 1)
+        rec = self.record_json()
+        # the manifest's own declared source stands, as on every earlier record
+        declared = json.loads((self.exp_dir / "experiment.json").read_text())["provenance_source"]
+        self.assertEqual(rec["experiment"]["provenance_source"], declared)
+        self.assertNotIn("archived_netlist", rec["experiment"])
+        self.assertNotIn("archived_netlist", rec["links"])
+        self.assertNotIn("Netlist source", self.record_md())
+
+    def test_only_a_committed_netlist_snapshot_is_accepted(self):
+        elsewhere = self.root / "sim" / "old-experiment" / "tb-copy.spice"
+        elsewhere.write_text(self.archived.read_text())
+        untracked = self.root / "sim" / "x" / "netlist-snapshots" / "20260101-000000-abc123.spice"
+        untracked.parent.mkdir(parents=True)
+        untracked.write_text(self.archived.read_text())
+        staged = self.root / "sim" / "x" / "netlist-snapshots" / "20260101-000000-staged1.spice"
+        staged.write_text(self.archived.read_text())
+        self.git("add", str(staged))
+        with tempfile.TemporaryDirectory() as other:
+            outside = Path(other) / "netlist-snapshots" / "20260101-000000-outside.spice"
+            outside.parent.mkdir(parents=True)
+            outside.write_text(self.archived.read_text())
+            cases = {
+                "missing": self.root / "sim" / "old-experiment" / "netlist-snapshots" / "nope.spice",
+                "outside netlist-snapshots/": elsewhere,
+                "not committed": untracked,
+                "staged but not in HEAD": staged,
+                "outside the repository": outside,
+            }
+            for why, path in cases.items():
+                with self.subTest(why=why):
+                    with self.assertRaises(cr.HarnessError) as ctx:
+                        cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                                 "--netlist-snapshot", str(path)])
+                    self.assertIn("--netlist-snapshot", str(ctx.exception))
+                    self.assertNothingRan()
+
+    def test_an_uncommitted_edit_of_a_committed_snapshot_is_refused(self):
+        # the index/working copy must not stand in for the committed bytes
+        self.archived.write_text(ARCHIVED_BODY.replace("7k", "9k") + ".end\n")
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                if staged:
+                    self.git("add", str(self.archived))
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                             "--netlist-snapshot", str(self.archived)])
+                self.assertIn("differs from its committed copy", str(ctx.exception))
+                self.assertNothingRan()
+
+    def test_the_snapshot_must_belong_to_the_named_predecessor(self):
+        other = self.exp_dir / "records" / "20260202-000000-other00.json"
+        other.write_text(json.dumps({"links": {"netlist_snapshot": "sim/experiment/netlist-snapshots/x.spice"}}))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "other")
+        cases = {
+            "omitted --supersedes": [],
+            "unknown predecessor": ["--supersedes", "20260303-000000-nosuch0"],
+            "predecessor ran another snapshot": ["--supersedes", "20260202-000000-other00"],
+        }
+        for why, extra in cases.items():
+            with self.subTest(why=why):
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), *extra, "--netlist-snapshot", str(self.archived)])
+                self.assertIn("--netlist-snapshot", str(ctx.exception))
+                self.assertNothingRan()
+
+    def test_the_predecessor_is_read_from_the_committed_tree_not_the_working_copy(self):
+        pred = self.exp_dir / "records" / f"{OLD_ID}.json"
+        other_snap = self.root / "sim" / "experiment" / "netlist-snapshots" / "20260404-000000-twelve0.spice"
+        other_snap.parent.mkdir(parents=True, exist_ok=True)
+        other_snap.write_text(ARCHIVED_BODY.replace("7k", "12k") + ".end\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "12k snapshot")
+        other_rel = other_snap.relative_to(self.root).as_posix()
+        # (a) working-copy edit of the predecessor's link to point at another committed deck
+        pred.write_text(json.dumps({"links": {"netlist_snapshot": other_rel}}))
+        with self.subTest(case="edited working-copy link"):
+            with self.assertRaises(cr.HarnessError) as ctx:
+                cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                         "--netlist-snapshot", str(other_snap)])
+            self.assertIn("--netlist-snapshot", str(ctx.exception))
+            self.assertNothingRan()
+        # (b) predecessor JSON that exists only in the working copy (untracked / staged)
+        ghost_id = "20260505-000000-ghost00"
+        ghost = self.exp_dir / "records" / f"{ghost_id}.json"
+        ghost.write_text(json.dumps({"links": {"netlist_snapshot": ARCHIVED_SNAPSHOT}}))
+        for staged in (False, True):
+            with self.subTest(case="uncommitted predecessor", staged=staged):
+                if staged:
+                    self.git("add", str(ghost))
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), "--supersedes", ghost_id,
+                             "--netlist-snapshot", str(self.archived)])
+                self.assertIn("not committed", str(ctx.exception))
+                self.assertNothingRan()
+
+    def test_dry_run_names_the_archived_source_and_writes_nothing(self):
+        with mock.patch("builtins.print") as out:
+            rc = cr.main([str(self.exp_dir), "--dry-run", "--supersedes", OLD_ID,
+                         "--netlist-snapshot", str(self.archived)])
+        self.assertEqual(rc, 0)
+        text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args)
+        self.assertIn(f"netlist source  : archived snapshot {ARCHIVED_SNAPSHOT}", text)
+        self.assertNothingRan()
+
+
+# ----------------------------------------------------------------------
 # spec-row campaigns (issue #605, DR-009): limits + spec_row in the request,
 # and the klt envelope preserved in the tree as citable evidence
 # ----------------------------------------------------------------------

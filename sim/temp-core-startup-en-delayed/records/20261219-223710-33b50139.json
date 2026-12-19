@@ -1,0 +1,5002 @@
+{
+  "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+  "backend": "batch",
+  "batch": {
+    "client_pdk_version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "fleet_pdk_name": "sky130A",
+    "fleet_pdk_version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "job_id": "klt-sim-e4a2ade1344c",
+    "klt_client": "klt 0.10.8.dev196+g9f3d9b03a87f",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "remote": {
+      "capacity_wait": {
+        "attempts": 1,
+        "requested_s": 1800.0,
+        "source": "request",
+        "waited_s": 29.62
+      },
+      "client_collected_at": "2026-12-19T22:39:50.251014Z",
+      "client_klt_version": "0.10.8.dev196+g9f3d9b03a87f",
+      "client_launched_at": "2026-12-19T22:38:15.648869Z",
+      "client_status_terminal_at": "2026-12-19T22:39:48.770818Z",
+      "client_submitted_at": "2026-12-19T22:37:14.424965Z",
+      "concurrency": "1",
+      "elapsed_seconds": 55,
+      "exit_code": "0",
+      "image_profile": "sim",
+      "instance_type": "m6i.4xlarge",
+      "job_ceiling": {
+        "basis": "conservative_serial_bound",
+        "check": "warn",
+        "exceeds_ceiling": true,
+        "image_profile": "sim",
+        "job_bound_s": 13620.0,
+        "job_unit_count": 45,
+        "max_job_seconds": 3600.0,
+        "max_job_seconds_source": "fleet_config",
+        "max_units_per_job": 11,
+        "overhead_s": 120.0,
+        "per_unit_timeout_s": 300,
+        "recommended_hosts": 5,
+        "unit_count": 45,
+        "warning": "batch job bound 13620s (options.timeout_s 300s x 45 units + 120s; a conservative fully-serial upper bound, not a runtime estimate) exceeds the fleet's whole-job ceiling of 3600s (max_job_seconds from fleet_config); a job still running at the ceiling is killed and every unit is reported batch_job_timeout. Set request.remote.hosts to at least 5 to run one job per shard of at most 11 units, each within the ceiling"
+      },
+      "job_id": "klt-sim-e4a2ade1344c",
+      "lifecycle": "spot",
+      "models_lib_comparison": {
+        "status": "match"
+      },
+      "netlist_closure_verified_by": "worker",
+      "physical_cores": "8",
+      "provider": "aws-batch-fleet",
+      "region": "us-east-1",
+      "runner_compatibility": "match",
+      "runner_corner_section_libs": null,
+      "runner_klt_version": "0.10.0",
+      "runner_model_inputs": null,
+      "runner_models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+      "runner_netlist_closure": [
+        {
+          "sha256": "07e8465643b0645fb72847cb6221f1bc5b84d170692511090ad247b28f748a57"
+        }
+      ],
+      "runner_osdi_preload": null,
+      "runner_request_features": {
+        "missing": [],
+        "required": [
+          "measurements[].expr",
+          "corners.params"
+        ],
+        "status": "supported"
+      },
+      "spot": true,
+      "state": "done",
+      "worker_environment": {
+        "capture": "ok",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+        "diagnostics": [],
+        "engine_build_comparison": {
+          "digest": "mismatch",
+          "status": "mismatch",
+          "warning": "the worker's ngspice --version banner differs from the local binary's; build options (e.g. FFT linkage) may differ, so results derived from them can differ from a local run"
+        },
+        "image_manifest": null,
+        "model_inputs": null,
+        "ngspice_init": {
+          "lines": [
+            "set num_threads=1"
+          ],
+          "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+          "source": "thread_pin"
+        },
+        "omp_num_threads": null,
+        "pdk": {
+          "install": null,
+          "models_staged": false,
+          "root": "/opt/pdk",
+          "stamp_scheme": "sources-sha256",
+          "stamp_scope": "executed",
+          "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+          "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "store_layout": "flat",
+          "variant": "sky130A"
+        },
+        "pdk_stamp_comparison": {
+          "status": "match"
+        },
+        "simulator": {
+          "binary_sha256": "b53a1e335ff21d2f323fcc433dc74e6d3f28f8e1004ed3525c8511c3cf784c9e",
+          "binary_source": "PATH",
+          "requested_binary": "ngspice",
+          "selected_path": "/usr/local/bin/ngspice",
+          "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Mon Dec  7 11:16:27 UTC 2026\n******\n",
+          "version_probe": "ok"
+        },
+        "threads_per_worker": 1
+      }
+    },
+    "runner_klt": "0.10.0",
+    "status": "pass",
+    "submissions": [
+      {
+        "fleet_pdk_version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "job_id": "klt-sim-e4a2ade1344c",
+        "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+        "ngspice": "ngspice 47 (fleet)",
+        "remote": {
+          "capacity_wait": {
+            "attempts": 1,
+            "requested_s": 1800.0,
+            "source": "request",
+            "waited_s": 29.62
+          },
+          "client_collected_at": "2026-12-19T22:39:50.251014Z",
+          "client_klt_version": "0.10.8.dev196+g9f3d9b03a87f",
+          "client_launched_at": "2026-12-19T22:38:15.648869Z",
+          "client_status_terminal_at": "2026-12-19T22:39:48.770818Z",
+          "client_submitted_at": "2026-12-19T22:37:14.424965Z",
+          "concurrency": "1",
+          "elapsed_seconds": 55,
+          "exit_code": "0",
+          "image_profile": "sim",
+          "instance_type": "m6i.4xlarge",
+          "job_ceiling": {
+            "basis": "conservative_serial_bound",
+            "check": "warn",
+            "exceeds_ceiling": true,
+            "image_profile": "sim",
+            "job_bound_s": 13620.0,
+            "job_unit_count": 45,
+            "max_job_seconds": 3600.0,
+            "max_job_seconds_source": "fleet_config",
+            "max_units_per_job": 11,
+            "overhead_s": 120.0,
+            "per_unit_timeout_s": 300,
+            "recommended_hosts": 5,
+            "unit_count": 45,
+            "warning": "batch job bound 13620s (options.timeout_s 300s x 45 units + 120s; a conservative fully-serial upper bound, not a runtime estimate) exceeds the fleet's whole-job ceiling of 3600s (max_job_seconds from fleet_config); a job still running at the ceiling is killed and every unit is reported batch_job_timeout. Set request.remote.hosts to at least 5 to run one job per shard of at most 11 units, each within the ceiling"
+          },
+          "job_id": "klt-sim-e4a2ade1344c",
+          "lifecycle": "spot",
+          "models_lib_comparison": {
+            "status": "match"
+          },
+          "netlist_closure_verified_by": "worker",
+          "physical_cores": "8",
+          "provider": "aws-batch-fleet",
+          "region": "us-east-1",
+          "runner_compatibility": "match",
+          "runner_corner_section_libs": null,
+          "runner_klt_version": "0.10.0",
+          "runner_model_inputs": null,
+          "runner_models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+          "runner_netlist_closure": [
+            {
+              "sha256": "07e8465643b0645fb72847cb6221f1bc5b84d170692511090ad247b28f748a57"
+            }
+          ],
+          "runner_osdi_preload": null,
+          "runner_request_features": {
+            "missing": [],
+            "required": [
+              "measurements[].expr",
+              "corners.params"
+            ],
+            "status": "supported"
+          },
+          "spot": true,
+          "state": "done",
+          "worker_environment": {
+            "capture": "ok",
+            "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+            "diagnostics": [],
+            "engine_build_comparison": {
+              "digest": "mismatch",
+              "status": "mismatch",
+              "warning": "the worker's ngspice --version banner differs from the local binary's; build options (e.g. FFT linkage) may differ, so results derived from them can differ from a local run"
+            },
+            "image_manifest": null,
+            "model_inputs": null,
+            "ngspice_init": {
+              "lines": [
+                "set num_threads=1"
+              ],
+              "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+              "source": "thread_pin"
+            },
+            "omp_num_threads": null,
+            "pdk": {
+              "install": null,
+              "models_staged": false,
+              "root": "/opt/pdk",
+              "stamp_scheme": "sources-sha256",
+              "stamp_scope": "executed",
+              "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+              "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+              "store_layout": "flat",
+              "variant": "sky130A"
+            },
+            "pdk_stamp_comparison": {
+              "status": "match"
+            },
+            "simulator": {
+              "binary_sha256": "b53a1e335ff21d2f323fcc433dc74e6d3f28f8e1004ed3525c8511c3cf784c9e",
+              "binary_source": "PATH",
+              "requested_binary": "ngspice",
+              "selected_path": "/usr/local/bin/ngspice",
+              "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Mon Dec  7 11:16:27 UTC 2026\n******\n",
+              "version_probe": "ok"
+            },
+            "threads_per_worker": 1
+          }
+        },
+        "request": "batch",
+        "runner_klt": "0.10.0",
+        "status": "pass"
+      }
+    ]
+  },
+  "corners": [
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.579,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099363
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.469971e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7824679
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.745382e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.782468
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7824655
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.606003e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.579,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099417
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.710119e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7824688
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 7.032042e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7824688
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7824682
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.707102e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.529,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099467
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.304501e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7824696
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.735767e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7824697
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7824708
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.805924e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.578,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414017
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.801936e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582603
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 9.792167e-14
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582604
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582596
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.171657e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969999
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.527,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414096
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.038192e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582614
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.166622e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582615
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582629
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.279774e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299999
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.525,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414166
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 8.142598e-12
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582624
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.678213e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582625
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6582661
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.385818e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629999
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.578,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.876381
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 7.460743e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661286
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.056822e-13
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661331
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661336
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.512455e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969937
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.524,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.876581
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.723655e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661305
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.072376e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661349
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661392
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.632852e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299938
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.026,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/tt_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.876737
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.232099e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661323
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.780132e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661367
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4661448
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.752128e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629939
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.176,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099583
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.04583e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7828844
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.722045e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7828845
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7828817
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.580235e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.025,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099637
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.057856e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7828853
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.01037e-11
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7828854
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7828845
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.681173e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.025,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099686
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 9.275403e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7828862
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.605049e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7828862
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.782887
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.779339e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.126,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414215
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.976128e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6586109
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.846967e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.658611
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6586098
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.144202e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.127,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414292
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.176428e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6586119
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.256684e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.658612
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6586131
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.252332e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.076,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414361
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.494571e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.658613
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 9.956924e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.658613
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6586162
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.357792e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.025,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.876683
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.272798e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664139
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 9.365231e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664168
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664181
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.48179e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969969
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.124,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.87688
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.708544e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664157
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.457923e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664186
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664235
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.602336e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299969
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.124,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ss_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.877032
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.295542e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664175
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.518608e-14
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664203
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4664289
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.720937e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.62997
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.073,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": false,
+          "reason": "above max 2.6",
+          "unit": "V",
+          "value": 4.705086
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.759837e-12
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820314
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 8.201106e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820315
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820294
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": false,
+          "reason": "below min 1e-08",
+          "unit": "A",
+          "value": -0.00622172
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": false,
+      "process": "ff",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.126,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099192
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.990372e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820323
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 9.068524e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820324
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820321
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.762816e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.126,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099243
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.977585e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820332
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.065581e-11
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820333
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7820347
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.874229e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.125,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.41381
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.636713e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6578904
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.201572e-13
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6578905
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.65789
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.222775e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969999
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.074,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.413891
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.37701e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6578915
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.894707e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6578916
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6578934
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.34257e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299999
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.124,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.413964
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.388276e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6578925
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.804223e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6578926
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6578966
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.46282e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629999
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.075,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.875989
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.540688e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658235
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.973722e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658307
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658296
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.574158e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.96987
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.024,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.876194
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.683271e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658254
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.532397e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658326
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658355
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.708654e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299872
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.074,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/ff_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.876356
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.664682e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658273
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.020739e-11
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658345
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4658414
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.84493e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629872
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.076,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.098218
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.934097e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7802077
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.962986e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7802078
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7802042
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.592984e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.077,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.098273
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.204885e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7802086
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.623479e-11
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7802087
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.780207
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.694428e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.124,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.098322
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.478891e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7802095
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 7.917444e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7802096
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7802095
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.793237e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.074,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.413005
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.969553e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6563146
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.088396e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6563148
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6563124
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.158589e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969997
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.124,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.413083
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.185023e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6563156
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.059975e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6563158
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6563157
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.26736e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299997
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.973,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": false,
+          "reason": "below min 0.3",
+          "unit": "V",
+          "value": 1.716576e-05
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.262154e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.2919405
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": false,
+          "reason": "above max 0.001",
+          "unit": "V",
+          "value": 0.01420596
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.2919407
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.2747185
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": false,
+          "reason": "below min 1e-08",
+          "unit": "A",
+          "value": -0.00135834
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629997
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": false,
+      "process": "sf",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.074,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.87484
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.855583e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4645172
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.734313e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4645299
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4645206
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.49999e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969702
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.076,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.875035
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.572165e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.464519
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.170675e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4645317
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4645261
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.62173e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299708
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.975,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/sf_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.875186
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.126812e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4645207
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 8.124501e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4645334
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4645314
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.741839e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.62971
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.076,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099854
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.07651e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833406
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.60938e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833407
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833394
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.616637e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.124,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.099909
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.261003e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833415
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.069345e-11
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833416
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833422
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.71758e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.073,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.09996
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.913598e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833424
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.110223e-14
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833425
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.7833449
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 5.816642e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.176,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414441
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.916556e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6589922
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.186207e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6589923
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.658993
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.183405e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.123,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414523
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 7.350787e-12
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6589933
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.673106e-13
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6589934
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6589964
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.291135e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.072,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.414596
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.326122e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6589944
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 7.955303e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6589945
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.6589998
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.397299e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 4.172,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.877002
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.351208e-10
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667226
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 7.665923e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667245
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667312
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.524994e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969985
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 4.073,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.877219
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 9.346479e-11
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667247
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.860123e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667266
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667377
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.64471e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299986
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 4.125,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/temp-core-startup-en-delayed/20261219-223710-33b50139/fs_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(ptat)[nlast]",
+          "max": 2.6,
+          "min": 0.3,
+          "name": "ptat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.877391
+        },
+        {
+          "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ptat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 8.530954e-13
+        },
+        {
+          "expr": "v(ctat)[nlast]",
+          "max": 1.1,
+          "min": 0.2,
+          "name": "ctat",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667268
+        },
+        {
+          "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "ctat_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.799239e-12
+        },
+        {
+          "expr": "v(xdut.na)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "na",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667287
+        },
+        {
+          "expr": "v(xdut.nb)[nlast]",
+          "max": 4.7,
+          "min": -1.0,
+          "name": "nb",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 0.4667442
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 5e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.764015e-06
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629986
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    }
+  ],
+  "experiment": {
+    "claim": "Issue #22 -- NOT a spec claim (spec/target-spec.md does not exist yet, spec/porting-plan.md Sec4 item 4). Companion to sim/temp-core-startup/ (scenario A: EN tied high through the whole power-up ramp). This experiment exercises the EN axis temp_core has and bias_core does not (issue #22's own scope): VDD ramps from 0 V exactly as in sim/temp-core-startup/, but EN is held LOW until well after VDD has completed its ramp and settled, then released -- the DR-002 startup ordering temp_core will actually see once temp_por_top exists and drives EN from RESETn (which only deasserts after POR has already released, i.e. supply already up). Substantiates that temp_core's own startup kick still clears the degenerate zero-current branch when enabled LATE, at every point of the full 45-point PVT matrix, not just when EN was asserted for the whole ramp.",
+    "provenance": "schematic",
+    "provenance_source": "sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
+    "slug": "temp-core-startup-en-delayed",
+    "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+    "title": "temp_core cold-start branch selection (EN released after supply is up, DR-002 ordering): transient supply ramp from 0 V across the full PVT matrix"
+  },
+  "git": {
+    "branch": "feature/issue-674",
+    "dirty": false,
+    "sha": "33b50139"
+  },
+  "links": {
+    "artifact_manifest": "manifests/artifacts/temp-core-startup-en-delayed-20261219-223710-33b50139.manifest.json",
+    "artifact_summary": "manifests/artifacts/temp-core-startup-en-delayed-20261219-223710-33b50139.summary.md",
+    "json": "sim/temp-core-startup-en-delayed/records/20261219-223710-33b50139.json",
+    "manifest": "sim/temp-core-startup-en-delayed/experiment.json",
+    "netlist_snapshot": "sim/temp-core-startup-en-delayed/netlist-snapshots/20261219-223710-33b50139.spice",
+    "record": "sim/temp-core-startup-en-delayed/records/20261219-223710-33b50139.md",
+    "testbench": "sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch"
+  },
+  "matrix": {
+    "is_subset": false,
+    "n_points": 45,
+    "point_ids": [
+      "tt_-40c_2.97v",
+      "tt_-40c_3.30v",
+      "tt_-40c_3.63v",
+      "tt_27c_2.97v",
+      "tt_27c_3.30v",
+      "tt_27c_3.63v",
+      "tt_125c_2.97v",
+      "tt_125c_3.30v",
+      "tt_125c_3.63v",
+      "ss_-40c_2.97v",
+      "ss_-40c_3.30v",
+      "ss_-40c_3.63v",
+      "ss_27c_2.97v",
+      "ss_27c_3.30v",
+      "ss_27c_3.63v",
+      "ss_125c_2.97v",
+      "ss_125c_3.30v",
+      "ss_125c_3.63v",
+      "ff_-40c_2.97v",
+      "ff_-40c_3.30v",
+      "ff_-40c_3.63v",
+      "ff_27c_2.97v",
+      "ff_27c_3.30v",
+      "ff_27c_3.63v",
+      "ff_125c_2.97v",
+      "ff_125c_3.30v",
+      "ff_125c_3.63v",
+      "sf_-40c_2.97v",
+      "sf_-40c_3.30v",
+      "sf_-40c_3.63v",
+      "sf_27c_2.97v",
+      "sf_27c_3.30v",
+      "sf_27c_3.63v",
+      "sf_125c_2.97v",
+      "sf_125c_3.30v",
+      "sf_125c_3.63v",
+      "fs_-40c_2.97v",
+      "fs_-40c_3.30v",
+      "fs_-40c_3.63v",
+      "fs_27c_2.97v",
+      "fs_27c_3.30v",
+      "fs_27c_3.63v",
+      "fs_125c_2.97v",
+      "fs_125c_3.30v",
+      "fs_125c_3.63v"
+    ],
+    "points": [
+      [
+        "tt",
+        -40.0,
+        2.97
+      ],
+      [
+        "tt",
+        -40.0,
+        3.3
+      ],
+      [
+        "tt",
+        -40.0,
+        3.63
+      ],
+      [
+        "tt",
+        27.0,
+        2.97
+      ],
+      [
+        "tt",
+        27.0,
+        3.3
+      ],
+      [
+        "tt",
+        27.0,
+        3.63
+      ],
+      [
+        "tt",
+        125.0,
+        2.97
+      ],
+      [
+        "tt",
+        125.0,
+        3.3
+      ],
+      [
+        "tt",
+        125.0,
+        3.63
+      ],
+      [
+        "ss",
+        -40.0,
+        2.97
+      ],
+      [
+        "ss",
+        -40.0,
+        3.3
+      ],
+      [
+        "ss",
+        -40.0,
+        3.63
+      ],
+      [
+        "ss",
+        27.0,
+        2.97
+      ],
+      [
+        "ss",
+        27.0,
+        3.3
+      ],
+      [
+        "ss",
+        27.0,
+        3.63
+      ],
+      [
+        "ss",
+        125.0,
+        2.97
+      ],
+      [
+        "ss",
+        125.0,
+        3.3
+      ],
+      [
+        "ss",
+        125.0,
+        3.63
+      ],
+      [
+        "ff",
+        -40.0,
+        2.97
+      ],
+      [
+        "ff",
+        -40.0,
+        3.3
+      ],
+      [
+        "ff",
+        -40.0,
+        3.63
+      ],
+      [
+        "ff",
+        27.0,
+        2.97
+      ],
+      [
+        "ff",
+        27.0,
+        3.3
+      ],
+      [
+        "ff",
+        27.0,
+        3.63
+      ],
+      [
+        "ff",
+        125.0,
+        2.97
+      ],
+      [
+        "ff",
+        125.0,
+        3.3
+      ],
+      [
+        "ff",
+        125.0,
+        3.63
+      ],
+      [
+        "sf",
+        -40.0,
+        2.97
+      ],
+      [
+        "sf",
+        -40.0,
+        3.3
+      ],
+      [
+        "sf",
+        -40.0,
+        3.63
+      ],
+      [
+        "sf",
+        27.0,
+        2.97
+      ],
+      [
+        "sf",
+        27.0,
+        3.3
+      ],
+      [
+        "sf",
+        27.0,
+        3.63
+      ],
+      [
+        "sf",
+        125.0,
+        2.97
+      ],
+      [
+        "sf",
+        125.0,
+        3.3
+      ],
+      [
+        "sf",
+        125.0,
+        3.63
+      ],
+      [
+        "fs",
+        -40.0,
+        2.97
+      ],
+      [
+        "fs",
+        -40.0,
+        3.3
+      ],
+      [
+        "fs",
+        -40.0,
+        3.63
+      ],
+      [
+        "fs",
+        27.0,
+        2.97
+      ],
+      [
+        "fs",
+        27.0,
+        3.3
+      ],
+      [
+        "fs",
+        27.0,
+        3.63
+      ],
+      [
+        "fs",
+        125.0,
+        2.97
+      ],
+      [
+        "fs",
+        125.0,
+        3.3
+      ],
+      [
+        "fs",
+        125.0,
+        3.63
+      ]
+    ],
+    "process": [
+      "tt",
+      "ss",
+      "ff",
+      "sf",
+      "fs"
+    ],
+    "subset_reason": "",
+    "supply_v": [
+      2.97,
+      3.3,
+      3.63
+    ],
+    "temperature_c": [
+      -40.0,
+      27.0,
+      125.0
+    ]
+  },
+  "overall_pass": false,
+  "pdk": {
+    "fleet_matches_pin": "match",
+    "fleet_pin_limit": "an equal open_pdks commit is not proof that the runner's model library is byte-identical to this host's -- it identifies the open_pdks build, not a hash of the `sky130.lib.spice` the runner loaded, and the only model-library hash a klt report carries (`environment.models_lib_sha256`) is client-scope (`models_lib_sha256_scope: \"client\"`), taken on the submitting host, so it is not fleet-side evidence about the runner's library",
+    "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "lib_file": "libs.tech/combined/sky130.lib.spice (resolved on the runner)",
+    "local_installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "matches_pin": true,
+    "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "root": "/home/ubuntu/.ciel",
+    "variant": "sky130A"
+  },
+  "record_id": "20261219-223710-33b50139",
+  "spread_checks": [
+    {
+      "measurement": "ptat",
+      "min_spread": 0.02,
+      "n": 45,
+      "note": "Corner-blindness guard, same convention as sim/temp-core-startup/'s own spread check.",
+      "observed_spread": 4.7050688342399996,
+      "pass": true,
+      "reason": ""
+    }
+  ],
+  "supersedes": "",
+  "timestamp": "2026-12-19T22:37:10Z",
+  "tools": {
+    "ngspice": "ngspice 47 (fleet)",
+    "platform": "Linux 7.0.0-1018-aws x86_64",
+    "python": "3.12.3",
+    "xschem": "XSCHEM V3.4.7"
+  }
+}
