@@ -94,6 +94,7 @@ current.
 | `glitch_checker.py` | pure-stdlib grader for both classes + synthetic cases (reuses `brownout_checker` primitives) |
 | `run_glitch_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest` |
 | `selftest/test_glitch.py`, `selftest/*.wave.json.gz` | unit tests and committed synthetic fixtures |
+| `compare_records.py` | predecessor-to-successor mapping of two records of one class: verdict changes and old/new measured values per point |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence (one record per class) |
 
 ## Cold start
