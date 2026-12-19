@@ -291,6 +291,25 @@ class NaturalRecord(unittest.TestCase):
         bad["natural_reset"]["released_sources"]["current_dut"] = "sim/iq-top/records/does-not-exist.json"
         self.assertIn("error", rc.released_temp_core(bad)["current_dut"])
 
+    def probe(self, probe_sha, wave_scale=1.0):
+        """A local probe sidecar for the top in-reset supply: its DUT hash and a waveform from the fleet's own stand-in."""
+        top = MAN["natural_reset"]["supply_v"][-1]
+        d = self.rd / "crosscheck" / rc.STATE_TAG[NAT]
+        d.mkdir(parents=True)
+        (d / "dut_source.json").write_text(json.dumps({"sha256": probe_sha}))
+        corner = {"status": "ok", "artifacts": {"waveform": str(self.root / f"wave-{top}.json")}}
+        (d / "report.json").write_text(json.dumps({"corners": [corner]}))
+
+    def test_a_rejected_probe_is_not_cited_as_evidence_on_the_library(self):
+        self.assertEqual(rc.main(["run", "--run-id", "nat", "--state", NAT, "--allow-dirty", "--jobs", "1"]), 0)
+        run_sha = (json.loads(self.meta_path.read_text()).get("dut_source") or {}).get("sha256")
+        self.probe("0" * 64 if run_sha != "0" * 64 else "1" * 64)  # a probe of a different DUT
+        rec = self.record()
+        self.assertIn("local probe NOT used", rec["crosscheck"]["text"])
+        text = " ".join(rec["absent_coverage"])
+        self.assertNotIn("agreement with the local cross-check", text)
+        self.assertIn("No local cross-check agreed with a fleet value", text)
+
     def test_a_fleet_refusal_is_recorded_not_hidden(self):
         self.assertEqual(rc.main(["run", "--run-id", "nat", "--state", NAT, "--allow-dirty", "--jobs", "1"]), 0)
         (self.rd / NAT / self.tag / "report.json").write_text(json.dumps({"schema_version": 1, "error": {"code": "batch_no_capacity", "message": "no capacity"}}))
