@@ -291,7 +291,7 @@ def tool_change_claim(supersedes: str | None, tools: dict | None, pdk: dict | No
     diffs, same, unknown = [], [], []
     old_tools = old.get("tools") or {}
     # The fleet engine that ran the grid: a current record carries tools.fleet_ngspice; an older one
-    # states it only in its fleet_note ("fleet ngspice ngspice-46").  Neither -> unknown, never "same".
+    # states it only in its fleet_note (the text "fleet ngspice <engine>").  Neither -> unknown, never "same".
     old_fleet = old_tools.get("fleet_ngspice")
     if not old_fleet:
         found = re.search(r"fleet ngspice (\S+?)(?:;|\s|$)", str(old.get("fleet_note") or ""))
