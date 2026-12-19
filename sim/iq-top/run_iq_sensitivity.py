@@ -657,7 +657,7 @@ def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict) -> None:
     A retry may split a whole grid or change the fleet wait. Recreate each saved request
     with its original process axis and a recorded wait to compare the simulation inputs.
     """
-    if sha256(rc.DUT_NETLIST.read_text()) != meta["dut_sha256"]:
+    if sha256(rc.dut_source_text()) != meta["dut_sha256"]:
         raise SystemExit("retry DUT differs from the original campaign")
     waits = {meta.get("capacity_wait_s", 0)}
     waits.update(r["capacity_wait_s"] for r in meta.get("retries", []))
@@ -748,6 +748,8 @@ def record_input_errors(run_dir: Path, meta: dict, man: dict, per_fresh: dict) -
 
 
 def cmd_run(args) -> int:
+    if args.retry_failed and not args.run_id:
+        raise SystemExit("--retry-failed continues an existing run: pass --run-id <the run to retry>")
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     manifest = rc.MANIFEST.read_text()
     man = json.loads(manifest)
@@ -756,8 +758,20 @@ def cmd_run(args) -> int:
     sim_common.refuse_unsubmittable(gi, args.allow_dirty)
     if subprocess.run(["git", "rev-parse", "--verify", "--quiet", gi["sha"] + "^{commit}"], capture_output=True, cwd=rc.REPO_ROOT).returncode != 0:
         raise SystemExit(f"source revision {gi['sha']} does not resolve")
+    def pick_dut() -> dict:
+        # A retry continues the run's own DUT: default to the recorded revision (hash and request checks stay).
+        if args.retry_failed:
+            saved = json.loads((BUILD / args.run_id / "run.json").read_text()) if (BUILD / args.run_id / "run.json").is_file() else {}
+            if saved and not saved.get("dut_source") and saved.get("dut_sha256"):
+                # older run: it recorded the submitted DUT's hash (not a revision); the hash must be reproduced
+                return rc.select_dut(args.dut_revision, args.dut_sha256 or saved["dut_sha256"])
+            return rc.select_dut_for_run(BUILD / args.run_id, args.dut_revision, args.dut_sha256, "retry")
+        return rc.select_dut(args.dut_revision, args.dut_sha256)
+
+    pick_dut()  # validate before the run ID is reserved
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None)
+    dut_source = pick_dut()
     meta_path = run_dir / "run.json"
     previous = json.loads(meta_path.read_text()) if args.retry_failed else {}
     names = args.variant or previous.get("variants") or sens(man)["default_variants"]
@@ -805,7 +819,7 @@ def cmd_run(args) -> int:
     meta = previous if args.retry_failed else {
         "run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "variants": names, "capacity_wait_s": args.wait_for_capacity,
         "split_process": args.split_process, "klt_client": sim_common.klt_version(),
-        "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": gi, "dut_sha256": sha256(rc.DUT_NETLIST.read_text()),
+        "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": gi, "dut_sha256": sha256(rc.dut_source_text()), "dut_source": dut_source,
         "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(manifest)}
     if not args.retry_failed:
         (run_dir / "experiment.json").write_text(manifest)
@@ -987,7 +1001,80 @@ def _variant_source_label(n: str, rec: dict) -> str:
         return f"control `{src['record_id']}` ({src.get('source_variant', n)})"
     cw = src.get("capacity_wait_s")
     cw_txt = f", wait={cw:g}s" if cw is not None else ""
-    return f"fleet run `{src.get('run_id', '-')}`{cw_txt}"
+    rt = src.get("retries") or []
+    rt_txt = (f", started {src.get('started_utc')}, then {len(rt)} later submit(s) into the same run directory at "
+              + ", ".join(f"{r.get('at_utc')} (wait={r.get('capacity_wait_s')}, processes={r.get('processes')})" for r in rt)) if rt else ""
+    return f"fleet run directory `{src.get('run_id', '-')}`{cw_txt}{rt_txt}"
+
+
+def effective_options(override: str | None, manifest_sens: dict | None) -> str | None:
+    """The `.options` a variant ran: its own override, else the testbench line the record's manifest
+    declares (a baseline inherits it).  None when neither is recorded -- unknown, never assumed."""
+    if override:
+        return override
+    line = ((manifest_sens or {}).get("options_line_in_testbench") or "").strip()
+    return line[len(".options"):].strip() or None if line.startswith(".options") else None
+
+
+def solver_settings_claim(supersedes: str | None, fresh_names: list[str], variant_options: dict,
+                          fresh_manifest: dict | None = None, effective: dict | None = None) -> str:
+    """How this record's selected solver settings relate to the superseded record's, read from both records.
+
+    Equivalence is claimed per variant only when the same-named variant carries the same options; a variant
+    the predecessor never ran is reported as having no counterpart, and an unreadable predecessor as unknown."""
+    if not supersedes:
+        return ""
+    try:
+        old = json.loads((rc.HERE / "records" / f"{supersedes}.json").read_text())
+        old_opts = old["variant_options"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"solver settings versus `{supersedes}` could not be compared (its record is unreadable or lists no variant options)"
+    old_man = old.get("manifest_sensitivity") or {}
+    show = lambda o: o or "unrecorded"  # noqa: E731
+    parts = []
+    for n in fresh_names:
+        mine = (effective or {}).get(n) or effective_options(variant_options.get(n), fresh_manifest)
+        if n not in old_opts:
+            parts.append(f"`{n}` ({show(mine)}) has no counterpart in it")
+            continue
+        theirs = effective_options(old_opts[n], old_man)
+        if not mine or not theirs:
+            parts.append(f"`{n}` ({show(mine)}) could not be compared with its `{n}` ({show(theirs)}): effective options not recorded")
+        elif theirs == mine:
+            parts.append(f"`{n}` ({mine}) has the same effective options as its `{n}`")
+        else:
+            parts.append(f"`{n}` ({mine}) differs from its `{n}` ({theirs})")
+    return f"solver settings versus `{supersedes}` (variants it ran: {', '.join(old_opts)}): " + "; ".join(parts)
+
+
+def working_tree_dut_claim(dut_source: dict | None) -> str:
+    """Whether the DUT this record ran is the working tree's current export, from the two digests alone."""
+    mine = (dut_source or {}).get("sha256")
+    try:
+        now = sha256(rc.DUT_NETLIST.read_text())
+    except OSError:
+        return "whether the working tree's DUT export matches is unknown (it could not be read)"
+    if not mine:
+        return "whether the working tree's DUT export matches is unknown (this record carries no DUT digest)"
+    if mine == now:
+        return "the DUT's sha256 equals the working tree's current export, so these figures describe the working tree's design as of this record"
+    return f"the working tree's current DUT export (sha256 `{now}`) differs from the one run here, so these figures are not a measurement of the working tree's design"
+
+
+def dut_phrase(dut_source: dict | None, supersedes: str | None = None) -> str:
+    """Which circuit a record ran, for its claim and limitations.  The predecessor clause appears
+    only when a predecessor was given."""
+    src = dut_source or {}
+    if src.get("kind") == "committed-revision":
+        cmp_txt = "; whether it equals the superseded record's circuit is established by the deck comparison, not assumed" if supersedes else ""
+        return f"the DUT as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`, the revision selected with `--dut-revision`{cmp_txt})"
+    return "the current as-drawn DUT"
+
+
+def dut_suffix(dut_source: dict | None, cmp: dict | None = None, supersedes: str | None = None, tools: dict | None = None, pdk: dict | None = None) -> str:
+    rel = f"; {rc.tool_change_claim(supersedes, tools, pdk)}; {rc.held_claim(cmp)}" if supersedes else ""
+    return f", read with `git show` at committed revision `{dut_source.get('revision')}` -- not the working tree's copy (issue #679{rel})" \
+        if (dut_source or {}).get("kind") == "committed-revision" else ""
 
 
 def render_md(rec: dict) -> str:
@@ -1009,8 +1096,9 @@ def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], rc.SLUG, title)
     L += [f"- **Claim**: {claim}",
-          f"- **Netlist provenance**: schematic (`sim/iq-top/testbench/tb_temp_por_iq_total.sch`; DUT `design/netlist/temp_por_top.spice`, sha256 `{rec['provenance']['dut_sha256']}`)"]
+          f"- **Netlist provenance**: schematic (`sim/iq-top/testbench/tb_temp_por_iq_total.sch`; DUT `design/netlist/temp_por_top.spice`, sha256 `{rec['provenance']['dut_sha256']}`{dut_suffix(rec.get('dut_source'), rec.get('predecessor_deck_comparison'), rec.get('supersedes'), rec.get('tools'), rec.get('pdk'))})"]
     L += sim_common.render_pdk_tools_repo_state(rec)
+    L += rc.deck_comparison_lines(rec.get("predecessor_deck_comparison"))
     L += [f"- **Source revision of the first submissions**: {rev_note}",
           f"- **Fleet PDK commit**: {rec['fleet_pdk_note']}",
           f"- **Fleet**: {rec['fleet_note']}"]
@@ -1046,7 +1134,12 @@ def render_md(rec: dict) -> str:
             job = f"whole-grid {first.get('job_id')}; split {r['job_id']}"
             if first.get("outcome") == sim_common.NOT_SUBMITTED:
                 outcome, job = r["outcome"], r["job_id"]
-        opt_txt = rec["variant_options"][n] or "method=gear trtol=50 (unchanged control)"
+        opt_txt = rec["variant_options"][n]
+        if not opt_txt:
+            eff = (rec.get("variant_effective_options") or {}).get(n)
+            if eff is None and (rec.get("variant_sources") or {}).get(n, {}).get("kind") != "control-record":
+                eff = effective_options(None, man)
+            opt_txt = f"{eff} (inherited testbench line)" if eff else "inherited testbench line (not recorded)"
         if has_sources:
             L.append(f"| {n} | {_variant_source_label(n, rec)} | `{opt_txt}` | `{h.get('deck_sha256', '-')}` | `{h.get('request_sha256', '-')}` | {outcome} | {job} |")
             for k, hh in sorted(all_hashes.items()):
@@ -1232,6 +1325,12 @@ def render_md(rec: dict) -> str:
     return "\n".join(L)
 
 
+def nonempty(path: Path) -> bool:
+    """A request's `report.json` holds klt's stdout; a submit the fleet refused leaves it empty, and
+    the artifact store takes no empty object (its `klt.stderr` carries the refusal envelope)."""
+    return path.is_file() and path.stat().st_size > 0
+
+
 def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir: Path, traces: dict) -> None:
     rate_tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
     d = run_dir / n / STATE / rate_tag
@@ -1241,7 +1340,7 @@ def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir
             (sdir / f"{n}.{name}").write_text(rc.scrub((d / name).read_text(), run_dir))
             if name == "netlist.spice":
                 wrote_deck = True
-    if (d / "report.json").is_file():
+    if nonempty(d / "report.json"):  # a refused submit leaves klt's stdout empty; its refusal envelope is klt.stderr
         (cdir / f"{n}.klt-report.json").write_text(rc.scrub((d / "report.json").read_text(), run_dir))
     if (d / "klt.stderr").is_file() and (d / "klt.stderr").read_text().strip():
         (cdir / f"{n}.klt.stderr").write_text(rc.scrub((d / "klt.stderr").read_text(), run_dir))
@@ -1254,7 +1353,7 @@ def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir
             wrote_deck = True
         if (sd / "request.json").is_file():
             (sdir / f"{n}.split-{pr}.request.json").write_text(rc.scrub((sd / "request.json").read_text(), run_dir))
-        if (sd / "report.json").is_file():
+        if nonempty(sd / "report.json"):
             (cdir / f"{n}.split-{pr}.klt-report.json").write_text(rc.scrub((sd / "report.json").read_text(), run_dir))
         if (sd / "klt.stderr").is_file() and (sd / "klt.stderr").read_text().strip():
             (cdir / f"{n}.split-{pr}.klt.stderr").write_text(rc.scrub((sd / "klt.stderr").read_text(), run_dir))
@@ -1402,6 +1501,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
     fresh_names = list(per_fresh)
     variant_sources: dict[str, dict] = {}
     variant_options: dict[str, str | None] = {}
+    variant_effective: dict[str, str | None] = {}  # fresh variants: override, else the manifest's testbench line
     per: dict[str, dict] = {}
     names: list[str] = []
     ctrl_summary = None
@@ -1424,10 +1524,15 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         names.append(n)
         per[n] = per_fresh[n]
         variant_options[n] = sens(man)["variants"][n]["options"]
+        variant_effective[n] = effective_options(variant_options[n], sens(man))
         variant_sources[n] = {
             "kind": "fleet-run",
             "run_id": args.run_id,
             "capacity_wait_s": meta.get("capacity_wait_s"),
+            "started_utc": meta.get("started_utc"),
+            # every later submit into this run directory (a retry or a split), so the assembly is reproducible
+            "retries": [{"at_utc": r.get("at_utc"), "capacity_wait_s": r.get("capacity_wait_s"), "processes": r.get("processes")}
+                        for r in meta.get("retries", [])],
             "hashes": variant_hashes(meta, n),
         }
     orig = json.loads(ORIGINAL_RECORD.read_text())["points"][STATE]
@@ -1482,9 +1587,17 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
             "The failure-onset split says where a non-physical state is first visible in the saved waveform. A first stored sample "
             "that is already out of bounds is an observation about the transient's starting point, not a demonstrated cause of the "
             "landing: no other starting point was tried, so whether a physical initial solution would land physically is untested.")
+    historical = (meta.get("dut_source") or {}).get("kind") == "committed-revision"
     if ctrl_summary and ctrl_summary.get("dut_sha256") != meta["dut_sha256"]:
         limits.append(
-            f"DUT and PDK vintage difference vs joined control `{ctrl_summary['record_id']}`: E10/E12 ran on pre-#455 DUT sha256 `{ctrl_summary.get('dut_sha256')}` under the earlier open_pdks pin (`{ctrl_summary.get('pdk_commit')}`) and fleet ngspice `{ctrl_summary.get('fleet_ngspice')}`, whereas this run uses the current as-drawn DUT sha256 `{meta['dut_sha256']}` (#455 bias_core OK-detector update), open_pdks pin `{pin['open_pdks_commit']}`, and fleet ngspice `{tools_d['fleet_ngspice']}`. Same-campaign agreement between fresh variants is therefore reported alongside the combined comparison."
+            f"DUT and PDK vintage difference vs joined control `{ctrl_summary['record_id']}`: E10/E12 ran on pre-#455 DUT sha256 `{ctrl_summary.get('dut_sha256')}` under the earlier open_pdks pin (`{ctrl_summary.get('pdk_commit')}`) and fleet ngspice `{ctrl_summary.get('fleet_ngspice')}`, whereas this run uses {dut_phrase(meta.get('dut_source'))} sha256 `{meta['dut_sha256']}`, open_pdks pin `{pin['open_pdks_commit']}`, and fleet ngspice `{tools_d['fleet_ngspice']}`. Same-campaign agreement between fresh variants is therefore reported alongside the combined comparison."
+        )
+    if historical and not args.supersedes:
+        limits.append(
+            f"The circuit is {dut_phrase(meta.get('dut_source'))}; no predecessor record was given, so this record makes no claim about the circuit, PDK or tool versions of any earlier record; {working_tree_dut_claim(meta.get('dut_source'))}.")
+    if historical and args.supersedes:
+        limits.append(
+            f"PDK re-qualification of `{args.supersedes}` (issue #679): the circuit is {dut_phrase(meta.get('dut_source'), args.supersedes)}, so a difference from that record may come from the PDK pin, the tool versions, the solver settings or the DUT ({rc.tool_change_claim(args.supersedes, tools_d, pdk_d)}; {solver_settings_claim(args.supersedes, fresh_names, variant_options, sens(man), variant_effective)}); the DUT section of each saved deck is compared with the predecessor's in the deck comparison, and only a byte-identical result lets the circuit be treated as held; {working_tree_dut_claim(meta.get('dut_source'))}."
         )
     reqs = {n: per[n]["requests"] for n in names}
     issue_num = args.issue or (sens(man).get("followup_608", {}).get("issue") if ctrl_summary else sens(man).get("issue", 160))
@@ -1493,10 +1606,12 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         if ctrl_summary else
         f"Solver-sensitivity replicate of the natural-release iq-total state (45-point grid, {len(names)} solver settings)"
     )
+    requalify = (f"PDK re-qualification of `{args.supersedes}` (issue #679): solver settings {', '.join(fresh_names)} on {dut_phrase(meta.get('dut_source'), args.supersedes)}; {rc.tool_change_claim(args.supersedes, tools_d, pdk_d)}; {solver_settings_claim(args.supersedes, fresh_names, variant_options, sens(man), variant_effective)}; whether the circuit is unchanged is stated only by the deck comparison. " if args.supersedes else
+                 f"Solver settings {', '.join(fresh_names)} on {dut_phrase(meta.get('dut_source'))}. ") if historical else ""
     claim = (
-        f"Issue #{issue_num} / DR-006. Compare natural-release iq-total for {', '.join(fresh_names)} on the current as-drawn DUT under the predeclared 1 % rule. Historical columns come from E10 and `{ctrl_summary['record_id']}`. The specification decision is recorded separately."
+        f"{requalify}Issue #{issue_num} / DR-006. Compare natural-release iq-total for {', '.join(fresh_names)} on {dut_phrase(meta.get('dut_source'))} under the predeclared 1 % rule. Historical columns come from E10 and `{ctrl_summary['record_id']}`. The specification decision is recorded separately."
         if ctrl_summary else
-        f"EVIDENCE ONLY, NOT a spec claim and NOT a proposed ceiling. Issue #{issue_num} / DR-006: re-run the whole 45-point iq-total grid under the control and solver variants and compare physical settled landings; no Iq ceiling is proposed and no ratified row is changed."
+        f"{requalify}EVIDENCE ONLY, NOT a spec claim and NOT a proposed ceiling. Issue #{issue_num} / DR-006: re-run the whole 45-point iq-total grid under the control and solver variants and compare physical settled landings; no Iq ceiling is proposed and no ratified row is changed."
     )
     return {
         "kind": f"solver-sensitivity follow-up (issue #{issue_num})" if ctrl_summary else f"solver-sensitivity replicate (issue #{issue_num})",
@@ -1507,6 +1622,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         "baseline_variant": base_name,
         "variant_sources": variant_sources,
         "variant_options": variant_options,
+        "variant_effective_options": variant_effective,
         "manifest_sensitivity": sens(man),
         "control_record": ctrl_summary,
         "requests": reqs,
@@ -1560,6 +1676,9 @@ def cmd_record(args) -> int:
     (sdir / "experiment.json").write_text(manifest)
     for n in fresh_names:
         _snapshot_variant_outputs(n, run_dir, man, sdir, cdir, traces)
+    fresh_decks = {f"{n}.netlist.spice": (sdir / f"{n}.netlist.spice").read_text()
+                   for n in fresh_names if (sdir / f"{n}.netlist.spice").is_file()}
+    deck_cmp = rc.predecessor_deck_comparison(args.supersedes, fresh_decks) if fresh_decks else None
     fresh_jobs = {n: per_fresh[n]["requests"].get("job_id") for n in fresh_names}
     source_rev_note = (
         f"`{meta['git']['sha']}` on `{meta['git']['branch']}` (working tree dirty at submit time: {meta['git']['dirty']}); "
@@ -1589,6 +1708,8 @@ def cmd_record(args) -> int:
         "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or cr.default_author(),
         "supersedes": args.supersedes,
+        "dut_source": meta.get("dut_source") or {**rc.WORKING_TREE_DUT, "sha256": None},
+        "predecessor_deck_comparison": deck_cmp,
         "pdk": pdk_d,
         "tools": tools_d,
         "git": gi,
@@ -1629,6 +1750,7 @@ def main(argv: list[str]) -> int:
     r.add_argument("--allow-dirty", action="store_true")
     r.add_argument("--process", action="append", help="restrict a process-split run or retry to these MOS corners")
     r.add_argument("--split-process", action="store_true", help="one fleet request per MOS corner (9 points each) for a variant whose single 45-corner job exceeds the fleet wall-clock ceiling")
+    rc.dut_args(r)
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
     c.add_argument("--variant", action="append", help="fresh variants to read from run_dir (default: meta['variants'] in run.json)")
