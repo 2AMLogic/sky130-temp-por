@@ -79,7 +79,8 @@ record and the issue stays open.
 ## Re-qualifying a record under a new PDK pin (`--dut-revision`, issue #679)
 
 A successor that must answer "did the PDK re-pin move this result?" has to hold
-everything else still, the circuit included. `run`, `crosscheck` (both drivers)
+everything else still, the circuit included. `run` and `record` (both drivers) and
+`crosscheck` (`run_iq_campaign.py` only; the sensitivity driver has just `run` and `record`)
 take `--dut-revision REV [--dut-sha256 HEX]`: the DUT is then read with
 `git show REV:design/netlist/temp_por_top.spice` instead of from the working
 tree, `--dut-sha256` refuses bytes that are not the hash the superseded record
@@ -117,6 +118,16 @@ citations are left to the reconciliation issue; this table is where each cited
 | `20261204-085238-5366e271-solver-sensitivity` (E12c) | new pin | reused: 10 of 10 stored fleet reports re-read, every runner stamps the pin |
 | `20261206-212751-d4cda11a` (natural reset) | new pin | reused: its stored fleet report re-read, the runner stamps the pin |
 | `20261009-182935-cf99f67-checker-selftest`, `20261009-191705-cb8343e-checker-selftest`, `20261206-210947-9e57e446-checker-selftest` | PDK-independent (synthetic currents) | superseded by `20261219-185500-…`, `20261219-185502-…` and `20261219-185505-8a0c4fad-checker-selftest`: every cited case re-run with the same expected and got verdict |
+
+**Tools changed with the PDK.** Both successors also moved the fleet ngspice
+(46 to 47) and the host xschem (3.4.4 to 3.4.7); the DUT sections of the saved
+decks are byte-identical to the predecessors' (5 of 5), the testbench sections
+are not asserted. So a difference is not attributable to the PDK alone. The
+append-only corrections `records/20261219-224000-5ef33d12-correction` (E10) and
+`records/20261219-224001-5ef33d12-solver-sensitivity-correction` (E12) replace
+the "only the PDK differs" claim and separate the E12 assembly directory from
+per-variant submission provenance (split job IDs kept, run-to-job mapping
+unknown). Cite each successor together with its correction.
 
 **E12 successor gap (33 of 135 fresh points have no settled-window value).**
 Two causes, which are losses of grading evidence, not observed changes in circuit

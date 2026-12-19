@@ -1212,14 +1212,25 @@ class HistoricalDut(unittest.TestCase):
         record["dut_source"] = src
         record["predecessor_deck_comparison"] = rc.predecessor_deck_comparison(
             "20261011-073715-9d8605a-solver-sensitivity", {"baseline.netlist.spice": deck, "trtol7.netlist.spice": deck, "absent.netlist.spice": deck})
+        md = rs.render_md(record)  # a revision selected with no predecessor: it compares nothing and claims no tool change
+        self.assertNotIn("NOT confirmed held", md)
+        self.assertNotIn("the circuit is held:", md)
+        self.assertNotIn("PDK re-qualification", md)
+        self.assertNotIn("tools differ", md)
+        self.assertEqual(rc.tool_change_claim(None, {}), "")
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        record["supersedes"] = pred
+        record["tools"] = {**record["tools"], "xschem": "XSCHEM V3.4.7"}
         md = rs.render_md(record)
-        self.assertIn("the PDK pin and tools differ, see Provenance; the circuit is NOT confirmed held:", md)  # one entry has no snapshot
+        self.assertIn("NOT confirmed held:", md)  # one entry has no snapshot
+        self.assertIn("xschem XSCHEM V3.4.4 -> XSCHEM V3.4.7", md)  # derived from the two records
         self.assertNotIn("the circuit is held:", md)
         held = {k: v for k, v in record["predecessor_deck_comparison"].items() if v}
-        self.assertIn("the circuit is held: each saved deck's DUT section is byte-identical", rs.dut_suffix(src, held))
-        self.assertIn("NOT confirmed held", rs.dut_suffix(src, {"x": {"dut_section_identical": False}}))
-        self.assertIn("NOT confirmed held", rc.variant_text(src, None))
-        self.assertIn("the circuit is held:", rc.variant_text(src, held))
+        self.assertIn("the circuit is held: each saved deck's DUT section is byte-identical", rs.dut_suffix(src, held, pred))
+        self.assertIn("NOT confirmed held", rs.dut_suffix(src, {"x": {"dut_section_identical": False}}, pred))
+        self.assertIn("NOT confirmed held", rc.variant_text(src, None, pred))
+        self.assertIn("the circuit is held:", rc.variant_text(src, held, pred))
+        self.assertNotIn("held", rc.variant_text(src, held))  # no predecessor: no comparison claim
         self.assertIn("- `baseline.netlist.spice`: DUT section **byte-identical**; testbench section differs at 2 line(s)", md)
         self.assertIn("- `trtol7.netlist.spice`: DUT section **byte-identical**; testbench section differs at 4 line(s)", md)
         self.assertIn("    - `-.options method=gear trtol=7`\n    - `+.options method=gear trtol=50`", md)

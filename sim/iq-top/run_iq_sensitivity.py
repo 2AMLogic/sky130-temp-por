@@ -995,16 +995,19 @@ def _variant_source_label(n: str, rec: dict) -> str:
     return f"fleet run directory `{src.get('run_id', '-')}`{cw_txt}{rt_txt}"
 
 
-def dut_phrase(dut_source: dict | None) -> str:
-    """Which circuit a record ran, for its claim and limitations."""
+def dut_phrase(dut_source: dict | None, supersedes: str | None = None) -> str:
+    """Which circuit a record ran, for its claim and limitations.  The predecessor clause appears
+    only when a predecessor was given."""
     src = dut_source or {}
     if src.get("kind") == "committed-revision":
-        return f"the DUT as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`, the revision selected with `--dut-revision`; whether it equals the superseded record's circuit is established by the deck comparison, not assumed)"
+        cmp_txt = "; whether it equals the superseded record's circuit is established by the deck comparison, not assumed" if supersedes else ""
+        return f"the DUT as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`, the revision selected with `--dut-revision`{cmp_txt})"
     return "the current as-drawn DUT"
 
 
-def dut_suffix(dut_source: dict | None, cmp: dict | None = None) -> str:
-    return f", read with `git show` at committed revision `{dut_source.get('revision')}` -- not the working tree's copy (issue #679; the PDK pin and tools differ, see Provenance; {rc.held_claim(cmp)})" \
+def dut_suffix(dut_source: dict | None, cmp: dict | None = None, supersedes: str | None = None, tools: dict | None = None, pdk: dict | None = None) -> str:
+    rel = f"; {rc.tool_change_claim(supersedes, tools, pdk)}; {rc.held_claim(cmp)}" if supersedes else ""
+    return f", read with `git show` at committed revision `{dut_source.get('revision')}` -- not the working tree's copy (issue #679{rel})" \
         if (dut_source or {}).get("kind") == "committed-revision" else ""
 
 
@@ -1027,7 +1030,7 @@ def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], rc.SLUG, title)
     L += [f"- **Claim**: {claim}",
-          f"- **Netlist provenance**: schematic (`sim/iq-top/testbench/tb_temp_por_iq_total.sch`; DUT `design/netlist/temp_por_top.spice`, sha256 `{rec['provenance']['dut_sha256']}`{dut_suffix(rec.get('dut_source'), rec.get('predecessor_deck_comparison'))})"]
+          f"- **Netlist provenance**: schematic (`sim/iq-top/testbench/tb_temp_por_iq_total.sch`; DUT `design/netlist/temp_por_top.spice`, sha256 `{rec['provenance']['dut_sha256']}`{dut_suffix(rec.get('dut_source'), rec.get('predecessor_deck_comparison'), rec.get('supersedes'), rec.get('tools'), rec.get('pdk'))})"]
     L += sim_common.render_pdk_tools_repo_state(rec)
     L += rc.deck_comparison_lines(rec.get("predecessor_deck_comparison"))
     L += [f"- **Source revision of the first submissions**: {rev_note}",
@@ -1516,9 +1519,12 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         limits.append(
             f"DUT and PDK vintage difference vs joined control `{ctrl_summary['record_id']}`: E10/E12 ran on pre-#455 DUT sha256 `{ctrl_summary.get('dut_sha256')}` under the earlier open_pdks pin (`{ctrl_summary.get('pdk_commit')}`) and fleet ngspice `{ctrl_summary.get('fleet_ngspice')}`, whereas this run uses {dut_phrase(meta.get('dut_source'))} sha256 `{meta['dut_sha256']}`, open_pdks pin `{pin['open_pdks_commit']}`, and fleet ngspice `{tools_d['fleet_ngspice']}`. Same-campaign agreement between fresh variants is therefore reported alongside the combined comparison."
         )
-    if historical:
+    if historical and not args.supersedes:
         limits.append(
-            f"PDK re-qualification of `{args.supersedes}` (issue #679): the circuit is {dut_phrase(meta.get('dut_source'))}, so a difference from that record may come from the PDK pin, the tool versions (fleet ngspice and xschem both changed) or the DUT; the DUT section of each saved deck is compared with the predecessor's in the deck comparison, and only a byte-identical result lets the circuit be treated as held; the as-drawn DUT has since moved on (#455), and these figures are not a measurement of the working tree's design."
+            f"The circuit is {dut_phrase(meta.get('dut_source'))}; no predecessor record was given, so this record makes no claim about the circuit, PDK or tool versions of any earlier record. The as-drawn DUT has since moved on (#455), and these figures are not a measurement of the working tree's design.")
+    if historical and args.supersedes:
+        limits.append(
+            f"PDK re-qualification of `{args.supersedes}` (issue #679): the circuit is {dut_phrase(meta.get('dut_source'), args.supersedes)}, so a difference from that record may come from the PDK pin, the tool versions or the DUT ({rc.tool_change_claim(args.supersedes, tools_d, pdk_d)}); the DUT section of each saved deck is compared with the predecessor's in the deck comparison, and only a byte-identical result lets the circuit be treated as held; the as-drawn DUT has since moved on (#455), and these figures are not a measurement of the working tree's design."
         )
     reqs = {n: per[n]["requests"] for n in names}
     issue_num = args.issue or (sens(man).get("followup_608", {}).get("issue") if ctrl_summary else sens(man).get("issue", 160))
@@ -1527,7 +1533,8 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         if ctrl_summary else
         f"Solver-sensitivity replicate of the natural-release iq-total state (45-point grid, {len(names)} solver settings)"
     )
-    requalify = f"PDK re-qualification of `{args.supersedes}` (issue #679): the same solver settings on {dut_phrase(meta.get('dut_source'))}; the PDK pin and tool versions differ from the superseded record; whether the circuit is unchanged is stated only by the deck comparison. " if historical else ""
+    requalify = (f"PDK re-qualification of `{args.supersedes}` (issue #679): the same solver settings on {dut_phrase(meta.get('dut_source'), args.supersedes)}; {rc.tool_change_claim(args.supersedes, tools_d, pdk_d)}; whether the circuit is unchanged is stated only by the deck comparison. " if args.supersedes else
+                 f"Solver settings on {dut_phrase(meta.get('dut_source'))}. ") if historical else ""
     claim = (
         f"{requalify}Issue #{issue_num} / DR-006. Compare natural-release iq-total for {', '.join(fresh_names)} on {dut_phrase(meta.get('dut_source'))} under the predeclared 1 % rule. Historical columns come from E10 and `{ctrl_summary['record_id']}`. The specification decision is recorded separately."
         if ctrl_summary else

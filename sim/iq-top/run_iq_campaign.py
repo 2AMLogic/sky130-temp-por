@@ -278,14 +278,35 @@ def held_claim(cmp: dict | None) -> str:
     return "the circuit is NOT confirmed held: no predecessor deck snapshot was compared"
 
 
-def variant_text(dut_source: dict | None, cmp: dict | None = None) -> str:
+def tool_change_claim(supersedes: str | None, tools: dict | None, pdk: dict | None = None) -> str:
+    """Which tool/PDK versions differ from the superseded record, read from the two records' own
+    provenance blocks.  Empty without a predecessor: a record selecting a revision alone claims no change."""
+    if not supersedes:
+        return ""
+    try:
+        old = json.loads((HERE / "records" / f"{supersedes}.json").read_text())
+    except (OSError, ValueError):
+        return f"tool and PDK versions versus `{supersedes}` could not be compared (its record is unreadable)"
+    diffs, same = [], []
+    for label, key in (("host ngspice", "ngspice"), ("fleet ngspice", "fleet_ngspice"), ("xschem", "xschem")):
+        a, b = (old.get("tools") or {}).get(key), (tools or {}).get(key)
+        if a and b:
+            (same if a == b else diffs).append(f"{label} {str(a).split(' : ')[0]} -> {str(b).split(' : ')[0]}" if a != b else label)
+    oc, nc = (old.get("pdk") or {}).get("installed_commit"), (pdk or {}).get("installed_commit")
+    if oc and nc:
+        (same if oc == nc else diffs).append(f"open_pdks {oc[:12]} -> {nc[:12]}" if oc != nc else "open_pdks")
+    out = f"versus `{supersedes}` its provenance blocks show changed: {'; '.join(diffs) if diffs else 'nothing'}"
+    return out + (f" (unchanged: {', '.join(same)})" if same else "")
+
+
+def variant_text(dut_source: dict | None, cmp: dict | None = None, supersedes: str | None = None, tools: dict | None = None, pdk: dict | None = None) -> str:
     """The record's `Variant` bullet: which DUT bytes ran, then the one edit common to both."""
     tail = "no netlist edit other than the 0 V attribution ammeters (see Attribution)"
     src = dut_source or {}
     if src.get("kind") == "committed-revision":
+        rel = f"; {tool_change_claim(supersedes, tools, pdk)}; {held_claim(cmp)}" if supersedes else ""
         return (f"historical circuit revision -- `{DUT_PATH}` as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`), "
-                f"read with `git show` and NOT the working tree's copy (issue #679; the PDK pin and the tools named in the record differ; "
-                f"{held_claim(cmp)}); {tail}")
+                f"read with `git show` and NOT the working tree's copy (issue #679{rel}); {tail}")
     return f"as-drawn -- the committed `{DUT_PATH}` (XMN1 at L=20 W=0.42 since #101/#111); {tail}"
 
 
@@ -553,7 +574,7 @@ def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
-          f"- **Variant**: {variant_text(rec.get('dut_source'), rec.get('predecessor_deck_comparison'))}",
+          f"- **Variant**: {variant_text(rec.get('dut_source'), rec.get('predecessor_deck_comparison'), rec.get('supersedes'), rec.get('tools'), rec.get('pdk'))}",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
     L += deck_comparison_lines(rec.get("predecessor_deck_comparison"))
@@ -649,7 +670,7 @@ def render_natural_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
-          f"- **Variant**: {variant_text(rec.get('dut_source'), rec.get('predecessor_deck_comparison'))}, and NO reset clamp anywhere in the deck.",
+          f"- **Variant**: {variant_text(rec.get('dut_source'), rec.get('predecessor_deck_comparison'), rec.get('supersedes'), rec.get('tools'), rec.get('pdk'))}, and NO reset clamp anywhere in the deck.",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
     L += deck_comparison_lines(rec.get("predecessor_deck_comparison"))
@@ -732,7 +753,10 @@ def render_natural_md(rec: dict) -> str:
     return "\n".join(L)
 
 
-def absent(pdk_d: dict) -> list[str]:
+XC_TOLERANCE = 0.02  # |fleet - local| / local at or below this counts as the cross-check agreeing
+
+
+def absent(pdk_d: dict, xc_agreed: bool = False) -> list[str]:
     """Five static limitations plus the one that depends on what this run observed.
 
     The PDK entry used to be a literal claiming the runner never reports its PDK commit.
@@ -742,7 +766,8 @@ def absent(pdk_d: dict) -> list[str]:
     halves are derived from this record's own `pdk` block now, through the shared
     renderer (`sim_common.fleet_pdk_sentence()`, issue #368), which also states what
     the commit comparison does not establish and closes on the evidence this record
-    does have: the local cross-check.
+    does have: the local cross-check, but only when a local value was actually compared with
+    a fleet value and agreed (``xc_agreed``); a rejected, unusable or disagreeing probe is not evidence.
     """
     return [
         "Constant-VDD settled current only: supply-ramp behavior (inrush, release timing) is sim/supply-ramp-top, not measured here.",
@@ -752,7 +777,8 @@ def absent(pdk_d: dict) -> list[str]:
         "No numeric ceiling is proposed; a follow-on decision record would use these records as evidence (DR-003 TBD-4/5/6).",
         sim_common.fleet_pdk_sentence(
             pdk_d, "agreement with the local cross-check is this record's only evidence"
-                   " on the library itself"),
+                   " on the library itself" if xc_agreed
+            else "no local cross-check agreed with a fleet value in this record, so the fleet waveforms are its only evidence on the library itself"),
     ]
 
 
@@ -835,7 +861,7 @@ def released_temp_core(man: dict) -> dict:
     return out
 
 
-def absent_natural(pdk_d: dict, man: dict, crosschecked: bool) -> list[str]:
+def absent_natural(pdk_d: dict, man: dict, crosschecked: bool, attempted: bool = False) -> list[str]:
     """What the natural-reset record does not cover (stated, not hidden)."""
     nr = man["natural_reset"]
     out = [
@@ -849,7 +875,9 @@ def absent_natural(pdk_d: dict, man: dict, crosschecked: bool) -> list[str]:
             pdk_d, "agreement with the local cross-check is this record's only evidence on the library itself" if crosschecked
             else "this record has no local cross-check, so the fleet waveforms are its only evidence on the library itself"),
     ]
-    if not crosschecked:
+    if not crosschecked and attempted:
+        out.insert(0, "No local cross-check agreed with a fleet value: every local probe was rejected, returned no usable waveform, had no fleet value to compare with, or disagreed (see the Local cross-check section), so no fleet value is cross-checked against a local engine.")
+    elif not crosschecked:
         out.insert(0, "No local cross-check: the single-corner local probe did not finish inside the submit worker's time limit (a shared dispatch host, not a simulation box), so no fleet value is cross-checked against a local engine.")
     return out
 
@@ -894,6 +922,7 @@ def cmd_record(args) -> int:
     # local cross-check (one corner per state, at that state's probe supply)
     xc = None
     parts = []
+    compared, agreed = [], []  # states whose local value was actually set against a fleet value / matched within tolerance
     host_ng = sim_common.host_ngspice_tag()
     for st in states:
         xp = run_dir / "crosscheck" / STATE_TAG[st] / "report.json"
@@ -933,12 +962,16 @@ def cmd_record(args) -> int:
             txt += f", contention {ua(g['contention_a'])} uA"
         if fl.get("i_total_a") is not None and g.get("i_total_a"):
             rel = abs(fl["i_total_a"] - g["i_total_a"]) / abs(g["i_total_a"])
-            txt += f"; fleet {fl.get('ngspice') or ''} status {fl['status']}, I = {ua(fl['i_total_a'])} uA; |fleet - local|/local = {rel:.3%} (tolerance for 'matches': 2%, stated here because the engines differ: {host_ng} local vs the fleet runner's)"
+            compared.append(st)
+            if rel <= XC_TOLERANCE:
+                agreed.append(st)
+            txt += f"; fleet {fl.get('ngspice') or ''} status {fl['status']}, I = {ua(fl['i_total_a'])} uA; |fleet - local|/local = {rel:.3%} (tolerance for 'matches': {XC_TOLERANCE:.0%}, stated here because the engines differ: {host_ng} local vs the fleet runner's)"
         else:
             txt += "; no fleet value for this point to compare with (fleet did not return it), so this probe is the only value for the typical corner and is NOT a cross-check of anything"
         parts.append(txt + ".")
     if parts:
         xc = {"text": " ".join(parts)}
+    xc_agreed = bool(compared) and len(agreed) == len(compared)  # independent of any diagnostic text in `xc`
     all_pts = [p for st in states for p in per[st]["points"].values()]
     # This record states the fleet/host split in its own top-level `fleet_note` (jobs included)
     # and names its DUT in `Netlist provenance`, so the shared notes are not repeated in `tools`.
@@ -985,7 +1018,7 @@ def cmd_record(args) -> int:
             "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": nr["supply_v"],
                        "n_points": len(grid(man, NATURAL)), "n_with_value": sum(1 for p in all_pts if p.get("i_total_a") is not None),
                        "n_ok": sum(1 for p in all_pts if p["status"] == "ok")},
-            "definitions": DEFS_NATURAL, "absent_coverage": absent_natural(pdk_d, man, xc is not None), "not_proposed": nr["not_proposed"],
+            "definitions": DEFS_NATURAL, "absent_coverage": absent_natural(pdk_d, man, xc_agreed, xc is not None), "not_proposed": nr["not_proposed"],
             "links": {"testbench": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch", "manifest": "sim/iq-top/experiment.json",
                       "driver": "sim/iq-top/run_iq_campaign.py", "checker": "sim/iq-top/iq_checker.py", **links_tail},
         }
@@ -995,7 +1028,7 @@ def cmd_record(args) -> int:
             **common,
             "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
             "matrix": {**man["corners"], "n_points_per_state": 45, "n_with_value": sum(1 for p in all_pts if p.get("i_total_a") is not None), "n_ok": sum(1 for p in all_pts if p["status"] == "ok")},
-            "definitions": DEFS, "temp_iq": temp, "absent_coverage": absent(pdk_d),
+            "definitions": DEFS, "temp_iq": temp, "absent_coverage": absent(pdk_d, xc_agreed),
             "links": {"testbench_por": "sim/iq-top/testbench/tb_temp_por_iq_por.sch", "testbench_total": "sim/iq-top/testbench/tb_temp_por_iq_total.sch", "manifest": "sim/iq-top/experiment.json",
                       "driver": "sim/iq-top/run_iq_campaign.py", "checker": "sim/iq-top/iq_checker.py", **links_tail},
         }
