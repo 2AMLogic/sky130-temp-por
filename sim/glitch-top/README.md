@@ -117,7 +117,8 @@ request on the fleet). `run --submit-only` instead launches every selected reque
 returns at once, so the requests run on the fleet in parallel and outlive the session that
 launched them; `collect --run-id <id>` then attaches to each launched job (`klt sim
 --attach`, which never launches anything) and writes its report before `record`. A retry
-refuses to re-launch a request that is launched but not collected yet.
+launches again only the requests that hold no report and no uncollected launch receipt: a
+request launched but not collected yet is kept for `collect`, never launched twice.
 
 The grid goes to the Spot fleet as `klt sim` requests; never hand-launch `ngspice -b`
 loops. A refused/failed submit is recorded and its points stay `NOT_COVERED`; there

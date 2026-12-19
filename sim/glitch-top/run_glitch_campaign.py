@@ -18,7 +18,9 @@ Subcommands
              ``--allow-dirty``.  A submit failure is kept as evidence -- there is
              NO local fallback.  ``--submit-only`` launches each request and
              returns at once: the jobs then run on the fleet in parallel and
-             outlive the session that launched them.
+             outlive the session that launched them.  ``--retry-failed`` launches
+             again only the requests that hold no report and no uncollected
+             launch receipt.
   collect    attach to every launched (``--submit-only``) request of a run that
              holds no usable report yet and write its report; nothing is launched.
   probe      ONE single-corner LOCAL request (``--backend local``): netlist /
@@ -333,11 +335,10 @@ def cmd_run(args) -> int:
         if not reqs:
             raise SystemExit("--only matched no declared request")
     if args.retry_failed:
-        pending = pending_launches(run_dir, reqs)
-        if pending:
-            raise SystemExit(f"refusing to continue run {run_id}: {len(pending)} request(s) were launched with --submit-only and are not collected yet "
-                             f"(first: {pending[0]}); run `collect --run-id {run_id}` first -- a retry would launch them twice")
-        reqs = [r for r in reqs if not sim_common.report_usable(run_dir / r["tag"] / "report.json")]
+        kept = pending_launches(run_dir, reqs)
+        for tag in kept:
+            say(f"[kept]   {tag}: launched with --submit-only and not collected yet; `collect --run-id {run_id}` attaches to it, a retry would launch it twice")
+        reqs = [r for r in reqs if r["tag"] not in kept and not sim_common.report_usable(run_dir / r["tag"] / "report.json")]
         say(f"retrying {len(reqs)} request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}")
     head = tb_netlist_head(run_dir / ("retry" if args.retry_failed else "."), pdk)
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "klt_client": sim_common.klt_version(),
