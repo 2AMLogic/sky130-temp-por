@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -595,6 +596,286 @@ class Accounting(unittest.TestCase):
                 with self.assertRaises(SystemExit) as cm:
                     rg.cmd_collect(mock.Mock(run_id="missing", jobs=2, reattach=False))
                 self.assertIn("does not exist", str(cm.exception))
+
+
+def _git(root: Path, *args: str) -> str:
+    p = subprocess.run(["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t", *args], capture_output=True, text=True, check=True)
+    return p.stdout.strip()
+
+
+class LikeForLike(unittest.TestCase):
+    """``--netlist-snapshot``: a superseded record's own committed decks are what a like-for-like run submits, and nothing else is."""
+
+    PRED = "20261012-113515-25e2978-vdd_level"
+    OTHER = "20261023-190441-c57f9c41-por_raw_inject"
+    GI = {"sha": "abc1234", "sha_full": "abc1234" + "0" * 33, "branch": "t", "dirty": False, "pushed_to_remote": True, "remote_branches": []}
+
+    def _repo(self, td: Path, reported_of=None) -> Path:
+        """A git repository holding one class-B predecessor: its record and, per request, the netlist it ran and that request."""
+        root = td / "repo"
+        exp = root / "sim" / "glitch-top"
+        snap = exp / "netlist-snapshots" / self.PRED
+        snap.mkdir(parents=True)
+        record = {"record_id": self.PRED, "class": B, "links": {"netlist_snapshots": f"sim/glitch-top/netlist-snapshots/{self.PRED}/"}, "requests": []}
+        for r in rg.plan_requests(MAN, B):
+            n, q = snap / f"{r['tag']}.netlist.spice", snap / f"{r['tag']}.request.json"
+            n.write_text(rg.build_netlist("* archived head\n", r))
+            q.write_text(json.dumps(rg.build_request(r, MAN, "batch", 600, 7200), indent=2) + "\n")
+            sha = hashlib.sha256(n.read_bytes()).hexdigest()
+            record["requests"].append({"tag": r["tag"], "netlist_sha256_submitted": sha, "netlist_sha256_reported": reported_of(sha) if reported_of else sha})
+        (exp / "records").mkdir()
+        (exp / "records" / f"{self.PRED}.json").write_text(json.dumps(record))
+        _git(root, "init", "-q")
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", "predecessor")
+        return root
+
+    def _as_repo(self, root: Path) -> list:
+        return [mock.patch.object(rg, "REPO_ROOT", root), mock.patch.object(rg, "HERE", root / "sim" / "glitch-top"), mock.patch.object(rg.cr, "REPO_ROOT", root)]
+
+    def _run_args(self, **kw) -> mock.Mock:
+        base = dict(run_id=None, only_class=B, only=None, retry_failed=False, netlist_snapshot=self.PRED, jobs=2, wait_for_capacity=600.0,
+                    timeout_s=7200, submit_only=True, allow_dirty=False)
+        return mock.Mock(**{**base, **kw})
+
+    def _no_live_netlist(self) -> mock.Mock:
+        return mock.patch.object(rg, "tb_netlist_head", side_effect=AssertionError("the live testbench was netlisted for a like-for-like run"))
+
+    def test_archived_netlists_are_read_from_the_commit_the_predecessor_ran(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            root = self._repo(Path(td))
+            for p in self._as_repo(root):
+                stack.enter_context(p)
+            got = rg.archived_netlists(self.PRED, B)
+            self.assertEqual((got["class"], got["record"], len(got["netlists"]), len(got["requests"])), (B, self.PRED, 9, 9))
+            self.assertEqual(got["commit"], rg.cr.git("rev-parse", "--verify", "HEAD^{commit}"))
+            for r in rg.plan_requests(MAN, B):
+                tag = r["tag"]
+                self.assertIn("* archived head", got["netlists"][tag])
+                self.assertEqual(hashlib.sha256(got["netlists"][tag].encode()).hexdigest(), got["sha256"][tag])
+                self.assertEqual(got["paths"][tag], f"sim/glitch-top/netlist-snapshots/{self.PRED}/{tag}.netlist.spice")
+                self.assertEqual(rg.request_differences(rg.build_request(r, MAN, "batch", 600, 7200), got["requests"][tag]), [])
+            with self.assertRaises(SystemExit) as cm:
+                rg.archived_netlists(self.PRED, A)
+            self.assertIn(f"record {self.PRED} is the {B} record", str(cm.exception))
+            with self.assertRaises(SystemExit) as cm:
+                rg.archived_netlists(self.OTHER)
+            self.assertIn("is not committed at HEAD", str(cm.exception))
+            edited = root / got["paths"][sorted(got["paths"])[0]]
+            edited.write_text(edited.read_text() + "* edited\n")
+            with self.assertRaises(SystemExit) as cm:
+                rg.archived_netlists(self.PRED)
+            self.assertIn("differs from its committed copy at HEAD", str(cm.exception))
+
+    def test_netlists_the_predecessor_did_not_run_are_refused(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            root = self._repo(Path(td), reported_of=lambda sha: "0" * 64)
+            for p in self._as_repo(root):
+                stack.enter_context(p)
+            with self.assertRaises(SystemExit) as cm:
+                rg.archived_netlists(self.PRED)
+            self.assertIn(f"is not what record {self.PRED} ran for", str(cm.exception))
+            self.assertIn("the fleet reported " + "0" * 64, str(cm.exception))
+
+    def test_request_differences_names_every_simulation_key_and_only_reports_the_transport_guards(self):
+        r = rg.plan_requests(MAN, B)[0]
+        ran = rg.build_request(r, MAN, "batch", 600, 7200)
+        guards = rg.build_request(r, MAN, "batch", 1800, 3480)
+        self.assertEqual(rg.request_differences(guards, ran), [])
+        self.assertEqual(rg.transport_differences(guards, ran), {"batch.capacity_wait_s": [600.0, 1800.0], "options.timeout_s": [7200, 3480]})
+        moved = json.loads(json.dumps(ran))
+        moved["analysis"]["args"] = "1e-06 0.02 0 1e-05"
+        moved["corners"]["temperature_c"].remove(125)
+        moved["measurements"][0]["spice"] += " x"
+        self.assertEqual(rg.request_differences(moved, ran), ["analysis.args", "corners.temperature_c.2", "measurements.0.spice"])
+        self.assertEqual(rg.transport_differences(moved, ran), {})
+
+    def test_netlist_source_counts_the_identity_of_what_was_submitted(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            root = self._repo(Path(td))
+            for p in self._as_repo(root):
+                stack.enter_context(p)
+            archived = rg.archived_netlists(self.PRED)
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            reqs = rg.plan_requests(MAN, B)
+            run_dir = Path(td) / "run"
+            for r in reqs:
+                d = run_dir / r["tag"]
+                d.mkdir(parents=True)
+                body = rg.build_request(r, MAN, "batch", 600, 7200)
+                if r is reqs[0]:
+                    body = rg.build_request(r, MAN, "batch", 1800, 3480)
+                if r is reqs[1]:
+                    body["analysis"]["args"] = "1e-06 0.02 0 1e-05"
+                (d / "request.json").write_text(json.dumps(body))
+            (run_dir / reqs[2]["tag"] / "request.json").unlink()
+            (run_dir / reqs[3]["tag"] / "request.json").write_text("not json")
+            requests = [{"tag": r["tag"], "netlist_sha256_submitted": archived["sha256"][r["tag"]]} for r in reqs[:5]] + [{"tag": r["tag"]} for r in reqs[5:]]
+            src = rg.netlist_source(archived, run_dir, requests)
+            self.assertEqual((src["kind"], src["record"], src["n_requests"], src["n_netlist_identical"], src["n_request_identical"]),
+                             ("predecessor_snapshot", self.PRED, 9, 5, 6))
+            self.assertEqual(src["transport_differences"], {reqs[0]["tag"]: {"batch.capacity_wait_s": [600.0, 1800.0], "options.timeout_s": [7200, 3480]}})
+            self.assertEqual(src["request_differences"], {reqs[1]["tag"]: ["analysis.args"]})
+
+    def test_run_like_for_like_submits_the_archived_deck_and_never_netlists_the_live_tree(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            td = Path(td)
+            root = self._repo(td)
+            build = td / "build"
+            seen = []
+
+            def submit(d, netlist, request, submit_msg, done_label, files=None, submit_only=False):
+                seen.append((d.name, netlist, request, submit_only))
+                d.mkdir(parents=True)
+                (d / "netlist.spice").write_text(netlist)
+                (d / "request.json").write_text(json.dumps(request))
+                return {"exit": 0, "status": "submitted", "job_id": "klt-sim-1"}
+
+            for p in [*self._as_repo(root), mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg.sim_common, "submit_prepared", side_effect=submit),
+                      self._no_live_netlist()]:
+                stack.enter_context(p)
+            archived = rg.archived_netlists(self.PRED)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(rg.cmd_run(self._run_args(wait_for_capacity=1800.0)), 0)
+            self.assertIn(f"like-for-like: every request runs the committed netlist of record {self.PRED}", out.getvalue())
+            self.assertEqual([s[0] for s in seen], [r["tag"] for r in rg.plan_requests(MAN, B)])
+            for tag, netlist, request, submit_only in seen:
+                self.assertEqual(netlist, archived["netlists"][tag])
+                self.assertEqual((request["options"]["timeout_s"], request["batch"]["capacity_wait_s"], submit_only), (7200, 1800.0, True))
+            run_dir = next(p for p in build.iterdir() if p.is_dir())
+            meta = json.loads((run_dir / "run.json").read_text())
+            self.assertEqual(meta["netlist_source"], {"kind": "predecessor_snapshot", "record": self.PRED, "class": B, "commit": archived["commit"],
+                                                      "netlist_sha256": archived["sha256"], "paths": archived["paths"]})
+            self.assertEqual((meta["declared"]["requests"], meta["declared"]["points"], meta["run_id"]), (9, 405, run_dir.name))
+            seen.clear()
+            built = rg.build_request
+            stack.enter_context(mock.patch.object(rg, "build_request", side_effect=lambda *a, **k: {**built(*a, **k), "analysis": {"kind": "tran", "args": "1e-06 0.02 0 1e-05"}}))
+            with self.assertRaises(SystemExit) as cm:
+                rg.cmd_run(self._run_args(run_id="run2"))
+            self.assertIn(f"differs from the one record {self.PRED} ran", str(cm.exception))
+            self.assertIn("analysis.args", str(cm.exception))
+            self.assertEqual(seen, [])
+
+    def test_retry_cannot_change_the_netlist_source_of_a_run(self):
+        for launched, again in ((self.PRED, self.OTHER), (None, self.PRED)):
+            with self.subTest(launched=launched, again=again), tempfile.TemporaryDirectory() as td:
+                build = Path(td)
+                (build / "run1").mkdir()
+                (build / "run1" / "run.json").write_text(json.dumps({"netlist_source": None if not launched else {"record": launched}}))
+                with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(), \
+                        mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg, "archived_netlists") as resolve:
+                    with self.assertRaises(SystemExit) as cm:
+                        rg.cmd_run(self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=again))
+                    self.assertIn("a retry cannot change the netlist source of a run", str(cm.exception))
+                    resolve.assert_not_called()
+
+    def test_retry_of_a_like_for_like_run_resolves_the_launched_record_again(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            td = Path(td)
+            root = self._repo(td)
+            build = td / "build"
+            (build / "run1").mkdir(parents=True)
+            for p in self._as_repo(root):
+                stack.enter_context(p)
+            archived = rg.archived_netlists(self.PRED)
+            (build / "run1" / "run.json").write_text(json.dumps({"netlist_source": {"kind": "predecessor_snapshot", "record": self.PRED, "class": B, "commit": archived["commit"],
+                                                                                     "netlist_sha256": archived["sha256"], "paths": archived["paths"]}}))
+            first = rg.plan_requests(MAN, B)[0]["tag"]
+            for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), self._no_live_netlist(),
+                      mock.patch.object(rg.sim_common, "submit_prepared", return_value={"exit": 0, "status": "submitted", "job_id": "klt-sim-2"}),
+                      contextlib.redirect_stdout(io.StringIO())]:
+                stack.enter_context(p)
+            resolve = stack.enter_context(mock.patch.object(rg, "archived_netlists", return_value=archived))
+            self.assertEqual(rg.cmd_run(self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=None, only=[first])), 0)
+            resolve.assert_called_once_with(self.PRED, None)
+            self.assertEqual(rg.sim_common.submit_prepared.call_args.args[1], archived["netlists"][first])
+            meta = json.loads((build / "run1" / "run.json").read_text())
+            self.assertEqual(meta["retries"][0]["results"], [{"tag": first, "exit": 0, "status": "submitted", "job_id": "klt-sim-2"}])
+            self.assertEqual(meta["netlist_source"]["record"], self.PRED)
+
+    def test_record_of_a_like_for_like_run_names_its_predecessor_and_what_ran(self):
+        fixed = _dt.datetime(2030, 1, 2, 3, 4, 5, tzinfo=_dt.timezone.utc)
+
+        class FixedDT(_dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed
+
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            td = Path(td)
+            root = self._repo(td)
+            build, here = td / "build", td / "here"
+            (build / "run1").mkdir(parents=True)
+            here.mkdir()
+            for p in self._as_repo(root):
+                stack.enter_context(p)
+            archived = rg.archived_netlists(self.PRED)
+            reqs = rg.plan_requests(MAN, B)
+            for r in reqs:
+                d = build / "run1" / r["tag"]
+                d.mkdir()
+                (d / "request.json").write_text(json.dumps(rg.build_request(r, MAN, "batch", 1800 if r is reqs[0] else 600, 3480 if r is reqs[0] else 7200)))
+            (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "source": {"dirty": False}, "netlist_source": {
+                "kind": "predecessor_snapshot", "record": self.PRED, "class": B, "commit": archived["commit"], "netlist_sha256": archived["sha256"], "paths": archived["paths"]}}))
+            real = rg.analyze_request
+
+            def an(r, run_dir, man, corners_dir, write=True):
+                res = real(r, run_dir, man, corners_dir, write=write)
+                res["info"]["netlist_sha256_submitted"] = archived["sha256"][r["tag"]]
+                return res
+
+            def record(supersedes, only_class):
+                ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=supersedes, allow_dirty=False, allow_deck_drift=False, only_class=only_class)
+                for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "HERE", here), mock.patch.object(rg, "datetime", FixedDT),
+                          mock.patch.object(rg, "source_state", return_value=self.GI), mock.patch.object(rg, "analyze_request", side_effect=an),
+                          mock.patch.object(rg, "archived_netlists", return_value=archived),
+                          mock.patch.object(rg.evidence_store, "stage_dir_for", side_effect=lambda bench, rid: td / "stage" / rid),
+                          contextlib.redirect_stdout(io.StringIO())]:
+                    stack.enter_context(p)
+                return rg.cmd_record(ns)
+
+            with self.assertRaises(SystemExit) as cm:
+                record(self.OTHER, None)
+            self.assertIn(f"--supersedes {self.PRED}", str(cm.exception))
+            self.assertFalse((here / "records").exists())
+            with self.assertRaises(SystemExit) as cm:
+                record(self.PRED, A)
+            self.assertIn(f"--only-class {A} was not run", str(cm.exception))
+            self.assertFalse((here / "records").exists())
+            self.assertEqual(record(self.PRED, None), 0)
+            recs = list((here / "records").glob("*.json"))
+            self.assertEqual(len(recs), 1)
+            rec = json.loads(recs[0].read_text())
+            self.assertEqual((rec["class"], rec["supersedes"], rec["record_id"].endswith(f"-{B}")), (B, self.PRED, True))
+            src = rec["netlist_source"]
+            self.assertEqual((src["kind"], src["record"], src["commit"], src["n_requests"], src["n_netlist_identical"], src["n_request_identical"]),
+                             ("predecessor_snapshot", self.PRED, archived["commit"], 9, 9, 9))
+            self.assertEqual(src["request_differences"], {})
+            self.assertEqual(src["transport_differences"], {reqs[0]["tag"]: {"batch.capacity_wait_s": [600.0, 1800], "options.timeout_s": [7200, 3480]}})
+            md = recs[0].with_suffix(".md").read_text()
+            self.assertIn(f"- **Netlist source**: archived netlist snapshots of superseded record `{self.PRED}`", md)
+            self.assertIn("9 of 9 submitted netlists are byte-identical", md)
+            self.assertIn(f"transport guards that differ [ran, submitted] {src['transport_differences']}", md)
+            self.assertIn(f"**Supersedes**: {self.PRED}", md)
+
+    def test_record_refuses_a_run_whose_committed_netlists_no_longer_match(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            build, here = td / "build", td / "here"
+            (build / "run1").mkdir(parents=True)
+            here.mkdir()
+            (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "source": {"dirty": False}, "netlist_source": {
+                "kind": "predecessor_snapshot", "record": self.PRED, "class": B, "commit": "f" * 40, "netlist_sha256": {"vdd_control": "0" * 64}, "paths": {}}}))
+            archived = {"record": self.PRED, "class": B, "commit": "f" * 40, "sha256": {"vdd_control": "1" * 64}}
+            ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=self.PRED, allow_dirty=False, allow_deck_drift=False, only_class=None)
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "HERE", here), mock.patch.object(rg, "source_state", return_value=self.GI), \
+                    mock.patch.object(rg, "archived_netlists", return_value=archived), _no_host_pdk(), _fake_store():
+                with self.assertRaises(SystemExit) as cm:
+                    rg.cmd_record(ns)
+            self.assertIn("differ from the ones run run1 submitted", str(cm.exception))
+            self.assertFalse((here / "records").exists())
 
 
 if __name__ == "__main__":
