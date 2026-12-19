@@ -76,6 +76,33 @@ python3 sim/iq-top/run_iq_campaign.py record --run-id ID
 The grid is never run locally. A fleet refusal is recorded verbatim in the
 record and the issue stays open.
 
+## Re-qualifying a record under a new PDK pin (`--dut-revision`, issue #679)
+
+A successor that must answer "did the PDK re-pin move this result?" has to hold
+everything else still, the circuit included. `run`, `crosscheck` (both drivers)
+take `--dut-revision REV [--dut-sha256 HEX]`: the DUT is then read with
+`git show REV:design/netlist/temp_por_top.spice` instead of from the working
+tree, `--dut-sha256` refuses bytes that are not the hash the superseded record
+states, and nothing in the tree is written. The working tree's own copy stays
+the default, so an ordinary campaign's decks are unchanged byte for byte.
+
+```
+python3 sim/iq-top/run_iq_campaign.py run --dut-revision df85523 \
+    --dut-sha256 19a74ebf016da641cb286890b50cfa1d174d2c69ff8128a0df2f6c2d72b74e11 \
+    --wait-for-capacity 600
+python3 sim/iq-top/run_iq_campaign.py record --run-id ID --supersedes <old-record-id>
+```
+
+The deck then carries a `* DUT source:` banner line naming the revision, and
+`record --supersedes` compares each saved deck with the superseded record's
+committed snapshot: the DUT sections must be byte-identical (the like-for-like
+check), and the testbench sections' differing lines are listed, because that
+part is netlisted by the submitting host's xschem and may not reproduce an older
+netlister's bytes. The record's `Variant` bullet, its claim and a limitation say
+which revision ran. The as-drawn DUT keeps moving (#455), so such a record
+re-qualifies its predecessor; it is not a measurement of the working tree's
+design.
+
 ## Natural-reset por-iq (issue #618)
 
 **Ruling** (operator, 2026-12-06, attended `/fleet:decide` r27, slate F):

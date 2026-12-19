@@ -30,11 +30,14 @@ no ceiling is proposed.
 from __future__ import annotations
 
 import argparse
+import difflib
 import functools
 import gzip
+import hashlib
 import json
 import os
 import statistics
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,6 +57,10 @@ cr = sim_common.load_corner_run()
 SLUG = "iq-top"
 MANIFEST = HERE / "experiment.json"
 DUT_NETLIST = sim_common.DUT_NETLIST
+DUT_PATH = "design/netlist/temp_por_top.spice"  # the committed DUT export, repo-relative
+DUT_MARK = "\n* temp_por_top --"  # where a generated deck's DUT section starts
+WORKING_TREE_DUT = {"kind": "working-tree", "path": DUT_PATH}
+_DUT: dict = {}  # set by select_dut(): {"source": {...}, "text": <committed bytes>} for a revision
 BUILD = REPO_ROOT / "sim" / "build" / SLUG
 STATES = ["por-iq", "iq-total"]  # the two historical states of the 45-point grid
 NATURAL = qc.NATURAL  # natural reset (issue #618): its own supply axis, its own run/record
@@ -99,8 +106,46 @@ def tb_netlist_head(state: str, run_dir: Path, pdk) -> str:
     return sim_common.netlist_tb_head(sch, run_dir / "tb" / STATE_TAG[state], pdk)
 
 
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def select_dut(revision: str | None, expected_sha256: str | None = None) -> dict:
+    """Choose which committed bytes of the DUT export this process uses (issue #679).
+
+    ``None`` is the working tree's ``design/netlist/temp_por_top.spice``: the as-drawn DUT
+    every earlier campaign ran on.  A revision reads that commit's copy with ``git show``
+    instead, so a successor can hold the circuit at the revision its superseded record
+    measured and change only the PDK; ``expected_sha256`` pins those bytes to the hash the
+    predecessor recorded.  Nothing here writes to the working tree.
+    """
+    if revision is None:
+        _DUT.clear()
+        return {**WORKING_TREE_DUT, "sha256": sha256_text(DUT_NETLIST.read_text())}
+    git = lambda *a: subprocess.run(["git", *a], cwd=REPO_ROOT, capture_output=True)  # noqa: E731
+    full = git("rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")
+    if full.returncode:
+        raise SystemExit(f"DUT revision {revision!r} does not resolve to a commit")
+    blob = git("show", f"{full.stdout.decode().strip()}:{DUT_PATH}")
+    if blob.returncode:
+        raise SystemExit(f"{DUT_PATH} is not in commit {revision!r}")
+    digest = hashlib.sha256(blob.stdout).hexdigest()
+    if expected_sha256 and digest != expected_sha256:
+        raise SystemExit(f"DUT revision {revision!r} hashes to {digest}, not the expected {expected_sha256}")
+    source = {"kind": "committed-revision", "path": DUT_PATH, "revision": full.stdout.decode().strip(), "sha256": digest}
+    _DUT.clear()
+    _DUT.update(source=source, text=blob.stdout.decode())
+    return source
+
+
+def dut_source_text() -> str:
+    """The selected DUT export verbatim: a committed revision's bytes, else the working tree's file."""
+    text = _DUT.get("text")
+    return DUT_NETLIST.read_text() if text is None else text
+
+
 def instrumented_dut() -> str:
-    dut = sim_common.load_dut_netlist(DUT_NETLIST)
+    dut = sim_common.drop_end(dut_source_text())
     for find, repl in INSTRUMENT:
         if dut.count(find) != 1:
             raise SystemExit(f"instrumentation target not found exactly once in {DUT_NETLIST.name}: {find!r}")
@@ -118,7 +163,76 @@ def build_netlist(head: str, state: str, man: dict) -> str:
         "* fleet runner ignores options.ngspice_init (see experiment.json ngspice_note)\n"
         + sim_common.NOMODCHECK_CONTROL
     )
+    src = _DUT.get("source")
+    if src:  # said in the deck itself, so the saved evidence names its own circuit revision
+        banner += (f"* DUT source: committed revision {src['revision']} (sha256 {src['sha256']}), not the working tree's copy\n")
     return banner + head + "\n" + instrumented_dut()
+
+
+def deck_parts(deck: str) -> tuple[str, str] | None:
+    """A generated deck as ``(testbench section, DUT section)``; None when the DUT mark is absent."""
+    i = deck.find(DUT_MARK)
+    return None if i < 0 else (deck[:i + 1], deck[i + 1:])
+
+
+def compare_with_predecessor_deck(fresh: str, predecessor: str) -> dict | None:
+    """Like-for-like on the decks themselves (issue #679): is the DUT section the predecessor's bytes?
+
+    A successor run on a historical circuit revision must differ from the superseded record's
+    committed deck only in front of the DUT section (banner, and the testbench section the
+    submitting host's xschem netlists).  Both halves are reported: the DUT sections compared
+    byte for byte, and the testbench sections as their differing lines.  None when either deck
+    lacks the DUT mark.
+    """
+    a, b = deck_parts(fresh), deck_parts(predecessor)
+    if a is None or b is None:
+        return None
+    head_diff = [ln for ln in difflib.unified_diff(b[0].splitlines(), a[0].splitlines(), lineterm="", n=0)
+                 if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
+    return {"dut_section_identical": a[1] == b[1], "testbench_section_identical": a[0] == b[0],
+            "testbench_diff_lines": head_diff[:40], "n_testbench_diff_lines": len(head_diff)}
+
+
+def deck_comparison_lines(cmp: dict | None) -> list[str]:
+    """The like-for-like deck bullets of a record that supersedes another (nothing otherwise)."""
+    if not cmp:
+        return []
+    L = ["- **Deck vs. the superseded record's committed snapshot** (same DUT section is the like-for-like check, issue #679):"]
+    for name, c in cmp.items():
+        if c is None:
+            L.append(f"  - `{name}`: no comparable deck snapshot.")
+            continue
+        head = ("identical" if c["testbench_section_identical"]
+                else f"differs at {c['n_testbench_diff_lines']} line(s) (banner and the testbench section the submitting host netlists; the DUT section excluded)")
+        L.append(f"  - `{name}`: DUT section {'**byte-identical**' if c['dut_section_identical'] else '**DIFFERENT**'}; testbench section {head}.")
+        L += [f"    - `{ln}`" for ln in c["testbench_diff_lines"]]
+    return L
+
+
+def variant_text(dut_source: dict | None) -> str:
+    """The record's `Variant` bullet: which DUT bytes ran, then the one edit common to both."""
+    tail = "no netlist edit other than the 0 V attribution ammeters (see Attribution)"
+    src = dut_source or {}
+    if src.get("kind") == "committed-revision":
+        return (f"historical circuit revision -- `{DUT_PATH}` as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`), "
+                f"read with `git show` and NOT the working tree's copy, so only the PDK differs from the superseded record "
+                f"(like-for-like, issue #679); {tail}")
+    return f"as-drawn -- the committed `{DUT_PATH}` (XMN1 at L=20 W=0.42 since #101/#111); {tail}"
+
+
+def predecessor_deck_comparison(supersedes: str | None, decks: dict[str, str]) -> dict | None:
+    """``{deck name: compare_with_predecessor_deck(...)}`` against the superseded record's committed
+    snapshots; None without a superseded record or when it committed no deck to compare."""
+    if not supersedes:
+        return None
+    out = {}
+    for name, fresh in decks.items():
+        old = HERE / "netlist-snapshots" / supersedes / name
+        try:
+            out[name] = compare_with_predecessor_deck(fresh, old.read_text()) if old.is_file() else None
+        except (OSError, UnicodeError):
+            out[name] = None
+    return out
 
 
 def build_request(netlist_name: str, man: dict, backend: str, capacity_wait_s: float = 0, state: str | None = None) -> dict:
@@ -151,6 +265,7 @@ def cmd_run(args) -> int:
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="require" if args.retry_failed else None)
+    dut_source = select_dut(args.dut_revision, args.dut_sha256)
     states = args.state or STATES
     rate = man["measurement"]["rate_v_per_s"]
     work = list(states)
@@ -159,7 +274,12 @@ def cmd_run(args) -> int:
         say(f"retrying {len(work)} request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}")
     heads = {s: tb_netlist_head(s, run_dir if not args.retry_failed else run_dir / "retry", pdk) for s in work}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "states": states, "klt_client": sim_common.klt_version(),
-            "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git_info}
+            "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git_info, "dut_source": dut_source}
+    if args.retry_failed:
+        # a retry re-submits into the same run: it must rebuild the same DUT bytes
+        original = json.loads((run_dir / "run.json").read_text()).get("dut_source") or {}
+        if original.get("sha256") and original["sha256"] != dut_source["sha256"]:
+            raise SystemExit("retry DUT differs from the original campaign: pass the original --dut-revision / --dut-sha256")
     if not args.retry_failed:
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
 
@@ -181,6 +301,7 @@ def cmd_run(args) -> int:
 def cmd_crosscheck(args) -> int:
     man = sim_common.load_manifest(MANIFEST)
     pdk = cr.resolve_pdk(cr.load_pin())
+    select_dut(args.dut_revision, args.dut_sha256)
     run_dir = BUILD / args.run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     for state in args.state or STATES:
@@ -362,9 +483,10 @@ def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
-          "- **Variant**: as-drawn -- the committed `design/netlist/temp_por_top.spice` (XMN1 at L=20 W=0.42 since #101/#111); no netlist edit other than the 0 V attribution ammeters (see Attribution).",
+          f"- **Variant**: {variant_text(rec.get('dut_source'))}",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
+    L += deck_comparison_lines(rec.get("predecessor_deck_comparison"))
     L += [f"- **Fleet**: {rec['fleet_note']}",
           f"- **Corner matrix run**: process {', '.join(rec['matrix']['process'])}; temperature {rec['matrix']['temperature_c']} C; supply {rec['matrix']['supply_v']} V -- 45 points per state, 90 total; {rec['matrix']['n_with_value']} points have a settled-window value, {rec['matrix']['n_ok']} are `ok` (full declared grid; no subset).",
           "- **Statistical convention**: N/A (corner-matrix measurement)", ""]
@@ -457,9 +579,10 @@ def render_natural_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
-          "- **Variant**: as-drawn -- the committed `design/netlist/temp_por_top.spice`; no netlist edit other than the 0 V attribution ammeters (see Attribution), and NO reset clamp anywhere in the deck.",
+          f"- **Variant**: {variant_text(rec.get('dut_source'))}, and NO reset clamp anywhere in the deck.",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
+    L += deck_comparison_lines(rec.get("predecessor_deck_comparison"))
     sg = rec.get("submit_git") or {}
     L += [f"- **Submitted from**: `{sg.get('sha')}` on `{sg.get('branch')}`" + (" (working tree dirty at submit time)" if sg.get("dirty") else " (clean working tree at submit time)"),
           f"- **Fleet**: {rec['fleet_note']}",
@@ -695,6 +818,9 @@ def cmd_record(args) -> int:
         if st in traces:
             with gzip.open(corners_dir / f"{st}.traces.json.gz", "wt") as fh:
                 json.dump(traces[st], fh)
+    deck_cmp = None
+    if args.supersedes and all((snap_dir / f"{st}.netlist.spice").is_file() for st in states):
+        deck_cmp = predecessor_deck_comparison(args.supersedes, {f"{st}.netlist.spice": (snap_dir / f"{st}.netlist.spice").read_text() for st in states})
     # local cross-check (one corner per state, at that state's probe supply)
     xc = None
     parts = []
@@ -749,6 +875,8 @@ def cmd_record(args) -> int:
                   "json": f"sim/iq-top/records/{record_id}.json", "record": f"sim/iq-top/records/{record_id}.md"}
     common = {
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
+        "dut_source": meta.get("dut_source") or {**WORKING_TREE_DUT, "sha256": None},
+        "predecessor_deck_comparison": deck_cmp,
         "pdk": pdk_d,
         "tools": tools_d,
         "git": git_info, "fleet_note": fleet_note,
@@ -832,6 +960,13 @@ def cmd_selftest(args) -> int:
     return 0 if ok else 2
 
 
+def dut_args(parser: argparse.ArgumentParser) -> None:
+    """`--dut-revision` / `--dut-sha256`: run the DUT as committed at a revision (issue #679)."""
+    parser.add_argument("--dut-revision", help=f"run {DUT_PATH} as committed at this git revision instead of the working tree's copy "
+                        "(a successor that changes only the PDK against its superseded record)")
+    parser.add_argument("--dut-sha256", help="refuse unless the selected DUT bytes hash to this sha256 (the predecessor's recorded DUT hash)")
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -842,9 +977,11 @@ def main(argv: list[str]) -> int:
     r.add_argument("--retry-failed", action="store_true")
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--allow-dirty", action="store_true", help="submit from a dirty tree (debugging only; such a run's source revision does not resolve)")
+    dut_args(r)
     x = sub.add_parser("crosscheck")
     x.add_argument("--run-id", required=True)
     x.add_argument("--state", action="append", choices=ALL_STATES)
+    dut_args(x)
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
     sim_common.add_record_args(c)
