@@ -125,17 +125,18 @@ EN-delayed `ramp 2 ms` in E5c only (marked "E5c"); a variant marked
 
 Reconciliation: 18 FAIL entries at 15 distinct corners (9 at -40 C, 3 at
 27 C and 3 at 125 C), the counts reported in #690, so there is no discrepancy
-to explain. (The record IDs in that issue's first table were minted on another
-checkout and never committed; the committed records above FAIL at exactly the
-corners reported for them, per the #692 landing note in #690.) Three corners
+to explain. Three corners
 FAIL in two records each, in each case the current-DUT EN-high record E5g with
 one archived record: `sf_-40c_3.30v` (E5e and E5g), `ss_-40c_3.30v` (E5f and
 E5g) and `tt_-40c_3.63v` (E5f and E5g). All 18 fail the `ptat` window; 17 also
 carry a negative supply current (-1.36 to -13.6 mA), and the remaining one
 (`ss_125c_3.63v` in E5g) lands at PTAT -1.91051 V with an in-window supply
-current. Every entry meets the `sim/README.md` branch-selection rule 4 (a
-positive supply current, every node inside the rails plus about a volt), and
-none is a value on the intended branch outside its window: the 162 PASS
+current. Every one of the 18 therefore violates at least one of the
+`sim/README.md` branch-selection rule 4 guards (a positive supply current,
+every node inside the rails plus about a volt): 17 by the negative supply
+current, and `ss_125c_3.63v` in E5g by its PTAT of -1.91051 V, more than 1 V
+below the 0 V lower rail despite a positive current. The guards flag all 18,
+and none is a value on the intended branch outside its window: the 162 PASS
 entries lie at PTAT 1.09822-1.87739 V and supply current
 5.58e-06-9.874e-06 A, inside their windows.
 
@@ -172,17 +173,26 @@ source record's `Overall: FAIL` stands as recorded. No solver variant has
 been re-qualified at the current pin (#675 is in progress, with its own
 collection gaps in #688), and the sweep driver's discrimination point list
 (`SIX` / `ORIG` in `run_solver_sweep.py`) still names the two `ee63b45`
-records only, so a re-qualified sweep will not tabulate these corners unless
-that list is extended.
+records only. It already covers one of the new points (E5g's EN-high
+`tt_-40c_3.30v`, one of the six), so extending it is necessary for a
+re-qualified sweep to tabulate all of them.
 
 The last column is the existing old-pin sweeps ([E5c](#e5c), [E5d](#e5d):
 open_pdks `c6d73a35`, fleet ngspice-46, re-expressed supply source), listed
-for reference only. Across the 18 entries they record a non-physical landing
+for reference only, and scoped to the evidence merged at this revision. Across the 18 entries they record a non-physical landing
 at the same scenario and corner for 12 — the same landing state, to within
 5e-07 V in PTAT and 3e-06 relative in supply current, for 5 — and a
 physical-branch PASS at the same scenario and corner for all 18; there is no
 physical-signature FAIL at any of them, and the three EN-delayed variants
-`trtol7`, `reltol 2e-4` and `ramp 1 us` never ran. This does not establish
+`trtol7`, `reltol 2e-4` and `ramp 1 us` never ran in those merged sweeps.
+Open PR #687 carries a pending successor record from one historical-DUT run
+(`20261219-210546-3d78c75b`, runner provenance `f6eeac7`) that is not merged
+here and is not counted above; per its record it ran nine of ten
+scenario/variant combinations and it already shows non-physical EN-delayed
+`base` landings at points where `ramp2m` passes (at E5f's `ss_-40c_3.63v`
+`base`: PTAT 5.36534 V, supply current -6.22135 mA). Its collection gaps are
+tracked in #688. Nothing in it changes the point-level limitation below, and
+this disposition does not wait for it. This does not establish
 the original cause at any of the 18 points: it is a different PDK pin and a
 re-expressed deck, and for E5g/E5h a different DUT (the pre-#455
 `bias_core`).
@@ -342,7 +352,7 @@ current pin is #189). E8-E10 are fleet batch runs (fleet ngspice-46) whose recor
 - Record: [md](../sim/temp-core-startup/records/20261219-223706-33b50139.md), [json](../sim/temp-core-startup/records/20261219-223706-33b50139.json); manifest [experiment.json](../sim/temp-core-startup/experiment.json); testbench [schematic](../sim/temp-core-startup/testbench/tb_temp_core_startup.sch); [snapshot](../sim/temp-core-startup/netlist-snapshots/20261219-223706-33b50139.spice)
 - Revision: `33b50139` on `feature/issue-674` (resolves); **clean tree**; `klt sim --backend batch`, fleet job `klt-sim-180a4abd8444`, client klt 0.10.8.dev196, runner klt 0.10.0, fleet ngspice-47; PDK sky130A at open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (the current pin; the runner's stamp matches)
 - Level and conditions: as [E5a](#e5a), on the netlisted live testbench. The netlist differs from the August deck of E5a/E5e only in the `bias_core` BIAS_OK detector (the #455 OK-detector devices); `temp_core` is unchanged. Measurement windows as E5a
-- Outcome: **Overall FAIL**, 38/45 PASS; supersedes nothing. One of the six E5a points, `tt_-40c_3.30v`, FAILs here; the other two PASS. Every FAIL entry and its disposition: 3.1.1.1
+- Outcome: **Overall FAIL**, 38/45 PASS; supersedes nothing. One of the three E5a failing points, `tt_-40c_3.30v`, FAILs here; the other two PASS. Every FAIL entry and its disposition: 3.1.1.1
 - Limitations: as E5a; the cause is not established at the seven FAIL points; not comparable like-for-like with the August records or E5c/E5d (a different `bias_core`)
 
 <a id="e5h"></a>
