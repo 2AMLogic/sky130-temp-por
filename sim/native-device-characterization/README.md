@@ -22,12 +22,18 @@ free sizing choices — see `design/por_output_chain.md`'s "Device choice"):
 
 ```bash
 ciel enable --pdk-family sky130 -l sky130_fd_pr f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7
-python3 sim/bin/corner-run.py sim/native-device-characterization
+python3 sim/bin/corner-run.py sim/native-device-characterization --backend batch \
+    --supersedes 20260909-232337-c7b9b94
 ```
 
-~45–100 minutes wall clock on a single core (45 ngspice invocations, one per
-PVT point; per-corner elapsed time ranges from ~14 s to ~280 s — see the raw
-logs under `corners/<record-id>/`).
+The full matrix goes to the batch fleet as two `klt sim` requests (one per
+`dc` sweep, 45 corners each; the re-qualification record below ran ~3.3 s per
+corner on the runner). Per-corner logs, the klt requests and reports are
+stored objects of the record's artifact manifest under
+`manifests/artifacts/` (`sim/README.md` → "New evidence goes to the artifact
+store"). The superseded 2026-09 record ran the same 45 points serially on one
+core (45 ngspice invocations, ~45–100 minutes, ~14 s to ~280 s per corner),
+which is where its raw logs live: `corners/20260909-232337-c7b9b94/`.
 
 ## What each measurement is
 
@@ -58,6 +64,14 @@ Full extraction method, physicality guards (`isup_a`/`isup_b`/`izero_b`/
 are documented in `experiment.json`'s own `notes`.
 
 ## Record
+
+> **Superseded.** The record in this section was minted under the earlier
+> open_pdks pin `c6d73a35f524070e85faff4a6a9eef49553ebc2b`. Its successor
+> under the current `sim/pdk.json` pin is
+> [`records/20261219-184959-384ceb94.md`](records/20261219-184959-384ceb94.md)
+> ([re-qualification below](#re-qualification-under-open_pdks-f6eeac7)). The
+> tables here are the predecessor's; they differ in the successor only where
+> that section says so.
 
 **[`records/20260909-232337-c7b9b94.md`](records/20260909-232337-c7b9b94.md)**
 (JSON twin: `records/20260909-232337-c7b9b94.json`) — full 45-point PVT matrix
@@ -219,6 +233,112 @@ leakage) per bin, full 45-point data in the record's JSON:
 only ~1.5 orders of magnitude below `ion` for `n03l08` — consistent with that
 bin's near-zero/negative Vth at hot corners.
 
+## Re-qualification under open_pdks `f6eeac7`
+
+Issue #676 (part of #189). The record above was minted under open_pdks
+`c6d73a35…`; `sim/pdk.json` now pins
+`f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (re-pinned for #188), so the same
+characterization was run again as an append-only successor:
+
+- Record:
+  [`records/20261219-184959-384ceb94.md`](records/20261219-184959-384ceb94.md)
+  (JSON twin:
+  [`records/20261219-184959-384ceb94.json`](records/20261219-184959-384ceb94.json)),
+  `Supersedes` `20260909-232337-c7b9b94`, minted 2026-12-19T18:49:59Z from
+  `384ceb94` on a clean tree.
+- PDK: sky130A @ open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`,
+  `fleet_matches_pin: match`. Both fleet runners reported the *executed*
+  stamp `open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`
+  (`stamp_scope=executed`, `pdk_stamp_comparison: match`); the client's own
+  stamp alone is not the evidence.
+- Backend: `klt sim --backend batch`, one request per `dc` sweep — fleet jobs
+  `klt-sim-e04583dd4664` (`dc vg -1.0 2.0 0.001`) and `klt-sim-2f7677258f0d`
+  (`dc vsw 0 3.63 0.001`), 45/45 corners passed in each, ngspice exit 0 on
+  every corner-run and no diagnostics, on an m6i.4xlarge Spot runner in
+  us-east-1; engine ngspice-47 (KLU), runner klt 0.10.0.
+- Stored evidence:
+  [manifest](../../manifests/artifacts/native-device-characterization-20261219-184959-384ceb94.manifest.json)
+  and [summary](../../manifests/artifacts/native-device-characterization-20261219-184959-384ceb94.summary.md).
+
+**Result: overall PASS, 45/45 corners, both spread checks PASS** — the
+predecessor's verdict, with the predecessor's observed spreads (`vth_n05l25`
+0.264 V, `ion_n05l25` 2.2498e-05 A).
+
+### Inputs: unchanged, and what differs
+
+Unchanged: the testbench schematic (the committed netlist snapshots differ by
+one xschem comment line, the `** klt-netlist-inputs: {…}` header that the
+current `klt netlist` emits), the three DUT geometries, all 19 measurement
+expressions and min/max bounds, the four `.option`s, the 45-point matrix and
+both spread checks. Since the predecessor, `experiment.json` gained only
+routing annotations: `deck.supply_source: "va"` and a per-measurement
+`analysis` index.
+
+The deck the simulator sees is assembled differently, without changing what is
+measured:
+
+| | Predecessor (2026-09) | Successor (2026-12) |
+|---|---|---|
+| Invocation | one local ngspice deck per corner, both `dc` sweeps in one `.control` block | two fleet requests, one `dc` sweep each, 45 corners per request |
+| Corner injection | `.lib`, `.temp` and `.param vsup=<supply>` written into each deck | klt applies `.lib`, `.temp` and the `va` supply alter per corner |
+| Vth expressions | read the first sweep through a `dc1.` plot qualifier | `dc1.` dropped: each request holds one plot |
+| Extra lines | — | `.control` / `set ng_nomodcheck` / `.endc` (the fleet path needs it for this native device) |
+| Engine | ngspice-46 on the submitting host | ngspice-47 (KLU) on the fleet runner |
+
+The pin is therefore not the only thing that changed between the two records:
+engine and transport moved with it. The deltas below are successor versus
+predecessor as run, not a PDK-only isolation.
+
+### Measured deltas (successor minus predecessor)
+
+45 corners × 19 measurements = 855 values. **686 are identical to every
+recorded digit, no corner or measurement changed verdict, and no value crossed
+a bound.** This experiment has no predecessor-delta tolerance — its bounds are
+sweep-range and physicality guards, not spec windows — so the deltas are
+stated against the predecessor itself:
+
+| Measurement | Identical values | Largest change |
+|---|---|---|
+| `vth_n05l25`, `vth_n05l8`, `vth_n03l08` | 45 / 45 each | none (1 mV extraction grid) |
+| `vmin1n_*`, `vmin100n_*`, all three bins | 45 / 45 each | none (1 mV extraction grid) |
+| `ion_n05l25` (headline), `ion_n03l08`, `ioff_n03l08` | 45 / 45 each | none |
+| `ia_flat_n05l25` | 45 / 45 | none |
+| `ion_n05l8` | 7 / 45 | 2.89e-08 A; −0.031 % (`ss_125c_3.63v`) to +0.031 % (`ff_125c_3.63v`) |
+| `ioff_n05l8` | 0 / 45 | 1.31e-12 A; −0.016 % to +0.014 % |
+| `ioff_n05l25` | 38 / 45 | 1e-16 A (≤ 0.0004 %) |
+| `isup_a`, `isup_b` (rail sums that contain `ion_n05l8`) | 23 / 45, 24 / 45 | 2.9e-08 A (≤ 0.008 %) |
+| `izero_b` (physicality guard at 0 V) | 9 / 45 | 2.7e-25 A, on solver-floor values of 1e-31…8e-23 A, ≥ 7 decades under the 1e-15 A bound |
+
+Every finding in this README rests on a measurement that did not move:
+threshold voltages, assist-onset voltages, the headline `ion_n05l25`, the
+`n03l08` currents, the worst-case / nominal / best-case corner of every bin,
+and the ≈ 8× `n03l08`-to-`n05l25` current ratio. The only table above that the
+successor changes is the static-current grid's `ion n05l8` column, in its last
+printed digit, on the `ss` and `ff` rows:
+
+| Process | Temp (°C) | Supply (V) | ion n05l8 predecessor (A) | successor (A) | change |
+|---|---|---|---|---|---|
+| ss | -40 | 2.97 | 6.108e-05 | 6.107e-05 | −0.0176 % |
+| ss | -40 | 3.30 | 7.44e-05 | 7.439e-05 | −0.0231 % |
+| ss | -40 | 3.63 | 8.875e-05 | 8.872e-05 | −0.0284 % |
+| ss | 27 | 2.97 | 4.478e-05 | 4.477e-05 | −0.0180 % |
+| ss | 27 | 3.30 | 5.429e-05 | 5.427e-05 | −0.0236 % |
+| ss | 27 | 3.63 | 6.452e-05 | 6.45e-05 | −0.0292 % |
+| ss | 125 | 3.30 | 3.795e-05 | 3.794e-05 | −0.0249 % |
+| ss | 125 | 3.63 | 4.479e-05 | 4.478e-05 | −0.0306 % |
+| ff | -40 | 2.97 | 6.951e-05 | 6.952e-05 | +0.0180 % |
+| ff | -40 | 3.30 | 8.435e-05 | 8.437e-05 | +0.0235 % |
+| ff | 27 | 2.97 | 5.099e-05 | 5.1e-05 | +0.0184 % |
+| ff | 27 | 3.30 | 6.159e-05 | 6.16e-05 | +0.0240 % |
+| ff | 27 | 3.63 | 7.297e-05 | 7.299e-05 | +0.0296 % |
+| ff | 125 | 2.97 | 3.595e-05 | 3.596e-05 | +0.0194 % |
+| ff | 125 | 3.30 | 4.306e-05 | 4.307e-05 | +0.0251 % |
+| ff | 125 | 3.63 | 5.067e-05 | 5.068e-05 | +0.0308 % |
+
+The other 29 cells of that column print identically. No follow-up arises: the
+flavor/bin conclusion, the DRAFT-budget reading below and every number DR-003
+quotes from this experiment are the same under both pins.
+
 ## Against the README's DRAFT `Iq (block total) < 20 µA` row (stretch `< 5 µA`)
 
 **`MASSIST`'s own static current alone — a single leg, not the block total —
@@ -269,13 +389,28 @@ record per this issue's own "Out of scope" list if a resizing is pursued).
 
 ## Reproducibility
 
-- PDK pin: `sim/pdk.json` (`c6d73a35f524070e85faff4a6a9eef49553ebc2b`) —
-  matched exactly by the installed PDK for this record (not a mismatch
-  fallback).
+Current record `20261219-184959-384ceb94` (open_pdks `f6eeac7…`):
+
+- PDK pin: `sim/pdk.json` (`f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`) — the
+  executed stamp of both fleet runners (`stamp_scope=executed`), compared
+  `match` against the pin; the client's stamp alone is not the evidence.
 - Testbench: [`testbench/tb_native_device_char.sch`](testbench/tb_native_device_char.sch).
 - Manifest: [`experiment.json`](experiment.json) — full measurement
   expressions, bounds, and rationale for every physicality/structural guard
   are documented inline in its `notes`.
+- Netlist snapshot: `netlist-snapshots/20261219-184959-384ceb94.spice`.
+- Stored evidence (per-corner logs, and the klt netlist, request and report
+  of each sweep):
+  `manifests/artifacts/native-device-characterization-20261219-184959-384ceb94.manifest.json`
+  and its `.summary.md`; check the bytes with
+  `klt artifact verify manifests/artifacts/native-device-characterization-20261219-184959-384ceb94.manifest.json`.
+
+Superseded record `20260909-232337-c7b9b94` (open_pdks `c6d73a35…`), kept as
+written:
+
+- PDK pin at the time: `sim/pdk.json`
+  (`c6d73a35f524070e85faff4a6a9eef49553ebc2b`) — matched exactly by the
+  installed PDK for this record (not a mismatch fallback).
 - Netlist snapshot: `netlist-snapshots/20260909-232337-c7b9b94.spice`.
 - Raw per-corner logs (exact deck + ngspice stdout/stderr for all 45 points):
   `corners/20260909-232337-c7b9b94/`.
