@@ -549,6 +549,23 @@ class Comparison(unittest.TestCase):
         self.assertIn("klt-sim-new-a", md)
         self.assertIn("(excluded)", md)
 
+    def test_source_deck_drift_is_measured_and_rendered(self):
+        head = subprocess.run(["git", "-C", str(rb.REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        same = rb.source_deck_drift({"record_id": "s", "run_source": {"sha_full": head}}, head)
+        self.assertEqual((same["paths"], same["commits"], same["source_sha"]), ([], None, head))
+        self.assertIn("identical", " ".join(rb.source_drift_md(same)))
+        self.assertIsNone(rb.source_deck_drift({"record_id": "s"}, head)["paths"])
+        self.assertIn("NOT DETERMINABLE", " ".join(rb.source_drift_md(rb.source_deck_drift({"record_id": "s"}, head))))
+        changed = {"source_sha": "aaa", "record_sha": "bbb", "paths": ["design/netlist/temp_por_top.spice"], "commits": ["1234567 design: x (issue #455)"]}
+        md = "\n".join(rb.source_drift_md(changed))
+        self.assertIn("CHANGED", md)
+        self.assertIn("does not isolate the solver", md)
+        self.assertIn("design/netlist/temp_por_top.spice", md)
+        self.assertIn("issue #455", md)
+        self.assertNotIn("Same circuit", "\n".join(rb.render_comparison_md(dict(rb.build_comparison(
+            {"record_id": "s", "points": [_cpt("a", "p1", "NONPHYSICAL", 10.0)]},
+            [{"tag": "a", "id": "p1", "process": "tt", "temperature_c": 27, "supply_v": 3.3, "outcome": "PASS"}]), source_deck_drift=changed))))
+
     def test_selected_request_without_job_is_accounted(self):
         src = {"record_id": "s", "points": [_cpt("a", "p1", "NONPHYSICAL", 10.0, phys=False)]}
         rerun = [{"tag": "a", "id": "p1", "process": "tt", "temperature_c": 27, "supply_v": 3.3, "outcome": "NOT_COVERED", "reason": "fleet refused"}]

@@ -1,0 +1,334 @@
+{
+  "run_id": "20261207-1119-pilot",
+  "started_utc": "2026-12-07T22:10:16Z",
+  "source": {
+    "basis": "the commit named by --source-sha, resolved with git; the run refuses a dirty or unpushed tree at submit",
+    "branch": null,
+    "dirty": false,
+    "pushed_to_remote": true,
+    "remote_branches": [
+      "origin/HEAD -> origin/main",
+      "origin/feature/issue-153",
+      "origin/main"
+    ],
+    "sha": "b8e3aef",
+    "sha_full": "b8e3aef24923537387bafe9b32176e03a4432a70"
+  },
+  "klt_client": "klt 0.10.1.dev1052+g88424a459fa7",
+  "klt_sim_backend_env": "batch",
+  "declared": {
+    "requests": 21,
+    "points_per_request": 45,
+    "points": 945
+  },
+  "solver_variant": "reltol2e-4-klu",
+  "capacity_wait_s": 600.0,
+  "submit_mode": "submit-only",
+  "job_split": {
+    "groups_per_job": 3,
+    "pilot_groups": [
+      {
+        "tag": "control",
+        "process": "tt",
+        "temperature_c": -40
+      },
+      {
+        "tag": "cube_v1.2_h0.0001_f50000_r10000",
+        "process": "tt",
+        "temperature_c": 27
+      },
+      {
+        "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+        "process": "tt",
+        "temperature_c": -40
+      }
+    ]
+  },
+  "submitted_tags": [
+    "recovery_v1.2_h0.0001_f2000_r100000",
+    "cube_v1.2_h0.0001_f50000_r10000",
+    "control",
+    "cube_v2_h1em05_f2000_r10000",
+    "cube_v2_h1em05_f50000_r10000",
+    "cube_v2_h0.0001_f50000_r10000",
+    "cube_v2_h0.0001_f2000_r10000",
+    "cube_v2_h0.001_f2000_r10000",
+    "cube_v2_h0.001_f50000_r10000",
+    "cube_v1.2_h1em05_f2000_r10000",
+    "cube_v1.2_h1em05_f50000_r10000",
+    "cube_v1.2_h0.0001_f2000_r10000",
+    "cube_v1.2_h0.001_f2000_r10000",
+    "cube_v1.2_h0.001_f50000_r10000",
+    "cube_v0.4_h1em05_f2000_r10000",
+    "cube_v0.4_h1em05_f50000_r10000",
+    "cube_v0.4_h0.0001_f2000_r10000",
+    "cube_v0.4_h0.0001_f50000_r10000",
+    "cube_v0.4_h0.001_f2000_r10000",
+    "cube_v0.4_h0.001_f50000_r10000",
+    "recovery_v1.2_h0.0001_f2000_r1000"
+  ],
+  "submitted_jobs": [
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__tt_-40c",
+    "cube_v1.2_h0.0001_f50000_r10000/cube_v1.2_h0.0001_f50000_r10000__tt_27c",
+    "control/control__tt_-40c",
+    "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__sf_-40c-125c",
+    "cube_v2_h1em05_f50000_r10000/cube_v2_h1em05_f50000_r10000__fs_-40c-125c",
+    "cube_v2_h1em05_f50000_r10000/cube_v2_h1em05_f50000_r10000__ss_-40c-125c",
+    "cube_v2_h1em05_f50000_r10000/cube_v2_h1em05_f50000_r10000__sf_-40c-125c",
+    "cube_v2_h1em05_f50000_r10000/cube_v2_h1em05_f50000_r10000__tt_-40c-125c",
+    "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__tt_-40c-125c",
+    "cube_v2_h0.0001_f50000_r10000/cube_v2_h0.0001_f50000_r10000__tt_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__ss_-40c-125c",
+    "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__ss_-40c-125c",
+    "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__ff_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__sf_-40c-125c",
+    "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__fs_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__fs_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__tt_-40c-125c",
+    "cube_v2_h1em05_f50000_r10000/cube_v2_h1em05_f50000_r10000__ff_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__ff_-40c-125c",
+    "cube_v2_h0.0001_f50000_r10000/cube_v2_h0.0001_f50000_r10000__ss_-40c-125c",
+    "cube_v2_h0.0001_f50000_r10000/cube_v2_h0.0001_f50000_r10000__ff_-40c-125c",
+    "cube_v2_h0.0001_f50000_r10000/cube_v2_h0.0001_f50000_r10000__sf_-40c-125c",
+    "cube_v2_h0.0001_f50000_r10000/cube_v2_h0.0001_f50000_r10000__fs_-40c-125c",
+    "cube_v2_h0.001_f2000_r10000/cube_v2_h0.001_f2000_r10000__ss_-40c-125c",
+    "cube_v2_h0.001_f2000_r10000/cube_v2_h0.001_f2000_r10000__tt_-40c-125c",
+    "cube_v2_h0.001_f2000_r10000/cube_v2_h0.001_f2000_r10000__ff_-40c-125c",
+    "cube_v2_h0.001_f2000_r10000/cube_v2_h0.001_f2000_r10000__sf_-40c-125c",
+    "cube_v2_h0.001_f2000_r10000/cube_v2_h0.001_f2000_r10000__fs_-40c-125c",
+    "cube_v2_h0.001_f50000_r10000/cube_v2_h0.001_f50000_r10000__tt_-40c-125c",
+    "cube_v2_h0.001_f50000_r10000/cube_v2_h0.001_f50000_r10000__ss_-40c-125c",
+    "cube_v2_h0.001_f50000_r10000/cube_v2_h0.001_f50000_r10000__ff_-40c-125c",
+    "cube_v2_h0.001_f50000_r10000/cube_v2_h0.001_f50000_r10000__sf_-40c-125c",
+    "cube_v2_h0.001_f50000_r10000/cube_v2_h0.001_f50000_r10000__fs_-40c-125c",
+    "cube_v1.2_h1em05_f2000_r10000/cube_v1.2_h1em05_f2000_r10000__tt_-40c-125c",
+    "cube_v1.2_h1em05_f2000_r10000/cube_v1.2_h1em05_f2000_r10000__ss_-40c-125c",
+    "cube_v1.2_h1em05_f2000_r10000/cube_v1.2_h1em05_f2000_r10000__ff_-40c-125c",
+    "cube_v1.2_h1em05_f2000_r10000/cube_v1.2_h1em05_f2000_r10000__sf_-40c-125c",
+    "cube_v1.2_h1em05_f50000_r10000/cube_v1.2_h1em05_f50000_r10000__tt_-40c-125c",
+    "cube_v1.2_h1em05_f2000_r10000/cube_v1.2_h1em05_f2000_r10000__fs_-40c-125c",
+    "cube_v1.2_h1em05_f50000_r10000/cube_v1.2_h1em05_f50000_r10000__ff_-40c-125c",
+    "cube_v1.2_h1em05_f50000_r10000/cube_v1.2_h1em05_f50000_r10000__sf_-40c-125c",
+    "cube_v1.2_h1em05_f50000_r10000/cube_v1.2_h1em05_f50000_r10000__fs_-40c-125c",
+    "cube_v1.2_h0.0001_f2000_r10000/cube_v1.2_h0.0001_f2000_r10000__tt_-40c-125c",
+    "cube_v1.2_h0.0001_f2000_r10000/cube_v1.2_h0.0001_f2000_r10000__ss_-40c-125c",
+    "cube_v1.2_h1em05_f50000_r10000/cube_v1.2_h1em05_f50000_r10000__ss_-40c-125c",
+    "cube_v1.2_h0.0001_f2000_r10000/cube_v1.2_h0.0001_f2000_r10000__ff_-40c-125c",
+    "cube_v1.2_h0.0001_f2000_r10000/cube_v1.2_h0.0001_f2000_r10000__fs_-40c-125c",
+    "cube_v1.2_h0.0001_f2000_r10000/cube_v1.2_h0.0001_f2000_r10000__sf_-40c-125c",
+    "cube_v1.2_h0.0001_f50000_r10000/cube_v1.2_h0.0001_f50000_r10000__ss_-40c-125c",
+    "cube_v1.2_h0.0001_f50000_r10000/cube_v1.2_h0.0001_f50000_r10000__ff_-40c-125c",
+    "cube_v1.2_h0.0001_f50000_r10000/cube_v1.2_h0.0001_f50000_r10000__tt_-40c-125c",
+    "cube_v1.2_h0.0001_f50000_r10000/cube_v1.2_h0.0001_f50000_r10000__fs_-40c-125c",
+    "cube_v1.2_h0.001_f2000_r10000/cube_v1.2_h0.001_f2000_r10000__tt_-40c-125c",
+    "cube_v1.2_h0.001_f2000_r10000/cube_v1.2_h0.001_f2000_r10000__ss_-40c-125c",
+    "cube_v1.2_h0.0001_f50000_r10000/cube_v1.2_h0.0001_f50000_r10000__sf_-40c-125c",
+    "cube_v1.2_h0.001_f2000_r10000/cube_v1.2_h0.001_f2000_r10000__ff_-40c-125c",
+    "cube_v1.2_h0.001_f2000_r10000/cube_v1.2_h0.001_f2000_r10000__sf_-40c-125c",
+    "cube_v1.2_h0.001_f2000_r10000/cube_v1.2_h0.001_f2000_r10000__fs_-40c-125c",
+    "cube_v1.2_h0.001_f50000_r10000/cube_v1.2_h0.001_f50000_r10000__tt_-40c-125c",
+    "cube_v1.2_h0.001_f50000_r10000/cube_v1.2_h0.001_f50000_r10000__ss_-40c-125c",
+    "cube_v1.2_h0.001_f50000_r10000/cube_v1.2_h0.001_f50000_r10000__ff_-40c-125c",
+    "cube_v1.2_h0.001_f50000_r10000/cube_v1.2_h0.001_f50000_r10000__sf_-40c-125c",
+    "cube_v1.2_h0.001_f50000_r10000/cube_v1.2_h0.001_f50000_r10000__fs_-40c-125c",
+    "cube_v0.4_h1em05_f2000_r10000/cube_v0.4_h1em05_f2000_r10000__tt_-40c-125c",
+    "cube_v0.4_h1em05_f2000_r10000/cube_v0.4_h1em05_f2000_r10000__ff_-40c-125c",
+    "cube_v0.4_h1em05_f2000_r10000/cube_v0.4_h1em05_f2000_r10000__sf_-40c-125c",
+    "cube_v0.4_h1em05_f2000_r10000/cube_v0.4_h1em05_f2000_r10000__ss_-40c-125c",
+    "cube_v0.4_h1em05_f2000_r10000/cube_v0.4_h1em05_f2000_r10000__fs_-40c-125c",
+    "cube_v0.4_h1em05_f50000_r10000/cube_v0.4_h1em05_f50000_r10000__tt_-40c-125c",
+    "cube_v0.4_h1em05_f50000_r10000/cube_v0.4_h1em05_f50000_r10000__ss_-40c-125c",
+    "cube_v0.4_h1em05_f50000_r10000/cube_v0.4_h1em05_f50000_r10000__ff_-40c-125c",
+    "cube_v0.4_h1em05_f50000_r10000/cube_v0.4_h1em05_f50000_r10000__sf_-40c-125c",
+    "cube_v0.4_h0.0001_f2000_r10000/cube_v0.4_h0.0001_f2000_r10000__tt_-40c-125c",
+    "cube_v0.4_h0.0001_f2000_r10000/cube_v0.4_h0.0001_f2000_r10000__ss_-40c-125c",
+    "cube_v0.4_h1em05_f50000_r10000/cube_v0.4_h1em05_f50000_r10000__fs_-40c-125c",
+    "cube_v0.4_h0.0001_f2000_r10000/cube_v0.4_h0.0001_f2000_r10000__ff_-40c-125c",
+    "cube_v0.4_h0.0001_f2000_r10000/cube_v0.4_h0.0001_f2000_r10000__fs_-40c-125c",
+    "cube_v0.4_h0.0001_f2000_r10000/cube_v0.4_h0.0001_f2000_r10000__sf_-40c-125c",
+    "cube_v0.4_h0.0001_f50000_r10000/cube_v0.4_h0.0001_f50000_r10000__tt_-40c-125c",
+    "cube_v0.4_h0.0001_f50000_r10000/cube_v0.4_h0.0001_f50000_r10000__ss_-40c-125c",
+    "cube_v0.4_h0.0001_f50000_r10000/cube_v0.4_h0.0001_f50000_r10000__ff_-40c-125c",
+    "cube_v0.4_h0.0001_f50000_r10000/cube_v0.4_h0.0001_f50000_r10000__sf_-40c-125c",
+    "cube_v0.4_h0.0001_f50000_r10000/cube_v0.4_h0.0001_f50000_r10000__fs_-40c-125c",
+    "cube_v0.4_h0.001_f2000_r10000/cube_v0.4_h0.001_f2000_r10000__tt_-40c-125c",
+    "cube_v0.4_h0.001_f2000_r10000/cube_v0.4_h0.001_f2000_r10000__ss_-40c-125c",
+    "cube_v0.4_h0.001_f2000_r10000/cube_v0.4_h0.001_f2000_r10000__sf_-40c-125c",
+    "cube_v0.4_h0.001_f2000_r10000/cube_v0.4_h0.001_f2000_r10000__ff_-40c-125c",
+    "cube_v0.4_h0.001_f50000_r10000/cube_v0.4_h0.001_f50000_r10000__tt_-40c-125c",
+    "cube_v0.4_h0.001_f2000_r10000/cube_v0.4_h0.001_f2000_r10000__fs_-40c-125c",
+    "cube_v0.4_h0.001_f50000_r10000/cube_v0.4_h0.001_f50000_r10000__ss_-40c-125c",
+    "cube_v0.4_h0.001_f50000_r10000/cube_v0.4_h0.001_f50000_r10000__ff_-40c-125c",
+    "cube_v0.4_h0.001_f50000_r10000/cube_v0.4_h0.001_f50000_r10000__sf_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r1000/recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r1000/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c",
+    "cube_v0.4_h0.001_f50000_r10000/cube_v0.4_h0.001_f50000_r10000__fs_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r1000/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r1000/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r1000/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__tt_27c-125c",
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__ss_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__ff_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__sf_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c",
+    "control/control__tt_27c-125c",
+    "control/control__ss_-40c-125c",
+    "control/control__ff_-40c-125c",
+    "control/control__sf_-40c-125c",
+    "control/control__fs_-40c-125c"
+  ],
+  "deferred_over_limit": [],
+  "restored_from_ledger": {
+    "at_utc": "2026-12-09T04:16:25Z",
+    "host": "loom-crew-6",
+    "events": 424,
+    "sha256": "787e171f5ce4db5b2d58723910d10f2cefd325c9d9b574771caca1624a0dd125"
+  },
+  "collects": [
+    {
+      "at_utc": "2026-12-09T05:01:20Z",
+      "results": [
+        {
+          "job_id": "klt-sim-db3a2fb6cb76",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-0740d584787d",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-713a345b58c2",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-1a3e3244ceca",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-c0634717ccb6",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-1bcba083cf1c",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-831a554ea406",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-09T05:25:14Z",
+      "results": [
+        {
+          "job_id": "klt-sim-7559cfec8db3",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-226c0e3cbe67",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-ff185a3b8dea",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-5d42ec47e738",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-222369a09b6e",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-5468d99f7bec",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-5ca80d4e43f3",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-09T05:43:18Z",
+      "results": [
+        {
+          "job_id": "klt-sim-a68494bc96c1",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    }
+  ],
+  "retries": [
+    {
+      "at_utc": "2026-12-09T05:26:15Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "e13cac3b",
+        "branch": "feature/issue-153",
+        "dirty": false,
+        "sha_full": "e13cac3b49bb7660ee7e66f8839640b9f9dcdaf2",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-153"
+        ]
+      },
+      "klt_client": "klt 0.10.1.dev1357+g44adbfc42489",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "recovery_v1.2_h0.0001_f2000_r1000"
+      ],
+      "submitted_jobs": [
+        "recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r1000",
+          "job": "recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-a68494bc96c1"
+        }
+      ]
+    }
+  ]
+}
