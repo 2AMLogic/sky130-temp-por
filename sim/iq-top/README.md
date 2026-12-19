@@ -103,6 +103,24 @@ which revision ran. The as-drawn DUT keeps moving (#455), so such a record
 re-qualifies its predecessor; it is not a measurement of the working tree's
 design.
 
+### Standing of the cited records under the current pin (issue #679)
+
+`sim/pdk.json` pins open_pdks `f6eeac7…`. Shared report and signoff-manifest
+citations are left to the reconciliation issue; this table is where each cited
+`iq-top` record stands.
+
+| cited record | standing | successor / verification |
+|---|---|---|
+| `20261009-191705-df85523` (por-iq, iq-total, incremental temp-iq) | old pin, runner stamp not reported | superseded by `20261219-190229-5ef33d12`: DUT held at `df85523`, both fleet jobs stamp the pin |
+| `20261011-073715-9d8605a-solver-sensitivity` (E12) | old pin, runner stamp not reported | superseded by the `solver-sensitivity` record whose `Supersedes` names it: DUT held at `df85523` |
+| `20261204-002335-58edda92-solver-sensitivity` (E12b) | new pin | reused: both stored fleet reports re-read from the artifact store, both runners stamp the pin |
+| `20261204-085238-5366e271-solver-sensitivity` (E12c) | new pin | reused: 10 of 10 stored fleet reports re-read, every runner stamps the pin |
+| `20261206-212751-d4cda11a` (natural reset) | new pin | reused: its stored fleet report re-read, the runner stamps the pin |
+| `20261009-182935-cf99f67-checker-selftest`, `20261009-191705-cb8343e-checker-selftest`, `20261206-210947-9e57e446-checker-selftest` | PDK-independent (synthetic currents) | superseded by `20261219-185500-…`, `20261219-185502-…` and `20261219-185505-8a0c4fad-checker-selftest`: every cited case re-run with the same expected and got verdict |
+
+A runner stamp is read from `environment.remote.worker_environment.pdk` of
+the stored klt report, never from the submitting client's PDK resolution.
+
 ## Natural-reset por-iq (issue #618)
 
 **Ruling** (operator, 2026-12-06, attended `/fleet:decide` r27, slate F):
