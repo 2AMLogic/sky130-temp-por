@@ -1081,5 +1081,55 @@ class LandingAccounting(unittest.TestCase):
         self.assertIn("| baseline | 9 | 0 | 15 | 24 | 45 |", control_md)
 
 
+class HistoricalDut(unittest.TestCase):
+    """`--dut-revision` (issue #679): the circuit held at the superseded record's own revision."""
+
+    E12 = next((rc.HERE / "netlist-snapshots").glob("20261011-073715-9d8605a-solver-sensitivity"))
+    OLD_DUT = "19a74ebf016da641cb286890b50cfa1d174d2c69ff8128a0df2f6c2d72b74e11"  # the DUT sha256 record 20261011-073715-9d8605a states
+    SOURCE_LINE = f"* DUT source: committed revision df855239502ae41723ba4b5c0563ab1986f77231 (sha256 {OLD_DUT}), not the working tree's copy"
+
+    def tearDown(self):
+        rc.select_dut(None)
+
+    def test_default_is_the_working_tree_dut_and_the_deck_does_not_say_otherwise(self):
+        src = rc.select_dut(None)
+        self.assertEqual(src, {"kind": "working-tree", "path": rc.DUT_PATH, "sha256": rs.sha256(rc.DUT_NETLIST.read_text())})
+        deck = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        self.assertNotIn("* DUT source:", deck)
+        self.assertTrue(deck.endswith(rc.instrumented_dut()))
+        self.assertFalse(rc.compare_with_predecessor_deck(deck, (self.E12 / "baseline.netlist.spice").read_text())["dut_section_identical"])
+        self.assertEqual(rc.variant_text(src).split(";")[0], "as-drawn -- the committed `design/netlist/temp_por_top.spice` (XMN1 at L=20 W=0.42 since #101/#111)")
+
+    def test_revision_restores_the_predecessor_dut_bytes_and_names_them_in_deck_and_record(self):
+        src = rc.select_dut("df85523", self.OLD_DUT)
+        self.assertEqual(src, {"kind": "committed-revision", "path": rc.DUT_PATH, "revision": "df855239502ae41723ba4b5c0563ab1986f77231", "sha256": self.OLD_DUT})
+        deck = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        self.assertIn("\n" + self.SOURCE_LINE + "\n** sch_path:", deck)
+        cmp = rc.compare_with_predecessor_deck(deck, (self.E12 / "baseline.netlist.spice").read_text())
+        self.assertEqual((cmp["dut_section_identical"], cmp["testbench_section_identical"], cmp["testbench_diff_lines"]),
+                         (True, False, ["+" + self.SOURCE_LINE, "+"]))
+        self.assertIn("historical circuit revision -- `design/netlist/temp_por_top.spice` as committed at `df855239502ae41723ba4b5c0563ab1986f77231`", rc.variant_text(src))
+        self.assertIn("the DUT as committed at `df855239502ae41723ba4b5c0563ab1986f77231`", rs.dut_phrase(src))
+        record = json.loads((rc.HERE / "records" / "20261011-073715-9d8605a-solver-sensitivity.json").read_text())
+        self.assertNotIn("DUT source", rs.render_md(record))
+        record["dut_source"] = src
+        record["predecessor_deck_comparison"] = rc.predecessor_deck_comparison(
+            "20261011-073715-9d8605a-solver-sensitivity", {"baseline.netlist.spice": deck, "trtol7.netlist.spice": deck, "absent.netlist.spice": deck})
+        md = rs.render_md(record)
+        self.assertIn("(like-for-like, issue #679))", md)
+        self.assertIn("- `baseline.netlist.spice`: DUT section **byte-identical**; testbench section differs at 2 line(s)", md)
+        self.assertIn("- `trtol7.netlist.spice`: DUT section **byte-identical**; testbench section differs at 4 line(s)", md)
+        self.assertIn("    - `-.options method=gear trtol=7`\n    - `+.options method=gear trtol=50`", md)
+        self.assertIn("- `absent.netlist.spice`: no comparable deck snapshot.", md)
+        self.assertIsNone(rc.predecessor_deck_comparison(None, {"x": deck}))
+
+    def test_a_revision_that_is_not_the_predecessor_dut_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "not the expected"):
+            rc.select_dut("HEAD", self.OLD_DUT)
+        with self.assertRaisesRegex(SystemExit, "does not resolve"):
+            rc.select_dut("no-such-revision-679")
+        self.assertEqual(rc.dut_source_text(), rc.DUT_NETLIST.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
