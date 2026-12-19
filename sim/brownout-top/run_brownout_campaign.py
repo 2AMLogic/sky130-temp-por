@@ -598,6 +598,12 @@ def ledger_jobs(run_id: str) -> dict:
         s["pending"] = bool(fid) and fid not in s.get("collected", {})
         last = [e for e in [*s["launches"], *s.get("refused", [])]]
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
+        # a later submit-only refusal that is not definitive (no job id, no pre-launch refusal code) leaves acceptance unknown: the
+        # fleet may hold the job, so a retry from any host could launch it twice.  A later launch or definitive refusal settles it;
+        # an event written before the flag existed reads as definitive.
+        newest = max(last, key=lambda e: e["seq"]) if last else None
+        s["uncertain"] = bool(newest and newest["event"] == "refused" and newest.get("submit_mode") == "submit-only"
+                              and (newest.get("refusal") or {}).get("definitive", True) is False)
         # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
         # batch_job_interrupted, after --reattach) or only the fleet's status (collect's job_status probe) records it
         col = (s.get("collected", {}).get(fid) or [None])[-1] if fid else None
@@ -619,7 +625,7 @@ def ledger_summary(run_id: str) -> dict | None:
         return {"tag": s["tag"], "job": s["job"], "fleet_job_id": s["fleet_job_id"], "launch_event": cur["event"] if cur else None,
                 "launched_at": cur.get("launched_at") if cur else None, "launch_source_sha": (cur.get("source") or {}).get("sha") if cur else None,
                 "launch_host": cur.get("host") if cur else None, "collected_at": col["at_utc"] if col else None, "collected_state": (col or {}).get("state"),
-                "interrupted": s["interrupted"], "pending": s["pending"], "n_launches": len(s["launches"]), "n_refused": len(s.get("refused", [])),
+                "interrupted": s["interrupted"], "pending": s["pending"], "uncertain": s["uncertain"], "n_launches": len(s["launches"]), "n_refused": len(s.get("refused", [])),
                 "abandoned": sorted(s.get("abandoned", {})), "last_event": s["events"][-1]["event"]}
 
     def refusal(e: dict) -> dict:
@@ -658,7 +664,10 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
           "netlist_sha256": sim_common.file_sha256(d / "netlist.spice"), "request_sha256": sim_common.file_sha256(d / "request.json"),
           "waveform_max_bytes": (request.get("options") or {}).get("waveform_max_bytes"), "launched_at": (body or {}).get("launched_at"),
           "receipt": body if (submit_only and body) else None,
-          "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300]},
+          # `definitive`: the fleet turned the submit away before any job existed.  A submit-only refusal that is not definitive
+          # leaves acceptance unknown and keeps its job pending across hosts (ledger_jobs' `uncertain`), so a restore cannot retry it.
+          "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300],
+                                         "definitive": refused_launch(d) if submit_only else True},
           "collect": None if submit_only else {"state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
     if deck_source is not None:  # a run netlisted from this tree keeps the event shape every earlier ledger carries
         ev["deck_source"] = deck_source
@@ -912,7 +921,7 @@ def pending_launches(run_id: str, run_dir: Path) -> list[str]:
     """
     pending = [str(p.parent.relative_to(run_dir)) for p in launched_receipts(run_dir)
                if not refused_launch(p.parent) and not (p.parent / "report.json").is_file()]
-    return sorted(set(pending) | {k for k, s in ledger_jobs(run_id).items() if s["pending"] and not (run_dir / k / "report.json").is_file()})
+    return sorted(set(pending) | {k for k, s in ledger_jobs(run_id).items() if (s["pending"] or s["uncertain"]) and not (run_dir / k / "report.json").is_file()})
 
 
 # --------------------------------------------------------------------------
@@ -1464,7 +1473,7 @@ def cmd_adopt(args) -> int:
     explicit = deck_source_from_args(args)
     # one deck source per run: run.json and every launched/adopted ledger event must agree with it (run.json may be gone)
     seen = {json.dumps(e.get("deck_source"), sort_keys=True): e.get("deck_source")
-            for e in ledger_read(args.run_id) if e.get("event") in ("launched", "adopted")}
+            for e in ledger_read(args.run_id) if e.get("event") in (*LAUNCH_EVENTS, "refused")}
     recorded = [meta.get("deck_source")] if meta else []
     recorded += list(seen.values())
     source = explicit if explicit is not None else (recorded[0] if recorded else None)
@@ -2021,6 +2030,14 @@ def frozen_deck_lines(ds: dict) -> list[str]:
     """The record's ``Decks (frozen)`` bullet: what was submitted, how it was verified, and what differs in the live tree."""
     diffs = ds.get("live_tree_differences")
     tail = "identical" if diffs == [] else (", ".join(f"`{x}`" for x in diffs) if diffs else "not determinable")
+    if not ds.get("all_match"):  # verification failed or is missing: claim only what was verified, never that the PDK was the sole variable
+        bad = sorted(f"{t}/{j}" for t, r in (ds.get("requests") or {}).items() for j, v in r["jobs"].items() if not v["matches_predecessor"])
+        return [f"- **Decks (frozen)**: the jobs were submitted from the committed snapshots of predecessor record `{ds['record']}` "
+                f"(`netlist-snapshots/{ds['record']}/<tag>.netlist.spice`), but the deck check is NOT satisfied: only {ds['n_jobs_matched']} of {ds['n_jobs']} job(s) over "
+                f"{ds['n_requests_matched']} of {ds['n_requests']} request(s) carry a deck whose sha256 equals the digest that record's runner reported and came back "
+                f"in this run's own reports. Missing or conflicting evidence: {', '.join(bad) or 'no job'}. "
+                f"Deck inputs of this tree against the predecessor's simulation commit `{ds['predecessor_simulation_commit']}`: {tail}. "
+                "That the runner-side PDK is the only variable is NOT established by this record."]
     return [f"- **Decks (frozen)**: every job submitted the committed deck of predecessor record `{ds['record']}` "
             f"(`netlist-snapshots/{ds['record']}/<tag>.netlist.spice`) byte-for-byte: {ds['n_jobs_matched']} of {ds['n_jobs']} job(s) over "
             f"{ds['n_requests_matched']} of {ds['n_requests']} request(s) carry a deck whose sha256 equals the digest that record's runner "
@@ -2275,9 +2292,11 @@ def render_requalification_md(rq: dict) -> list[str]:
         d = hc.get("decks")
         decks = ("decks netlisted from this tree, not frozen from the predecessor" if d is None else
                  f"decks frozen from the predecessor's committed snapshots, {d['n_jobs_matched']} of {d['n_jobs']} job(s) byte-identical"
+                 + ("" if d.get("all_match") else "; deck verification NOT satisfied, so the PDK being the only variable is not established")
                  if d["frozen_from"] == p["record_id"] else
                  f"decks frozen from record `{d['frozen_from']}`, NOT the predecessor: {d['n_jobs_matched']} of {d['n_jobs']} job(s) carry the "
-                 f"deck digest of `{d['frozen_from']}`; the PDK is the only variable only to the extent that record's decks equal the predecessor's")
+                 f"deck digest of `{d['frozen_from']}`; the PDK is the only variable only to the extent that record's decks equal the predecessor's"
+                 + ("" if d.get("all_match") else " (deck verification NOT satisfied)"))
         sec = hc.get("manifest_sections_identical")
         same = None if sec is None else [k for k in MANIFEST_SECTIONS if sec.get(k)]
         manifest = ("manifest sections vs the predecessor's simulation commit: not determinable" if sec is None else
@@ -2881,7 +2900,12 @@ def cmd_record(args) -> int:
         say(f"comparison vs {comparison['source_record']}: {comparison['points_compared']} points; targets {t['n']} -> {t['transitions']}; controls {c['n']} with {c['n_changed']} changed, {c.get('n_error', 0)} ERROR, {c.get('n_not_covered', 0)} NOT_COVERED")
     requal = None
     if args.supersedes:  # mapped and refused here, before anything is stored or written
-        requal = requalification_of(args.supersedes, points, requests, decks, run_dir, man)
+        try:
+            requal = requalification_of(args.supersedes, points, requests, decks, run_dir, man)
+        except SystemExit:  # this command created both directories (refuse_existing above): a refused mapping leaves no half record behind
+            shutil.rmtree(snap_dir, ignore_errors=True)
+            shutil.rmtree(corners_dir, ignore_errors=True)
+            raise
         requal["successor"] = record_side({"record_id": record_id, "pdk": pdk_d, "git": gi, "run_source": meta.get("source") or {},
                                            "run_meta": {"run_id": meta.get("run_id")}, "summary": summarize(points)}, "successor")
         say(f"supersedes {requal['predecessor_record']}: {requal['points_compared']} point(s) mapped; {requal['n_verdict_changed']} verdict change(s), "
@@ -2942,6 +2966,8 @@ def cmd_selftest(args) -> int:
         if not p.is_file():
             raise SystemExit(f"--supersedes {args.supersedes} names a record with no .json twin at {_rel(p)}: a superseded self-test is mapped case by case")
         pred = json.loads(p.read_text())
+        if not (isinstance(pred.get("cases"), list) and pred["cases"] and "self-test" in str(pred.get("kind"))):
+            raise SystemExit(f"--supersedes {args.supersedes} is not a checker self-test record (no cases, or kind {pred.get('kind')!r}): a self-test supersedes only a self-test")
         old_cases = {c["case"]: c for c in pred.get("cases") or []}
         dropped = sorted(set(old_cases) - {r["case"] for r in results})  # predecessor cases this run no longer has
         for r in results:

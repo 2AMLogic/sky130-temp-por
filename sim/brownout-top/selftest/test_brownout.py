@@ -2286,7 +2286,10 @@ class FrozenDecks(unittest.TestCase):
         self.assertEqual(ds["live_tree_differences"], ["design/netlist/temp_por_top.spice", "sim/pdk.json"])
         self.assertEqual(rec["tools"]["xschem_note"], rb.FROZEN_XSCHEM_NOTE)
         md = new.with_suffix(".md").read_text()
-        self.assertIn("**Decks (frozen)**: every job submitted the committed deck of predecessor record", md)
+        # a pilot-only run verified 1 of 108 jobs: the record says so and does not claim the PDK was the only variable
+        self.assertIn("**Decks (frozen)**: the jobs were submitted from the committed snapshots of predecessor record", md)
+        self.assertIn("only 1 of 108 job(s)", md)
+        self.assertIn("is NOT established by this record", md)
         self.assertIn("`design/netlist/temp_por_top.spice`, `sim/pdk.json`", md)
         self.assertEqual(json.loads(json.dumps(rec)), rec)
         rb.render_md(rec)  # re-renderable from the .json twin alone
@@ -2448,6 +2451,53 @@ class ReviewFixes(unittest.TestCase):
                                     [{"tag": "t", "jobs": [{"job": "j", "netlist_sha256_submitted": other, "netlist_matches_report": True}]}], {"sha_full": "c"})
         self.assertEqual((ds["n_jobs"], ds["n_jobs_matched"], ds["all_match"]), (1, 0, False))
 
+    def _ledger_here(self):
+        td = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, td, ignore_errors=True)
+        patcher = mock.patch.object(rb, "HERE", td / "here")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return td
+
+    def test_an_uncertain_submit_stays_pending_on_a_host_with_no_run_directory(self):
+        td = self._ledger_here()
+        base = {"tag": "control", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None}
+        rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_-40c", "refusal": {"code": "batch_submit_failed", "message": "x", "definitive": False}})
+        rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_27c", "refusal": {"code": "batch_no_capacity", "message": "x", "definitive": True}})
+        rb.ledger_append("r1", {**base, "event": "refused", "job": "control__ss_27c", "refusal": {"code": "batch_submit_failed", "message": "x", "definitive": False}})
+        rb.ledger_append("r1", {**base, "event": "launched", "job": "control__ss_27c", "fleet_job_id": "klt-sim-1"})  # a later launch settles it
+        self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__ss_27c", "control/control__tt_-40c"])  # a fresh host: no job.json anywhere
+        self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()},
+                         {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": False})
+
+    def test_adoption_checks_refusals_when_it_picks_the_deck_source(self):
+        td = self._ledger_here()
+        rb.ledger_append("r1", {"event": "refused", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": None, "submit_mode": "submit-only",
+                                "receipt": None, "refusal": {"code": "batch_no_capacity", "definitive": True}})  # a live-deck refusal: no deck_source
+        (td / "jobs").mkdir()
+        with mock.patch.object(rb, "BUILD", td), self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            rb.main(["adopt", "--run-id", "r1", "--variant", "default", "--decks-from", "20261010-222529-41bde9f", "--job-inputs", str(td / "jobs"), "--source-sha", "abc1234"])
+        self.assertIn("one deck source per run", str(cm.exception))
+
+    def test_a_failed_deck_check_is_not_reported_as_a_pdk_only_comparison(self):
+        ds = {"record": "r", "n_jobs_matched": 0, "n_jobs": 1, "n_requests_matched": 0, "n_requests": 1, "all_match": False, "predecessor_simulation_commit": "c",
+              "live_tree_differences": [], "requests": {"t": {"jobs": {"j": {"matches_predecessor": False}}}}}
+        text = " ".join(rb.frozen_deck_lines(ds))
+        self.assertIn("0 of 1 job(s)", text)
+        self.assertIn("t/j", text)
+        self.assertNotIn("byte-for-byte: 0", text)
+        self.assertIn("NOT established", text)
+        self.assertNotIn("is the only variable.", text.replace("is NOT established", ""))
+
+    def test_a_self_test_supersedes_only_a_self_test_record(self):
+        td = self._ledger_here()
+        (td / "here" / "records").mkdir(parents=True)
+        (td / "here" / "records" / "grid.json").write_text(json.dumps({"record_id": "grid", "requests": [], "summary": {}}))
+        with mock.patch.object(rb, "source_state", return_value={**JobSplit.GI, "sha": "f80b0ff"}), self.assertRaises(SystemExit) as cm:
+            rb.cmd_selftest(mock.Mock(author="t", supersedes="grid"))
+        self.assertIn("not a checker self-test record", str(cm.exception))
+        self.assertEqual(list((td / "here" / "records").glob("*selftest*")), [])
+
     def test_the_median_of_two_deltas_is_their_mean(self):
         self.assertEqual(rb.statistics.median(v for v in (0, 10)), 5)
 
@@ -2575,7 +2625,8 @@ class Requalification(unittest.TestCase):
             old_cases = [{"case": r["case"], "expected_verdict": r["expected_verdict"], "verdict": r["verdict"] if r["case"] != "recovery_ok" else "FAIL", "fail_codes": ["no_recovery"], "ok": r["case"] != "recovery_ok"}
                          for r in bc.run_selftest()]
             old = {"record_id": "20261010-222928-0265c45-checker-selftest", "timestamp": "2026-10-10T22:29:28Z", "author": "ci@loom.test",
-                   "git": {"sha": "0265c45"}, "cases": old_cases, "overall_pass": False}
+                   "git": {"sha": "0265c45"}, "cases": old_cases, "overall_pass": False,
+                   "kind": "brown-out checker self-test (synthetic behavioural stand-ins, no simulation)"}
             (here / "records").mkdir()
             (here / "records" / f"{old['record_id']}.json").write_text(json.dumps(old))
             gi = {**JobSplit.GI, "sha": "f80b002"}
