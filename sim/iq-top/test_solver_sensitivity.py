@@ -1100,6 +1100,45 @@ class HistoricalDut(unittest.TestCase):
         self.assertFalse(rc.compare_with_predecessor_deck(deck, (self.E12 / "baseline.netlist.spice").read_text())["dut_section_identical"])
         self.assertEqual(rc.variant_text(src).split(";")[0], "as-drawn -- the committed `design/netlist/temp_por_top.spice` (XMN1 at L=20 W=0.42 since #101/#111)")
 
+    def _run(self, meta):
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        if meta is not None:
+            (d / "run.json").write_text(json.dumps(meta))
+        return d
+
+    def test_supplied_hash_is_honored_for_the_working_tree(self):
+        with self.assertRaises(SystemExit):
+            rc.select_dut(None, "0" * 64)
+        self.assertEqual(rc.select_dut(None, rs.sha256(rc.DUT_NETLIST.read_text()))["kind"], "working-tree")
+
+    def test_probe_and_retry_are_bound_to_the_runs_recorded_dut(self):
+        hist = rc.select_dut("df85523", self.OLD_DUT)
+        d = self._run({"dut_source": hist})
+        # no revision named: derived from the run, not the working tree
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "crosscheck"), hist)
+        self.assertEqual(rc.select_dut_for_run(d, "df85523", self.OLD_DUT, "retry"), hist)
+        # a different revision or hash cannot reproduce the recorded bytes
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, "HEAD", None, "retry")
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, None, "0" * 64, "crosscheck")
+
+    def test_legacy_run_without_dut_source_declines_a_revision_override(self):
+        d = self._run({"run_id": "legacy"})
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, "df85523", None, "retry")
+        # working tree accepted only when it reproduces the saved deck's DUT section
+        deck = d / "iq-total" / "r"
+        deck.mkdir(parents=True)
+        rc.select_dut("df85523")
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, None, None, "retry")
+        rc.select_dut(None)
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "retry")["kind"], "working-tree")
+
     def test_revision_restores_the_predecessor_dut_bytes_and_names_them_in_deck_and_record(self):
         src = rc.select_dut("df85523", self.OLD_DUT)
         self.assertEqual(src, {"kind": "committed-revision", "path": rc.DUT_PATH, "revision": "df855239502ae41723ba4b5c0563ab1986f77231", "sha256": self.OLD_DUT})
@@ -1116,7 +1155,7 @@ class HistoricalDut(unittest.TestCase):
         record["predecessor_deck_comparison"] = rc.predecessor_deck_comparison(
             "20261011-073715-9d8605a-solver-sensitivity", {"baseline.netlist.spice": deck, "trtol7.netlist.spice": deck, "absent.netlist.spice": deck})
         md = rs.render_md(record)
-        self.assertIn("(like-for-like, issue #679))", md)
+        self.assertIn("(like-for-like, issue #679; the PDK pin and tools differ, see Provenance))", md)
         self.assertIn("- `baseline.netlist.spice`: DUT section **byte-identical**; testbench section differs at 2 line(s)", md)
         self.assertIn("- `trtol7.netlist.spice`: DUT section **byte-identical**; testbench section differs at 4 line(s)", md)
         self.assertIn("    - `-.options method=gear trtol=7`\n    - `+.options method=gear trtol=50`", md)

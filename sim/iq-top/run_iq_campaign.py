@@ -120,8 +120,12 @@ def select_dut(revision: str | None, expected_sha256: str | None = None) -> dict
     predecessor recorded.  Nothing here writes to the working tree.
     """
     if revision is None:
+        digest = sha256_text(DUT_NETLIST.read_text())
+        if expected_sha256 and digest != expected_sha256:  # a supplied hash is honored on every path
+            raise SystemExit(f"the working tree's {DUT_PATH} hashes to {digest}, not the expected {expected_sha256}; "
+                             "pass --dut-revision to run a committed revision's bytes")
         _DUT.clear()
-        return {**WORKING_TREE_DUT, "sha256": sha256_text(DUT_NETLIST.read_text())}
+        return {**WORKING_TREE_DUT, "sha256": digest}
     git = lambda *a: subprocess.run(["git", *a], cwd=REPO_ROOT, capture_output=True)  # noqa: E731
     full = git("rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")
     if full.returncode:
@@ -136,6 +140,37 @@ def select_dut(revision: str | None, expected_sha256: str | None = None) -> dict
     _DUT.clear()
     _DUT.update(source=source, text=blob.stdout.decode())
     return source
+
+
+def select_dut_for_run(run_dir: Path, revision: str | None, expected_sha256: str | None, what: str) -> dict:
+    """``select_dut`` for a command that continues a run (a retry, a local probe): bind the DUT to the run's own.
+
+    The circuit that was submitted is the one in the run's ``run.json`` (``dut_source``).  A run that
+    recorded a committed revision is re-read at that revision unless the caller names one, and a
+    named revision or hash must reproduce the recorded bytes.  A run from before ``dut_source``
+    existed cannot say which bytes it ran, so a revision override is declined and the working tree
+    is accepted only when it reproduces the DUT section of the run's saved decks.
+    """
+    meta_path = run_dir / "run.json"
+    recorded = (json.loads(meta_path.read_text()).get("dut_source") if meta_path.is_file() else None) or {}
+    want = recorded.get("sha256")
+    if recorded.get("kind") == "committed-revision":
+        src = select_dut(revision or recorded["revision"], expected_sha256 or want)
+    else:
+        if revision:
+            raise SystemExit(f"{what}: run {run_dir.name} did not record a committed DUT revision (a run from before "
+                             "--dut-revision existed, or a working-tree run), so a revision override cannot be matched "
+                             "to the bytes it submitted; drop --dut-revision")
+        src = select_dut(None, expected_sha256 or want)
+    if want and src["sha256"] != want:
+        raise SystemExit(f"{what}: the DUT ({src['sha256']}) differs from run {run_dir.name}'s recorded one ({want})")
+    if not want:  # legacy run: compare with what it saved
+        for deck in sorted(run_dir.glob("*/*/netlist.spice")):
+            parts = deck_parts(deck.read_text())
+            if parts and parts[1] != instrumented_dut():
+                raise SystemExit(f"{what}: the DUT section of {deck.relative_to(run_dir)} differs from the selected DUT; "
+                                 "this run's original bytes cannot be reproduced from the working tree")
+    return src
 
 
 def dut_source_text() -> str:
@@ -221,8 +256,9 @@ def variant_text(dut_source: dict | None) -> str:
     src = dut_source or {}
     if src.get("kind") == "committed-revision":
         return (f"historical circuit revision -- `{DUT_PATH}` as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`), "
-                f"read with `git show` and NOT the working tree's copy, so only the PDK differs from the superseded record "
-                f"(like-for-like, issue #679); {tail}")
+                f"read with `git show` and NOT the working tree's copy, so the circuit is held at the superseded record's revision "
+                f"(like-for-like, issue #679; the PDK pin and the tools named in the record differ, and the saved deck's DUT section is compared with the "
+                f"predecessor's below); {tail}")
     return f"as-drawn -- the committed `{DUT_PATH}` (XMN1 at L=20 W=0.42 since #101/#111); {tail}"
 
 
@@ -269,9 +305,12 @@ def cmd_run(args) -> int:
     pdk = cr.resolve_pdk(cr.load_pin())
     git_info = cr.git_state()
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
+    if not args.retry_failed:
+        select_dut(args.dut_revision, args.dut_sha256)  # validate before the run ID is reserved
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="require" if args.retry_failed else None)
-    dut_source = select_dut(args.dut_revision, args.dut_sha256)
+    dut_source = (select_dut_for_run(run_dir, args.dut_revision, args.dut_sha256, "retry")
+                  if args.retry_failed else select_dut(args.dut_revision, args.dut_sha256))
     states = args.state or STATES
     rate = man["measurement"]["rate_v_per_s"]
     work = list(states)
@@ -281,11 +320,6 @@ def cmd_run(args) -> int:
     heads = {s: tb_netlist_head(s, run_dir if not args.retry_failed else run_dir / "retry", pdk) for s in work}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "states": states, "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git_info, "dut_source": dut_source}
-    if args.retry_failed:
-        # a retry re-submits into the same run: it must rebuild the same DUT bytes
-        original = json.loads((run_dir / "run.json").read_text()).get("dut_source") or {}
-        if original.get("sha256") and original["sha256"] != dut_source["sha256"]:
-            raise SystemExit("retry DUT differs from the original campaign: pass the original --dut-revision / --dut-sha256")
     if not args.retry_failed:
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
 
@@ -307,13 +341,14 @@ def cmd_run(args) -> int:
 def cmd_crosscheck(args) -> int:
     man = sim_common.load_manifest(MANIFEST)
     pdk = cr.resolve_pdk(cr.load_pin())
-    select_dut(args.dut_revision, args.dut_sha256)
     run_dir = BUILD / args.run_id
     run_dir.mkdir(parents=True, exist_ok=True)
+    dut_source = select_dut_for_run(run_dir, args.dut_revision, args.dut_sha256, "crosscheck")
     for state in args.state or STATES:
         d = run_dir / "crosscheck" / STATE_TAG[state]
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(build_netlist(tb_netlist_head(state, run_dir / "xc", pdk), state, man))
+        (d / "dut_source.json").write_text(json.dumps(dut_source, indent=2) + "\n")  # the recorder checks it
         req = build_request("netlist.spice", man, "local", 0, state)
         pv = probe_supply(man, state)
         req["corners"] = {"process": ["tt"], "supply_v": {"vset": [pv]}, "temperature_c": [27]}
@@ -836,6 +871,15 @@ def cmd_record(args) -> int:
         if not xp.is_file():
             continue
         pv = probe_supply(man, st)
+        probe_dut = xp.parent / "dut_source.json"  # written by crosscheck: which DUT the probe ran
+        try:
+            probe_sha = json.loads(probe_dut.read_text()).get("sha256")
+        except (OSError, ValueError):
+            probe_sha = None
+        run_sha = (meta.get("dut_source") or {}).get("sha256")
+        if run_sha and probe_sha != run_sha:
+            parts.append(f"{st}: local probe NOT used -- it ran DUT {probe_sha or 'of unrecorded source'}, not the submitted run's {run_sha}.")
+            continue
         try:
             xrep = json.loads(xp.read_text())
         except json.JSONDecodeError:

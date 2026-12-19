@@ -988,7 +988,10 @@ def _variant_source_label(n: str, rec: dict) -> str:
         return f"control `{src['record_id']}` ({src.get('source_variant', n)})"
     cw = src.get("capacity_wait_s")
     cw_txt = f", wait={cw:g}s" if cw is not None else ""
-    return f"fleet run `{src.get('run_id', '-')}`{cw_txt}"
+    rt = src.get("retries") or []
+    rt_txt = (f", started {src.get('started_utc')}, then {len(rt)} later submit(s) into the same run directory at "
+              + ", ".join(f"{r.get('at_utc')} (wait={r.get('capacity_wait_s')}, processes={r.get('processes')})" for r in rt)) if rt else ""
+    return f"fleet run directory `{src.get('run_id', '-')}`{cw_txt}{rt_txt}"
 
 
 def dut_phrase(dut_source: dict | None) -> str:
@@ -1000,7 +1003,7 @@ def dut_phrase(dut_source: dict | None) -> str:
 
 
 def dut_suffix(dut_source: dict | None) -> str:
-    return f", read with `git show` at committed revision `{dut_source.get('revision')}` -- not the working tree's copy, so only the PDK differs from the superseded record (like-for-like, issue #679)" \
+    return f", read with `git show` at committed revision `{dut_source.get('revision')}` -- not the working tree's copy, so the circuit is held at the superseded record's revision (like-for-like, issue #679; the PDK pin and tools differ, see Provenance)" \
         if (dut_source or {}).get("kind") == "committed-revision" else ""
 
 
@@ -1449,6 +1452,10 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
             "kind": "fleet-run",
             "run_id": args.run_id,
             "capacity_wait_s": meta.get("capacity_wait_s"),
+            "started_utc": meta.get("started_utc"),
+            # every later submit into this run directory (a retry or a split), so the assembly is reproducible
+            "retries": [{"at_utc": r.get("at_utc"), "capacity_wait_s": r.get("capacity_wait_s"), "processes": r.get("processes")}
+                        for r in meta.get("retries", [])],
             "hashes": variant_hashes(meta, n),
         }
     orig = json.loads(ORIGINAL_RECORD.read_text())["points"][STATE]
@@ -1510,7 +1517,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         )
     if historical:
         limits.append(
-            f"PDK re-qualification of `{args.supersedes}` (issue #679): the circuit is {dut_phrase(meta.get('dut_source'))}, so a difference from that record is the PDK (and engine) change alone; the as-drawn DUT has since moved on (#455), and these figures are not a measurement of the working tree's design."
+            f"PDK re-qualification of `{args.supersedes}` (issue #679): the circuit is {dut_phrase(meta.get('dut_source'))}, so a difference from that record comes from the PDK pin and the tool versions named in this record (the DUT section of each saved deck is compared with the predecessor's); the as-drawn DUT has since moved on (#455), and these figures are not a measurement of the working tree's design."
         )
     reqs = {n: per[n]["requests"] for n in names}
     issue_num = args.issue or (sens(man).get("followup_608", {}).get("issue") if ctrl_summary else sens(man).get("issue", 160))
@@ -1519,7 +1526,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         if ctrl_summary else
         f"Solver-sensitivity replicate of the natural-release iq-total state (45-point grid, {len(names)} solver settings)"
     )
-    requalify = f"PDK re-qualification of `{args.supersedes}` (issue #679): the same solver settings on {dut_phrase(meta.get('dut_source'))}, so only the PDK differs from the superseded record. " if historical else ""
+    requalify = f"PDK re-qualification of `{args.supersedes}` (issue #679): the same solver settings on {dut_phrase(meta.get('dut_source'))}; the PDK pin and tool versions differ from the superseded record, the circuit does not. " if historical else ""
     claim = (
         f"{requalify}Issue #{issue_num} / DR-006. Compare natural-release iq-total for {', '.join(fresh_names)} on {dut_phrase(meta.get('dut_source'))} under the predeclared 1 % rule. Historical columns come from E10 and `{ctrl_summary['record_id']}`. The specification decision is recorded separately."
         if ctrl_summary else
