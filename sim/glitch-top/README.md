@@ -92,7 +92,7 @@ current.
 | `experiment.json` | manifest: both classes, PVT axes, stimulus, grids, injection disclosure, grading |
 | `testbench/tb_temp_por_glitch.sch` | assembled-DUT testbench (BVDD + BGINJ from `.param`s) |
 | `glitch_checker.py` | pure-stdlib grader for both classes + synthetic cases (reuses `brownout_checker` primitives) |
-| `run_glitch_campaign.py` | `plan` / `run` / `probe` / `record` / `selftest` |
+| `run_glitch_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest` |
 | `selftest/test_glitch.py`, `selftest/*.wave.json.gz` | unit tests and committed synthetic fixtures |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence (one record per class) |
 
@@ -107,8 +107,16 @@ python3 sim/glitch-top/run_glitch_campaign.py probe --tag vdd_control --tstop 9e
 KLT_SIM_BACKEND=batch python3 sim/glitch-top/run_glitch_campaign.py run --run-id <id>
 python3 sim/glitch-top/run_glitch_campaign.py run --run-id <id> --retry-failed --wait-for-capacity 600
 python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id>    # writes both class records
+python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id> --only-class <class> --supersedes <that class's predecessor record>   # one class's successor record
 python3 sim/glitch-top/run_glitch_campaign.py selftest
 ```
+
+A blocking `run` submits two requests at a time and waits for each (about 5-30 min per
+request on the fleet). `run --submit-only` instead launches every selected request and
+returns at once, so the requests run on the fleet in parallel and outlive the session that
+launched them; `collect --run-id <id>` then attaches to each launched job (`klt sim
+--attach`, which never launches anything) and writes its report before `record`. A retry
+refuses to re-launch a request that is launched but not collected yet.
 
 The grid goes to the Spot fleet as `klt sim` requests; never hand-launch `ngspice -b`
 loops. A refused/failed submit is recorded and its points stay `NOT_COVERED`; there

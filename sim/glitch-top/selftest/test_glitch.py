@@ -10,6 +10,7 @@ import contextlib
 import datetime as _dt
 import gzip
 import hashlib
+import io
 import json
 import os
 import sys
@@ -395,7 +396,7 @@ class Accounting(unittest.TestCase):
             here.mkdir()
             (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "source": {"dirty": False}}))
             gi = {"sha": "abc1234", "sha_full": "abc1234" + "0" * 33, "branch": "t", "dirty": False, "pushed_to_remote": True, "remote_branches": []}
-            ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+            ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False, only_class=None)
             with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "HERE", here), mock.patch.object(rg, "datetime", FixedDT), mock.patch.object(rg, "source_state", return_value=gi), \
                     _no_host_pdk(), _fake_store():
                 self.assertEqual(rg.cmd_record(ns), 0)
@@ -434,7 +435,7 @@ class Accounting(unittest.TestCase):
                 here.mkdir()
                 (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "source": {"dirty": False}}))
                 gi = {"sha": "abc1234", "sha_full": "abc1234" + "0" * 33, "branch": "t", "dirty": False, "pushed_to_remote": True, "remote_branches": []}
-                ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+                ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False, only_class=None)
 
                 def an(r, run_dir, man, corners_dir, write=True):
                     res = real(r, run_dir, man, corners_dir, write=write)
@@ -468,7 +469,7 @@ class Accounting(unittest.TestCase):
             (build / "run1").mkdir(parents=True)
             here.mkdir()
             (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "t", "source": {"dirty": False, "sha_full": "a" * 40}}))
-            ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+            ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False, only_class=None)
             gi = {"sha": "abc1234", "sha_full": "b" * 40, "branch": "t", "dirty": True, "pushed_to_remote": True, "remote_branches": []}
             with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "HERE", here), mock.patch.object(rg, "source_state", return_value=gi), _no_host_pdk(), _fake_store():
                 with self.assertRaises(SystemExit):
@@ -486,13 +487,114 @@ class Accounting(unittest.TestCase):
             build, here = td / "build", td / "here"
             (build / "run1").mkdir(parents=True)
             here.mkdir()
-            ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+            ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False, only_class=None)
             env = {k: v for k, v in os.environ.items() if k != rg.evidence_store.BROKER_ENV}
             with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "HERE", here):
                 with self.assertRaises(SystemExit) as cm:
                     rg.cmd_record(ns)
             self.assertIn(rg.evidence_store.BROKER_ENV, str(cm.exception))
             self.assertFalse((here / "records").exists())
+
+    def test_record_only_class_writes_that_class_alone_with_its_own_supersedes(self):
+        fixed = _dt.datetime(2030, 1, 2, 3, 4, 5, tzinfo=_dt.timezone.utc)
+
+        class FixedDT(_dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed
+
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            build, here = td / "build", td / "here"
+            (build / "run1").mkdir(parents=True)
+            here.mkdir()
+            (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "source": {"dirty": False}, "submit_mode": "submit-only"}))
+            gi = {"sha": "abc1234", "sha_full": "abc1234" + "0" * 33, "branch": "t", "dirty": False, "pushed_to_remote": True, "remote_branches": []}
+            written = []
+            for cls, old in ((A, "20261012-113515-25e2978-por_raw_inject"), (B, "20261012-113515-25e2978-vdd_level")):
+                ns = mock.Mock(run_id="run1", notes_file=None, author="t", supersedes=old, allow_dirty=False, allow_deck_drift=False, only_class=cls)
+                with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "HERE", here), mock.patch.object(rg, "datetime", FixedDT), \
+                        mock.patch.object(rg, "source_state", return_value=gi), _no_host_pdk(), _fake_store():
+                    self.assertEqual(rg.cmd_record(ns), 0)
+                    recs = {json.loads(p.read_text())["class"]: json.loads(p.read_text()) for p in (here / "records").glob("*.json")}
+                    written.append(cls)
+                    self.assertEqual(set(recs), set(written))
+                    self.assertEqual(recs[cls]["supersedes"], old)
+                    self.assertEqual(recs[cls]["run_meta"]["submit_mode"], "submit-only")
+                    md = (here / "records" / f"{recs[cls]['record_id']}.md").read_text()
+                    self.assertIn(f"**Supersedes**: {old}", md)
+
+    def test_pending_launches_names_launched_and_uncollected_requests(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            for name, files in (("launched", {"job.json": json.dumps({"job_id": "klt-sim-1", "status": "launched"})}),
+                                ("collected", {"job.json": json.dumps({"job_id": "klt-sim-2"}), "report.json": json.dumps({"corners": []})}),
+                                ("refused", {"job.json": json.dumps({"status": "error"}), "klt.stderr": "batch_no_capacity"}),
+                                ("never-submitted", {}),
+                                ("unreadable", {"job.json": "not json"})):
+                (run_dir / name).mkdir()
+                for fn, body in files.items():
+                    (run_dir / name / fn).write_text(body)
+            reqs = [{"tag": "launched"}, {"tag": "collected"}, {"tag": "refused"}, {"tag": "never-submitted"}, {"tag": "unreadable"}, {"tag": "not-on-disk"}]
+            self.assertEqual(rg.pending_launches(run_dir, reqs), ["launched"])
+
+    def test_collect_attaches_each_launched_request_once_and_records_it(self):
+        launched, collected, refused = [r["tag"] for r in rg.plan_requests(MAN, A)[:3]]
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            run_dir = build / "run1"
+            (run_dir / launched).mkdir(parents=True)
+            (run_dir / launched / "job.json").write_text(json.dumps({"job_id": "klt-sim-1", "status": "launched"}))
+            (run_dir / collected).mkdir()
+            (run_dir / collected / "job.json").write_text(json.dumps({"job_id": "klt-sim-2", "status": "launched"}))
+            (run_dir / collected / "report.json").write_text(json.dumps({"corners": [{"status": "pass"}]}))
+            (run_dir / refused).mkdir()
+            (run_dir / refused / "job.json").write_text(json.dumps({"status": "error", "error": {"code": "batch_no_capacity"}}))
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            ns = mock.Mock(run_id="run1", jobs=2, reattach=False)
+            def attach(d, job_id):
+                (d / "report.json").write_text(json.dumps({"corners": [{"status": "pass"}]}))
+                return {"job_id": job_id, "exit": 0, "status": "pass"}
+
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg.sim_common, "attach_submitted", side_effect=attach) as attach_mock:
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(rg.cmd_collect(ns), 0)
+                self.assertEqual([(c.args[0].name, c.args[1]) for c in attach_mock.call_args_list], [(launched, "klt-sim-1")])
+                text = out.getvalue()
+                self.assertIn(f"[skip]   {collected}: already collected", text)
+                self.assertIn(f"[skip]   {refused}: its launch receipt names no job id", text)
+            got = json.loads((run_dir / "run.json").read_text())
+            self.assertEqual(got["collects"][0]["results"], [{"tag": launched, "job_id": "klt-sim-1", "exit": 0, "status": "pass"}])
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg.sim_common, "attach_submitted") as attach:
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(rg.cmd_collect(ns), 0)
+                self.assertIn("nothing to collect", out.getvalue())
+                attach.assert_not_called()
+                self.assertEqual(len(json.loads((run_dir / "run.json").read_text())["collects"]), 1)
+
+    def test_collect_refuses_a_blocking_run_an_undeclared_receipt_and_a_missing_run(self):
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            run_dir = build / "run1"
+            (run_dir / "vdd_control").mkdir(parents=True)
+            (run_dir / "vdd_control" / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
+            ns = mock.Mock(run_id="run1", jobs=2, reattach=False)
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "blocking"}))
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg.sim_common, "attach_submitted") as attach:
+                with self.assertRaises(SystemExit) as cm:
+                    rg.cmd_collect(ns)
+                self.assertIn("not launched with --submit-only", str(cm.exception))
+                attach.assert_not_called()
+                (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+                (run_dir / "not-a-request").mkdir()
+                (run_dir / "not-a-request" / "job.json").write_text(json.dumps({"job_id": "klt-sim-9"}))
+                with self.assertRaises(SystemExit) as cm:
+                    rg.cmd_collect(ns)
+                self.assertIn("no declared request", str(cm.exception))
+                attach.assert_not_called()
+                with self.assertRaises(SystemExit) as cm:
+                    rg.cmd_collect(mock.Mock(run_id="missing", jobs=2, reattach=False))
+                self.assertIn("does not exist", str(cm.exception))
 
 
 if __name__ == "__main__":
