@@ -368,6 +368,14 @@ python3 sim/brownout-top/run_brownout_campaign.py record --run-id <id> --superse
 python3 sim/brownout-top/run_brownout_campaign.py selftest --supersedes 20261010-222928-0265c45-checker-selftest
 ```
 
+Under a saturated fleet (the shared vCPU budget is often full: `batch_no_capacity`
+after the 600 s wait) launch in bounded passes and checkpoint between them:
+`run ... --retry-failed --submit-only` with `--only-job` for at most 12 jobs ends
+within an hour whatever the fleet does (2 concurrent submits, 600 s each); then
+`collect --run-id <id> --grade`, commit the ledger and the grade manifests, and
+start the next pass from the clean pushed commit. A pass that is not bounded
+holds its receipts uncommitted for as long as the fleet stays full.
+
 **The mapping.** A record written with `--supersedes` carries
 `requalification` in its JSON twin (and a *Predecessor-to-successor mapping*
 section in Markdown), built from the two records alone:
@@ -422,6 +430,7 @@ Spec/design are never edited to improve results; a failing cell is evidence.
 | `records/20261011-214916-183a3fc.md` (+ `.json`) | #153 tightened-solver (`reltol2e-4`) **pilot**, a companion of `20261010-222529-41bde9f`. It is not the re-grade. Two pilot requests (`control`, `cube_v1.2_h0.0001_f50000_r10000`; jobs `klt-sim-c3ba332c37d3`, `klt-sim-fd2409da90fb`) hit the fleet's enforced 3600 s whole-job limit, and klt discarded every corner. Each request was first refused 5 times at the shared fleet's concurrency cap. The cost rule held the other 19 requests back. **ERROR 90, NOT_COVERED 855; no tightened point graded.** The per-point comparison covers all 945 points. |
 | `records/20261012-015426-2af9353-klu-pilot-timeout.md` | The two `reltol2e-4-klu` 45-point pilot jobs (`klt-sim-b97aa43a40fe`, `klt-sim-51ab91d6e2e6`), written up on 2026-12-06 from the builder's report on #153. Both hit the 3600 s limit with 0 / 45 corners. Not graded and not a result. No snapshot exists and the fleet no longer holds either job. |
 | `records/20261207-171525-6cb5dd6c.md` (+ `.json`) | #153 `reltol2e-4-klu` **pilot stage** (Progress item 2), companion of `20261010-222529-41bde9f`. The three declared single-group pilot jobs (`control__tt_-40c` `klt-sim-91dac7423753` 139 s, `cube_v1.2_h0.0001_f50000_r10000__tt_27c` `klt-sim-842feeea6ef0` 285 s, `recovery_v1.2_h0.0001_f2000_r100000__tt_-40c` `klt-sim-304b8d5271c3` 163 s) all returned inside the 3600 s limit. **PASS 4, NONPHYSICAL 4, ERROR 1 of 9 points graded; 936 NOT_COVERED.** Not the re-grade: the projection from these corners (ratio x1.30, 7 runners, 32 s overhead) puts every declared 3-group job under the limit (largest 1390 s). The jobs were launched from `b8e3aef2` on another host and attached here by id; the one ERROR is the 1.44 GB `waveform.raw` over klt's default 1 GiB cap (`tightened_rerun.waveform_cap`). |
+| `records/20261219-194845-4bba507a-checker-selftest.md` (+ `.json`) | Checker self-test re-run at the build base and mapped case by case against `20261010-222928-0265c45-checker-selftest`, which it supersedes: **16/16 cases with the predecessor's verdict, PASS**, no simulation. The #680 re-qualification's simulation-free successor; the grid's successor record is written once the frozen-deck run `20261219-191348-6a61a297` has been collected (see "Re-qualifying under a new PDK pin"). |
 
 How to read the graded record:
 
