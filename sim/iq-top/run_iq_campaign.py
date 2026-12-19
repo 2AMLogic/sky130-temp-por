@@ -166,7 +166,9 @@ def select_dut_for_run(run_dir: Path, revision: str | None, expected_sha256: str
         raise SystemExit(f"{what}: the DUT ({src['sha256']}) differs from run {run_dir.name}'s recorded one ({want})")
     if not want:  # legacy run: it must prove the selected DUT against a deck it saved
         compared = 0
-        for deck in sorted(run_dir.glob("*/*/netlist.spice")):
+        # Fleet-submitted decks only: <state>/<rate tag>/netlist.spice.  The local probe's own
+        # crosscheck/<tag>/netlist.spice (and xc/, tb/, retry/) is never evidence of what was submitted.
+        for deck in sorted(d for st in STATE_TAG for d in run_dir.glob(f"{st}/r*/netlist.spice")):
             try:
                 parts = deck_parts(deck.read_text())
             except (OSError, UnicodeError):
@@ -373,14 +375,16 @@ def cmd_crosscheck(args) -> int:
         d = run_dir / "crosscheck" / STATE_TAG[state]
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(build_netlist(tb_netlist_head(state, run_dir / "xc", pdk), state, man))
-        (d / "dut_source.json").write_text(json.dumps(dut_source, indent=2) + "\n")  # the recorder checks it
+        for stale in ("report.json", "klt.stderr", "dut_source.json"):  # an earlier probe's pair must not survive an interrupted repeat
+            (d / stale).unlink(missing_ok=True)
         req = build_request("netlist.spice", man, "local", 0, state)
         pv = probe_supply(man, state)
         req["corners"] = {"process": ["tt"], "supply_v": {"vset": [pv]}, "temperature_c": [27]}
         req["options"]["ngspice_init"] = sim_common.spiceinit_lines(SIM_DIR)
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
         say(f"[crosscheck] {state}: one local corner (tt/27C/{pv:g}V) on local ngspice")
-        p = sim_common.run_local_probe(d)
+        p = sim_common.run_local_probe(d)  # raises on timeout: no report, hence no sidecar
+        (d / "dut_source.json").write_text(json.dumps(dut_source, indent=2) + "\n")  # published with the completed report; the recorder checks it
         say(f"[crosscheck] {state}: exit {p.returncode}")
     return 0
 
@@ -1042,7 +1046,7 @@ def cmd_selftest(args) -> int:
 def dut_args(parser: argparse.ArgumentParser) -> None:
     """`--dut-revision` / `--dut-sha256`: run the DUT as committed at a revision (issue #679)."""
     parser.add_argument("--dut-revision", help=f"run {DUT_PATH} as committed at this git revision instead of the working tree's copy "
-                        "(holds the superseded record's circuit revision; the PDK pin and tools differ)")
+                        "(the circuit is whatever that revision holds; whether it matches a predecessor's deck is shown by the deck comparison)")
     parser.add_argument("--dut-sha256", help="refuse unless the selected DUT bytes hash to this sha256 (the predecessor's recorded DUT hash)")
 
 

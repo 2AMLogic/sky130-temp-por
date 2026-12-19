@@ -999,7 +999,7 @@ def dut_phrase(dut_source: dict | None) -> str:
     """Which circuit a record ran, for its claim and limitations."""
     src = dut_source or {}
     if src.get("kind") == "committed-revision":
-        return f"the DUT as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`, the revision the superseded record's circuit was taken from; identity with its saved deck is reported by the deck comparison, not assumed)"
+        return f"the DUT as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`, the revision selected with `--dut-revision`; whether it equals the superseded record's circuit is established by the deck comparison, not assumed)"
     return "the current as-drawn DUT"
 
 

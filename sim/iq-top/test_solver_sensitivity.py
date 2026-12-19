@@ -13,6 +13,7 @@ Run: python3 -I sim/iq-top/test_solver_sensitivity.py
 from __future__ import annotations
 
 import copy
+import argparse
 import json
 import sys
 import tempfile
@@ -1159,6 +1160,42 @@ class HistoricalDut(unittest.TestCase):
             rc.select_dut_for_run(d, None, None, "retry")
         (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
         self.assertGreaterEqual(rc.select_dut_for_run(d, None, None, "retry")["verified_against_run_decks"], 1)
+
+    def test_legacy_run_is_not_verified_by_the_local_probes_own_deck(self):
+        d = self._run({"run_id": "legacy"})
+        good = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        probe = d / "crosscheck" / "por"
+        probe.mkdir(parents=True)
+        (probe / "netlist.spice").write_text(good)  # the local probe's deck is not fleet evidence
+        for what in ("retry", "crosscheck"):
+            with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+                rc.select_dut_for_run(d, None, None, what)
+        rc.select_dut("df85523")  # a stale local deck beside a valid fleet deck must not mask or count
+        (probe / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        rc.select_dut(None)
+        fleet = d / "iq-total" / "r1"
+        fleet.mkdir(parents=True)
+        (fleet / "netlist.spice").write_text(good)
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "retry")["verified_against_run_decks"], 1)
+
+    def test_interrupted_repeat_probe_leaves_no_reusable_report_or_sidecar(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+        build = Path(tempfile.mkdtemp())
+        d = build / "run" / "crosscheck" / rc.STATE_TAG["por-iq"]
+        d.mkdir(parents=True)
+        for f in ("report.json", "klt.stderr", "dut_source.json"):
+            (d / f).write_text("{}")
+        with mock.patch.object(rc, "BUILD", build), \
+                mock.patch.object(rc.sim_common, "run_local_probe", side_effect=subprocess.TimeoutExpired("klt", 1)), \
+                mock.patch.object(rc, "tb_netlist_head", return_value=""), mock.patch.object(rc, "build_netlist", return_value=""), \
+                mock.patch.object(rc.cr, "resolve_pdk", return_value=None), mock.patch.object(rc.cr, "load_pin", return_value=None), \
+                mock.patch.object(rc, "select_dut_for_run", return_value={"kind": "working-tree", "sha256": "x"}):
+            args = argparse.Namespace(run_id="run", state=["por-iq"], dut_revision=None, dut_sha256=None)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                rc.cmd_crosscheck(args)
+        self.assertEqual([f.name for f in d.glob("*") if f.name in ("report.json", "klt.stderr", "dut_source.json")], [])
 
     def test_revision_restores_the_predecessor_dut_bytes_and_names_them_in_deck_and_record(self):
         src = rc.select_dut("df85523", self.OLD_DUT)
