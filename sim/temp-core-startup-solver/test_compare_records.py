@@ -91,6 +91,10 @@ class ComboRowTest(unittest.TestCase):
     def test_a_combo_the_predecessor_never_ran_is_not_compared(self):
         row = cr.combo_row(OLD["json"], NEW["json"], "en-delayed__trtol7", logs)
         self.assertEqual((row["old"], row["new"], row["changes"], row["delta"]), ("NOT-RUN", "NOT-RUN", [], {}))
+        first = record("ran", n_pass=2, failing={"c3": {"status": "fail", "ptat": -2.0}}, points=NEW["json"]["summary"][COMBO]["points"])
+        first["json"]["summary"]["en-delayed__trtol7"] = first["json"]["summary"].pop(COMBO)
+        row = cr.combo_row(OLD["json"], first["json"], "en-delayed__trtol7", logs)
+        self.assertEqual((row["old"], cr.outcome(row, "new"), row["changes"], row["delta"]), ("NOT-RUN", "2/3 PASS", [], {}))
 
 
 class CompareTest(unittest.TestCase):

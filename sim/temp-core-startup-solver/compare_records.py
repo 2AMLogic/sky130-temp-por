@@ -74,6 +74,8 @@ def combo_row(old, new, combo, log_text):
     o, n = old["summary"].get(combo, {}), new["summary"].get(combo, {})
     row = {"old": o.get("status", "absent"), "new": n.get("status", "absent"), "changes": [], "delta": {}}
     if row["old"] != "ran" or row["new"] != "ran":
+        if row["new"] == "ran":  # no predecessor result to compare against; its own outcome is still stated
+            row.update(new_pass=n["n_pass"], n_points=len(n["points"]), new_failing=sorted(n["failing"]))
         return row
     row.update(old_pass=o["n_pass"], new_pass=n["n_pass"], n_points=len(n["points"]),
                old_failing=sorted(o["failing"]), new_failing=sorted(n["failing"]))
