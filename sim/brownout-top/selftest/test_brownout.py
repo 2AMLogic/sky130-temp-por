@@ -2068,5 +2068,272 @@ class GradeStore(_GradedRun):
         self.assertIn(ms.fetches[0][0], md)
 
 
+class FrozenDecks(unittest.TestCase):
+    """A re-qualification re-submits a predecessor record's committed decks byte-for-byte (issue #680).
+
+    The live design has moved on since the predecessor ran (the #455 bias_core fix), so netlisting this
+    tree would change the circuit under the comparison.  ``--decks-from <record>`` submits that record's
+    committed snapshot instead, verified against the digests its fleet jobs reported: the PDK is the only variable.
+    """
+
+    GI = JobSplit.GI
+    PRED = "20261010-222529-41bde9f"
+    USABLE = {"status": "pass", "environment": {"netlist_sha256": None, "remote": {"job_id": "klt-sim-p", "state": "done", "elapsed_seconds": 900}}, "corners": []}
+
+    def setUp(self):
+        self.td = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.td, ignore_errors=True)
+        self.here = self.td / "here"
+        self.req = next(r for r in rb.plan_requests(MAN) if r["tag"] == "control")
+        self.set_deck("* brownout-top: generated -- do not edit\n* request control (control): as the predecessor ran it\n" + rb.param_line(self.req)
+                      + "\n.control\nset ng_nomodcheck\n.endc\n.save v(vdd)\n" + rb.DEFAULT_OPTIONS_LINE
+                      + "\nXDUT VDD 0 PTAT CTAT RESETn temp_por_top_before_455\n")
+        patcher = mock.patch.object(rb, "HERE", self.here)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def set_deck(self, text, submitted=None, reported=None):
+        """Write the predecessor's committed deck and its record row: ``submitted`` / ``reported`` default to the deck's own digest."""
+        self.deck = text
+        self.sha = hashlib.sha256(text.encode()).hexdigest()
+        snap = self.here / "netlist-snapshots" / self.PRED
+        snap.mkdir(parents=True, exist_ok=True)
+        (snap / "control.netlist.spice").write_text(text)
+        (snap / "control.request.json").write_text(json.dumps(rb.build_request(self.req, MAN, "batch")))
+        self.pred = {"record_id": self.PRED, "run_source": {"sha_full": "b" * 40}, "git": {"sha_full": "c" * 40},
+                     "requests": [{"tag": "control", "netlist_sha256_submitted": submitted or self.sha, "netlist_sha256_reported": reported or self.sha,
+                                   "job_id": "klt-sim-old"}],
+                     "points": [{"tag": "control", "id": "tt_-40c_2.97v", "outcome": "PASS", "runtime_s": 95.4, "check": {"resetn": {"n_assert": 0}}}],
+                     "summary": {"total": {"PASS": 45}}, "pdk": {"pinned_commit": "d" * 40}, "links": {}}
+        (self.here / "records").mkdir(exist_ok=True)
+        (self.here / "records" / f"{self.PRED}.json").write_text(json.dumps(self.pred))
+        return self.sha
+
+    def frozen(self):
+        return {"kind": "frozen", "record": self.PRED}
+
+    def _stage(self):
+        """The evidence stage under this test's temp dir, not the repo's ``sim/.work`` (a record id has one-second resolution)."""
+        return mock.patch.object(rb.evidence_store, "STAGE_ROOT", self.td / "stage")
+
+    def _new_record(self):
+        """The record ``cmd_record`` wrote: the one under ``records/`` that is not the planted predecessor."""
+        return next(p for p in (self.here / "records").iterdir() if p.suffix == ".json" and p.stem != self.PRED)
+
+    def _run(self, argv, reports=None, netlisted=None):
+        """``cmd_run`` with the fleet replaced by a recorder; ``netlisted`` is what a (wrongly netlisted) live head would return."""
+        calls = []
+
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+            jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
+            calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "netlist.spice").write_text(netlist)
+            (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+            if submit_only:
+                (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid, "unit_count": 3}))
+                return {"exit": 0, "status": "submitted", "job_id": jid}
+            if reports and done in reports:
+                (d / "report.json").write_text(json.dumps(reports[done]))
+            return {"exit": 0, "status": "pass"}
+        head = mock.Mock(return_value=netlisted or "* live head\n.options method=gear trtol=50\n")
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI), \
+                mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), mock.patch.object(rb.cr, "resolve_pdk"), \
+                mock.patch.object(rb.cr, "load_pin"), mock.patch.object(rb, "tb_netlist_head", head), mock.patch.object(rb, "deck_drift", return_value=[]), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), \
+                mock.patch.object(rb.sim_common, "submit_prepared", side_effect=fake_submit):
+            rb.main(argv)
+        return SimpleNamespace(jobs=calls, head=head)
+
+    def test_deck_source_flag_is_the_predecessor_record(self):
+        self.assertIsNone(rb.deck_source_from_args(SimpleNamespace()))
+        self.assertIsNone(rb.deck_source_from_args(SimpleNamespace(decks_from=None)))
+        self.assertEqual(rb.deck_source_from_args(SimpleNamespace(decks_from=" rec-1 ")), {"kind": "frozen", "record": "rec-1"})
+        self.assertTrue(rb.is_frozen({"kind": "frozen", "record": "rec-1"}))
+        self.assertFalse(rb.is_frozen(None))
+
+    def test_the_deck_is_the_committed_snapshot_verbatim(self):
+        self.set_deck(self.deck)
+        self.assertEqual(rb.frozen_deck(self.PRED, self.req), self.deck)
+        self.assertEqual(rb.deck_of(self.frozen(), None, self.req, MAN, None), self.deck)
+        self.assertEqual(rb.deck_of(None, "* live head\n", self.req, MAN, None), rb.build_netlist("* live head\n", self.req))  # no source: this tree, as before
+
+    def test_a_snapshot_that_is_not_the_deck_the_predecessor_ran_refuses(self):
+        self.set_deck(self.deck)
+        snap = self.here / "netlist-snapshots" / self.PRED / "control.netlist.spice"
+        snap.write_text(self.deck.replace("temp_por_top_before_455", "temp_por_top_edited"))
+        with self.assertRaises(SystemExit) as cm:
+            rb.frozen_deck(self.PRED, self.req)
+        self.assertIn("sha256", str(cm.exception))
+        self.set_deck(self.deck, reported="0" * 64)  # the record says its fleet job ran another deck
+        with self.assertRaises(SystemExit) as cm:
+            rb.frozen_deck(self.PRED, self.req)
+        self.assertIn("reported", str(cm.exception))
+
+    def test_a_snapshot_of_another_stimulus_or_a_variant_deck_refuses(self):
+        r = {**self.req, "th": 1e-3}
+        self.set_deck(self.deck)
+        with self.assertRaises(SystemExit) as cm:
+            rb.frozen_deck(self.PRED, r)  # the manifest declares another hold than the deck drives
+        self.assertIn(".param", str(cm.exception))
+        self.set_deck(self.deck.replace(rb.DEFAULT_OPTIONS_LINE, rb.DEFAULT_OPTIONS_LINE + " reltol=2e-4 klu"))
+        with self.assertRaises(SystemExit) as cm:
+            rb.frozen_deck(self.PRED, self.req)  # a solver-variant deck is not the default deck
+        self.assertIn(".options", str(cm.exception))
+        self.set_deck(self.deck.replace(rb.DEFAULT_OPTIONS_LINE, rb.DEFAULT_OPTIONS_LINE + "\n" + rb.DEFAULT_OPTIONS_LINE))
+        with self.assertRaises(SystemExit):
+            rb.frozen_deck(self.PRED, self.req)
+
+    def test_a_missing_twin_or_snapshot_refuses(self):
+        self.set_deck(self.deck)
+        with self.assertRaises(SystemExit) as cm:
+            rb.frozen_deck("20261010-130609-db29746-fleet-timeout", self.req)  # a hand-written record: no .json twin to verify against
+        self.assertIn(".json twin", str(cm.exception))
+        other = next(x for x in rb.plan_requests(MAN) if x["tag"] == "cube_v2_h1em05_f2000_r10000")
+        self.pred["requests"].append({"tag": other["tag"], "netlist_sha256_submitted": "e" * 64, "netlist_sha256_reported": "e" * 64})
+        (self.here / "records" / f"{self.PRED}.json").write_text(json.dumps(self.pred))
+        with self.assertRaises(SystemExit) as cm:
+            rb.frozen_deck(self.PRED, other)  # the record lists the request, but no committed deck exists for it
+        self.assertIn("snapshot", str(cm.exception))
+        with self.assertRaises(SystemExit) as cm:
+            rb.frozen_deck(self.PRED, {**self.req, "tag": "no-such-request"})
+        self.assertIn("lists no request", str(cm.exception))
+
+    def test_run_submits_the_frozen_decks_and_never_netlists(self):
+        self.set_deck(self.deck)
+        run = self._run(["run", "--decks-from", self.PRED, "--run-id", "r1", "--pilot", "--only", "control", "--submit-only", "--wait-for-capacity", "600"])
+        self.assertEqual([c["label"] for c in run.jobs], ["control__tt_-40c"])
+        self.assertEqual(run.jobs[0]["netlist"], self.deck)
+        self.assertEqual(hashlib.sha256((run.jobs[0]["dir"] / "netlist.spice").read_bytes()).hexdigest(), self.sha)
+        self.assertEqual(run.head.call_count, 0)  # nothing was netlisted from this tree
+        self.assertNotIn("waveform_max_bytes", run.jobs[0]["request"]["options"])  # the default deck's request, cap and all, as the predecessor's
+        meta = json.loads((self.td / "r1" / "run.json").read_text())
+        self.assertEqual((meta["deck_source"], meta["solver_variant"]), (self.frozen(), "default"))
+        ev = rb.ledger_read("r1")[0]
+        self.assertEqual((ev["event"], ev["deck_source"], ev["netlist_sha256"]), ("launched", self.frozen(), self.sha))
+
+    def test_a_frozen_run_refuses_a_solver_variant_and_never_mixes_deck_sources(self):
+        self.set_deck(self.deck)
+        with self.assertRaises(SystemExit) as cm:
+            self._run(["run", "--decks-from", self.PRED, "--run-id", "r0", "--variant", "reltol2e-4-klu", "--pilot", "--only", "control"])
+        self.assertIn("solver variant", str(cm.exception))
+        self.assertFalse((self.td / "r0").exists())
+        self._run(["run", "--decks-from", self.PRED, "--run-id", "r1", "--pilot", "--only", "control", "--submit-only", "--wait-for-capacity", "600"])
+        rest = ["--retry-failed", "--only", "control", "--allow-unprojected", "--only-job", "control__tt_27c-125c"]
+        with self.assertRaises(SystemExit) as cm:  # a retry without --decks-from would netlist this tree beside the frozen pilot
+            self._run(["run", "--run-id", "r1", *rest])
+        self.assertIn("deck source", str(cm.exception))
+        with self.assertRaises(SystemExit) as cm:  # another predecessor in the same run: refused the same way
+            self._run(["run", "--decks-from", "rec-other", "--run-id", "r1", *rest])
+        self.assertIn("deck source", str(cm.exception))
+        self.assertFalse((self.td / "r1" / "control" / "control__tt_27c-125c").exists())
+
+    def test_restore_rebuilds_a_frozen_deck_from_the_snapshot(self):
+        self.set_deck(self.deck)
+        self._run(["run", "--decks-from", self.PRED, "--run-id", "r1", "--pilot", "--only", "control", "--submit-only", "--wait-for-capacity", "600"])
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        sha, rq = (d / "netlist.spice").read_text(), (d / "request.json").read_text()
+        shutil.rmtree(d)  # the launching host's run directory is gone; the ledger keeps the receipt
+        head = mock.Mock(side_effect=AssertionError("netlisted"))
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), \
+                mock.patch.object(rb, "tb_netlist_head", head), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rb.main(["restore", "--run-id", "r1"]), 0)
+        self.assertEqual(head.call_count, 0)
+        self.assertEqual(((d / "netlist.spice").read_text(), (d / "request.json").read_text(), (d / "job.json").is_file()), (sha, rq, True))
+        (self.td / "r1" / "run.json").unlink()
+        shutil.rmtree(d)
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), \
+                mock.patch.object(rb, "tb_netlist_head", head), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rb.main(["restore", "--run-id", "r1", "--variant", "default"]), 0)
+        meta = json.loads((self.td / "r1" / "run.json").read_text())  # a run.json rebuilt from the ledger names the deck source too
+        self.assertEqual((meta["deck_source"], meta["restored_from_ledger"]["events"]), (self.frozen(), 1))
+        self.assertEqual(head.call_count, 0)
+
+    def test_restore_refuses_a_snapshot_the_ledger_did_not_launch(self):
+        self.set_deck(self.deck)
+        self._run(["run", "--decks-from", self.PRED, "--run-id", "r1", "--pilot", "--only", "control", "--submit-only", "--wait-for-capacity", "600"])
+        shutil.rmtree(self.td / "r1" / "control" / "control__tt_-40c")
+        edited = self.deck + "* edited after launch\n"
+        self.set_deck(edited)  # a consistently re-committed predecessor: its record agrees with the new bytes, the ledger does not
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), \
+                mock.patch.object(rb, "tb_netlist_head"), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            rb.main(["restore", "--run-id", "r1"])
+        self.assertIn("ledger recorded", str(cm.exception))
+
+    def test_record_states_the_frozen_deck_source_and_the_live_tree_differences(self):
+        self.set_deck(self.deck)
+        rep = json.loads(json.dumps(self.USABLE))
+        rep["environment"]["netlist_sha256"] = self.sha
+        self._run(["run", "--decks-from", self.PRED, "--run-id", "r1", "--pilot", "--only", "control"], reports={"control__tt_-40c": rep})
+        gi = {**self.GI, "sha": "f80a001"}  # its own record id: another test writes a record in the same second
+        ns = mock.Mock(run_id="r1", variant=None, compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        diffs = ["design/netlist/temp_por_top.spice", "sim/pdk.json"]
+
+        def drift(run_sha, grade_sha):  # this run's own submit -> grading commits are identical; the live tree is not the predecessor's
+            return [] if run_sha == gi["sha_full"] else diffs
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=gi), self._stage(), \
+                mock.patch.object(rb, "deck_drift", side_effect=drift), _fake_store():
+            self.assertEqual(rb.cmd_record(ns), 0)
+        new = self._new_record()
+        rec = json.loads(new.with_suffix(".json").read_text())
+        ds = rec["deck_source"]
+        self.assertEqual((ds["kind"], ds["record"], ds["all_match"]), ("frozen", self.PRED, False))  # one job ran; the rest never left
+        row = ds["requests"]["control"]
+        self.assertEqual((row["predecessor_sha256"], row["jobs"]["control__tt_-40c"], row["matches"]),
+                         (self.sha, {"submitted_sha256": self.sha, "netlist_matches_report": True}, False))  # 1 of control's 6 declared jobs ran
+        self.assertEqual((ds["n_jobs"], ds["n_jobs_matched"], ds["n_requests_matched"]), (108, 1, 0))  # the other 107 jobs never left
+        self.assertEqual(ds["predecessor_simulation_commit"], "b" * 40)
+        self.assertEqual(ds["live_tree_differences"], ["design/netlist/temp_por_top.spice", "sim/pdk.json"])
+        self.assertEqual(rec["tools"]["xschem_note"], rb.FROZEN_XSCHEM_NOTE)
+        md = new.with_suffix(".md").read_text()
+        self.assertIn("**Decks (frozen)**: every job submitted the committed deck of predecessor record", md)
+        self.assertIn("`design/netlist/temp_por_top.spice`, `sim/pdk.json`", md)
+        self.assertEqual(json.loads(json.dumps(rec)), rec)
+        rb.render_md(rec)  # re-renderable from the .json twin alone
+
+    def test_record_matches_every_job_against_its_predecessor_deck(self):
+        reqs = rb.plan_requests(MAN)
+        snap = self.here / "netlist-snapshots" / self.PRED
+        snap.mkdir(parents=True, exist_ok=True)
+        rows, reports, shas = [], {}, {}
+        for r in reqs:
+            deck = f"* request {r['tag']}\n" + rb.param_line(r) + "\n.save v(vdd)\n" + rb.DEFAULT_OPTIONS_LINE + "\n"
+            shas[r["tag"]] = hashlib.sha256(deck.encode()).hexdigest()
+            (snap / f"{r['tag']}.netlist.spice").write_text(deck)
+            rows.append({"tag": r["tag"], "netlist_sha256_submitted": shas[r["tag"]], "netlist_sha256_reported": shas[r["tag"]]})
+            for j in rb.plan_jobs(MAN, r):
+                rep = json.loads(json.dumps(self.USABLE))
+                rep["environment"]["netlist_sha256"] = shas[r["tag"]]  # the runner reports the deck it was given
+                reports[j["job"]] = rep
+        (self.here / "records").mkdir(exist_ok=True)
+        (self.here / "records" / f"{self.PRED}.json").write_text(json.dumps({"record_id": self.PRED, "run_source": {"sha_full": "b" * 40}, "requests": rows}))
+        run = self._run(["run", "--decks-from", self.PRED, "--run-id", "r1", "--allow-unprojected"], reports=reports)
+        self.assertEqual(len(run.jobs), sum(len(rb.plan_jobs(MAN, r)) for r in reqs))
+        for c in run.jobs:
+            tag = c["dir"].relative_to(self.td / "r1").parts[0]
+            self.assertEqual(c["netlist"], (snap / f"{tag}.netlist.spice").read_text())
+        gi = {**self.GI, "sha": "f80a002"}  # its own record id: another test writes a record in the same second
+        ns = mock.Mock(run_id="r1", variant=None, compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=gi), self._stage(), \
+                mock.patch.object(rb, "deck_drift", side_effect=lambda run_sha, grade_sha: [] if run_sha == gi["sha_full"] else None), _fake_store():
+            self.assertEqual(rb.cmd_record(ns), 0)
+        new = self._new_record()
+        rec = json.loads(new.with_suffix(".json").read_text())
+        ds = rec["deck_source"]
+        self.assertTrue(ds["all_match"])
+        self.assertEqual((ds["n_requests"], ds["n_requests_matched"], ds["n_jobs"], ds["n_jobs_matched"]), (21, 21, 108, 108))
+        self.assertTrue(all(row["predecessor_sha256"] == shas[tag] for tag, row in ds["requests"].items()))
+        md = new.with_suffix(".md").read_text()
+        self.assertIn("byte-for-byte: 108 of 108 job(s) over 21 of 21 request(s)", md)
+        self.assertIn("not determinable", md)  # deck_drift could not compare the commits: said so, not hidden
+
+    def test_a_run_netlisted_from_this_tree_records_no_deck_source(self):
+        run = self._run(["run", "--run-id", "r1", "--pilot", "--only", "control", "--submit-only"])
+        self.assertEqual(run.head.call_count, 1)
+        meta = json.loads((self.td / "r1" / "run.json").read_text())
+        self.assertNotIn("deck_source", meta)  # a run netlisted from this tree keeps the run.json every earlier run carries
+        self.assertNotIn("deck_source", rb.ledger_read("r1")[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
