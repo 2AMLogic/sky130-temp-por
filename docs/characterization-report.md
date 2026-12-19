@@ -75,6 +75,118 @@ Update (issue #86, [E5c](#e5c) superseded by [E5d](#e5d)): a solver/ramp sweep o
 | [E5a](#e5a) (EN tied high) | `tt_-40c_3.30v`, `tt_125c_3.30v`, `ff_-40c_3.30v` |
 | [E5b](#e5b) (EN released late) | `tt_27c_3.63v`, `tt_125c_3.63v`, `sf_-40c_2.97v` |
 
+##### 3.1.1.1 The current-pin successor records (issue #690)
+
+Both experiments were re-qualified on open_pdks
+`f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (the current `sim/pdk.json` pin) by
+four fleet records landed in #692 (issue #674): each predecessor's own netlist
+snapshot re-run byte-identical (the archived-snapshot records, whose
+`supersedes` field names [E5a](#e5a) / [E5b](#e5b)), and the live testbench on
+the current design (the current-DUT records, which supersede nothing). The
+measurement windows are those of E5a/E5b, unchanged. All four end
+`Overall: FAIL`.
+
+| Record | EN scenario | Netlist run | PASS / FAIL | PDK / runner |
+|---|---|---|---|---|
+| [E5e](#e5e) `20261219-222024-9cef910a` | tied high | archived snapshot, byte-identical (same sha256) to the deck E5a ran | 41 / 4 | `f6eeac7`, runner stamp matches the pin; fleet ngspice-47 |
+| [E5f](#e5f) `20261219-222027-9cef910a` | released late | archived snapshot, byte-identical to the deck E5b ran | 40 / 5 | same |
+| [E5g](#e5g) `20261219-223706-33b50139` | tied high | live testbench, current design (differs from the August deck only in the `bias_core` BIAS_OK detector, the #455 devices; `temp_core` unchanged) | 38 / 7 | same |
+| [E5h](#e5h) `20261219-223710-33b50139` | released late | live testbench, current design (as E5g) | 43 / 2 | same |
+
+Every FAIL entry, derived from each record's JSON (`corners[].pass` and
+`measurements`). In the last column, NP = that old-pin variant also fails at
+the corner, with the non-physical signature; P = it passes on the physical
+branch there. E5c and E5d both ran five (scenario, variant) combos — EN-high
+`trtol7`, `reltol 2e-4`, `ramp 1 us` and `ramp 2 ms`, and EN-delayed `base` —
+and agree at every point of the grid; EN-high `base` ran in E5d only and
+EN-delayed `ramp 2 ms` in E5c only (marked "E5c"); a variant marked
+"not run" never ran in either sweep.
+
+| Record | Corner | Failed check(s) | PTAT (V) | NA / NB (V) | isup (A) | Old-pin solver sweep, same scenario and corner ([E5c](#e5c) / [E5d](#e5d)) |
+|---|---|---|---|---|---|---|
+| E5e | `tt_-40c_2.97v` | `ptat`, `isup` | 4.70524 | 0.782468 / 0.782466 | -0.00622175 | NP `base` (same landing state); P `trtol7`, `reltol 2e-4`, `ramp 1 us`, `ramp 2 ms` |
+| E5e | `ff_125c_2.97v` | `ptat`, `ctat`, `isup` | 3.5649e-05 | 0.00768726 / 0.027129 | -0.00183195 | NP `base` (same landing state); P the other four |
+| E5e | `sf_-40c_3.30v` | `ptat`, `nb`, `isup` | -2.09737 | 0.765324 / 4.89533 | -0.00468837 | NP `reltol 2e-4` (other state: PTAT -2.09734 V); P `base`, `trtol7`, `ramp 1 us`, `ramp 2 ms` |
+| E5e | `fs_27c_2.97v` | `ptat`, `isup` | 2.95968 | 0.768632 / 2.74105 | -0.00333389 | NP `ramp 1 us` (same landing state); P `base`, `trtol7`, `reltol 2e-4`, `ramp 2 ms` |
+| E5f | `tt_-40c_3.63v` | `ptat`, `isup` | 3.61924 | 0.869138 / 3.28082 | -0.00272169 | NP `base` (other state: PTAT 1.5815e-05 V); P `ramp 2 ms` (E5c); `trtol7`, `reltol 2e-4`, `ramp 1 us` not run |
+| E5f | `ss_-40c_3.30v` | `ptat`, `isup` | 0.00166665 | 0.647728 / 0.602068 | -0.00555992 | NP `base` (other state: PTAT 1.69379e-04 V); P `ramp 2 ms` (E5c); `trtol7`, `reltol 2e-4`, `ramp 1 us` not run |
+| E5f | `ss_-40c_3.63v` | `ptat`, `isup` | 5.36534 | 0.782886 / 0.782887 | -0.00622135 | NP `base` (same landing state); P `ramp 2 ms` (E5c); `trtol7`, `reltol 2e-4`, `ramp 1 us` not run |
+| E5f | `ff_27c_2.97v` | `ptat`, `isup` | 1.49819e-05 | 0.332332 / 0.253826 | -0.0016854 | not reproduced: P `base`, `ramp 2 ms` (E5c); `trtol7`, `reltol 2e-4`, `ramp 1 us` not run |
+| E5f | `fs_125c_3.63v` | `ptat`, `isup` | 5.18696 | 0.466729 / 0.466744 | -0.00621775 | NP `base` (same landing state); P `ramp 2 ms` (E5c); `trtol7`, `reltol 2e-4`, `ramp 1 us` not run |
+| E5g | `tt_-40c_3.30v` | `ptat`, `isup` | 1.4732e-05 | 0.525216 / 0.434727 | -0.00140704 | not reproduced: P in all five |
+| E5g | `tt_-40c_3.63v` | `ptat`, `isup` | 5.36519 | 0.78247 / 0.782471 | -0.00622133 | NP `trtol7` (other state: PTAT 2.16647e-03 V); P the other four |
+| E5g | `ss_-40c_3.30v` | `ptat`, `isup` | 5.03536 | 0.782885 / 0.782884 | -0.00622157 | not reproduced: P in all five |
+| E5g | `ss_125c_3.63v` | `ptat` | -1.91051 | 0.46642 / 0.466429 | 9.72647e-06 | not reproduced: P in all five |
+| E5g | `ff_-40c_3.63v` | `ptat`, `isup` | 5.36504 | 0.782033 / 0.782035 | -0.00622126 | NP `reltol 2e-4` (other state: PTAT -2.09747 V); P the other four |
+| E5g | `sf_-40c_3.30v` | `ptat`, `isup` | 5.03536 | 0.780209 / 0.780207 | -0.00622156 | NP `reltol 2e-4` (other state: PTAT -2.09734 V); P the other four |
+| E5g | `fs_-40c_2.97v` | `ptat`, `isup` | 4.70216 | 0.88294 / 2.76741 | -0.0135905 | NP `base`, `reltol 2e-4` (other state: PTAT -2.09767 V); P `trtol7`, `ramp 1 us`, `ramp 2 ms` |
+| E5h | `ff_-40c_2.97v` | `ptat`, `isup` | 4.70509 | 0.782031 / 0.782029 | -0.00622172 | not reproduced: P `base`, `ramp 2 ms` (E5c); `trtol7`, `reltol 2e-4`, `ramp 1 us` not run |
+| E5h | `sf_27c_3.63v` | `ptat`, `ctat_settled`, `isup` | 1.71658e-05 | 0.291941 / 0.274718 | -0.00135834 | not reproduced: P `base`, `ramp 2 ms` (E5c); `trtol7`, `reltol 2e-4`, `ramp 1 us` not run |
+
+Reconciliation: 18 FAIL entries at 15 distinct corners (9 at -40 C, 3 at
+27 C and 3 at 125 C), the counts reported in #690, so there is no discrepancy
+to explain. (The record IDs in that issue's first table were minted on another
+checkout and never committed; the committed records above FAIL at exactly the
+corners reported for them, per the #692 landing note in #690.) Three corners
+FAIL in two records each, in each case the current-DUT EN-high record E5g with
+one archived record: `sf_-40c_3.30v` (E5e and E5g), `ss_-40c_3.30v` (E5f and
+E5g) and `tt_-40c_3.63v` (E5f and E5g). All 18 fail the `ptat` window; 17 also
+carry a negative supply current (-1.36 to -13.6 mA), and the remaining one
+(`ss_125c_3.63v` in E5g) lands at PTAT -1.91051 V with an in-window supply
+current. Every entry meets the `sim/README.md` branch-selection rule 4 (a
+positive supply current, every node inside the rails plus about a volt), and
+none is a value on the intended branch outside its window: the 162 PASS
+entries lie at PTAT 1.09822-1.87739 V and supply current
+5.58e-06-9.874e-06 A, inside their windows.
+
+What the four records show, at matrix level:
+
+- Held netlist, moved failing set. The two archived decks are byte-identical
+  to their August predecessors' (same sha256), yet with only the PDK pin
+  (`c6d73a35` -> `f6eeac7`), the simulator (local ngspice-46 -> fleet
+  ngspice-47) and the execution path changed, the failing set moved
+  completely: E5e shares no FAIL corner with E5a, and E5f none with E5b.
+- A few recurring non-physical landing states. PTAT 5.37 V with -6.22 mA of
+  supply current (3 entries), 5.04 V with -6.22 mA (2), 4.71 V with -6.22 mA
+  (2) and PTAT within 2 mV of 0 V with a negative current (5); the other six
+  are singletons. Two of the landing states in the table above also appear
+  in the August records at the
+  old pin: E5a's `tt_-40c_3.30v` (5.03521 V, -6.22153 mA) is the 5.04 V state
+  E5g records at `ss_-40c_3.30v` and `sf_-40c_3.30v`, and E5a's
+  `tt_125c_3.30v` (-1.91045 V) is the -1.91 V E5g records at
+  `ss_125c_3.63v`.
+- A unique physical branch. At the 30 corners PASS in all four records, PTAT
+  agrees to 1e-06 V, CTAT to the recorded digit and the supply current to
+  0.521 % (maximum relative spread).
+
+The six E5a/E5b points in these records: all six PASS in the archived
+successors E5e and E5f, their like-for-like counterparts at the new pin. In
+the current-DUT records five PASS and `tt_-40c_3.30v` FAILs in E5g — not a
+like-for-like successor, since its `bias_core` differs — landing at PTAT
+1.4732e-05 V with -1.41 mA. The six stand as recorded above.
+
+Disposition of the 18 entries: each carries the **matrix-level** solver-artifact
+attribution and the same unresolved point-level limitation as the six earlier
+points. The cause is not established at any of the 15 corners, and each
+source record's `Overall: FAIL` stands as recorded. No solver variant has
+been re-qualified at the current pin (#675 is in progress, with its own
+collection gaps in #688), and the sweep driver's discrimination point list
+(`SIX` / `ORIG` in `run_solver_sweep.py`) still names the two `ee63b45`
+records only, so a re-qualified sweep will not tabulate these corners unless
+that list is extended.
+
+The last column is the existing old-pin sweeps ([E5c](#e5c), [E5d](#e5d):
+open_pdks `c6d73a35`, fleet ngspice-46, re-expressed supply source), listed
+for reference only. Across the 18 entries they record a non-physical landing
+at the same scenario and corner for 12 — the same landing state, to within
+5e-07 V in PTAT and 3e-06 relative in supply current, for 5 — and a
+physical-branch PASS at the same scenario and corner for all 18; there is no
+physical-signature FAIL at any of them, and the three EN-delayed variants
+`trtol7`, `reltol 2e-4` and `ramp 1 us` never ran. This does not establish
+the original cause at any of the 18 points: it is a different PDK pin and a
+re-expressed deck, and for E5g/E5h a different DUT (the pre-#455
+`bias_core`).
+
 ### 3.2 Supply: 2.97-3.63 V (3.3 V +/-10 %, DR-001) (final)
 
 | Aspect | Content |
@@ -166,9 +278,10 @@ current pin is #189). E8-E10 are fleet batch runs (fleet ngspice-46) whose recor
 - Level: leaf cells (`temp_core` co-instantiated with `bias_core`), transient from 0 V, EN tied high through the ramp
 - Conditions: 45-point full grid
 - Outcome: **Overall FAIL**, 42/45 PASS; failing points listed in 3.1.1
-- Limitations: startup behaviour only (PTAT/CTAT in harness windows), not temperature accuracy; failure cause not established at these points. Issue #86, which carried that investigation, is closed (completed, 2026-10-10): [E5d](#e5d) did not reproduce these points on the current netlist under any setting run, and the artifact attribution holds at matrix level only, never at the points themselves
+- Limitations: startup behaviour only (PTAT/CTAT in harness windows), not temperature accuracy; failure cause not established at these points. Issue #86, which carried that investigation, is closed (completed, 2026-10-10): [E5d](#e5d) did not reproduce these points on the current netlist under any setting run, and the artifact attribution holds at matrix level only, never at the points themselves. At the current PDK pin this record is superseded by [E5e](#e5e) (3.1.1.1)
 - **Provenance-weak**: taken on a dirty working tree (the frozen netlist snapshot is what pins what ran); superseded as the cause evidence by [E5d](#e5d) (issue #86), which does not replace this record
 - Follow-up: [E5d](#e5d) did not reproduce these three FAILs on the current netlist (3/3 points pass in all five EN-high variants run, including the `base` deck control); see the E5d outcome for what that does and does not show
+- Successor at the current PDK pin: [E5e](#e5e) (`20261219-222024-9cef910a`, issue #674), this record's own netlist snapshot re-run byte-identical on open_pdks `f6eeac7`: `Overall: FAIL`, 41/45 PASS, failing at four other corners — these three all PASS there. The disposition of E5e's FAIL entries, with E5f's, E5g's and E5h's, is in 3.1.1.1; this record is unchanged and remains the committed evidence of what the August run observed
 
 <a id="e5b"></a>
 ### E5b - `temp-core-startup-en-delayed`, record `20260826-054047-ee63b45`
@@ -178,9 +291,10 @@ current pin is #189). E8-E10 are fleet batch runs (fleet ngspice-46) whose recor
 - Level: leaf cells, transient from 0 V, EN held low then released after the supply settles (the DR-002 ordering)
 - Conditions: 45-point full grid
 - Outcome: **Overall FAIL**, 42/45 PASS; failing points listed in 3.1.1
-- Limitations: as E5a
+- Limitations: as E5a. At the current PDK pin this record is superseded by [E5f](#e5f) (3.1.1.1)
 - **Provenance-weak**: taken on a dirty working tree (as E5a)
 - Follow-up: [E5d](#e5d) did not reproduce these three FAILs on the current netlist (3/3 points pass under the `base` deck; EN-delayed ramp-variant coverage beyond `base` is in the superseded [E5c](#e5c), same result); see E5d
+- Successor at the current PDK pin: [E5f](#e5f) (`20261219-222027-9cef910a`, issue #674), this record's own netlist snapshot re-run byte-identical on open_pdks `f6eeac7`: `Overall: FAIL`, 40/45 PASS, failing at five other corners — these three all PASS there. The disposition of E5f's FAIL entries is in 3.1.1.1; this record is unchanged and remains the committed evidence of what the August run observed
 
 <a id="e5c"></a>
 ### E5c - `temp-core-startup-solver`, record `20261010-100955-292949a` (issue #86, superseded by E5d)
@@ -203,6 +317,42 @@ current pin is #189). E8-E10 are fleet batch runs (fleet ngspice-46) whose recor
 - Conditions: EN-high x {base, trtol7, reltol 2e-4, 1 us ramp, 2 ms ramp} (5 of 5) and EN-delayed x {base} (1 of 5) ran; the four EN-delayed variant combos were refused by the fleet across a ~4.5 h submit-retry window (sustained provision timeouts / capacity refusals, ~25 submit rounds in total; recorded per-combo in the record) and are NOT-RUN, never substituted locally
 - Outcome: **none of the six E5a/E5b FAIL points failed again in any variant run — including under the `base` deck**, which resolves E5c's deck-difference caveat: the original failures do not recur even under the original deck's own solver/ramp settings (re-expressed supply), so a deck/supply-source difference is no longer a live alternative explanation for the non-recurrence. New failures appeared at other points: 17 in total (EN-high base 4, trtol7 1, reltol 2e-4 5, 1 us ramp 1, 2 ms ramp 1; EN-delayed base 5 — the identical failing set to E5c's EN-delayed base on another host, a cross-host reproduction), every one with the non-physical signature. Across the five EN-high variants the failing sets move with the setting (one repeat within EN-high: `fs_-40c_2.97v` fails under both `base` and reltol 2e-4, non-physical in both); three corners repeat across scenarios (all -40 C, all non-physical). Physical-branch landings agree to ~1e-9 V across all five EN-high variants (45 points with >= 2 landings). Verdict per issue point: all six **NOT-REPRODUCED** — no real failure at any of them (none fails in any variant run), and the artifact attribution for the *original* landings is supported at matrix level (moving failing sets, all failures non-physical, physical-branch uniqueness) but is not demonstrated *at the points themselves*, since they pass everywhere run. E5a/E5b's recorded Overall FAIL therefore stands as committed evidence of what that run observed, with the cause now bounded: not reproducible on the current netlist under any tested setting, and no real (physical-signature) failure exists anywhere in either sweep
 - Limitations: EN-delayed variant diversity beyond `base` lives only in E5c (same netlists); the four refused EN-delayed combos remain open evidence (sustained fleet provision timeouts / capacity refusals over a ~4.5 h submit-retry window; every attempt is in the record's invocation history); `base` is a re-expression (behavioural supply) not a bit-identical deck; the six original landings themselves are simply gone on the current netlist — which is consistent with a solver artifact of the original run but cannot be demonstrated at a point that no longer fails
+
+<a id="e5e"></a>
+### E5e - `temp-core-startup`, record `20261219-222024-9cef910a` (issue #674; the [E5a](#e5a) deck at the current PDK pin)
+
+- Record: [md](../sim/temp-core-startup/records/20261219-222024-9cef910a.md), [json](../sim/temp-core-startup/records/20261219-222024-9cef910a.json); manifest [experiment.json](../sim/temp-core-startup/experiment.json); netlist [snapshot](../sim/temp-core-startup/netlist-snapshots/20261219-222024-9cef910a.spice); the deck it ran is the [E5a snapshot](../sim/temp-core-startup/netlist-snapshots/20260826-053032-ee63b45.spice), byte-identical (same sha256) -- the superseded record's own frozen netlist, run unchanged for a like-for-like comparison; the live testbench was not netlisted for this record
+- Revision: `9cef910a` on `feature/issue-674` (resolves); **clean tree**; `klt sim --backend batch`, fleet job `klt-sim-5deb0910e68e`, client klt 0.10.8.dev196, runner klt 0.10.0, fleet ngspice-47; PDK sky130A at open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (the current `sim/pdk.json` pin; the runner's stamp matches)
+- Level and conditions: as [E5a](#e5a) -- leaf cells, transient from 0 V, EN tied high through the ramp, 45-point full grid -- with the E5a measurement windows unchanged
+- Outcome: **Overall FAIL**, 41/45 PASS; supersedes the E5a record (`supersedes` field). Its four FAIL corners are disjoint from E5a's three, which all PASS here. Every FAIL entry and its disposition: 3.1.1.1
+- Limitations: as E5a (startup behaviour only, not temperature accuracy; "NOT a spec claim"); the cause is not established at the four FAIL points
+
+<a id="e5f"></a>
+### E5f - `temp-core-startup-en-delayed`, record `20261219-222027-9cef910a` (issue #674; the [E5b](#e5b) deck at the current PDK pin)
+
+- Record: [md](../sim/temp-core-startup-en-delayed/records/20261219-222027-9cef910a.md), [json](../sim/temp-core-startup-en-delayed/records/20261219-222027-9cef910a.json); manifest [experiment.json](../sim/temp-core-startup-en-delayed/experiment.json); netlist [snapshot](../sim/temp-core-startup-en-delayed/netlist-snapshots/20261219-222027-9cef910a.spice); the deck it ran is the [E5b snapshot](../sim/temp-core-startup-en-delayed/netlist-snapshots/20260826-054047-ee63b45.spice), byte-identical (same sha256); the live testbench was not netlisted for this record
+- Revision: `9cef910a` on `feature/issue-674` (resolves); **clean tree**; `klt sim --backend batch`, fleet job `klt-sim-726e7f16c3eb`, client klt 0.10.8.dev196, runner klt 0.10.0, fleet ngspice-47; PDK sky130A at open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (the current pin; the runner's stamp matches)
+- Level and conditions: as [E5b](#e5b) -- leaf cells, transient from 0 V, EN held low then released after the supply settles, 45-point full grid -- with the E5b measurement windows unchanged
+- Outcome: **Overall FAIL**, 40/45 PASS; supersedes the E5b record (`supersedes` field). Its five FAIL corners are disjoint from E5b's three, which all PASS here. Every FAIL entry and its disposition: 3.1.1.1
+- Limitations: as E5a; the cause is not established at the five FAIL points
+
+<a id="e5g"></a>
+### E5g - `temp-core-startup`, record `20261219-223706-33b50139` (issue #674; the live testbench on the current design at the current PDK pin)
+
+- Record: [md](../sim/temp-core-startup/records/20261219-223706-33b50139.md), [json](../sim/temp-core-startup/records/20261219-223706-33b50139.json); manifest [experiment.json](../sim/temp-core-startup/experiment.json); testbench [schematic](../sim/temp-core-startup/testbench/tb_temp_core_startup.sch); [snapshot](../sim/temp-core-startup/netlist-snapshots/20261219-223706-33b50139.spice)
+- Revision: `33b50139` on `feature/issue-674` (resolves); **clean tree**; `klt sim --backend batch`, fleet job `klt-sim-180a4abd8444`, client klt 0.10.8.dev196, runner klt 0.10.0, fleet ngspice-47; PDK sky130A at open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (the current pin; the runner's stamp matches)
+- Level and conditions: as [E5a](#e5a), on the netlisted live testbench. The netlist differs from the August deck of E5a/E5e only in the `bias_core` BIAS_OK detector (the #455 OK-detector devices); `temp_core` is unchanged. Measurement windows as E5a
+- Outcome: **Overall FAIL**, 38/45 PASS; supersedes nothing. One of the six E5a points, `tt_-40c_3.30v`, FAILs here; the other two PASS. Every FAIL entry and its disposition: 3.1.1.1
+- Limitations: as E5a; the cause is not established at the seven FAIL points; not comparable like-for-like with the August records or E5c/E5d (a different `bias_core`)
+
+<a id="e5h"></a>
+### E5h - `temp-core-startup-en-delayed`, record `20261219-223710-33b50139` (issue #674; the live testbench on the current design at the current PDK pin)
+
+- Record: [md](../sim/temp-core-startup-en-delayed/records/20261219-223710-33b50139.md), [json](../sim/temp-core-startup-en-delayed/records/20261219-223710-33b50139.json); manifest [experiment.json](../sim/temp-core-startup-en-delayed/experiment.json); testbench [schematic](../sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch); [snapshot](../sim/temp-core-startup-en-delayed/netlist-snapshots/20261219-223710-33b50139.spice)
+- Revision: `33b50139` on `feature/issue-674` (resolves); **clean tree**; `klt sim --backend batch`, fleet job `klt-sim-e4a2ade1344c`, client klt 0.10.8.dev196, runner klt 0.10.0, fleet ngspice-47; PDK sky130A at open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (the current pin; the runner's stamp matches)
+- Level and conditions: as [E5b](#e5b), on the netlisted live testbench; the netlist differs from the August deck of E5b/E5f only in the `bias_core` BIAS_OK detector (the #455 OK-detector devices), as [E5g](#e5g). Measurement windows as E5b
+- Outcome: **Overall FAIL**, 43/45 PASS; supersedes nothing. None of the six E5a/E5b points FAILs here. Every FAIL entry and its disposition: 3.1.1.1
+- Limitations: as E5a; the cause is not established at the two FAIL points; not comparable like-for-like with the August records or E5c/E5d (a different `bias_core`)
 
 <a id="e6"></a>
 ### E6 - `native-device-characterization`, record `20260909-232337-c7b9b94`
@@ -384,7 +534,7 @@ current pin is #189). E8-E10 are fleet batch runs (fleet ngspice-46) whose recor
 ## 6. Gaps summary
 
 1. Whole-block (`temp_por_top`) simulation: records exist (E9, E10, E11) but the as-drawn supply-ramp PVT matrix has no result (E9: first run all ERROR on a model-bin failure, re-run refused by the fleet); the diagnostic-variant ramp run is 209 PASS / 151 FAIL of 360 points; Iq iq-total has 17/45 non-physical-branch points ([E12](#e12) solver replicate: 6 recovered, 6 reproduced non-physical, 5 unresolved; the [E12b](#e12b) `trtol20` + current-DUT `baseline` follow-up recovers 4 more — 10 recovered, 4 reproduced non-physical, 3 unresolved across all 5 runs — while the typical `tt_27c_3.30v` point remains **unresolved / unknown**, landing non-physical in both fresh runs, and 11/28 originally `ok` E10 points fail in at least one fresh run; the [E12c](#e12c) Gear-versus-trapezoidal pair on the current DUT then reproduced the E12b `baseline` exactly and graded 0/45 `ok` under trapezoidal integration (32 non-physical, 13 unsettled), so the `ok` set moves between settings; at the 18 corners non-physical under every current-DUT setting the engine's initial solution at VDD = 0 V is already outside the node bounds, which is an observation about the starting point, not a demonstrated cause — a run from a physical initial state is the untried observation).
-2. `temp_core` startup: both leaf records FAIL (3 corners each) and the same non-physical signature recurs in E9 and E10; cause not established at those six points. Issue #86, which carried the investigation, is **closed** (completed, 2026-10-10); its closing evidence is [E5c](#e5c), superseded by [E5d](#e5d). [E5c](#e5c) did not reproduce the six points, found 18 other non-physical failures (failing sets disjoint between variants within each scenario, three -40 C corners repeating across scenarios) and no real failure, but covered only 6 of the 10 planned (scenario, variant) combos, lacked the EN-high `base` control, and every variant re-expresses the supply source, so non-recurrence was not by itself proof of an artifact. [E5d](#e5d) re-ran the sweep with that `base` control included: all six points are **NOT-REPRODUCED** in every variant run and no real (physical-signature) failure appears in either sweep, so a deck/supply-source difference is no longer a live alternative explanation. The attribution is still **matrix-level only** and was never demonstrated at the six points themselves, E5a/E5b's recorded `Overall: FAIL` stands as committed evidence, and the four refused EN-delayed combos remain open evidence. The non-physical signature in the whole-block records is itself unresolved; the tightened-solver re-grade of those points is pending #153.
+2. `temp_core` startup: both leaf records FAIL (3 corners each) and the same non-physical signature recurs in E9 and E10; cause not established at those six points. Issue #86, which carried the investigation, is **closed** (completed, 2026-10-10); its closing evidence is [E5c](#e5c), superseded by [E5d](#e5d). [E5c](#e5c) did not reproduce the six points, found 18 other non-physical failures (failing sets disjoint between variants within each scenario, three -40 C corners repeating across scenarios) and no real failure, but covered only 6 of the 10 planned (scenario, variant) combos, lacked the EN-high `base` control, and every variant re-expresses the supply source, so non-recurrence was not by itself proof of an artifact. [E5d](#e5d) re-ran the sweep with that `base` control included: all six points are **NOT-REPRODUCED** in every variant run and no real (physical-signature) failure appears in either sweep, so a deck/supply-source difference is no longer a live alternative explanation. The attribution is still **matrix-level only** and was never demonstrated at the six points themselves, E5a/E5b's recorded `Overall: FAIL` stands as committed evidence, and the four refused EN-delayed combos remain open evidence. The non-physical signature in the whole-block records is itself unresolved; the tightened-solver re-grade of those points is pending #153. The current-pin successor records ([E5e](#e5e)-[E5h](#e5h), #674) add 18 FAIL entries at 15 distinct corners, every one non-physical, with failing sets disjoint from the predecessors' under byte-identical decks; they carry the same matrix-level attribution and the same point-level limitation (3.1.1.1, #690). No solver variant has been re-qualified at the current pin yet (#675, with collection gaps in #688), so the old-pin sweeps are the only variant evidence at those corners and are a cross-reference, not a disposition; the broader successor citation reconciliation is #683.
 3. POR comparator thresholds (E8): the mismatch-Monte-Carlo clause is closed by the #455 records on the changed design — the attribution record names the failing device (the XMOL1/XMOL2 first stage: the detector's own offset σ ~5 mV input-referred was the same order as the entire 2.75 mV I*RT settle signal, so assertion was a coin flip; 29 of 38 first-stage-unbalanced, 9 output-stage-fight), the paired same-seed re-run and the fresh-seed tt/ss/ff/sf/fs campaign both show **0 non-releasing samples** (of 120 and of 300, N = 20 per corner, seeds stated per record), and 4 of 6 / 11 of 15 corners respectively carry **unconditional** (not release-subset) VPOR-up / VPOR-down / hysteresis statistics (VPOR-up σ 0.074-0.170 V, resolution 16-18%). The pre-#455 38-of-120 failed-release finding stands as recorded evidence of the old design. The -40 C residual classes (13 initial-timepoint aborts, 2 chatter) are cleared by the #474 `uic` re-runs (120/120 and 300/300 valid; harness-side startup, no design change). The VPOR-up-above-rail tail on those #474 draws (4 of 120 paired, 5 of 300 fresh) is dispositioned by #494 as the expected Gaussian tail of the records' own per-corner sigma (observed vs expected 4/4.04 and 5/6.56, every high draw within +3.1 sigma of its corner, worst 3.1585 V; detail in [E8](#e8)) — tolerable, no design action. Still open: the ll/hh axis, post-layout nets (which also pre-date the #455 detector change), global process MC, and the layout/schematic re-sync (#473). The early-BIAS_OK POR_RAW pulse is bracketed in [E17](#e17) (#495); still open is whether an exact joint-mismatch draw can reach it at 100 V/s. `por_output_chain` now has a cell-level deglitch/rejection record ([E16](#e16)), but it uses an ideal 1 uA bias and a single trip edge — the cell is still unmeasured under real shared-bias drive, and ramp-rate/re-assertion/pulse-width behaviour remains whole-block-only.
 4. Continuous temperature and supply coverage: only three points each (plus the narrow diagnostic E4); E8 sweeps VDD continuously but only for the comparator. The ratified operating-temperature and supply rows are declared to `klt` for `bias_core` only ([E19](#e19), DR-009): `temp_core`, `por_comparator` and `temp_por_top` have no row-tagged bench at the endpoints.
 5. Brown-out behaviour: exploratory only ([E11](#e11)): 267 PASS / 5 FAIL / 673 NONPHYSICAL of 945 points, no ratified envelope; the NONPHYSICAL points are unknown pending the tightened-solver re-run (#153). Supply-ramp-rate coverage: exploratory, diagnostic variant only (E9).
