@@ -175,6 +175,12 @@ def deck_parts(deck: str) -> tuple[str, str] | None:
     return None if i < 0 else (deck[:i + 1], deck[i + 1:])
 
 
+def nonempty(path: Path) -> bool:
+    """A request's `report.json` holds klt's stdout; a submit the fleet refused leaves it empty, and
+    the artifact store takes no empty object (its `klt.stderr` carries the refusal envelope)."""
+    return path.is_file() and path.stat().st_size > 0
+
+
 def compare_with_predecessor_deck(fresh: str, predecessor: str) -> dict | None:
     """Like-for-like on the decks themselves (issue #679): is the DUT section the predecessor's bytes?
 
@@ -811,7 +817,7 @@ def cmd_record(args) -> int:
         for name in ("netlist.spice", "request.json"):
             if (d / name).is_file():
                 (snap_dir / f"{st}.{name}").write_text(scrub((d / name).read_text(), run_dir))
-        if (d / "report.json").is_file():
+        if nonempty(d / "report.json"):  # a refused submit leaves klt's stdout empty; see nonempty()
             (corners_dir / f"{st}.klt-report.json").write_text(scrub((d / "report.json").read_text(), run_dir))
         if (d / "klt.stderr").is_file() and (d / "klt.stderr").read_text().strip():
             (corners_dir / f"{st}.klt.stderr").write_text(scrub((d / "klt.stderr").read_text(), run_dir))
