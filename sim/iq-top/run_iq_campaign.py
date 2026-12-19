@@ -279,6 +279,13 @@ def held_claim(cmp: dict | None) -> str:
     return "the circuit is NOT confirmed held: no predecessor deck snapshot was compared"
 
 
+def known_version(v) -> str | None:
+    """A recorded tool version, or None for the missing values (empty, or the "unknown" that
+    `sim_common.joined_versions` returns for no observations)."""
+    v = str(v).strip() if v is not None else ""
+    return None if not v or v.lower() == "unknown" else v
+
+
 def tool_change_claim(supersedes: str | None, tools: dict | None, pdk: dict | None = None) -> str:
     """Which tool/PDK versions differ from the superseded record, read from the two records' own
     provenance blocks.  Empty without a predecessor: a record selecting a revision alone claims no change."""
@@ -292,13 +299,13 @@ def tool_change_claim(supersedes: str | None, tools: dict | None, pdk: dict | No
     old_tools = old.get("tools") or {}
     # The fleet engine that ran the grid: a current record carries tools.fleet_ngspice; an older one
     # states it only in its fleet_note (the text "fleet ngspice <engine>").  Neither -> unknown, never "same".
-    old_fleet = old_tools.get("fleet_ngspice")
+    old_fleet = known_version(old_tools.get("fleet_ngspice"))
     if not old_fleet:
         found = re.search(r"fleet ngspice (\S+?)(?:;|\s|$)", str(old.get("fleet_note") or ""))
         old_fleet = found.group(1) if found else None
     olds = {"ngspice": old_tools.get("ngspice"), "fleet_ngspice": old_fleet, "xschem": old_tools.get("xschem")}
     for label, key in (("host ngspice", "ngspice"), ("fleet ngspice", "fleet_ngspice"), ("xschem", "xschem")):
-        a, b = olds[key], (tools or {}).get(key)
+        a, b = known_version(olds[key]), known_version((tools or {}).get(key))
         if a and b:
             (same if a == b else diffs).append(f"{label} {str(a).split(' : ')[0]} -> {str(b).split(' : ')[0]}" if a != b else label)
         else:

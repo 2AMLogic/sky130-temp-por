@@ -239,16 +239,25 @@ class SplitCampaign(unittest.TestCase):
         self.assertIn("has no counterpart in it", text)
         self.assertIn("variants it ran: baseline, reltol2e-4, trtol7", text)
         self.assertIn("differs from the one run here", text)  # df85523 is not the working tree's DUT
-        self.assertIn("fleet ngspice ngspice-46 ->", text)  # the engine that ran the predecessor's grid
+        self.assertNotIn("fleet ngspice ngspice-46 ->", text)  # no runner version recorded here: not a change
+        self.assertIn("not comparable, evidence missing from a record: fleet ngspice", text)
 
     def test_settings_claim_distinguishes_same_different_and_unreadable(self):
         pred = "20261011-073715-9d8605a-solver-sensitivity"
         opts = {"baseline": None, "trtol7": "method=gear trtol=7", "reltol2e-4": "method=gear trtol=7"}
-        claim = rs.solver_settings_claim(pred, list(opts), opts)
-        self.assertIn("`baseline` (default) has the same options as its `baseline`", claim)
-        self.assertIn("`trtol7` (method=gear trtol=7) has the same options", claim)
+        claim = rs.solver_settings_claim(pred, list(opts), opts, rs.sens(MAN))
+        self.assertIn("`baseline` (method=gear trtol=50) has the same effective options as its `baseline`", claim)
+        self.assertIn("`trtol7` (method=gear trtol=7) has the same effective options", claim)
         self.assertIn("`reltol2e-4` (method=gear trtol=7) differs from its `reltol2e-4` (method=gear trtol=50 reltol=2e-4)", claim)
         self.assertIn("could not be compared", rs.solver_settings_claim("no-such-record", ["baseline"], {}))
+        # an inherited baseline is resolved from the recorded testbench line: a changed line is a difference,
+        # and no recorded line is "not compared", never "the same"
+        trap = {**rs.sens(MAN), "options_line_in_testbench": ".options method=trap trtol=50"}
+        self.assertIn("`baseline` (method=trap trtol=50) differs from its `baseline` (method=gear trtol=50)",
+                      rs.solver_settings_claim(pred, ["baseline"], {"baseline": None}, trap))
+        none = rs.solver_settings_claim(pred, ["baseline"], {"baseline": None}, {})
+        self.assertIn("could not be compared with its `baseline`", none)
+        self.assertNotIn("same effective options", none)
         self.assertEqual(rs.solver_settings_claim(None, ["baseline"], {}), "")
         same = {"sha256": rs.sha256(rc.DUT_NETLIST.read_text())}
         self.assertIn("equals the working tree's current export", rs.working_tree_dut_claim(same))
@@ -1253,6 +1262,12 @@ class HistoricalDut(unittest.TestCase):
         self.assertNotIn("PDK re-qualification", md)
         self.assertNotIn("tools differ", md)
         self.assertEqual(rc.tool_change_claim(None, {}), "")
+        # a missing runner version ("unknown" from joined_versions) is not a change and not "same"
+        missing = rc.tool_change_claim("20261011-073715-9d8605a-solver-sensitivity", {"fleet_ngspice": "unknown"})
+        self.assertNotIn("fleet ngspice ngspice-46 -> unknown", missing)
+        self.assertIn("fleet ngspice", missing.split("not comparable")[-1])
+        self.assertIsNone(rc.known_version("unknown"))
+        self.assertEqual(rc.known_version("ngspice-47"), "ngspice-47")
         pred = "20261011-073715-9d8605a-solver-sensitivity"
         record["supersedes"] = pred
         record["tools"] = {**record["tools"], "xschem": "XSCHEM V3.4.7"}
