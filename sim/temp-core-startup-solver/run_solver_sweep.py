@@ -306,14 +306,18 @@ def load_results(run_dir):
                 ent["report"] = rep
                 for c in rep["corners"]:
                     cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+                    art = c.get("artifacts") or {}
+                    wave = art.get("waveform")
                     try:
-                        w = sim_common.load_wave(c["artifacts"]["waveform"])
+                        if not wave or not Path(wave).is_file():
+                            raise OSError(f"no waveform artifact (klt status {c.get('status')}, raw {art.get('raw_bytes')} bytes)")
+                        w = sim_common.load_wave(wave)
                         g = grade_wave(w, scen, var)
-                    except (ValueError, OSError, KeyError) as err:
+                    except (ValueError, OSError, KeyError, TypeError) as err:
                         g = {"status": "nonconverged", "reason": f"waveform unreadable: {err}"}
                     g["klt_status"] = c.get("status")
-                    g["log"] = c["artifacts"].get("log")
-                    g["deck"] = c["artifacts"].get("deck")
+                    g["log"] = art.get("log")
+                    g["deck"] = art.get("deck")
                     ent["points"][cid] = g
             else:
                 try:
@@ -408,7 +412,11 @@ def verdict_for_point(cid, scen, res, ctx=None):
         v, why = "SOLVER-ARTIFACT", ("fails (non-physical signature) in "
                                      + ",".join(np_fails) + " and lands on the physical branch in " + ",".join(passes))
     elif fails:
-        v, why = "MIXED", "fails in " + ",".join(fails) + " without the non-physical signature; needs a look"
+        ungraded = [v for v, g in fails.items() if g["status"] != "fail"]
+        v = "MIXED"
+        why = "; ".join([f"fails in {','.join(x for x in fails if x not in ungraded)} without the non-physical signature"]
+                        * (len(ungraded) != len(fails)) + [f"produced no usable waveform in {','.join(ungraded)}"] * bool(ungraded)) \
+            + "; needs a look"
     else:
         v = "NOT-REPRODUCED"
         sc = ctx[scen]
@@ -659,9 +667,12 @@ def cmd_record(args):
           "## Full-matrix outcome per (scenario, variant)", "", "| combo | result | failing points (PVT corner: ptat / isup / signature) |", "|---|---|---|"]
     for combo, s in summary.items():
         if s["status"] == "NOT-RUN":
-            L.append(f"| {combo} | NOT-RUN: fleet refused ({s['refusal'].get('code')}) | - |")
+            why = s["refusal"].get("code") or str(s["refusal"].get("message", "no report")).replace("|", "/")[:200]
+            L.append(f"| {combo} | NOT-RUN: fleet refused ({why}) | - |")
         else:
-            f = "; ".join(f"`{c}`: {d.get('ptat', float('nan')):.3g} V / {d.get('isup', float('nan')):.3g} A / {'non-physical' if d['nonphysical'] else 'physical-but-out-of-window'}" for c, d in s["failing"].items()) or "none"
+            f = "; ".join((f"`{c}`: {d.get('ptat', float('nan')):.3g} V / {d.get('isup', float('nan')):.3g} A / "
+                           f"{'non-physical' if d['nonphysical'] else 'physical-but-out-of-window'}")
+                          if "ptat" in d else f"`{c}`: {d['status']} -- {d.get('reason')}" for c, d in s["failing"].items()) or "none"
             L.append(f"| {combo} | {s['n_pass']}/{s['n_points']} PASS | {f} |")
     L += ["", "Fleet jobs (`environment.remote`): " + ", ".join(f"{c}={s['fleet']['job_id']}" for c, s in summary.items() if s["status"] == "ran"), "",
           "## Physical-branch stability (all 45 points, passing variants only)", ""]

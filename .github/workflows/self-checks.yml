@@ -120,6 +120,9 @@ jobs:
       - name: Solver-sweep historical-DUT path (frozen snapshot round trip, one-comment-line deck difference, derived Netlist provenance line)
         run: python3 -I sim/temp-core-startup-solver/test_dut_snapshot.py
 
+      - name: Solver-sweep ungradable point (a corner with no usable waveform is graded nonconverged, never a crash or a nan row)
+        run: python3 -I sim/temp-core-startup-solver/test_ungradable_point.py
+
       - name: Accuracy-MC record provenance lines (PDK/Tools derived from the run, no literals)
         run: python3 -I sim/temp-core-accuracy-mc/test_record_provenance.py
 
