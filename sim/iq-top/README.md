@@ -79,12 +79,15 @@ record and the issue stays open.
 ## Re-qualifying a record under a new PDK pin (`--dut-revision`, issue #679)
 
 A successor that must answer "did the PDK re-pin move this result?" has to hold
-everything else still, the circuit included. `run` and `record` (both drivers) and
-`crosscheck` (`run_iq_campaign.py` only; the sensitivity driver has just `run` and `record`)
+everything else still, the circuit included. `run` (both drivers) and `crosscheck`
+(`run_iq_campaign.py` only; the sensitivity driver has just `run` and `record`)
 take `--dut-revision REV [--dut-sha256 HEX]`: the DUT is then read with
 `git show REV:design/netlist/temp_por_top.spice` instead of from the working
 tree, `--dut-sha256` refuses bytes that are not the hash the superseded record
-states, and nothing in the tree is written. The working tree's own copy stays
+states, and nothing in the tree is written. `record` takes no DUT flags: it reads the
+selection from the run's `run.json` and takes `--supersedes`. A `--retry-failed` run
+(or a `crosscheck` on an existing run) defaults to the run's recorded revision; a named
+revision or hash must reproduce the recorded bytes. The working tree's own copy stays
 the default, so an ordinary campaign's decks are unchanged byte for byte.
 
 ```

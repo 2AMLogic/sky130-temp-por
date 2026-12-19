@@ -756,10 +756,20 @@ def cmd_run(args) -> int:
     sim_common.refuse_unsubmittable(gi, args.allow_dirty)
     if subprocess.run(["git", "rev-parse", "--verify", "--quiet", gi["sha"] + "^{commit}"], capture_output=True, cwd=rc.REPO_ROOT).returncode != 0:
         raise SystemExit(f"source revision {gi['sha']} does not resolve")
-    rc.select_dut(args.dut_revision, args.dut_sha256)  # validate before the run ID is reserved
+    def pick_dut() -> dict:
+        # A retry continues the run's own DUT: default to the recorded revision (hash and request checks stay).
+        if args.retry_failed:
+            saved = json.loads((BUILD / args.run_id / "run.json").read_text()) if (BUILD / args.run_id / "run.json").is_file() else {}
+            if saved and not saved.get("dut_source") and saved.get("dut_sha256"):
+                # older run: it recorded the submitted DUT's hash (not a revision); the hash must be reproduced
+                return rc.select_dut(args.dut_revision, args.dut_sha256 or saved["dut_sha256"])
+            return rc.select_dut_for_run(BUILD / args.run_id, args.dut_revision, args.dut_sha256, "retry")
+        return rc.select_dut(args.dut_revision, args.dut_sha256)
+
+    pick_dut()  # validate before the run ID is reserved
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None)
-    dut_source = rc.select_dut(args.dut_revision, args.dut_sha256)
+    dut_source = pick_dut()
     meta_path = run_dir / "run.json"
     previous = json.loads(meta_path.read_text()) if args.retry_failed else {}
     names = args.variant or previous.get("variants") or sens(man)["default_variants"]
@@ -993,6 +1003,45 @@ def _variant_source_label(n: str, rec: dict) -> str:
     rt_txt = (f", started {src.get('started_utc')}, then {len(rt)} later submit(s) into the same run directory at "
               + ", ".join(f"{r.get('at_utc')} (wait={r.get('capacity_wait_s')}, processes={r.get('processes')})" for r in rt)) if rt else ""
     return f"fleet run directory `{src.get('run_id', '-')}`{cw_txt}{rt_txt}"
+
+
+def solver_settings_claim(supersedes: str | None, fresh_names: list[str], variant_options: dict) -> str:
+    """How this record's selected solver settings relate to the superseded record's, read from both records.
+
+    Equivalence is claimed per variant only when the same-named variant carries the same options; a variant
+    the predecessor never ran is reported as having no counterpart, and an unreadable predecessor as unknown."""
+    if not supersedes:
+        return ""
+    try:
+        old = json.loads((rc.HERE / "records" / f"{supersedes}.json").read_text())
+        old_opts = old["variant_options"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"solver settings versus `{supersedes}` could not be compared (its record is unreadable or lists no variant options)"
+    show = lambda o: o or "default"  # noqa: E731
+    parts = []
+    for n in fresh_names:
+        mine = variant_options.get(n)
+        if n not in old_opts:
+            parts.append(f"`{n}` ({show(mine)}) has no counterpart in it")
+        elif old_opts[n] == mine:
+            parts.append(f"`{n}` ({show(mine)}) has the same options as its `{n}`")
+        else:
+            parts.append(f"`{n}` ({show(mine)}) differs from its `{n}` ({show(old_opts[n])})")
+    return f"solver settings versus `{supersedes}` (variants it ran: {', '.join(old_opts)}): " + "; ".join(parts)
+
+
+def working_tree_dut_claim(dut_source: dict | None) -> str:
+    """Whether the DUT this record ran is the working tree's current export, from the two digests alone."""
+    mine = (dut_source or {}).get("sha256")
+    try:
+        now = sha256(rc.DUT_NETLIST.read_text())
+    except OSError:
+        return "whether the working tree's DUT export matches is unknown (it could not be read)"
+    if not mine:
+        return "whether the working tree's DUT export matches is unknown (this record carries no DUT digest)"
+    if mine == now:
+        return "the DUT's sha256 equals the working tree's current export, so these figures describe the working tree's design as of this record"
+    return f"the working tree's current DUT export (sha256 `{now}`) differs from the one run here, so these figures are not a measurement of the working tree's design"
 
 
 def dut_phrase(dut_source: dict | None, supersedes: str | None = None) -> str:
@@ -1521,10 +1570,10 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         )
     if historical and not args.supersedes:
         limits.append(
-            f"The circuit is {dut_phrase(meta.get('dut_source'))}; no predecessor record was given, so this record makes no claim about the circuit, PDK or tool versions of any earlier record. The as-drawn DUT has since moved on (#455), and these figures are not a measurement of the working tree's design.")
+            f"The circuit is {dut_phrase(meta.get('dut_source'))}; no predecessor record was given, so this record makes no claim about the circuit, PDK or tool versions of any earlier record; {working_tree_dut_claim(meta.get('dut_source'))}.")
     if historical and args.supersedes:
         limits.append(
-            f"PDK re-qualification of `{args.supersedes}` (issue #679): the circuit is {dut_phrase(meta.get('dut_source'), args.supersedes)}, so a difference from that record may come from the PDK pin, the tool versions or the DUT ({rc.tool_change_claim(args.supersedes, tools_d, pdk_d)}); the DUT section of each saved deck is compared with the predecessor's in the deck comparison, and only a byte-identical result lets the circuit be treated as held; the as-drawn DUT has since moved on (#455), and these figures are not a measurement of the working tree's design."
+            f"PDK re-qualification of `{args.supersedes}` (issue #679): the circuit is {dut_phrase(meta.get('dut_source'), args.supersedes)}, so a difference from that record may come from the PDK pin, the tool versions, the solver settings or the DUT ({rc.tool_change_claim(args.supersedes, tools_d, pdk_d)}; {solver_settings_claim(args.supersedes, fresh_names, variant_options)}); the DUT section of each saved deck is compared with the predecessor's in the deck comparison, and only a byte-identical result lets the circuit be treated as held; {working_tree_dut_claim(meta.get('dut_source'))}."
         )
     reqs = {n: per[n]["requests"] for n in names}
     issue_num = args.issue or (sens(man).get("followup_608", {}).get("issue") if ctrl_summary else sens(man).get("issue", 160))
@@ -1533,8 +1582,8 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         if ctrl_summary else
         f"Solver-sensitivity replicate of the natural-release iq-total state (45-point grid, {len(names)} solver settings)"
     )
-    requalify = (f"PDK re-qualification of `{args.supersedes}` (issue #679): the same solver settings on {dut_phrase(meta.get('dut_source'), args.supersedes)}; {rc.tool_change_claim(args.supersedes, tools_d, pdk_d)}; whether the circuit is unchanged is stated only by the deck comparison. " if args.supersedes else
-                 f"Solver settings on {dut_phrase(meta.get('dut_source'))}. ") if historical else ""
+    requalify = (f"PDK re-qualification of `{args.supersedes}` (issue #679): solver settings {', '.join(fresh_names)} on {dut_phrase(meta.get('dut_source'), args.supersedes)}; {rc.tool_change_claim(args.supersedes, tools_d, pdk_d)}; {solver_settings_claim(args.supersedes, fresh_names, variant_options)}; whether the circuit is unchanged is stated only by the deck comparison. " if args.supersedes else
+                 f"Solver settings {', '.join(fresh_names)} on {dut_phrase(meta.get('dut_source'))}. ") if historical else ""
     claim = (
         f"{requalify}Issue #{issue_num} / DR-006. Compare natural-release iq-total for {', '.join(fresh_names)} on {dut_phrase(meta.get('dut_source'))} under the predeclared 1 % rule. Historical columns come from E10 and `{ctrl_summary['record_id']}`. The specification decision is recorded separately."
         if ctrl_summary else

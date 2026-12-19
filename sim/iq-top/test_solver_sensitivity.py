@@ -219,6 +219,41 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test", *flags]), 0)
         return json.loads(next((self.root / "records").glob("*.json")).read_text())
 
+    def test_retry_defaults_to_the_recorded_historical_dut(self):
+        self.run_campaign("--variant", "baseline", "--split-process", "--dut-revision", "df85523")
+        self.submit.reset_mock()
+        (self.rd / "baseline/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")  # no --dut-revision: the run's own is used
+        self.submit.assert_called_once()
+        self.assertEqual(self.submit.call_args.args[0], "baseline/split-fs/iq-total")
+        with self.assertRaisesRegex(SystemExit, "differs|not the expected"):  # a mismatching hash is still refused
+            rs.main(["run", "--run-id", "pair", "--allow-dirty", "--retry-failed", "--dut-sha256", "0" * 64])
+
+    def test_record_claims_solver_equivalence_only_from_matching_settings(self):
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        self.run_campaign("--variant", "trap50", "--dut-revision", "df85523")
+        rec = self.record("--supersedes", pred)
+        text = json.dumps(rec) + rs.render_md(rec)
+        self.assertNotIn("the same solver settings", text)
+        self.assertIn("`trap50` (", text)
+        self.assertIn("has no counterpart in it", text)
+        self.assertIn("variants it ran: baseline, reltol2e-4, trtol7", text)
+        self.assertIn("differs from the one run here", text)  # df85523 is not the working tree's DUT
+        self.assertIn("fleet ngspice ngspice-46 ->", text)  # the engine that ran the predecessor's grid
+
+    def test_settings_claim_distinguishes_same_different_and_unreadable(self):
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        opts = {"baseline": None, "trtol7": "method=gear trtol=7", "reltol2e-4": "method=gear trtol=7"}
+        claim = rs.solver_settings_claim(pred, list(opts), opts)
+        self.assertIn("`baseline` (default) has the same options as its `baseline`", claim)
+        self.assertIn("`trtol7` (method=gear trtol=7) has the same options", claim)
+        self.assertIn("`reltol2e-4` (method=gear trtol=7) differs from its `reltol2e-4` (method=gear trtol=50 reltol=2e-4)", claim)
+        self.assertIn("could not be compared", rs.solver_settings_claim("no-such-record", ["baseline"], {}))
+        self.assertEqual(rs.solver_settings_claim(None, ["baseline"], {}), "")
+        same = {"sha256": rs.sha256(rc.DUT_NETLIST.read_text())}
+        self.assertIn("equals the working tree's current export", rs.working_tree_dut_claim(same))
+        self.assertIn("unknown", rs.working_tree_dut_claim({}))
+
     def test_general_retry_recovers_one_split_from_a_later_revision(self):
         self.start_pair()
         (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
@@ -332,7 +367,7 @@ class SplitCampaign(unittest.TestCase):
         original = self.meta_path.read_bytes()
         dut = self.root / "changed.spice"
         dut.write_text(rc.DUT_NETLIST.read_text() + "\nrload VDD VSS 33Meg\n")
-        with patch.object(rc, "DUT_NETLIST", dut), self.assertRaisesRegex(SystemExit, "DUT"):
+        with patch.object(rc, "DUT_NETLIST", dut), self.assertRaisesRegex(SystemExit, "DUT|hashes to"):
             self.run_campaign("--retry-failed")
         self.head.return_value = original_head() + "\nrload VDD VSS 33Meg\n"
         with self.assertRaisesRegex(SystemExit, "deck"):

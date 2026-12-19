@@ -36,6 +36,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -287,16 +288,27 @@ def tool_change_claim(supersedes: str | None, tools: dict | None, pdk: dict | No
         old = json.loads((HERE / "records" / f"{supersedes}.json").read_text())
     except (OSError, ValueError):
         return f"tool and PDK versions versus `{supersedes}` could not be compared (its record is unreadable)"
-    diffs, same = [], []
+    diffs, same, unknown = [], [], []
+    old_tools = old.get("tools") or {}
+    # The fleet engine that ran the grid: a current record carries tools.fleet_ngspice; an older one
+    # states it only in its fleet_note ("fleet ngspice ngspice-46").  Neither -> unknown, never "same".
+    old_fleet = old_tools.get("fleet_ngspice")
+    if not old_fleet:
+        found = re.search(r"fleet ngspice (\S+?)(?:;|\s|$)", str(old.get("fleet_note") or ""))
+        old_fleet = found.group(1) if found else None
+    olds = {"ngspice": old_tools.get("ngspice"), "fleet_ngspice": old_fleet, "xschem": old_tools.get("xschem")}
     for label, key in (("host ngspice", "ngspice"), ("fleet ngspice", "fleet_ngspice"), ("xschem", "xschem")):
-        a, b = (old.get("tools") or {}).get(key), (tools or {}).get(key)
+        a, b = olds[key], (tools or {}).get(key)
         if a and b:
             (same if a == b else diffs).append(f"{label} {str(a).split(' : ')[0]} -> {str(b).split(' : ')[0]}" if a != b else label)
+        else:
+            unknown.append(label)
     oc, nc = (old.get("pdk") or {}).get("installed_commit"), (pdk or {}).get("installed_commit")
     if oc and nc:
         (same if oc == nc else diffs).append(f"open_pdks {oc[:12]} -> {nc[:12]}" if oc != nc else "open_pdks")
     out = f"versus `{supersedes}` its provenance blocks show changed: {'; '.join(diffs) if diffs else 'nothing'}"
-    return out + (f" (unchanged: {', '.join(same)})" if same else "")
+    out += f" (unchanged: {', '.join(same)})" if same else ""
+    return out + (f" (not comparable, evidence missing from a record: {', '.join(unknown)})" if unknown else "")
 
 
 def variant_text(dut_source: dict | None, cmp: dict | None = None, supersedes: str | None = None, tools: dict | None = None, pdk: dict | None = None) -> str:
