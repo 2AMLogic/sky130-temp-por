@@ -2424,5 +2424,147 @@ class RefusedLaunchRetry(unittest.TestCase):
         self.assertFalse(rb.refused_launch(d))
 
 
+class Requalification(unittest.TestCase):
+    """``record --supersedes``: the predecessor mapped against this record point by point (issue #680).
+
+    Old/new verdicts, old/new measured values and their deltas per (request, corner); a verdict counts as
+    changed only when both sides were graded, a successor point that was not graded is ``lost`` (listed,
+    never dropped), and a broken join refuses exactly as the companion comparison does.
+    """
+
+    PRED = "20261010-222529-41bde9f"
+
+    @staticmethod
+    def _pt(tag, cid, outcome, t_release=None, vdd_assert=None, n_assert=None, phys=None, runtime=10.0, job_id="klt-sim-old"):
+        check = {"resetn": {"t_release_s": t_release, "vdd_at_assert_v": vdd_assert, "n_assert": n_assert}, "fail_codes": [],
+                 "physical": {"ok": phys}} if outcome not in ("NOT_COVERED", "ERROR") else None
+        return {"tag": tag, "id": cid, "outcome": outcome, "runtime_s": runtime, "check": check, "job_id": job_id}
+
+    def test_join_deltas_and_summary(self):
+        src = {"record_id": self.PRED, "requests": [{"tag": "control", "job_id": "klt-sim-old"}], "points": [
+            self._pt("control", "tt_27c_3.30v", "PASS", None, None, 0, True, 95.0),
+            self._pt("control", "ss_-40c_2.97v", "NONPHYSICAL", 0.012785, 2.272, 1, False, 101.0),
+            self._pt("cube_v2_h1em05_f2000_r10000", "ff_125c_2.97v", "FAIL", 0.01269, 2.449, 1, True, 88.0)]}
+        new = [{"tag": "control", "id": "tt_27c_3.30v", "outcome": "PASS", "runtime_s": 6.0, "check": {"resetn": {"t_release_s": None, "vdd_at_assert_v": None, "n_assert": 0}, "fail_codes": [], "physical": {"ok": True}}, "job": "control__tt_27c-125c", "job_id": "klt-sim-new"},
+               self._pt("control", "ss_-40c_2.97v", "PASS", 0.0127905, 2.2705, 1, True, 6.5, "klt-sim-new"),
+               self._pt("cube_v2_h1em05_f2000_r10000", "ff_125c_2.97v", "ERROR", runtime=None, job_id=None)]
+        reqs = [{"tag": "control", "job_id": ["klt-sim-new"]}, {"tag": "cube_v2_h1em05_f2000_r10000", "job_id": None}]
+        rq = rb.build_requalification(src, new, reqs)
+        self.assertEqual((rq["predecessor_record"], rq["points_compared"]), (self.PRED, 3))
+        self.assertEqual(rq["transition_matrix"], {"PASS": {"PASS": 1}, "NONPHYSICAL": {"PASS": 1}, "FAIL": {"ERROR": 1}})
+        by = {(r["tag"], r["id"]): r for r in rq["rows"]}
+        self.assertEqual((by[("control", "tt_27c_3.30v")]["verdict_changed"], by[("control", "tt_27c_3.30v")]["delta"]), (False, {"n_assert": 0}))
+        ch = by[("control", "ss_-40c_2.97v")]
+        self.assertTrue(ch["verdict_changed"])
+        self.assertAlmostEqual(ch["delta"]["t_release_s"], 5.5e-6)
+        self.assertAlmostEqual(ch["delta"]["vdd_at_assert_v"], -0.0015)
+        self.assertEqual((ch["predecessor_job_id"], ch["successor_job_id"]), ("klt-sim-old", "klt-sim-new"))
+        lost = by[("cube_v2_h1em05_f2000_r10000", "ff_125c_2.97v")]
+        self.assertEqual((lost["verdict_changed"], lost["successor_lost"], lost["delta"]), (False, True, {}))
+        self.assertEqual((rq["n_verdict_changed"], rq["verdict_changed"]), (1, ["control/ss_-40c_2.97v"]))
+        self.assertEqual((rq["n_successor_lost"], rq["successor_lost"]), (1, ["cube_v2_h1em05_f2000_r10000/ff_125c_2.97v"]))
+        self.assertEqual(rq["physicality_changed"], ["control/ss_-40c_2.97v"])
+        d = rq["measured_deltas"]["t_release_s"]
+        self.assertEqual((d["n"], d["max_abs_at"]), (1, "control/ss_-40c_2.97v"))
+        self.assertAlmostEqual(d["max_abs_delta"], 5.5e-6)
+        rq["successor"] = {**rq["predecessor"], "record_id": "new-record"}  # cmd_record adds this record's own side
+        md = "\n".join(rb.render_requalification_md(rq))
+        self.assertIn("## Predecessor-to-successor mapping", md)
+        self.assertIn("| NONPHYSICAL | 1 | 0 | 0 | 0 | 0 | 0 |", md)  # columns follow OUTCOMES: the one NONPHYSICAL point became PASS
+        self.assertIn("| FAIL | 0 | 0 | 1 | 0 | 0 | 0 |", md)
+        self.assertIn("control/ss_-40c_2.97v", md)
+
+    def test_broken_joins_refuse(self):
+        src = {"record_id": "p", "points": [self._pt("control", "tt_27c_3.30v", "PASS"), self._pt("control", "ss_27c_3.30v", "PASS")]}
+        with self.assertRaises(SystemExit) as cm:  # a successor point the predecessor never measured
+            rb.build_requalification(src, [self._pt("control", "tt_27c_3.30v", "PASS"), self._pt("control", "ff_27c_3.30v", "PASS")], [])
+        self.assertIn("absent from the predecessor record", str(cm.exception))
+        with self.assertRaises(SystemExit) as cm:  # a predecessor point with no successor row: the declared matrix changed
+            rb.build_requalification(src, [self._pt("control", "tt_27c_3.30v", "PASS")], [])
+        self.assertIn("no successor row", str(cm.exception))
+        with self.assertRaises(SystemExit):
+            rb.build_requalification({"record_id": "p", "points": [self._pt("control", "tt_27c_3.30v", "PASS")] * 2}, [], [])
+
+    def _env(self, td):
+        build, here = td / "build", td / "here"
+        (build / "run1").mkdir(parents=True)
+        here.mkdir()
+        (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "source": {"dirty": False, "sha_full": "a" * 40}, "run_id": "run1"}))
+        return build, here
+
+    NS = dict(run_id="run1", variant=None, compare_source=None, notes_file=None, author="t", allow_dirty=False, allow_deck_drift=False)
+
+    def test_record_superseding_a_predecessor_carries_the_mapping(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            build, here = self._env(td)
+            pts = [self._pt(r["tag"], rb.corner_id(*c), "PASS", None, None, 0, True, 95.0) for r in rb.plan_requests(MAN) for c in rb.corners_of(MAN)]
+            pts[0] = self._pt(pts[0]["tag"], pts[0]["id"], "NONPHYSICAL", 0.012785, 2.272, 1, False, 101.0)  # the whole declared grid, one NONPHYSICAL
+            pred = {"record_id": self.PRED, "pdk": {"pinned_commit": "d" * 40, "installed_commit": "d" * 40}, "git": {"sha_full": "c" * 40},
+                    "run_source": {"sha_full": "b" * 40}, "run_meta": {"run_id": "fleet2"}, "links": {"corners_dir": str(td / "nope")},
+                    "summary": {"total": {"PASS": 944, "NONPHYSICAL": 1}}, "requests": [], "points": pts}
+            (here / "records").mkdir()
+            (here / "records" / f"{self.PRED}.json").write_text(json.dumps(pred))
+            gi = {**JobSplit.GI, "sha": "f80b001"}
+            ns = mock.Mock(**{**self.NS, "supersedes": self.PRED})
+            with mock.patch.object(rb, "BUILD", build), mock.patch.object(rb, "HERE", here), mock.patch.object(rb, "source_state", return_value=gi), \
+                    mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb, "_git", return_value=None), _fake_store(), \
+                    mock.patch.object(rb.evidence_store, "STAGE_ROOT", td / "stage"):
+                self.assertEqual(rb.cmd_record(ns), 0)
+            new = next(p for p in (here / "records").iterdir() if p.stem != self.PRED)
+            rec = json.loads(new.with_suffix(".json").read_text())
+            rq = rec["requalification"]
+            self.assertEqual((rec["supersedes"], rq["predecessor_record"], rq["points_compared"]), (self.PRED, self.PRED, 945))
+            self.assertEqual((rq["n_verdict_changed"], rq["n_successor_lost"]), (0, 945))  # nothing reached the fleet here: every point is lost, not changed
+            self.assertEqual(rq["transition_matrix"], {"PASS": {"NOT_COVERED": 944}, "NONPHYSICAL": {"NOT_COVERED": 1}})
+            self.assertEqual(rq["predecessor"]["pinned_commit"], "d" * 40)
+            self.assertEqual(rq["predecessor"]["runner_pdk"]["fleet_matches_pin"], "not-reported")  # klt 0.5.0 runners carried no stamp; no committed report here
+            self.assertEqual(rq["successor"]["record_id"], rec["record_id"])
+            self.assertEqual(rq["exceeded_original_tolerance"], [])
+            self.assertIn("no numeric tolerance", rq["tolerance_statement"])
+            self.assertIsNone(rec["deck_source"])  # netlisted from this tree: said so in the mapping
+            md = new.with_suffix(".md").read_text()
+            self.assertIn("## Predecessor-to-successor mapping (supersedes predecessor record", md)
+            self.assertIn(f"`{self.PRED}`", md)
+            self.assertIn("**Lost**: 945 predecessor-graded point(s) the successor did not grade", md)
+            self.assertIn("decks netlisted from this tree, not frozen from the predecessor", md)
+            self.assertIn("**Exceeded original tolerance**: none.", md)
+            rb.render_md(rec)
+            # a predecessor without a .json twin cannot be mapped: refused, nothing written
+            (here / "records" / "20261010-130609-db29746-fleet-timeout.json").unlink(missing_ok=True)
+            ns = mock.Mock(**{**self.NS, "supersedes": "20261010-130609-db29746-fleet-timeout"})
+            gi = {**gi, "sha": "f80b003"}  # its own record id: the first record of this test is already on disk
+            with mock.patch.object(rb, "BUILD", build), mock.patch.object(rb, "HERE", here), mock.patch.object(rb, "source_state", return_value=gi), \
+                    mock.patch.object(rb, "deck_drift", return_value=[]), _fake_store(), mock.patch.object(rb.evidence_store, "STAGE_ROOT", td / "stage"), \
+                    self.assertRaises(SystemExit) as cm:
+                rb.cmd_record(ns)
+            self.assertIn(".json twin", str(cm.exception))
+
+    def test_selftest_superseding_its_predecessor_maps_each_case(self):
+        with tempfile.TemporaryDirectory() as td:
+            here = Path(td) / "here"
+            here.mkdir()
+            old_cases = [{"case": r["case"], "expected_verdict": r["expected_verdict"], "verdict": r["verdict"] if r["case"] != "recovery_ok" else "FAIL", "fail_codes": ["no_recovery"], "ok": r["case"] != "recovery_ok"}
+                         for r in bc.run_selftest()]
+            old = {"record_id": "20261010-222928-0265c45-checker-selftest", "timestamp": "2026-10-10T22:29:28Z", "author": "ci@loom.test",
+                   "git": {"sha": "0265c45"}, "cases": old_cases, "overall_pass": False}
+            (here / "records").mkdir()
+            (here / "records" / f"{old['record_id']}.json").write_text(json.dumps(old))
+            gi = {**JobSplit.GI, "sha": "f80b002"}
+            ns = mock.Mock(author="t", supersedes=old["record_id"])
+            with mock.patch.object(rb, "HERE", here), mock.patch.object(rb, "source_state", return_value=gi):
+                self.assertEqual(rb.cmd_selftest(ns), 0)
+            written = next((here / "records").glob(f"*-{gi['sha']}-checker-selftest.json"))
+            doc = json.loads(written.read_text())
+            self.assertEqual((doc["supersedes"], doc["predecessor"]["record_id"], doc["predecessor"]["overall_pass"]), (old["record_id"], old["record_id"], False))
+            row = next(c for c in doc["cases"] if c["case"] == "recovery_ok")
+            self.assertEqual((row["predecessor_verdict"], row["same_verdict"]), ("FAIL", False))
+            self.assertTrue(all(c["same_verdict"] for c in doc["cases"] if c["case"] != "recovery_ok"))
+            md = written.with_suffix(".md").read_text()
+            self.assertIn("| case | predecessor | expected | got |", md)
+            self.assertIn("| recovery_ok | FAIL | PASS | PASS |", md)
+            self.assertIn(f"- **Supersedes**: {old['record_id']}", md)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

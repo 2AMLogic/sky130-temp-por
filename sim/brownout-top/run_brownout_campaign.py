@@ -2003,6 +2003,305 @@ def frozen_deck_lines(ds: dict) -> list[str]:
             "runner-side PDK is the only variable."]
 
 
+# --------------------------------------------------------------------------
+# supersession mapping (issue #680): a record that supersedes another maps it point by point
+# --------------------------------------------------------------------------
+
+#: Quantities read from a graded point's ``check`` block on both sides of a supersession: label (with its unit) -> key path.
+MEASURED_PATHS = {
+    "vdd_at_assert_v": ("resetn", "vdd_at_assert_v"),
+    "t_assert_s": ("resetn", "t_assert_s"),
+    "t_release_s": ("resetn", "t_release_s"),
+    "n_assert": ("resetn", "n_assert"),
+    "baseline_release_s": ("baseline", "t_release_s"),
+    "delivered_bias_baseline_a": ("delivered_bias", "baseline_a"),
+    "delivered_bias_end_a": ("delivered_bias", "end_a"),
+    "ibias_node_baseline_v": ("ibias_node", "baseline_v"),
+    "supply_current_end_a": ("physical", "isup_end_a"),
+    "max_sample_gap_s": ("resolution", "max_dt_dip_window_s"),
+}
+
+NOT_GRADED = ("NOT_COVERED", "ERROR")
+
+REL_MANIFEST = "sim/brownout-top/experiment.json"
+REL_CHECKER = "sim/brownout-top/brownout_checker.py"
+MANIFEST_SECTIONS = ("corners", "grid", "stimulus", "grading")
+
+TOLERANCE_STATEMENT = ("The predecessor record declares no numeric tolerance on any measured value: its grid and grading are exploratory "
+                       "(no ratified brown-out envelope), so no measured delta can exceed an original tolerance. The verdict transitions are "
+                       "the statement; the measured deltas are reported, not judged.")
+
+
+def graded(p: dict) -> bool:
+    """Whether a point carries a checker result (NOT_COVERED and ERROR points do not)."""
+    return p.get("outcome") not in NOT_GRADED and isinstance(p.get("check"), dict)
+
+
+def measured(p: dict) -> dict:
+    """The measured quantities of one graded point by ``MEASURED_PATHS``; ``{}`` when it was not graded."""
+    if not graded(p):
+        return {}
+    out = {}
+    for label, path in MEASURED_PATHS.items():
+        v = p["check"]
+        for key in path:
+            v = v.get(key) if isinstance(v, dict) else None
+        out[label] = v
+    return out
+
+
+def _num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _git(*args: str) -> str | None:
+    """One read-only ``git`` query's output, or None when it cannot be answered (no such commit, not a repository)."""
+    p = subprocess.run(["git", "-C", str(REPO_ROOT), *args], capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else None
+
+
+def commits_touching(since: str | None, path: str) -> list[str] | None:
+    """``<sha> <subject>`` of every commit since ``since`` that touched ``path``; None when not determinable."""
+    out = _git("log", "--format=%h %s", f"{since}..HEAD", "--", path) if since else None
+    return out.splitlines() if out is not None else None
+
+
+def record_side(rec: dict, label: str) -> dict:
+    """One side of a supersession as the mapping states it: record, PDK pins, runner stamps, commits and outcome totals.
+
+    The runner-side PDK is the record's own ``pdk.fleet_*`` block when it has one; a record written before
+    runners stamped their PDK has none, so the stamps are read off the klt reports it committed under
+    ``links.corners_dir`` -- which for klt 0.5.0 runners is no stamp at all, and is then said to be exactly that.
+    """
+    pdk = rec.get("pdk") or {}
+    pin = pdk.get("pinned_commit") or pdk.get("installed_commit")
+    side = {"label": label, "record_id": rec.get("record_id"), "pinned_commit": pin, "client_resolved_commit": pdk.get("installed_commit"),
+            "simulation_source_commit": (rec.get("run_source") or {}).get("sha_full"), "grading_source_commit": (rec.get("git") or {}).get("sha_full"),
+            "run_id": (rec.get("run_meta") or {}).get("run_id"), "totals": (rec.get("summary") or {}).get("total")}
+    if "fleet_pdk" in pdk:
+        side["runner_pdk"] = {**{k: pdk.get(k) for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")}, "basis": "the record's own pdk block"}
+        return side
+    reports = committed_reports(rec)
+    side["runner_pdk"] = {**sim_common.fleet_pdk_fields([sim_common.runner_pdk(json.loads(r.read_text())) for r in reports], {"open_pdks_commit": pin or ""}),
+                          "basis": (f"read from {len(reports)} committed klt report(s) under links.corners_dir" if reports else
+                                    "the record predates runner PDK stamps and holds no committed klt report")}
+    return side
+
+
+def committed_reports(rec: dict) -> list[Path]:
+    """The klt reports a record committed in the tree (``links.corners_dir``, the pre-artifact-store layout); none otherwise."""
+    cd = (rec.get("links") or {}).get("corners_dir")
+    root = REPO_ROOT / cd if isinstance(cd, str) and cd else None
+    return sorted(root.glob("*/klt-report.json")) if root is not None and root.is_dir() else []
+
+
+def build_requalification(src_rec: dict, points: list[dict], requests: list[dict]) -> dict:
+    """Join a predecessor record with this one on (request tag, corner id): what a supersession changes.
+
+    Refuses a broken join in either direction, as ``build_comparison`` does: every predecessor point must
+    have exactly one successor row and every successor point must be a predecessor point, so the declared
+    matrix is proven unchanged rather than assumed.  A verdict counts as ``changed`` only when both sides
+    were graded; a predecessor-graded point the successor did not grade is ``lost`` -- counted and listed,
+    never dropped, and never read as either agreement or change.  Each row keeps both sides' measured
+    quantities and their deltas (successor - predecessor, where both are numbers).
+    """
+    src: dict = {}
+    for p in src_rec.get("points", []):
+        k = (p.get("tag"), p.get("id"))
+        if k in src:
+            raise SystemExit(f"predecessor record lists {k[0]}/{k[1]} twice -- refusing a broken join")
+        src[k] = p
+    src_jobs = {q.get("tag"): q for q in src_rec.get("requests") or []}
+    new_jobs = {q.get("tag"): q for q in (requests or [])}
+    rows, missing = [], []
+    for p in points:
+        s = src.pop((p.get("tag"), p.get("id")), None)
+        if s is None:
+            missing.append(f"{p.get('tag')}/{p.get('id')}")
+            continue
+        old, new = measured(s), measured(p)
+        rows.append({"tag": p["tag"], "id": p["id"], "process": p.get("process"), "temperature_c": p.get("temperature_c"), "supply_v": p.get("supply_v"),
+                     "predecessor_outcome": s.get("outcome"), "successor_outcome": p.get("outcome"),
+                     "verdict_changed": graded(s) and graded(p) and s.get("outcome") != p.get("outcome"),
+                     "successor_lost": graded(s) and not graded(p),
+                     "predecessor_physical": _physical_flag(s), "successor_physical": _physical_flag(p),
+                     "predecessor_fail_codes": list((s.get("check") or {}).get("fail_codes") or []),
+                     "successor_fail_codes": list((p.get("check") or {}).get("fail_codes") or []),
+                     "predecessor_job_id": _job_ids((src_jobs.get(p["tag"]) or {}).get("job_id")),
+                     "successor_job_id": _job_ids(p.get("job_id") if "job" in p else (new_jobs.get(p["tag"]) or {}).get("job_id")),
+                     "predecessor_runtime_s": s.get("runtime_s"), "successor_runtime_s": p.get("runtime_s"),
+                     "predecessor": old, "successor": new,
+                     "delta": {k: new[k] - old[k] for k in MEASURED_PATHS if _num(old.get(k)) and _num(new.get(k))},
+                     "predecessor_note": _cmp_note(s), "successor_note": _cmp_note(p)})
+    if missing:
+        raise SystemExit(f"successor point(s) absent from the predecessor record ({len(missing)}, first: {missing[:3]}) -- refusing a broken join")
+    if src:
+        first = [f"{k[0]}/{k[1]}" for k in list(src)[:3]]
+        raise SystemExit(f"predecessor point(s) with no successor row ({len(src)}, first: {first}) -- the declared matrix changed; refusing")
+    matrix: dict = {}
+    for r in rows:
+        matrix.setdefault(r["predecessor_outcome"], {}).setdefault(r["successor_outcome"], 0)
+        matrix[r["predecessor_outcome"]][r["successor_outcome"]] += 1
+    key = lambda r: f"{r['tag']}/{r['id']}"  # noqa: E731
+    both = [r for r in rows if r["predecessor"] and r["successor"]]
+    deltas = {}
+    for k in MEASURED_PATHS:
+        ds = sorted((abs(r["delta"][k]), key(r)) for r in both if k in r["delta"])
+        if ds:
+            deltas[k] = {"n": len(ds), "median_abs_delta": ds[len(ds) // 2][0], "max_abs_delta": ds[-1][0], "max_abs_at": ds[-1][1]}
+    return {"predecessor_record": src_rec.get("record_id"), "predecessor": record_side(src_rec, "predecessor"), "points_compared": len(rows),
+            "transition_matrix": matrix, "n_graded_both": len(both),
+            "n_verdict_changed": sum(r["verdict_changed"] for r in rows), "verdict_changed": [key(r) for r in rows if r["verdict_changed"]],
+            "n_successor_lost": sum(r["successor_lost"] for r in rows), "successor_lost": [key(r) for r in rows if r["successor_lost"]],
+            "physicality_changed": [key(r) for r in both if r["predecessor_physical"] is not r["successor_physical"]],
+            "measured_deltas": deltas, "rows": rows}
+
+
+def request_equivalence(rid: str, requests: list[dict], run_dir: Path, man: dict) -> dict:
+    """Per request: whether this run's fleet requests carry the predecessor's analysis, measurements and models.
+
+    Each declared job's request on disk is compared with the predecessor's committed request of its tag:
+    ``analysis``, ``measurements`` and ``models`` must be equal and ``options`` equal apart from klt's
+    artifact cap, and the job's corner matrix must be a slice of the predecessor's (a split job carries only
+    its own corners).  None when there is nothing to compare: no committed predecessor request, or no job
+    of the request was ever submitted.
+    """
+    out = {}
+    for r in plan_requests(man):
+        pred = HERE / "netlist-snapshots" / rid / f"{r['tag']}.request.json"
+        if not pred.is_file():
+            out[r["tag"]] = None
+            continue
+        P = json.loads(pred.read_text())
+        checks = []
+        for j in plan_jobs(man, r):
+            jp = job_dir(run_dir, r, j) / "request.json"
+            if not jp.is_file():
+                continue
+            R = json.loads(jp.read_text())
+            mine, theirs = R.get("corners") or {}, P.get("corners") or {}
+            checks.append(all(R.get(k) == P.get(k) for k in ("analysis", "measurements", "models"))
+                          and {k: v for k, v in (R.get("options") or {}).items() if k != "waveform_max_bytes"} == {k: v for k, v in (P.get("options") or {}).items() if k != "waveform_max_bytes"}
+                          and set(mine.get("process") or []) <= set(theirs.get("process") or [])
+                          and set(mine.get("temperature_c") or []) <= set(theirs.get("temperature_c") or [])
+                          and mine.get("supply_v") == theirs.get("supply_v"))
+        out[r["tag"]] = all(checks) if checks else None
+    return out
+
+
+def held_constant(src_rec: dict, decks: dict | None, requests: list[dict], run_dir: Path, man: dict) -> dict:
+    """What a supersession kept equal between the two records, each item verified from files or git rather than asserted."""
+    since = (src_rec.get("run_source") or {}).get("sha_full")
+    shown = _git("show", f"{since}:{REL_MANIFEST}") if since else None
+    try:
+        old = json.loads(shown) if shown is not None else None
+    except json.JSONDecodeError:
+        old = None
+    return {"decks": None if decks is None else {"frozen_from": decks["record"], "all_match": decks["all_match"], "n_jobs_matched": decks["n_jobs_matched"], "n_jobs": decks["n_jobs"]},
+            "manifest_sections_identical": None if old is None else {k: old.get(k) == man.get(k) for k in MANIFEST_SECTIONS},
+            "requests_identical": request_equivalence(src_rec.get("record_id"), requests, run_dir, man),
+            "checker_commits_since_predecessor_grading": commits_touching((src_rec.get("git") or {}).get("sha_full"), REL_CHECKER)}
+
+
+def requalification_of(pred_id: str, points: list[dict], requests: list[dict], decks: dict | None, run_dir: Path, man: dict) -> dict:
+    """``record --supersedes``: the predecessor's mapping and what was held constant; refuses a predecessor with no ``.json`` twin."""
+    p = HERE / "records" / f"{pred_id}.json"
+    if not p.is_file():
+        raise SystemExit(f"--supersedes {pred_id} names a record with no .json twin at {_rel(p)}: a supersession maps its predecessor point by point")
+    src_rec = json.loads(p.read_text())
+    rq = build_requalification(src_rec, points, requests)
+    rq["held_constant"] = held_constant(src_rec, decks, requests, run_dir, man)
+    rq.update({"exceeded_original_tolerance": [], "tolerance_basis": man["grid"]["status"], "tolerance_statement": TOLERANCE_STATEMENT})
+    return rq
+
+
+def render_requalification_md(rq: dict) -> list[str]:
+    """The record's mapping section, re-renderable from the ``.json`` twin alone."""
+    p, s = rq["predecessor"], rq["successor"]
+
+    def fleet(side: dict) -> str:
+        f = side.get("runner_pdk") or {}
+        return (f"`{f.get('fleet_pdk')}`, {f.get('fleet_pdk_reporting')} of {f.get('fleet_pdk_jobs')} job(s) with a stamp "
+                f"({sim_common.fleet_pin_state(f.get('fleet_matches_pin'))}; {f.get('basis')})")
+
+    def totals(side: dict) -> str:
+        t = side.get("totals") or {}
+        return ", ".join(f"{o} {t[o]}" for o in OUTCOMES if t.get(o)) or "none"
+
+    def pair(r: dict, k: str, scale: float = 1.0, spec: str = ".3g") -> str:
+        sc = lambda v: None if v is None else v * scale  # noqa: E731
+        return f"{fmt(sc(r['predecessor'].get(k)), spec)} -> {fmt(sc(r['successor'].get(k)), spec)}"
+
+    L = [f"## Predecessor-to-successor mapping (supersedes predecessor record `{rq['predecessor_record']}`)", "",
+         "Every point of the predecessor record appears exactly once, joined to this record's point of the same request and corner. "
+         "**predecessor** is that record's stored verdict and values, as recorded; **successor** is this record's own walk.", "",
+         "| | predecessor | successor (this record) |", "|---|---|---|",
+         f"| record | `{p['record_id']}` | `{s['record_id']}` |",
+         f"| pinned open_pdks | `{p['pinned_commit']}` | `{s['pinned_commit']}` |",
+         f"| runner-side PDK | {fleet(p)} | {fleet(s)} |",
+         f"| simulation source commit | `{p['simulation_source_commit']}` | `{s['simulation_source_commit']}` |",
+         f"| grading source commit | `{p['grading_source_commit']}` | `{s['grading_source_commit']}` |",
+         f"| outcome totals | {totals(p)} | {totals(s)} |", ""]
+    hc = rq.get("held_constant")
+    if hc:
+        d = hc.get("decks")
+        decks = ("decks netlisted from this tree, not frozen from the predecessor" if d is None else
+                 f"decks frozen from the predecessor's committed snapshots, {d['n_jobs_matched']} of {d['n_jobs']} job(s) byte-identical")
+        sec = hc.get("manifest_sections_identical")
+        same = None if sec is None else [k for k in MANIFEST_SECTIONS if sec.get(k)]
+        manifest = ("manifest sections vs the predecessor's simulation commit: not determinable" if sec is None else
+                    "manifest sections " + ", ".join(MANIFEST_SECTIONS) + " identical to the predecessor's simulation commit" if len(same) == len(MANIFEST_SECTIONS) else
+                    "manifest sections identical to the predecessor's simulation commit: " + (", ".join(same) or "none") + " (differ: " + ", ".join(k for k in MANIFEST_SECTIONS if not sec.get(k)) + ")")
+        req = hc.get("requests_identical") or {}
+        ident = [t for t, v in req.items() if v is True]
+        differ = [t for t, v in req.items() if v is False]
+        unverified = [t for t, v in req.items() if v is None]
+        requests_line = (f"fleet requests carrying the predecessor's analysis, measurements, models and options: {len(ident)} of {len(req)} request(s) identical"
+                         + (f"; differing: {', '.join(differ)}" if differ else "") + (f"; not comparable: {', '.join(unverified)}" if unverified else ""))
+        ck = hc.get("checker_commits_since_predecessor_grading")
+        checker = ("checker changes since the predecessor's grading commit: not determinable" if ck is None else
+                   "checker unchanged since the predecessor's grading commit" if not ck else
+                   "checker commits since the predecessor's grading commit: " + "; ".join(ck))
+        L.append(f"- **Held constant**: {decks}; {manifest}; {requests_line}; {checker}.")
+        L.append("")
+    L += ["### Transition matrix (predecessor -> successor)", "", "| predecessor \\ successor | " + " | ".join(OUTCOMES) + " |",
+          "|" + "---|" * (len(OUTCOMES) + 1)]
+    for d in OUTCOMES:
+        row = rq["transition_matrix"].get(d, {})
+        L.append(f"| {d} | " + " | ".join(str(row.get(t, 0)) for t in OUTCOMES) + " |")
+    L += ["",
+          f"- **Verdict changes**: {rq['n_verdict_changed']} of {rq['points_compared']} point(s) ({rq['n_graded_both']} graded on both sides).",
+          f"- **Lost**: {rq['n_successor_lost']} predecessor-graded point(s) the successor did not grade (NOT_COVERED or ERROR; neither agreement nor change)"
+          + (f": {', '.join(rq['successor_lost'])}" if rq.get("successor_lost") else "") + ".",
+          f"- **Physicality changes** (the checker's flag under unchanged bounds): {len(rq.get('physicality_changed') or [])}"
+          + (f": {', '.join(rq['physicality_changed'])}" if rq.get("physicality_changed") else "") + ".",
+          f"- **Exceeded original tolerance**: " + ("none. " if not rq.get("exceeded_original_tolerance") else ", ".join(rq['exceeded_original_tolerance']) + ". ")
+          + str(rq.get("tolerance_statement") or ""), ""]
+    if rq.get("verdict_changed"):
+        L += ["### Changed verdicts", "", "| request | point | predecessor | successor | VDD@assert V | t_assert ms | t_release ms | assertions | successor note |",
+              "|---|---|---|---|---|---|---|---|---|"]
+        for r in rq["rows"]:
+            if r["verdict_changed"]:
+                L.append(f"| {r['tag']} | {r['id']} | {r['predecessor_outcome']} | {r['successor_outcome']} | {pair(r, 'vdd_at_assert_v')} | "
+                         f"{pair(r, 't_assert_s', 1e3)} | {pair(r, 't_release_s', 1e3)} | {pair(r, 'n_assert')} | {r['successor_note'][:120]} |")
+        L.append("")
+    if rq.get("measured_deltas"):
+        L += ["### Measured deltas (successor - predecessor, points graded on both sides)", "",
+              "| quantity | points | median abs delta | max abs delta | max at |", "|---|---|---|---|---|"]
+        for k, d in rq["measured_deltas"].items():
+            L.append(f"| {k} | {d['n']} | {fmt(d['median_abs_delta'], '.3g')} | {fmt(d['max_abs_delta'], '.3g')} | {d['max_abs_at']} |")
+        L.append("")
+    L += ["### Per-point mapping", "",
+          "| request | point | predecessor | successor | VDD@assert V | t_assert ms | t_release ms | assertions | Ibias baseline uA | runtime s | successor fleet job |",
+          "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in rq["rows"]:
+        L.append(f"| {r['tag']} | {r['id']} | {r['predecessor_outcome']} | {r['successor_outcome']} | {pair(r, 'vdd_at_assert_v')} | {pair(r, 't_assert_s', 1e3)} | "
+                 f"{pair(r, 't_release_s', 1e3)} | {pair(r, 'n_assert')} | {pair(r, 'delivered_bias_baseline_a', 1e6)} | "
+                 f"{fmt(r['predecessor_runtime_s'], '.0f')} -> {fmt(r['successor_runtime_s'], '.0f')} | {r['successor_job_id']} |")
+    L.append("")
+    return L
+
+
 OUTCOMES = ("PASS", "FAIL", "ERROR", "NONPHYSICAL", "UNRESOLVED", "NOT_COVERED")
 
 
@@ -2439,6 +2738,8 @@ def render_md(rec: dict) -> str:
         L.append("")
     if rec.get("comparison"):
         L += render_comparison_md(rec["comparison"])
+    if rec.get("requalification"):
+        L += render_requalification_md(rec["requalification"])
     if rec.get("submit_failures"):
         L.append("## Fleet submit failures / refusals (recorded, no local fallback)")
         for f in rec["submit_failures"]:
@@ -2527,6 +2828,7 @@ def cmd_record(args) -> int:
     # client-resolved PDK it was submitted with stay beside that request under `requests`.
     pdk_d.update(sim_common.fleet_pdk_fields((j.get("runner_pdk") for q in requests for j in (q.get("jobs") or [q])), pin))
     tools_d["fleet_klu_points"] = sum(1 for p in points if p.get("netlist_klu_announced"))
+    decks = deck_provenance(source, requests, gi)
     cnt = declared_counts(man)
     n_graded = sum(1 for p in points if p["outcome"] != "NOT_COVERED")
     comparison = None
@@ -2546,12 +2848,19 @@ def cmd_record(args) -> int:
             deferred += batch.get("deferred_over_limit") or []
         comparison["accounting"]["deferred_over_limit"] = sorted(set(deferred))
         say(f"comparison vs {comparison['source_record']}: {comparison['points_compared']} points; targets {t['n']} -> {t['transitions']}; controls {c['n']} with {c['n_changed']} changed, {c.get('n_error', 0)} ERROR, {c.get('n_not_covered', 0)} NOT_COVERED")
+    requal = None
+    if args.supersedes:  # mapped and refused here, before anything is stored or written
+        requal = requalification_of(args.supersedes, points, requests, decks, run_dir, man)
+        requal["successor"] = record_side({"record_id": record_id, "pdk": pdk_d, "git": gi, "run_source": meta.get("source") or {},
+                                           "run_meta": {"run_id": meta.get("run_id")}, "summary": summarize(points)}, "successor")
+        say(f"supersedes {requal['predecessor_record']}: {requal['points_compared']} point(s) mapped; {requal['n_verdict_changed']} verdict change(s), "
+            f"{requal['n_successor_lost']} lost, {len(requal['physicality_changed'])} physicality change(s)")
     art_manifest, art_summary = evidence_store.store_or_exit(HERE.name, record_id, corners_dir)
     ph = man["grading"]
     record = {
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
         "solver_variant": variant, "comparison": comparison, "cost_projections": cost_projections, "launch_ledger": ledger,
-        "deck_source": deck_provenance(source, requests, gi),
+        "deck_source": decks, "requalification": requal,
         "waveform_cap": rerun.get("waveform_cap") if (rerun.get("variant") == variant["key"] and rerun.get("waveform_cap")) else None,
         "companion_of": (comparison or {}).get("source_record"),
         "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
@@ -2596,14 +2905,42 @@ def cmd_selftest(args) -> int:
     record_id = sim_common.selftest_record_id(now, gi["sha"])
     results = bc.run_selftest(HERE / "selftest")
     ok = all(r["ok"] for r in results)
+    pred = None
+    if args.supersedes:  # the predecessor's verdict per case, so a re-run self-test is a mapped successor
+        p = HERE / "records" / f"{args.supersedes}.json"
+        if not p.is_file():
+            raise SystemExit(f"--supersedes {args.supersedes} names a record with no .json twin at {_rel(p)}: a superseded self-test is mapped case by case")
+        pred = json.loads(p.read_text())
+        old_cases = {c["case"]: c for c in pred.get("cases") or []}
+        for r in results:
+            o = old_cases.get(r["case"])
+            r["predecessor_verdict"] = o.get("verdict") if o else None
+            r["same_verdict"] = (o.get("verdict") == r["verdict"]) if o else None
     doc = {"record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
            "kind": "brown-out checker self-test (synthetic behavioural stand-ins, no simulation)", "git": gi, "cases": results, "overall_pass": ok}
+    head = ["| case | expected | got | failure codes | ok |", "|---|---|---|---|---|"]
+    if pred:
+        cases = pred.get("cases") or []
+        doc["predecessor"] = {"record_id": pred.get("record_id"), "timestamp": pred.get("timestamp"), "author": pred.get("author"), "overall_pass": pred.get("overall_pass"),
+                              "git": (pred.get("git") or {}).get("sha"), "n_cases": len(cases),
+                              "n_same_verdict": sum(1 for r in results if r["same_verdict"]), "n_changed": sum(1 for r in results if r["same_verdict"] is False),
+                              "n_unmapped": sum(1 for r in results if r["same_verdict"] is None),
+                              "changed": [r["case"] for r in results if r["same_verdict"] is False]}
+        head = ["| case | predecessor | expected | got | failure codes | ok |", "|---|---|---|---|---|---|"]
     L = [f"# Record {record_id}", "", f"- **Record ID**: {record_id}", "- **Experiment**: `brownout-top` -- checker self-test",
          "- **Claim**: proves `brownout_checker.py` produces PASS / FAIL / ERROR / NONPHYSICAL / UNRESOLVED with the intended precedence on controlled synthetic waveforms with known answers (a clean recovery and a no-dip control PASS, so the checker is not vacuous). No simulation is involved.",
          f"- **Repo state**: `{gi['sha']}` on `{gi['branch']}`" + (" (working tree dirty at run time)" if gi["dirty"] else " (clean working tree)"),
-         "", "| case | expected | got | failure codes | ok |", "|---|---|---|---|---|"]
+         ""]
+    if pred:
+        q = doc["predecessor"]
+        L.append(f"- **Predecessor** (`supersedes`): `{q['record_id']}` (written {q['timestamp']} by {q['author']} at `{q['git']}`, overall {'PASS' if q['overall_pass'] else 'FAIL'}): "
+                 f"its verdict is shown per case below -- {q['n_same_verdict']} of {len(results)} case(s) with the same verdict, {q['n_changed']} changed"
+                 + (f" ({', '.join(q['changed'])})" if q["changed"] else "") + f", {q['n_unmapped']} case(s) of this run the predecessor does not list.")
+        L.append("")
+    L += head
     for r in results:
-        L.append(f"| {r['case']} | {r['expected_verdict']} | {r['verdict']} | {', '.join(r['fail_codes']) or '-'} | {'yes' if r['ok'] else 'NO'} |")
+        mid = f"{r['predecessor_verdict']} | " if pred else ""
+        L.append(f"| {r['case']} | {mid}{r['expected_verdict']} | {r['verdict']} | {', '.join(r['fail_codes']) or '-'} | {'yes' if r['ok'] else 'NO'} |")
     L += sim_common.selftest_footer_lines(doc, ok, "sim/brownout-top/run_brownout_campaign.py selftest")
     sim_common.write_selftest_record(HERE / "records", record_id, doc, L)
     print(f"selftest record {record_id}: {'PASS' if ok else 'FAIL'}")

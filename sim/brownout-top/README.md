@@ -21,7 +21,7 @@ edit is not used (committed XMN1 is L=20 W=0.42).
 | `experiment.json` | the manifest: PVT axes, stimulus construction, the numeric exploratory grid and rationale, expansion policy, grading definitions, declared solver variants and the #153 tightened re-run set |
 | `testbench/tb_temp_por_brownout.sch` | assembled-DUT testbench; BVDD builds power-up + one dip from `.param`s |
 | `brownout_checker.py` | pure-stdlib waveform grader (+ synthetic cases) |
-| `run_brownout_campaign.py` | `plan` / `run` / `collect` / `restore` / `adopt` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches (`collect --grade` grades each job as it returns and drops its waveforms, `--only-job` collects named jobs); a job the fleet reports Spot-reclaimed is recorded from its status and submitted again by the next retry; every launch is appended to the run's launch ledger, from which `restore` / `adopt` rebuild a run directory on another host |
+| `run_brownout_campaign.py` | `plan` / `run` / `collect` / `restore` / `adopt` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches (`collect --grade` grades each job as it returns and drops its waveforms, `--only-job` collects named jobs); a job the fleet reports Spot-reclaimed is recorded from its status and submitted again by the next retry; a launch the fleet refused is not in flight, so the retry submits it again; every launch is appended to the run's launch ledger, from which `restore` / `adopt` rebuild a run directory on another host; `--decks-from` submits a predecessor record's committed decks and `record --supersedes` maps that record point by point |
 | `selftest/test_brownout.py` | unit tests (axes independence, counts, accounting, append-only) |
 | `selftest/*.wave.json.gz` | committed synthetic fixtures re-graded by the tests/self-test |
 | `records/`, `corners/`, `netlist-snapshots/`, `launch-ledger/` | append-only evidence (the launch ledger: one JSON event per fleet launch, adoption, refusal and attach) |
@@ -320,6 +320,87 @@ counted separately rather than as a changed verdict. The pilot cost projections
 (`cost-projection-*.json`) are copied into the netlist snapshot and summarized in
 the record. The default-deck record is never edited. The new record names it as
 **Companion of** and does not supersede it.
+
+## Re-qualifying under a new PDK pin (issue #680)
+
+`sim/pdk.json` was re-pinned for #188. A record cited as evidence under the
+old pin is re-qualified by re-running **the same decks** under the new one, so
+the runner-side PDK is the only variable. That is not what netlisting this
+tree does: the live design has moved on since the predecessor ran (the #455
+`bias_core` OK-detector fix changed `design/netlist/`), so a deck regenerated
+here would put a different circuit under the comparison.
+
+**Frozen decks.** `run --decks-from <record-id>` submits that record's
+committed decks (`netlist-snapshots/<record-id>/<tag>.netlist.spice`)
+byte-for-byte and nothing is netlisted: no xschem, no live DUT. Each deck is
+verified before it is submitted, and a failed check refuses the submit:
+
+* its sha256 equals **both** digests the predecessor record carries for the
+  request -- the deck submitted and the deck its runner reported -- so it is
+  the deck that ran, not a later edit of it;
+* its single `.param` line is the stimulus the manifest declares for that
+  request today, so the declared point is the point the deck drives;
+* its single `.options` line is the declared default, so a frozen deck is a
+  default deck: `--variant` is refused beside `--decks-from`.
+
+`run.json`, every launch-ledger event and the record's `deck_source` block
+name the deck source, and a run never mixes sources. `restore` rebuilds a
+lost job directory from the snapshot (still hash-checked against the ledger)
+without netlisting, so a frozen-deck run is resumable on a host that has no
+PDK. The record's **Decks (frozen)** bullet states how many of the run's jobs
+proved byte-identical to the predecessor's, and names the deck inputs of this
+tree that differ from the predecessor's simulation commit.
+
+```bash
+# 1. from a clean pushed commit: the declared pilot jobs first (the cost rule is unchanged)
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --decks-from 20261010-222529-41bde9f --run-id <id> --pilot --submit-only --wait-for-capacity 600
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py collect --run-id <id> --grade
+python3 sim/brownout-top/run_brownout_campaign.py cost --run-id <id>
+
+# 2. the remainder into the same run (the same --decks-from; capacity refusals are retried by the same command)
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --decks-from 20261010-222529-41bde9f --run-id <id> --retry-failed --submit-only --wait-for-capacity 600
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py collect --run-id <id> --grade [--only-job <job> ...]
+
+# 3. the successor record: --supersedes maps the predecessor against it point by point
+python3 sim/brownout-top/run_brownout_campaign.py record --run-id <id> --supersedes 20261010-222529-41bde9f
+
+# the checker self-test is re-run and mapped case by case the same way
+python3 sim/brownout-top/run_brownout_campaign.py selftest --supersedes 20261010-222928-0265c45-checker-selftest
+```
+
+**The mapping.** A record written with `--supersedes` carries
+`requalification` in its JSON twin (and a *Predecessor-to-successor mapping*
+section in Markdown), built from the two records alone:
+
+* both sides as recorded -- record id, pinned and runner-side PDK (a record
+  written before runners stamped their PDK has its stamps read off the klt
+  reports it committed, which for klt 0.5.0 is no stamp: `not-reported`, not
+  a mismatch), simulation and grading commits, outcome totals;
+* **held constant**, each item checked rather than asserted: decks (frozen,
+  and how many jobs proved byte-identical), the `corners` / `grid` /
+  `stimulus` / `grading` sections of the manifest against the predecessor's
+  simulation commit, each request's `analysis` / `measurements` / `models` /
+  `options` against the predecessor's committed request, and the commits that
+  touched the checker since the predecessor's grading commit;
+* a transition matrix, the points whose verdict changed, the points the
+  successor did not grade (**lost**: counted and listed, never dropped, never
+  read as agreement or change), physicality-flag changes, and per point both
+  sides' measured values with their deltas.
+
+The join is refused in either direction if the declared matrix differs, so
+coverage is proven, not assumed. **Exceeded original tolerance** is `none`
+for this experiment: the predecessor declares no numeric tolerance on any
+measured value (an exploratory grid; no ratified brown-out envelope), so the
+verdict transitions are the statement and the deltas are reported, not
+judged. A record that supersedes a record with no `.json` twin is refused:
+there is nothing to map against.
+
+**A refused launch is not in flight.** A `--submit-only` launch the fleet
+refused for capacity (klt 0.10 prints its error envelope on stderr and leaves
+an empty receipt) names no job id: nothing runs on the fleet for it, so
+`run --retry-failed` submits it again and archives the refusal as the job's
+earlier attempt. A receipt that names no job id and carries no refusal
+envelope is of unknown standing and still holds the retry.
 
 The grid goes to the Spot fleet as `klt sim` requests; never hand-launch
 `ngspice -b` loops. If a submit fails, the failure is recorded and the affected
