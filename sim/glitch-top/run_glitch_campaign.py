@@ -20,7 +20,10 @@ Subcommands
              returns at once: the jobs then run on the fleet in parallel and
              outlive the session that launched them.  ``--retry-failed`` launches
              again only the requests that hold no report and no uncollected
-             launch receipt.
+             launch receipt.  ``--netlist-snapshot <record-id>`` is the
+             like-for-like re-run of one class: every request of that
+             record's class runs the netlist the superseded record itself
+             committed.
   collect    attach to every launched (``--submit-only``) request of a run that
              holds no usable report yet and write its report; nothing is launched.
   probe      ONE single-corner LOCAL request (``--backend local``): netlist /
@@ -39,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import json
 import os
 import re
@@ -233,15 +237,16 @@ def build_request(req: dict, man: dict, backend: str, capacity_wait_s: float = 0
     )
 
 
-def submit_one(req: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, timeout_s: int = DEFAULT_TIMEOUT_S,
-               submit_only: bool = False) -> dict:
+def submit_one(req: dict, head: str | None, man: dict, run_dir: Path, capacity_wait_s: float = 0, timeout_s: int = DEFAULT_TIMEOUT_S,
+               submit_only: bool = False, netlist: str | None = None) -> dict:
     """Write netlist + request and run ``klt sim --backend batch``; an earlier attempt is archived, never overwritten.
 
     With ``submit_only`` the job is only launched (``klt sim --submit-only``): the receipt is kept as ``job.json``
-    and ``collect --run-id`` attaches to it later."""
+    and ``collect --run-id`` attaches to it later.  ``netlist`` is a predecessor's committed deck (a like-for-like
+    run) and is then submitted as-is instead of netlisting the live testbench and DUT."""
     d = run_dir / req["tag"]
     res = sim_common.submit_prepared(
-        d, build_netlist(head, req), build_request(req, man, "batch", capacity_wait_s, timeout_s),
+        d, netlist if netlist is not None else build_netlist(head, req), build_request(req, man, "batch", capacity_wait_s, timeout_s),
         f"{req['tag']}: {len(corners_of(man))} points -> batch fleet" + (" (launch only)" if submit_only else ""), req["tag"],
         submit_only=submit_only)
     return {"tag": req["tag"], **res}
@@ -261,6 +266,116 @@ def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
         if job_id:
             out.append(r["tag"])
     return out
+
+
+# --------------------------------------------------------------------------
+# like-for-like: the netlists a superseded record itself ran
+# --------------------------------------------------------------------------
+
+TRANSPORT_KEYS = ("batch.capacity_wait_s", "options.timeout_s")
+
+
+def _flatten(obj, path: str = "") -> dict:
+    if isinstance(obj, dict):
+        return {k: v for name, x in obj.items() for k, v in _flatten(x, f"{path}{name}.").items()}
+    if isinstance(obj, list):
+        return {k: v for i, x in enumerate(obj) for k, v in _flatten(x, f"{path}{i}.").items()}
+    return {path[:-1]: obj}
+
+
+def request_differences(built: dict, ran: dict) -> list[str]:
+    """Dotted keys where a request built from today's manifest differs from the one a predecessor ran.
+
+    Two settings are left out of the refusal: how long a launch waits for fleet capacity and the
+    per-unit time limit guard the transport, reach no simulator and are reported beside the comparison."""
+    a, b = _flatten(built), _flatten(ran)
+    return sorted(k for k in set(a) | set(b) if k not in TRANSPORT_KEYS and a.get(k) != b.get(k))
+
+
+def transport_differences(submitted: dict, ran: dict) -> dict:
+    """The transport-guard settings (``TRANSPORT_KEYS``) that differ, as ``{key: [ran, submitted]}``."""
+    a, b = _flatten(submitted), _flatten(ran)
+    return {k: [b.get(k), a.get(k)] for k in TRANSPORT_KEYS if a.get(k) != b.get(k)}
+
+
+def archived_netlists(pred: str, only_class: str | None = None) -> dict:
+    """The netlist and request each declared request of one class ran for record ``pred``, read from one commit.
+
+    A like-for-like re-run submits the decks the superseded record itself ran, so a circuit that has
+    since changed in the tree is not what gets measured.  The predecessor's record, its netlist
+    snapshots and their requests are all read from HEAD -- never the index or the working copy --
+    the working copy must still equal that commit, and the predecessor's own record must show it
+    submitted exactly those bytes and had the fleet report them back (``netlist_sha256_submitted``
+    and ``netlist_sha256_reported``), archived under its own record id.  ``only_class`` must be the
+    predecessor's class when given; the class is the predecessor's either way."""
+    head = cr.git("rev-parse", "--verify", "HEAD^{commit}")
+    if not head:
+        raise SystemExit("--netlist-snapshot: cannot resolve HEAD to pin the evidence read")
+    rel = HERE.relative_to(REPO_ROOT).as_posix()
+    pred_rel = f"{rel}/records/{pred}.json"
+    blob = cr.committed_blob(pred_rel, head)
+    if blob is None:
+        raise SystemExit(f"--netlist-snapshot: predecessor record {pred_rel} is not committed at HEAD; only a committed record can own the netlists")
+    try:
+        rec = json.loads(blob)
+        cls, snap = rec["class"], rec["links"]["netlist_snapshots"]
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit(f"--netlist-snapshot: cannot read the class or the netlist snapshot link of predecessor {pred} ({pred_rel} at HEAD)") from None
+    if rec.get("record_id") != pred or snap != f"{rel}/netlist-snapshots/{pred}/":
+        raise SystemExit(f"--netlist-snapshot: record {pred} archives its netlists under {snap!r}, not {rel}/netlist-snapshots/{pred}/")
+    if cls not in CLASSES:
+        raise SystemExit(f"--netlist-snapshot: predecessor {pred} is a {cls!r} record, not one glitch class")
+    if only_class and only_class != cls:
+        raise SystemExit(f"--netlist-snapshot: record {pred} is the {cls} record; --only-class {only_class} is not its class")
+    own = {q["tag"]: q for q in rec.get("requests", [])}
+    out = {"record": pred, "class": cls, "commit": head, "netlists": {}, "requests": {}, "sha256": {}, "paths": {}}
+    for r in plan_requests(sim_common.load_manifest(MANIFEST), cls):
+        tag = r["tag"]
+        n_rel, q_rel = f"{snap}{tag}.netlist.spice", f"{snap}{tag}.request.json"
+        n_blob, q_blob = cr.committed_blob(n_rel, head), cr.committed_blob(q_rel, head)
+        if n_blob is None or q_blob is None:
+            raise SystemExit(f"--netlist-snapshot: {pred} archived no committed netlist and request for {tag} under {snap}")
+        disk = REPO_ROOT / n_rel
+        if not disk.is_file() or disk.read_bytes() != n_blob:
+            raise SystemExit(f"--netlist-snapshot: {n_rel} differs from its committed copy at HEAD; commit or discard the change so the run submits the bytes it cites")
+        sha = hashlib.sha256(n_blob).hexdigest()
+        q = own.get(tag)
+        if q is None or q.get("netlist_sha256_submitted") != sha or q.get("netlist_sha256_reported") != sha:
+            raise SystemExit(f"--netlist-snapshot: {n_rel} is not what record {pred} ran for {tag}: it submitted "
+                             f"{(q or {}).get('netlist_sha256_submitted')} and the fleet reported {(q or {}).get('netlist_sha256_reported')}; "
+                             f"the committed snapshot hashes {sha}")
+        out["netlists"][tag], out["requests"][tag], out["sha256"][tag], out["paths"][tag] = n_blob.decode(), json.loads(q_blob), sha, n_rel
+    return out
+
+
+def netlist_source(archived: dict, run_dir: Path, requests: list[dict]) -> dict:
+    """What a like-for-like run actually submitted, against the predecessor's committed netlists.
+
+    Read from the run directory at record time, so a retry or a re-attach is what is compared: the
+    netlist each request has on disk against the archived sha256, and each request's submitted
+    request document against the archived one (simulation-bearing keys, then the transport guards)."""
+    src = {"kind": "predecessor_snapshot", "record": archived["record"], "class": archived["class"], "commit": archived["commit"],
+           "n_requests": len(requests), "n_netlist_identical": 0, "n_request_identical": 0, "request_differences": {}, "transport_differences": {}}
+    for q in requests:
+        tag = q["tag"]
+        if q.get("netlist_sha256_submitted") and q["netlist_sha256_submitted"] == archived["sha256"].get(tag):
+            src["n_netlist_identical"] += 1
+        p = run_dir / tag / "request.json"
+        try:
+            submitted = json.loads(p.read_text()) if p.is_file() else None
+        except json.JSONDecodeError:
+            submitted = None
+        if not isinstance(submitted, dict) or tag not in archived["requests"]:
+            continue
+        diffs = request_differences(submitted, archived["requests"][tag])
+        if diffs:
+            src["request_differences"][tag] = diffs
+        else:
+            src["n_request_identical"] += 1
+        td = transport_differences(submitted, archived["requests"][tag])
+        if td:
+            src["transport_differences"][tag] = td
+    return src
 
 
 # --------------------------------------------------------------------------
@@ -329,7 +444,23 @@ def cmd_run(args) -> int:
     sim_common.refuse_unsubmittable(gi, args.allow_dirty, require_pushed=True)
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None)
-    reqs = plan_requests(man, args.only_class)
+    earlier = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else {}
+    launched = (earlier.get("netlist_source") or {}).get("record")
+    pred = args.netlist_snapshot or launched
+    if earlier and pred != launched:
+        raise SystemExit(f"run {run_id} was launched from {'record ' + launched if launched else 'the live netlist'}; "
+                         "a retry cannot change the netlist source of a run")
+    archived, cls = None, args.only_class
+    if pred:
+        archived = archived_netlists(pred, cls)
+        cls = archived["class"]
+    reqs = plan_requests(man, cls)
+    if archived:
+        bad = {r["tag"]: d for r in reqs
+               if (d := request_differences(build_request(r, man, "batch", args.wait_for_capacity, args.timeout_s), archived["requests"][r["tag"]]))}
+        if bad:
+            raise SystemExit(f"refusing to submit: the request built from today's manifest differs from the one record {pred} ran -- "
+                             "a like-for-like re-run submits that record's inputs: " + "; ".join(f"{t}: {d}" for t, d in bad.items()))
     if args.only:
         reqs = [r for r in reqs if r["tag"] in args.only]
         if not reqs:
@@ -340,15 +471,20 @@ def cmd_run(args) -> int:
             say(f"[kept]   {tag}: launched with --submit-only and not collected yet; `collect --run-id {run_id}` attaches to it, a retry would launch it twice")
         reqs = [r for r in reqs if r["tag"] not in kept and not sim_common.report_usable(run_dir / r["tag"] / "report.json")]
         say(f"retrying {len(reqs)} request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}")
-    head = tb_netlist_head(run_dir / ("retry" if args.retry_failed else "."), pdk)
+    head = None if archived else tb_netlist_head(run_dir / ("retry" if args.retry_failed else "."), pdk)
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "request_timeout_s": args.timeout_s,
-            "submit_mode": "submit-only" if args.submit_only else "blocking", "declared": declared_counts(man), "submitted_tags": [r["tag"] for r in reqs]}
+            "submit_mode": "submit-only" if args.submit_only else "blocking", "declared": declared_counts(man, cls), "submitted_tags": [r["tag"] for r in reqs],
+            "netlist_source": None if not archived else {"kind": "predecessor_snapshot", "record": pred, "class": cls, "commit": archived["commit"],
+                                                         "netlist_sha256": archived["sha256"], "paths": archived["paths"]}}
     if not args.retry_failed:
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+    if archived:
+        say(f"like-for-like: every request runs the committed netlist of record {pred} ({cls}); the live testbench is not netlisted")
     say(f"run id {run_id}: {len(reqs)} request(s)")
     results = sim_common.fan_out(
-        lambda r: submit_one(r, head, man, run_dir, args.wait_for_capacity, args.timeout_s, args.submit_only), reqs, args.jobs)
+        lambda r: submit_one(r, head, man, run_dir, args.wait_for_capacity, args.timeout_s, args.submit_only, archived["netlists"][r["tag"]] if archived else None),
+        reqs, args.jobs)
     old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
     if args.retry_failed:
         old.setdefault("retries", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity, "results": results})
@@ -534,6 +670,16 @@ def render_md(rec: dict) -> str:
         L.append("- **Evidence kind**: UNMODIFIED assembly -- the DUT netlist is spliced byte-identical; only the supply stimulus differs.")
     L.append(f"- **Claim**: {rec['experiment']['claim']}")
     L.append(f"- **Netlist provenance**: {rec['experiment']['provenance']} (`{rec['experiment']['provenance_source']}`)")
+    ns = rec.get("netlist_source")
+    if ns:
+        L.append(f"- **Netlist source**: archived netlist snapshots of superseded record `{ns['record']}` "
+                 f"(`sim/glitch-top/netlist-snapshots/{ns['record']}/<request>.netlist.spice`, read from commit `{ns['commit']}`) -- that record's own "
+                 "frozen decks, run unchanged for a like-for-like comparison; the live testbench and `design/netlist/temp_por_top.spice` "
+                 f"were not netlisted for this record. {ns['n_netlist_identical']} of {ns['n_requests']} submitted netlists are byte-identical "
+                 f"(sha256) to the archived ones; {ns['n_request_identical']} of {ns['n_requests']} submitted requests equal the archived requests "
+                 "apart from the transport guards"
+                 + (f"; request differences {ns['request_differences']}" if ns["request_differences"] else "")
+                 + (f"; transport guards that differ [ran, submitted] {ns['transport_differences']}" if ns["transport_differences"] else "") + ".")
     L += sim_common.render_pdk_tools_repo_state(rec)
     t, g = rec["tools"], rec["git"]
     rs = rec["run_source"]
@@ -644,7 +790,18 @@ def cmd_record(args) -> int:
     now = datetime.now(timezone.utc)
     ph = man["grading"]
     wrote = []
+    ns, archived = meta.get("netlist_source"), None
     classes = (args.only_class,) if args.only_class else CLASSES
+    if ns:
+        if args.supersedes != ns["record"]:
+            raise SystemExit(f"run {args.run_id} executed the committed netlists of record {ns['record']}; record it with "
+                             f"--supersedes {ns['record']} so the record names the predecessor whose decks it ran")
+        if args.only_class not in (None, ns["class"]):
+            raise SystemExit(f"run {args.run_id} ran only the {ns['class']} netlists of record {ns['record']}; --only-class {args.only_class} was not run")
+        classes = (ns["class"],)
+        archived = archived_netlists(ns["record"])
+        if archived["sha256"] != ns.get("netlist_sha256"):
+            raise SystemExit(f"the committed netlists of record {ns['record']} differ from the ones run {args.run_id} submitted; the record would mis-attribute the evidence")
     for cls in classes:
         record_id = f"{now:%Y%m%d}-{now:%H%M%S}-{gi['sha']}-{cls}" + (f"-{args.suffix}" if isinstance(args.suffix, str) and args.suffix else "")
         rec_dir = HERE / "records"
@@ -665,6 +822,7 @@ def cmd_record(args) -> int:
             snap_dir.mkdir(parents=True, exist_ok=True)
             if (run_dir / "run.json").is_file():
                 shutil.copyfile(run_dir / "run.json", snap_dir / "run.json")
+        source = netlist_source(archived, run_dir, requests) if archived else None
         fails = sim_common.submit_failures(requests)
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, points, requests)
         # The fleet half of the PDK block: the SET of stamps the runners that executed
@@ -691,7 +849,7 @@ def cmd_record(args) -> int:
                             "verdicts": ph["verdicts"], "deck attribution": ph["deck_attribution"], "stimulus": man["stimulus"]["construction"],
                             "observation": man["stimulus"]["observation_rationale"], "grid": man["grid"][cls]["rationale"], "expansion policy": man["grid"]["expansion_policy"],
                             "trace storage": ph["trace_storage"]},
-            "requests": requests, "points": points, "summary": summarize(points), "submit_failures": fails,
+            "requests": requests, "points": points, "summary": summarize(points), "submit_failures": fails, "netlist_source": source,
             "absent_coverage": absent(man, cls), "follow_on": Path(args.notes_file).read_text().strip() if args.notes_file else "",
             "links": {"testbench": "sim/glitch-top/testbench/tb_temp_por_glitch.sch", "manifest": "sim/glitch-top/experiment.json",
                       "driver": "sim/glitch-top/run_glitch_campaign.py", "checker": "sim/glitch-top/glitch_checker.py",
@@ -746,6 +904,10 @@ def main(argv: list[str]) -> int:
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--timeout-s", type=int, default=DEFAULT_TIMEOUT_S, help="per-unit options.timeout_s; the fleet whole-job ceiling is 3600 s, so a re-run of a timed-out request needs <= 3480")
     r.add_argument("--allow-dirty", action="store_true")
+    r.add_argument("--netlist-snapshot", metavar="RECORD",
+                   help="like-for-like re-run of a superseded glitch class record: submit each declared request of that record's class on the "
+                        "netlist it archived under sim/glitch-top/netlist-snapshots/<RECORD>/ (read from HEAD, never the working copy), instead of "
+                        "netlisting the live testbench and DUT; the request built from today's manifest must equal the one it ran")
     a = sub.add_parser("collect")
     a.add_argument("--run-id", required=True, help="a run launched with `run --submit-only`; attaches to each of its jobs and writes the reports")
     a.add_argument("--jobs", type=int, default=2, help="concurrent attaches (max 2)")
