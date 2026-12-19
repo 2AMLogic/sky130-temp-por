@@ -202,6 +202,14 @@ class SplitCampaign(unittest.TestCase):
     def run_campaign(self, *flags):
         self.assertEqual(rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", *flags]), 0)
 
+    def test_a_rejected_dut_hash_does_not_reserve_the_run_id(self):
+        with self.assertRaises(SystemExit):
+            rs.main(["run", "--run-id", "pair", "--allow-dirty", "--dut-sha256", "0" * 64])
+        self.assertFalse(self.rd.exists())  # nothing was reserved or submitted
+        self.submit.assert_not_called()
+        self.run_campaign("--variant", "baseline", "--dut-sha256", rs.sha256(rc.DUT_NETLIST.read_text()))  # same ID now works
+        self.assertTrue(self.meta_path.is_file())
+
     def start_pair(self, split=True):
         self.run_campaign("--variant", "baseline", "--variant", "trap50", *(["--split-process"] if split else []))
         self.submit.reset_mock()
@@ -1139,6 +1147,19 @@ class HistoricalDut(unittest.TestCase):
         (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
         self.assertEqual(rc.select_dut_for_run(d, None, None, "retry")["kind"], "working-tree")
 
+    def test_legacy_run_without_comparable_deck_evidence_is_refused(self):
+        d = self._run({"run_id": "legacy"})
+        for what in ("retry", "crosscheck"):  # no saved deck at all
+            with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+                rc.select_dut_for_run(d, None, None, what)
+        deck = d / "iq-total" / "r"
+        deck.mkdir(parents=True)
+        (deck / "netlist.spice").write_text("* a deck without the DUT marker\n")  # unparseable
+        with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+            rc.select_dut_for_run(d, None, None, "retry")
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        self.assertGreaterEqual(rc.select_dut_for_run(d, None, None, "retry")["verified_against_run_decks"], 1)
+
     def test_revision_restores_the_predecessor_dut_bytes_and_names_them_in_deck_and_record(self):
         src = rc.select_dut("df85523", self.OLD_DUT)
         self.assertEqual(src, {"kind": "committed-revision", "path": rc.DUT_PATH, "revision": "df855239502ae41723ba4b5c0563ab1986f77231", "sha256": self.OLD_DUT})
@@ -1155,7 +1176,13 @@ class HistoricalDut(unittest.TestCase):
         record["predecessor_deck_comparison"] = rc.predecessor_deck_comparison(
             "20261011-073715-9d8605a-solver-sensitivity", {"baseline.netlist.spice": deck, "trtol7.netlist.spice": deck, "absent.netlist.spice": deck})
         md = rs.render_md(record)
-        self.assertIn("(like-for-like, issue #679; the PDK pin and tools differ, see Provenance))", md)
+        self.assertIn("the PDK pin and tools differ, see Provenance; the circuit is NOT confirmed held:", md)  # one entry has no snapshot
+        self.assertNotIn("the circuit is held:", md)
+        held = {k: v for k, v in record["predecessor_deck_comparison"].items() if v}
+        self.assertIn("the circuit is held: each saved deck's DUT section is byte-identical", rs.dut_suffix(src, held))
+        self.assertIn("NOT confirmed held", rs.dut_suffix(src, {"x": {"dut_section_identical": False}}))
+        self.assertIn("NOT confirmed held", rc.variant_text(src, None))
+        self.assertIn("the circuit is held:", rc.variant_text(src, held))
         self.assertIn("- `baseline.netlist.spice`: DUT section **byte-identical**; testbench section differs at 2 line(s)", md)
         self.assertIn("- `trtol7.netlist.spice`: DUT section **byte-identical**; testbench section differs at 4 line(s)", md)
         self.assertIn("    - `-.options method=gear trtol=7`\n    - `+.options method=gear trtol=50`", md)

@@ -116,7 +116,7 @@ def select_dut(revision: str | None, expected_sha256: str | None = None) -> dict
     ``None`` is the working tree's ``design/netlist/temp_por_top.spice``: the as-drawn DUT
     every earlier campaign ran on.  A revision reads that commit's copy with ``git show``
     instead, so a successor can hold the circuit at the revision its superseded record
-    measured and change only the PDK; ``expected_sha256`` pins those bytes to the hash the
+    measured, with the PDK pin and tools varying; ``expected_sha256`` pins those bytes to the hash the
     predecessor recorded.  Nothing here writes to the working tree.
     """
     if revision is None:
@@ -164,12 +164,23 @@ def select_dut_for_run(run_dir: Path, revision: str | None, expected_sha256: str
         src = select_dut(None, expected_sha256 or want)
     if want and src["sha256"] != want:
         raise SystemExit(f"{what}: the DUT ({src['sha256']}) differs from run {run_dir.name}'s recorded one ({want})")
-    if not want:  # legacy run: compare with what it saved
+    if not want:  # legacy run: it must prove the selected DUT against a deck it saved
+        compared = 0
         for deck in sorted(run_dir.glob("*/*/netlist.spice")):
-            parts = deck_parts(deck.read_text())
-            if parts and parts[1] != instrumented_dut():
+            try:
+                parts = deck_parts(deck.read_text())
+            except (OSError, UnicodeError):
+                parts = None
+            if parts is None:
+                continue  # no DUT marker: not comparable evidence
+            if parts[1] != instrumented_dut():
                 raise SystemExit(f"{what}: the DUT section of {deck.relative_to(run_dir)} differs from the selected DUT; "
                                  "this run's original bytes cannot be reproduced from the working tree")
+            compared += 1
+        if not compared:
+            raise SystemExit(f"{what}: run {run_dir.name} recorded no DUT hash and saved no parseable deck whose DUT section "
+                             "can be compared, so nothing shows the selected DUT is the one it submitted")
+        src = {**src, "verified_against_run_decks": compared}
     return src
 
 
@@ -250,15 +261,29 @@ def deck_comparison_lines(cmp: dict | None) -> list[str]:
     return L
 
 
-def variant_text(dut_source: dict | None) -> str:
+def dut_held(cmp: dict | None) -> bool:
+    """True only when every compared deck's DUT section is byte-identical to the predecessor's saved deck."""
+    return bool(cmp) and all(c is not None and c.get("dut_section_identical") for c in cmp.values())
+
+
+def held_claim(cmp: dict | None) -> str:
+    """What a record may say about its circuit versus the predecessor's, from the deck comparison alone."""
+    if dut_held(cmp):
+        return "the circuit is held: each saved deck's DUT section is byte-identical to the superseded record's committed snapshot"
+    if cmp:
+        return ("the circuit is NOT confirmed held: a saved deck's DUT section differs from, or has no comparable counterpart in, "
+                "the superseded record's committed snapshot (see the deck comparison)")
+    return "the circuit is NOT confirmed held: no predecessor deck snapshot was compared"
+
+
+def variant_text(dut_source: dict | None, cmp: dict | None = None) -> str:
     """The record's `Variant` bullet: which DUT bytes ran, then the one edit common to both."""
     tail = "no netlist edit other than the 0 V attribution ammeters (see Attribution)"
     src = dut_source or {}
     if src.get("kind") == "committed-revision":
         return (f"historical circuit revision -- `{DUT_PATH}` as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`), "
-                f"read with `git show` and NOT the working tree's copy, so the circuit is held at the superseded record's revision "
-                f"(like-for-like, issue #679; the PDK pin and the tools named in the record differ, and the saved deck's DUT section is compared with the "
-                f"predecessor's below); {tail}")
+                f"read with `git show` and NOT the working tree's copy (issue #679; the PDK pin and the tools named in the record differ; "
+                f"{held_claim(cmp)}); {tail}")
     return f"as-drawn -- the committed `{DUT_PATH}` (XMN1 at L=20 W=0.42 since #101/#111); {tail}"
 
 
@@ -524,7 +549,7 @@ def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
-          f"- **Variant**: {variant_text(rec.get('dut_source'))}",
+          f"- **Variant**: {variant_text(rec.get('dut_source'), rec.get('predecessor_deck_comparison'))}",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
     L += deck_comparison_lines(rec.get("predecessor_deck_comparison"))
@@ -620,7 +645,7 @@ def render_natural_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
-          f"- **Variant**: {variant_text(rec.get('dut_source'))}, and NO reset clamp anywhere in the deck.",
+          f"- **Variant**: {variant_text(rec.get('dut_source'), rec.get('predecessor_deck_comparison'))}, and NO reset clamp anywhere in the deck.",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
     L += deck_comparison_lines(rec.get("predecessor_deck_comparison"))
@@ -873,12 +898,16 @@ def cmd_record(args) -> int:
         pv = probe_supply(man, st)
         probe_dut = xp.parent / "dut_source.json"  # written by crosscheck: which DUT the probe ran
         try:
-            probe_sha = json.loads(probe_dut.read_text()).get("sha256")
+            probe_meta = json.loads(probe_dut.read_text())
         except (OSError, ValueError):
-            probe_sha = None
+            probe_meta = {}
+        probe_sha = probe_meta.get("sha256")
         run_sha = (meta.get("dut_source") or {}).get("sha256")
         if run_sha and probe_sha != run_sha:
             parts.append(f"{st}: local probe NOT used -- it ran DUT {probe_sha or 'of unrecorded source'}, not the submitted run's {run_sha}.")
+            continue
+        if not run_sha and not probe_meta.get("verified_against_run_decks"):  # legacy run: the probe must carry deck evidence
+            parts.append(f"{st}: local probe NOT used -- the run recorded no DUT hash and the probe did not prove its DUT against a deck the run saved.")
             continue
         try:
             xrep = json.loads(xp.read_text())
@@ -1013,7 +1042,7 @@ def cmd_selftest(args) -> int:
 def dut_args(parser: argparse.ArgumentParser) -> None:
     """`--dut-revision` / `--dut-sha256`: run the DUT as committed at a revision (issue #679)."""
     parser.add_argument("--dut-revision", help=f"run {DUT_PATH} as committed at this git revision instead of the working tree's copy "
-                        "(a successor that changes only the PDK against its superseded record)")
+                        "(holds the superseded record's circuit revision; the PDK pin and tools differ)")
     parser.add_argument("--dut-sha256", help="refuse unless the selected DUT bytes hash to this sha256 (the predecessor's recorded DUT hash)")
 
 
