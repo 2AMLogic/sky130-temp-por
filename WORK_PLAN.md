@@ -3,7 +3,7 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-19T20:14:18Z (snapshot; compare against live labels)_
+_Generated: 2026-12-19T23:15:33Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -43,8 +43,6 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#153**: brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
-- **#673**: Re-qualify bias-core operating point and startup under open_pdks f6eeac7
-- **#674**: Re-qualify temp-core startup grids under open_pdks f6eeac7
 - **#675**: Re-qualify temp-core startup solver variants under open_pdks f6eeac7
 - **#677**: Re-qualify supply-ramp campaigns under open_pdks f6eeac7
 - **#678**: Re-qualify comparator threshold campaigns under open_pdks f6eeac7
@@ -57,13 +55,13 @@ Issues currently being built (`loom:building`).
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#685**: test(sim): re-qualify bias-core records under open_pdks f6eeac7
+_None._
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#689**: sim(iq-top): re-qualify Iq campaign and solver-sensitivity evidence under the pinned PDK
 
 ## Proposed
 
@@ -77,8 +75,6 @@ Issues carrying `loom:curated`.
 - **#521**: Measure the 45-corner PEX ramp grid with per-rail RESETn thresholds and compare group-A recovery *(curated)* *(held)*
 - **#618**: Rule on the por-iq quoting condition and the temp-iq definition, then measure por-iq in that state (reopens DR-006 TBD-4/TBD-5) *(curated)* *(held)*
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(curated)* *(held)*
-- **#673**: Re-qualify bias-core operating point and startup under open_pdks f6eeac7 *(curated)*
-- **#674**: Re-qualify temp-core startup grids under open_pdks f6eeac7 *(curated)*
 - **#675**: Re-qualify temp-core startup solver variants under open_pdks f6eeac7 *(curated)*
 - **#677**: Re-qualify supply-ramp campaigns under open_pdks f6eeac7 *(curated)*
 - **#678**: Re-qualify comparator threshold campaigns under open_pdks f6eeac7 *(curated)*
@@ -103,11 +99,11 @@ Issues carrying `loom:curated`.
 | Very important | 2 |
 | Important | 4 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 10 |
-| Held, no other bucket | 15 |
-| PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 17 |
+| In Progress (`loom:building`) | 8 |
+| Held, no other bucket | 16 |
+| PRs awaiting review | 0 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 15 |
 | Architect / Hermit proposals | 1 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

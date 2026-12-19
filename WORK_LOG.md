@@ -12,6 +12,10 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-19
 
+- **PR #692**: test(sim): re-qualify temp-core startup records under open_pdks f6eeac7
+- **PR #685**: test(sim): re-qualify bias-core records under open_pdks f6eeac7
+- **Issue #674** (closed): Re-qualify temp-core startup grids under open_pdks f6eeac7
+- **Issue #673** (closed): Re-qualify bias-core operating point and startup under open_pdks f6eeac7
 - **PR #684**: test(sim): re-qualify native-device record under open_pdks f6eeac7
 - **Issue #676** (closed): Re-qualify native-device characterization and PNP mismatch under open_pdks f6eeac7
 - **Issue #376** (closed): Self-check: assert every spec/decision-records/DR-*.md is indexed in spec/README.md with its own status
