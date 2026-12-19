@@ -1,0 +1,14 @@
+{
+ "record_id": "20261219-224000-5ef33d12-correction",
+ "timestamp": "2026-12-19T22:40:00Z",
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "supersedes": "20261219-190229-5ef33d12",
+ "kind": "evidence-citation correction",
+ "corrections": [
+  "`sim/iq-top/records/20261219-190229-5ef33d12.md` line 6 (`Variant`) and its limitation text say the predecessor's circuit is held so \"only the PDK differs\"; that overstates what was held. The two successors changed the PDK pin AND the tools: the fleet ngspice went from ngspice-46 to ngspice-47 (predecessor `fleet_note`: `fleet ngspice ngspice-46`; successor: `ngspice-47`) and the host xschem went from XSCHEM V3.4.4 to XSCHEM V3.4.7. Comparing the saved decks from the DUT marker to end of file gave five byte-for-byte matches (E10 2 of 2, E12 3 of 3), so the DUT section is held; the testbench section is netlisted by the submitting host's xschem, so it is not asserted identical. A difference between predecessor and successor therefore cannot be attributed to the PDK alone."
+ ],
+ "links": {
+  "record": "sim/iq-top/records/20261219-224000-5ef33d12-correction.md",
+  "json": "sim/iq-top/records/20261219-224000-5ef33d12-correction.json"
+ }
+}

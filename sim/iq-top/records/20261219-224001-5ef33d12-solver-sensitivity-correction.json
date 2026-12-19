@@ -1,0 +1,15 @@
+{
+ "record_id": "20261219-224001-5ef33d12-solver-sensitivity-correction",
+ "timestamp": "2026-12-19T22:40:00Z",
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "supersedes": "20261219-212441-5ef33d12-solver-sensitivity",
+ "kind": "evidence-citation correction",
+ "corrections": [
+  "`sim/iq-top/records/20261219-212441-5ef33d12-solver-sensitivity.md` lines 5-6 and its JSON `claim` (line 5) say \"only the PDK differs\"; that overstates what was held. The two successors changed the PDK pin AND the tools: the fleet ngspice went from ngspice-46 to ngspice-47 (predecessor `fleet_note`: `fleet ngspice ngspice-46`; successor: `ngspice-47`) and the host xschem went from XSCHEM V3.4.4 to XSCHEM V3.4.7. Comparing the saved decks from the DUT marker to end of file gave five byte-for-byte matches (E10 2 of 2, E12 3 of 3), so the DUT section is held; the testbench section is netlisted by the submitting host's xschem, so it is not asserted identical. A difference between predecessor and successor therefore cannot be attributed to the PDK alone.",
+  "The source table (md lines 48, 54 and 60) assigns fleet run `iq-e12-679-20261219-185543` to all three fresh variants. That string is the ASSEMBLY directory name the recorder read (`sim/iq-top/run_iq_sensitivity.py` copies the assembly run ID and retries into every variant), not per-variant submission provenance: the campaign was submitted by three driver invocations (baseline, trtol7, reltol2e-4). The per-variant evidence is the split job IDs, retained here: baseline tt klt-sim-8fd8ab5bbb47, ss klt-sim-28e52c1ca5a0, ff klt-sim-f3e7f5f6bd7a, sf klt-sim-b99611d54fc6, fs klt-sim-e28bf8063455; trtol7 tt klt-sim-fd154c15c832, ss klt-sim-8ffd44a429b2, ff klt-sim-c8939ea70d9b, sf klt-sim-9570f19958de, fs none (no report); reltol2e-4 tt klt-sim-6a19a66e5ad3, ss klt-sim-f24263a137f1, ff none (no report), sf klt-sim-e1a4b7fd1a8d, fs klt-sim-39d60b5bd765. Which driver invocation and which retry (if any) produced each job is UNKNOWN: the record stores one assembly run ID and one retry list for all variants, and no per-variant mapping survives in it."
+ ],
+ "links": {
+  "record": "sim/iq-top/records/20261219-224001-5ef33d12-solver-sensitivity-correction.md",
+  "json": "sim/iq-top/records/20261219-224001-5ef33d12-solver-sensitivity-correction.json"
+ }
+}
