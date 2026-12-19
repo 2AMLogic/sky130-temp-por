@@ -965,6 +965,7 @@ class CliDispatch(unittest.TestCase):
 # ----------------------------------------------------------------------
 
 ARCHIVED_SNAPSHOT = "sim/old-experiment/netlist-snapshots/20260101-000000-oldbeef.spice"
+OLD_ID = "20260101-000000-oldbeef"
 ARCHIVED_BODY = "** sch_path: sim/experiment/tb.sch\nV1 VDD 0 'vsup'\nR_OLD VDD 0 7k\n"
 
 
@@ -989,6 +990,13 @@ class ArchivedNetlistSnapshot(unittest.TestCase):
         self.archived = root / ARCHIVED_SNAPSHOT
         self.archived.parent.mkdir(parents=True)
         self.archived.write_text(ARCHIVED_BODY + ".end\n")
+        # the predecessor's record, naming the snapshot it ran
+        pred = self.exp_dir / "records" / f"{OLD_ID}.json"
+        pred.parent.mkdir()
+        pred.write_text(json.dumps({"links": {"netlist_snapshot": ARCHIVED_SNAPSHOT}}))
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "seed")
         self.netlists, self.shipped = [], []
 
         def fake_netlist(schematic, out_dir, pdk):
@@ -1023,7 +1031,6 @@ class ArchivedNetlistSnapshot(unittest.TestCase):
             mock.patch.object(cr, "BUILD_DIR", root / "build"),
             mock.patch.object(cr, "tool_versions",
                               lambda: {"ngspice": "n", "xschem": "x", "platform": "p", "python": "3"}),
-            mock.patch.object(cr, "is_tracked", lambda rel: rel == ARCHIVED_SNAPSHOT),
             mock.patch.object(cr, "netlist_with_klt", fake_netlist),
             mock.patch.object(cr, "submit_batch", fake_batch),
             mock.patch.object(cr, "run_local", lambda *a: self.fail("a grid never runs locally")),
@@ -1035,8 +1042,19 @@ class ArchivedNetlistSnapshot(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    def git(self, *args):
+        # a real repository: the resolver's Git checks are not mocked
+        subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            check=True, capture_output=True,
+        )
+
     def record_md(self):
         return (self.exp_dir / "records" / f"{self.REC_ID}.md").read_text()
+
+    def assertNothingRan(self):
+        self.assertEqual((self.netlists, self.shipped), ([], []))
+        self.assertFalse((self.exp_dir / "records" / f"{self.REC_ID}.json").exists())
 
     def record_json(self):
         return json.loads((self.exp_dir / "records" / f"{self.REC_ID}.json").read_text())
@@ -1045,7 +1063,7 @@ class ArchivedNetlistSnapshot(unittest.TestCase):
         # `fake_report`'s near-constant vref trips the spread guard, so the record is
         # written with Overall FAIL (exit 2); what is under test here is its provenance.
         self.assertIn(
-            cr.main([str(self.exp_dir), "--supersedes", "20260101-000000-oldbeef",
+            cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
                      "--netlist-snapshot", str(self.archived)]),
             (0, 2),
         )
@@ -1094,6 +1112,9 @@ class ArchivedNetlistSnapshot(unittest.TestCase):
         untracked = self.root / "sim" / "x" / "netlist-snapshots" / "20260101-000000-abc123.spice"
         untracked.parent.mkdir(parents=True)
         untracked.write_text(self.archived.read_text())
+        staged = self.root / "sim" / "x" / "netlist-snapshots" / "20260101-000000-staged1.spice"
+        staged.write_text(self.archived.read_text())
+        self.git("add", str(staged))
         with tempfile.TemporaryDirectory() as other:
             outside = Path(other) / "netlist-snapshots" / "20260101-000000-outside.spice"
             outside.parent.mkdir(parents=True)
@@ -1102,24 +1123,55 @@ class ArchivedNetlistSnapshot(unittest.TestCase):
                 "missing": self.root / "sim" / "old-experiment" / "netlist-snapshots" / "nope.spice",
                 "outside netlist-snapshots/": elsewhere,
                 "not committed": untracked,
+                "staged but not in HEAD": staged,
                 "outside the repository": outside,
             }
             for why, path in cases.items():
                 with self.subTest(why=why):
                     with self.assertRaises(cr.HarnessError) as ctx:
-                        cr.main([str(self.exp_dir), "--netlist-snapshot", str(path)])
+                        cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                                 "--netlist-snapshot", str(path)])
                     self.assertIn("--netlist-snapshot", str(ctx.exception))
-                    self.assertEqual((self.netlists, self.shipped), ([], []))
-                    self.assertFalse((self.exp_dir / "records").exists())
+                    self.assertNothingRan()
+
+    def test_an_uncommitted_edit_of_a_committed_snapshot_is_refused(self):
+        # the index/working copy must not stand in for the committed bytes
+        self.archived.write_text(ARCHIVED_BODY.replace("7k", "9k") + ".end\n")
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                if staged:
+                    self.git("add", str(self.archived))
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                             "--netlist-snapshot", str(self.archived)])
+                self.assertIn("differs from its committed copy", str(ctx.exception))
+                self.assertNothingRan()
+
+    def test_the_snapshot_must_belong_to_the_named_predecessor(self):
+        other = self.exp_dir / "records" / "20260202-000000-other00.json"
+        other.write_text(json.dumps({"links": {"netlist_snapshot": "sim/experiment/netlist-snapshots/x.spice"}}))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "other")
+        cases = {
+            "omitted --supersedes": [],
+            "unknown predecessor": ["--supersedes", "20260303-000000-nosuch0"],
+            "predecessor ran another snapshot": ["--supersedes", "20260202-000000-other00"],
+        }
+        for why, extra in cases.items():
+            with self.subTest(why=why):
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), *extra, "--netlist-snapshot", str(self.archived)])
+                self.assertIn("--netlist-snapshot", str(ctx.exception))
+                self.assertNothingRan()
 
     def test_dry_run_names_the_archived_source_and_writes_nothing(self):
         with mock.patch("builtins.print") as out:
-            rc = cr.main([str(self.exp_dir), "--dry-run", "--netlist-snapshot", str(self.archived)])
+            rc = cr.main([str(self.exp_dir), "--dry-run", "--supersedes", OLD_ID,
+                         "--netlist-snapshot", str(self.archived)])
         self.assertEqual(rc, 0)
         text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args)
         self.assertIn(f"netlist source  : archived snapshot {ARCHIVED_SNAPSHOT}", text)
-        self.assertEqual((self.netlists, self.shipped), ([], []))
-        self.assertFalse((self.exp_dir / "records").exists())
+        self.assertNothingRan()
 
 
 # ----------------------------------------------------------------------

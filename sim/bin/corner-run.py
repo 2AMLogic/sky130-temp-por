@@ -217,9 +217,21 @@ def default_author() -> str:
     return git("config", "user.email") or "unknown"
 
 
-def is_tracked(rel_path: str) -> bool:
-    """Whether `rel_path` (relative to the repo root) is a committed file."""
-    return bool(git("ls-files", "--error-unmatch", "--", rel_path))
+def committed_blob(rel_path: str) -> bytes | None:
+    """The bytes of `rel_path` (relative to the repo root) at HEAD, or None if HEAD lacks it.
+
+    Reads the commit, not the index or the working copy: a staged or edited file
+    must not stand in for what the repository can show.
+    """
+    try:
+        return subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "cat-file", "blob", f"HEAD:{rel_path}"],
+            capture_output=True,
+            timeout=60,
+            check=True,
+        ).stdout
+    except (subprocess.SubprocessError, OSError):
+        return None
 
 
 # --------------------------------------------------------------------------
@@ -362,29 +374,33 @@ def build_matrix(exp: Experiment, args: argparse.Namespace, pin: dict) -> tuple[
 # --------------------------------------------------------------------------
 
 
-def netlist_body(netlist: Path) -> list[str]:
+def netlist_body(netlist: Path, text: str | None = None) -> list[str]:
     """Strip the trailing .end so the deck can wrap the netlist.
 
     Also rewrites the absolute path xschem stamps into its `** sch_path:`
     comment to a repo-relative one, so netlist snapshots are byte-comparable
     across machines and checkouts.
     """
-    text = netlist.read_text().replace(str(REPO_ROOT) + os.sep, "")
+    text = (netlist.read_text() if text is None else text).replace(str(REPO_ROOT) + os.sep, "")
     return [ln for ln in text.splitlines() if ln.strip().lower() != ".end"]
 
 
-def resolve_netlist_snapshot(value: str) -> Path | None:
-    """The committed netlist snapshot `--netlist-snapshot` names, or None when unset.
+def resolve_netlist_snapshot(
+    value: str, supersedes: str, exp_dir: Path
+) -> tuple[Path, str] | tuple[None, None]:
+    """The committed netlist snapshot `--netlist-snapshot` names, as (path, HEAD text).
 
     That snapshot is run in place of netlisting the manifest's schematic: the
     like-for-like re-run of a superseded record whose circuit has since changed
     runs the netlist that record itself ran. The record cites this path as
-    archived evidence, so only a committed `sim/**/netlist-snapshots/*.spice`
-    file is accepted -- an untracked or hand-written deck would leave an
-    append-only record pointing at bytes the repository cannot show.
+    archived evidence, so the deck run is the snapshot's bytes at HEAD (not the
+    index or working copy), the file must be a `sim/**/netlist-snapshots/*.spice`
+    that the working copy still matches, and the record named by `--supersedes`
+    must itself have recorded that snapshot as its netlist -- otherwise the new
+    record would attribute the deck to a predecessor that never ran it.
     """
     if not value:
-        return None
+        return None, None
     path = Path(value).resolve()
     if not path.is_file():
         raise HarnessError(f"--netlist-snapshot: no such file: {path}")
@@ -399,12 +415,36 @@ def resolve_netlist_snapshot(value: str) -> Path | None:
             f"--netlist-snapshot: {rel} is not a netlist snapshot (expected "
             "sim/<experiment>/netlist-snapshots/<record-id>.spice)"
         )
-    if not is_tracked(rel.as_posix()):
+    blob = committed_blob(rel.as_posix())
+    if blob is None:
         raise HarnessError(
-            f"--netlist-snapshot: {rel} is not committed; only a committed snapshot "
+            f"--netlist-snapshot: {rel} is not committed at HEAD; only a committed snapshot "
             "is archived evidence a record can cite"
         )
-    return path
+    if path.read_bytes() != blob:
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} differs from its committed copy at HEAD; "
+            "commit or discard the change so the record runs the bytes it cites"
+        )
+    if not supersedes:
+        raise HarnessError(
+            "--netlist-snapshot needs --supersedes <record-id>: the snapshot is the "
+            "superseded record's own netlist, and the record says so"
+        )
+    pred = exp_dir / "records" / f"{supersedes}.json"
+    try:
+        recorded = json.loads(pred.read_text())["links"]["netlist_snapshot"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise HarnessError(
+            f"--netlist-snapshot: cannot read the netlist snapshot recorded by "
+            f"--supersedes {supersedes} ({pred})"
+        ) from None
+    if recorded != rel.as_posix():
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} is not the snapshot record {supersedes} ran "
+            f"(it recorded {recorded})"
+        )
+    return path, blob.decode()
 
 
 # --------------------------------------------------------------------------
@@ -1296,7 +1336,7 @@ def main(argv: list[str]) -> int:
         )
 
     exp = load_experiment(Path(args.experiment))
-    archived = resolve_netlist_snapshot(args.netlist_snapshot)
+    archived, archived_text = resolve_netlist_snapshot(args.netlist_snapshot, args.supersedes, exp.dir)
     matrix, is_subset = build_matrix(exp, args, pin)
     if not matrix:
         raise HarnessError("empty corner matrix")
@@ -1346,7 +1386,7 @@ def main(argv: list[str]) -> int:
         netlist = netlist_with_klt(exp.schematic, run_dir, pdk)
         body = netlist_body(netlist)
     else:
-        body = netlist_body(archived)
+        body = netlist_body(archived, archived_text)
 
     print(f"experiment      : {exp.slug}")
     print(f"record id       : {record_id}")
