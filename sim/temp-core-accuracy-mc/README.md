@@ -88,7 +88,9 @@ not stated by a literal: the same `run_id` is a re-grade of the same fleet outpu
 else is a new fleet run whose inputs (N, seed, term list and corner grid, guards, device
 groups) are each set beside the predecessor's, `equal` or `DIFFERS`. Both `.json` twins carry a
 `pdk` block: the recording host's install, every fleet runner's own PDK stamp, how many jobs
-reported one, and `fleet_matches_pin`.
+reported one, `fleet_matches_pin`, and klt's runner-vs-client model-library comparison when the
+runners made one (`fleet_models_lib_comparison`; each job's own `runner_pdk`,
+`models_lib_comparison` and `runner_models_lib_sha256` sit under `fleet.<term>.jobs`).
 
 ## Cold start (from a clean checkout)
 

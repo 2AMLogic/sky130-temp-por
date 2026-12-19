@@ -136,7 +136,10 @@ def report(proc: str, supply: float, samples, stamp: str = ON_PIN, job: str = "k
                             "models_lib_sha256": "ab" * 32, "models_lib_sha256_scope": "client",
                             "remote": {"job_id": job, "instance_type": "m6i.4xlarge", "lifecycle": "spot",
                                        "runner_klt_version": "0.10.0", "elapsed_seconds": 1, "state": "done",
-                                       "worker_environment": {"pdk": {"variant": "sky130A", "stamp_text": stamp}}}}}
+                                       "models_lib_comparison": {"status": "match"} if stamp == ON_PIN else {"status": "mismatch"},
+                                       "runner_models_lib_sha256": "ab" * 32 if stamp == ON_PIN else "cd" * 32,
+                                       "worker_environment": {"pdk": {"variant": "sky130A", "stamp_text": stamp,
+                                                                      "stamp_scope": "executed"}}}}}
 
 
 def nominal_report(stamp: str = ON_PIN, job: str = "klt-sim-a") -> dict:
@@ -507,7 +510,40 @@ class RecordPdkBlockTest(_Bench):
         self.assertEqual(pdk, {"variant": "sky130A", "installed_commit": PIN["open_pdks_commit"], "matches_pin": True,
                                "pinned_commit": PIN["open_pdks_commit"], "root": "/tmp/pdk-root", "ngspice_lib": LIB,
                                "fleet_pdk": ON_PIN, "fleet_pdk_jobs": 6, "fleet_pdk_reporting": 6, "fleet_matches_pin": "match",
-                               "fleet_engine": "ngspice-47", "fleet_engine_jobs": 6, "fleet_engine_reporting": 6})
+                               "fleet_engine": "ngspice-47", "fleet_engine_jobs": 6, "fleet_engine_reporting": 6,
+                               "fleet_models_lib_comparison": "match", "fleet_models_lib_jobs": 6,
+                               "fleet_models_lib_reporting": 6, "fleet_runner_models_lib_sha256": "ab" * 32})
+        md = (b / "sim" / ram.SLUG / "records" / f"{RID}.md").read_text()
+        pdk_line = next(ln for ln in md.splitlines() if ln.startswith("- **PDK**:"))
+        self.assertIn("the runners also hashed the model library they loaded and klt compared it with the client's: `match` on 6 of 6 fleet jobs", pdk_line)
+        self.assertNotIn("no evidence on the runner's model library", pdk_line)
+
+    def test_each_fleet_job_keeps_its_own_runner_stamp_in_the_twin(self):
+        b = self.bench()
+        run = b / "build" / "run1"
+        write(run / "run.json", json.dumps(run_json(None)) + "\n")
+        write(run / "nominal" / "report.json", json.dumps(nominal_report(job="klt-sim-a")) + "\n")
+        self.record()
+        rec = json.loads((b / "sim" / ram.SLUG / "records" / f"{RID}.json").read_text())
+        job = rec["fleet"]["nominal"]["jobs"]["all"]
+        self.assertEqual({k: job[k] for k in ("job_id", "region", "runner_klt_version", "state")},
+                         {"job_id": "klt-sim-a", "region": None, "runner_klt_version": "0.10.0", "state": "done"})
+        self.assertEqual(job["runner_pdk"], {"variant": "sky130A", "stamp_text": ON_PIN, "stamp_scope": "executed"})
+        self.assertEqual((job["models_lib_comparison"], job["runner_models_lib_sha256"]), ({"status": "match"}, "ab" * 32))
+
+    def test_without_a_runner_side_comparison_the_line_says_it_has_none(self):
+        b = self.bench()
+        run = b / "build" / "run1"
+        write(run / "run.json", json.dumps(run_json(None)) + "\n")
+        rep = nominal_report()
+        del rep["environment"]["remote"]["models_lib_comparison"]
+        del rep["environment"]["remote"]["runner_models_lib_sha256"]
+        write(run / "nominal" / "report.json", json.dumps(rep) + "\n")
+        self.record()
+        rec = json.loads((b / "sim" / ram.SLUG / "records" / f"{RID}.json").read_text())
+        self.assertEqual((rec["pdk"]["fleet_models_lib_comparison"], rec["pdk"]["fleet_models_lib_reporting"]), ("unknown", 0))
+        pdk_line = next(ln for ln in (b / "sim" / ram.SLUG / "records" / f"{RID}.md").read_text().splitlines() if ln.startswith("- **PDK**:"))
+        self.assertIn("this record has no evidence on the runner's model library itself", pdk_line)
 
     def test_a_runner_off_the_pin_is_a_mismatch_in_the_twin_and_on_the_line(self):
         b = self.bench()
@@ -563,14 +599,17 @@ class CompareSuccessorTest(_Bench):
         self.assertEqual(rec["links"]["archived_netlist"], f"sim/{ram.SLUG}/netlist-snapshots/{OLD}/")
         self.assertFalse(rec["superseded"]["same_fleet_outputs"])
         self.assertEqual(rec["superseded"]["run_id"], f"run-of-{OLD}")
-        self.assertEqual({k: rec["pdk"][k] for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin", "fleet_engine")},
-                         {"fleet_pdk": ON_PIN, "fleet_pdk_jobs": 22, "fleet_pdk_reporting": 22, "fleet_matches_pin": "match", "fleet_engine": "ngspice-47"})
+        self.assertEqual({k: rec["pdk"][k] for k in ram.FLEET_PDK_KEYS + ("fleet_engine", "fleet_models_lib_comparison", "fleet_models_lib_reporting")},
+                         {"fleet_pdk": ON_PIN, "fleet_pdk_jobs": 22, "fleet_pdk_reporting": 22, "fleet_matches_pin": "match",
+                          "fleet_engine": "ngspice-47", "fleet_models_lib_comparison": "match", "fleet_models_lib_reporting": 22})
+        self.assertTrue(all(j["runner_pdk"]["stamp_text"] == ON_PIN for ft in rec["fleet"].values() for f in ft.values() for j in f["jobs"].values()))
         text = md.read_text()
         pdk_line = next(ln for ln in text.splitlines() if ln.startswith("- **PDK**:"))
         self.assertIn("on the host that wrote this record; baseline and variant ran in ONE run (`run1`); the fleet runners that executed the grid reported PDK `" + ON_PIN + "`", pdk_line)
         self.assertIn("is NOT the baseline here", pdk_line)
         self.assertNotIn("under this pin", pdk_line)
-        self.assertIn("That hash is not evidence about the runner's library", text)
+        self.assertIn("That hash on its own is not evidence about the runner's library", text)
+        self.assertIn("klt compared it with the client's: `match` on 22 of 22 fleet jobs", pdk_line)
         self.assertNotIn("resolves to the pinned open_pdks version", text)
         self.assertIn("fleet engine ngspice-47", next(ln for ln in text.splitlines() if ln.startswith("- **Tools**:")))
         self.assertIn("**new fleet run**, not a re-grade: run id `run1` against the superseded record's `run-of-" + OLD + "`", text)

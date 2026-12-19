@@ -802,7 +802,11 @@ def pdk_block(pdk, prov):
     return {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "matches_pin": bool(pdk.matches_pin),
             "pinned_commit": pdk.pin["open_pdks_commit"], "root": str(pdk.root), "ngspice_lib": pdk.pin["ngspice_lib"],
             **{k: prov[k] for k in FLEET_PDK_KEYS}, "fleet_engine": prov["fleet_engine"],
-            "fleet_engine_jobs": prov["fleet_engine_jobs"], "fleet_engine_reporting": prov["fleet_engine_reporting"]}
+            "fleet_engine_jobs": prov["fleet_engine_jobs"], "fleet_engine_reporting": prov["fleet_engine_reporting"],
+            "fleet_models_lib_comparison": prov["fleet_models_lib_comparison"],
+            "fleet_models_lib_jobs": prov["fleet_models_lib_jobs"],
+            "fleet_models_lib_reporting": prov["fleet_models_lib_reporting"],
+            "fleet_runner_models_lib_sha256": prov["fleet_runner_models_lib_sha256"]}
 
 
 def read_record_twin(rec_dir, record_id):
@@ -998,8 +1002,7 @@ def cmd_record(args):
         if ent["report"] is None:
             continue
         env0 = ent["report"]["environment"]
-        jobs = {k: {kk: v.get(kk) for kk in ("job_id", "instance_type", "lifecycle", "runner_klt_version", "client_klt_version", "elapsed_seconds", "state")}
-                for k, v in ent["jobs"].items()}
+        jobs = {k: fleet_job_fields(v) for k, v in ent["jobs"].items()}
         fleet[t] = {"jobs": jobs, "missing_procs": ent["missing_procs"],
                     "engine_version": env0.get("engine_version"),
                     "monte_carlo": {k: v for k, v in env0.get("monte_carlo", {}).items() if k != "family_mismatch"},
@@ -1084,6 +1087,36 @@ def cmd_record(args):
     return 0
 
 
+JOB_KEYS = ("job_id", "instance_type", "lifecycle", "runner_klt_version", "client_klt_version",
+            "elapsed_seconds", "state")
+
+
+def fleet_job_fields(remote):
+    """One fleet job as the record's twin keeps it: what ran, where, and -- off the runner's own stamp --
+    which PDK it says it executed and how klt found its model library beside the client's."""
+    remote = remote or {}
+    return {**{k: remote.get(k) for k in JOB_KEYS}, "region": remote.get("region"),
+            "runner_pdk": sim_common.runner_pdk(remote),
+            "pdk_stamp_comparison": remote.get("pdk_stamp_comparison"),
+            "models_lib_comparison": remote.get("models_lib_comparison"),
+            "runner_models_lib_sha256": remote.get("runner_models_lib_sha256")}
+
+
+def models_lib_evidence(prov):
+    """The evidence tail of the PDK sentence, about the model library the RUNNER loaded.
+
+    klt's runner-vs-client library comparison when the runners made one (`models_lib_comparison` on the
+    report, with the runner's own hash beside it), else the honest negative: a commit match says nothing
+    about the library, and a record must not claim evidence it does not have -- nor deny evidence it does.
+    """
+    if not prov["fleet_models_lib_reporting"]:
+        return "this record has no evidence on the runner's model library itself"
+    return (f"the runners also hashed the model library they loaded and klt compared it with the client's: "
+            f"`{prov['fleet_models_lib_comparison']}` on {prov['fleet_models_lib_reporting']} of "
+            f"{prov['fleet_models_lib_jobs']} fleet jobs (`runner_pdk`, `models_lib_comparison` and "
+            "`runner_models_lib_sha256` per job in the twin)")
+
+
 def observed_provenance(ents, pin):
     """The fleet-side halves of the record header, derived from the run's own reports.
 
@@ -1112,10 +1145,15 @@ def observed_provenance(ents, pin):
     jv = sim_common.joined_versions
     engines = [{"tag": f"ngspice-{v}"} if v else {}
                for e in ents.values() for v in (e.get("engines") or {}).values()]
-    return {**sim_common.fleet_pdk_fields((sim_common.runner_pdk(j) for e in ents.values()
-                                           for j in (e.get("jobs") or {}).values()), pin),
+    jobs = [j for e in ents.values() for j in (e.get("jobs") or {}).values()]
+    comparisons = [(j or {}).get("models_lib_comparison") or {} for j in jobs]
+    return {**sim_common.fleet_pdk_fields((sim_common.runner_pdk(j) for j in jobs), pin),
             "fleet_engine": jv(engines, "tag"),
-            "fleet_engine_jobs": len(engines), "fleet_engine_reporting": sum(1 for e in engines if e.get("tag"))}
+            "fleet_engine_jobs": len(engines), "fleet_engine_reporting": sum(1 for e in engines if e.get("tag")),
+            "fleet_models_lib_comparison": jv(comparisons, "status"),
+            "fleet_models_lib_jobs": len(comparisons),
+            "fleet_models_lib_reporting": sum(1 for c in comparisons if c.get("status")),
+            "fleet_runner_models_lib_sha256": jv(jobs, "runner_models_lib_sha256")}
 
 
 def render_pdk_tools_lines(rec, pdk, prov, fleet):
@@ -1142,9 +1180,7 @@ def render_pdk_tools_lines(rec, pdk, prov, fleet):
         f"- **PDK**: {pdk.variant} @ open_pdks `{pdk.installed_commit}` ({sim_common.pin_state(pdk.matches_pin)}) on the host"
         f" that wrote this record, models `{pdk.pin['ngspice_lib']}` (`_mm` sections for"
         " mismatch); "
-        + sim_common.fleet_pdk_sentence(
-            prov, "this record has no evidence on the runner's model library itself",
-            mid_sentence=True),
+        + sim_common.fleet_pdk_sentence(prov, models_lib_evidence(prov), mid_sentence=True),
         f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; fleet engine"
         f" {prov['fleet_engine']}{engine_note}; fleet jobs: {jobs}",
     ]
@@ -1415,8 +1451,7 @@ def cmd_compare(args):
             ent = ents[t]
             if ent["report"] is not None:
                 env0 = ent["report"]["environment"]
-                fleet[name][t] = {"jobs": {k: {kk: v.get(kk) for kk in ("job_id", "instance_type", "lifecycle", "runner_klt_version", "elapsed_seconds", "state")}
-                                           for k, v in ent["jobs"].items()},
+                fleet[name][t] = {"jobs": {k: fleet_job_fields(v) for k, v in ent["jobs"].items()},
                                   "missing_procs": ent["missing_procs"], "engine_version": env0.get("engine_version"),
                                   "models_lib_sha256": env0.get("models_lib_sha256"),
                                   "models_lib_sha256_scope": env0.get("models_lib_sha256_scope")}
@@ -1518,11 +1553,11 @@ def render_compare_md(rec, graded, variant, guards, cmp_rows, head, pdk, prov):
          *([netlist_source_line(rec)] if rec.get("archived_netlist") else []),
          f"- **PDK**: {pdk.variant} @ open_pdks `{pdk.installed_commit}` ({sim_common.pin_state(pdk.matches_pin)}) on the host that wrote this record; "
          f"baseline and variant ran in ONE run (`{rec['run_id']}`); "
-         + sim_common.fleet_pdk_sentence(prov, "this record has no evidence on the runner's model library itself", mid_sentence=True)
+         + sim_common.fleet_pdk_sentence(prov, models_lib_evidence(prov), mid_sentence=True)
          + f" The 2026-10-11 record `{DR007_RECORD}` was made under `c6d73a3` and is NOT the baseline here.",
          f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; `batch.capacity_wait_s` {rec['capacity_wait_s']}; fleet engine {prov['fleet_engine']}",
          "- **Fleet jobs**: " + "; ".join(f"{n}/{t}[{k}]={j['job_id']}" for n, ft in rec["fleet"].items() for t, f in ft.items() for k, j in f["jobs"].items()),
-         "- **Model library identity**: the request names the PDK `sky130A` and the library path; the report records the library sha256 `" + (next((f["models_lib_sha256"] for ft in rec["fleet"].values() for f in ft.values() if f.get("models_lib_sha256")), "?")) + "` with scope `client` (hashed on the submitting host). That hash is not evidence about the runner's library: what the runners themselves stamped, and how it stands against the pin, is stated in the PDK line above.",
+         "- **Model library identity**: the request names the PDK `sky130A` and the library path; the report records the library sha256 `" + (next((f["models_lib_sha256"] for ft in rec["fleet"].values() for f in ft.values() if f.get("models_lib_sha256")), "?")) + "` with scope `client` (hashed on the submitting host). That hash on its own is not evidence about the runner's library; what the runners themselves stamped, and what they hashed, is stated in the PDK line above.",
          "- **Resumes**: " + ("; ".join(f"{n}: resumed {r['started_utc']} (terms {r['terms']}) at `{r['git']['sha']}`" for n, m in rec["resumes"].items() for r in m.get("resumes", [])) or "none")
          + ". A unit whose fleet job ended without usable results (e.g. `batch_job_interrupted`, a Spot reclaim) is resubmitted to the fleet and its earlier attempt is archived under `attemptN/` in the git-ignored run directory; no unit was run locally.",
          f"- **Repo state**: baseline run `{rec['runs_git']['baseline']['sha']}`, variant run `{rec['runs_git'][variant]['sha']}` (working trees clean at run time); graded at `{rec['graded_at_git']['sha']}`",
