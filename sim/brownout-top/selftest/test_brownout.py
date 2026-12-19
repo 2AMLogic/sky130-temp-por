@@ -2280,7 +2280,7 @@ class FrozenDecks(unittest.TestCase):
         self.assertEqual((ds["kind"], ds["record"], ds["all_match"]), ("frozen", self.PRED, False))  # one job ran; the rest never left
         row = ds["requests"]["control"]
         self.assertEqual((row["predecessor_sha256"], row["jobs"]["control__tt_-40c"], row["matches"]),
-                         (self.sha, {"submitted_sha256": self.sha, "netlist_matches_report": True}, False))  # 1 of control's 6 declared jobs ran
+                         (self.sha, {"submitted_sha256": self.sha, "netlist_matches_report": True, "matches_predecessor": True}, False))  # 1 of control's 6 declared jobs ran
         self.assertEqual((ds["n_jobs"], ds["n_jobs_matched"], ds["n_requests_matched"]), (108, 1, 0))  # the other 107 jobs never left
         self.assertEqual(ds["predecessor_simulation_commit"], "b" * 40)
         self.assertEqual(ds["live_tree_differences"], ["design/netlist/temp_por_top.spice", "sim/pdk.json"])
@@ -2422,6 +2422,34 @@ class RefusedLaunchRetry(unittest.TestCase):
         (self.td / "r1").mkdir()
         (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted"}))  # no job id, no error
         self.assertFalse(rb.refused_launch(d))
+
+
+class ReviewFixes(unittest.TestCase):
+    """Judge findings on #691: ambiguous submit errors hold the retry, jobs count against the named predecessor, a true median."""
+
+    def test_only_a_definitive_refusal_clears_the_retry_guard(self):
+        td = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, td, ignore_errors=True)
+        for code, refused in (("batch_no_capacity", True), ("batch_submit_failed", False)):
+            for stream in ("job.json", "klt.stderr"):
+                d = td / code / stream
+                d.mkdir(parents=True)
+                env = json.dumps({"schema_version": 1, "error": {"code": code, "message": "x"}})
+                (d / "job.json").write_text(env if stream == "job.json" else "")
+                (d / "klt.stderr").write_text(env if stream == "klt.stderr" else "")
+                self.assertIs(rb.refused_launch(d), refused, (code, stream))
+
+    def test_a_job_is_matched_against_the_predecessor_digest_not_only_its_own_report(self):
+        pred, other = "a" * 64, "b" * 64
+        with mock.patch.object(rb, "predecessor_record", return_value={"requests": [{"tag": "t", "netlist_sha256_reported": pred,
+                                                                                     "netlist_sha256_submitted": pred}]}), \
+                mock.patch.object(rb, "deck_drift", return_value=[]):
+            ds = rb.deck_provenance({"kind": "frozen", "record": "r"},
+                                    [{"tag": "t", "jobs": [{"job": "j", "netlist_sha256_submitted": other, "netlist_matches_report": True}]}], {"sha_full": "c"})
+        self.assertEqual((ds["n_jobs"], ds["n_jobs_matched"], ds["all_match"]), (1, 0, False))
+
+    def test_the_median_of_two_deltas_is_their_mean(self):
+        self.assertEqual(rb.statistics.median(v for v in (0, 10)), 5)
 
 
 class Requalification(unittest.TestCase):
