@@ -2071,7 +2071,7 @@ def record_side(rec: dict, label: str) -> dict:
 
     The runner-side PDK is the record's own ``pdk.fleet_*`` block when it has one; a record written before
     runners stamped their PDK has none, so the stamps are read off the klt reports it committed under
-    ``links.corners_dir`` -- which for klt 0.5.0 runners is no stamp at all, and is then said to be exactly that.
+    ``links.corners_dir`` -- which for runners that predate the stamp is no stamp at all, and is then said to be exactly that.
     """
     pdk = rec.get("pdk") or {}
     pin = pdk.get("pinned_commit") or pdk.get("installed_commit")
