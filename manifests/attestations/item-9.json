@@ -52,7 +52,7 @@
         "role": "testbench",
         "path": "sim/bin/corner-run.py",
         "passed": true,
-        "content_hash": "sha256:237190db90a919a06ef1fe972efe809a842ca5a6d0a3413b0c1361eb1ebf70f8"
+        "content_hash": "sha256:3a9eaadafd2adaf17d1ea0ca4bdbb2ebcae26e063723471f9aa400690c3a535a"
       },
       {
         "check": "present",

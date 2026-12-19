@@ -1164,6 +1164,36 @@ class ArchivedNetlistSnapshot(unittest.TestCase):
                 self.assertIn("--netlist-snapshot", str(ctx.exception))
                 self.assertNothingRan()
 
+    def test_the_predecessor_is_read_from_the_committed_tree_not_the_working_copy(self):
+        pred = self.exp_dir / "records" / f"{OLD_ID}.json"
+        other_snap = self.root / "sim" / "experiment" / "netlist-snapshots" / "20260404-000000-twelve0.spice"
+        other_snap.parent.mkdir(parents=True, exist_ok=True)
+        other_snap.write_text(ARCHIVED_BODY.replace("7k", "12k") + ".end\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "12k snapshot")
+        other_rel = other_snap.relative_to(self.root).as_posix()
+        # (a) working-copy edit of the predecessor's link to point at another committed deck
+        pred.write_text(json.dumps({"links": {"netlist_snapshot": other_rel}}))
+        with self.subTest(case="edited working-copy link"):
+            with self.assertRaises(cr.HarnessError) as ctx:
+                cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                         "--netlist-snapshot", str(other_snap)])
+            self.assertIn("--netlist-snapshot", str(ctx.exception))
+            self.assertNothingRan()
+        # (b) predecessor JSON that exists only in the working copy (untracked / staged)
+        ghost_id = "20260505-000000-ghost00"
+        ghost = self.exp_dir / "records" / f"{ghost_id}.json"
+        ghost.write_text(json.dumps({"links": {"netlist_snapshot": ARCHIVED_SNAPSHOT}}))
+        for staged in (False, True):
+            with self.subTest(case="uncommitted predecessor", staged=staged):
+                if staged:
+                    self.git("add", str(ghost))
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), "--supersedes", ghost_id,
+                             "--netlist-snapshot", str(self.archived)])
+                self.assertIn("not committed", str(ctx.exception))
+                self.assertNothingRan()
+
     def test_dry_run_names_the_archived_source_and_writes_nothing(self):
         with mock.patch("builtins.print") as out:
             rc = cr.main([str(self.exp_dir), "--dry-run", "--supersedes", OLD_ID,

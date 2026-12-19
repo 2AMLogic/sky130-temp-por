@@ -217,15 +217,15 @@ def default_author() -> str:
     return git("config", "user.email") or "unknown"
 
 
-def committed_blob(rel_path: str) -> bytes | None:
-    """The bytes of `rel_path` (relative to the repo root) at HEAD, or None if HEAD lacks it.
+def committed_blob(rel_path: str, rev: str = "HEAD") -> bytes | None:
+    """The bytes of `rel_path` (relative to the repo root) at `rev`, or None if it lacks it.
 
     Reads the commit, not the index or the working copy: a staged or edited file
     must not stand in for what the repository can show.
     """
     try:
         return subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "cat-file", "blob", f"HEAD:{rel_path}"],
+            ["git", "-C", str(REPO_ROOT), "cat-file", "blob", f"{rev}:{rel_path}"],
             capture_output=True,
             timeout=60,
             check=True,
@@ -396,7 +396,7 @@ def resolve_netlist_snapshot(
     archived evidence, so the deck run is the snapshot's bytes at HEAD (not the
     index or working copy), the file must be a `sim/**/netlist-snapshots/*.spice`
     that the working copy still matches, and the record named by `--supersedes`
-    must itself have recorded that snapshot as its netlist -- otherwise the new
+    (read from the same pinned commit) must itself have recorded that snapshot as its netlist -- otherwise the new
     record would attribute the deck to a predecessor that never ran it.
     """
     if not value:
@@ -415,7 +415,15 @@ def resolve_netlist_snapshot(
             f"--netlist-snapshot: {rel} is not a netlist snapshot (expected "
             "sim/<experiment>/netlist-snapshots/<record-id>.spice)"
         )
-    blob = committed_blob(rel.as_posix())
+    # one pinned commit for every Git read below: the snapshot and the predecessor's
+    # record are both read from it, never from the working copy
+    head = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "--verify", "HEAD^{commit}"],
+        capture_output=True, text=True, timeout=60,
+    ).stdout.strip()
+    if not head:
+        raise HarnessError("--netlist-snapshot: cannot resolve HEAD to pin the evidence read")
+    blob = committed_blob(rel.as_posix(), head)
     if blob is None:
         raise HarnessError(
             f"--netlist-snapshot: {rel} is not committed at HEAD; only a committed snapshot "
@@ -431,13 +439,25 @@ def resolve_netlist_snapshot(
             "--netlist-snapshot needs --supersedes <record-id>: the snapshot is the "
             "superseded record's own netlist, and the record says so"
         )
-    pred = exp_dir / "records" / f"{supersedes}.json"
+    pred = exp_dir.resolve() / "records" / f"{supersedes}.json"
     try:
-        recorded = json.loads(pred.read_text())["links"]["netlist_snapshot"]
-    except (OSError, ValueError, KeyError, TypeError):
+        pred_rel = pred.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        raise HarnessError(
+            f"--netlist-snapshot: predecessor record {pred} is outside the repository"
+        ) from None
+    pred_blob = committed_blob(pred_rel, head)
+    if pred_blob is None:
+        raise HarnessError(
+            f"--netlist-snapshot: --supersedes {supersedes} ({pred_rel}) is not committed at "
+            "HEAD; only a committed record can own the snapshot"
+        )
+    try:
+        recorded = json.loads(pred_blob)["links"]["netlist_snapshot"]
+    except (ValueError, KeyError, TypeError):
         raise HarnessError(
             f"--netlist-snapshot: cannot read the netlist snapshot recorded by "
-            f"--supersedes {supersedes} ({pred})"
+            f"--supersedes {supersedes} ({pred_rel} at HEAD)"
         ) from None
     if recorded != rel.as_posix():
         raise HarnessError(
