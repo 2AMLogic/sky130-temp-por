@@ -72,6 +72,24 @@ python3 sim/temp-core-accuracy-mc/run_accuracy_mc.py run --run-id <id> --variant
 python3 sim/temp-core-accuracy-mc/run_accuracy_mc.py compare --run-id <id>
 ```
 
+## Re-running a superseded record like for like
+
+`run --netlist-snapshot <record-id>` ships that record's own committed decks instead of decks
+built from the live `design/netlist/` sources, which may by then be a later circuit revision. A
+`record` snapshot is flat (`netlist-snapshots/<record-id>/<term>[.<process>].spice`); a
+`compare` snapshot keeps each deck under its own deck name (`<record-id>/baseline/`,
+`<record-id>/<variant>/`). Every deck is read from the commit, never the working copy, and
+`record` / `compare` verify the run directory against those bytes before writing anything; the
+record they write must carry `--supersedes <that record-id>`. The record then has an
+`archived_netlist` block, a `Netlist source` line and an `archived_netlist` link.
+
+What a superseding record is to the one it replaces is read off the two records' `.json` twins,
+not stated by a literal: the same `run_id` is a re-grade of the same fleet outputs, anything
+else is a new fleet run whose inputs (N, seed, term list and corner grid, guards, device
+groups) are each set beside the predecessor's, `equal` or `DIFFERS`. Both `.json` twins carry a
+`pdk` block: the recording host's install, every fleet runner's own PDK stamp, how many jobs
+reported one, and `fleet_matches_pin`.
+
 ## Cold start (from a clean checkout)
 
 Prerequisites are machine-level: `ngspice`, the pinned sky130A PDK

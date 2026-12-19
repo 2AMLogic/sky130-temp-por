@@ -203,6 +203,14 @@ and the `.json` twin carries both under `experiment.archived_netlist`
 (`snapshot`, `live_testbench_not_netlisted`); `links.archived_netlist` points
 at the same file. Combine it with `--supersedes <that record-id>`.
 
+`run_accuracy_mc.py` builds one deck per term instead of netlisting one testbench,
+so it carries the same switch in its own layout: `run --netlist-snapshot
+<record-id>` ships that record's committed decks, and `record --supersedes
+<record-id>` / `compare --supersedes <record-id>` verify the run directory
+against those bytes before writing. The record carries `archived_netlist`
+(`snapshot`, `snapshot_record`, `decks_verified`) and a `Netlist source` line;
+see `sim/temp-core-accuracy-mc/README.md`.
+
 ### Re-rendering a record from its twin
 
 `sim/bin/test_record_footer.py` (self-checks workflow) keeps the two halves of

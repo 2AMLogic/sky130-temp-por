@@ -57,13 +57,14 @@ CLIENT_PDK = "open_pdks " + "f" * 40   # what the *client* resolved -- never the
 
 
 class _Pdk:
-    """The four attributes `render_pdk_tools_lines()` reads off corner-run's resolved PDK."""
+    """The attributes `render_pdk_tools_lines()` and `pdk_block()` read off corner-run's resolved PDK."""
 
     def __init__(self, matches_pin=True, installed_commit="a" * 40):
         self.variant = "sky130A"
         self.installed_commit = installed_commit
         self.matches_pin = matches_pin
         self.pin = PIN
+        self.root = Path("<host $PDK_ROOT>")
 
 
 def job_env(engine="47", runner_pdk=RUNNER_PDK, job="klt-sim-dead"):
