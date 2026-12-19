@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""A corner that ran but produced no usable waveform is graded, not crashed on (issue #675).
+
+Under the re-qualified pin the fleet returned `reltol 2e-4` corners whose raw waveform is
+gigabytes and whose JSON waveform is absent.  `load_results()` used to hand `None` to
+`load_wave()` -- a `TypeError` outside its except -- so one such corner aborted the whole
+record.  It is now a `nonconverged` point that names what klt reported, and the per-point
+verdict says "produced no usable waveform" instead of calling it a failure without the
+non-physical signature.
+
+Stdlib only: no SPICE, no PDK, no fleet, no record written.
+
+Run: python3 -I sim/temp-core-startup-solver/test_ungradable_point.py
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import run_solver_sweep as rss  # noqa: E402
+
+COMBO, POINT = "en-high__reltol2e-4", "tt_27c_3.30v"
+PASS = {"status": "pass", "m": {"ptat": 1.4, "ctat": 0.66, "na": 0.66, "nb": 0.66, "isup": 7e-06, "bias_ok": 3.3,
+                                "ptat_settled": 1e-10, "ctat_settled": 1e-10}, "fails": []}
+
+
+def corner(proc, art, status="pass"):
+    return {"process": proc, "temperature_c": 27, "supply_v": {"vset": 3.3}, "status": status, "artifacts": art}
+
+
+class UngradablePointTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        build = Path(tmp.name)
+        self.build = build
+        self.old_build, rss.BUILD = rss.BUILD, build
+        self.addCleanup(setattr, rss, "BUILD", self.old_build)
+        d = build / "run" / COMBO
+        d.mkdir(parents=True)
+        (d / "report.json").write_text(json.dumps({"environment": {"remote": {}}, "corners": [
+            corner("tt", {"waveform": None, "raw_bytes": 3175479697}),
+            corner("ss", None, status="error"),
+            corner("ff", {"waveform": str(d / "missing.json")}),
+        ]}))
+
+    def test_a_corner_without_a_waveform_is_graded_not_crashed(self):
+        pts = rss.load_results(self.build / "run")[COMBO]["points"]
+        self.assertEqual({c: g["status"] for c, g in pts.items()}, {f"{p}_27c_3.30v": "nonconverged" for p in ("tt", "ss", "ff")})
+        self.assertIn("no waveform artifact (klt status pass, raw 3175479697 bytes)", pts[POINT]["reason"])
+        self.assertIn("klt status error", pts["ss_27c_3.30v"]["reason"])
+        self.assertEqual(rss.graded_point(pts[POINT]), {"status": "nonconverged", "reason": pts[POINT]["reason"]})
+
+    def test_the_point_verdict_names_the_ungradable_variants(self):
+        res = {f"{s}__{v}": {"report": None, "points": {}} for s in rss.SCENARIOS for v in rss.VARIANTS}
+        for v in rss.VARIANTS:
+            res[f"en-high__{v}"].update(report={"corners": []}, points={POINT: dict(PASS)})
+        res[COMBO]["points"][POINT] = {"status": "nonconverged", "reason": "waveform unreadable: no waveform artifact"}
+        d = rss.verdict_for_point(POINT, "en-high", res)
+        self.assertEqual((d["verdict"], d["n_pass"]), ("MIXED", 4))
+        self.assertEqual(d["why"], "produced no usable waveform in reltol2e-4; needs a look")
+        res[COMBO]["points"][POINT] = {"status": "fail", "m": {**PASS["m"], "isup": -1e-03}, "fails": ["isup"]}
+        d = rss.verdict_for_point(POINT, "en-high", res)
+        self.assertEqual((d["verdict"], d["n_pass"]), ("SOLVER-ARTIFACT", 4))
+
+
+if __name__ == "__main__":
+    unittest.main()
