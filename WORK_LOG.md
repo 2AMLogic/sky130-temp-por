@@ -10,6 +10,12 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-19
+
+- **PR #684**: test(sim): re-qualify native-device record under open_pdks f6eeac7
+- **Issue #676** (closed): Re-qualify native-device characterization and PNP mismatch under open_pdks f6eeac7
+- **Issue #376** (closed): Self-check: assert every spec/decision-records/DR-*.md is indexed in spec/README.md with its own status
+
 ### 2026-12-17
 
 - **PR #671**: Bump Repo Skills 0.27.8 -> 0.29.20
