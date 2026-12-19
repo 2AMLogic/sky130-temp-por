@@ -868,13 +868,34 @@ def restore_cost_projections(run_id: str, run_dir: Path) -> list[str]:
     return copied
 
 
+def refused_launch(d: Path) -> bool:
+    """A ``--submit-only`` receipt of a launch the fleet refused: it names no job id and klt left its error envelope.
+
+    Nothing is running on the fleet for it, so a retry cannot launch it twice.  klt prints a refusal as
+    its error envelope on stdout (an older klt) or on stderr beside an empty stdout (klt 0.10, once
+    ``--wait-for-capacity`` has run out).  A receipt that names no job id and carries no envelope is of
+    unknown standing -- klt may have died after the fleet took the job -- and is NOT read as refused.
+    """
+    body = _receipt_body(d, "job.json")
+    if body is not None and body.get("job_id"):
+        return False
+    err = (body or {}).get("error")
+    f = d / "klt.stderr"
+    if not err and f.is_file():
+        doc = sim_common._json_document(f.read_text())
+        err = doc.get("error") if isinstance(doc, dict) else None
+    return bool(err)
+
+
 def pending_launches(run_id: str, run_dir: Path) -> list[str]:
     """Jobs launched (``--submit-only``, here or on another host) and not collected: a retry would launch them twice.
 
-    The local receipts are the run directory's own; the launch ledger adds the ones another host launched,
-    unless a report for that job has arrived here since.
+    The local receipts are the run directory's own, minus the launches the fleet refused (``refused_launch``:
+    nothing is in flight for them); the launch ledger adds the ones another host launched, unless a report
+    for that job has arrived here since.
     """
-    pending = [str(p.parent.relative_to(run_dir)) for p in launched_receipts(run_dir) if not (p.parent / "report.json").is_file()]
+    pending = [str(p.parent.relative_to(run_dir)) for p in launched_receipts(run_dir)
+               if not refused_launch(p.parent) and not (p.parent / "report.json").is_file()]
     return sorted(set(pending) | {k for k, s in ledger_jobs(run_id).items() if s["pending"] and not (run_dir / k / "report.json").is_file()})
 
 

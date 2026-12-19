@@ -2335,5 +2335,94 @@ class FrozenDecks(unittest.TestCase):
         self.assertNotIn("deck_source", rb.ledger_read("r1")[0])
 
 
+class RefusedLaunchRetry(unittest.TestCase):
+    """A ``--submit-only`` launch the fleet refused is submitted again by ``--retry-failed``.
+
+    Under a saturated fleet klt 0.10 refuses for capacity with its error envelope on stderr and an EMPTY
+    receipt.  The retry guard used to count every receipt without a report as a launch in flight, so the
+    documented remedy for ``batch_no_capacity`` could never run.  A receipt that names no job id and
+    carries no refusal envelope is of unknown standing and still holds the retry.
+    """
+
+    GI = JobSplit.GI
+    HEAD = "* head\n.options method=gear trtol=50\n"
+    ENVELOPE = json.dumps({"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity", "message": "fleet full"}})
+
+    def setUp(self):
+        self.td = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.td, ignore_errors=True)
+        patcher = mock.patch.object(rb, "HERE", self.td / "here")  # the ledger lives under HERE
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.refuse = True
+        self.calls = []
+
+    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False):
+        self.calls.append(done)
+        d.mkdir(parents=True, exist_ok=True)
+        rb.sim_common._archive_attempt(d)  # as submit_prepared does: an earlier attempt is archived, never overwritten
+        (d / "netlist.spice").write_text(netlist)
+        (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+        jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
+        if self.refuse:  # klt 0.10 after --wait-for-capacity runs out: nothing on stdout, the envelope on stderr
+            (d / "klt.stderr").write_text(f"klt: batch job {jid} submitting to s3://bucket/jobs/{jid}\n" + self.ENVELOPE)
+            (d / "job.json").write_text("")
+            return {"exit": 1, "status": "NO-JSON", "job_id": None}
+        (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid}))
+        return {"exit": 0, "status": "submitted", "job_id": jid}
+
+    def _main(self, argv):
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "HERE", self.td / "here"),
+                      mock.patch.object(rb, "source_state", return_value=self.GI), mock.patch.object(rb, "deck_drift", return_value=[]),
+                      mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), mock.patch.object(rb.cr, "resolve_pdk"),
+                      mock.patch.object(rb.cr, "load_pin"), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD),
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"),
+                      mock.patch.object(rb.sim_common, "submit_prepared", side_effect=self._submit), contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
+            rb.main(argv)
+        return out.getvalue()
+
+    def test_a_refused_launch_is_not_in_flight_and_the_retry_submits_it_again(self):
+        pilots = sorted(j["job"] for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r) if j["pilot"])
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.assertEqual(sorted(self.calls), pilots)  # every launch waited out the fleet and was refused
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["refused"] * 3)
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])  # nothing runs on the fleet for a refused launch
+        self.assertIn("nothing to collect", self._main(["collect", "--run-id", "r1"]))
+        self.refuse = False
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.assertEqual(sorted(self.calls[3:]), pilots)
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["refused"] * 3 + ["launched"] * 3)
+        for j in pilots:
+            att = self.td / "r1" / j.split("__")[0] / j / "attempt1"
+            self.assertEqual((att / "klt.stderr").read_text(), self.refusal_text(j))  # the refusal is kept as the earlier attempt
+            self.assertEqual((att / "job.json").read_text(), "")
+        self.assertEqual(sorted(rb.pending_launches("r1", self.td / "r1")), [f"{j.split('__')[0]}/{j}" for j in pilots])  # now they are in flight
+
+    def refusal_text(self, job):
+        jid = "klt-sim-" + hashlib.sha1(job.encode()).hexdigest()[:12]
+        return f"klt: batch job {jid} submitting to s3://bucket/jobs/{jid}\n" + self.ENVELOPE
+
+    def test_an_older_klt_refusal_on_stdout_is_refused_too(self):
+        d = self.td / "control" / "control__tt_-40c"
+        d.mkdir(parents=True)
+        (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "error", "error": {"code": "batch_no_capacity", "message": "fleet full"}}))
+        self.assertTrue(rb.refused_launch(d))
+        (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-1"}))
+        self.assertFalse(rb.refused_launch(d))  # a launch in flight
+
+    def test_a_receipt_of_unknown_standing_holds_the_retry(self):
+        d = self.td / "control" / "control__tt_-40c"
+        d.mkdir(parents=True)
+        (d / "job.json").write_text("")  # klt died without a word: nobody can say whether the fleet took the job
+        (d / "klt.stderr").write_text("")
+        self.assertFalse(rb.refused_launch(d))
+        (self.td / "r1").mkdir()
+        (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted"}))  # no job id, no error
+        self.assertFalse(rb.refused_launch(d))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
