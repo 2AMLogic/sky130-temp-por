@@ -191,6 +191,18 @@ record, snapshot and corner evidence, and point at the old one via
 testbenches, campaign drivers, `experiment.json` and READMEs are not evidence
 and remain editable.
 
+**Re-running a superseded record whose circuit has since changed.** A
+like-for-like comparison has to change one thing, so
+`corner-run.py --netlist-snapshot sim/<experiment>/netlist-snapshots/<record-id>.spice`
+runs that record's own frozen netlist instead of netlisting the live
+testbench (whose DUT may now be a later circuit revision). Only a committed
+`netlist-snapshots/*.spice` file is accepted. The new record's
+`Netlist provenance` names the archived snapshot, a `Netlist source` line
+names it again together with the live testbench that was *not* netlisted,
+and the `.json` twin carries both under `experiment.archived_netlist`
+(`snapshot`, `live_testbench_not_netlisted`); `links.archived_netlist` points
+at the same file. Combine it with `--supersedes <that record-id>`.
+
 ### Re-rendering a record from its twin
 
 `sim/bin/test_record_footer.py` (self-checks workflow) keeps the two halves of
