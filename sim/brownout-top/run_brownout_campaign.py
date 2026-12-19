@@ -89,6 +89,7 @@ import json
 import os
 import shutil
 import socket
+import statistics
 import subprocess
 import sys
 import threading
@@ -879,12 +880,27 @@ def refused_launch(d: Path) -> bool:
     body = _receipt_body(d, "job.json")
     if body is not None and body.get("job_id"):
         return False
-    err = (body or {}).get("error")
+    envs = []
+    if body is not None and body.get("error"):
+        envs.append(body["error"])
     f = d / "klt.stderr"
-    if not err and f.is_file():
+    if f.is_file():
         doc = sim_common._json_document(f.read_text())
-        err = doc.get("error") if isinstance(doc, dict) else None
-    return bool(err)
+        if isinstance(doc, dict) and doc.get("error"):
+            envs.append(doc["error"])
+    # Only a definitive pre-launch refusal clears the guard; any other envelope (a failure reading the launch
+    # response, a generic submit failure) leaves acceptance unknown, and a retry could launch a second paid job.
+    return bool(envs) and all(_refusal_code(e) in REFUSED_BEFORE_LAUNCH for e in envs)
+
+
+#: klt error codes that mean the fleet took nothing: the submit was turned away before any job existed.
+REFUSED_BEFORE_LAUNCH = frozenset({"batch_no_capacity"})
+
+
+def _refusal_code(err) -> str | None:
+    if isinstance(err, dict):
+        return err.get("code") or err.get("error") or err.get("type")
+    return err if isinstance(err, str) else None
 
 
 def pending_launches(run_id: str, run_dir: Path) -> list[str]:
@@ -1445,7 +1461,17 @@ def cmd_adopt(args) -> int:
     if meta and meta.get("solver_variant") != variant_key:
         raise SystemExit(f"run {args.run_id} was submitted with solver variant '{meta.get('solver_variant')}'; refusing to mix variants in one run")
     variant_of(man, variant_key)
-    source = deck_source_from_args(args) or meta.get("deck_source")
+    explicit = deck_source_from_args(args)
+    # one deck source per run: run.json and every launched/adopted ledger event must agree with it (run.json may be gone)
+    seen = {json.dumps(e.get("deck_source"), sort_keys=True): e.get("deck_source")
+            for e in ledger_read(args.run_id) if e.get("event") in ("launched", "adopted")}
+    recorded = [meta.get("deck_source")] if meta else []
+    recorded += list(seen.values())
+    source = explicit if explicit is not None else (recorded[0] if recorded else None)
+    for prior in recorded:
+        if prior != source:
+            raise SystemExit(f"run {args.run_id} was submitted with {source_text(prior)}; refusing to adopt jobs under {source_text(source)} "
+                             "(one deck source per run)")
     refuse_variant_beside_frozen(source, variant_key)
     ids = sorted(p.name for p in args.job_inputs.iterdir() if p.is_dir()) if args.job_inputs.is_dir() else []
     if not ids:
@@ -1978,14 +2004,15 @@ def deck_provenance(source: dict | None, requests: list[dict], gi: dict) -> dict
         want = row.get("netlist_sha256_reported")
         jobs = q.get("jobs") or [q]
         rows[q["tag"]] = {"predecessor_sha256": want,
-                          "jobs": {j.get("job") or q["tag"]: {"submitted_sha256": j.get("netlist_sha256_submitted"), "netlist_matches_report": j.get("netlist_matches_report")}
+                          "jobs": {j.get("job") or q["tag"]: {"submitted_sha256": j.get("netlist_sha256_submitted"), "netlist_matches_report": j.get("netlist_matches_report"),
+                                                                 "matches_predecessor": want is not None and j.get("netlist_sha256_submitted") == want and j.get("netlist_matches_report") is True}
                                    for j in jobs},
                           "matches": bool(jobs) and all(j.get("netlist_sha256_submitted") == want == row.get("netlist_sha256_submitted")
                                                         and j.get("netlist_matches_report") is True for j in jobs)}
     all_jobs = [j for r in rows.values() for j in r["jobs"].values()]
     return {"kind": "frozen", "record": rid, "predecessor_simulation_commit": (rec.get("run_source") or {}).get("sha_full"),
             "requests": rows, "n_requests": len(rows), "n_requests_matched": sum(r["matches"] for r in rows.values()),
-            "n_jobs": len(all_jobs), "n_jobs_matched": sum(j["netlist_matches_report"] is True for j in all_jobs),
+            "n_jobs": len(all_jobs), "n_jobs_matched": sum(j["matches_predecessor"] for j in all_jobs),
             "all_match": bool(rows) and all(r["matches"] for r in rows.values()),
             "live_tree_differences": deck_drift((rec.get("run_source") or {}).get("sha_full"), gi.get("sha_full"))}
 
@@ -2071,7 +2098,7 @@ def record_side(rec: dict, label: str) -> dict:
 
     The runner-side PDK is the record's own ``pdk.fleet_*`` block when it has one; a record written before
     runners stamped their PDK has none, so the stamps are read off the klt reports it committed under
-    ``links.corners_dir`` -- which for klt 0.5.0 runners is no stamp at all, and is then said to be exactly that.
+    ``links.corners_dir`` -- which for runners that predate the stamp is no stamp at all, and is then said to be exactly that.
     """
     pdk = rec.get("pdk") or {}
     pin = pdk.get("pinned_commit") or pdk.get("installed_commit")
@@ -2148,7 +2175,7 @@ def build_requalification(src_rec: dict, points: list[dict], requests: list[dict
     for k in MEASURED_PATHS:
         ds = sorted((abs(r["delta"][k]), key(r)) for r in both if k in r["delta"])
         if ds:
-            deltas[k] = {"n": len(ds), "median_abs_delta": ds[len(ds) // 2][0], "max_abs_delta": ds[-1][0], "max_abs_at": ds[-1][1]}
+            deltas[k] = {"n": len(ds), "median_abs_delta": statistics.median(v for v, _ in ds), "max_abs_delta": ds[-1][0], "max_abs_at": ds[-1][1]}
     return {"predecessor_record": src_rec.get("record_id"), "predecessor": record_side(src_rec, "predecessor"), "points_compared": len(rows),
             "transition_matrix": matrix, "n_graded_both": len(both),
             "n_verdict_changed": sum(r["verdict_changed"] for r in rows), "verdict_changed": [key(r) for r in rows if r["verdict_changed"]],
@@ -2197,7 +2224,8 @@ def held_constant(src_rec: dict, decks: dict | None, requests: list[dict], run_d
         old = json.loads(shown) if shown is not None else None
     except json.JSONDecodeError:
         old = None
-    return {"decks": None if decks is None else {"frozen_from": decks["record"], "all_match": decks["all_match"], "n_jobs_matched": decks["n_jobs_matched"], "n_jobs": decks["n_jobs"]},
+    return {"decks": None if decks is None else {"frozen_from": decks["record"], "all_match": decks["all_match"], "n_jobs_matched": decks["n_jobs_matched"], "n_jobs": decks["n_jobs"],
+                                                       "is_predecessor": decks["record"] == src_rec.get("record_id")},
             "manifest_sections_identical": None if old is None else {k: old.get(k) == man.get(k) for k in MANIFEST_SECTIONS},
             "requests_identical": request_equivalence(src_rec.get("record_id"), requests, run_dir, man),
             "checker_commits_since_predecessor_grading": commits_touching((src_rec.get("git") or {}).get("sha_full"), REL_CHECKER)}
@@ -2246,7 +2274,10 @@ def render_requalification_md(rq: dict) -> list[str]:
     if hc:
         d = hc.get("decks")
         decks = ("decks netlisted from this tree, not frozen from the predecessor" if d is None else
-                 f"decks frozen from the predecessor's committed snapshots, {d['n_jobs_matched']} of {d['n_jobs']} job(s) byte-identical")
+                 f"decks frozen from the predecessor's committed snapshots, {d['n_jobs_matched']} of {d['n_jobs']} job(s) byte-identical"
+                 if d["frozen_from"] == p["record_id"] else
+                 f"decks frozen from record `{d['frozen_from']}`, NOT the predecessor: {d['n_jobs_matched']} of {d['n_jobs']} job(s) carry the "
+                 f"deck digest of `{d['frozen_from']}`; the PDK is the only variable only to the extent that record's decks equal the predecessor's")
         sec = hc.get("manifest_sections_identical")
         same = None if sec is None else [k for k in MANIFEST_SECTIONS if sec.get(k)]
         manifest = ("manifest sections vs the predecessor's simulation commit: not determinable" if sec is None else
@@ -2912,6 +2943,7 @@ def cmd_selftest(args) -> int:
             raise SystemExit(f"--supersedes {args.supersedes} names a record with no .json twin at {_rel(p)}: a superseded self-test is mapped case by case")
         pred = json.loads(p.read_text())
         old_cases = {c["case"]: c for c in pred.get("cases") or []}
+        dropped = sorted(set(old_cases) - {r["case"] for r in results})  # predecessor cases this run no longer has
         for r in results:
             o = old_cases.get(r["case"])
             r["predecessor_verdict"] = o.get("verdict") if o else None
@@ -2925,6 +2957,7 @@ def cmd_selftest(args) -> int:
                               "git": (pred.get("git") or {}).get("sha"), "n_cases": len(cases),
                               "n_same_verdict": sum(1 for r in results if r["same_verdict"]), "n_changed": sum(1 for r in results if r["same_verdict"] is False),
                               "n_unmapped": sum(1 for r in results if r["same_verdict"] is None),
+                              "n_dropped": len(dropped), "dropped": dropped,
                               "changed": [r["case"] for r in results if r["same_verdict"] is False]}
         head = ["| case | predecessor | expected | got | failure codes | ok |", "|---|---|---|---|---|---|"]
     L = [f"# Record {record_id}", "", f"- **Record ID**: {record_id}", "- **Experiment**: `brownout-top` -- checker self-test",
@@ -2935,7 +2968,8 @@ def cmd_selftest(args) -> int:
         q = doc["predecessor"]
         L.append(f"- **Predecessor** (`supersedes`): `{q['record_id']}` (written {q['timestamp']} by {q['author']} at `{q['git']}`, overall {'PASS' if q['overall_pass'] else 'FAIL'}): "
                  f"its verdict is shown per case below -- {q['n_same_verdict']} of {len(results)} case(s) with the same verdict, {q['n_changed']} changed"
-                 + (f" ({', '.join(q['changed'])})" if q["changed"] else "") + f", {q['n_unmapped']} case(s) of this run the predecessor does not list.")
+                 + (f" ({', '.join(q['changed'])})" if q["changed"] else "") + f", {q['n_unmapped']} case(s) of this run the predecessor does not list, "
+                 f"{q['n_dropped']} predecessor case(s) this run does not have" + (f" ({', '.join(q['dropped'])})" if q["dropped"] else "") + ".")
         L.append("")
     L += head
     for r in results:
