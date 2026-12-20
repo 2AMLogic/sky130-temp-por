@@ -473,6 +473,27 @@ def solver_physical(ck: dict, c: dict | None):
     return physical_state((ck.get("physical") or {}).get("ok"), bool((c or {}).get("coverage_problems")))
 
 
+_SPICE_SCALE = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15}
+
+
+def spice_time(tok: str) -> float:
+    """A SPICE time argument as seconds: a float with an optional scale suffix (``1u``, ``15m``, ``5e-06``, ``1meg``).
+
+    SPICE ignores trailing unit letters after the scale (``1us``); ``meg`` is checked before ``m`` as ngspice does.
+    Raises ValueError for anything else.
+    """
+    m = re.fullmatch(r"([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z]*)", tok.strip())
+    if not m:
+        raise ValueError(f"not a SPICE number: {tok!r}")
+    num, suf = float(m.group(1)), m.group(2).lower()
+    if not suf:
+        return num
+    for key in ("meg", "t", "g", "k", "m", "u", "n", "p", "f"):
+        if suf.startswith(key):
+            return num * _SPICE_SCALE[key]
+    return num  # bare unit letters (s, v, ...) carry no scale
+
+
 def requested_window(man: dict) -> tuple[float | None, float | None, float]:
     """``(tstep, tstop, tstart)`` the archived request asked for (args are ``tstep tstop tstart tmax``).
 
@@ -480,15 +501,15 @@ def requested_window(man: dict) -> tuple[float | None, float | None, float]:
     """
     try:
         parts = frozen_request(man)["analysis"]["args"].split()
-        tstop = float(parts[1])
+        tstop = spice_time(parts[1])
     except (KeyError, IndexError, ValueError, TypeError, SystemExit):
         return None, None, 0.0
     try:
-        tstep = float(parts[0])
+        tstep = spice_time(parts[0])
     except ValueError:
         tstep = None
     try:
-        tstart = float(parts[2]) if len(parts) > 2 else 0.0
+        tstart = spice_time(parts[2]) if len(parts) > 2 else 0.0
     except ValueError:
         tstart = 0.0
     return tstep, tstop, tstart
@@ -521,10 +542,18 @@ def coverage_problems(w: dict, tstop: float | None, tstart: float = 0.0, tstep: 
         else:
             if t[-1] < tstop * (1 - 1e-6):
                 out.append(f"trace ends at {t[-1] * 1e3:.6g} ms, short of the requested {tstop * 1e3:.6g} ms")
-            slack = max(tstep or 0.0, tstop * 1e-6)
-            if t[0] > tstart + slack:
+            if startup_missing(w, tstop, tstart, tstep):
                 out.append(f"trace starts at {t[0] * 1e3:.6g} ms, after the requested window start {tstart * 1e3:.6g} ms (startup samples missing)")
     return out
+
+
+def startup_missing(w: dict, tstop: float | None, tstart: float = 0.0, tstep: float | None = None) -> bool:
+    """True when the saved trace starts later than one sampling step after the requested window start, so the first RESETn
+    transition may be missing and a measured release delay cannot stand for the first release."""
+    t = w.get("time") or []
+    if not t or tstop is None:
+        return False  # no samples / unknown window are reported by coverage_problems, and no delay was measured from nothing
+    return t[0] > tstart + max(tstep or 0.0, tstop * 1e-6)
 
 
 def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool) -> dict:
@@ -574,6 +603,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     rec["n_nodes"] = len(w) - 1
     tstep, tstop, tstart = requested_window(man)
     rec["coverage_problems"] = coverage_problems(w, tstop, tstart, tstep)
+    rec["startup_missing"] = startup_missing(w, tstop, tstart, tstep)
     if rec["coverage_problems"]:
         rec["outcome"] = f"{rec['outcome']} [partial coverage: {'; '.join(rec['coverage_problems'])}]"
     if "resetn" in res:
@@ -756,8 +786,14 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
     tol, band = d["reproduce_rel_tol"], d["band"]
     by = {c["id"]: c for c in cases}
 
-    def delay(c):
+    def raw_delay(c):
+        """The delay as observed, whatever the coverage (kept in the record as raw)."""
         return (c.get("check") or {}).get("release_delay_s") if c else None
+
+    def delay(c):
+        """The delay that may establish reproduction, repeat agreement or a solver comparison: only when the trace covers the
+        start of the window, so the first RESETn release is the one measured."""
+        return None if c and c.get("startup_missing") else raw_delay(c)
 
     def wave(c):
         # a waveform from a cell whose identity is unverified is raw evidence only, never a comparison input
@@ -781,6 +817,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             if prob:
                 x = None  # an unverified identity cannot reproduce or contradict either record
             rep[f"{pdk}__{eng}"] = {"case": c["id"] if c else None, "measured": x is not None, "identity_problems": prob, "release_delay_s": x,
+                                   "raw_release_delay_s": raw_delay(c), "startup_missing": bool((c or {}).get("startup_missing")),
                                    "t_release_s": (c["check"]["resetn"]["t_release_s"]) if x is not None else None,
                                    "ratio_over_predecessor": mult(x, pred["release_delay_s"]),
                                    "ratio_over_successor": mult(x, succ["release_delay_s"]),
@@ -810,7 +847,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             bad = unverified(r, o)  # either run under another identity than submitted: the pair is not a repeat of the same inputs
             dr, do = (None, None) if bad else (delay(r), delay(o))
             out["repeat"][f"{pdk}__{eng}"] = {"case": cid, "first_run": o["id"] if o else None, "measured": dr is not None,
-                                             "identity_problems": bad, "raw_release_delay_s": delay(r),
+                                             "identity_problems": bad, "raw_release_delay_s": raw_delay(r),
                                              "release_delay_s": dr, "rel_vs_first_run": rel(dr, do), "ratio_vs_first_run": mult(dr, do),
                                              "waveform": waveform_identity(wave(r), wave(o)) if (wave(r) and wave(o)) else None,
                                              "waveform_order": [cid, o["id"]]}
@@ -822,10 +859,11 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             c = by.get(cid)
             ck = (c or {}).get("check") or {}
             bad = unverified(c)
-            rows[v] = {"case": cid, "measured": "resetn" in ck and not bad, "identity_problems": bad,
-                       "raw_release_delay_s": ck.get("release_delay_s"),
-                       "release_delay_s": None if bad else ck.get("release_delay_s"),
-                       "t_release_s": None if bad else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
+            nostart = bool((c or {}).get("startup_missing"))  # first transition not covered: observed, but not a comparison input
+            rows[v] = {"case": cid, "measured": "resetn" in ck and not bad and not nostart, "identity_problems": bad,
+                       "raw_release_delay_s": ck.get("release_delay_s"), "startup_missing": nostart,
+                       "release_delay_s": None if bad or nostart else ck.get("release_delay_s"),
+                       "t_release_s": None if bad or nostart else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
                        "coverage_problems": (c or {}).get("coverage_problems") or [],
                        "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
                        "n_release": (ck.get("resetn") or {}).get("n_release"), "n_reassert": (ck.get("resetn") or {}).get("n_reassert"),
@@ -862,8 +900,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                               "predecessor_over_mean": mult(pred["release_delay_s"], sum(xs) / len(xs)) if xs else None,
                               "successor_over_mean": mult(succ["release_delay_s"], sum(xs) / len(xs)) if xs else None}
     every = [{"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"], "release_delay_s": c["check"]["release_delay_s"],
-              "physical": c["check"]["physical"]["ok"]} for c in cases
-             if (c.get("check") or {}).get("release_delay_s") is not None and not c.get("identity_problems")]
+              "physical": solver_physical(c["check"], c)} for c in cases
+             if (c.get("check") or {}).get("release_delay_s") is not None and not c.get("identity_problems") and not c.get("startup_missing")]
     meas = [c for c in cases if (c.get("check") or {}).get("physical")]
     out["physicality"] = {
         "n_cells": len(cases), "n_measured": len(meas),
@@ -903,7 +941,7 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
                               "are unestablished until the cell is re-run under the identity it names")
     missing = [r["case"] for r in rep.values() if not r["measured"]]
     if missing:
-        return "unresolved", (f"reproduction cell(s) {', '.join(missing)} returned no graded release_delay_s (no waveform or no RESETn release), so the "
+        return "unresolved", (f"reproduction cell(s) {', '.join(missing)} returned no graded release_delay_s (no waveform, no RESETn release, or a trace that does not cover the start of the window), so the "
                               f"{'/'.join(d['engines'])} x {'/'.join(d['pdks'])} comparison is incomplete: the exact missing comparison is each named cell against both records")
     pdk_ok = all(r["rel_new_over_old"] is not None and r["rel_new_over_old"] <= tol for r in cmp["pdk_effect"].values())
     pred_ok = all(r["matches_predecessor"] for k, r in rep.items() if k.endswith("__ng46"))

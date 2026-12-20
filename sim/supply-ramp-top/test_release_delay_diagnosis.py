@@ -186,6 +186,57 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(rd.coverage_problems({**full, "time": [5e-7, 1e-3, 15.00726e-3]}, 15.00726e-3, 0.0, 1e-6), [])  # within one step
         self.assertIn("starts at", " ".join(rd.coverage_problems(late, 15.00726e-3)))  # default window starts at zero
 
+    def test_spice_time_suffixes_are_parsed_and_the_archived_request_window_is_read(self):
+        for tok, want in (("1u", 1e-6), ("5e-06", 5e-6), ("15m", 15e-3), ("0.01500726", 0.01500726), ("1meg", 1e6), ("2ns", 2e-9), ("0", 0.0)):
+            self.assertAlmostEqual(rd.spice_time(tok), want, delta=abs(want) * 1e-12)
+        with self.assertRaises(ValueError):
+            rd.spice_time("abc")
+        tstep, tstop, tstart = rd.requested_window(self.man)  # through the actual archived request ("1u 0.01500726 0 5e-06")
+        self.assertEqual((tstep, tstop, tstart), (1e-6, 0.01500726, 0.0))
+
+    def test_one_step_startup_tolerance_comes_from_the_archived_timestep(self):
+        full = {n: [0.0, 1.0, 2.0] for n in rd.rc.PHYS_NODES}
+        tstep, tstop, tstart = rd.requested_window(self.man)
+        ok = {**full, "time": [0.5e-6, 1e-3, tstop]}  # first sample half a step late: within the 1 us timestep
+        self.assertEqual(rd.coverage_problems(ok, tstop, tstart, tstep), [])
+        self.assertFalse(rd.startup_missing(ok, tstop, tstart, tstep))
+        late = {**full, "time": [1e-3, 8e-3, tstop]}
+        self.assertTrue(rd.startup_missing(late, tstop, tstart, tstep))
+
+    def test_a_trace_missing_the_first_release_keeps_its_delay_but_cannot_reproduce_a_record(self):
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        base_cmp, _ = self.run_compare(delays, ids)
+        self.assertEqual(rd.attribute(self.man, base_cmp)[0], "runner_toolchain")
+        cases = cases_from(self.man, delays, ids)
+        target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        target["startup_missing"] = True
+        target["coverage_problems"] = ["trace starts at 1 ms, after the requested window start 0 ms (startup samples missing)"]
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        row = cmp["reproduce"]["new__ng47"]
+        self.assertFalse(row["measured"])
+        self.assertIsNone(row["release_delay_s"])
+        self.assertEqual(row["raw_release_delay_s"], SUCC)  # the observed delay is preserved
+        self.assertEqual(rd.attribute(self.man, cmp)[0], "unresolved")
+        self.assertNotIn(target["id"], [e["case"] for e in cmp["who_reproduces"]["successor"]])
+        solver = cmp["solver"]["ng47"]["variants"]["base"]
+        self.assertFalse(solver["measured"])
+        self.assertEqual(solver["raw_release_delay_s"], SUCC)
+        rep = cmp["repeat"].get("new__ng47")
+        if rep:  # the repeat's own trace is whole, but its first run is cropped: no agreement is claimed
+            self.assertIsNone(rep["rel_vs_first_run"])
+        self.assertEqual(cmp["pdk_effect"]["ng47"]["rel_new_over_old"], None)
+
+    def test_who_reproduces_carries_the_three_state_physicality(self):
+        cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})
+        for c in cases:
+            c["coverage_problems"] = ["saved vectors missing: v(ptat)"]
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        rows = cmp["who_reproduces"]["successor"] + cmp["who_reproduces"]["predecessor"]
+        self.assertTrue(rows)
+        for e in rows:
+            self.assertIsNone(e["physical"])
+
     def test_unknown_physicality_is_unknown_in_json_tables_and_counts_but_a_seen_violation_stays_one(self):
         self.assertIsNone(rd.physical_state(True, True))
         self.assertTrue(rd.physical_state(True, False))
