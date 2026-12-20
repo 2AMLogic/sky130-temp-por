@@ -203,6 +203,17 @@ and the `.json` twin carries both under `experiment.archived_netlist`
 (`snapshot`, `live_testbench_not_netlisted`); `links.archived_netlist` points
 at the same file. Combine it with `--supersedes <that record-id>`.
 
+**A campaign record whose decks live per request.** `corner-run.py`'s
+snapshot is one deck; a fleet campaign such as `sim/por-comparator-thresholds`
+commits one deck and request per sweep rate under
+`netlist-snapshots/<record-id>/`. Its driver's `run --replay-record <id>`
+re-submits those archived decks instead of netlisting the live tree, and
+`record --supersedes <id>` writes a `predecessor` block (deck sha256 each
+runner reports against the archived one, request equivalence, what held, what
+changed, per-corner old / new / delta) that the Markdown renders as a
+Predecessor comparison -- the same one-thing-changes rule, at campaign scope
+(issue #678).
+
 ### Re-rendering a record from its twin
 
 `sim/bin/test_record_footer.py` (self-checks workflow) keeps the two halves of
