@@ -717,7 +717,7 @@ class CorrectBindingTest(unittest.TestCase):
         src["cases"] = [{"id": "case__a", "outcome": "pass"}, {"id": "case__b", "outcome": "pass"}]
         src["links"]["artifact_manifest"] = str(self.tmp / "m.json")
         (self.tmp / "records").mkdir()
-        (self.tmp / "records" / "src.json").write_text(json.dumps(src))
+        (self.tmp / "records" / f"{rd.CORRECTABLE_SOURCE}.json").write_text(json.dumps(src))
         (self.tmp / "m.json").write_text(json.dumps({"entries": list(self.entries.values())}))
         self.put("case__a", self.reports["case__b"])
         self.put("case__b", self.reports["case__a"])
@@ -726,10 +726,24 @@ class CorrectBindingTest(unittest.TestCase):
         rd.cr.git_state = lambda: {"dirty": False, "sha": "abc", "branch": "b"}
         self.addCleanup(lambda: (setattr(rd, "HERE", saved[0]), setattr(rd.evidence_store, "preflight_or_exit", saved[1]),
                                  setattr(rd.cr, "git_state", saved[2])))
-        args = type("A", (), {"from_record": "src", "artifacts": str(self.arts), "supersedes": None, "author": "t"})()
+        args = type("A", (), {"from_record": rd.CORRECTABLE_SOURCE, "artifacts": str(self.arts), "supersedes": None, "author": "t"})()
         with self.assertRaises(SystemExit):
             rd.cmd_correct(args)
-        self.assertEqual(sorted(p.name for p in (self.tmp / "records").iterdir()), ["src.json"])
+        self.assertEqual(sorted(p.name for p in (self.tmp / "records").iterdir()), [f"{rd.CORRECTABLE_SOURCE}.json"])
+
+
+    def test_a_local_or_other_source_record_is_refused_before_anything_is_written(self):
+        (self.tmp / "records").mkdir()
+        src = json.loads((rd.HERE / "records" / f"{rd.LOCAL_RECORD}.json").read_text())
+        (self.tmp / "records" / f"{rd.LOCAL_RECORD}.json").write_text(json.dumps(src))
+        saved = (rd.HERE, rd.evidence_store.preflight_or_exit)
+        rd.HERE, rd.evidence_store.preflight_or_exit = self.tmp, lambda: None
+        self.addCleanup(lambda: (setattr(rd, "HERE", saved[0]), setattr(rd.evidence_store, "preflight_or_exit", saved[1])))
+        args = type("A", (), {"from_record": rd.LOCAL_RECORD, "artifacts": str(self.arts), "supersedes": None, "author": "t"})()
+        with self.assertRaises(SystemExit) as cm:
+            rd.cmd_correct(args)
+        self.assertIn("written for that source only", str(cm.exception))
+        self.assertEqual(sorted(p.name for p in (self.tmp / "records").iterdir()), [f"{rd.LOCAL_RECORD}.json"])
 
 
 class UnmeasuredCellWordingTest(RenderTest):
@@ -774,6 +788,45 @@ class UnmeasuredCellWordingTest(RenderTest):
         self.assertIn("backend not established", rd.backend_summary(rec))
         self.assertNotIn("backend local", rd.backend_summary(rec))
         self.assertTrue(any("returned no report" in x for x in rd.absent_derived(rec)))
+
+    def test_a_report_with_no_corner_is_returned_not_executed_not_measured(self):
+        import tempfile
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            cases = []
+            real = rd.sim_common.load_request_report
+            rd.sim_common.load_request_report = lambda d, r, root: ({"status": "ok", "corners": []}, None)
+            try:
+                for c in rd.build_matrix(man):
+                    if c["id"] == "reproduce__new__ng47__base":
+                        cases.append(rd.load_case(c, run_dir, man, run_dir, False))
+                    else:
+                        cases.append({**c, "outcome": "NOT RUN (fleet-only)", "check": None, "report_loaded": False, "klt_status": None})
+            finally:
+                rd.sim_common.load_request_report = real
+        f = rd.run_facts(cases)
+        self.assertEqual((len(f["confirmed"]), len(f["executed"]), len(f["no_corner"])), (1, 0, 1))
+        cmp = rd.compare(man, cases, self.record()["records"]["predecessor"], self.record()["records"]["successor"])
+        self.assertFalse(cmp["reproduce"]["new__ng47"]["measured"])
+        claim = rd.fill_claim(rd.block(man)["claim"], cases, cmp)
+        disc = rd.fill_claim(rd.block(man)["disclosure"], cases, cmp)
+        self.assertIn("no pin/engine combination executed", claim)
+        self.assertIn("0 of 4 reproduction cell(s) gave a measured release delay", claim)
+        self.assertIn("returned a report with no corner", claim)
+        self.assertIn("0 of the 1 submitted case(s)", disc)
+        rec = self.record()
+        rec["derived_provenance"], rec["cases"], rec["comparison"] = True, cases, cmp
+        txt = " ".join(rd.absent_derived(rec))
+        self.assertIn("`reproduce__new__ng47__base` has no measured release delay", txt)
+        self.assertNotIn("`reproduce__new__ng47__base` was measured", txt)
+
+    def test_all_reports_absent_counts_zero_executions_in_the_claim_and_the_disclosure(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        cases = [{**c, "outcome": "NOT SUBMITTED", "check": None, "report_loaded": False, "klt_status": None} for c in rd.build_matrix(man) if "__new__ng47__" in c["id"]]
+        disc = rd.fill_claim(rd.block(man)["disclosure"], cases)
+        self.assertIn("0 of the 8 submitted case(s)", disc)
+        self.assertIn("8 submitted without corner evidence", disc)
 
     def test_predecessor_and_successor_reproduction_are_stated_separately(self):
         rec = self.record()

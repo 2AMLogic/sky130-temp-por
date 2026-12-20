@@ -72,6 +72,7 @@ END_NODES = (
 )
 CONTEXT_RATES = (1000000.0, 500000.0, 100000.0)
 DIVERGENCE_ENGINES = ("ng46", "ng47")
+CORRECTABLE_SOURCE = "20261220-164824-bfde6b0e-release-delay-diagnosis"  # the one fleet record `correct` has a correction text for
 LOCAL_RECORD = "20261220-134056-ad79c95a-release-delay-diagnosis"  # the record whose local cells ran the ng46 rebuild
 
 
@@ -453,6 +454,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     build = env.get("engine_build") or {}
     rec["klt_status"] = rep.get("status")
     rec["report_loaded"] = True  # a report was read: it is graded on its own identity evidence even if its top-level status is absent
+    rec["corner_read"] = bool(rep.get("corners"))  # a corner entry came back: the only evidence a corner executed (a report with none is not one)
     rec["engine_observed"] = {"version": env.get("engine_version"), "binary": s(str(env.get("ngspice_binary") or "")),
                      "binary_sha256": build.get("binary_sha256"), "version_banner": build.get("version_banner"),
                      "probe": build.get("probe"), "ngspice_init": env.get("ngspice_init"), "host": env.get("engine_host")}
@@ -872,6 +874,16 @@ def case_loaded(c: dict) -> bool:
     return bool(v) if v is not None else c.get("klt_status") is not None
 
 
+def case_executed(c: dict) -> bool:
+    """True only when a report was read AND it carried a corner entry: evidence a corner executed.
+
+    Three separate facts: a report was returned (`case_loaded`), a corner executed (this), a release delay was measured
+    (the graded comparison).  A record written before `corner_read` falls back to the report-read fact.
+    """
+    v = c.get("corner_read")
+    return case_loaded(c) and (bool(v) if v is not None else True)
+
+
 def run_facts(cases: list[dict]) -> dict:
     """What was declared, attempted and confirmed, counted from the recorded cases (never from a declared constant).
 
@@ -883,6 +895,8 @@ def run_facts(cases: list[dict]) -> dict:
     ran = [c for c in cases if c["id"] not in not_run]
     confirmed = [c for c in ran if case_loaded(c)]
     unconfirmed = [c["id"] for c in ran if not case_loaded(c)]
+    executed = [c for c in confirmed if case_executed(c)]
+    no_corner = [c["id"] for c in confirmed if not case_executed(c)]
     by = {}
     for c in confirmed:
         by.setdefault((c.get("pdk_observed") or {}).get("backend") or "not observed", []).append(c["id"])
@@ -891,6 +905,7 @@ def run_facts(cases: list[dict]) -> dict:
     pinned = [c["id"] for c in ran if c.get("submitted_models_pdk_version")]
     stamps = sorted({(c.get("worker_observed") or {}).get("pdk_stamp_text") or "not reported" for c in confirmed if c.get("worker_observed") is not None})
     return {"declared": len(cases), "ran": len(ran), "confirmed": [c["id"] for c in confirmed], "unconfirmed": unconfirmed, "not_run": not_run,
+            "executed": [c["id"] for c in executed], "no_corner": no_corner,
             "by_backend": {k: len(v) for k, v in sorted(by.items())},
             "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps}
 
@@ -899,22 +914,35 @@ def backends_phrase(f: dict) -> str:
     parts = [f"{n} on backend `{k}`" for k, n in f["by_backend"].items()]
     if f["unconfirmed"]:
         parts.append(f"{len(f['unconfirmed'])} with no report read, so neither execution nor backend is established")
+    if f["no_corner"]:
+        parts.append(f"{len(f['no_corner'])} returned a report with no corner, so no execution is established")
     return f"{f['ran']} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'}); {len(f['not_run'])} declared case(s) were NOT RUN"
 
 
-def fill_claim(text: str, cases: list[dict]) -> str:
-    """The manifest claim/disclosure with its run-description placeholders filled from the recorded cases."""
+def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
+    """The manifest claim/disclosure with its run-description placeholders filled from the recorded cases.
+
+    Counts three things apart: submitted, executed (a report with a corner entry) and, when the graded comparison is given,
+    measured (a release delay read off a reproduction cell).
+    """
     f = run_facts(cases)
     combos = {}
     for c in cases:
-        if c["id"] in f["confirmed"]:
+        if c["id"] in f["executed"]:
             combos.setdefault(f"{c['pdk']}/{c['engine']}", []).append(c["id"])
     executed = (f"{len(combos)} of the declared pin/engine combination(s) executed: "
                 + ", ".join(f"{k} ({len(v)} case(s))" for k, v in sorted(combos.items())) if combos else "no pin/engine combination executed")
     if f["unconfirmed"]:
         executed += f" ({len(f['unconfirmed'])} submitted case(s) returned no report and are not counted as executed)"
-    return (text.replace("{run_backends}", backends_phrase(f)).replace("{executed_combos}", executed)
-            .replace("{rerun_scope}", f"the {f['ran']} case(s) listed as run (not the {len(f['not_run'])} listed NOT RUN)"))
+    if f["no_corner"]:
+        executed += f" ({len(f['no_corner'])} submitted case(s) returned a report with no corner and are not counted as executed)"
+    if cmp is not None:
+        m = [r for r in cmp["reproduce"].values() if r["measured"]]
+        executed += f"; {len(m)} of {len(cmp['reproduce'])} reproduction cell(s) gave a measured release delay"
+    unexec = len(f["unconfirmed"]) + len(f["no_corner"])
+    scope = (f"counted as executed here ({len(f['executed'])} of the {f['ran']} submitted case(s); the {len(f['not_run'])} listed NOT RUN"
+             + (f" and the {unexec} submitted without corner evidence" if unexec else "") + " are not counted)")
+    return (text.replace("{run_backends}", backends_phrase(f)).replace("{executed_combos}", executed).replace("{rerun_scope}", scope))
 
 
 def pdk_line(rec) -> str:
@@ -931,14 +959,25 @@ def absent_derived(rec) -> list[str]:
     f = run_facts(rec["cases"])
     out = []
     if f["not_run"]:
-        cells = ("reproduce__old__ng46__base", "reproduce__new__ng47__base")
+        graded = (rec.get("comparison") or {}).get("reproduce") or {}
+        cells = (("reproduce__old__ng46__base", "old__ng46"), ("reproduce__new__ng47__base", "new__ng47"))
+
+        def cell_state(i, k):  # graded comparison first: a returned report is not a measured release delay
+            if i in f["not_run"] or i in f["unconfirmed"]:
+                return "has no measurement"
+            if k in graded:
+                return "was measured" if graded[k]["measured"] else "has no measured release delay (no report, no corner, no release, or unverified identity)"
+            return "was measured" if i in f["executed"] else "has no measurement"
         out.append(f"{len(f['not_run'])} declared case(s) were NOT RUN in this record ({', '.join(f['not_run'])}): the fleet cannot supply their PDK pin and/or engine, "
                    "so every comparison that needs them (pin effect under an engine, engine effect under a pin) is not established here. "
                    "Reproduction of the predecessor record and of the successor record rests on separate base cells: "
-                   + "; ".join(f"`{i}` {'has no measurement' if i in f['not_run'] or i in f['unconfirmed'] else 'was measured'}" for i in cells) + ".")
+                   + "; ".join(f"`{i}` {cell_state(i, k)}" for i, k in cells) + ".")
     if f["unconfirmed"]:
         out.append(f"{len(f['unconfirmed'])} submitted case(s) returned no report ({', '.join(f['unconfirmed'])}): a missing report establishes neither an execution nor its backend, "
                    "so they are counted as attempted, not executed, and are excluded from attribution.")
+    if f["no_corner"]:
+        out.append(f"{len(f['no_corner'])} submitted case(s) returned a report with no corner ({', '.join(f['no_corner'])}): a returned report is not evidence a corner executed, "
+                   "so they are counted as returned, not executed, and are excluded from attribution.")
     bad = [c["id"] for c in rec["cases"] if c.get("identity_problems")]
     if bad:
         out.append(f"{len(bad)} submitted case(s) carry unverified observed identity and are excluded from attribution: {', '.join(bad)}.")
@@ -1224,7 +1263,7 @@ def cmd_record(args) -> int:
         "record_id": record_id, "run_id": args.run_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or cr.default_author(), "supersedes": args.supersedes,
         "cites": {"predecessor": d["predecessor_record"], "successor": d["successor_record"]},
-        "claim": fill_claim(d["claim"], cases), "git": git_info, "point": d["point"], "derived_provenance": True,
+        "claim": fill_claim(d["claim"], cases, cmp), "git": git_info, "point": d["point"], "derived_provenance": True,
         "frozen": {"deck": d["frozen_deck"], "request": d["frozen_request"], "deck_git_blob": d["frozen_deck_git_blob"], "blob_verified": True,
                    "deck_sha256": meta["frozen_deck_sha256"], "request_sha256": meta["frozen_request_sha256"]},
         "records": {"predecessor": pred, "successor": succ},
@@ -1237,7 +1276,7 @@ def cmd_record(args) -> int:
         "run_meta": meta, "variants": d["solver_variants"], "cases": cases, "comparison": cmp,
         "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
         "branch": {"verdict": bverdict, "basis": bbasis}, "record_context": context_points(man),
-        "disclosure": fill_claim(d["disclosure"], cases), "absent_coverage": d["absent_coverage"],
+        "disclosure": fill_claim(d["disclosure"], cases, cmp), "absent_coverage": d["absent_coverage"],
         "links": {"manifest": "sim/supply-ramp-top/experiment.json", "driver": SCRIPT,
                   "predecessor_record": f"sim/supply-ramp-top/records/{d['predecessor_record']}.md",
                   "successor_record": f"sim/supply-ramp-top/records/{d['successor_record']}.md",
@@ -1307,6 +1346,9 @@ def cmd_correct(args) -> int:
     d = block(man)
     if args.supersedes not in (None, args.from_record):
         raise SystemExit("--supersedes: a correction supersedes exactly the record it is made from (--from-record)")
+    if args.from_record != CORRECTABLE_SOURCE:
+        raise SystemExit(f"--from-record: the correction text states what changed from `{CORRECTABLE_SOURCE}` (a fleet record) and is written for that source only; "
+                         f"`{args.from_record}` is refused before anything is written")
     old = json.loads((HERE / "records" / f"{args.from_record}.json").read_text())
     arts = Path(args.artifacts)
     git_info = cr.git_state()
@@ -1323,6 +1365,7 @@ def cmd_correct(args) -> int:
         rep = restored_report(c, arts, source_entries)
         env = rep.get("environment") or {}
         c["report_loaded"] = True
+        c["corner_read"] = bool(rep.get("corners"))
         c["klt_status"] = rep.get("status")
         c["fleet"] = sim_common.fleet_job_fields(rep) if (env.get("backend") or {}).get("resolved") == "batch" else None
         c["worker_observed"] = worker_evidence(rep) if c["fleet"] is not None else None
@@ -1346,7 +1389,7 @@ def cmd_correct(args) -> int:
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json"))
     rec.update({"record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),
                 "supersedes": args.from_record, "git": git_info, "derived_provenance": True, "comparison": cmp,
-                "claim": fill_claim(d["claim"], rec["cases"]), "disclosure": fill_claim(d["disclosure"], rec["cases"]),
+                "claim": fill_claim(d["claim"], rec["cases"], cmp), "disclosure": fill_claim(d["disclosure"], rec["cases"], cmp),
                 "absent_coverage": d["absent_coverage"], "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
                 "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "engines": engine_summary(man, rec["cases"], meta)},
                 "correction": (f"This record supersedes `{args.from_record}`. That record cited `20261220-155641-7ae96ecc-release-delay-diagnosis` as the local run that used the ng46 rebuild, "
