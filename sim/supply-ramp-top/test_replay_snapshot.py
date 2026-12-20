@@ -32,6 +32,7 @@ class CommittedTree:
         self.files = {}
         self.put(f"sim/supply-ramp-top/records/{SRC}.json", json.dumps(
             {"variant": {"name": "as-drawn"}, "links": {"netlist_snapshots": SNAP},
+             "definitions": {"quasi-static": "Half-rate pair. " + campaign.quasi_static_sentence(man)},
              "matrix": {"rates_v_per_s": [r for r, _ in campaign.all_rates(man)]},
              "requests": [{"rate_v_per_s": r, "primary_rate": p} for r, p in campaign.all_rates(man)]}).encode())
         for rate, _ in campaign.all_rates(man):
@@ -155,6 +156,27 @@ class ReducedGridAndRetryTest(unittest.TestCase):
             campaign.load_replay(SRC, None, man)
         self.assertIn("full predecessor matrix", str(cm.exception))
 
+    def test_a_changed_grading_band_is_refused_for_a_replay(self):
+        man = json.loads(json.dumps(self.man))
+        man["grading"]["quasi_static"]["release_delay_ratio_band"] = [0.1, 10]
+        with self.assertRaises(SystemExit) as cm:
+            campaign.load_replay(SRC, None, man)
+        self.assertIn("predecessor's grading parameters", str(cm.exception))
+
+    def test_run_signature_catches_a_matrix_or_grading_change_before_retry_or_record(self):
+        saved = {"signature": campaign.run_signature(self.man)}
+        campaign.verify_run_signature(saved, self.man, "record")  # unchanged: fine
+        dropped = json.loads(json.dumps(self.man))
+        dropped["rates"]["primary_v_per_s"] = [r for r in dropped["rates"]["primary_v_per_s"] if r != 1000]
+        regraded = json.loads(json.dumps(self.man))
+        regraded["grading"]["quasi_static"]["release_delay_ratio_band"] = [0.1, 10]
+        for changed, word in ((dropped, "matrix"), (regraded, "grading")):
+            with self.assertRaises(SystemExit) as cm:
+                campaign.verify_run_signature(saved, changed, "record")
+            self.assertIn(word, str(cm.exception))
+        with self.assertRaises(SystemExit):
+            campaign.verify_run_signature({}, self.man, "record")  # no signature: cannot be checked
+
     def test_retry_takes_the_saved_run_selection_without_repeating_the_flags(self):
         replay = campaign.load_replay(SRC, None, self.man)
         saved = {"variants": ["as-drawn"], "netlist_snapshot": replay}
@@ -230,6 +252,27 @@ class PreparedInputsTest(unittest.TestCase):
     def test_nothing_prepared_means_nothing_to_compare(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIsNone(diag.prepared_mismatch(Path(tmp), "deck\n", {}))
+
+
+class SavedInputsTest(unittest.TestCase):
+    """A case the fleet never reached has nothing on disk; its inputs are checked against the submission-time digest."""
+    DECK, REQ = "deck\n", {"analysis": {"args": "1u 0.015726 0 1e-06"}}
+
+    def _saved(self):
+        import hashlib
+        return {"case_inputs": {"c": {"deck_sha256": hashlib.sha256(self.DECK.encode()).hexdigest(),
+                                      "request_sha256": hashlib.sha256(json.dumps(self.REQ, sort_keys=True).encode()).hexdigest()}}}
+
+    def test_unchanged_inputs_pass(self):
+        self.assertIsNone(diag.saved_inputs_mismatch(self._saved(), "c", self.DECK, self.REQ))
+
+    def test_a_changed_timestep_of_an_unprepared_case_is_refused(self):
+        req = {"analysis": {"args": "1u 0.015726 0 2e-06"}}
+        self.assertIn("request", diag.saved_inputs_mismatch(self._saved(), "c", self.DECK, req))
+        self.assertIn("deck", diag.saved_inputs_mismatch(self._saved(), "c", "other\n", self.REQ))
+
+    def test_a_case_with_no_frozen_digest_is_refused(self):
+        self.assertIn("froze no input digest", diag.saved_inputs_mismatch({}, "c", self.DECK, self.REQ))
 
 
 class WorkerStampTest(unittest.TestCase):

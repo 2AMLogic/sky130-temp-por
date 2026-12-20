@@ -23,7 +23,8 @@ class RecordCrosscheckTest(unittest.TestCase):
                 run = root / "run"
                 probe = run / "crosscheck"
                 probe.mkdir(parents=True)
-                (run / "run.json").write_text(json.dumps({"variants": order}))
+                man = campaign.sim_common.load_manifest(campaign.MANIFEST)
+                (run / "run.json").write_text(json.dumps({"variants": order, "signature": campaign.run_signature(man)}))
                 (probe / "variant.txt").write_text(probed + "\n")
                 fixtures = campaign.HERE / "selftest"
                 local = {"artifacts": {"waveform": str(fixtures / "single_release.wave.json")}}
@@ -35,9 +36,12 @@ class RecordCrosscheckTest(unittest.TestCase):
                     "artifacts": {"waveform": str(fixtures / "double_release.wave.json")},
                 }
                 for variant in order:
-                    rate = run / variant / campaign.rate_tag(1e4)
-                    rate.mkdir(parents=True)
-                    (rate / "report.json").write_text(json.dumps({"corners": [fleet]}))
+                    for r, _ in campaign.all_rates(man):
+                        d = run / variant / campaign.rate_tag(r)
+                        d.mkdir(parents=True)
+                        (d / "netlist.spice").write_text("* deck\n")
+                        (d / "request.json").write_text("{}")
+                    (run / variant / campaign.rate_tag(1e4) / "report.json").write_text(json.dumps({"corners": [fleet]}))
 
                 pdk = SimpleNamespace(variant="sky130A", installed_commit="test", matches_pin=False)
                 tools = {"ngspice": "ngspice-46", "xschem": "test", "python": "test", "platform": "test"}
@@ -83,10 +87,12 @@ class RefusedCampaignRecordTest(unittest.TestCase):
             root = Path(tmp)
             run = root / "run"
             (run).mkdir()
-            (run / "run.json").write_text(json.dumps({"variants": ["as-drawn"]}))
+            (run / "run.json").write_text(json.dumps({"variants": ["as-drawn"], "signature": campaign.run_signature(man)}))
             for rate, _ in campaign.all_rates(man):
                 d = run / "as-drawn" / campaign.rate_tag(rate)
                 d.mkdir(parents=True)
+                (d / "netlist.spice").write_text("* deck\n")
+                (d / "request.json").write_text("{}")
                 (d / "report.json").write_text("")  # klt refused before printing a report
                 (d / "klt.stderr").write_text("batch_no_capacity: fleet vCPU budget exhausted")
             pdk = SimpleNamespace(variant="sky130A", installed_commit="test", matches_pin=False)

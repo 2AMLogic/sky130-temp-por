@@ -212,6 +212,22 @@ def prepared_mismatch(d: Path, deck: str, req: dict) -> str | None:
     return None
 
 
+def saved_inputs_mismatch(saved: dict, case_id: str, deck: str, req: dict) -> str | None:
+    """Why the inputs assembled now differ from the digests frozen when the run was submitted, or None.
+
+    Covers a declared case the fleet never reached (nothing prepared on disk): its solver
+    settings come from today's manifest, so they are compared with the submission-time digest.
+    """
+    want = (saved.get("case_inputs") or {}).get(case_id)
+    if want is None:
+        return "the saved run froze no input digest for this case (it predates input freezing); re-run it rather than resume"
+    if hashlib.sha256(deck.encode()).hexdigest() != want["deck_sha256"]:
+        return "the deck assembled now differs from the deck frozen at submission"
+    if hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest() != want["request_sha256"]:
+        return "the request built now differs from the request frozen at submission"
+    return None
+
+
 def retry_selection(saved: dict, snapshot_arg: str | None, only: list[str] | None, src: str) -> tuple[str | None, list[str]]:
     """The replay source and case ids a ``--retry-failed`` run resumes: the saved run's own.
 
@@ -275,18 +291,28 @@ def cmd_run(args) -> int:
         drift = [k for k, v in bases.items() if k in was and was[k] != hashlib.sha256(v.encode()).hexdigest()]
         if drift:
             raise SystemExit(f"--retry-failed: the frozen base deck for {drift} no longer hashes as the saved run recorded; refusing to resume on different bytes")
-    if retry and snap:
+    if retry:
         bad = {}
         for c in cases:
-            deck, req = case_inputs(man, c, head, bases[c["id"]])
-            why = prepared_mismatch(run_dir / c["id"], deck, req)
+            deck, req = case_inputs(man, c, head, bases.get(c["id"]))
+            why = prepared_mismatch(run_dir / c["id"], deck, req) or saved_inputs_mismatch(saved, c["id"], deck, req)
             if why:
                 bad[c["id"]] = why
         if bad:
             raise SystemExit(f"--retry-failed: refusing to resubmit on inputs that differ from the first attempt's: {bad}")
+    if not retry:
+        # Freeze the fully assembled inputs of EVERY declared case now, including those the fleet
+        # never reaches, so a retry of an unprepared case is checked like one with files on disk.
+        case_digests = {}
+        for c in cases:
+            deck, req = case_inputs(man, c, head, bases.get(c["id"]))
+            case_digests[c["id"]] = {"deck_sha256": hashlib.sha256(deck.encode()).hexdigest(),
+                                     "request_sha256": hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
             "cases": [c["id"] for c in cases], "source_record": src}
+    if not retry:
+        meta["case_inputs"] = case_digests
     if snap:
         meta["netlist_snapshot"] = {"snapshot_record": snap, "snapshot_dir": camp.snapshot_dir_rel(snap),
                                     "base_sha256": {k: hashlib.sha256(v.encode()).hexdigest() for k, v in bases.items()}}

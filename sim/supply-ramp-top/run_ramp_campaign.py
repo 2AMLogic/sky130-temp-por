@@ -83,6 +83,35 @@ def all_rates(man: dict) -> list[tuple[float, float | None]]:
     return out
 
 
+def quasi_static_params(man: dict) -> dict:
+    """The grading inputs that live outside the fleet request: they decide a recorded grade."""
+    q = man["grading"]["quasi_static"]
+    return {"vdd_at_por_raw_rise_tolerance_v": q["vdd_at_por_raw_rise_tolerance_v"],
+            "release_delay_ratio_band": list(q["release_delay_ratio_band"])}
+
+
+def quasi_static_sentence(man: dict) -> str:
+    """The tolerance sentence a record's `definitions` states; also what a replay compares."""
+    q = man["grading"]["quasi_static"]
+    return f"Tolerances: VDD@POR_RAW within {q['vdd_at_por_raw_rise_tolerance_v']} V; delay ratio in {q['release_delay_ratio_band']}."
+
+
+def run_signature(man: dict) -> dict:
+    """What a run freezes at submission about the matrix and the grading, checked again at retry and record."""
+    return {"matrix": [[r, p] for r, p in all_rates(man)], "grading": quasi_static_params(man)}
+
+
+def verify_run_signature(saved: dict, man: dict, what: str) -> None:
+    """Refuse when the manifest's rate matrix or grading parameters changed since the run was submitted."""
+    sig = saved.get("signature")
+    if not sig:
+        raise SystemExit(f"{what}: run.json carries no submission-time matrix/grading signature; it cannot be checked against today's manifest, so re-run it")
+    live = run_signature(man)
+    for k in ("matrix", "grading"):
+        if sig.get(k) != live[k]:
+            raise SystemExit(f"{what}: the manifest's {k} changed since the run was submitted (saved {sig.get(k)}, now {live[k]}); refusing to publish or resume on a different experiment")
+
+
 # --------------------------------------------------------------------------
 # frozen-deck replay (--netlist-snapshot): the like-for-like re-run of one record
 # --------------------------------------------------------------------------
@@ -143,6 +172,12 @@ def load_replay(source_id: str, variants: list[str] | None, man: dict) -> dict:
     live_grid = [(rate_tag(r), rate_tag(p) if p else None) for r, p in all_rates(man)]
     if pred_grid != live_grid or pred_matrix != [t for t, _ in live_grid]:
         raise SystemExit(f"--netlist-snapshot: record {source_id} ran rates/half-rate guards {pred_grid}, but today's manifest declares {live_grid}; a like-for-like replay needs the full predecessor matrix, so a reduced or extended grid is refused")
+    try:
+        pred_qs = pred["definitions"]["quasi-static"]
+    except (KeyError, TypeError):
+        raise SystemExit(f"--netlist-snapshot: cannot read the grading definitions of record {source_id}") from None
+    if not pred_qs.endswith(quasi_static_sentence(man)):
+        raise SystemExit(f"--netlist-snapshot: record {source_id} was graded with `{pred_qs[pred_qs.rfind('Tolerances:'):]}`, but today's manifest grades with `{quasi_static_sentence(man)}`; a like-for-like replay uses the predecessor's grading parameters")
     if variants is None:
         variants = pred_variants
     for v in variants:
@@ -299,6 +334,7 @@ def cmd_run(args) -> int:
             raise SystemExit(f"--retry-failed: {run_dir / 'run.json'} is missing; nothing to resume")
         saved = json.loads((run_dir / "run.json").read_text())
         sel_variants, snap = retry_selection(saved, args.variant, args.netlist_snapshot)
+        verify_run_signature(saved, man, "--retry-failed")
     head = tb_netlist_head(run_dir, pdk) if not args.retry_failed else tb_netlist_head(run_dir / "retry", pdk)
     variants = sel_variants or list(man["variants"])
     replay = None
@@ -325,6 +361,7 @@ def cmd_run(args) -> int:
         "klt_client": sim_common.klt_version(),
         "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
         "work": [[v, r] for v, r in work],
+        "signature": run_signature(man),
     }
     if replay:
         meta["netlist_snapshot"] = replay
@@ -658,11 +695,19 @@ def cmd_record(args) -> int:
     replay = meta.get("netlist_snapshot")
     if replay and args.supersedes != replay["source_record"]:
         raise SystemExit(f"this run replayed the frozen decks of record {replay['source_record']}: record it with --supersedes {replay['source_record']} (append-only: the replay is that record's successor)")
+    verify_run_signature(meta, man, "record")
+    variants = args.variant or meta["variants"]
+    # Every declared (variant, rate) must have been prepared by the run: a rate dropped from the
+    # matrix between submission and recording is caught by the signature above, a missing request
+    # here, so a record can never claim the full matrix over fewer inputs.
+    missing = [f"{v}/{rate_tag(r)}" for v in variants for r, _ in all_rates(man)
+               if not ((run_dir / v / rate_tag(r) / "netlist.spice").is_file() and (run_dir / v / rate_tag(r) / "request.json").is_file())]
+    if missing:
+        raise SystemExit(f"refusing to publish: no prepared deck/request for {missing}; the run did not cover the declared matrix")
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
     git_info = cr.git_state()
     now = datetime.now(timezone.utc)
-    variants = args.variant or meta["variants"]
     follow = Path(args.follow_on_file).read_text().strip() if args.follow_on_file else ""
     xcp = run_dir / "crosscheck" / "report.json"
     out_ids = []
@@ -784,7 +829,7 @@ def cmd_record(args) -> int:
                 "premature": man["grading"]["premature"],
                 "resolution": man["grading"]["resolution"],
                 "physicality": man["grading"]["physicality"],
-                "quasi-static": man["grading"]["quasi_static"]["note"] + f" Tolerances: VDD@POR_RAW within {man['grading']['quasi_static']['vdd_at_por_raw_rise_tolerance_v']} V; delay ratio in {man['grading']['quasi_static']['release_delay_ratio_band']}.",
+                "quasi-static": man["grading"]["quasi_static"]["note"] + " " + quasi_static_sentence(man),
                 "rate/window": man["rates"]["construction"] + " " + man["rates"]["observation_window"],
                 "trace storage": "committed traces are change-triggered (dV>=2 mV on any of VDD/RESETn/POR_RAW/IBIAS, or 1 ms anchor); the transition counts are re-derived from the stored trace and compared with the full-resolution result per point (`stored_trace.agrees_with_full_resolution`).",
             },
