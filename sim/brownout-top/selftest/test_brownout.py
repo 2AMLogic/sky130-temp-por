@@ -2907,6 +2907,76 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertFalse((d / rb.UNRECORDED_NAME).exists())
         self.assertIsNotNone(run)
 
+    # ---- Judge findings on #691 (fifth review): recovery of a run under its original id ----
+
+    def _lost_mark(self, d, **kw):
+        """An in-flight marker of a dead process, as a killed submit leaves it (no receipt beside it)."""
+        for n in ("job.json", "report.json", "klt.stderr"):
+            (d / n).unlink(missing_ok=True)
+        args = {"deck_source": None, "attempt_id": "attempt-1", **kw}
+        rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600, None, self.GI, True,
+                           args["deck_source"], "2026-12-20T01:00:00Z", args["attempt_id"])
+        m = json.loads((d / rb.UNRECORDED_NAME).read_text())
+        m["pid"] = 2 ** 22 + 12345  # not a live process
+        (d / rb.UNRECORDED_NAME).write_text(json.dumps(m))
+
+    def test_a_local_rejection_before_the_fleet_call_leaves_no_attempt_to_recover(self):
+        real = rb.deck_of
+        with mock.patch.object(rb, "deck_of", side_effect=SystemExit("predecessor digest mismatch")):
+            self.mode = "ok"
+            with self.assertRaises(SystemExit):
+                self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.assertEqual(self.calls, [])
+        self.assertEqual(rb.unrecorded_launches(self.td / "r1"), [])  # nothing was marked in flight: nothing reached the fleet
+        self.assertEqual(rb.ledger_read("r1"), [])
+        with mock.patch.object(rb, "deck_of", side_effect=real):  # the corrected deck: the retry reports nothing uncollected and submits once each
+            self._retry()
+        self.assertEqual(len(self.calls), len({c for c in self.calls}))
+        self.assertEqual(len([e for e in rb.ledger_read("r1") if e["event"] == "launched"]), len(self.calls))
+        self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "refused"])
+
+    def test_a_lost_receipt_keeps_the_markers_source_and_deck_source(self):
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        frozen = {"kind": "frozen", "record": "20261010-222529-41bde9f"}
+        self._lost_mark(d, deck_source=frozen)
+        rb.reconcile_unrecorded("r1", self.td / "r1")
+        ev = rb.ledger_read("r1")[-1]
+        self.assertEqual((ev["event"], ev["deck_source"], ev["source"]["sha_full"]), ("refused", frozen, self.GI["sha_full"]))
+        self.assertEqual(ev["attempt_id"], "attempt-1")
+
+    def test_an_interruption_between_the_refusal_and_the_markers_removal_records_it_once(self):
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        self._lost_mark(d)
+        before = len(rb.ledger_read("r1"))
+        with mock.patch.object(Path, "unlink", side_effect=RuntimeError("killed before cleanup")):
+            with self.assertRaises(RuntimeError):
+                rb.reconcile_unrecorded("r1", self.td / "r1")
+        self.assertEqual(len(rb.ledger_read("r1")), before + 1)
+        self.assertTrue((d / rb.UNRECORDED_NAME).exists())
+        rb.reconcile_unrecorded("r1", self.td / "r1")  # the replay finds the attempt's event
+        self.assertEqual(len(rb.ledger_read("r1")), before + 1)
+        self.assertFalse((d / rb.UNRECORDED_NAME).exists())
+        self.assertEqual(len([e for e in rb.ledger_read("r1") if e.get("attempt_id") == "attempt-1"]), 1)
+
+    def test_a_short_write_of_the_marker_keeps_the_previous_complete_one(self):
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        self._lost_mark(d)
+        prior = (d / rb.UNRECORDED_NAME).read_text()
+        real = Path.write_text
+
+        def short(self_, text, *a, **kw):
+            real(self_, text[:12], *a, **kw)  # 12 bytes land, then the disk is full
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(Path, "write_text", short):
+            with self.assertRaises(OSError):
+                rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600,
+                                   {"exit": 0, "status": "submitted", "job_id": "klt-sim-retry-1"}, self.GI, True, None, "2026-12-20T01:00:00Z", "attempt-1")
+        self.assertEqual((d / rb.UNRECORDED_NAME).read_text(), prior)
+        self.assertEqual(sorted(p.name for p in d.glob("*.tmp")), [])
+
     def test_evidence_supplied_later_settles_an_already_recorded_abandonment_once(self):
         self._lost_retry()
         inputs, fid = self._staged()
