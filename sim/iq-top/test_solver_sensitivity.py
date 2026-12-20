@@ -311,14 +311,24 @@ class SplitCampaign(unittest.TestCase):
         self.assertIn("non-finite", p2["reason"])
         self.assertNotIn("onset", p2)
         self.assertEqual(rec["recovery"]["raw_equivalence"], {"corners": 1, "equal": 1, "worst_rel": 0.0, "mismatches": []})
-        self.assertEqual(len(rec["recovery"]["raw_graded"]), 2)
+        self.assertEqual([x["id"] for x in rec["recovery"]["raw_graded"]], [cid(c0)])  # only the successful grade is counted
+        rejected = rec["recovery"]["raw_rejected"]
+        self.assertEqual([(x["id"], x["status"], x["i_total_a"], x["raw_sha256"]) for x in rejected], [(cid(c2), "nonconverged", None, None)])
+        self.assertIn("non-finite", rejected[0]["reason"])
         self.assertEqual(rec["recovery"]["assembled"]["jobs"], {"baseline/split-ff": "klt-sim-a"})
         text = rs.render_md(rec)
         self.assertIn("Re-covered evidence (issue #679)", text)
-        self.assertIn("2 point(s) graded from the runner's ASCII rawfile", text)
+        self.assertIn("1 point(s) graded from the runner's ASCII rawfile", text)
+        self.assertIn("1 more rawfile(s) were refused and stay unknown", text)
+        self.assertIn("Rawfile(s) refused, no grade (unknown, not a measured landing)", text)
+        self.assertIn(hashlib.sha256(raw0.read_bytes()).hexdigest(), text)
+        self.assertIn("`grade_raw` gave the identical grade as the JSON waveform at 1 of 1 corner(s)", text)
         self.assertIn("`baseline/split-ff` -> `klt-sim-a`", text)
         self.assertIn("- Collect history of the run directory (in order; a killed attach is kept", text)
-        self.assertTrue(any("graded from the runner's ASCII rawfile" in a for a in rec["limitations"]))
+        lim = next(a for a in rec["limitations"] if "graded from the runner's ASCII rawfile" in a)
+        self.assertTrue(lim.startswith("1 point(s) are graded"), lim)
+        self.assertIn("1 more rawfile(s) were refused", lim)
+        self.assertIn("1 of 1 corner(s)", lim)
 
     def test_general_retry_recovers_one_split_from_a_later_revision(self):
         self.start_pair()
@@ -479,7 +489,8 @@ class SplitCampaign(unittest.TestCase):
         self.assertFalse(check["corner_id"].startswith("tt_"))
 
 
-    def test_physical_start_recorder_joins_only_target_pairs_and_requires_both_waveforms(self):
+    def prepare_physical_start(self, raw_cid=None, raw_wave=None):
+        """Run the 18-corner physical-start campaign against fixtures; `raw_cid` keeps that corner as a rawfile only."""
         control = rs.physical_start_control(MAN)
         snapshot = rc.REPO_ROOT / control["links"]["netlist_snapshots"] / "baseline.netlist.spice"
         deck = snapshot.read_text()
@@ -527,11 +538,19 @@ class SplitCampaign(unittest.TestCase):
                     wave = {name: values[:20] for name, values in wave.items()}
                 waveform_path = split / f"{cid}.json"
                 corner["artifacts"] = {"waveform": str(waveform_path), "log": str(log)}
-                if cid != "fs_27c_3.30v":
+                if cid == raw_cid:  # klt converted nothing; the job kept the rawfile (issue #679)
+                    raw_path = split / f"{cid}.raw"
+                    rc.sim_common.write_raw_fixture(raw_path, raw_wave(wave) if raw_wave else wave)
+                    corner["artifacts"] = {"raw": str(raw_path), "log": str(log)}
+                elif cid != "fs_27c_3.30v":
                     waveform_path.write_text(json.dumps({"variables": [{"name": k} for k in wave],
                                                          "points": list(zip(*wave.values()))}))
             path.write_text(json.dumps(report))
         del control_traces["ss_27c_2.97v"]
+        return control_traces
+
+    def test_physical_start_recorder_joins_only_target_pairs_and_requires_both_waveforms(self):
+        control_traces = self.prepare_physical_start()
         with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
             record = self.record()
         pairs = record["pairs"]
@@ -553,6 +572,43 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(record["input_errors"], {})
         self.assertIsNone(record["fresh_maximum"])
         self.assertIn("ff_-40c_3.63v", rs.render_md(record))
+
+    def test_physical_start_record_takes_supersedes_and_carries_lineage(self):
+        control_traces = self.prepare_physical_start()
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
+            record = self.record("--supersedes", pred)  # was KeyError: 'original_record'
+        self.assertEqual(record["supersedes"], pred)
+        self.assertEqual(record["links"]["original_record"], "sim/iq-top/records/20261009-191705-df85523.md")
+        self.assertNotIn("recovery", record)
+        self.assertEqual(len(list((self.root / "records").glob("*.md"))), 1)
+
+    def test_physical_start_rawfile_corner_records_its_limitation_without_claiming_equivalence(self):
+        control_traces = self.prepare_physical_start(raw_cid="tt_27c_3.30v")
+        with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
+            record = self.record()  # was KeyError: 'limitations'
+        rec = record["recovery"]
+        self.assertEqual([x["id"] for x in rec["raw_graded"]], ["tt_27c_3.30v"])
+        self.assertEqual(rec["raw_rejected"], [])
+        self.assertIsNone(rec["raw_equivalence"])  # not an assembled run: nothing was compared
+        (limit,) = record["limitations"]
+        self.assertIn("1 point(s) are graded from the runner's ASCII rawfile", limit)
+        self.assertIn("no live equivalence check", limit)
+        self.assertNotIn("`grade_raw` is the same grading", limit)
+        text = rs.render_md(record)
+        self.assertIn("## Limitations (stated, not hidden)", text)
+        self.assertIn("Re-covered evidence (issue #679)", text)
+        self.assertIn("no live equivalence check", text)
+
+    def test_raw_equivalence_statement_follows_the_measured_match_count(self):
+        none = rs.raw_equivalence_statement({"raw_equivalence": None})
+        self.assertIn("no live equivalence check", none)
+        self.assertNotIn("identical grade", none.replace("not shown equal", ""))
+        full = rs.raw_equivalence_statement({"raw_equivalence": {"corners": 2, "equal": 2, "worst_rel": 0.0, "mismatches": []}})
+        self.assertIn("2 of 2 corner(s)", full)
+        part = rs.raw_equivalence_statement({"raw_equivalence": {"corners": 1, "equal": 0, "worst_rel": 0.3, "mismatches": [{}]}})
+        self.assertIn("only 0 of 1", part)
+        self.assertIn("NOT shown equivalent", part)
 
     def test_physical_start_requires_comparable_executed_model_receipts(self):
         control = rs.physical_start_control(MAN)

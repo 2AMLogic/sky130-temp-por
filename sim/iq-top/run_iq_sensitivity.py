@@ -1508,6 +1508,11 @@ def render_physical_start(rec: dict) -> str:
     lines += ["", "The recovered groups identify where changing the initial operating point recovered the settled landing. "
               "A physical start followed by failure leaves the later startup trajectory to explain. "
               "Other unresolved pairs require a measured physical start and comparable waveforms."]
+    lines += citation_lineage_lines(rec)
+    if rec.get("recovery"):
+        lines += recovery_lines(rec["recovery"])
+    if rec.get("limitations"):
+        lines += ["", "## Limitations (stated, not hidden)", *[f"- {a}" for a in rec["limitations"]]]
     lines += sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_sensitivity.py record")
     return "\n".join(lines)
 
@@ -1725,19 +1730,37 @@ def supersession_fields(pred_id: str | None, per_fresh: dict, fresh_names: list[
 def recovery_fields(meta: dict, per_fresh: dict, fresh_names: list[str], raw_check: list | None, supersedes: str | None,
                     tol: float) -> dict | None:
     """How this run re-collected and graded evidence a predecessor lost (issue #679); None for an ordinary campaign."""
-    raw_graded = [{"variant": n, "id": cid, "status": p["status"], "i_total_a": p.get("i_total_a"), "raw_bytes": p.get("raw_bytes"),
-                   "raw_points": p.get("raw_points"), "raw_sha256": p.get("raw_sha256"), "diagnostics": p.get("diagnostics", [])}
+    raw_points = [{"variant": n, "id": cid, "status": p["status"], "i_total_a": p.get("i_total_a"), "raw_bytes": p.get("raw_bytes"),
+                   "raw_points": p.get("raw_points"), "raw_sha256": p.get("raw_sha256"), "reason": p.get("reason", ""),
+                   "diagnostics": p.get("diagnostics", [])}
                   for n in fresh_names for cid, p in sorted(per_fresh[n]["points"].items()) if p.get("graded_from") == "rawfile-stream"]
+    # A rawfile the stream refused (non-finite sample, bad header, ...) yields no settled current and no hash: it is an
+    # unknown with its reason, never a grade (review of #711), so the two are kept in separate lists.
+    raw_graded = [x for x in raw_points if x["i_total_a"] is not None and x["raw_sha256"]]
+    raw_rejected = [x for x in raw_points if x not in raw_graded]
     assembled = meta.get("assembled")
-    if not assembled and not raw_graded:
+    if not assembled and not raw_points:
         return None
     eq = None
     if raw_check:
         bad = [e for e in raw_check if not e["equal"]]
         rels = [e["rel"] for e in raw_check if e.get("rel") is not None]
         eq = {"corners": len(raw_check), "equal": len(raw_check) - len(bad), "worst_rel": max(rels) if rels else None, "mismatches": bad}
-    return {"assembled": assembled, "raw_graded": raw_graded, "raw_equivalence": eq,
+    return {"assembled": assembled, "raw_graded": raw_graded, "raw_rejected": raw_rejected, "raw_equivalence": eq,
             "supersession": supersession_fields(supersedes, per_fresh, fresh_names, tol)}
+
+
+def raw_equivalence_statement(rec: dict) -> str:
+    """What the live check of `grade_raw` against klt's converted corners actually showed, from the measured counts only."""
+    eq = rec.get("raw_equivalence")
+    if not eq:
+        return ("no live equivalence check of `grade_raw` was obtained on this run (no corner had both a klt-converted waveform "
+                "and a kept rawfile), so the rawfile grade is not shown equal to the JSON-waveform grade here")
+    if eq["equal"] == eq["corners"]:
+        return (f"`grade_raw` gave the identical grade as the JSON waveform at {eq['equal']} of {eq['corners']} corner(s) that "
+                "had both (live equivalence above); that is the whole evidence of equivalence")
+    return (f"`grade_raw` gave the identical grade as the JSON waveform at only {eq['equal']} of {eq['corners']} corner(s) that "
+            "had both (live equivalence above, mismatches listed): the rawfile grade is NOT shown equivalent")
 
 
 def recovery_lines(rec: dict) -> list[str]:
@@ -1753,14 +1776,24 @@ def recovery_lines(rec: dict) -> list[str]:
               "- Collect history of the run directory (in order; a killed attach is kept as that split's `attemptN/`, its refusal as its `klt.stderr`):"]
         L += [f"  - `{r.get('split')}`: job {('`' + r['job_id'] + '`') if r.get('job_id') else 'none'}, exit {r.get('exit')}, {r.get('status')}"
               for r in asm.get("results", [])]
-    if raw:
-        L += [f"- **{len(raw)} point(s) graded from the runner's ASCII rawfile** (`graded_from: rawfile-stream`): klt skipped the JSON "
+    rej = rec.get("raw_rejected") or []
+    if raw or rej:
+        L += [f"- **{len(raw)} point(s) graded from the runner's ASCII rawfile** (`graded_from: rawfile-stream`)"
+              + (f"; {len(rej)} more rawfile(s) were refused and stay unknown" if rej else "")
+              + ": klt skipped the JSON "
               "conversion of a rawfile over `options.waveform_max_bytes` (1 GiB; diagnostic `waveform_too_large`), so the rawfile the "
               "job kept was streamed once with bounded memory, every sample validated as `load_wave` + `validate_wave` would, and "
-              "`grade` run on the first points, the settling windows and the last point; each point carries the rawfile's sha256, "
-              "size and point count.",
-              "| variant | point | status | settled I (uA) | raw bytes | raw points |", "|---|---|---|---|---|---|"]
-        L += [f"| {p['variant']} | {p['id']} | {p['status']} | {f_ua(p['i_total_a'])} | {p['raw_bytes']} | {p['raw_points']} |" for p in raw]
+              "`grade` run on the first points, the settling windows and the last point; each graded point carries the rawfile's sha256, "
+              "size and point count."]
+    if raw:
+        L += ["| variant | point | status | settled I (uA) | raw bytes | raw points | raw sha256 |", "|---|---|---|---|---|---|---|"]
+        L += [f"| {p['variant']} | {p['id']} | {p['status']} | {f_ua(p['i_total_a'])} | {p['raw_bytes']} | {p['raw_points']} | `{p['raw_sha256']}` |" for p in raw]
+    if rej:
+        L += [f"- **Rawfile(s) refused, no grade (unknown, not a measured landing)**: {len(rej)}.",
+              "| variant | point | status | reason |", "|---|---|---|---|"]
+        L += [f"| {p['variant']} | {p['id']} | {p['status']} | {str(p.get('reason') or 'no reason recorded')[:200]} |" for p in rej]
+    if raw or rej:
+        L += [f"- **Equivalence of the rawfile-stream grade**: {raw_equivalence_statement(rec)}."]
     if eq:
         worst = f"; worst relative settled-current difference {eq['worst_rel']:.2e}" if eq.get("worst_rel") is not None else ""
         bad = f"; MISMATCHES: {eq['mismatches']}" if eq.get("mismatches") else ""
@@ -2071,7 +2104,8 @@ def cmd_record(args) -> int:
         "links": links,
     }
     if args.supersedes:
-        lineage = citation_lineage(args.supersedes, Path(record["original_record"]).stem)
+        # every record kind carries links["original_record"]; only the full-grid schema repeats it at the top level
+        lineage = citation_lineage(args.supersedes, Path(record.get("original_record") or links["original_record"]).stem)
         if lineage:
             record["citation_lineage"] = lineage
             for rid in sorted(set(lineage["family"]) | set(lineage["corrections"])):
@@ -2080,13 +2114,17 @@ def cmd_record(args) -> int:
     recovery = recovery_fields(meta, per_fresh, fresh_names, raw_check, args.supersedes, tol)
     if recovery:
         record["recovery"] = recovery
-        if recovery["raw_graded"]:
+        raw_n, rej_n = len(recovery["raw_graded"]), len(recovery["raw_rejected"])
+        if raw_n or rej_n:
             gb = sum(p["raw_bytes"] or 0 for p in recovery["raw_graded"]) / 1e9
-            record["limitations"].append(
-                f"{len(recovery['raw_graded'])} point(s) are graded from the runner's ASCII rawfile, not from klt's JSON waveform "
-                f"(klt skipped the conversion over 1 GiB): `grade_raw` is the same grading on the same samples (live equivalence above), "
-                f"but no JSON waveform exists for them in the evidence envelope, and the rawfiles themselves ({gb:.1f} GB) are not "
-                "stored -- each point's `raw_sha256` identifies the bytes in its fleet job's kept artifacts.")
+            # the physical-start schema has no limitations list of its own; its record gets one for this text
+            record.setdefault("limitations", []).append(
+                f"{raw_n} point(s) are graded from the runner's ASCII rawfile, not from klt's JSON waveform "
+                f"(klt skipped the conversion over 1 GiB)"
+                + (f"; {rej_n} more rawfile(s) were refused and stay unknown, not graded" if rej_n else "")
+                + f": {raw_equivalence_statement(recovery)}. No JSON waveform exists for the graded points in the evidence "
+                f"envelope, and the rawfiles themselves ({gb:.1f} GB) are not stored -- each graded point's `raw_sha256` "
+                "identifies the bytes in its fleet job's kept artifacts.")
     rec_dir.mkdir(parents=True, exist_ok=True)
     (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
     (rec_dir / f"{record_id}.md").write_text(render_md(record))
