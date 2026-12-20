@@ -339,6 +339,16 @@ def archived_deck(record_id, term, proc, variant="baseline"):
     return text
 
 
+def stage_fleet_report(d: Path, cdir: Path, tag: str) -> None:
+    """Copy a unit's klt `report.json` -- the runner's own account of what it executed -- verbatim into the
+    staged evidence, when it has one (a refused submit leaves an empty file, which is nothing to store)."""
+    rp = d / "report.json"
+    if not (rp.is_file() and rp.read_text().strip()):
+        return
+    (cdir / "fleet-reports").mkdir(exist_ok=True)
+    (cdir / "fleet-reports" / f"{tag}.report.json").write_bytes(rp.read_bytes())
+
+
 def archived_source(meta):
     """The deck source a run recorded when it was first submitted: its `archived_netlist` block, or None for live decks."""
     return meta.get("archived_netlist") or None
@@ -999,6 +1009,7 @@ def cmd_record(args):
                 tag = t if pr is None else f"{t}.{pr}"
                 (snap / f"{tag}.spice").write_text(sim_common.scrub(nl.read_text(), run_dir, REPO_ROOT))
                 (snap / f"{tag}.request.json").write_text(sim_common.scrub((d / "request.json").read_text(), run_dir, REPO_ROOT))
+            stage_fleet_report(d, cdir, snapshot_tag(t, pr))
         if ent["report"] is None:
             continue
         env0 = ent["report"]["environment"]
@@ -1353,7 +1364,7 @@ def render_md(rec, anal, pdk, prov):
     L += ["## Links", "", f"- driver `sim/{SLUG}/run_accuracy_mc.py`; json twin `records/{rid}.json`; netlists and requests `netlist-snapshots/{rid}/`",
           *([f"- archived netlist snapshot run (the superseded record's own decks): `{rec['links']['archived_netlist']}`"]
             if rec["links"].get("archived_netlist") else []),
-          (f"- raw per-sample values (`samples-<term>.csv`) and nominal points (`nominal_*.log`) are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
+          (f"- raw per-sample values (`samples-<term>.csv`), nominal points (`nominal_*.log`) and each fleet job's own klt report (`fleet-reports/<tag>.report.json`, carrying the runner's PDK stamp and model-library comparison) are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-sample values were produced (every term was refused), so this record has no artifact manifest"),
           f"- **Timestamp**: {rec['timestamp']}", f"- **Author**: {rec['author']}", f"- **Supersedes**: {rec['supersedes'] or '(none)'}"]
     return "\n".join(L)
@@ -1448,6 +1459,7 @@ def cmd_compare(args):
                     tag = t if pr is None else f"{t}.{pr}"
                     (snap / name / f"{tag}.spice").write_text(sim_common.scrub((dd / "netlist.spice").read_text(), d, REPO_ROOT))
                     (snap / name / f"{tag}.request.json").write_text(sim_common.scrub((dd / "request.json").read_text(), d, REPO_ROOT))
+                stage_fleet_report(dd, cdir / name, tag)
             ent = ents[t]
             if ent["report"] is not None:
                 env0 = ent["report"]["environment"]
@@ -1617,6 +1629,7 @@ def render_compare_md(rec, graded, variant, guards, cmp_rows, head, pdk, prov):
           "- The degeneration resistor value is one sizing (about 0.3 V at 27 C, per DR-007 item 2); no optimisation across values was done. DR-007 is not edited; its update belongs to the ratification lane.",
           f"- Statistical resolution: N = {N} per corner (chi-square 95 % interval on a per-corner sigma: about -13 % / +17 % at n = 100); a ratio of two such estimates carries both.", ""]
     L += ["## Links", "", f"- driver `sim/{SLUG}/run_accuracy_mc.py` (`run --variant`, `compare`); json twin `records/{rid}.json`; decks and requests `netlist-snapshots/{rid}/<variant>/`",
+          f"- each fleet job's own klt report (`<variant>/fleet-reports/<tag>.report.json`: the runner's PDK stamp and model-library comparison each job entry of the twin was read from) is in the fleet artifact store, under the manifest below",
           (f"- per-variant samples (`<variant>/samples-<term>.csv`) and nominal points are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-variant samples were produced (every term was refused), so this record has no artifact manifest"),
           f"- **Timestamp**: {rec['timestamp']}", f"- **Author**: {rec['author']}", f"- **Supersedes**: {rec['supersedes'] or '(none)'}"]

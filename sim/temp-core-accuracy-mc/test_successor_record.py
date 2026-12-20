@@ -530,6 +530,19 @@ class RecordPdkBlockTest(_Bench):
                          {"job_id": "klt-sim-a", "region": None, "runner_klt_version": "0.10.0", "state": "done"})
         self.assertEqual(job["runner_pdk"], {"variant": "sky130A", "stamp_text": ON_PIN, "stamp_scope": "executed"})
         self.assertEqual((job["models_lib_comparison"], job["runner_models_lib_sha256"]), ({"status": "match"}, "ab" * 32))
+        staged = b / "store" / "stage" / ram.SLUG / RID / "fleet-reports"
+        self.assertEqual([p.name for p in sorted(staged.iterdir())], ["nominal.report.json"])
+        self.assertEqual((staged / "nominal.report.json").read_bytes(), (run / "nominal" / "report.json").read_bytes())
+
+    def test_a_refused_submit_s_empty_report_stages_nothing(self):
+        b = self.bench()
+        run = b / "build" / "run1"
+        write(run / "run.json", json.dumps(run_json(None)) + "\n")
+        write(run / "none" / "tt" / "report.json", "")
+        write(run / "none" / "ss" / "report.json", json.dumps(report("ss", 3.3, [0])) + "\n")
+        self.record()
+        staged = b / "store" / "stage" / ram.SLUG / RID / "fleet-reports"
+        self.assertEqual([p.name for p in sorted(staged.iterdir())], ["none.ss.report.json"])
 
     def test_without_a_runner_side_comparison_the_line_says_it_has_none(self):
         b = self.bench()
@@ -612,6 +625,9 @@ class CompareSuccessorTest(_Bench):
         self.assertIn("klt compared it with the client's: `match` on 22 of 22 fleet jobs", pdk_line)
         self.assertNotIn("resolves to the pinned open_pdks version", text)
         self.assertIn("fleet engine ngspice-47", next(ln for ln in text.splitlines() if ln.startswith("- **Tools**:")))
+        self.assertEqual(len(list((self.b / "store" / "stage" / ram.SLUG / RID / "baseline" / "fleet-reports").iterdir())), 11)
+        self.assertEqual(len(list((self.b / "store" / "stage" / ram.SLUG / RID / "mirror-degen" / "fleet-reports").iterdir())), 11)
+        self.assertIn("each fleet job's own klt report", text)
         self.assertIn("**new fleet run**, not a re-grade: run id `run1` against the superseded record's `run-of-" + OLD + "`", text)
         self.assertIn("variant `mirror-degen` dimensions (superseded record: {'degen_W': 2, 'degen_L': 660, 'mirror_W_new': 32}, equal)", text)
         self.assertIn("the per-corner grid (5 corners) (superseded record: 5 corners, equal)", text)

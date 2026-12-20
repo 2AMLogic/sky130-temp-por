@@ -116,9 +116,11 @@ python3 sim/temp-core-accuracy-mc/run_accuracy_mc.py record --run-id <id>
 ```
 
 Raw fleet outputs land in the git-ignored `sim/build/temp-core-accuracy-mc/<run id>/`;
-`record` copies what is evidence (scrubbed netlists and requests, per-sample CSVs,
-nominal point logs) into the tracked tree. `record` refuses to overwrite an existing
-record id and refuses a run made from a dirty tree.
+`record` keeps what is evidence: scrubbed netlists and requests in the tracked tree, and
+per-sample CSVs, nominal point logs and each fleet job's own klt `report.json` (the runner's
+PDK stamp and model-library comparison) in the fleet artifact store (`sim/README.md`).
+`record` refuses to overwrite an existing record id and refuses a run made from a dirty
+tree.
 
 ## Layout
 
