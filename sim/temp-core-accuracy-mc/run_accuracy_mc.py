@@ -1292,7 +1292,8 @@ def render_md(rec, anal, pdk, prov):
         L += ["", "## `all`-terms 3 sigma at every PVT corner (PTAT, degC)", "", "| process | supply (V) | n valid / total | untrimmed 3 sigma (worst T) | 1-pt trim 3 sigma (worst T) |", "|---|---|---|---|---|"]
         for (p, v), cs in sorted(anal["all"].items()):
             u, tr = worst_over_T(cs, "ptat", "untrimmed"), worst_over_T(cs, "ptat", "trim1")
-            L.append(f"| {p} | {v:.2f} | {cs['n_valid']} / {cs['n_total']} | {f3(u[0], 2)} (at {u[1]} C) | {f3(tr[0], 2)} (at {tr[1]} C) |")
+            at = lambda w: f"{f3(w[0], 2)} (at {w[1]} C)" if w[1] is not None else "n/a (no valid sample)"
+            L.append(f"| {p} | {v:.2f} | {cs['n_valid']} / {cs['n_total']} | {at(u)} | {at(tr)} |")
     # CTAT
     if "all" in summ_ctat and summ_ctat["all"] and summ_ctat["all"]["untrimmed"]:
         c = summ_ctat["all"]
@@ -1345,7 +1346,11 @@ def render_md(rec, anal, pdk, prov):
             L.append(f"- Liveness `{t}`: pooled untrimmed 3 sigma = {summ[t]['untrimmed']['pooled_worst']:.3g} degC " + ("(nonzero: that term's mismatch is live)" if summ[t]['untrimmed']['pooled_worst'] > 0 else "(**ZERO: term inert**)"))
     fm = next((f["family_mismatch"] for f in fleet.values() if f.get("family_mismatch")), None)
     if fm:
-        L.append("- klt per-family mismatch report: " + "; ".join(f"{x['family']}: active={x['active']}" for x in fm) + ". Families reported `null` (resistor, capacitor) are not curated by klt; the resistor term is confirmed live by the `res` liveness row above rather than by that report.")
+        nulls = [x["family"] for x in fm if x.get("active") is None]
+        res_active = next((x["active"] for x in fm if x["family"] == "resistor"), None)
+        L.append("- klt per-family mismatch report: " + "; ".join(f"{x['family']}: active={x['active']}" for x in fm) + ". "
+                 + (f"Families reported `null` ({', '.join(nulls)}) are not curated by klt; " if nulls else "")
+                 + f"the resistor term is confirmed live by the `res` liveness row above (klt reports its family active={res_active}).")
     xcheck = rec["transient_crosscheck"]
     if xcheck:
         L.append(f"- Operating-point cross-check vs the #86 EN-high `base` transient (`{xcheck['source']}`): nominal DC sweep vs transient final value at the same {xcheck['n_compared']} PVT points ({xcheck['n_skipped']} skipped as not on the physical branch in the transient): worst |dPTAT| = {abs(xcheck['worst_d_ptat_V'][0]):.3g} V at `{xcheck['worst_d_ptat_V'][1]}`, worst |dCTAT| = {abs(xcheck['worst_d_ctat_V'][0]):.3g} V at `{xcheck['worst_d_ctat_V'][1]}`.")

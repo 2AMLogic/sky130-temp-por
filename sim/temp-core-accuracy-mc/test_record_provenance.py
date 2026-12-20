@@ -714,6 +714,28 @@ class RefusedRunAndOfftrendRenderTest(unittest.TestCase):
         md = ram.render_md(rec, anal, _Pdk(), prov)
         self.assertIn(f"Largest |deviation| = 0.42 degC; samples above {ram.OFFTREND_SCAN_DEGC:g} degC: **none**.", md)
 
+    def test_render_md_renders_an_all_excluded_corner_as_no_valid_sample(self):
+        """A corner whose nominal reference failed a guard has no statistic at all: `at None C` is not one."""
+        rec, anal, prov = self._minimal_rec(anal={"all": {("tt", 3.63): self._corner(None), ("ss", 2.97): self._corner(0.0)}})
+        for key, cs in anal["all"].items():
+            cs["stats"] = {("ptat", m, T): {"n": cs["n_valid"], "mean": 0.0, "sd": 0.1, "k3sd": 0.3, "max_abs": 0.1}
+                           for m in ("untrimmed", "trim1") for T in ram.TEMPS if cs["n_valid"]} if cs["n_valid"] else {}
+            cs["n_total"] = 30
+        md = ram.render_md(rec, anal, _Pdk(), prov)
+        self.assertIn("| tt | 3.63 | 0 / 30 | n/a (no valid sample) | n/a (no valid sample) |", md)
+        self.assertIn("| ss | 2.97 | 1 / 30 | 0.30 (at 125 C) | 0.30 (at 125 C) |", md)
+        self.assertNotIn("at None C", md)
+
+    def test_render_md_names_the_families_klt_left_null_and_what_it_says_of_resistors(self):
+        """The list of families klt does not curate is read off the report, not stated: resistor joined the curated set."""
+        rec, anal, prov = self._minimal_rec()
+        rec["fleet"] = {"nominal": {"jobs": {}, "missing_procs": [], "engine_version": "47", "monte_carlo": {}, "family_mismatch": [
+            {"family": "mosfet", "active": True}, {"family": "bipolar", "active": True},
+            {"family": "resistor", "active": True}, {"family": "capacitor", "active": None}]}}
+        md = ram.render_md(rec, anal, _Pdk(), prov)
+        self.assertIn("Families reported `null` (capacitor) are not curated by klt; the resistor term is confirmed live by the `res` liveness row above (klt reports its family active=True).", md)
+        self.assertNotIn("(resistor, capacitor)", md)
+
     def test_render_md_prints_above_threshold_maximum_and_lists_exceedances(self):
         anal = {"pnp": {("tt", 3.3): self._corner(2.75, offtrend=[(3, -2.75)])}}
         rec, anal, prov = self._minimal_rec(anal=anal)
