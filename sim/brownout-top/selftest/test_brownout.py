@@ -3033,6 +3033,64 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.KEY])
         self.assertEqual([k for k, *_ in rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu")], [], "restoring twice changes nothing")
 
+    # -- review of add3640a, item 2: local evidence that already is the adopted job is reconciled with the ledger, once --
+    def test_an_adoption_finishes_when_the_matching_report_already_exists_and_is_idempotent(self):
+        accepted, attached, fid, inputs, d = self._recover_a_lost_blocking_response(("", self.LOST))
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": fid, "state": "done"}}}))
+        args = ("--lost-attempt", str(_bind("r1", self.KEY)["attempt_seq"]), "--attempt-evidence", "log")
+        self._adopt(inputs, *args)
+        job = rb.ledger_jobs("r1")[self.KEY]
+        self.assertEqual((job["fleet_job_id"], job["uncertain"]), (fid, False), "the report's job is now the ledger's current launch")
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], fid, "an attachable receipt exists")
+        self._adopt(inputs, *args)
+        self.assertEqual(sum(1 for e in rb.ledger_read("r1") if e["event"] == "adopted"), 1, "a repeated adoption records nothing twice")
+
+    def test_an_adoption_whose_ledger_append_failed_finishes_on_the_identical_rerun(self):
+        accepted, attached, fid, inputs, d = self._recover_a_lost_blocking_response(("", self.LOST))
+        args = ("--lost-attempt", str(_bind("r1", self.KEY)["attempt_seq"]), "--attempt-evidence", "log")
+        with mock.patch.object(rb, "ledger_append", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            self._adopt(inputs, *args)
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], fid, "the receipt was written before the ledger failed")
+        self.assertIsNone(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"])
+        self._adopt(inputs, *args)
+        job = rb.ledger_jobs("r1")[self.KEY]
+        self.assertEqual((job["fleet_job_id"], job["uncertain"], job["pending"]), (fid, False, True))
+        self._adopt(inputs, *args)
+        self.assertEqual(sum(1 for e in rb.ledger_read("r1") if e["event"] == "adopted"), 1)
+
+    def test_a_blocking_answer_that_named_the_job_but_had_no_corners_is_restored_with_a_receipt(self):
+        accepted, attached, fid, inputs, d = self._recover_a_lost_blocking_response(("", self.LOST))
+        (d / "job.json").unlink(missing_ok=True)
+        self._adopt(inputs, "--lost-attempt", str(_bind("r1", self.KEY)["attempt_seq"]), "--attempt-evidence", "log")
+        (d / "job.json").unlink()
+        (d / "report.json").write_text(json.dumps({"status": "submitted", "environment": {"remote": {"job_id": fid}}}))
+        plan = rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu")
+        self.assertEqual([k for k, *_ in plan], [self.KEY], "a pending job with no receipt and no usable report is restored (restore_apply archives the answer and writes the ledger's receipt)")
+
+    # -- review of add3640a, item 3: an interrupted blocking launch is collected on its own word --
+    def test_a_blocking_launch_that_reports_interrupted_is_not_pending_and_the_replacement_is_adopted(self):
+        n = []
+
+        def klt(cmd):
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            n.append(cmd)
+            jid = f"klt-sim-orig-{len(n)}"
+            state = "interrupted" if "control__tt_-40c" in cmd[2] else "done"
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": jid, "state": state}}}), "")
+        with self._real_submit(klt):
+            self._blocking_run()
+        job = rb.ledger_jobs("r1")[self.KEY]
+        self.assertEqual((job["pending"], (job["interrupted"] or {}).get("basis")), (False, rb.REPORT_BASIS))
+        with self._real_submit(lambda cmd: subprocess.CompletedProcess(cmd, 1, "", json.dumps(
+                {"schema_version": 1, "error": {"command": "sim", "code": "batch_submit_failed", "message": "lost the launch response"}}))):
+            self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--wait-for-capacity", "600"])
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"], "the retry's own lost response is the attempt to settle")
+        rb.reconcile_unrecorded("r1", self.td / "r1")
+        inputs, fid = self._staged()
+        self._adopt(inputs, "--lost-attempt", str(_bind("r1", self.KEY)["attempt_seq"]), "--attempt-evidence", "log")
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], fid, "the replacement was not refused beside the interrupted original")
+
     def test_a_report_of_the_adopted_job_itself_is_never_archived(self):
         accepted, attached, fid, inputs, d = self._recover_a_lost_blocking_response(("", self.LOST))
         (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": fid, "state": "done"}}}))
@@ -3064,6 +3122,40 @@ class LostAttemptDisposition(RetryAfterInterruption):
                 self.assertEqual(len(fleet), 3, "each pilot is submitted exactly once")
                 self.assertFalse(any(j["uncertain"] for j in rb.ledger_jobs(run_id).values()))
                 self.assertEqual(sorted(e["event"] for e in rb.ledger_read(run_id)), ["launched"] * 3)
+
+    def test_an_output_read_failure_after_a_real_child_started_keeps_the_attempt_pending(self):
+        for submit_only in (False, True):
+            run_id = "r-sub" if submit_only else "r-blk"
+            with self.subTest(submit_only=submit_only):
+                accepted = tempfile.NamedTemporaryFile("w+", dir=self.td, delete=False)
+                accepted.close()
+                script = Path(self.td) / f"klt-{run_id}"
+                script.write_text(f'#!/bin/sh\necho accepted >> "{accepted.name}"\necho \'{{"status": "submitted", "job_id": "klt-sim-x"}}\'\n')
+                script.chmod(0o755)
+                real_popen = subprocess.Popen
+
+                class EioPopen(real_popen):
+                    def __init__(self_, cmd, *a, **k):
+                        super().__init__([str(script), *cmd[1:]], *a, **k)
+
+                    def _communicate(self_, *a, **k):  # the read inside the real Popen.communicate
+                        self_.wait()  # the child has run to completion and been accepted
+                        raise OSError(5, "Input/output error")
+
+                def popen(cmd, *a, **k):
+                    return real_popen([str(script), *cmd[1:]], *a, **k)
+                real = rb.sim_common.submit_prepared
+                self._submit = lambda *a, **k: real(*a, **k)
+                argv = ["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, "--pilot", *(["--submit-only"] if submit_only else []), "--wait-for-capacity", "600"]
+                with mock.patch.object(subprocess, "Popen", EioPopen):
+                    self._main(argv)
+                self.assertEqual(len(Path(accepted.name).read_text().split()), 3)
+                self.assertGreaterEqual(len(list((self.td / run_id).glob(f"*/*/{rb.UNRECORDED_NAME}"))), 1,
+                                        "a started child's attempt stays pending")
+                with mock.patch.object(subprocess, "Popen", side_effect=popen):
+                    with self.assertRaises(SystemExit):
+                        self._main(argv[:5] + ["--retry-failed"] + argv[5:])
+                self.assertEqual(len(Path(accepted.name).read_text().split()), 3, "the retry resubmitted a job the fleet already holds")
 
     def test_a_client_that_started_and_then_died_still_holds_its_job(self):
         accepted = []

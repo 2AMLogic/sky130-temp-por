@@ -631,6 +631,13 @@ def ledger_jobs(run_id: str) -> dict:
         if fid in s.get("abandoned", {}):
             cur, fid = None, None
         s["fleet_job_id"] = fid
+        # a blocking launch carries the fleet's final state it was answered with (``collect.state``).  A Spot-reclaimed job it names is
+        # already collected on that word: the same per-job state a later ``collected`` event gives restore, retry and adoption, so the
+        # job is neither pending (a capacity-refused retry may proceed) nor an active job an adoption must refuse to sit beside
+        if fid and fid not in s.get("collected", {}) and cur.get("submit_mode") == "blocking" and (cur.get("collect") or {}).get("state") == "interrupted":
+            s.setdefault("collected", {})[fid] = [{"event": "collected", "seq": cur["seq"], "at_utc": cur["at_utc"], "tag": cur["tag"], "job": cur.get("job"),
+                                                   "fleet_job_id": fid, "state": "interrupted", "report_status": cur["collect"].get("report_status"),
+                                                   "basis": REPORT_BASIS, "derived_from_launch": True}]
         s["pending"] = bool(fid) and fid not in s.get("collected", {})
         last = [e for e in [*s["launches"], *s.get("refused", [])]]
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
@@ -955,6 +962,10 @@ def restore_needed(run_id: str, run_dir: Path, man: dict, variant_key: str | Non
         if (d / UNRECORDED_NAME).is_file():
             continue  # this directory's receipt is a submit the ledger does not hold yet: the older ledger never replaces it
         if not ((d / "job.json").is_file() or (d / "report.json").is_file()) or stale_receipt(d, s):
+            out.append((key, req, job, ev))
+        elif s["pending"] and ev["event"] in LAUNCH_EVENTS and not (d / "job.json").is_file() and not report_of_job(d / "report.json", s["fleet_job_id"]):
+            # a blocking answer that named the job but held no usable report (no corners): the job still needs collecting and there is no receipt
+            # to attach with.  The answer is archived as the attempt it was and the ledger's receipt written beside the regenerated inputs
             out.append((key, req, job, ev))
     return out
 
@@ -1895,8 +1906,32 @@ def cmd_adopt(args) -> int:
             # A blocking submit leaves no receipt, only its own answer (empty, or a generic failure): that report is the lost attempt's, kept
             # in the archive beside the evidence, and never stands in for the adopted job's.  A report that names the adopted job stays
             sim_common._archive_attempt(jd)
-        if (jd / "job.json").is_file() or (jd / "report.json").is_file():
+        own = held == fid or report_of_job(jd / "report.json", fid)  # local evidence that IS the adopted job (an earlier adoption whose ledger write failed)
+        if ((jd / "job.json").is_file() or (jd / "report.json").is_file()) and not own:
             kept.append(f"{key}: {jd.name} already has a receipt or a report here")
+            continue
+        if own:
+            # finish the adoption: reconcile the matching receipt or report with the ledger, once.  The inputs on disk must be the ones adopted
+            for name, text in (("netlist.spice", netlist), ("request.json", _json_text(request))):
+                if (jd / name).is_file() and _sha((jd / name).read_text()) != _sha(text):
+                    raise SystemExit(f"{key}: {jd.name}/{name} differs from the inputs of fleet job {fid} -- refusing to record the adoption over other evidence")
+            jd.mkdir(parents=True, exist_ok=True)
+            (jd / "netlist.spice").write_text(netlist)
+            (jd / "request.json").write_text(_json_text(request))
+            (jd / "fleet-inputs").mkdir(exist_ok=True)
+            shutil.copyfile(nl, jd / "fleet-inputs" / "netlist.cir")
+            shutil.copyfile(rq, jd / "fleet-inputs" / "request.json")
+            receipt = _receipt_body(jd, "job.json") or {"schema_version": 1, "status": "submitted", "job_id": fid, "unit_count": len(job["corners"]),
+                                                       "launched_at": base["launched_at"], "request_sha256": base["fleet_inputs"]["request_sha256"],
+                                                       "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
+            if not (jd / "job.json").is_file():  # a report alone: the receipt `collect` attaches with
+                (jd / "job.json").write_text(_json_text(receipt))
+            adopted_ev = {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
+                          "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": receipt}
+            if source is not None:
+                adopted_ev["deck_source"] = source
+            ledger_append(args.run_id, adopted_ev)
+            adopted.append(f"{key}: {fid} (local receipt or report reconciled with the ledger)")
             continue
         jd.mkdir(parents=True, exist_ok=True)
         (jd / "netlist.spice").write_text(netlist)

@@ -1316,6 +1316,16 @@ def _klt_report_status(stdout: str) -> str:
     return body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
 
 
+def _raised_after_start(exc: BaseException) -> bool:
+    """True when `exc` was raised by a client process that already existed: from `communicate`/`wait` (reading its output, reaping it)."""
+    tb = exc.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_name in ("communicate", "_communicate", "wait", "_wait") and "subprocess" in tb.tb_frame.f_code.co_filename.rsplit("/", 1)[-1]:
+            return True
+        tb = tb.tb_next
+    return False
+
+
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
                     files: dict[str, str] | None = None, submit_only: bool = False, before_launch=None, on_not_started=None) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
@@ -1366,8 +1376,10 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
         before_launch()
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
-    except OSError:
-        if on_not_started is not None:
+    except OSError as exc:
+        # Only a failure to create the process proves nothing reached the fleet.  An OSError raised while reading a started child's output
+        # (or waiting for it) comes from communicate()/wait(): the client existed, so its job may be held and the attempt stays in flight.
+        if on_not_started is not None and not _raised_after_start(exc):
             on_not_started()
         raise
     (d / "klt.stderr").write_text(p.stderr)
