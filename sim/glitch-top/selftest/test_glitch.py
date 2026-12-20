@@ -592,6 +592,70 @@ class Accounting(unittest.TestCase):
                 attach.assert_not_called()
                 self.assertEqual(len(json.loads((run_dir / "run.json").read_text())["collects"]), 1)
 
+    def test_collect_holding_a_request_keeps_a_competing_collect_from_erasing_its_report(self):
+        tag = rg.plan_requests(MAN, A)[0]["tag"]
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            run_dir = build / "run1"
+            (run_dir / tag).mkdir(parents=True)
+            (run_dir / tag / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            ns = mock.Mock(run_id="run1", jobs=2, reattach=False)
+            good = json.dumps({"corners": [{"status": "pass"}]})
+            inner = []
+
+            def attach(d, job_id):
+                # a second ordinary collect starts while the first one is attached: it must stand down, not attach
+                with mock.patch.object(rg.sim_common, "attach_submitted", side_effect=AssertionError("second attach")):
+                    inner.append(rg.cmd_collect(ns))
+                (d / "report.json").write_text(good)
+                return {"job_id": job_id, "exit": 0, "status": "pass"}
+
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg.sim_common, "attach_submitted", side_effect=attach), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rg.cmd_collect(ns), 0)
+            self.assertEqual(inner, [0])
+            self.assertEqual((run_dir / tag / "report.json").read_text(), good)
+            self.assertEqual(len(json.loads((run_dir / "run.json").read_text())["collects"]), 1)
+
+    def test_retry_during_a_collect_leaves_the_replacement_job_collectible(self):
+        tag = rg.plan_requests(MAN, B)[0]["tag"]
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            (run_dir / tag).mkdir()
+            with rg.request_lock(run_dir, tag) as held:
+                self.assertTrue(held)
+                with rg.request_lock(run_dir, tag) as again:  # a retry of the request being collected stands down
+                    self.assertFalse(again)
+                with rg.request_lock(run_dir, rg.plan_requests(MAN, B)[1]["tag"]) as other:  # other requests are independent
+                    self.assertTrue(other)
+            with rg.request_lock(run_dir, tag) as freed:
+                self.assertTrue(freed)
+
+    def test_collect_reads_the_receipt_after_taking_the_lock(self):
+        tag = rg.plan_requests(MAN, B)[0]["tag"]
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            run_dir = build / "run1"
+            (run_dir / tag).mkdir(parents=True)
+            receipt = run_dir / tag / "job.json"
+            receipt.write_text(json.dumps({"job_id": "job-old"}))
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            real = rg.request_lock
+
+            @contextlib.contextmanager
+            def lock_after_retry(rd, t):  # a retry publishes its receipt between the collector's scan and its lock
+                receipt.write_text(json.dumps({"job_id": "job-new"}))
+                with real(rd, t) as held:
+                    yield held
+
+            attached = []
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "request_lock", lock_after_retry), \
+                    mock.patch.object(rg.sim_common, "attach_submitted", side_effect=lambda d, j: attached.append(j) or {"job_id": j, "exit": 0, "status": "pass"}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False)), 0)
+            self.assertEqual(attached, ["job-new"])
+
     def test_collect_refuses_a_blocking_run_an_undeclared_receipt_and_a_missing_run(self):
         with tempfile.TemporaryDirectory() as td:
             build = Path(td)

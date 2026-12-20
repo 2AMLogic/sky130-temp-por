@@ -41,6 +41,7 @@ Append-only: ``record`` and ``selftest`` refuse to overwrite any existing path.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -268,6 +269,24 @@ def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
         if job_id:
             out.append(r["tag"])
     return out
+
+
+@contextlib.contextmanager
+def request_lock(run_dir: Path, tag: str):
+    """Exclusive, non-blocking per-request lock; yields False when another command holds it.
+
+    A ``collect`` holds it from choosing the receipt's job id until its report is published; a retry holds it from
+    deciding the request needs a new job until the new receipt is published.  Without it, a collector that read
+    ``job-old`` could publish the interrupted report beside a retry's ``job-new`` receipt, and two collectors could
+    attach to one job and let the later (failed) attach overwrite the earlier successful report.
+    Independent request tags never share a lock, so they still run in parallel."""
+    with open(run_dir / f".{tag}.request.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
 
 
 def update_run_json(path: Path, mutate) -> dict:
@@ -538,9 +557,20 @@ def _launch_locked(args, man: dict, pdk: dict, run_id: str, run_dir: Path, now: 
     if archived:
         say(f"like-for-like: every request runs the committed netlist of record {pred} ({cls}); the live testbench is not netlisted")
     say(f"run id {run_id}: {len(reqs)} request(s)")
-    results = sim_common.fan_out(
-        lambda r: submit_one(r, head, man, run_dir, args.wait_for_capacity, args.timeout_s, args.submit_only, archived["netlists"][r["tag"]] if archived else None),
-        reqs, args.jobs)
+    def launch(r: dict) -> dict:
+        with request_lock(run_dir, r["tag"]) as held:
+            if not held:
+                say(f"[kept]   {r['tag']}: a collect or another launch holds this request; not launched again")
+                return {"tag": r["tag"], "skipped": "request is being collected or launched by another command"}
+            if args.retry_failed:  # decided again under the lock: a collect may have published a report or a receipt since the selection above
+                rp = run_dir / r["tag"] / "report.json"
+                if pending_launches(run_dir, [r]) or (sim_common.report_usable(rp) and not sim_common.report_interrupted(rp)):
+                    say(f"[kept]   {r['tag']}: collected or launched since the retry was selected; not launched again")
+                    return {"tag": r["tag"], "skipped": "collected or launched by another command since the retry was selected"}
+            return submit_one(r, head, man, run_dir, args.wait_for_capacity, args.timeout_s, args.submit_only,
+                              archived["netlists"][r["tag"]] if archived else None)
+
+    results = sim_common.fan_out(launch, reqs, args.jobs)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def record_launch(data: dict) -> None:
@@ -571,20 +601,34 @@ def cmd_collect(args) -> int:
         d = receipt.parent
         if d.name not in declared:
             raise SystemExit(f"{d.name}: a launch receipt for no declared request of this manifest -- refusing to attach an unknown job")
-        job_id = sim_common.launch_receipt(d)["job_id"]
-        if not job_id:
-            say(f"[skip]   {d.name}: its launch receipt names no job id (the launch was refused)")
-        elif sim_common.report_interrupted(d / "report.json"):
-            say(f"[skip]   {d.name}: the fleet reclaimed this job (Spot interruption, no corner observed); `run --retry-failed` submits it again")
-        elif sim_common.report_usable(d / "report.json") and not args.reattach:
-            say(f"[skip]   {d.name}: already collected (--reattach attaches again)")
-        else:
-            units.append((d, job_id))
+        units.append(d)
     if not units:
         print(f"nothing to collect for run {args.run_id}")
         return 0
-    say(f"attaching to {len(units)} fleet job(s) of run {args.run_id}; klt waits for each, nothing is launched")
-    results = sim_common.fan_out(lambda u: {"tag": u[0].name, **sim_common.attach_submitted(u[0], u[1])}, units, args.jobs, label=lambda u: u[0].name)
+
+    def collect_one(d: Path) -> dict:
+        # receipt selection through report publication happen under the request's lock, and the state is read under it
+        with request_lock(run_dir, d.name) as held:
+            if not held:
+                say(f"[skip]   {d.name}: another collect or a retry holds this request")
+                return {"tag": d.name, "skipped": "held by another collect or retry"}
+            rc = sim_common.launch_receipt(d)
+            job_id = rc["job_id"] if rc else None
+            if not job_id:
+                say(f"[skip]   {d.name}: its launch receipt names no job id (the launch was refused)")
+            elif sim_common.report_interrupted(d / "report.json"):
+                say(f"[skip]   {d.name}: the fleet reclaimed this job (Spot interruption, no corner observed); `run --retry-failed` submits it again")
+            elif sim_common.report_usable(d / "report.json") and not args.reattach:
+                say(f"[skip]   {d.name}: already collected (--reattach attaches again)")
+            else:
+                return {"tag": d.name, **sim_common.attach_submitted(d, job_id)}
+            return {"tag": d.name, "skipped": "nothing to attach"}
+
+    say(f"collecting {len(units)} launched request(s) of run {args.run_id}; klt waits for each, nothing is launched")
+    results = [r for r in sim_common.fan_out(collect_one, units, args.jobs, label=lambda d: d.name) if "skipped" not in r]
+    if not results:
+        print(f"nothing to collect for run {args.run_id}")
+        return 0
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     update_run_json(rp, lambda data: data.setdefault("collects", []).append({"at_utc": stamp, "results": results}))
     print(f"raw outputs: {run_dir}")
