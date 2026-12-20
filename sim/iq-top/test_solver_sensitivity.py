@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import copy
 import argparse
+import errno
+import shutil
 import hashlib
 import json
 import os
@@ -329,6 +331,51 @@ class SplitCampaign(unittest.TestCase):
         self.assertTrue(lim.startswith("1 point(s) are graded"), lim)
         self.assertIn("1 more rawfile(s) were refused", lim)
         self.assertIn("1 of 1 corner(s)", lim)
+
+    def cache_fault_record(self, fault):
+        self.start_pair()
+        d = self.rd / "baseline/split-fs" / rs.STATE / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        c1 = rep["corners"][1]
+        raw1 = self.root / "c1.raw"
+        rc.sim_common.write_raw_fixture(raw1, qc.synth(rs.STATE, c1["supply_v"]["vset"], n=61))
+        c1["artifacts"] = {"raw": str(raw1)}
+        (d / "report.json").write_text(json.dumps(rep))
+        cid = rc.corner_id(c1["process"], c1["temperature_c"], c1["supply_v"]["vset"])
+        cache = d.parent / "grade-cache"  # where the recorder keeps it
+        if fault == "read":  # an entry exists but cannot be read back
+            rc.grade_raw_cached(raw1, cache, cid, rs.STATE, c1["supply_v"]["vset"], MAN)
+            self.assertTrue(list(cache.glob("*.json")))
+        real_write, real_read = Path.write_text, Path.read_text
+
+        def write_text(self_, *a, **k):
+            if fault == "write" and self_.parent.name == "grade-cache":
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_write(self_, *a, **k)
+
+        def read_text(self_, *a, **k):
+            if fault == "read" and self_.parent.name == "grade-cache":
+                raise OSError(errno.EIO, "I/O error")
+            return real_read(self_, *a, **k)
+        with patch.object(Path, "write_text", write_text), patch.object(Path, "read_text", read_text):
+            rec = self.record()
+        pts = rec["points"]["baseline"] if "points" in rec else None
+        pt = next(x for x in (pts.values() if isinstance(pts, dict) else pts) if x["id"] == cid)
+        # the same grade as the direct, uncached one: an infrastructure error is never a rejected waveform
+        direct = qc.grade_raw(raw1, rs.STATE, c1["supply_v"]["vset"], MAN)
+        self.assertFalse(pt.get("invalid_input"))
+        self.assertNotIn("unreadable", pt.get("reason", ""))
+        self.assertEqual(pt.get("graded_from"), "rawfile-stream")
+        self.assertEqual((pt["status"], pt["i_total_a"]), (direct["status"], direct["i_total_a"]))
+        self.assertIsNotNone(pt["i_total_a"])
+        return cache
+
+    def test_a_cache_that_cannot_be_written_keeps_the_valid_rawfile_grade(self):
+        cache = self.cache_fault_record("write")
+        self.assertEqual(list(cache.glob("*.json")) if cache.is_dir() else [], [])  # no truncated entry left behind
+
+    def test_a_cache_that_cannot_be_read_falls_back_to_the_rawfile(self):
+        self.cache_fault_record("read")
 
     def test_unreadable_rawfile_is_kept_as_a_refusal_and_claims_follow_the_recorded_evidence(self):
         self.start_pair()  # an ordinary (not assembled) run: the raw/JSON comparison is not run at all
@@ -1308,6 +1355,58 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual((t3 / "attempt1/klt.stderr").read_text(), refusal)
         self.assertIn("klt-sim-replacement", self.attached)
         self.assertEqual(self.meta("rec3")["assembled"]["jobs"][key], "klt-sim-replacement")
+
+    def refusal_text(self, m):
+        return '{"error": {"code": "batch_no_capacity", "message": "%s"}}\n' % m
+
+    def order_fixture(self):
+        """The predecessor record holds refusals A (earlier) and B (final); returns the key, tag and the shared inputs."""
+        key = "trtol7/split-fs"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {
+            "failed_earlier_attempts": ["refusal A"], "outcome": "klt error (no corners reported): refusal B"}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        return key, tag, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+
+    def test_refusal_order_survives_a_combined_import_and_a_replayed_one(self):
+        key, tag, deck, request = self.order_fixture()
+        good = self.sibling("sib-good", key, deck, request, job="klt-sim-replacement")
+        ad = good / key / "iq-total" / tag / "attempt1"  # the replacement's own later refusal C
+        ad.mkdir()
+        (ad / "klt.stderr").write_text(self.refusal_text("refusal C"))
+        (ad / "report.json").write_text("")
+        def msgs(run):
+            return rs.sim_common.attempt_messages(self.build / run / key / "iq-total" / tag, self.build / run, self.root, cap=10**6)
+        self.assertEqual(rs.main(["assemble", "--run-id", "one", "--from-record", str(self.pred_path), "--from-run", str(good)]), 0)
+        self.assertEqual(msgs("one"), ["refusal A", "refusal B", "refusal C"])
+        # predecessor first, the replacement added afterwards, then the same import repeated: the same sequence
+        self.assertEqual(rs.main(["assemble", "--run-id", "two", "--from-record", str(self.pred_path)]), 0)
+        add = ["assemble", "--add", "--run-id", "two", "--from-record", str(self.pred_path), "--from-run", str(good), "--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(add), 0)
+        self.assertEqual(msgs("two"), ["refusal A", "refusal B", "refusal C"])
+
+    def test_refusal_order_survives_an_incremental_import_of_an_advancing_sibling(self):
+        key, tag, deck, request = self.order_fixture()
+        sib = self.sibling("sib-adv", key, deck, request, refusal=self.refusal_text("refusal A"))
+        d = sib / key / "iq-total" / tag
+        meta = json.loads((sib / "run.json").read_text())
+        meta["provenance"]["testbench_sha256"] = "tb"  # a sibling alone must name the whole campaign identity
+        (sib / "run.json").write_text(json.dumps(meta))
+        def msgs(run):
+            return rs.sim_common.attempt_messages(self.build / run / key / "iq-total" / tag, self.build / run, self.root, cap=10**6)
+        self.assertEqual(rs.main(["assemble", "--run-id", "inc", "--from-run", str(sib)]), 0)  # current outcome: A
+        # the sibling moves on: A and B archived, C current
+        for n, m in ((1, "refusal A"), (2, "refusal B")):
+            (d / f"attempt{n}").mkdir()
+            (d / f"attempt{n}/klt.stderr").write_text(self.refusal_text(m))
+            (d / f"attempt{n}/report.json").write_text("")
+        (d / "klt.stderr").write_text(self.refusal_text("refusal C"))
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "inc", "--from-run", str(sib)]), 0)
+        self.assertEqual(msgs("inc"), ["refusal A", "refusal B"])  # history in the source's order; C is current
+        self.assertEqual((self.build / "inc" / key / "iq-total" / tag / "klt.stderr").read_text(), self.refusal_text("refusal C"))
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "inc", "--from-run", str(sib)]), 0)  # a repeat changes nothing
+        self.assertEqual(msgs("inc"), ["refusal A", "refusal B"])
 
     def test_committed_e12_record_yields_its_splits_with_the_hash_check(self):
         rec = json.loads((RECORDS / "20261219-212441-5ef33d12-solver-sensitivity.json").read_text())

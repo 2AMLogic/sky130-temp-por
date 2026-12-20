@@ -2057,6 +2057,8 @@ def cmd_assemble(args) -> int:
             return (not args.variant or s["variant"] in args.variant) and (not args.process or s["process"] in args.process)
         # applied while loading, before merging: an unselected split's two jobs must not block recovering a selected one
         sources = [s for s in sources if selected(s)]
+    for s in sources:  # one ordered event list per source: its archived attempts oldest first, then its latest outcome
+        s["events"] = [*({"files": a, "src": src} for a, src in zip(s["attempts"], s["attempt_src"])), *s.get("finals", [])]
     merged: dict[str, dict] = {}
     for s in sources:  # a sibling run's split fills the record's own gap (job id); two jobs for one split is an error
         old = merged.get(s["key"])
@@ -2067,13 +2069,12 @@ def cmd_assemble(args) -> int:
             raise SystemExit(f"split {s['key']} appears in two sources, both with a job")
         base, other = (s, old) if (s["job_id"] and not old["job_id"]) else (old, s)
         out = dict(base)
-        # every refusal is history of the split, whichever source supplies the job: all kept, in source order
-        out["attempts"] = [*old["attempts"], *s["attempts"]]
-        out["attempt_src"] = [*old["attempt_src"], *s["attempt_src"]]
-        out["finals"] = [*old.get("finals", []), *s.get("finals", [])]  # the latest is the split's current outcome
+        # every refusal is history of the split, whichever source supplies the job: all kept, each source's events in
+        # their own order, sources in the order given (a source's standing outcome stays ahead of the next source's events)
+        out["events"] = [*old["events"], *s["events"]]
         merged[s["key"]] = out
     sources_all = sources
-    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["attempts"] or merged[k].get("finals")]
+    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["events"]]
     if not sources:
         raise SystemExit("no split request found in the given sources")
     for s in sources_all:  # every contributing source, merged or not: its saved inputs, its own recorded hashes and the split's expected ones agree
@@ -2147,40 +2148,45 @@ def cmd_assemble(args) -> int:
         for mark in d.glob(f"attempt*/{IMPORT_MARK}"):
             ident = mark.read_text()
             imported[ident] = imported.get(ident, 0) + 1
-        cur_mark = d / CURRENT_MARK  # the outcome this import left as the split's current one counts as imported too
+        cur_ident = None  # the outcome this import left as the split's current one: it stands at its own place in the order
+        cur_mark = d / CURRENT_MARK
         if cur_mark.is_file():
             if (d / "report.json").is_file() or (d / "klt.stderr").is_file():
-                imported[cur_mark.read_text()] = imported.get(cur_mark.read_text(), 0) + 1
+                cur_ident = cur_mark.read_text()
             else:
                 cur_mark.unlink()
-        finals = s.get("finals") or []
-        history = list(zip(s["attempts"], s["attempt_src"]))
-        history += [(_final_files(f, current=False), f["src"]) for f in finals[:-1]]
+        events = s.get("events") or []
         seen: dict[str, int] = {}
-        for attempt, src in history:
-            ident = _import_ident(s["key"], src, attempt)
+        for k, ev in enumerate(events):
+            is_current = not s["job_id"] and k == len(events) - 1  # with no job the latest outcome is the split's current one
+            files = _final_files(ev, current=is_current)
+            ident = _import_ident(s["key"], ev["src"], files)
             seen[ident] = seen.get(ident, 0) + 1
+            if cur_ident == ident and seen[ident] == imported.get(ident, 0) + 1:
+                # this event is the outcome already standing: it is history once a later event follows, archived in its own place
+                if not is_current:
+                    _archive_current(d)
+                    cur_ident = None
+                continue
             if seen[ident] <= imported.get(ident, 0):
+                continue
+            if is_current:
+                # the newer outcome supersedes the one standing: that one is history now
+                _archive_current(d)
+                cur_ident = None
+                for name, text in files.items():
+                    (d / name).write_text(text)
+                cur_mark.write_text(ident)
                 continue
             # each refusal archived as its own attemptN/, the shape `attempt_messages` reads (before any attach)
             ad = sim_common._next_attempt(d)
             tmp = d / f".import-{ad.name}"
             shutil.rmtree(tmp, ignore_errors=True)
             tmp.mkdir()
-            for name, text in attempt.items():
+            for name, text in files.items():
                 (tmp / name).write_text(text)
             (tmp / IMPORT_MARK).write_text(ident)
             tmp.rename(ad)
-        if finals:
-            # the latest outcome the source holds is the split's CURRENT one, in full, until a job replaces it
-            files = _final_files(finals[-1], current=not s["job_id"])
-            ident = _import_ident(s["key"], finals[-1]["src"], files)
-            seen[ident] = seen.get(ident, 0) + 1
-            if seen[ident] > imported.get(ident, 0):
-                _archive_current(d)  # the newer outcome supersedes the one standing: that one is history now
-                for name, text in files.items():
-                    (d / name).write_text(text)
-                cur_mark.write_text(ident)
         if s["job_id"]:
             _archive_current(d)  # an outcome this import left standing is replaced by the job: history, once (attach archives any other)
             return sim_common.attach_submitted(d, s["job_id"])

@@ -139,7 +139,7 @@ passed but whose waveform klt could not convert are graded from the rawfiles the
 same fleet jobs kept (`graded_from: rawfile-stream`): none is `ok` -- 8 `non-physical-branch`,
 7 `unsettled`. (2) The 18 of `trtol7/fs` and `reltol2e-4/ff` come from two fresh fleet jobs
 (`trtol7/fs` `klt-sim-9e756442f374`, `reltol2e-4/ff` `klt-sim-073d621c2599`) that the fleet accepted on
-2026-12-20 after refusing the splits (`batch_no_capacity`) seven times on 2026-12-19 and
+2026-12-20 after refusing the splits (`batch_no_capacity`) eight times on 2026-12-19 and
 twice more on 2026-12-20; 12 of them grade from klt's JSON waveform and
 6 needed the rawfile grade too. Across the record 21 points
 (1.2-8.2 GB rawfiles, 83 GB in all) are graded from rawfiles:
@@ -157,8 +157,9 @@ submitted with decks byte-identical to the campaign's recorded ones. Cite
 `20261219-224000-5ef33d12-correction` (E10) and
 `20261219-224001-5ef33d12-solver-sensitivity-correction` (E12),
 `20261220-075729-5ef33d12-correction` and `20261220-080706-5ef33d12-correction` (the last two correct
-the record's timestamps: none of its 15 jobs has a recorded submission time); the record lists all
-four in its citation lineage.
+the record's timestamps: none of its 15 jobs has a recorded submission time); the record's
+`citation_lineage` lists the two 2026-12-19 corrections, and the 2026-12-20 `080706` correction names the
+four-record citation chain.
 
 `--dut-revision` / `--dut-sha256`: `crosscheck` and `run --retry-failed` bind to the
 DUT the run recorded; a run from before `dut_source` existed declines a revision

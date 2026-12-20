@@ -548,7 +548,8 @@ def grade_raw_cached(rawp: Path, cache_dir: Path, cid: str, state: str, vf: floa
     mtime, the grading inputs (state, supply, the manifest) and the bytes of the two grading modules,
     so a re-downloaded file, a changed manifest or a changed checker grades again.  The returned dict
     carries the reduced waveform under ``_reduced`` for the caller; nothing is cached for a rawfile
-    that could not be read.
+    that could not be read.  A cache that cannot be read or written only costs a re-grade: the
+    grade is returned either way.
     """
     st = rawp.stat()
     key = {"path": str(rawp), "size": st.st_size, "mtime_ns": st.st_mtime_ns, "state": state, "vf": vf,
@@ -558,14 +559,20 @@ def grade_raw_cached(rawp: Path, cache_dir: Path, cid: str, state: str, vf: floa
     if cf.is_file():
         try:
             cached = json.loads(cf.read_text())
-        except json.JSONDecodeError:
+        except (ValueError, OSError):  # corrupt or unreadable cache: grade the rawfile again (a cache is never evidence)
             cached = None
         if isinstance(cached, dict) and cached.get("key") == key and isinstance(cached.get("grade"), dict):
             return {**cached["grade"], "_reduced": cached["reduced"]}
     reduced: dict = {}
     g = qc.grade_raw(rawp, state, vf, man, reduced=reduced)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cf.write_text(json.dumps({"key": key, "grade": g, "reduced": reduced}, default=float))
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cf.write_text(json.dumps({"key": key, "grade": g, "reduced": reduced}, default=float))
+    except OSError:  # e.g. ENOSPC: the grade is already computed; failing to cache it must not reject the waveform
+        try:
+            cf.unlink()  # never leave a truncated entry behind
+        except OSError:
+            pass
     return {**g, "_reduced": reduced}
 
 
