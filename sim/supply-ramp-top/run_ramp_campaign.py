@@ -701,7 +701,7 @@ def render_md(rec: dict) -> str:
     L.append("  - Temperature: " + ", ".join(f"{cr.fmt_temp(x)} C" for x in m["temperature_c"]))
     L.append("  - Supply (final): " + ", ".join(f"{v:.2f} V" for v in m["supply_v"]))
     L.append("  - Ramp rates (V/s, EXPLORATORY): " + ", ".join(f"{r:g}" for r in m["rates_v_per_s"]) + "  (each primary paired with its half-rate guard)")
-    L.append(f"  - {m['n_points']} point(s) declared, {m['n_points_with_waveform']} with a retrieved waveform, {m['n_points_error']} without (reported as ERROR below)")
+    L.append(f"  - {m['n_points']} point(s) declared; {m['n_points_returned']} returned a corner result ({m['n_points_with_waveform']} with a retrieved waveform, {m['n_points_error']} returned corner ERROR, listed below); {m['n_points_no_result']} have no returned result (their request was refused or returned no report -- a fleet gap, not a simulation error; see Per-request fleet submissions)")
     L.append("  - Full declared rate x PVT matrix; no subset.")
     L.append("- **Statistical convention**: N/A (corner-matrix check)")
     L.append("")
@@ -718,12 +718,15 @@ def render_md(rec: dict) -> str:
     L.append("## Result summary by rate")
     L.append("| rate (V/s) | points | outcomes | transition verdicts | failure codes / error classes | nonphysical-node points |")
     L.append("|---|---|---|---|---|---|")
-    for tag, s in rec["summary"].items():
+    # the JSON twin is written with sorted keys, so order rates as the points were run, not as keyed
+    tag_order = list(dict.fromkeys(p["rate_tag"] for p in rec["points"]))
+    for tag in tag_order:
+        s = rec["summary"][tag]
         L.append(f"| {s['rate_v_per_s']:g} | {s['n']} | {s['outcome']} | {s['transition_verdict']} | {s['fail_codes']} | {s['nonphysical']} |")
     L.append("")
     L.append("## Per-point results")
     L.append("Columns: transition verdict / overall; n_rel = RESETn releases (V_IH), n_re = re-asserts, t_rel = release time (V_IH crossing), VDD@raw = supply when POR_RAW crossed V_MID, delay = POR_RAW->RESETn (V_MID) delay, IBIAS step = IBIAS change across the release, swings = IBIAS reversals > 5 mV after POR_RAW rises.")
-    for tag in rec["summary"]:
+    for tag in tag_order:
         pts = [p for p in rec["points"] if p["rate_tag"] == tag]
         L.append("")
         L.append(f"### rate {pts[0]['rate_v_per_s']:g} V/s" + (f" (half-rate guard of {pts[0]['primary_rate']:g})" if pts[0]["primary_rate"] else ""))
@@ -889,6 +892,10 @@ def cmd_record(args) -> int:
             }
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, pts, res["requests"])
         pdk_d.update(fleet_pdk)
+        # The host engine's version says nothing about where the grid ran: a run whose every
+        # request was refused ran nothing.  Execution is evidenced per request (`requests`) and
+        # per point (`fleet_ngspice`), so the host field states only the host's own version.
+        tools_d["ngspice"] = sim_common.host_tool_versions()["ngspice"] + " (host; not evidence of where, or whether, the grid ran -- see `requests` and `fleet_ngspice`)"
         if replay:
             tools_d["xschem_note"] = replay_xschem_note(*reports_returned(res["requests"]))
         # A run whose every request was refused stages no report bytes: record the per-rate
@@ -924,7 +931,9 @@ def cmd_record(args) -> int:
                 "rates_v_per_s": [r for r, _ in all_rates(man)],
                 "n_points": len(all_rates(man)) * 45,
                 "n_points_with_waveform": n_wave,
-                "n_points_error": len(pts) - n_wave + (len(all_rates(man)) * 45 - len(pts)),
+                "n_points_returned": len(pts),
+                "n_points_error": sum(1 for p in pts if p["outcome"] == "ERROR"),
+                "n_points_no_result": len(all_rates(man)) * 45 - len(pts),
                 "is_subset": False,
                 "subset_reason": None,
             },

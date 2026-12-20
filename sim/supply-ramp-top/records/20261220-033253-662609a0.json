@@ -292,7 +292,9 @@
  "matrix": {
   "is_subset": false,
   "n_points": 360,
-  "n_points_error": 45,
+  "n_points_error": 0,
+  "n_points_no_result": 45,
+  "n_points_returned": 315,
   "n_points_with_waveform": 315,
   "process": [
    "tt",
@@ -36444,7 +36446,7 @@
   "fleet_note": "client/runner klt skew accepted with batch.runner_version_check=warn; the runner ignores options.ngspice_init so a netlist-carried `set ng_nomodcheck` is used",
   "fleet_runner_klt": "0.10.0",
   "klt_client": "klt 0.10.8.dev231+g8dc62a87db67",
-  "ngspice": "ngspice-47 : Circuit level simulation program (host; the grid ran on the fleet)",
+  "ngspice": "ngspice-47 : Circuit level simulation program (host; not evidence of where, or whether, the grid ran -- see `requests` and `fleet_ngspice`)",
   "platform": "Linux 7.0.0-1018-aws x86_64",
   "python": "3.12.3",
   "xschem": "XSCHEM V3.4.7",

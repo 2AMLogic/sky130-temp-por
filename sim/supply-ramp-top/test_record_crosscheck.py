@@ -159,6 +159,17 @@ class RefusedReplayRecordTest(unittest.TestCase):
             self.assertIn("unconfirmed", record["tools"]["xschem_note"])
             self.assertIn("no request returned a report", markdown)
             self.assertIn("Deck submitted** (0 of 8", markdown)
+            # a run that executed nothing must not claim the grid ran on the fleet
+            for text in (record["tools"]["ngspice"], markdown):
+                self.assertNotIn("the grid ran on the fleet", text)
+            self.assertEqual(record["tools"]["ngspice"].split(" (host;")[0], "ngspice-46")
+            # declared / returned-with-ERROR / no-result are distinct counts (360 declared, none returned)
+            m = record["matrix"]
+            self.assertEqual((m["n_points"], m["n_points_returned"], m["n_points_error"], m["n_points_no_result"]), (360, 0, 0, 360))
+            self.assertEqual(len(record["points"]), 0)
+            self.assertIn("360 point(s) declared; 0 returned a corner result", markdown)
+            self.assertIn("360 have no returned result", markdown)
+            self.assertNotIn("reported as ERROR below", markdown)
 
 
 if __name__ == "__main__":
