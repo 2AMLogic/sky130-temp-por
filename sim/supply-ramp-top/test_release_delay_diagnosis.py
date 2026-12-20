@@ -272,6 +272,94 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual((verdict, "reproduce__old__ng47__base" in basis), ("unresolved", True))
 
 
+class ObservedIdentityTest(unittest.TestCase):
+    """Attribution counts a cell only if klt's OBSERVED identity matches what the cell was submitted with."""
+
+    def setUp(self):
+        self.man = copy.deepcopy(rd.sim_common.load_manifest(rd.MANIFEST))
+        # the fleet routing is exercised on a manifest that enables it; the committed manifest decides whether a run uses it
+        rd.block(self.man)["batch_cells"] = {"pdk": "new", "engine": "ng47", "wait_for_capacity_s": 600, "max_in_flight": 4}
+        d = rd.block(self.man)
+        self.pred = {"release_delay_s": PRED, "t_release_s": PRED + 34e-6}
+        self.succ = {"release_delay_s": SUCC, "t_release_s": SUCC + 82e-6}
+        self.meta = {"identities": {"pdks": {k: {"models_lib_sha256": f"lib-{k}"} for k in d["pdks"]},
+                                    "engines": {k: {"binary_sha256": f"bin-{k}"} for k in d["engines"]}},
+                     "case_inputs": {}}
+        self.delays = {c["id"]: (PRED if c["engine"] == "ng46" else SUCC) for c in rd.build_matrix(self.man)}
+        self.cases = cases_from(self.man, self.delays)
+        for c in self.cases:
+            self.meta["case_inputs"][c["id"]] = {"deck_sha256": f"deck-{c['id']}"}
+            c["klt_status"] = "pass"
+            c["pdk_observed"] = {"version": f"open_pdks {rd.block(self.man)['pdks'][c['pdk']]['open_pdks_commit']}",
+                                 "models_lib_sha256": f"lib-{c['pdk']}", "netlist_sha256": f"deck-{c['id']}"}
+            c["engine_observed"] = {"version": c["engine"][2:], "binary_sha256": f"bin-{c['engine']}"}
+            fleet = rd.case_backend(self.man, c) == "batch"
+            self.meta.setdefault("case_backends", {})[c["id"]] = "batch" if fleet else "local"
+            c["pdk_observed"]["backend"] = "batch" if fleet else "local"
+            c["fleet"] = {"job_id": "job-" + c["id"]} if fleet else None
+            if fleet:
+                c["engine_observed"]["binary_sha256"] = "fleet-image-binary"  # the fleet's binary is not a host hash
+
+    def grade(self):
+        for c in self.cases:
+            c["identity_problems"] = rd.identity_problems(c, self.man, self.meta)
+        cmp = rd.compare(self.man, self.cases, self.pred, self.succ)
+        return cmp, rd.attribute(self.man, cmp)
+
+    def test_matching_identities_attribute_as_before(self):
+        cmp, (verdict, _) = self.grade()
+        self.assertEqual(verdict, "runner_toolchain")
+
+    def test_old_pin_cells_that_observed_the_new_pin_leave_the_attribution_unresolved(self):
+        # the duplicated-pin case: old-pin cells carry the new pin's measurements AND observed provenance
+        for c in self.cases:
+            if c["pdk"] == "old":
+                c["pdk_observed"].update(version=f"open_pdks {rd.block(self.man)['pdks']['new']['open_pdks_commit']}", models_lib_sha256="lib-new")
+        cmp, (verdict, basis) = self.grade()
+        self.assertEqual(verdict, "unresolved")
+        self.assertIn("reproduce__old__ng46__base", basis)
+        self.assertIn("pdk version", basis)
+        self.assertFalse(cmp["reproduce"]["old__ng46"]["measured"])
+
+    def test_engine_hash_version_and_deck_mismatches_are_each_named(self):
+        c = next(c for c in self.cases if c["id"] == "reproduce__old__ng47__base")
+        c["engine_observed"].update(version="46", binary_sha256="other")
+        c["pdk_observed"]["netlist_sha256"] = "other"
+        got = rd.identity_problems(c, self.man, self.meta)
+        self.assertEqual(len(got), 3)
+        self.assertEqual(self.grade()[1][0], "unresolved")
+
+    def test_a_missing_observation_is_a_mismatch_and_a_mismatched_solver_cell_is_not_physical_branch_evidence(self):
+        c = next(c for c in self.cases if c["id"] == "solver__new__ng47__trtol7")
+        c["check"] = check(3.9e-3, physical=True)
+        self.assertEqual(self.grade()[0]["physical_branch"]["n"], 1)
+        c["pdk_observed"].pop("models_lib_sha256")
+        cmp, _ = self.grade()
+        self.assertEqual(cmp["physical_branch"]["n"], 0)
+        self.assertTrue(rd.identity_problems(c, self.man, self.meta))
+
+    def test_exactly_the_new_pin_ng47_cells_go_to_the_fleet(self):
+        fleet = sorted(c["id"] for c in self.cases if rd.case_backend(self.man, c) == "batch")
+        self.assertEqual(len(fleet), 8)
+        self.assertTrue(all("__new__ng47__" in i for i in fleet))
+        self.assertTrue(all(rd.request_for(self.man, c, rd.frozen_request(self.man))["backend"] == "batch" for c in self.cases if c["id"] in fleet))
+
+    def test_a_fleet_cell_without_a_job_id_or_that_ran_locally_is_a_mismatch(self):
+        c = next(c for c in self.cases if c["id"] == "solver__new__ng47__trtol7")
+        c["fleet"] = None
+        self.assertIn("fleet job_id: not observed", rd.identity_problems(c, self.man, self.meta))
+        c["fleet"], c["pdk_observed"]["backend"] = {"job_id": "j"}, "local"
+        self.assertTrue(any(p.startswith("backend") for p in rd.identity_problems(c, self.man, self.meta)))
+
+    def test_branch_statement_regenerates_from_the_stored_comparison(self):
+        c = next(c for c in self.cases if c["id"] == "solver__new__ng47__trtol7")
+        c["check"] = check(3.9e-3, physical=True)
+        cmp, _ = self.grade()
+        stored = json.loads(json.dumps(cmp, sort_keys=True))
+        self.assertEqual(rd.branch_statement(self.man, stored), rd.branch_statement(self.man, cmp))
+        self.assertTrue(all("role" in r for r in stored["physical_branch"]["runs"]))
+
+
 class WaveformTest(unittest.TestCase):
     def wave(self, ts, f):
         return {"time": list(ts), "v(a)": [f(t) for t in ts], "v(b)": [0.0 for _ in ts]}

@@ -13,12 +13,16 @@ nonphysical temp_core startup branch (issue #86) moving?
 
 The matrix is declared in experiment.json (``release_delay_diagnosis``).  Every case is
 ONE single-corner ``klt sim --backend local`` request on the UNCHANGED frozen deck
-(solver variants append one ``.options`` card or change ``tmax`` only).  Nothing goes to
+(solver variants append one ``.options`` card or change ``tmax`` only).  By default nothing goes to
 the batch fleet: its image enforces an engine floor above the predecessor's and carries
-only the current pin, so the predecessor's engine and pin cannot be had there.  The
-engine binary reaches klt through ``$KLT_NGSPICE_BINARY`` and the PDK root through
-``--pdk-root``, so the archived request stays free of machine paths, and the request
-pins ``models.pdk_version`` so klt refuses a tree that is not the declared revision.
+only the current pin.  A manifest ``batch_cells`` block (absent in the committed manifest
+until a fleet run is recorded) routes exactly the cells the fleet can supply through ONE
+``klt sim --batch-set --wait-for-capacity 600``.  The engine binary reaches klt through
+``$KLT_NGSPICE_BINARY`` and the PDK root through ``--pdk-root``, so the archived request
+stays free of machine paths, and the request pins ``models.pdk_version`` so klt refuses a
+tree that is not the declared revision.  At record time every case's OBSERVED PDK, models
+library, engine and deck identity is checked against what it was submitted with; a
+mismatch leaves the affected comparison unresolved.
 
 Stages:  matrix | run | record
 """
@@ -76,6 +80,12 @@ DIVERGENCE_ENGINES = ("ng46", "ng47")
 
 def block(man: dict) -> dict:
     return man[KEY]
+
+
+def case_backend(man: dict, case: dict) -> str:
+    """``batch`` for the cells the fleet can supply (manifest ``batch_cells``), else the manifest's local backend."""
+    bc = block(man).get("batch_cells")
+    return "batch" if bc and case["pdk"] == bc["pdk"] and case["engine"] == bc["engine"] else block(man)["backend"]
 
 
 def case_id(role: str, pdk: str, engine: str, variant: str) -> str:
@@ -138,7 +148,7 @@ def request_for(man: dict, case: dict, archived: dict) -> dict:
     pt = d["point"]
     v = d["solver_variants"][case["variant"]]
     req = json.loads(json.dumps(archived))
-    req["backend"] = d["backend"]
+    req["backend"] = case_backend(man, case)
     req["corners"] = {"process": [pt["process"]], "supply_v": {"vset": [pt["supply_v"]]}, "temperature_c": [pt["temperature_c"]]}
     req["models"]["pdk_version"] = d["pdks"][case["pdk"]]["open_pdks_commit"]
     req.pop("batch", None)
@@ -240,6 +250,52 @@ def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, ba
     return {"id": case["id"], "exit": p.returncode, "status": status}
 
 
+def submit_batch(cases: list[tuple[dict, str, dict]], run_dir: Path, wait_s: int, max_in_flight: int) -> list[dict]:
+    """ONE ``klt sim --batch-set`` for every fleet-supplied cell, never a hand-written loop (host rule; sim guide)."""
+    reqs = []
+    for case, deck, req in cases:
+        d = run_dir / case["id"]
+        d.mkdir(parents=True)
+        (d / "netlist.spice").write_text(deck)
+        rp = d / f"{case['id']}.request.json"
+        rp.write_text(json.dumps(req, indent=2) + "\n")
+        (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
+        reqs.append(rp)
+    out = run_dir / "batch-set"
+    cmd = ["klt", "sim", "--batch-set", *map(str, reqs), "--max-in-flight", str(max_in_flight), "--wait-for-capacity", str(wait_s),
+           "-o", str(out), "--format", "json"]
+    say(f"[run]  {len(reqs)} fleet cell(s) as one klt sim --batch-set (--wait-for-capacity {wait_s}, max in flight {max_in_flight})")
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=RUN_TIMEOUT_S * 3)
+    except subprocess.TimeoutExpired:
+        (run_dir / "batch-set.stderr").write_text(f"klt did not return within {RUN_TIMEOUT_S * 3} s\n")
+        return [{"id": c["id"], "exit": None, "status": "CLIENT-TIMEOUT"} for c, _, _ in cases]
+    (run_dir / "batch-set.stderr").write_text(p.stderr)
+    (run_dir / "batch-set.envelope.json").write_text(p.stdout)
+    try:
+        env = json.loads(p.stdout)
+    except ValueError:
+        env = {}
+    by_stem = {(m.get("request") or m.get("name") or ""): m for m in (env.get("requests") or []) if isinstance(m, dict)}
+    results = []
+    for case, _, _ in cases:
+        d = run_dir / case["id"]
+        m = next((v for k, v in by_stem.items() if case["id"] in str(k)), {})
+        rp = m.get("report")
+        src = Path(rp) if rp and Path(rp).is_file() else next(iter(sorted((out / case["id"]).glob("report.json"))), None)
+        status = "NO-REPORT"
+        if src and Path(src).is_file():
+            shutil.copyfile(src, d / "report.json")
+            try:
+                status = json.loads((d / "report.json").read_text()).get("status", "?")
+            except ValueError:
+                status = "NO-JSON"
+            # point the artifact paths' parent where load_case reads them from
+        results.append({"id": case["id"], "exit": p.returncode, "status": status, "batch_member": m or None})
+        say(f"[done] {case['id']}: batch member report status {status}")
+    return results
+
+
 def cmd_matrix(args) -> int:
     for c in build_matrix(sim_common.load_manifest(MANIFEST)):
         print(f"{c['id']:40s} {c['role']:10s} pdk={c['pdk']} engine={c['engine']} variant={c['variant']}")
@@ -267,15 +323,21 @@ def cmd_run(args) -> int:
               "spice_lib_dirs": {k: s(e["spice_lib_dir"]) for k, e in ident["engines"].items() if e.get("spice_lib_dir")}}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
-            "backend": block(man)["backend"], "jobs": args.jobs, "cases": [c["id"] for c in cases],
+            "backend": block(man)["backend"], "case_backends": {c["id"]: case_backend(man, c) for c in cases}, "jobs": args.jobs, "cases": [c["id"] for c in cases],
             "case_roles": {c["id"]: c["role"] for c in cases}, "case_inputs": digests, "identities": public,
             "frozen_deck_sha256": hashlib.sha256(base.encode()).hexdigest(),
             "frozen_request_sha256": hashlib.sha256(json.dumps(archived, sort_keys=True).encode()).hexdigest()}
     mp = run_dir / "run.json"
     mp.write_text(json.dumps(meta, indent=2) + "\n")
-    say(f"run id {run_id}: {len(cases)} case(s), one local single-corner klt sim each")
-    results = sim_common.fan_out(lambda c: submit_case(c, *case_inputs(man, c, base, archived), run_dir, ident, meta["backend"]),
-                                 cases, args.jobs, label=lambda c: c["id"], tag="case")
+    fleet = [c for c in cases if case_backend(man, c) == "batch"]
+    local = [c for c in cases if case_backend(man, c) != "batch"]
+    say(f"run id {run_id}: {len(local)} single-corner local klt sim(s), {len(fleet)} fleet cell(s) in one batch set")
+    results = sim_common.fan_out(lambda c: submit_case(c, *case_inputs(man, c, base, archived), run_dir, ident, case_backend(man, c)),
+                                 local, args.jobs, label=lambda c: c["id"], tag="case")
+    if fleet:
+        bc = block(man)["batch_cells"]
+        wait_s = int(args.wait_for_capacity)  # host rule: 600 on every batch submit; 0 opts into fail-fast
+        results += submit_batch([(c, *case_inputs(man, c, base, archived)) for c in fleet], run_dir, wait_s, bc["max_in_flight"])
     meta["run_results"] = results
     mp.write_text(json.dumps(meta, indent=2) + "\n")
     print(f"raw outputs: {run_dir}")
@@ -339,6 +401,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
                      "probe": build.get("probe"), "ngspice_init": env.get("ngspice_init"), "host": env.get("engine_host")}
     rec["pdk_observed"] = {"version": prov.get("version"), "source": prov.get("source"), "models_lib_sha256": env.get("models_lib_sha256"),
                   "netlist_sha256": env.get("netlist_sha256"), "backend": (env.get("backend") or {}).get("resolved")}
+    rec["fleet"] = sim_common.fleet_job_fields(rep) if (env.get("backend") or {}).get("resolved") == "batch" else None
     rec["report_diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code")} for g in rep.get("diagnostics") or []]
     c = (rep.get("corners") or [None])[0] or {}
     rec["diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code"), "message": s(str(g.get("message", ""))[:300])}
@@ -385,6 +448,44 @@ def mult(a, b):
 def within(a, b, tol):
     r = rel(a, b)
     return r is not None and r <= tol
+
+
+def identity_problems(case: dict, man: dict, meta: dict) -> list[str]:
+    """What klt OBSERVED for a case versus what the case was planned and submitted with.
+
+    A case counts toward a causal verdict only if the PDK revision, models library, engine
+    version and binary, and deck klt reports are the ones its planned labels name.  A missing
+    observation is a mismatch: the label alone is never evidence.  A case with no report at
+    all is not checked here (it is already ungraded).
+    """
+    if case.get("klt_status") is None:
+        return []
+    d = block(man)
+    ident = meta.get("identities") or {}
+    po, eo = case.get("pdk_observed") or {}, case.get("engine_observed") or {}
+    want = {
+        "pdk version": (po.get("version"), f"open_pdks {d['pdks'][case['pdk']]['open_pdks_commit']}"),
+        "models_lib_sha256": (po.get("models_lib_sha256"), ((ident.get("pdks") or {}).get(case["pdk"]) or {}).get("models_lib_sha256")),
+        "engine version": (eo.get("version"), d["engines"][case["engine"]]["engine_version"]),
+        "engine binary_sha256": (eo.get("binary_sha256"), ((ident.get("engines") or {}).get(case["engine"]) or {}).get("binary_sha256")),
+        "backend": (po.get("backend"), (meta.get("case_backends") or {}).get(case["id"], "local")),
+        "netlist_sha256": (po.get("netlist_sha256"), ((meta.get("case_inputs") or {}).get(case["id"]) or {}).get("deck_sha256")),
+    }
+    if want["backend"][1] == "batch":
+        # the fleet's own ngspice binary is not the host's: require it be observed and carry a fleet job id, not match a host hash
+        want["engine binary_sha256"] = (eo.get("binary_sha256"), eo.get("binary_sha256"))
+        if not ((case.get("fleet") or {}).get("job_id")):
+            want["fleet job_id"] = (None, "x")
+    out = []
+    for what, (got, exp) in want.items():
+        if got is None or exp is None:
+            out.append(f"{what}: {'not observed' if got is None else 'no submitted value to compare with'}")
+        elif what == "engine version":
+            if str(got).replace("ngspice-", "") != str(exp):
+                out.append(f"{what}: observed {got!r}, submitted ngspice-{exp}")
+        elif got != exp:
+            out.append(f"{what}: observed {got!r}, submitted {exp!r}")
+    return out
 
 
 def waveform_identity(wa, wb) -> dict:
@@ -465,7 +566,10 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         for eng in d["engines"]:
             c = by.get(case_id("reproduce", pdk, eng, "base"))
             x = delay(c)
-            rep[f"{pdk}__{eng}"] = {"case": c["id"] if c else None, "measured": x is not None, "release_delay_s": x,
+            prob = (c or {}).get("identity_problems") or []
+            if prob:
+                x = None  # an unverified identity cannot reproduce or contradict either record
+            rep[f"{pdk}__{eng}"] = {"case": c["id"] if c else None, "measured": x is not None, "identity_problems": prob, "release_delay_s": x,
                                    "t_release_s": (c["check"]["resetn"]["t_release_s"]) if x is not None else None,
                                    "ratio_over_predecessor": (x / pred["release_delay_s"]) if x else None,
                                    "ratio_over_successor": (x / succ["release_delay_s"]) if x else None,
@@ -521,7 +625,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
     for c in cases:
         ck = c.get("check") or {}
         rs = ck.get("resetn") or {}
-        if (ck.get("release_delay_s") is not None and (ck.get("physical") or {}).get("ok") and ck.get("resolution_ok") and ck.get("ramp_ok")
+        if (not c.get("identity_problems") and ck.get("release_delay_s") is not None and (ck.get("physical") or {}).get("ok") and ck.get("resolution_ok") and ck.get("ramp_ok")
                 and rs.get("n_release") == 1 and not rs.get("n_reassert")):
             good.append({"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"],
                          "release_delay_s": ck["release_delay_s"], "t_release_s": rs.get("t_release_s")})
@@ -539,7 +643,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                               "predecessor_over_mean": (pred["release_delay_s"] / (sum(xs) / len(xs))) if xs else None,
                               "successor_over_mean": (succ["release_delay_s"] / (sum(xs) / len(xs))) if xs else None}
     every = [{"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"], "release_delay_s": c["check"]["release_delay_s"],
-              "physical": c["check"]["physical"]["ok"]} for c in cases if (c.get("check") or {}).get("release_delay_s") is not None]
+              "physical": c["check"]["physical"]["ok"]} for c in cases
+             if (c.get("check") or {}).get("release_delay_s") is not None and not c.get("identity_problems")]
     meas = [c for c in cases if (c.get("check") or {}).get("physical")]
     out["physicality"] = {
         "n_cells": len(cases), "n_measured": len(meas),
@@ -570,6 +675,11 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
     d = block(man)
     tol = cmp["reproduce_rel_tol"]
     rep = cmp["reproduce"]
+    bad = {r["case"]: r["identity_problems"] for r in rep.values() if r.get("identity_problems")}
+    if bad:
+        return "unresolved", ("observed identity does not match the submitted case for " + "; ".join(f"{k} ({', '.join(v)})" for k, v in bad.items())
+                              + ": the comparison(s) using these cells (pin effect under that engine, engine effect under that pin, reproduction of each record) "
+                              "are unestablished until the cell is re-run under the identity it names")
     missing = [r["case"] for r in rep.values() if not r["measured"]]
     if missing:
         return "unresolved", (f"reproduction cell(s) {', '.join(missing)} returned no graded release_delay_s (no waveform or no RESETn release), so the "
@@ -841,6 +951,8 @@ def cmd_record(args) -> int:
                                 evidence_store.manifest_path(SLUG, record_id)))
     stage_dir.mkdir(parents=True)
     cases = [load_case(c, run_dir, man, stage_dir, True) for c in planned]
+    for c in cases:
+        c["identity_problems"] = identity_problems(c, man, meta)
     pred, succ = record_point(d["predecessor_record"], man), record_point(d["successor_record"], man)
     cmp = compare(man, cases, pred, succ)
     verdict, basis = attribute(man, cmp)
@@ -905,6 +1017,7 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("matrix")
     r = sub.add_parser("run")
+    sim_common.add_capacity_wait_arg(r)
     r.add_argument("--jobs", type=int, default=1, help="local klt sim processes at a time (default 1; the host is shared)")
     r.add_argument("--run-id")
     r.add_argument("--pdk-root", action="append", metavar="NAME=PATH", help="one per declared pdk: old=PATH new=PATH")
