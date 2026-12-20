@@ -2583,7 +2583,7 @@ class RetryAfterInterruption(unittest.TestCase):
                       mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"),
                       mock.patch.object(rb.sim_common, "submit_prepared", side_effect=self._submit), contextlib.redirect_stdout(out)]:
                 stack.enter_context(p)
-            rb.main(argv)
+            self.last_rc = rb.main(argv)
         return out.getvalue()
 
     def _interrupted_pilot(self):
@@ -3402,6 +3402,25 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self._adopt(inputs, "--lost-attempt", str(_bind("r1", self.KEY)["attempt_seq"]), "--attempt-evidence", "log")
         self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], fid, "the replacement was not refused beside the interrupted original")
 
+    def test_a_blocking_original_stays_collected_once_a_later_replacement_is_current(self):
+        """Review of 468cc704 (2): the disposition is derived per fleet ID, so the original blocking launch answered ``interrupted`` is not
+        outstanding again once the first replacement is current; a third job is adopted beside both."""
+        n = []
+
+        def klt(cmd):
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            n.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": "pass", "corners": [], "environment": {"remote": {
+                "job_id": f"klt-sim-orig-{len(n)}", "state": "interrupted" if "control__tt_-40c" in cmd[2] else "done"}}}), "")
+        with self._real_submit(klt):
+            self._blocking_run()
+        with self._real_submit(klt):
+            self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--wait-for-capacity", "600"])
+        job = rb.ledger_jobs("r1")[self.KEY]
+        self.assertEqual(len(job["launches"]), 2)
+        self.assertEqual(set(job["collected"]), {l["fleet_job_id"] for l in job["launches"]}, "every blocking interrupted launch is collected, not only the current")
+
     def test_a_report_of_the_adopted_job_itself_is_never_archived(self):
         accepted, attached, fid, inputs, d = self._recover_a_lost_blocking_response(("", self.LOST))
         (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": fid, "state": "done"}}}))
@@ -3812,10 +3831,12 @@ class LostAttemptDisposition(RetryAfterInterruption):
         d, new, inputs, old = self._replacement_collected_at("2026-12-20T08:27:05Z")
         (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "running"}}))
         self._adopt(inputs)
+        self.assertEqual(self.last_rc, 1, "an unresolved job fails the adoption so an automated caller stops before retry")
         self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "a running job is not recorded as history")
         self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], new)
         (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z"}}))  # no state at all: just as unknown
         self._adopt(inputs)
+        self.assertEqual(self.last_rc, 1)
         self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old])
         (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "done"}}))
         self._adopt(inputs)
@@ -3828,6 +3849,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         fresh = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "interrupted", "updated_at": fresh}}))
         self._adopt(inputs)
+        self.assertEqual(self.last_rc, 1, "a fresh interruption fails the adoption")
         self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "a fresh interruption is not history")
         self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], new)
         (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "interrupted", "updated_at": "2020-01-01T00:00:00Z"}}))

@@ -782,10 +782,14 @@ def ledger_jobs(run_id: str) -> dict:
         # a blocking launch carries the fleet's final state it was answered with (``collect.state``).  A Spot-reclaimed job it names is
         # already collected on that word: the same per-job state a later ``collected`` event gives restore, retry and adoption, so the
         # job is neither pending (a capacity-refused retry may proceed) nor an active job an adoption must refuse to sit beside
-        if fid and fid not in s.get("collected", {}) and cur.get("submit_mode") == "blocking" and (cur.get("collect") or {}).get("state") == "interrupted":
-            s.setdefault("collected", {})[fid] = [{"event": "collected", "seq": cur["seq"], "at_utc": cur["at_utc"], "tag": cur["tag"], "job": cur.get("job"),
-                                                   "fleet_job_id": fid, "state": "interrupted", "report_status": cur["collect"].get("report_status"),
-                                                   "basis": REPORT_BASIS, "derived_from_launch": True}]
+        # the disposition is derived per fleet ID, for every blocking launch the ledger holds (not only the current one): an earlier
+        # launch answered ``interrupted`` stays collected once a replacement is current
+        for l in s["launches"]:
+            lf = l.get("fleet_job_id")
+            if lf and lf not in s.get("collected", {}) and l.get("submit_mode") == "blocking" and (l.get("collect") or {}).get("state") == "interrupted":
+                s.setdefault("collected", {})[lf] = [{"event": "collected", "seq": l["seq"], "at_utc": l["at_utc"], "tag": l["tag"], "job": l.get("job"),
+                                                      "fleet_job_id": lf, "state": "interrupted", "report_status": l["collect"].get("report_status"),
+                                                      "basis": REPORT_BASIS, "derived_from_launch": True}]
         s["pending"] = bool(fid) and fid not in s.get("collected", {})
         last = [e for e in [*s["launches"], *s.get("refused", [])]]
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
@@ -2160,7 +2164,7 @@ def cmd_adopt(args) -> int:
     # becomes its ledger event (a lost attempt stays pending), a live submitter keeps its reservation (guarded per job below)
     reconcile_unrecorded(args.run_id, run_dir)
     known = ledger_jobs(args.run_id)
-    adopted, abandoned, kept = [], [], []
+    adopted, abandoned, kept, incomplete = [], [], [], []
 
     def bind_later(key, fid, s, disposition, base):
         """The disposition of ``fid`` is already recorded: a validated ``--lost-attempt`` link given now is appended as its own event (an
@@ -2259,6 +2263,7 @@ def cmd_adopt(args) -> int:
                 if not fleet_job_finished(info, request):
                     # a job that may still be running has no collection or retry guard once it is only history: recording it would let
                     # ``run --retry-failed`` submit the job again beside it.  Its disposition has to be known first
+                    incomplete.append(key)
                     kept.append(f"{key}: {fid} (not adopted: its upload is older than launch {newer[-1]} the ledger holds, but the fleet reports it "
                                 f"{info.get('state') or 'in no known state'}, so it may still produce a report; adopt it once it is done, or --abandon it)")
                     continue
@@ -2334,6 +2339,10 @@ def cmd_adopt(args) -> int:
     if run_json:
         print(f"run.json written from the ledger: source {run_json['source'].get('sha_full')}, solver variant {variant_key}")
     print(f"nothing launched; `collect --run-id {args.run_id}` attaches to the adopted jobs")
+    if incomplete:
+        # an automated caller must stop before a retry: the job the fleet still reports as live is not yet resolved
+        print(f"INCOMPLETE: {len(incomplete)} job(s) not resolved ({', '.join(incomplete)}); adopt once done or --abandon, do not retry", file=sys.stderr)
+        return 1
     return 0
 
 
