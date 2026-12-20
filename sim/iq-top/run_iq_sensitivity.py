@@ -26,6 +26,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -1002,6 +1003,10 @@ def _variant_source_label(n: str, rec: dict) -> str:
     cw = src.get("capacity_wait_s")
     cw_txt = f", wait={cw:g}s" if cw is not None else ""
     rt = src.get("retries") or []
+    if src.get("assembled_utc"):
+        subs = ", ".join(f"{p}={t or 'submission time not recorded'}" for p, t in (src.get("split_submitted_utc") or {}).items())
+        return (f"fleet run directory `{src.get('run_id', '-')}`{cw_txt}, assembled at {src['assembled_utc']} from jobs submitted earlier "
+                f"(nothing was submitted by the assembly); split submissions: {subs or 'none recorded'}")
     rt_txt = (f", started {src.get('started_utc')}, then {len(rt)} later submit(s) into the same run directory at "
               + ", ".join(f"{r.get('at_utc')} (wait={r.get('capacity_wait_s')}, processes={r.get('processes')})" for r in rt)) if rt else ""
     return f"fleet run directory `{src.get('run_id', '-')}`{cw_txt}{rt_txt}"
@@ -1068,6 +1073,9 @@ def dut_phrase(dut_source: dict | None, supersedes: str | None = None) -> str:
     if src.get("kind") == "committed-revision":
         cmp_txt = "; whether it equals the superseded record's circuit is established by the deck comparison, not assumed" if supersedes else ""
         return f"the DUT as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`, the revision selected with `--dut-revision`{cmp_txt})"
+    if src.get("kind") == "unrecorded-revision":
+        return (f"the DUT with sha256 `{src.get('sha256')}`, whose source revision was not recorded by the record it was recovered from "
+                "(the bytes are identified by that digest alone)")
     return "the current as-drawn DUT"
 
 
@@ -1517,6 +1525,17 @@ def render_physical_start(rec: dict) -> str:
     return "\n".join(lines)
 
 
+def _assembly_source_fields(meta: dict, variant: str) -> dict:
+    """An assembled run submitted nothing: its source entry dates the assembly and each split's own submission (null =
+    the source does not say), instead of a start time borrowed from the record it was assembled from."""
+    asm = meta.get("assembled")
+    if not asm:
+        return {}
+    sub = asm.get("submitted_utc") or {}
+    return {"assembled_utc": asm.get("at_utc"),
+            "split_submitted_utc": {k.partition("/split-")[2]: v for k, v in sorted(sub.items()) if k.partition("/split-")[0] == variant}}
+
+
 def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
     """The E10/E12 full-grid comparisons and their decision criteria."""
     fresh_names = list(per_fresh)
@@ -1551,6 +1570,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
             "run_id": args.run_id,
             "capacity_wait_s": meta.get("capacity_wait_s"),
             "started_utc": meta.get("started_utc"),
+            **_assembly_source_fields(meta, n),
             # every later submit into this run directory (a retry or a split), so the assembly is reproducible
             "retries": [{"at_utc": r.get("at_utc"), "capacity_wait_s": r.get("capacity_wait_s"), "processes": r.get("processes")}
                         for r in meta.get("retries", [])],
@@ -1847,6 +1867,7 @@ def _check_split_bytes(key: str, deck: str, request_text: str, hashes: dict, who
         raise SystemExit(f"{key}: the split's saved deck/request does not reproduce its recorded hashes ({whose}); refusing to assemble")
 
 
+IMPORT_MARK = "imported-from.txt"  # inside an attemptN/ that `assemble` archived: the source identity it imported
 ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.FLEET_STATUS_NAME)
 
 
@@ -1860,6 +1881,22 @@ def _source_attempts(d: Path) -> list[dict]:
             for ad in sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order)]
 
 
+def _split_submitted_utc(source: dict | None, key: str, process: str) -> str | None:
+    """When a split's fleet job was submitted, from the source that submitted it; None when that source does not say.
+
+    `source` is a fresh-variant `variant_sources` entry or a run.json: an assembled one carries each split's own
+    submission time; a submitting run has its start and the later submits (`retries`) that named the process."""
+    src = source or {}
+    asm = src.get("assembled") or {}
+    given = (asm.get("submitted_utc") or src.get("split_submitted_utc") or {})
+    if key in given or process in given:
+        return given.get(key, given.get(process))
+    for r in reversed(src.get("retries") or []):
+        if process in (r.get("processes") or []):
+            return r.get("at_utc")
+    return None if asm or src.get("assembled_utc") else src.get("started_utc")
+
+
 def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
     """Every split of a committed solver-sensitivity record: its snapshot request and deck, and the job that ran them."""
     jobs = rec.get("requests") or {}
@@ -1871,6 +1908,7 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
         variant, process = split
         job = ((jobs.get(variant) or {}).get("job_id") or {}).get(process)
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "attempts": [], "attempt_src": [],
+                    "submitted_utc": _split_submitted_utc((rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out
@@ -1896,6 +1934,7 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
             attempts.append({"klt.stderr": err.read_text(), "report.json": (d / "report.json").read_text() if (d / "report.json").is_file() else ""})
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes,
                     "job_id": remote.get("job_id") if rep else None,
+                    "submitted_utc": _split_submitted_utc(meta, key, process) if rep and remote.get("job_id") else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
                     "attempts": attempts, "attempt_src": [str(run_dir.resolve())] * len(attempts)})
     return out
@@ -1985,6 +2024,15 @@ def cmd_assemble(args) -> int:
     taken = [s["key"] for s in sources if args.run_id and collected(s)]
     if taken:
         raise SystemExit(f"splits already in {BUILD / args.run_id}: {taken}")
+    # Everything the new run.json needs is read here, before the run ID is reserved: a source missing one of these
+    # must not leave a run directory that refuses the same ID on retry.
+    absent = [k for k in ("dut_sha256", "testbench_sha256", "manifest_sha256") if not prov.get(k)]
+    if absent and not existing:
+        raise SystemExit(f"the source records no {', '.join(absent)}; cannot assemble a run from it")
+    dut_source = base.get("dut_source") or (  # a record from before `dut_source` existed: keep its known hash, say the revision is not known
+        {"kind": "unrecorded-revision", "sha256": prov["dut_sha256"], "revision": None,
+         "note": "the source record predates dut_source and names no committed revision; the DUT is identified by its sha256 only"}
+        if not existing else None)
     run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse="allow" if existing else None)
     def fresh_of(m: dict) -> list:  # a committed record's `variants` lists its joined control columns too; a run.json's are fresh
         return list(m.get("fresh_variants") or []) if "fresh_variants" in m else list(m.get("variants") or [])
@@ -1993,27 +2041,14 @@ def cmd_assemble(args) -> int:
     assembled = (existing or {}).get("assembled") or {
         "at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "from_record": pred["record_id"] if pred else None, "from_runs": [], "jobs": {}, "results": []}
     assembled["jobs"].update({s["key"]: s["job_id"] for s in sources})
-    # A refusal is one event however often its source is re-read: the same run directory is imported again after the
-    # refused split was retried there (the refusal moved from its current stderr to `attempt1/`).  The ledger counts
-    # what each source directory already gave this run, per split and refusal text, so only a refusal beyond that count
-    # -- a genuinely separate one, even with the same message -- is archived as a new attempt.
-    ledger = assembled.setdefault("imported_attempts", {})
-    for s in sources:
-        seen: dict[str, int] = {}
-        fresh_attempts = []
-        for a, src in zip(s["attempts"], s["attempt_src"]):
-            ident = f"{s['key']}|{src}|{sha256(a.get('klt.stderr', ''))}"
-            seen[ident] = seen.get(ident, 0) + 1
-            if seen[ident] > ledger.get(ident, 0):
-                fresh_attempts.append(a)
-        ledger.update({i: max(ledger.get(i, 0), n) for i, n in seen.items()})
-        s["attempts"] = fresh_attempts
+    # when each split's job was submitted, as its source says (None = the source does not say); never the assembly time
+    assembled.setdefault("submitted_utc", {}).update({s["key"]: s.get("submitted_utc") for s in sources if s["job_id"]})
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
     meta = existing or {
-        "run_id": run_id, "started_utc": base.get("started_utc") or base.get("timestamp"),
+        "run_id": run_id, "started_utc": None,  # an assembled run submitted nothing: its dates are `assembled.at_utc` and the per-split `assembled.submitted_utc`
         "capacity_wait_s": prov.get("capacity_wait_s"), "split_process": True, "retries": [],
         "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": base.get("run_git") or base.get("git"),
-        "dut_sha256": prov["dut_sha256"], "dut_source": base["dut_source"], "testbench_sha256": prov["testbench_sha256"],
+        "dut_sha256": prov["dut_sha256"], "dut_source": dut_source, "testbench_sha256": prov["testbench_sha256"],
         "manifest_sha256": prov["manifest_sha256"],
     }
     meta.update({"variants": variants, "klt_client": sim_common.klt_version(), "assembled": assembled})
@@ -2027,12 +2062,30 @@ def cmd_assemble(args) -> int:
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(s["deck"])
         (d / "request.json").write_text(s["request"])
-        for attempt in s["attempts"]:
+        # A refusal is one event however often its source is re-read: the same run directory is imported again after the
+        # refused split was retried there (the refusal moved from its current stderr to `attempt1/`).  What this split's
+        # directory already imported is read from the attempts themselves -- each carries its source identity
+        # (`IMPORT_MARK`) and appears only once complete (written aside, then renamed) -- so an interrupted import
+        # leaves nothing counted and a retry archives it; a refusal beyond the imported count is a genuinely separate one.
+        imported: dict[str, int] = {}
+        for mark in d.glob(f"attempt*/{IMPORT_MARK}"):
+            ident = mark.read_text()
+            imported[ident] = imported.get(ident, 0) + 1
+        seen: dict[str, int] = {}
+        for attempt, src in zip(s["attempts"], s["attempt_src"]):
+            ident = f"{s['key']}|{src}|{sha256(attempt.get('klt.stderr', ''))}"
+            seen[ident] = seen.get(ident, 0) + 1
+            if seen[ident] <= imported.get(ident, 0):
+                continue
             # each refusal archived as its own attemptN/, the shape `attempt_messages` reads (before any attach)
             ad = sim_common._next_attempt(d)
-            ad.mkdir()
+            tmp = d / f".import-{ad.name}"
+            shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir()
             for name, text in attempt.items():
-                (ad / name).write_text(text)
+                (tmp / name).write_text(text)
+            (tmp / IMPORT_MARK).write_text(ident)
+            tmp.rename(ad)
         if s["job_id"]:
             return sim_common.attach_submitted(d, s["job_id"])
         return {"job_id": None, "exit": None, "status": sim_common.NOT_SUBMITTED}

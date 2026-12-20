@@ -1021,6 +1021,65 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # re-reading adds nothing
         self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE] * 2)
 
+    def test_a_refusal_whose_archive_write_failed_is_imported_by_the_retry_exactly_once(self):
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-refused", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), refusal=self.REFUSAL)
+        self.pred["provenance"]["hashes"].pop(key)
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        target = self.build / "rec" / key / "iq-total" / tag
+        real, calls = rs.sim_common._next_attempt, []
+
+        def flaky(d):  # the archive write fails once, as an I/O error would
+            calls.append(d)
+            if len(calls) == 1:
+                raise OSError("injected archive I/O error")
+            return real(d)
+
+        with patch.object(rs.sim_common, "_next_attempt", side_effect=flaky):
+            try:
+                rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)])
+            except (OSError, SystemExit):
+                pass
+            self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [])
+            self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # and not again
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+
+    def test_assembly_dates_itself_and_each_split_by_its_own_submission_not_the_predecessors_write_time(self):
+        self.pred["variant_sources"] = {"baseline": {"started_utc": "2026-12-19T20:00:00Z", "retries": [
+            {"at_utc": "2026-12-19T21:00:00Z", "processes": ["fs"]}]}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        meta = self.meta()
+        self.assertIsNone(meta["started_utc"])  # not the predecessor's write time
+        self.assertNotEqual(meta["started_utc"], self.pred["timestamp"])
+        sub = meta["assembled"]["submitted_utc"]
+        self.assertEqual((sub["baseline/split-ff"], sub["baseline/split-fs"]), ("2026-12-19T20:00:00Z", "2026-12-19T21:00:00Z"))
+        self.assertIsNone(sub["trtol7/split-ff"])  # the record does not say: unknown, never assumed
+        fields = rs._assembly_source_fields(meta, "trtol7")
+        self.assertEqual(fields["assembled_utc"], meta["assembled"]["at_utc"])
+        self.assertEqual(fields["split_submitted_utc"], {"ff": None, "fs": None})
+        label = rs._variant_source_label("trtol7", {"variant_sources": {"trtol7": {**fields, "run_id": "rec"}}})
+        self.assertIn("submission time not recorded", label)
+        self.assertNotIn("started", label)
+
+    def test_a_record_without_dut_source_keeps_its_dut_hash_and_a_bad_source_reserves_nothing(self):
+        del self.pred["dut_source"]
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-record", str(self.pred_path)]), 0)
+        src = self.meta("replay")["dut_source"]
+        self.assertEqual((src["kind"], src["sha256"], src["revision"]), ("unrecorded-revision", self.DUT, None))
+        self.assertIn("not recorded", rs.dut_phrase(src))
+        del self.pred["provenance"]["testbench_sha256"]
+        self.pred_path.write_text(json.dumps(self.pred))
+        with self.assertRaisesRegex(SystemExit, "testbench_sha256"):
+            rs.main(["assemble", "--run-id", "bad", "--from-record", str(self.pred_path)])
+        self.assertFalse((self.build / "bad").exists())  # the ID is still free
+
     def test_split_selection_is_applied_before_two_sources_with_a_job_conflict(self):
         key, ff = "trtol7/split-fs", "trtol7/split-ff"
         sib = self.sibling("sib-both", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
