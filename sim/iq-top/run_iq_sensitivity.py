@@ -1112,7 +1112,9 @@ def render_md(rec: dict) -> str:
             f"DUT sha256 `{ctrl.get('dut_sha256')}`; host PDK pin `{ctrl_pdk}`; fleet ngspice `{ctrl_ng}`; "
             f"loaded variants {ctrl.get('loaded_variants')})"
         )
-    L += ["- **Statistical convention**: N/A (corner-matrix measurement)", ""]
+    L += ["- **Statistical convention**: N/A (corner-matrix measurement)"]
+    L += citation_lineage_lines(rec)  # the body, not the trailer: the footer's field set is fixed
+    L.append("")
     if has_sources:
         L += ["## Variants (only the testbench `.options` line differs within a campaign)",
               "| variant | source | `.options` | deck sha256 | request sha256 | outcome | job id |",
@@ -1323,12 +1325,12 @@ def render_md(rec: dict) -> str:
             )
     L += ["", "## Limitations (stated, not hidden)"]
     L += [f"- {a}" for a in rec["limitations"]]
-    L += [""] + sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_sensitivity.py record", after_supersedes=citation_lineage_lines(rec))
+    L += [""] + sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_sensitivity.py record")
     return "\n".join(L)
 
 
 def citation_lineage_lines(rec: dict) -> list[str]:
-    """The citation-lineage bullet, right after `Supersedes`: the append-only corrections a citation must carry too."""
+    """The citation-lineage bullet of the record body: the append-only corrections a citation must carry too."""
     lin = rec.get("citation_lineage")
     if not lin:
         return []

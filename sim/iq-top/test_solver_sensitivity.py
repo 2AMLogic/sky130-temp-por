@@ -891,8 +891,7 @@ class AssembledRecovery(unittest.TestCase):
         committed = json.loads((RECORDS / "20261219-212441-5ef33d12-solver-sensitivity.json").read_text())
         self.assertNotIn("Citation lineage", rs.render_md(committed))
         md = rs.render_md({**committed, "citation_lineage": lin})
-        self.assertIn("- **Supersedes**: 20261011-073715-9d8605a-solver-sensitivity\n"
-                      "- **Citation lineage**: cite this record together with the append-only corrections that stand for `e12-succ` and "
+        self.assertIn("- **Citation lineage**: cite this record together with the append-only corrections that stand for `e12-succ` and "
                       "for the original record's other successor(s) (`e10-succ`): `e10-succ-correction`, `e12-succ-correction`; "
                       "their text corrections carry over.", md)
         with patch.object(rs, "HERE", RECORDS.parent):  # the committed records: both corrections of the PR #689 successors
