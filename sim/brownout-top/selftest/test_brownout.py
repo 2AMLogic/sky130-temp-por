@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import datetime as _dt
 import hashlib
@@ -2916,6 +2917,31 @@ class RetryReservationAndRecovery(unittest.TestCase):
         self.assertFalse(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, rec, attempt_id="attA"))  # a replay appends nothing
         self.assertEqual(len(appended), 1)
         self.assertEqual(json.loads((d / rb.UNRECORDED_NAME).read_text())["attempt_id"], "attB")  # B's marker is intact
+
+    def test_a_delayed_recovery_never_records_a_later_attempts_marker_as_refused(self):
+        run_dir = self.td / "r1"
+        d = run_dir / "control" / "control__tt_-40c"
+        rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600, None, self.GI, True, None, rb._utc(), "attA")
+        def b_starts(*_a):  # recovery judged A dead; before it takes the finish lock, A is finished and B starts the same pilot
+            rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600, None, self.GI, True, None, rb._utc(), "attB")
+            return False
+        with mock.patch.object(rb, "_mark_live", side_effect=b_starts):
+            rb.reconcile_unrecorded("r1", run_dir)
+        self.assertEqual(json.loads((d / rb.UNRECORDED_NAME).read_text())["attempt_id"], "attB")  # B's marker is intact
+        self.assertFalse([e for e in rb.ledger_read("r1") if e.get("attempt_id") == "attB"])  # nothing was recorded for B
+
+    def test_an_explicit_restore_recovers_a_first_launch_whose_ledger_write_failed(self):
+        run_dir = self.td / "r1"
+        self.assertFalse(rb.ledger_read("r1"))
+        d = run_dir / "control" / "control__tt_-40c"
+        rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600,
+                           {"job_id": "klt-sim-x", "exit": 0, "status": "ok"}, self.GI, True, None, rb._utc(), "attA")
+        args = argparse.Namespace(run_id="r1", variant="reltol2e-4-klu")
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "restore_run", side_effect=lambda *a, **k: (rb.reconcile_unrecorded("r1", run_dir), {"events": 1, "created": [], "grades": [], "projections": []})[1]):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rb.cmd_restore(args), 0)
+        self.assertEqual([e["attempt_id"] for e in rb.ledger_read("r1")], ["attA"])
+        self.assertFalse((d / rb.UNRECORDED_NAME).exists())
 
     def test_the_answer_rewrite_never_overwrites_or_recreates_another_attempts_marker(self):
         d = self._marked("attB")
