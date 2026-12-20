@@ -358,6 +358,36 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual((retry["keys"], retry["processes"], retry["refused"]), ([], [], [key]))  # kept as history, dates nothing
         self.assertEqual(meta["assembled"]["jobs"][key], before["assembled"]["jobs"][key])
 
+    def test_a_run_interrupted_after_its_first_split_is_recovered_by_retry(self):
+        # only `tt` submits; the rest of the planned fan-out never starts (the driver is interrupted)
+        def only_tt(name, rate, run_dir, deck, req, label, points, on_locked=None):
+            if name != "baseline/split-tt/iq-total":
+                raise KeyboardInterrupt
+            return self.fake_submit(name, rate, run_dir, deck, req, label, points, on_locked)
+        self.submit.side_effect = only_tt
+        with self.assertRaises(KeyboardInterrupt):
+            rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", "--split-process",
+                     "--variant", "baseline", "--variant", "trap50", "--process", "tt", "--process", "ff"])
+        meta = json.loads(self.meta_path.read_text())
+        self.assertEqual(sorted(meta["hashes"]), ["baseline/split-tt"])  # hashes bind only what actually ran
+        self.assertEqual(sorted(meta["expected_hashes"]),  # the plan, explicit process subset included, is persisted
+                         sorted(f"{v}/split-{p}" for v in ("baseline", "trap50") for p in ("tt", "ff")))
+        self.submit.reset_mock()
+        self.submit.side_effect = self.fake_submit
+        self.run_campaign("--retry-failed")
+        self.assertEqual(sorted(c.args[0] for c in self.submit.call_args_list),
+                         sorted(f"{v}/split-{p}/iq-total" for v in ("baseline", "trap50") for p in ("tt", "ff")
+                                if (v, p) != ("baseline", "tt")))  # the usable one is kept; none outside the subset appears
+
+    def test_overlapping_runs_on_one_run_id_are_refused_by_the_campaign_lock(self):
+        self.start_pair()
+        with rs.sim_common.run_lock(self.rd):  # another process owns the campaign's run record
+            with self.assertRaises(SystemExit) as ctx:
+                rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", "--retry-failed"])
+        self.assertIn("nothing was changed", str(ctx.exception))
+        self.submit.assert_not_called()
+        self.run_campaign("--retry-failed")  # the lock died with its holder: the retry is the normal recovery path
+
     def test_the_recovery_summary_reads_a_splits_current_outcome_not_the_assembled_one(self):
         key = "baseline/split-fs"
         asm = {"at_utc": "t", "from_record": None, "jobs": {key: None},

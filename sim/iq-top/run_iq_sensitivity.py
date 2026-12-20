@@ -774,6 +774,16 @@ def record_input_errors(run_dir: Path, meta: dict, man: dict, per_fresh: dict) -
 
 
 def cmd_run(args) -> int:
+    """Submit (or, with ``--retry-failed``, re-submit) a campaign's requests.
+
+    The campaign's run directory is owned (``sim_common.run_lock``) from work selection through the publication of
+    ``run.json``: an overlapping `run --retry-failed` on the same run ID would otherwise read the same metadata and the
+    later write would drop what the earlier one recorded.  The lock is an OS `flock`, so it dies with its holder."""
+    with contextlib.ExitStack() as locks:
+        return _run(args, locks)
+
+
+def _run(args, locks: contextlib.ExitStack) -> int:
     if args.retry_failed and not args.run_id:
         raise SystemExit("--retry-failed continues an existing run: pass --run-id <the run to retry>")
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
@@ -797,6 +807,10 @@ def cmd_run(args) -> int:
     pick_dut()  # validate before the run ID is reserved
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None)
+    try:
+        locks.enter_context(sim_common.run_lock(run_dir))  # before run.json is read for the retry selection
+    except sim_common.SubmitInFlight as err:
+        raise SystemExit(f"{run_dir.name}: {err}; nothing was changed") from None
     dut_source = pick_dut()
     meta_path = run_dir / "run.json"
     previous = json.loads(meta_path.read_text()) if args.retry_failed else {}
@@ -814,7 +828,7 @@ def cmd_run(args) -> int:
     work: dict[tuple[str, str | None], dict] = {}
     for n in names:
         # A whole-grid campaign can have been converted to splits for just this variant.
-        saved_processes = [key.removeprefix(f"{n}/split-") for key in variant_hashes(previous, n) if key != n]
+        saved_processes = [key.removeprefix(f"{n}/split-") for key in retained_hashes(previous, n) if key != n]
         if args.split_process:
             processes = args.process or man["corners"]["process"]
         elif saved_processes or previous.get("split_process"):
@@ -861,6 +875,16 @@ def cmd_run(args) -> int:
         retries = meta.setdefault("retries", [])
         retry_index = len(retries)
         retries.append(retry)
+    # The inputs every selected request is expected to carry are persisted BEFORE fan-out (`expected_hashes`, beside the
+    # `hashes` of the requests that actually ran): an interrupted run leaves its never-submitted splits -- explicit
+    # process subsets included -- recoverable by `--retry-failed`, which reads its selection and deck check from them.
+    # A key already held (collected, or expected by an earlier run) keeps its entry, so a retry that cannot get its split
+    # lock changes nothing for that split.
+    held = {**(meta.get("expected_hashes") or {}), **(meta.get("hashes") or {})}
+    planned = {request_key(n, pr): {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
+               for (n, pr), req in work.items() if request_key(n, pr) not in held}
+    if planned:
+        meta["expected_hashes"] = {**(meta.get("expected_hashes") or {}), **planned}
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
 
     def record_submit(n, pr, key, req) -> None:
