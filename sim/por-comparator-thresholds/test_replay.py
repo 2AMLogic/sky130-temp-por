@@ -59,8 +59,17 @@ OCTOBER = [
 ]
 OLD_PIN = "c6d73a35f524070e85faff4a6a9eef49553ebc2b"
 TOL = 0.01
-# What the October records' own committed per-job reports reduce to: two jobs, no runner stamp.
-UNSTAMPED = {"fleet_pdk": "unknown", "fleet_pdk_jobs": 2, "fleet_pdk_reporting": 0, "fleet_matches_pin": "not-reported"}
+# The sky130.lib.spice sha256 every klt report in this campaign carries, October and December alike.
+LIB = "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84"
+
+
+def old_report(lib=LIB, runner_stamp=None):
+    """A klt report shaped like the October ones: a client library hash, and whatever runner stamp is given."""
+    remote = {"job_id": "klt-sim-old", "runner_klt_version": "0.5.0"}
+    if runner_stamp is not None:
+        remote["worker_environment"] = {"pdk": {"variant": "sky130A", "stamp_text": runner_stamp}}
+    return {"status": "pass", "environment": {"remote": remote, "models_lib_sha256": lib},
+            "provenance": {"deck": {"name": "sky130.lib.spice", "content_hash": "sha256:" + lib}}}
 
 
 def committed(record_id: str) -> dict:
@@ -127,7 +136,7 @@ def unit(tag, deck, request):
 def new_request(tag, sha, **remote):
     return {"rate_v_per_s": 100.0 if tag == "r100" else 50.0, "tag": tag, "job_id": f"klt-sim-{tag}", "outcome": "pass",
             "netlist_sha256_submitted": sha, "netlist_sha256_reported": sha, "runner_pdk": {},
-            "models_lib_comparison": {"status": "match"}, **remote}
+            "models_lib_comparison": {"status": "match"}, "models_lib_sha256_client": LIB, "models_lib_sha256_runner": LIB, **remote}
 
 
 OLD_REQ = {"netlist": "netlist.spice", "backend": "batch", "models": {"pdk": "sky130A"}, "corners": {"process": ["tt"]},
@@ -135,15 +144,24 @@ OLD_REQ = {"netlist": "netlist.spice", "backend": "batch", "models": {"pdk": "sk
            "batch": {"runner_version_check": "warn"}}
 
 
-def run_comparison(new_rows, *, old=None, old_fleet=None, reported_sha=None, tol=TOL, submitted=None, vup_max_corner="ss_-40c"):
+# Four corners whose successor differs from the predecessor by at most 1.2 mV: the faithful-replay fixture.
+FAITHFUL = [table_row("tt_-40c", 2.6910, 2.5395), table_row("tt_27c", 2.7005, 2.5500),
+            table_row("ss_-40c", 2.7112, 2.5605), table_row("ss_27c", 2.7050, 2.5550)]
+
+DEFAULT_REPORTS = object()
+
+
+def run_comparison(new_rows, *, old=None, old_reports=DEFAULT_REPORTS, reported_sha=None, tol=TOL, submitted=None,
+                   vup_max_corner="ss_-40c", **request_extra):
+    old_reports = [old_report()] * 2 if old_reports is DEFAULT_REPORTS else old_reports
     old = old or old_record()
     new = record("20261220-000000-abcdef12-ideal-bias", new_rows, vup_max_corner=vup_max_corner,
                  installed_commit=COMMIT, tools=NEW_TOOLS,
                  fleet={"fleet_pdk": f"open_pdks {COMMIT}", "fleet_pdk_jobs": 2, "fleet_pdk_reporting": 2, "fleet_matches_pin": "match"})
     units = [unit("r100", "ideal-bias_r100.spice", OLD_REQ), unit("r50", "ideal-bias_r50.spice", OLD_REQ)]
-    new["requests"] = [new_request(u["tag"], reported_sha or u["deck_sha256"]) for u in units]
+    new["requests"] = [new_request(u["tag"], reported_sha or u["deck_sha256"], **request_extra) for u in units]
     submitted = submitted if submitted is not None else {u["tag"]: m.replay_request(u["request_dict"], 600.0) for u in units}
-    return m.predecessor_comparison(old, new, units, submitted, old_fleet, tol), new
+    return m.predecessor_comparison(old, new, units, submitted, old_reports, PIN, tol), new
 
 
 # --------------------------------------------------------------------------
@@ -195,13 +213,35 @@ class ArchivedDeckTest(unittest.TestCase):
     def test_the_predecessors_fleet_verdict_is_derived_from_its_committed_reports(self):
         for rid in OCTOBER:
             with self.subTest(rid):
-                fleet = m.predecessor_fleet(m.load_predecessor(rid), PIN)
+                reports = m.predecessor_reports(m.load_predecessor(rid))
+                self.assertEqual(len(reports), 2)
+                fleet = sim_common.fleet_pdk_fields([sim_common.runner_pdk(rep) for rep in reports], PIN)
                 self.assertEqual(fleet["fleet_pdk"], "unknown")
                 self.assertEqual((fleet["fleet_pdk_jobs"], fleet["fleet_pdk_reporting"]), (2, 0))
                 self.assertEqual(fleet["fleet_matches_pin"], "not-reported")
+                self.assertEqual({(rep["environment"] or {}).get("models_lib_sha256") for rep in reports}, {LIB})
 
     def test_no_committed_report_means_no_derived_fleet_block(self):
-        self.assertIsNone(m.predecessor_fleet(m.load_predecessor("20261124-032201-1de4b460-real-bias-core"), PIN))
+        self.assertIsNone(m.predecessor_reports(m.load_predecessor("20261124-032201-1de4b460-real-bias-core")))
+        p, _ = run_comparison(FAITHFUL, old_reports=None)
+        self.assertIsNone(p["predecessor_fleet"])
+        self.assertEqual(p["provenance"]["models_lib"]["predecessor_client_sha256"], [])
+        self.assertFalse(p["provenance"]["models_lib"]["client_libraries_identical"])
+
+    def test_a_runner_stamp_in_the_predecessors_reports_decides_its_verdict(self):
+        p, _ = run_comparison(FAITHFUL, old_reports=[old_report(runner_stamp="open_pdks " + "d" * 40)] * 2)
+        self.assertEqual(p["predecessor_fleet"]["fleet_matches_pin"], "mismatch")
+        self.assertEqual(p["predecessor_fleet"]["fleet_pdk"], "open_pdks " + "d" * 40)
+
+    def test_the_model_library_comparison_is_read_from_both_sides_hashes(self):
+        ml = run_comparison(FAITHFUL)[0]["provenance"]["models_lib"]
+        self.assertEqual((ml["predecessor_client_sha256"], ml["successor_client_sha256"], ml["successor_runner_sha256"]), ([LIB], [LIB], [LIB]))
+        self.assertTrue(ml["client_libraries_identical"] and ml["successor_runner_equals_client"])
+        ml = run_comparison(FAITHFUL, old_reports=[old_report(lib="a" * 64)] * 2)[0]["provenance"]["models_lib"]
+        self.assertFalse(ml["client_libraries_identical"])
+        ml = run_comparison(FAITHFUL, models_lib_sha256_runner="b" * 64)[0]["provenance"]["models_lib"]
+        self.assertTrue(ml["client_libraries_identical"])
+        self.assertFalse(ml["successor_runner_equals_client"])
 
 
 # --------------------------------------------------------------------------
@@ -318,7 +358,7 @@ class PredecessorComparisonTest(unittest.TestCase):
                      definitions={"quasi-static guard": "within 20 mV"})
         units = [unit("r100", "a", OLD_REQ)]
         new["requests"] = [new_request("r100", units[0]["deck_sha256"])]
-        p = m.predecessor_comparison(old_record(), new, units, {}, None, TOL)
+        p = m.predecessor_comparison(old_record(), new, units, {}, [old_report()], PIN, TOL)
         self.assertFalse(p["definitions"]["identical"])
         self.assertEqual(p["definitions"]["differing_keys"], ["quasi-static guard"])
         self.assertEqual(p["definitions"]["old"]["quasi-static guard"], "within 10 mV")
@@ -334,7 +374,7 @@ class RenderTest(unittest.TestCase):
     def doc(self, **kw):
         new_rows = [table_row("tt_-40c", 2.6910, 2.5395), table_row("tt_27c", 2.7005, 2.5500),
                     table_row("ss_-40c", 2.7110, 2.5605), table_row("ss_27c", 2.7050, 2.5550)]
-        p, new = run_comparison(new_rows, old_fleet=UNSTAMPED, **kw)
+        p, new = run_comparison(new_rows, **kw)
         new["predecessor"] = p
         new.update(record_id="20261220-000000-abcdef12-ideal-bias", supersedes=p["record_id"], timestamp="2026-12-20T00:00:00Z",
                    author="ci@loom.test", probe="", absent_coverage=[],
@@ -362,6 +402,8 @@ class RenderTest(unittest.TestCase):
         self.assertIn("delta -1 mV; the sign is unchanged.", text)
         self.assertIn(sim_common.PIN_COMMIT_LIMIT, text)
         self.assertIn("2 of 2 fleet jobs answered `match`", text)
+        self.assertIn("- **Provenance, model library**: the model library file (`sky130.lib.spice`) the two submitting clients resolved is "
+                      f"byte-identical (sha256 `{LIB}` in both records' klt reports); this record's runners' library sha256 equals the client's", text)
         self.assertIn("- **Supersedes**: 20261009-054322-10d3e9f-ideal-bias", text)
         # the section sits before the Absent coverage / Links trailer
         self.assertLess(text.index("## Predecessor comparison"), text.index("## Absent coverage"))
@@ -394,6 +436,15 @@ class RenderTest(unittest.TestCase):
         text = m.render_md(doc)
         self.assertIn("this record has no evidence on the runner's model library itself", text)
         self.assertNotIn("answered `match`", text)
+
+    def test_a_differing_or_missing_library_hash_is_stated_not_glossed(self):
+        text = m.render_md(self.doc(old_reports=[old_report(lib="a" * 64)] * 2))
+        self.assertIn("- **Provenance, model library**: the model library file DIFFERS between the two records' klt reports "
+                      f"(predecessor client `{'a' * 64}`; this record's client `{LIB}`).", text)
+        text = m.render_md(self.doc(old_reports=None))
+        self.assertIn("- **Provenance, model library**: a model-library hash is missing from one side's klt reports "
+                      f"(predecessor client none; this record's client `{LIB}`).", text)
+        self.assertIn("- **Predecessor's own fleet PDK**: `20261009-054322-10d3e9f-ideal-bias` committed no per-job klt report", text)
 
     def test_every_committed_october_record_still_renders(self):
         for rid in OCTOBER:

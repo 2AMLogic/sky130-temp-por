@@ -437,7 +437,7 @@ def _changes(key: str, before, after) -> list[str]:
 
 
 def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: dict[str, dict],
-                           old_fleet: dict | None, rate_guard_tolerance_v: float) -> dict:
+                           old_reports: list[dict] | None, pin: dict, rate_guard_tolerance_v: float) -> dict:
     """What a replay changed against the record it re-runs, and what it held (pure).
 
     Every statement is computed from the two records, never asserted: the deck each
@@ -449,8 +449,9 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
     `rate_guard_tolerance_v` is the campaign's ONE stated tolerance.  It is reported as
     the reference scale of the cross-PDK deltas (`corners_beyond_rate_guard_tolerance`),
     a flag for a follow-up and never a grade: no ratified VPOR window exists.
-    `old_fleet` is the predecessor's fleet-PDK block derived from its own committed
-    per-job reports (`predecessor_fleet()`), or None when it committed none."""
+    `old_reports` are the predecessor's own committed per-job klt reports
+    (`predecessor_reports()`), or None when it committed none; its fleet-PDK block is
+    derived from them here."""
     reqs = {q["tag"]: q for q in new["requests"]}
     decks = []
     for u in units:
@@ -512,11 +513,33 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
               "sign_changed": (omd["margin_mv"] > 0) != (nmd["margin_mv"] > 0) if both else None}
     op, npd = old.get("pdk") or {}, new.get("pdk") or {}
     ot_, nt_ = old.get("tools") or {}, new.get("tools") or {}
+
+    def lib_hashes(items, *keys) -> list[str]:
+        return sorted({v for it in items or [] for k in keys if (v := (it or {}).get(k))})
+
+    def old_client_libs(reports) -> list[str]:
+        """The model-library hashes the predecessor's own reports carry (either field klt has used)."""
+        out = set()
+        for r in reports or []:
+            deck = (r.get("provenance") or {}).get("deck") or {}
+            out.add(str(deck.get("content_hash") or "").removeprefix("sha256:"))
+            out.add((r.get("environment") or {}).get("models_lib_sha256"))
+        return sorted(out - {None, ""})
+
+    old_lib = old_client_libs(old_reports)
+    new_client = lib_hashes(new["requests"], "models_lib_sha256_client")
+    new_runner = lib_hashes(new["requests"], "models_lib_sha256_runner")
     provenance = {
         "open_pdks": {"predecessor_client": op.get("installed_commit"), "successor_client": npd.get("installed_commit"),
                       "successor_fleet": npd.get("fleet_pdk"), "successor_fleet_verdict": npd.get("fleet_matches_pin")},
+        "models_lib": {"predecessor_client_sha256": old_lib, "successor_client_sha256": new_client,
+                       "successor_runner_sha256": new_runner,
+                       "client_libraries_identical": bool(old_lib and new_client and old_lib == new_client),
+                       "successor_runner_equals_client": bool(new_client and new_runner and new_client == new_runner)},
         "tools": {k: {"old": ot_.get(k), "new": nt_.get(k)} for k in TOOL_KEYS},
     }
+    old_fleet = (sim_common.fleet_pdk_fields([sim_common.runner_pdk(rep) for rep in old_reports], pin)
+                 if old_reports is not None else None)
     return {
         "record_id": old["record_id"],
         "deck_source": "archived snapshot replayed byte-for-byte; the live testbench and DUT exports were not netlisted",
@@ -536,14 +559,15 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
     }
 
 
-def predecessor_fleet(old: dict, pin: dict) -> dict | None:
-    """The predecessor's fleet-PDK block, derived from its own COMMITTED per-job reports (None when it committed none).
+def predecessor_reports(old: dict) -> list[dict] | None:
+    """The predecessor's COMMITTED per-job klt reports (None when it committed none).
 
     A record written before the fleet stamped its PDK carries no `fleet_*` fields, but
     the klt reports it committed under `corners/<record-id>/<rate tag>/klt-report.json`
-    still say what each runner named.  They are read at HEAD and reduced with the same
-    `runner_pdk()` / `fleet_pdk_fields()` every record uses, so the predecessor's verdict
-    is derived from its evidence rather than assumed from the client's pin."""
+    still say what each runner named and which library each client resolved.  They are
+    read at HEAD and reduced with the same `runner_pdk()` / `fleet_pdk_fields()` every
+    record uses, so the predecessor's verdict is derived from its evidence rather than
+    assumed from the client's pin."""
     head = committed_head()
     reports = []
     for rate in old["matrix"]["rates_v_per_s"]:
@@ -554,7 +578,7 @@ def predecessor_fleet(old: dict, pin: dict) -> dict | None:
             reports.append(json.loads(blob))
         except ValueError:
             return None
-    return sim_common.fleet_pdk_fields([sim_common.runner_pdk(rep) for rep in reports], pin)
+    return reports
 
 
 def fleet_evidence_tail(rec: dict) -> str:
@@ -656,6 +680,23 @@ def render_predecessor(rec: dict) -> list[str]:
         (held if old == new else moved).extend(_changes(key, old, new))
     tools_line = "changed -- " + "; ".join(moved) if moved else "no tool version differs"
     L.append("- **Provenance, tools**: " + tools_line + ("; held -- " + ", ".join(held) if held else "") + ".")
+    ml = p["provenance"]["models_lib"]
+    old_libs, new_libs = ml["predecessor_client_sha256"], ml["successor_client_sha256"]
+    if not old_libs or not new_libs:
+        lib_line = ("a model-library hash is missing from one side's klt reports (predecessor client "
+                    + (", ".join(f"`{x}`" for x in old_libs) or "none") + "; this record's client "
+                    + (", ".join(f"`{x}`" for x in new_libs) or "none") + ")")
+    elif ml["client_libraries_identical"]:
+        lib_line = (f"the model library file (`sky130.lib.spice`) the two submitting clients resolved is byte-identical "
+                    f"(sha256 `{new_libs[0]}` in both records' klt reports)"
+                    + ("; this record's runners' library sha256 equals the client's (klt's `models_lib_comparison` per request is in the `.json` twin)"
+                       if ml["successor_runner_equals_client"] else
+                       "; this record's runners' library hash DIFFERS from the client's")
+                    + ". The per-device include files carry no hash in either report: for them the reproduction below is the evidence")
+    else:
+        lib_line = ("the model library file DIFFERS between the two records' klt reports (predecessor client "
+                    + ", ".join(f"`{x}`" for x in old_libs) + "; this record's client " + ", ".join(f"`{x}`" for x in new_libs) + ")")
+    L.append(f"- **Provenance, model library**: {lib_line}.")
     pf = p["predecessor_fleet"]
     if pf:
         pf_line = (sim_common.fleet_pdk_clause(pf["fleet_pdk"], pf["fleet_matches_pin"])
@@ -1218,6 +1259,8 @@ def analyze_variant(variant: str, run_dir: Path, man: dict, corners_dir: Path) -
         rq["netlist_matches_report"] = (rq["netlist_sha256_submitted"] is not None
                                         and rq["netlist_sha256_submitted"] == rq["netlist_sha256_reported"])
         rq["models_lib_comparison"] = ((rep.get("environment") or {}).get("remote") or {}).get("models_lib_comparison")
+        rq["models_lib_sha256_client"] = (rep.get("environment") or {}).get("models_lib_sha256")
+        rq["models_lib_sha256_runner"] = ((rep.get("environment") or {}).get("remote") or {}).get("runner_models_lib_sha256")
         requests.append(rq)
         for c in rep["corners"]:
             proc, temp = c["process"], c["temperature_c"]
@@ -1920,7 +1963,7 @@ def cmd_record(args) -> int:
                 path = run_dir / variant / u["tag"] / "request.json"
                 submitted[u["tag"]] = json.loads(path.read_text()) if path.is_file() else {}
             record["predecessor"] = predecessor_comparison(
-                old, record, units, submitted, predecessor_fleet(old, pin), man["grading"]["rate_guard_tolerance_v"])
+                old, record, units, submitted, predecessor_reports(old), pin, man["grading"]["rate_guard_tolerance_v"])
         record["links"] = {
             "testbench": "sim/" + SLUG + "/" + v["schematic"], "manifest": f"sim/{SLUG}/experiment.json", "driver": f"sim/{SLUG}/run_thresholds_campaign.py",
             "extractor": f"sim/{SLUG}/threshold_extractor.py", "netlist_snapshots": f"sim/{SLUG}/netlist-snapshots/{record_id}/",
