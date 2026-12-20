@@ -248,14 +248,14 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_ramp_campaign.py",
         "passed": true,
-        "content_hash": "sha256:925ad28d72be9ae97986c2a7a5b579fbb8a96480a275972676150a9b19a376b4"
+        "content_hash": "sha256:ab5da0e77e13ec488a3216d3f68eca56a17127fcef515b643a1d068cde5b2ce3"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:be82466d3a79d05dcf9fcb2f684a13e54e57fe418078ad56d3f82d33214f3219"
+        "content_hash": "sha256:8ae73a6bcde860f65e9354cf61e8c1a0c0182a91a3060d01614a4cfcece87cb0"
       },
       {
         "check": "present",
