@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:ae2eb96fdf417a45b3ea11346ce57237c2184fbe8b4e5cff053adf0593f5fe12"
+        "content_hash": "sha256:de6e4bc051c4ccebd5141b58e03c73272a5ef4aca4c4b4a6c1954ea649722592"
       },
       {
         "check": "present",
@@ -276,7 +276,7 @@
         "role": "testbench",
         "path": "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
         "passed": true,
-        "content_hash": "sha256:ee3e2802ee0324cea5e70f70c09c4e25988f4e0f10441e0c3857f49bbe9c3f78"
+        "content_hash": "sha256:725875a8147faaab3836cbf3beae5973c561639644c84b43117bcdcb08d1c766"
       },
       {
         "check": "present",
