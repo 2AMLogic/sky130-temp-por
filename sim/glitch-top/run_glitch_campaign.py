@@ -253,11 +253,14 @@ def submit_one(req: dict, head: str | None, man: dict, run_dir: Path, capacity_w
 
 
 def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
-    """Tags of a ``--submit-only`` run that hold a launch receipt naming a job id and no report yet."""
+    """Tags of a ``--submit-only`` run that hold a launch receipt naming a job id and no USABLE report yet.
+
+    An empty or unusable ``report.json`` (a failed attach writes one and keeps the receipt) does not release the
+    job: it stays pending so ``collect`` re-attaches instead of a retry launching the same work twice."""
     out = []
     for r in reqs:
         d = run_dir / r["tag"]
-        if (d / "report.json").is_file() or not (d / "job.json").is_file():
+        if sim_common.report_usable(d / "report.json") or not (d / "job.json").is_file():
             continue
         try:
             job_id = json.loads((d / "job.json").read_text()).get("job_id")
@@ -266,6 +269,15 @@ def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
         if job_id:
             out.append(r["tag"])
     return out
+
+
+def run_submit_mode(run_dir: Path, meta: dict) -> str:
+    """``submit-only`` or ``blocking``: the run's recorded mode, else (a run that predates ``submit_mode``)
+    inferred from the launch receipts it holds."""
+    mode = meta.get("submit_mode")
+    if mode in ("submit-only", "blocking"):
+        return mode
+    return "submit-only" if any(run_dir.glob("*/job.json")) else "blocking"
 
 
 # --------------------------------------------------------------------------
@@ -466,6 +478,10 @@ def cmd_run(args) -> int:
         if not reqs:
             raise SystemExit("--only matched no declared request")
     if args.retry_failed:
+        mode = run_submit_mode(run_dir, earlier)
+        if mode != ("submit-only" if args.submit_only else "blocking"):
+            raise SystemExit(f"run {run_id} was launched in {mode} mode; a retry cannot switch it "
+                             f"({'drop' if mode == 'blocking' else 'add'} --submit-only), or `collect` could not follow its receipts")
         kept = pending_launches(run_dir, reqs)
         for tag in kept:
             say(f"[kept]   {tag}: launched with --submit-only and not collected yet; `collect --run-id {run_id}` attaches to it, a retry would launch it twice")
@@ -504,7 +520,7 @@ def cmd_collect(args) -> int:
     rp = run_dir / "run.json"
     if not rp.is_file():
         raise SystemExit(f"{rp} does not exist")
-    if json.loads(rp.read_text()).get("submit_mode") != "submit-only":
+    if run_submit_mode(run_dir, json.loads(rp.read_text())) != "submit-only":
         raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
     declared = {r["tag"] for r in plan_requests(sim_common.load_manifest(MANIFEST))}
     units = []

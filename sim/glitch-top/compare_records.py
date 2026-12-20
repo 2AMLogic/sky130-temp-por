@@ -11,8 +11,14 @@ and peak injected current, the baseline delivered bias, the release after t0 and
 recovery delay.  A point the predecessor does not carry is listed as absent; nothing is
 graded here -- the verdicts are the two records' own.
 
-Relative deltas are reported only for points graded on both sides (a measurement under a
-NONPHYSICAL / UNRESOLVED verdict is not a physical reading of the circuit).
+Relative deltas are reported only for points RESOLVED on both sides (PASS or FAIL in both records): a
+measurement under a NONPHYSICAL / UNRESOLVED / ERROR verdict is not a physical reading of the circuit.
+Those raw values stay in each pair's `values`; they just carry no relative delta.  The same rule feeds
+the JSON and the markdown.
+
+Provenance keeps three revisions apart: the revision the run was SUBMITTED from (`submission_revision`),
+the revision the grading ran at, and, for a like-for-like run, the record whose committed decks were
+simulated (`deck_source`) with that record's own circuit revision.
 """
 
 from __future__ import annotations
@@ -46,16 +52,27 @@ def dig(d: dict, path: tuple):
     return d
 
 
-def provenance(rec: dict) -> dict:
+RESOLVED = ("PASS", "FAIL")
+
+
+def provenance(rec: dict, predecessor: dict | None = None) -> dict:
     pdk = rec.get("pdk") or {}
     fleet = pdk.get("fleet_pdk")
     if fleet is None:  # records written before the runner stamp was read store the CLIENT's resolution under this key
         fleet = f"(client-side report, not a runner stamp) {(pdk.get('fleet_pdk_report') or {}).get('version')}"
+    ns = rec.get("netlist_source") or {}
+    if ns:
+        src = {"kind": ns.get("kind"), "record": ns.get("record"), "snapshot_commit": ns.get("commit")}
+        if predecessor is not None and predecessor.get("record_id") == ns.get("record"):
+            src["record_circuit_revision"] = (predecessor.get("run_source") or {}).get("sha_full")
+        deck_source = src
+    else:
+        deck_source = {"kind": "live testbench at submission_revision"}
     return {"record_id": rec["record_id"], "class": rec.get("class"), "timestamp": rec.get("timestamp"), "supersedes": rec.get("supersedes"),
             "installed_commit": pdk.get("installed_commit"), "pinned_commit": pdk.get("pinned_commit"),
             "runner_pdk_stamps": fleet,
             "fleet_matches_pin": pdk.get("fleet_matches_pin"),
-            "circuit_revision": (rec.get("run_source") or {}).get("sha_full"), "grading_revision": (rec.get("git") or {}).get("sha_full"),
+            "submission_revision": (rec.get("run_source") or {}).get("sha_full"), "deck_source": deck_source, "grading_revision": (rec.get("git") or {}).get("sha_full"),
             "fleet_ngspice": (rec.get("tools") or {}).get("fleet_ngspice"), "fleet_runner_klt": (rec.get("tools") or {}).get("fleet_runner_klt"),
             "totals": ((rec.get("summary") or {}).get("total"))}
 
@@ -67,11 +84,12 @@ def index(rec: dict) -> dict:
 def pair(old: dict | None, new: dict) -> dict:
     oc, nc = (old or {}).get("check") or {}, new.get("check") or {}
     graded = bool(old) and old["outcome"] not in ("NOT_COVERED",) and new["outcome"] not in ("NOT_COVERED",) and bool(oc) and bool(nc)
+    resolved = bool(old) and old["outcome"] in RESOLVED and new["outcome"] in RESOLVED and bool(oc) and bool(nc)
     values = {}
     for label, path, unit, scale in FIELDS:
         o, n = dig(oc, path), dig(nc, path)
         rel = None
-        if graded and o not in (None, 0) and n is not None:
+        if resolved and o not in (None, 0) and n is not None:
             rel = (n - o) / abs(o)
         if o is not None or n is not None:
             values[label] = {"unit": unit, "old": None if o is None else o * scale, "new": None if n is None else n * scale, "relative_delta": rel}
@@ -81,7 +99,7 @@ def pair(old: dict | None, new: dict) -> dict:
             "old_fail_codes": oc.get("fail_codes") or [], "new_fail_codes": nc.get("fail_codes") or [],
             "old_unresolved_reasons": oc.get("unresolved_reasons") or [], "new_unresolved_reasons": nc.get("unresolved_reasons") or [],
             "old_error": oc.get("error_class") or (old or {}).get("reason"), "new_error": nc.get("error_class") or new.get("reason"),
-            "verdict_changed": bool(old) and old["outcome"] != new["outcome"], "graded_both": graded, "values": values}
+            "verdict_changed": bool(old) and old["outcome"] != new["outcome"], "graded_both": graded, "resolved_both": resolved, "values": values}
 
 
 def compare(old: dict, new: dict) -> dict:
@@ -98,11 +116,11 @@ def compare(old: dict, new: dict) -> dict:
         by_request.setdefault(p["tag"], []).append(p)
     deltas = {}
     for label, _, _, _ in FIELDS:
-        rels = [p["values"][label]["relative_delta"] for p in pairs if label in p["values"] and not p["verdict_changed"] and p["values"][label]["relative_delta"] is not None]
+        rels = [p["values"][label]["relative_delta"] for p in pairs if label in p["values"] and p["resolved_both"] and not p["verdict_changed"] and p["values"][label]["relative_delta"] is not None]
         if rels:
             deltas[label] = {"points": len(rels), "min_relative_delta": min(rels), "max_relative_delta": max(rels)}
     new_tags = sorted({p["tag"] for p in pairs} - {t for t, _ in oi})
-    return {"predecessor": provenance(old), "successor": provenance(new), "verdict_matrix": matrix, "points": pairs,
+    return {"predecessor": provenance(old), "successor": provenance(new, old), "verdict_matrix": matrix, "points": pairs,
             "requests": [{"tag": t, "points": len(ps), "changed": sum(p["verdict_changed"] for p in ps),
                           "old": {o: sum(p["old_outcome"] == o for p in ps) for o in states},
                           "new": {o: sum(p["new_outcome"] == o for p in ps) for o in states}} for t, ps in by_request.items()],
@@ -121,15 +139,19 @@ def render(c: dict) -> str:
     L = ["| | predecessor | successor |", "|---|---|---|"]
     for k, label in (("record_id", "record"), ("timestamp", "recorded"), ("supersedes", "supersedes"), ("installed_commit", "client PDK commit"),
                      ("pinned_commit", "pinned commit"), ("runner_pdk_stamps", "runner PDK stamps"), ("fleet_matches_pin", "fleet stamps vs pin"),
-                     ("circuit_revision", "circuit / submit revision"), ("grading_revision", "grading revision"), ("fleet_ngspice", "fleet ngspice"),
+                     ("submission_revision", "submission revision (not the simulated deck)"), ("deck_source", "simulated deck source"), ("grading_revision", "grading revision"), ("fleet_ngspice", "fleet ngspice"),
                      ("fleet_runner_klt", "fleet runner klt")):
-        L.append(f"| {label} | `{c['predecessor'][k]}` | `{c['successor'][k]}` |")
+        cell = [json.dumps(c[side][k], sort_keys=True) if isinstance(c[side][k], dict) else c[side][k] for side in ("predecessor", "successor")]
+        L.append(f"| {label} | `{cell[0]}` | `{cell[1]}` |")
     L.append(f"| totals | {_counts(c['predecessor']['totals'])} | {_counts(c['successor']['totals'])} |")
-    states = [o for o in (*OUTCOMES, ABSENT) if any(c["verdict_matrix"][o].values())]
-    L += ["", "Verdict transitions (rows predecessor, columns successor):", "| predecessor \\ successor | " + " | ".join(states) + " |",
-          "|---|" + "---|" * len(states)]
-    for o in states:
-        L.append(f"| {o} | " + " | ".join(str(c["verdict_matrix"][o][n]) for n in states) + " |")
+    rows = [o for o in (*OUTCOMES, ABSENT) if any(c["verdict_matrix"][o].values())]
+    cols = [n for n in (*OUTCOMES, ABSENT) if any(c["verdict_matrix"][o][n] for o in (*OUTCOMES, ABSENT))]
+    total = sum(c["verdict_matrix"][o][n] for o in rows for n in cols)
+    L += ["", f"Verdict transitions (rows predecessor, columns successor; {total} of {len(c['points'])} points):", "| predecessor \\ successor | " + " | ".join(cols) + " |",
+          "|---|" + "---|" * len(cols)]
+    for o in rows:
+        L.append(f"| {o} | " + " | ".join(str(c["verdict_matrix"][o][n]) for n in cols) + " |")
+    assert total == len(c["points"]), "verdict matrix does not account for every point"
     L += ["", "| request | predecessor | successor | verdict changes |", "|---|---|---|---|"]
     for r in c["requests"]:
         L.append(f"| `{r['tag']}` | {_counts(r['old'])} | {_counts(r['new'])} | {r['changed']} |")
@@ -161,7 +183,7 @@ def render(c: dict) -> str:
     for p in graded:
         L.append(f"| `{p['tag']}` {p['id']} | {p['old_outcome']} -> {p['new_outcome']} | "
                  + " | ".join(f"{_v(p['values'][f[0]]['old'])} / {_v(p['values'][f[0]]['new'])}" if f[0] in p["values"] else "-" for f in FIELDS if any(f[0] in q["values"] for q in graded)) + " |")
-    L += ["", "Relative deltas (new - old) / |old| over points graded on both sides whose verdict did not change:", "| measurement | points | min | max |", "|---|---:|---:|---:|"]
+    L += ["", "Relative deltas (new - old) / |old| over points resolved (PASS or FAIL) on both sides whose verdict did not change:", "| measurement | points | min | max |", "|---|---:|---:|---:|"]
     for label, _, unit, _ in FIELDS:
         d = c["unchanged_verdict_deltas"].get(label)
         if d:

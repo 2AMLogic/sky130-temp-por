@@ -539,6 +539,25 @@ class Accounting(unittest.TestCase):
             reqs = [{"tag": "launched"}, {"tag": "collected"}, {"tag": "refused"}, {"tag": "never-submitted"}, {"tag": "unreadable"}, {"tag": "not-on-disk"}]
             self.assertEqual(rg.pending_launches(run_dir, reqs), ["launched"])
 
+    def test_pending_launches_keeps_a_job_whose_report_is_empty_or_unusable(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            for name, report in (("empty", ""), ("no-corners", "{}"), ("good", json.dumps({"corners": []}))):
+                (run_dir / name).mkdir()
+                (run_dir / name / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
+                (run_dir / name / "report.json").write_text(report)
+            self.assertEqual(rg.pending_launches(run_dir, [{"tag": "empty"}, {"tag": "no-corners"}, {"tag": "good"}]), ["empty", "no-corners"])
+
+    def test_run_submit_mode_infers_a_run_that_predates_the_field_from_its_receipts(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            self.assertEqual(rg.run_submit_mode(run_dir, {}), "blocking")
+            self.assertEqual(rg.run_submit_mode(run_dir, {"submit_mode": "submit-only"}), "submit-only")
+            (run_dir / "t").mkdir()
+            (run_dir / "t" / "job.json").write_text("{}")
+            self.assertEqual(rg.run_submit_mode(run_dir, {}), "submit-only")
+            self.assertEqual(rg.run_submit_mode(run_dir, {"submit_mode": "blocking"}), "blocking")
+
     def test_collect_attaches_each_launched_request_once_and_records_it(self):
         launched, collected, refused = [r["tag"] for r in rg.plan_requests(MAN, A)[:3]]
         with tempfile.TemporaryDirectory() as td:
@@ -780,7 +799,7 @@ class LikeForLike(unittest.TestCase):
             for p in self._as_repo(root):
                 stack.enter_context(p)
             archived = rg.archived_netlists(self.PRED)
-            (build / "run1" / "run.json").write_text(json.dumps({"netlist_source": {"kind": "predecessor_snapshot", "record": self.PRED, "class": B, "commit": archived["commit"],
+            (build / "run1" / "run.json").write_text(json.dumps({"submit_mode": "submit-only", "netlist_source": {"kind": "predecessor_snapshot", "record": self.PRED, "class": B, "commit": archived["commit"],
                                                                                      "netlist_sha256": archived["sha256"], "paths": archived["paths"]}}))
             first = rg.plan_requests(MAN, B)[0]["tag"]
             for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
@@ -795,6 +814,21 @@ class LikeForLike(unittest.TestCase):
             meta = json.loads((build / "run1" / "run.json").read_text())
             self.assertEqual(meta["retries"][0]["results"], [{"tag": first, "exit": 0, "status": "submitted", "job_id": "klt-sim-2"}])
             self.assertEqual(meta["netlist_source"]["record"], self.PRED)
+
+    def test_retry_cannot_switch_submit_mode_before_anything_is_submitted(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            td = Path(td)
+            build = td / "build"
+            (build / "run1").mkdir(parents=True)
+            (build / "run1" / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "blocking"}))
+            for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg.sim_common, "klt_version", return_value="test"),
+                      mock.patch.object(rg.sim_common, "submit_prepared")]:
+                stack.enter_context(p)
+            with self.assertRaises(SystemExit) as cm:
+                rg.cmd_run(self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=None, submit_only=True))
+            self.assertIn("cannot switch", str(cm.exception))
+            rg.sim_common.submit_prepared.assert_not_called()
 
     def test_record_of_a_like_for_like_run_names_its_predecessor_and_what_ran(self):
         fixed = _dt.datetime(2030, 1, 2, 3, 4, 5, tzinfo=_dt.timezone.utc)
@@ -878,6 +912,36 @@ class LikeForLike(unittest.TestCase):
                     rg.cmd_record(ns)
             self.assertIn("differ from the ones run run1 submitted", str(cm.exception))
             self.assertFalse((here / "records").exists())
+
+
+class CompareRecords(unittest.TestCase):
+    """compare_records: physical deltas only on resolved points, three revisions kept apart, a matrix that sums."""
+
+    @staticmethod
+    def _rec(rid, outcomes, bias, netlist_source=None, sha="a" * 40):
+        pts = [{"tag": "r", "id": f"p{i}", "outcome": o, "check": {"baseline": {"delivered_bias_a": b}}} for i, (o, b) in enumerate(zip(outcomes, bias))]
+        return {"record_id": rid, "class": "B", "run_source": {"sha_full": sha}, "git": {"sha_full": "g" * 40}, "points": pts, "summary": {"total": {}}, "netlist_source": netlist_source}
+
+    def test_relative_deltas_only_for_points_resolved_on_both_sides(self):
+        import compare_records as cmp
+        old = self._rec("old", ["PASS", "NONPHYSICAL", "FAIL", "UNRESOLVED"], [1.0, 1.0, 1.0, 1.0], sha="o" * 40)
+        new = self._rec("new", ["PASS", "NONPHYSICAL", "FAIL", "UNRESOLVED"], [1.1, 2.0, 1.2, 3.0], {"kind": "predecessor_snapshot", "record": "old", "commit": "c" * 40}, "n" * 40)
+        c = cmp.compare(old, new)
+        self.assertEqual(c["unchanged_verdict_deltas"]["baseline delivered bias"]["points"], 2)
+        self.assertEqual([p["resolved_both"] for p in c["points"]], [True, False, True, False])
+        self.assertEqual(c["points"][1]["values"]["baseline delivered bias"]["new"], 2.0e6)  # raw value kept
+        self.assertEqual(c["successor"]["submission_revision"], "n" * 40)
+        self.assertEqual(c["successor"]["deck_source"]["record_circuit_revision"], "o" * 40)
+        self.assertNotIn("circuit_revision", c["successor"])
+
+    def test_markdown_matrix_includes_successor_only_columns_and_sums_to_every_point(self):
+        import compare_records as cmp
+        old = self._rec("old", ["PASS", "PASS", "NOT_COVERED"], [1.0] * 3)
+        new = self._rec("new", ["PASS", "NONPHYSICAL", "UNRESOLVED"], [1.0] * 3)
+        text = cmp.render(cmp.compare(old, new))
+        self.assertIn("3 of 3 points", text)
+        self.assertIn("NONPHYSICAL", text.split("Verdict transitions")[1].split("\n")[1])
+        self.assertIn("UNRESOLVED", text.split("Verdict transitions")[1].split("\n")[1])
 
 
 if __name__ == "__main__":
