@@ -574,11 +574,14 @@ RAMP_EVIDENCE_FRAC = 0.25  # a sample on the rising edge must reach at least thi
 
 
 def ramp_slope_evidenced(w: dict, vf: float, rate: float) -> bool:
-    """True when the trace holds a sample ON the rising edge (0 < t <= vf/rate) at least RAMP_EVIDENCE_FRAC of the way up.  The
-    checker's ramp error is only as good as its samples: a trace whose first interval spans the whole ramp matches a half-rate
-    ramp too, so a "ramp_ok" with no such sample establishes nothing about the slope."""
+    """True when the trace holds a sample ON the rising edge (0 < t <= vf/rate) whose expected AND measured VDD both sit at least
+    RAMP_EVIDENCE_FRAC of the way up and more than the checker's RAMP_TOL below the final supply.  The checker's ramp error is only
+    as good as its samples: a trace whose first interval spans the whole ramp matches a half-rate ramp too, and a faster ramp
+    sampled near the plateau is already at the rail, so within tolerance of the expected value.  Neither establishes the slope."""
     tramp = vf / rate
-    return any(0 < t <= tramp and rate * t >= RAMP_EVIDENCE_FRAC * vf for t in (w.get("time") or []))
+    t, vdd = (w.get("time") or []), (w.get("v(vdd)") or [])
+    lo, hi = RAMP_EVIDENCE_FRAC * vf, vf - rc.RAMP_TOL
+    return any(0 < x <= tramp and lo <= rate * x <= hi and lo <= v <= hi for x, v in zip(t, vdd))
 
 
 def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | None) -> str | None:
@@ -1419,8 +1422,8 @@ def render_md(rec):
 
         def rel(r):
             # Archived rows predate the `released` field: fall back to the recorded crossing count; None = no release evidence.
-            if r.get("released") is not None:
-                return bool(r["released"])
+            if "released" in r:  # an explicit null is "unknown" (uncovered window), never the crossing-count fallback
+                return None if r["released"] is None else bool(r["released"])
             n = r.get("n_release")
             return None if n is None else n >= 1
 

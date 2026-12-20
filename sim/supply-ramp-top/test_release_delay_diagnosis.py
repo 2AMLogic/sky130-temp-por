@@ -308,12 +308,25 @@ class AttributionTest(unittest.TestCase):
 
     def test_a_ramp_needs_a_sample_on_the_rising_edge_to_establish_its_slope(self):
         vf, rate = 3.3, 500e3  # tramp = 6.6 us
+
+        def wave(ts, r=rate):
+            return {"time": ts, "v(vdd)": [min(vf, r * t) for t in ts]}
         grid = [i * 5e-6 for i in range(0, 3001)]
-        self.assertTrue(rd.ramp_slope_evidenced({"time": grid}, vf, rate))  # the 5 us sample sits on the ramp (2.5 V)
+        self.assertTrue(rd.ramp_slope_evidenced(wave(grid), vf, rate))  # the 5 us sample sits on the ramp (2.5 V)
         no_edge = [t for t in grid if t not in (5e-6, 10e-6)]  # first interval 0-15 us spans the whole ramp
-        self.assertFalse(rd.ramp_slope_evidenced({"time": no_edge}, vf, rate))
-        self.assertFalse(rd.ramp_slope_evidenced({"time": [0.0, 0.2e-6] + no_edge[1:]}, vf, rate))  # a sample barely off zero pins nothing
-        self.assertFalse(rd.ramp_slope_evidenced({"time": []}, vf, rate))
+        self.assertFalse(rd.ramp_slope_evidenced(wave(no_edge), vf, rate))
+        self.assertFalse(rd.ramp_slope_evidenced(wave([0.0, 0.2e-6] + no_edge[1:]), vf, rate))  # a sample barely off zero pins nothing
+        self.assertFalse(rd.ramp_slope_evidenced({"time": [], "v(vdd)": []}, vf, rate))
+        self.assertFalse(rd.ramp_slope_evidenced({"time": grid}, vf, rate))  # no measured VDD, no evidence
+
+    def test_a_faster_ramp_sampled_near_the_plateau_does_not_establish_the_slope(self):
+        vf, rate = 3.3, 500e3
+        fast = 1000e3  # reaches 3.3 V at 3.3 us, already on the rail by the 6.59 us sample
+        ts = [0.0, 6.59e-6] + [10e-6 * i for i in range(2, 1500)]
+        w = {"time": ts, "v(vdd)": [min(vf, fast * t) for t in ts]}
+        self.assertFalse(rd.ramp_slope_evidenced(w, vf, rate))  # 3.295 V expected, 3.30 V measured: both within RAMP_TOL of the rail
+        ok = {"time": ts[:1] + [5e-6] + ts[1:], "v(vdd)": [0.0, 2.5] + [min(vf, rate * t) for t in ts[1:]]}
+        self.assertTrue(rd.ramp_slope_evidenced(ok, vf, rate))  # the target-rate control with a mid-edge sample
 
     def test_an_unevidenced_ramp_keeps_its_raw_delay_but_cannot_compare(self):
         delays = self.engine_following()
@@ -1001,6 +1014,27 @@ class RenderTest(unittest.TestCase):
         rec = self.record()
         twin = json.loads(json.dumps(rec, sort_keys=True, default=float))
         self.assertEqual(rd.render_md(twin), rd.render_md(rec))
+
+    def test_the_solver_table_prints_an_unknown_release_as_unconfirmed_not_as_no_release(self):
+        base_id = "reproduce__new__ng47__base"
+        rec = self.record()
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        rows = {}
+        for label, kind in (("truncated", "unknown"), ("covered", "none")):
+            r = json.loads(json.dumps(rec, default=float))
+            t = next(c for c in r["cases"] if c["id"] == base_id)
+            t["check"]["release_delay_s"] = None
+            t["check"]["resetn"].update(t_release_s=None, n_release=0)
+            t["release_window_unknown"] = "trace ends at 1 ms, short of the requested 15 ms" if kind == "unknown" else None
+            r["comparison"] = rd.compare(man, r["cases"], r["records"]["predecessor"], r["records"]["successor"])
+            rows[label] = (r["comparison"]["solver"]["ng47"]["variants"]["base"], rd.render_md(r))
+        self.assertIsNone(rows["truncated"][0]["released"])
+        self.assertIs(rows["covered"][0]["released"], False)
+        line = lambda md: next(l for l in md.splitlines() if l.startswith("| base |")).split("|")
+        trunc, cov = line(rows["truncated"][1]), line(rows["covered"][1])
+        self.assertNotIn("(no release)", trunc[4] + trunc[5])
+        self.assertIn("(release unconfirmed)", trunc[5])
+        self.assertIn("(no release)", cov[5])
 
     def test_equal_delays_render_as_a_unit_multiplier_and_a_zero_percent_difference(self):
         md = rd.render_md(self.record())
