@@ -907,6 +907,77 @@ class SubmitBatchTest(unittest.TestCase):
         self.assertEqual((res[l_id]["exit"], who[l_id]), (0, l_id))
 
 
+class SubmitBatchFailureTest(unittest.TestCase):
+    """Fleet failure paths that must not turn into false submission evidence (klt preflight refusal, client timeout, odd reports)."""
+
+    def setUp(self):
+        import tempfile
+        self.man = rd.sim_common.load_manifest(rd.MANIFEST)
+        self.base, self.archived = rd.frozen_deck(self.man), rd.frozen_request(self.man)
+        self.cases = rd.build_matrix(self.man)[:3]
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run = Path(self.tmp.name)
+
+    def go(self, side_effect=None, completed=None):
+        import subprocess
+        from unittest import mock
+        inputs = [(c, *rd.case_inputs(self.man, c, self.base, self.archived)) for c in self.cases]
+        with mock.patch.object(rd.subprocess, "run", side_effect=side_effect, return_value=completed):
+            return rd.submit_batch(inputs, self.run, 600, 4)
+
+    def test_a_preflight_refusal_is_recorded_as_nothing_submitted(self):
+        import subprocess
+        c0 = self.cases[0]["id"]
+        err = (f"error: --batch-set refused before submitting anything: 1 of 3 request(s) failed validation:\n"
+               f"  {self.run}/{c0}/{c0}.request.json: batch_set_preflight_failed: netlist missing\n")
+        res = self.go(completed=subprocess.CompletedProcess([], 1, "", err))
+        self.assertTrue(all(r["status"] == "PREFLIGHT-REFUSED" and r["submitted"] is False for r in res))
+        self.assertIn("netlist missing", res[0]["submission_note"])
+        self.assertNotIn("netlist missing", res[1]["submission_note"])
+
+    def test_a_failure_without_a_preflight_marker_stays_unknown(self):
+        import subprocess
+        res = self.go(completed=subprocess.CompletedProcess([], 1, "", "boom"))
+        self.assertTrue(all(r["status"] == "NO-REPORT" and "submitted" not in r for r in res))
+
+    def test_a_timeout_recovers_finished_members_from_the_set_manifest_and_keeps_the_rest_unknown(self):
+        import subprocess
+        out = self.run / "batch-set"
+        ents = []
+        for i, c in enumerate(self.cases):
+            d = out / c["id"]
+            d.mkdir(parents=True)
+            done = i == 0
+            if done:
+                (d / "report.json").write_text(json.dumps({"status": "pass"}))
+            ents.append({"index": i, "request": str(self.run / c["id"] / f"{c['id']}.request.json"), "dir": str(d),
+                         "status": "pass" if done else "pending", "job_id": "klt-sim-1" if done else None, "job_ids": [], "attempts": 1})
+        (out / "set-manifest.json").write_text(json.dumps({"requests": ents}))
+        res = self.go(side_effect=subprocess.TimeoutExpired("klt", 1))
+        self.assertEqual((res[0]["status"], res[0]["batch_member"]["job_id"]), ("pass", "klt-sim-1"))
+        self.assertTrue((self.run / self.cases[0]["id"] / "report.json").is_file())
+        self.assertEqual([r["status"] for r in res[1:]], ["CLIENT-TIMEOUT"] * 2)
+        self.assertFalse(any((self.run / c["id"] / "report.json").is_file() for c in self.cases[1:]))
+
+    def test_a_timeout_with_no_manifest_is_all_unknown(self):
+        import subprocess
+        res = self.go(side_effect=subprocess.TimeoutExpired("klt", 1))
+        self.assertEqual([r["status"] for r in res], ["CLIENT-TIMEOUT"] * 3)
+
+    def test_a_null_member_report_and_a_non_object_aggregate_do_not_crash(self):
+        import subprocess
+        out = self.run / "batch-set"
+        members = []
+        for i, c in enumerate(self.cases):
+            d = out / c["id"]
+            d.mkdir(parents=True)
+            (d / "report.json").write_text("null" if i == 0 else json.dumps({"status": "pass"}))
+            members.append({"request": str(self.run / c["id"] / f"{c['id']}.request.json"), "exit_code": 0, "report": str(d / "report.json")})
+        res = self.go(completed=subprocess.CompletedProcess([], 0, json.dumps({"requests": members}), ""))
+        self.assertEqual([r["status"] for r in res], ["NO-JSON", "pass", "pass"])
+
+
 class WaveformTest(unittest.TestCase):
     def wave(self, ts, f):
         return {"time": list(ts), "v(a)": [f(t) for t in ts], "v(b)": [0.0 for _ in ts]}

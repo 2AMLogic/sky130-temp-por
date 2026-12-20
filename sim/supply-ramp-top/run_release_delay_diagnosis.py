@@ -284,36 +284,88 @@ def submit_batch(cases: list[tuple[dict, str, dict]], run_dir: Path, wait_s: int
     cmd = ["klt", "sim", "--batch-set", *map(str, reqs), "--max-in-flight", str(max_in_flight), "--wait-for-capacity", str(wait_s),
            "-o", str(out), "--format", "json"]
     say(f"[run]  {len(reqs)} fleet cell(s) as one klt sim --batch-set (--wait-for-capacity {wait_s}, max in flight {max_in_flight})")
+    manifest_path = out / "set-manifest.json"
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=RUN_TIMEOUT_S * 3)
     except subprocess.TimeoutExpired:
         (run_dir / "batch-set.stderr").write_text(f"klt did not return within {RUN_TIMEOUT_S * 3} s\n")
-        return [{"id": c["id"], "exit": None, "status": "CLIENT-TIMEOUT"} for c, _, _ in cases]
+        # klt rewrites set-manifest.json on every transition: members it finished before the client gave up are recoverable from it
+        # by their exact request, directory and job id; every other member keeps the unknown CLIENT-TIMEOUT state.
+        return collect_members(cases, run_dir, manifest_entries(manifest_path), None, timed_out=True, out=out, reqs=reqs)
     (run_dir / "batch-set.stderr").write_text(p.stderr)
     (run_dir / "batch-set.envelope.json").write_text(p.stdout)
     try:
         env = json.loads(p.stdout)
     except ValueError:
         env = {}
+    if not isinstance(env, dict):
+        env = {}
     members = [m for m in (env.get("requests") or []) if isinstance(m, dict)]
+    refusal = None
+    text = f"{p.stderr or ''}\n{p.stdout or ''}"
+    if p.returncode != 0 and not manifest_path.exists() and not members and (PREFLIGHT_CODE in text or PREFLIGHT_PHRASE in text):
+        refusal = scrub_text(text.strip()[:800], run_dir)
+    return collect_members(cases, run_dir, members, p.returncode, out=out, reqs=reqs, refusal=refusal)
+
+
+PREFLIGHT_CODE = "batch_set_preflight_failed"
+PREFLIGHT_PHRASE = "refused before submitting anything"
+
+
+def scrub_text(text: str, run_dir: Path) -> str:
+    return sim_common.scrub(text, run_dir, REPO_ROOT)
+
+
+def manifest_entries(path: Path) -> list[dict]:
+    """The members klt's incrementally written ``set-manifest.json`` lists (none when it is absent or unreadable)."""
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return []
+    rows = doc if isinstance(doc, list) else (doc.get("requests") or doc.get("entries") or []) if isinstance(doc, dict) else []
+    return [m for m in rows if isinstance(m, dict)]
+
+
+def read_status(path: Path) -> str:
+    try:
+        body = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return "NO-JSON"
+    return str(body.get("status", "?")) if isinstance(body, dict) else "NO-JSON"
+
+
+def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *, out: Path, reqs: list[Path],
+                    timed_out: bool = False, refusal: str | None = None) -> list[dict]:
     results = []
-    for case, _, _ in cases:
+    for (case, _, _), rp_req in zip(cases, reqs):
         d = run_dir / case["id"]
         m = member_for(case["id"], members)
-        rp = m.get("report")
-        src = Path(rp) if rp and Path(rp).is_file() else None  # a case with no matching member stays unassigned: no directory-glob fallback
-        status = "NO-REPORT"
-        if src and Path(src).is_file():
+        src = None
+        if timed_out:
+            # only a manifest entry for THIS request, in THIS case's member directory, that klt has finished may supply a report
+            same_dir = m.get("dir") and Path(str(m["dir"])).resolve() == (out / case["id"]).resolve()
+            same_req = m.get("request") and Path(str(m["request"])).resolve() == rp_req.resolve()
+            done = str(m.get("status") or "pending") not in ("pending", "running", "launching", "queued")
+            cand = Path(str(m["dir"])) / "report.json" if same_dir and same_req and done else None
+            src = cand if cand and cand.is_file() else None
+            if not src:
+                m = {k: v for k, v in m.items() if k in ("status", "job_id", "job_ids")} if m else {}
+        else:
+            rp = m.get("report")
+            src = Path(rp) if rp and Path(rp).is_file() else None  # no matching member: unassigned, no directory-glob fallback
+        status = "CLIENT-TIMEOUT" if timed_out else "NO-REPORT"
+        if src:
             shutil.copyfile(src, d / "report.json")
-            try:
-                status = json.loads((d / "report.json").read_text()).get("status", "?")
-            except ValueError:
-                status = "NO-JSON"
-            # point the artifact paths' parent where load_case reads them from
+            status = read_status(d / "report.json")
         member_exit = m.get("exit_code") if isinstance(m, dict) else None
-        results.append({"id": case["id"], "exit": member_exit if isinstance(member_exit, int) else None, "aggregate_exit": p.returncode,
-                        "status": status, "batch_member": m or None})
-        say(f"[done] {case['id']}: batch member report status {status}")
+        row = {"id": case["id"], "exit": member_exit if isinstance(member_exit, int) else None, "aggregate_exit": aggregate_exit,
+               "status": status, "batch_member": m or None}
+        if refusal:
+            lines = [ln.strip() for ln in refusal.splitlines() if rp_req.name in ln]
+            row.update(status="PREFLIGHT-REFUSED", submitted=False,
+                       submission_note="klt refused the whole set before submitting anything: " + (lines[0] if lines else refusal.splitlines()[0]))
+        results.append(row)
+        say(f"[done] {case['id']}: batch member report status {row['status']}")
     return results
 
 
@@ -1335,6 +1387,17 @@ def backends_phrase(f: dict) -> str:
     return f"{f['ran']} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'}); {len(f['not_run'])} declared case(s) were NOT RUN"
 
 
+def nr_reason(cases: list[dict], ids: list[str]) -> str:
+    """Why the NOT RUN cases were not run, from each case's own outcome (a klt preflight refusal is not a fleet-supply gap)."""
+    by = {c["id"]: str(c.get("outcome") or "") for c in cases}
+    refused = [i for i in ids if "refused the whole set" in by.get(i, "")]
+    if not refused:
+        return "the fleet cannot supply their PDK pin and/or engine"
+    if len(refused) == len(ids):
+        return "klt refused the batch set before submitting anything (each case's outcome carries klt's reason)"
+    return "the fleet cannot supply their PDK pin and/or engine, or klt refused the batch set before submitting anything (see each case's outcome)"
+
+
 def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
     """The manifest claim/disclosure with its run-description placeholders filled from the recorded cases.
 
@@ -1390,7 +1453,7 @@ def absent_derived(rec) -> list[str]:
             if k in graded:
                 return "was measured" if graded[k]["measured"] else "has no measured release delay (no report, no corner, no release, or unverified identity)"
             return "was measured" if i in f["executed"] else "has no measurement"
-        out.append(f"{len(f['not_run'])} declared case(s) were NOT RUN in this record ({', '.join(f['not_run'])}): the fleet cannot supply their PDK pin and/or engine, "
+        out.append(f"{len(f['not_run'])} declared case(s) were NOT RUN in this record ({', '.join(f['not_run'])}): {nr_reason(rec['cases'], f['not_run'])}, "
                    "so every comparison that needs them (pin effect under an engine, engine effect under a pin) is not established here. "
                    "Reproduction of the predecessor record and of the successor record rests on separate base cells: "
                    + "; ".join(f"`{i}` {cell_state(i, k)}" for i, k in cells) + ".")
@@ -1701,6 +1764,9 @@ def cmd_record(args) -> int:
     stage_dir.mkdir(parents=True)
     cases = [load_case(c, run_dir, man, stage_dir, True) for c in planned]
     for c in cases:
+        refused = next((r for r in (meta.get("run_results") or []) if r.get("id") == c["id"] and r.get("submitted") is False), None)
+        if refused and not c.get("report_loaded"):  # klt's explicit refusal: nothing was submitted for this case
+            c["outcome"] = f"NOT RUN ({refused.get('submission_note') or 'klt refused the set before submitting anything'})"
         c["submitted_models_pdk_version"] = (case_inputs(man, c, base, archived)[1].get("models") or {}).get("pdk_version")
     for c in not_run:  # declared, none dropped: a cell this run did not submit is listed as such, never graded
         cases.append({**c, "check": None, "klt_status": None, "report_loaded": False, "worker_observed": None, "fleet": None,
