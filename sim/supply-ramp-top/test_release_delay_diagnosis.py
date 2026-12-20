@@ -26,6 +26,11 @@ def check(delay, physical=False, resolved=True, n_release=1, n_reassert=0):
             "physical": {"ok": physical, "violations_after_t0": {} if physical else {"v(ptat)": {}}, "isup_end_a": 1e-5}}
 
 
+def good_corner(man):
+    pt = rd.block(man)["point"]
+    return {"n_corners": 1, "process": pt["process"], "temperature_c": pt["temperature_c"], "supply_v": pt["supply_v"]}
+
+
 def cases_from(man, delays, physical=None):
     out = []
     for c in rd.build_matrix(man):
@@ -294,6 +299,7 @@ class ObservedIdentityTest(unittest.TestCase):
         for c in self.cases:
             self.meta["case_inputs"][c["id"]] = {"deck_sha256": f"deck-{c['id']}"}
             c["klt_status"] = "pass"
+            c["corner_observed"] = good_corner(self.man)
             c["pdk_observed"] = {"version": f"open_pdks {rd.block(self.man)['pdks'][c['pdk']]['open_pdks_commit']}",
                                  "models_lib_sha256": f"lib-{c['pdk']}", "netlist_sha256": f"deck-{c['id']}"}
             c["engine_observed"] = {"version": c["engine"][2:], "binary_sha256": f"bin-{c['engine']}"}
@@ -434,6 +440,44 @@ class ObservedIdentityTest(unittest.TestCase):
             self.meta["case_inputs"][case["id"]] = {"deck_sha256": "deck-solver__new__ng47__trtol7"}
             self.meta["case_backends"][case["id"]] = "batch"
             return rd.load_case(case, run, self.man, run, False)
+
+    def test_the_returned_corner_must_be_the_requested_point_and_alone(self):
+        import tempfile
+        pt = rd.block(self.man)["point"]
+        base = {"process": pt["process"], "temperature_c": pt["temperature_c"], "supply_v": {"vset": pt["supply_v"]}}
+        new = rd.block(self.man)["pdks"]["new"]["open_pdks_commit"]
+        cases = {
+            "ok": [dict(base)],
+            "process": [{**base, "process": "tt"}],
+            "temp": [{**base, "temperature_c": 27}],
+            "supply": [{**base, "supply_v": {"vset": 3.63}}],
+            "missing": [{"status": "error"}],
+            "two": [dict(base), dict(base)],
+        }
+        want = {"ok": [], "process": ["corner process: observed 'tt', requested 'fs'"],
+                "temp": ["corner temperature_c: observed 27, requested -40"], "supply": ["corner supply_v: observed 3.63, requested 3.3"],
+                "missing": 3, "two": 1}
+        for name, corners in cases.items():
+            d = {"status": "error", "diagnostics": [], "measurements": [], "artifacts": {}}
+            with tempfile.TemporaryDirectory() as tmp:
+                run = Path(tmp)
+                case = next(dict(c) for c in self.cases if c["id"] == "solver__new__ng47__trtol7")
+                case["id"] += f"-{name}"
+                self._batch_report(run / case["id"], f"open_pdks {new}")
+                rep = json.loads((run / case["id"] / "report.json").read_text())
+                rep["corners"] = [{**d, **c} for c in corners]
+                (run / case["id"] / "report.json").write_text(json.dumps(rep))
+                self.meta["case_inputs"][case["id"]] = {"deck_sha256": "deck-solver__new__ng47__trtol7"}
+                self.meta["case_backends"][case["id"]] = "batch"
+                rec = rd.load_case(case, run, self.man, run, False)
+            got = [p for p in rd.identity_problems(rec, self.man, self.meta) if p.startswith("corner")]
+            if isinstance(want[name], int):
+                self.assertEqual(len(got), want[name], (name, got))
+            else:
+                self.assertEqual(got, want[name], name)
+            self.assertEqual(rec["corner_observed"]["n_corners"], len(corners))
+            if name == "supply":
+                self.assertEqual(rec["corner_observed"]["supply_v"], 3.63)  # the observed coordinates are recorded
 
     def test_the_loader_keeps_the_workers_model_hash_apart_from_the_clients_and_a_mismatch_excludes_the_cell(self):
         ok = self._load("ok")
@@ -820,6 +864,25 @@ class UnmeasuredCellWordingTest(RenderTest):
         txt = " ".join(rd.absent_derived(rec))
         self.assertIn("`reproduce__new__ng47__base` has no measured release delay", txt)
         self.assertNotIn("`reproduce__new__ng47__base` was measured", txt)
+
+    def test_the_observed_backend_comes_from_cases_with_corner_evidence_in_json_and_markdown(self):
+        rec = self.record()
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        cases = [c for c in rec["cases"] if c["id"] == "reproduce__new__ng47__base"]
+        for c in cases:
+            c["report_loaded"], c["corner_read"], c["klt_status"] = True, False, "ok"  # returned a report, no corner
+            c["pdk_observed"] = {**c["pdk_observed"], "backend": "batch"}
+            c["fleet"], c["worker_observed"] = {"job_id": "job-1"}, None
+        self.assertEqual(rd.observed_backend(cases), "not established")
+        rec["derived_provenance"], rec["cases"] = True, cases
+        self.assertIn("backend not established", rd.backend_summary(rec))
+        self.assertNotIn("1 case(s) ran on backend `batch`", rd.backend_summary(rec))
+        self.assertNotIn("on backend `batch`", rd.backends_phrase(rd.run_facts(cases)))
+        self.assertIn("returned a report with no corner", rd.backends_phrase(rd.run_facts(cases)))
+        self.assertEqual(rd.run_facts(cases)["jobs"], ["job-1"])  # the job id stays as evidence that a report returned
+        cases[0]["corner_read"] = True
+        self.assertEqual(rd.observed_backend(cases), "batch")
+        self.assertIn("1 case(s) ran on backend `batch`", rd.backend_summary(rec))
 
     def test_all_reports_absent_counts_zero_executions_in_the_claim_and_the_disclosure(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)

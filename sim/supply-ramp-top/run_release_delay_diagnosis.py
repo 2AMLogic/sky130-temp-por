@@ -352,7 +352,7 @@ def cmd_run(args) -> int:
               "spice_lib_dirs": {k: s(e["spice_lib_dir"]) for k, e in ident["engines"].items() if e.get("spice_lib_dir")}}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
-            "backend": block(man)["backend"], "case_backends": {c["id"]: case_backend(man, c) for c in cases}, "jobs": args.jobs, "cases": [c["id"] for c in cases], "declared_cases": [c["id"] for c in declared], "fleet_only": bool(args.fleet_only),
+            "backend_default": block(man)["backend"], "case_backends": {c["id"]: case_backend(man, c) for c in cases}, "jobs": args.jobs, "cases": [c["id"] for c in cases], "declared_cases": [c["id"] for c in declared], "fleet_only": bool(args.fleet_only),
             "case_roles": {c["id"]: c["role"] for c in cases}, "case_inputs": digests, "identities": public,
             "frozen_deck_sha256": hashlib.sha256(base.encode()).hexdigest(),
             "frozen_request_sha256": hashlib.sha256(json.dumps(archived, sort_keys=True).encode()).hexdigest()}
@@ -442,6 +442,20 @@ def worker_evidence(rep: dict) -> dict:
                                "top-level models_lib_sha256, kept separately; klt's own comparison of the two is environment.remote.models_lib_comparison.status"}
 
 
+def corner_observed(rep: dict) -> dict:
+    """The PVT coordinates klt reports for the case's corner(s): the count, and process / temperature / supply of a lone corner.
+
+    Coordinates are read only from a single-corner report; with several corners there is no one point to attribute the
+    waveform to, so none are recorded (the count alone is evidence).  A coordinate klt did not report stays None.
+    """
+    corners = rep.get("corners") or []
+    out = {"n_corners": len(corners), "process": None, "temperature_c": None, "supply_v": None}
+    if len(corners) == 1:
+        c = corners[0] or {}
+        out.update(process=c.get("process"), temperature_c=c.get("temperature_c"), supply_v=(c.get("supply_v") or {}).get("vset"))
+    return out
+
+
 def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool) -> dict:
     d = run_dir / case["id"]
     rec = dict(case)
@@ -455,6 +469,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     rec["klt_status"] = rep.get("status")
     rec["report_loaded"] = True  # a report was read: it is graded on its own identity evidence even if its top-level status is absent
     rec["corner_read"] = bool(rep.get("corners"))  # a corner entry came back: the only evidence a corner executed (a report with none is not one)
+    rec["corner_observed"] = corner_observed(rep)
     rec["engine_observed"] = {"version": env.get("engine_version"), "binary": s(str(env.get("ngspice_binary") or "")),
                      "binary_sha256": build.get("binary_sha256"), "version_banner": build.get("version_banner"),
                      "probe": build.get("probe"), "ngspice_init": env.get("ngspice_init"), "host": env.get("engine_host")}
@@ -511,6 +526,31 @@ def within(a, b, tol):
     return r is not None and r <= tol
 
 
+def corner_problems(case: dict, man: dict) -> list[str]:
+    """The returned corner versus the requested PVT point: exactly one corner, and process, temperature and supply all equal.
+
+    A corner that is missing, a coordinate klt did not report, or a different point keeps the case out of reproduction and
+    branch evidence.  A report with no corner at all is already counted as returned-not-executed and is not repeated here.
+    """
+    want = block(man)["point"]
+    got = case.get("corner_observed")
+    if got is None:
+        return ["corner: not observed"]
+    n = got.get("n_corners")
+    if not n:
+        return []
+    if n != 1:
+        return [f"corner: {n} corners returned, exactly one (the requested point) expected"]
+    out = []
+    for what, key, exp in (("process", "process", want["process"]), ("temperature_c", "temperature_c", want["temperature_c"]), ("supply_v", "supply_v", want["supply_v"])):
+        v = got.get(key)
+        if v is None:
+            out.append(f"corner {what}: not observed")
+        elif (abs(float(v) - float(exp)) > 1e-9) if what != "process" else (v != exp):
+            out.append(f"corner {what}: observed {v!r}, requested {exp!r}")
+    return out
+
+
 def identity_problems(case: dict, man: dict, meta: dict) -> list[str]:
     """What klt OBSERVED for a case versus what the case was planned and submitted with.
 
@@ -556,6 +596,7 @@ def identity_problems(case: dict, man: dict, meta: dict) -> list[str]:
     out = []
     if case.get("klt_status") is None:
         out.append("report status: not observed")
+    out += corner_problems(case, man)
     for what, (got, exp) in want.items():
         if got is None or exp is None:
             out.append(f"{what}: {'not observed' if got is None else 'no submitted value to compare with'}")
@@ -898,9 +939,9 @@ def run_facts(cases: list[dict]) -> dict:
     executed = [c for c in confirmed if case_executed(c)]
     no_corner = [c["id"] for c in confirmed if not case_executed(c)]
     by = {}
-    for c in confirmed:
+    for c in executed:  # the backend a case ran on is established only by a corner entry, not by a returned report alone
         by.setdefault((c.get("pdk_observed") or {}).get("backend") or "not observed", []).append(c["id"])
-    fleet = [c for c in confirmed if (c.get("fleet") or {}).get("job_id")]
+    fleet = [c for c in confirmed if (c.get("fleet") or {}).get("job_id")]  # a job id stays as evidence that a report returned
     jobs = sorted({c["fleet"]["job_id"] for c in fleet})
     pinned = [c["id"] for c in ran if c.get("submitted_models_pdk_version")]
     stamps = sorted({(c.get("worker_observed") or {}).get("pdk_stamp_text") or "not reported" for c in confirmed if c.get("worker_observed") is not None})
@@ -910,12 +951,22 @@ def run_facts(cases: list[dict]) -> dict:
             "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps}
 
 
+def observed_backend(cases: list[dict]) -> str:
+    """The backend(s) the executed cases report they ran on, sorted and `+`-joined; `not established` when no case has corner evidence.
+
+    The manifest's configured default (`run_meta.backend_default`) is only what a local cell was asked to use, never evidence of
+    where any case ran.
+    """
+    got = sorted({(c.get("pdk_observed") or {}).get("backend") or "not observed" for c in cases if case_executed(c)})
+    return "+".join(got) if got else "not established"
+
+
 def backends_phrase(f: dict) -> str:
     parts = [f"{n} on backend `{k}`" for k, n in f["by_backend"].items()]
     if f["unconfirmed"]:
         parts.append(f"{len(f['unconfirmed'])} with no report read, so neither execution nor backend is established")
     if f["no_corner"]:
-        parts.append(f"{len(f['no_corner'])} returned a report with no corner, so no execution is established")
+        parts.append(f"{len(f['no_corner'])} returned a report with no corner, so neither execution nor backend is established")
     return f"{f['ran']} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'}); {len(f['not_run'])} declared case(s) were NOT RUN"
 
 
@@ -998,10 +1049,11 @@ def backend_summary(rec) -> str:
     f = run_facts(cases)
     nr = f["not_run"] if rec.get("derived_provenance") else []
     unc = f["unconfirmed"] if rec.get("derived_provenance") else []
-    cases = [c for c in cases if c["id"] not in nr and c["id"] not in unc]  # NOT RUN or no report read: ran on no established backend
+    nc = f["no_corner"] if rec.get("derived_provenance") else []
+    cases = [c for c in cases if c["id"] not in nr and c["id"] not in unc and c["id"] not in nc]  # NOT RUN, no report, or no corner: ran on no established backend
     if not cases:
-        return (f"backend not established: no case has a returned report ({len(unc)} submitted without one, {len(nr)} declared NOT RUN); "
-                "a missing report does not show where, or whether, a case ran")
+        return (f"backend not established: no case has a returned report with a corner ({len(unc)} submitted without a report, {len(nc)} returned no corner, {len(nr)} declared NOT RUN); "
+                "a missing report or an empty corner list does not show where, or whether, a case ran")
     if all("worker_observed" not in c for c in cases):  # a record written before fleet cells existed: every case ran locally, as it always said
         return (f"backend local (one single-corner `klt sim --backend local` per case, {rec['run_meta']['jobs']} at a time; "
                 "engine via `$KLT_NGSPICE_BINARY`, PDK root via `--pdk-root`); no fleet worker ran any case")
@@ -1023,6 +1075,8 @@ def backend_summary(rec) -> str:
         out += f"; {len(nr)} declared case(s) NOT RUN"
     if unc:
         out += f"; {len(unc)} submitted case(s) returned no report, so their backend is not established ({', '.join(unc)})"
+    if nc:
+        out += f"; {len(nc)} submitted case(s) returned a report with no corner, so their backend is not established ({', '.join(nc)})"
     return out
 
 
@@ -1271,7 +1325,7 @@ def cmd_record(args) -> int:
         "pdk": {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "pinned_commit": pin["open_pdks_commit"], "matches_pin": pdk.matches_pin,
                 "roots_resolved_at_submit": (meta.get("identities") or {}).get("pdks"),
                 **sim_common.fleet_pdk_fields([c.get("runner_pdk") for c in cases], pin)},
-        "tools": {"platform": tv["platform"], "python": tv["python"], "klt_client": meta.get("klt_client"), "backend": meta.get("backend"),
+        "tools": {"platform": tv["platform"], "python": tv["python"], "klt_client": meta.get("klt_client"), "backend": observed_backend(cases),
                   "ngspice_host": tv["ngspice"], "engines": engines},
         "run_meta": meta, "variants": d["solver_variants"], "cases": cases, "comparison": cmp,
         "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
@@ -1366,6 +1420,7 @@ def cmd_correct(args) -> int:
         env = rep.get("environment") or {}
         c["report_loaded"] = True
         c["corner_read"] = bool(rep.get("corners"))
+        c["corner_observed"] = corner_observed(rep)
         c["klt_status"] = rep.get("status")
         c["fleet"] = sim_common.fleet_job_fields(rep) if (env.get("backend") or {}).get("resolved") == "batch" else None
         c["worker_observed"] = worker_evidence(rep) if c["fleet"] is not None else None
@@ -1374,6 +1429,8 @@ def cmd_correct(args) -> int:
                              "models_lib_sha256": env.get("models_lib_sha256")}
         req = json.loads((snaps / f"{c['id']}.request.json").read_text())
         c["submitted_models_pdk_version"] = (req.get("models") or {}).get("pdk_version")
+    if "backend" in meta:  # the source copied the manifest default into run metadata: keep it, labelled as the configured default
+        meta["backend_default"] = meta.pop("backend")
     for c in rec["cases"]:
         c["identity_problems"] = identity_problems(c, man, meta)
     pred, succ = rec["records"]["predecessor"], rec["records"]["successor"]
@@ -1391,7 +1448,7 @@ def cmd_correct(args) -> int:
                 "supersedes": args.from_record, "git": git_info, "derived_provenance": True, "comparison": cmp,
                 "claim": fill_claim(d["claim"], rec["cases"], cmp), "disclosure": fill_claim(d["disclosure"], rec["cases"], cmp),
                 "absent_coverage": d["absent_coverage"], "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
-                "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "engines": engine_summary(man, rec["cases"], meta)},
+                "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "backend": observed_backend(rec["cases"]), "engines": engine_summary(man, rec["cases"], meta)},
                 "correction": (f"This record supersedes `{args.from_record}`. That record cited `20261220-155641-7ae96ecc-release-delay-diagnosis` as the local run that used the ng46 rebuild, "
                                f"and its engine note said an ng46 cell used the rebuild although no ng46 case ran in it; the local run is `{LOCAL_RECORD}` (nine local ng46 cases, binary SHA-256 `3c65786a...`). "
                                "Its coverage text also grouped the reproduction of both cited records among the missing comparisons: this record states them separately, "
