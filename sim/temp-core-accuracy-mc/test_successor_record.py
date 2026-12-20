@@ -354,6 +354,24 @@ class RunDeckSourceTest(_Bench):
         self.assertEqual(len(meta["resumes"]), 1)
         self.assertEqual(meta["resumes"][0]["archived_netlist"], {"snapshot_record": OLD})
 
+    def test_a_resume_with_other_settings_is_refused_before_anything_is_written(self):
+        b = self.archived()
+        path = b / "build" / "run1" / "run.json"
+        write(path, json.dumps(run_json({"snapshot_record": OLD})) + "\n")
+        before = path.read_text()
+        refuse(lambda: self.run_cmd(term=self.TERMS, resume=True, netlist_snapshot=OLD, n=30),
+               "would mix Monte Carlo settings in one run", "N=3")
+        self.assertEqual(self.submitted, [])
+        self.assertEqual(path.read_text(), before)
+
+    def test_a_resume_with_the_original_settings_stays_gradable(self):
+        b = self.archived()
+        path = b / "build" / "run1" / "run.json"
+        write(path, json.dumps(run_json({"snapshot_record": OLD})) + "\n")
+        self.run_cmd(term=self.TERMS, resume=True, netlist_snapshot=OLD)
+        meta = json.loads(path.read_text())
+        self.assertEqual(ram.submitted_mc_settings(meta), {(3, 20261010)})
+
 
 class RecordDeckSourceTest(_Bench):
     """`record`: the twin and the Markdown say whose decks ran, and only when the run directory proves it."""

@@ -349,6 +349,12 @@ def scrubbed_bytes(path: Path, run_dir: Path) -> bytes:
     return sim_common.scrub(path.read_bytes().decode(errors="surrogateescape"), run_dir, REPO_ROOT).encode(errors="surrogateescape")
 
 
+def submitted_mc_settings(meta):
+    """The (N, base seed) pairs a run.json records: its first submission and every resume that stated one."""
+    return {(sub.get("n"), sub.get("seed")) for sub in [meta, *meta.get("resumes", [])]
+            if sub.get("n") is not None or sub.get("seed") is not None}
+
+
 def require_one_mc_setting(metas, run_dirs, terms):
     """Refuse a record whose submissions did not all use one (N, base seed): the record states a single N and seed.
 
@@ -487,6 +493,15 @@ def cmd_run(args):
             src = f"record {was['snapshot_record']}'s snapshot" if was else "the live sources"
             sys.exit(f"--resume: run {run_id} was submitted with decks from {src}; resuming it with "
                      f"--netlist-snapshot {args.netlist_snapshot or '(none)'} would mix two deck sources in one run")
+        # Refuse before anything is written or submitted: a resume entry is evidence of a submission at its
+        # (N, seed), so recording one that disagrees with the run (even if every unit is then skipped) would
+        # make a completed campaign look mixed to the graders.
+        prior = submitted_mc_settings(meta)
+        if prior and prior != {(args.n, args.seed)}:
+            sys.exit(f"--resume: run {run_id} was submitted with "
+                     + ", ".join(f"N={n} seed={sd}" for n, sd in sorted(prior, key=str))
+                     + f"; resuming it with N={args.n} seed={args.seed} would mix Monte Carlo settings in one run "
+                     "(pass the original --n and --seed)")
         meta.setdefault("resumes", []).append(this)
         cur = this
     else:
@@ -1362,7 +1377,7 @@ def render_md(rec, anal, pdk, prov):
     if "all" in summ and summ["all"]["untrimmed"]:
         a = summ["all"]
         nc = a["untrimmed"]["n_corners_contributing"]
-        which = f"{nc} contributing corners" if nc == len(GRID) else f"{nc} contributing corners (of {len(GRID)}; the rest had no valid sample)"
+        which = f"{nc} contributing corners" if nc == len(GRID) else f"{nc} contributing corners (of {len(GRID)}; the rest had no valid sample or too few for a standard deviation, at least two are needed)"
         L += [f"| | worst corner (of {nc}) | tt / 3.30 V | RMS-pooled over the {which} |", "|---|---|---|---|"]
         for mode, name in (("untrimmed", "untrimmed (worst of -40/27/125 C)"), ("trim1", "1-point 27 C trim (worst of -40/125 C)")):
             m = a[mode]
@@ -1427,7 +1442,8 @@ def render_md(rec, anal, pdk, prov):
         L += ["", "## `all`-terms 3 sigma at every PVT corner (PTAT, degC)", "", "| process | supply (V) | n valid / total | untrimmed 3 sigma (worst T) | 1-pt trim 3 sigma (worst T) |", "|---|---|---|---|---|"]
         for (p, v), cs in sorted(anal["all"].items()):
             u, tr = worst_over_T(cs, "ptat", "untrimmed"), worst_over_T(cs, "ptat", "trim1")
-            at = lambda w: f"{f3(w[0], 2)} (at {w[1]} C)" if w[1] is not None else "n/a (no valid sample)"
+            none_why = "n/a (no valid sample)" if not cs["n_valid"] else "n/a (insufficient samples: a standard deviation needs two)"
+            at = lambda w: f"{f3(w[0], 2)} (at {w[1]} C)" if w[0] is not None and w[1] is not None else none_why
             L.append(f"| {p} | {v:.2f} | {cs['n_valid']} / {cs['n_total']} | {at(u)} | {at(tr)} |")
     # CTAT
     if "all" in summ_ctat and summ_ctat["all"] and summ_ctat["all"]["untrimmed"]:

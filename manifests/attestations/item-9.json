@@ -276,7 +276,7 @@
         "role": "testbench",
         "path": "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
         "passed": true,
-        "content_hash": "sha256:93108cb7a5f758be8f5e8d7bfb6816eaa5b75e52f7cf35eda3e74b85b0b5e825"
+        "content_hash": "sha256:c9d927768ef0d10172ebd73a61ca9844a7caa3341349c7277ff9048cd0839a80"
       },
       {
         "check": "present",
