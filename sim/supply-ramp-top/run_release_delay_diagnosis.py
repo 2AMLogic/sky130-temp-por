@@ -227,6 +227,20 @@ def resolve_identities(args, man: dict) -> dict:
     return out
 
 
+#: klt's explicit local preflight refusals (exit != 0, nothing on stdout, no simulator run): the request never reached a simulator
+LOCAL_REFUSAL_CODES = frozenset({"pdk_version_unmet"})
+
+
+def local_refusal(stderr: str, stdout: str, returncode: int | None) -> str | None:
+    """The first stderr line naming a local preflight refusal code, or None.  Explicit only: a failed exit, empty stdout and a listed code."""
+    if not returncode or (stdout or "").strip():
+        return None
+    for ln in (stderr or "").splitlines():
+        if any(code in ln for code in LOCAL_REFUSAL_CODES):
+            return ln.strip()[:300]
+    return None
+
+
 def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, backend: str) -> dict:
     d = run_dir / case["id"]
     d.mkdir(parents=True)
@@ -256,7 +270,16 @@ def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, ba
     except ValueError:
         status = "NO-JSON"
     say(f"[done] {case['id']}: exit {p.returncode}, report status {status}")
+    refused = local_refusal(p.stderr, p.stdout, p.returncode)
+    if refused:
+        return {"id": case["id"], "exit": p.returncode, "status": status, "submission": "refused",
+                "submission_note": f"the local klt client refused the request before any simulator ran: {refused}"}
     return {"id": case["id"], "exit": p.returncode, "status": status}
+
+
+def submitted_request_file(man: dict, case: dict, d: Path) -> Path:
+    """The request file klt actually read: a fleet cell's ``<case>.request.json`` (the batch-set argument), else ``request.json``."""
+    return d / f"{case['id']}.request.json" if case_backend(man, case) == "batch" else d / "request.json"
 
 
 def member_for(case_id: str, members: list[dict]) -> dict:
@@ -493,6 +516,12 @@ def recover_receipts(man: dict, planned: list[dict], run_dir: Path, meta: dict) 
         if rep.is_file() and rep.stat().st_size:
             out.append({"id": c["id"], "exit": None, "status": read_status(rep), "submission": "accepted",
                         "submission_note": "the local klt sim wrote a report (recovered from disk; the driver stopped before its run summary)"})
+        else:  # no report: a saved explicit preflight refusal is still a refusal, anything else stays receipt-less (unknown)
+            err = run_dir / c["id"] / "klt.stderr"
+            refused = local_refusal(err.read_text(errors="replace"), "", 1) if err.is_file() and rep.is_file() else None
+            if refused:
+                out.append({"id": c["id"], "exit": None, "status": "NO-JSON", "submission": "refused",
+                            "submission_note": f"the local klt client refused the request before any simulator ran: {refused} (recovered from disk)"})
     if fleet:
         out_dir = run_dir / "batch-set"
         try:
@@ -1902,7 +1931,8 @@ def cmd_record(args) -> int:
     for c in planned:
         deck, req = case_inputs(man, c, base, archived)
         dd = run_dir / c["id"]
-        if not (dd / "netlist.spice").is_file() or not (dd / "request.json").is_file():
+        sent = submitted_request_file(man, c, dd)
+        if not (dd / "netlist.spice").is_file() or not (dd / "request.json").is_file() or not sent.is_file():
             bad[c["id"]] = "no prepared deck/request on disk"
             continue
         if (dd / "netlist.spice").read_text() != deck:
@@ -1910,6 +1940,8 @@ def cmd_record(args) -> int:
         try:
             if json.loads((dd / "request.json").read_text()) != req:
                 bad[c["id"]] = "the prepared request differs from the request built now"
+            elif json.loads(sent.read_text()) != req:
+                bad[c["id"]] = f"the request file passed to klt ({sent.name}) differs from the request built now"
         except ValueError:
             bad[c["id"]] = "the prepared request.json is unreadable"
         fr = meta.get("case_inputs", {}).get(c["id"])
@@ -1946,7 +1978,7 @@ def cmd_record(args) -> int:
         dd = run_dir / c["id"]
         if (dd / "netlist.spice").is_file():
             shutil.copyfile(dd / "netlist.spice", snap_dir / f"{c['id']}.spice")
-            shutil.copyfile(dd / "request.json", snap_dir / f"{c['id']}.request.json")
+            shutil.copyfile(submitted_request_file(man, c, dd), snap_dir / f"{c['id']}.request.json")
     tv = sim_common.host_tool_versions()
     engines = engine_summary(man, cases, meta)
     record = {

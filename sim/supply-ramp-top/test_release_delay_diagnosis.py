@@ -850,6 +850,19 @@ class ObservedIdentityTest(unittest.TestCase):
                          ["reproduce__new__ng47__base"])
 
 
+class SubmittedRequestFileTest(unittest.TestCase):
+    def test_the_snapshot_and_validation_use_the_file_passed_to_klt(self):
+        import tempfile
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        c = next(c for c in rd.build_matrix(man) if rd.case_backend(man, c) == "batch")
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self.assertEqual(rd.submitted_request_file(man, c, d), d / f"{c['id']}.request.json")
+        local = next((c for c in rd.build_matrix(man) if rd.case_backend(man, c) != "batch"), None)
+        if local:
+            self.assertEqual(rd.submitted_request_file(man, local, Path("/x")), Path("/x/request.json"))
+
+
 class SubmitBatchTest(unittest.TestCase):
     def test_each_member_keeps_its_own_exit_code_and_the_aggregate_is_kept_separately(self):
         import subprocess, tempfile
@@ -1170,6 +1183,28 @@ class SubmitBatchFailureTest(unittest.TestCase):
         cases, f = self._through_record([r])
         self.assertTrue(cases[0]["outcome"].startswith("SUBMISSION UNKNOWN"))
         self.assertEqual((f["submitted"], f["submission_unknown"]), (0, [c["id"]]))
+
+    def test_a_local_preflight_refusal_is_not_a_submission_live_or_recovered(self):
+        import subprocess
+        c = self.cases[0]
+        ident = {"engines": {c["engine"]: {"binary": "x", "version": "v"}}, "pdks": {c["pdk"]: {"root": "/x", "version": "v"}}}
+        err = "error: pdk_version_unmet: PDK root is not the pinned revision\n"
+        done = subprocess.CompletedProcess([], 1, "", err)
+        with unittest.mock.patch.object(rd.subprocess, "run", return_value=done):
+            r = rd.submit_case(c, "deck", {}, self.run, ident, "local")
+        self.assertEqual(r["submission"], "refused")
+        cases, f = self._through_record([r])
+        self.assertTrue(cases[0]["outcome"].startswith("NOT RUN"))
+        self.assertIn("pdk_version_unmet", cases[0]["outcome"])
+        self.assertEqual((f["ran"], f["submitted"]), (0, 0))
+        # interrupted driver: the same saved stderr recovers the same refusal; a timeout (no saved stderr report) stays unknown
+        with unittest.mock.patch.object(rd, "case_backend", return_value="local"):
+            got = rd.recover_receipts({"v": 1}, [c], self.run, {})
+        self.assertEqual(got[0]["submission"], "refused")
+        self.assertIn("pdk_version_unmet", got[0]["submission_note"])
+        # a non-zero exit with output on stdout, or an uncoded error, is not an explicit refusal
+        self.assertIsNone(rd.local_refusal(err, "{}", 1))
+        self.assertIsNone(rd.local_refusal("error: boom\n", "", 1))
 
     def test_the_latest_committed_record_renders_byte_for_byte_from_its_twin(self):
         twin = sorted((Path(rd.__file__).parent / "records").glob("*-release-delay-diagnosis.json"))[-1]
