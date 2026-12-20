@@ -184,6 +184,34 @@ def submit_case(case, head, man, run_dir, capacity_wait_s=0, base=None):
     return out
 
 
+def case_inputs(man: dict, case: dict, head: str | None, base: str | None) -> tuple[str, dict]:
+    """The fully assembled deck and the request (minus the fleet capacity wait) one case submits."""
+    req = request_for(man, case)
+    req.get("batch", {}).pop("capacity_wait_s", None)
+    return netlist_for(head, man, case, base), req
+
+
+def prepared_mismatch(d: Path, deck: str, req: dict) -> str | None:
+    """Why the deck/request already prepared in ``d`` is not the one this case assembles now, or None.
+
+    The stored digest of a frozen base covers only the base deck, before the case's solver
+    options and extra saves are added; the prepared ``netlist.spice`` / ``request.json`` are the
+    whole inputs of the first attempt, so a retry or a record must agree with them.
+    """
+    nl, rq = d / "netlist.spice", d / "request.json"
+    if nl.is_file() and nl.read_text() != deck:
+        return "the prepared deck differs from the deck assembled now"
+    if rq.is_file():
+        try:
+            on_disk = json.loads(rq.read_text())
+        except ValueError:
+            return "the prepared request.json is unreadable"
+        on_disk.get("batch", {}).pop("capacity_wait_s", None)
+        if on_disk != req:
+            return "the prepared request differs from the request built now"
+    return None
+
+
 def retry_selection(saved: dict, snapshot_arg: str | None, only: list[str] | None, src: str) -> tuple[str | None, list[str]]:
     """The replay source and case ids a ``--retry-failed`` run resumes: the saved run's own.
 
@@ -214,6 +242,12 @@ def cmd_run(args) -> int:
     snap = args.netlist_snapshot
     if snap and snap != src:
         raise SystemExit(f"--netlist-snapshot {snap} is not the source campaign record {src} named by experiment.json")
+    if args.live_build and snap:
+        raise SystemExit("--live-build and --netlist-snapshot are contradictory")
+    if not retry and not args.live_build and not snap:
+        # The manifest's claim is a frozen-deck diagnosis, so the frozen decks are the default;
+        # a live build of today's design export is an explicit, separately-disclosed experiment.
+        snap = src
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="require" if retry else None)
     saved, saved_ids = None, None
@@ -222,6 +256,8 @@ def cmd_run(args) -> int:
             raise SystemExit(f"--retry-failed: {run_dir / 'run.json'} is missing; nothing to resume")
         saved = json.loads((run_dir / "run.json").read_text())
         snap, saved_ids = retry_selection(saved, snap, args.only, src)
+        if args.live_build and snap:
+            raise SystemExit(f"--retry-failed: the saved run replayed record {snap}; --live-build would switch circuits")
     head = None if snap else camp.tb_netlist_head(run_dir / ("retry" if retry else "."), pdk)
     cases = build_matrix(man)
     if saved_ids is not None:
@@ -239,6 +275,15 @@ def cmd_run(args) -> int:
         drift = [k for k, v in bases.items() if k in was and was[k] != hashlib.sha256(v.encode()).hexdigest()]
         if drift:
             raise SystemExit(f"--retry-failed: the frozen base deck for {drift} no longer hashes as the saved run recorded; refusing to resume on different bytes")
+    if retry and snap:
+        bad = {}
+        for c in cases:
+            deck, req = case_inputs(man, c, head, bases[c["id"]])
+            why = prepared_mismatch(run_dir / c["id"], deck, req)
+            if why:
+                bad[c["id"]] = why
+        if bad:
+            raise SystemExit(f"--retry-failed: refusing to resubmit on inputs that differ from the first attempt's: {bad}")
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
             "cases": [c["id"] for c in cases], "source_record": src}
@@ -435,6 +480,9 @@ def load_case(case, run_dir, man, corners_dir, write):
         rec["check"] = None
         return rec
     rec.update(sim_common.fleet_job_fields(rep))
+    # The worker's own PDK stamp is read as soon as a report exists, independent of whether any
+    # waveform is graded below: an error corner with no waveform still ran on a worker.
+    rec["runner_pdk"] = sim_common.runner_pdk(rep)
     # `outcome` is reused below for this case's verdict, so the report's own status is
     # also kept under `klt_status` -- the key this renderer's records have always used.
     rec["klt_status"] = rep.get("status")
@@ -485,8 +533,8 @@ def render_md(rec):
          f"- **Experiment**: `supply-ramp-top` -- re-assertion diagnosis (issue #142); cites source record `{rec['cites']}`",
          "- **Claim**: " + rec["claim"],
          *netlist_provenance_lines(rec),
-         f"- **PDK**: client-resolved sky130A @ open_pdks `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}) -- this is the submitting client's own install, not a worker observation; worker PDK: "
-         + ("unobserved (no case returned a report from a worker, so no worker stamp was read)" if not any(c.get("check") for c in rec["cases"]) else "see the per-case reports"),
+         f"- **PDK**: client-resolved sky130A @ open_pdks `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}) -- this is the submitting client's own install, not a worker observation; "
+         + sim_common.fleet_pdk_sentence(rec["pdk"], "this record has no evidence on the runner's model library itself", mid_sentence=True),
          f"- **Tools**: klt client `{rec['tools']['klt_client']}`; fleet runner klt `{rec['tools']['fleet_runner_klt']}`, `{rec['tools']['fleet_ngspice']}`; backend batch (explicit `--backend batch`; `KLT_SIM_BACKEND={rec['tools']['klt_sim_backend_env']}`)",
          f"- **Repo state**: `{rec['git']['sha']}` on `{rec['git']['branch']}` ({'DIRTY' if rec['git']['dirty'] else 'clean working tree'}); run id `{rec['run_id']}`",
          "- **Statistical convention**: N/A (diagnostic cases, not a distribution claim)",
@@ -574,6 +622,18 @@ def cmd_record(args) -> int:
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir,
                                 evidence_store.manifest_path(SLUG, record_id)))
     matrix = build_matrix(man)
+    if snap:
+        pts0 = man["reassert_diagnosis"]["points"]
+        bad = {}
+        for c in matrix:
+            if not (run_dir / c["id"] / "netlist.spice").is_file():
+                continue
+            deck, req = case_inputs(man, c, None, frozen_base(src, c["rate"], pts0[c["point"]]["rate_v_per_s"]))
+            why = prepared_mismatch(run_dir / c["id"], deck, req)
+            if why:
+                bad[c["id"]] = why
+        if bad:
+            raise SystemExit(f"refusing to record: prepared inputs disagree with the frozen snapshot plus the declared additions, nothing published: {bad}")
     cases = [load_case(c, run_dir, man, corners_dir, True) for c in matrix]
     archived = None
     if snap:
@@ -609,7 +669,13 @@ def cmd_record(args) -> int:
         lib_file=None, root=None, host_tools=False, fleet_note=None, xschem_note=None,
     )
     tools_d["klt_sim_backend_env"] = meta.get("klt_sim_backend_env")
+    # Compared with the pin by the one shared function, from every case that returned a report
+    # (a case that never reached a worker has no `runner_pdk` and is not counted as a job).
+    pdk_d.update(sim_common.fleet_pdk_fields((c.get("runner_pdk") for c in cases), pin))
     d = man["reassert_diagnosis"]
+    claim = d["claim"] if snap else (
+        "LIVE-BUILD EXPERIMENT: the decks were built from today's design export, NOT the source campaign's frozen decks, "
+        "so the frozen-deck diagnosis described by the manifest claim below was not run. Manifest claim, for reference only: " + d["claim"])
     # A run whose every unit was refused stages no bytes: record it with null artifact
     # links rather than tripping the store's fail-closed empty-manifest refusal (the
     # convention run_glitch_campaign.py uses for a class with nothing graded).
@@ -618,7 +684,7 @@ def cmd_record(args) -> int:
     record = {
         "record_id": record_id, "run_id": args.run_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or cr.default_author(), "supersedes": args.supersedes, "cites": src,
-        "claim": d["claim"], "git": git_info,
+        "claim": claim, "git": git_info,
         "archived_netlist": archived,
         "pdk": pdk_d,
         "tools": tools_d,
@@ -650,7 +716,9 @@ def main(argv):
     r.add_argument("--jobs", type=int, default=2)
     r.add_argument("--run-id")
     r.add_argument("--netlist-snapshot", metavar="RECORD-ID",
-                   help="splice the diagnostic additions into the source campaign record's own frozen decks (netlist-snapshots/<id>/) instead of a live build; must equal reassert_diagnosis.source_record")
+                   help="splice the diagnostic additions into the source campaign record's own frozen decks (netlist-snapshots/<id>/); this is the default, and must equal reassert_diagnosis.source_record")
+    r.add_argument("--live-build", action="store_true",
+                   help="build the decks from today's design export instead of the source record's frozen decks (the default); the record then discloses that its manifest claim does not describe this run")
     r.add_argument("--retry-failed", action="store_true")
     r.add_argument("--only", action="append")
     r.add_argument("--allow-dirty", action="store_true")

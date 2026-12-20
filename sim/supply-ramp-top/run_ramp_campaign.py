@@ -304,8 +304,11 @@ def cmd_run(args) -> int:
     replay = None
     if snap:
         if saved:
-            replay = saved["netlist_snapshot"]
-            verify_saved_replay(replay, load_replay(snap, sel_variants, man))
+            fresh = load_replay(snap, sel_variants, man)
+            verify_saved_replay(saved["netlist_snapshot"], fresh)
+            # Submit the committed bytes just loaded, never the text cached in run.json: the
+            # digest check above covers the file, not a separately stored copy of its text.
+            replay = fresh
         else:
             replay = describe_live_build(load_replay(snap, sel_variants, man), head, man)
         variants = list(replay["decks"])
@@ -360,7 +363,11 @@ def cmd_crosscheck(args) -> int:
     if replay:
         if variant not in replay["decks"]:
             raise SystemExit(f"this run replayed {sorted(replay['decks'])}; the probe variant `{variant}` is not among them")
-        netlist = replay["decks"][variant][rate_tag(rate)]["text"]
+        # The committed bytes, re-read and re-verified against the saved digest -- not the
+        # text cached in run.json, which the digest does not cover.
+        fresh = load_replay(replay["source_record"], [variant], man)
+        verify_saved_replay({"decks": {variant: replay["decks"][variant]}}, fresh)
+        netlist = fresh["decks"][variant][rate_tag(rate)]["text"]
         say(f"[crosscheck] the frozen deck of record {replay['source_record']} ({variant}, {rate_tag(rate)})")
     else:
         netlist = build_netlist(tb_netlist_head(run_dir / "xc", pdk), man["variants"][variant], rate)

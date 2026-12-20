@@ -177,6 +177,20 @@ class ReducedGridAndRetryTest(unittest.TestCase):
             campaign.verify_saved_replay(saved, campaign.load_replay(SRC, None, self.man))
         self.assertIn("no longer matches", str(cm.exception))
 
+    def test_crosscheck_probes_the_committed_bytes_not_the_cached_text(self):
+        replay = campaign.load_replay(SRC, None, self.man)
+        tag = campaign.rate_tag(1e4)
+        committed = replay["decks"]["as-drawn"][tag]["text"]
+        replay["decks"]["as-drawn"][tag]["text"] = committed.replace("L=25", "L=99")  # digest intact
+        run_dir = self.root / "run1"
+        run_dir.mkdir()
+        (run_dir / "run.json").write_text(json.dumps({"netlist_snapshot": replay}))
+        args = type("A", (), {"run_id": "run1", "variant": "as-drawn"})()
+        with patch.object(campaign.cr, "resolve_pdk"), patch.object(campaign.cr, "load_pin"), \
+                patch.object(campaign.sim_common, "run_local_probe", return_value=type("P", (), {"returncode": 0})()):
+            campaign.cmd_crosscheck(args)
+        self.assertEqual((run_dir / "crosscheck" / "netlist.spice").read_text(), committed)
+
 
 class DiagnosisRetryTest(unittest.TestCase):
     SAVED = {"source_record": SRC, "cases": ["a", "b"], "netlist_snapshot": {"snapshot_record": SRC}}
@@ -191,6 +205,61 @@ class DiagnosisRetryTest(unittest.TestCase):
                 diag.retry_selection(self.SAVED, args[0], args[1], SRC)
         with self.assertRaises(SystemExit):
             diag.retry_selection({"source_record": SRC, "cases": ["a"]}, SRC, None, SRC)
+
+
+class PreparedInputsTest(unittest.TestCase):
+    REQ = {"batch": {"capacity_wait_s": 600, "x": 1}, "analysis": {"kind": "tran"}}
+
+    def _dir(self, tmp, deck_text, req):
+        d = Path(tmp)
+        (d / "netlist.spice").write_text(deck_text)
+        (d / "request.json").write_text(json.dumps(req))
+        return d
+
+    def test_matching_inputs_pass_and_the_capacity_wait_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._dir(tmp, "deck\n", self.REQ)
+            self.assertIsNone(diag.prepared_mismatch(d, "deck\n", {"batch": {"x": 1}, "analysis": {"kind": "tran"}}))
+
+    def test_a_changed_deck_or_request_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._dir(tmp, "deck\n", self.REQ)
+            self.assertIn("deck", diag.prepared_mismatch(d, "deck2\n", {"batch": {"x": 1}, "analysis": {"kind": "tran"}}))
+            self.assertIn("request", diag.prepared_mismatch(d, "deck\n", {"batch": {"x": 2}, "analysis": {"kind": "tran"}}))
+
+    def test_nothing_prepared_means_nothing_to_compare(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(diag.prepared_mismatch(Path(tmp), "deck\n", {}))
+
+
+class WorkerStampTest(unittest.TestCase):
+    PIN = {"open_pdks_commit": "f" * 40}
+    STAMP = {"stamp_text": "open_pdks " + "f" * 40}
+
+    def _case(self, tmp, report):
+        man = diag.sim_common.load_manifest(diag.MANIFEST)
+        case = diag.build_matrix(man)[0]
+        d = Path(tmp) / case["id"]
+        d.mkdir(parents=True)
+        (d / "report.json").write_text(json.dumps(report))
+        return diag.load_case(case, Path(tmp), man, Path(tmp) / "c", False)
+
+    def test_a_stamped_error_corner_without_a_waveform_still_reports_the_worker_pdk(self):
+        rep = {"status": "error", "environment": {"remote": {"job_id": "j", "worker_environment": {"pdk": self.STAMP}}},
+               "corners": [{"status": "error", "artifacts": {}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._case(tmp, rep)
+        self.assertEqual(rec["runner_pdk"], self.STAMP)
+        fleet = diag.sim_common.fleet_pdk_fields([rec.get("runner_pdk")], self.PIN)
+        self.assertEqual((fleet["fleet_pdk_jobs"], fleet["fleet_pdk_reporting"], fleet["fleet_matches_pin"]), (1, 1, "match"))
+        self.assertIn("reported PDK", diag.sim_common.fleet_pdk_sentence(fleet, "tail", mid_sentence=True))
+
+    def test_a_capacity_refusal_is_not_counted_as_a_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._case(tmp, {"status": "error", "error": {"message": "batch_no_capacity"}})
+        self.assertNotIn("runner_pdk", rec)
+        fleet = diag.sim_common.fleet_pdk_fields([rec.get("runner_pdk")], self.PIN)
+        self.assertEqual((fleet["fleet_pdk"], fleet["fleet_pdk_jobs"]), ("unknown", 0))
 
 
 class FrozenBaseTest(unittest.TestCase):
