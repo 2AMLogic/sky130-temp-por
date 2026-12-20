@@ -1673,7 +1673,7 @@ class TargetedCornerRecordTest(unittest.TestCase):
         meta["submit_results"][0].pop("corners")
         if older_corners:
             meta["submit_results"][0]["corners"] = older_corners
-        meta["resumes"] = [{"git": meta["git"], "klt_client": "klt 0.10.8", "combos": [["en-delayed", "trtol7"]], "corners": newer}]  # no submit_results: interrupted
+        meta["resumes"] = [{"started_utc": "2026-12-20T12:00:00Z", "git": meta["git"], "klt_client": "klt 0.10.8", "combos": [["en-delayed", "trtol7"]], "corners": newer}]  # no submit_results: interrupted
         (run / "run.json").write_text(json.dumps(meta))
         return run
 
@@ -1691,6 +1691,33 @@ class TargetedCornerRecordTest(unittest.TestCase):
     def test_an_interrupted_invocation_with_the_same_target_keeps_the_older_submission_s_selection(self):
         run = self._interrupted_retarget([TARGET], [TARGET])
         self.assertEqual(rss.history_corners(run, self.COMBO), {TARGET})
+
+    def test_an_errored_later_attempt_after_an_older_submission_is_refused_not_read_as_the_older_target(self):
+        """The errored attempt may have published its report before the receipt write failed: its target is uncertain."""
+        run = self._interrupted_retarget([TARGET], [TARGET, "tt_27c_2.97v"])
+        meta = json.loads((run / "run.json").read_text())
+        meta["resumes"][0]["submit_results"] = [{"combo": self.COMBO, "error": "OSError('receipt')"}]
+        (run / "run.json").write_text(json.dumps(meta))
+        with self.assertRaises(SystemExit) as cm:
+            rss.history_corners(run, self.COMBO)
+        self.assertIn("which attempt produced the retained report", str(cm.exception))
+        with self.assertRaises(SystemExit):
+            self._record(run)
+
+    def test_an_errored_later_attempt_with_the_same_target_keeps_the_older_selection(self):
+        run = self._interrupted_retarget([TARGET], [TARGET])
+        meta = json.loads((run / "run.json").read_text())
+        meta["resumes"][0]["submit_results"] = [{"combo": self.COMBO, "error": "OSError('receipt')"}]
+        (run / "run.json").write_text(json.dumps(meta))
+        self.assertEqual(rss.history_corners(run, self.COMBO), {TARGET})
+
+    def test_a_wholly_inherited_combo_does_not_consult_an_ambiguous_history_and_leaves_no_orphans(self):
+        run = self._interrupted_retarget([TARGET], [TARGET, "tt_27c_2.97v"])
+        (run / self.COMBO / "report.json").unlink()
+        rid = self._record(run)  # the whole combo is the predecessor's: no request of this run is read, nothing refuses
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        self.assertEqual(rec["summary"][self.COMBO]["reused_from"], SRC)
+        self.assertTrue((self.exp / "records" / f"{rid}.md").is_file())
 
     def test_a_full_grid_run_with_no_saved_request_is_still_read_as_the_whole_grid(self):
         self.assertIsNone(rss.history_corners(self.build / "nowhere", self.COMBO))

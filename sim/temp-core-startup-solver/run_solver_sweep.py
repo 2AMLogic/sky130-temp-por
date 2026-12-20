@@ -347,8 +347,12 @@ def history_corners(run_dir, combo):
     sub, after = None, []  # the latest real submission, and the invocations after it that included the combo unrecorded
     for inv in _run_invocations(run_dir):
         subs = [r for r in inv.get("submit_results") or [] if _real_submission(r, combo)]
+        errs = [r for r in inv.get("submit_results") or [] if isinstance(r, dict) and r.get("combo") == combo
+                and "error" in r and "skipped" not in r]
         if subs:
             sub, after = subs[-1], []  # the latest submission of the combo wins
+        elif errs:
+            after.append(inv)  # an errored attempt may have published a report before it failed: its target is uncertain too
         elif "submit_results" not in inv and combo.split("__") in [list(c) for c in inv.get("combos") or []]:
             after.append(inv)
     older = _target_ids(sub.get("corners")) if sub is not None else None
@@ -437,6 +441,8 @@ def cmd_run(args):
         clash = []
         for s_, v_ in combos:
             d_ = run_dir / f"{s_}__{v_}"
+            if not sim_common.report_usable(d_ / "report.json"):
+                continue  # nothing is kept for this combo, so there is no report whose target could clash (and no history to reconcile)
             had = requested_corners(run_dir, f"{s_}__{v_}")
             if had is None and any(_real_submission(r, f"{s_}__{v_}") for inv in _run_invocations(run_dir) for r in inv.get("submit_results") or []):
                 had = {corner_id(*g_) for g_ in grid()}  # a known whole-grid submission, even with its request file gone
@@ -1503,7 +1509,7 @@ def cmd_record(args):
                     (only,) = srcs
                     summary[combo]["fleet"] = summary[combo]["fleet_by_origin"][only]
                     summary[combo]["ngspice_engine_version"] = summary[combo]["engine_by_origin"][only]
-        asked = requested_corners(run_dir, combo)
+        asked = None if ent.get("reused_from") else requested_corners(run_dir, combo)  # a wholly inherited combo has no request of this run to read
         # a targeted submission: its request names the corners that ran for this record -- unless the whole combo was reused
         # (no usable report), when nothing of this request ran and the fleet job above is the predecessor's, at its own coverage
         if asked is not None and asked != set(pts) and not ent.get("reused_from"):
