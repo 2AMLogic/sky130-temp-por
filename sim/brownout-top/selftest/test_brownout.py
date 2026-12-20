@@ -3559,7 +3559,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
         fid = "klt-sim-staged"
         (inputs / next(iter(index))).rename(inputs / fid)
-        (inputs / "index.json").write_text(json.dumps({fid: {"uploaded_at": "2026-12-07T17:23:14Z"}}))  # the December 7 upload, long before the attempt
+        (inputs / "index.json").write_text(json.dumps({fid: {"uploaded_at": "2026-12-07T17:23:14Z", "state": "done"}}))  # the December 7 upload, long before the attempt
         self._adopt(inputs)  # no --lost-attempt: nothing ties the older upload to the lost attempt
         self.assertFalse((d / rb.UNRECORDED_NAME).exists(), "the marker was reconciled from its own files")
         lost = [e for e in rb.ledger_read("r1") if e.get("attempt_id") == "attempt-1"]
@@ -3703,7 +3703,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
         old = "klt-sim-older-upload"
         (inputs / next(iter(index))).rename(inputs / old)
-        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-07T17:23:14Z"}}))
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-07T17:23:14Z", "state": "done"}}))
         real, lock = rb.ledger_jobs, rb.reservation_lock_path(self.td / "r1", self.KEY)
 
         def held() -> bool:
@@ -3774,7 +3774,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
         old = "klt-sim-older-upload"
         (inputs / next(iter(index))).rename(inputs / old)
-        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-07T17:23:14Z"}}))
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-07T17:23:14Z", "state": "done"}}))
         archived = sorted(x.name for x in d.glob("attempt*"))  # the original's interrupted report, archived by the retry
         self._adopt(inputs)
         self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], new, "the active receipt still names the replacement")
@@ -3782,6 +3782,66 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(sorted(x.name for x in d.glob("attempt*")), archived, "nothing further was archived")
         self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], new)
         self.assertTrue([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "the older job is still accounted for")
+
+    def _replacement_collected_at(self, at_utc):
+        """The interrupted pilot retried, its replacement launched at ``at_utc`` and collected passing; returns (job dir, replacement id, inputs, older id)."""
+        with mock.patch.object(rb, "_utc", return_value="2026-12-20T08:00:00Z"):  # the clock the ledger stamps launches with
+            self._interrupted_pilot()
+        self.mode = "ok"
+        with mock.patch.object(rb, "_utc", return_value=at_utc):
+            self._retry()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        new = json.loads((d / "job.json").read_text())["job_id"]
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": new, "state": "done"}}}))
+        rb.ledger_append("r1", {"event": "collected", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": new, "state": "done", "basis": rb.REPORT_BASIS})
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        j = next(x for x in rb.plan_jobs(MAN, r) if x["job"] == "control__tt_-40c")
+        inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
+        old = "klt-sim-older-upload"
+        (inputs / next(iter(index))).rename(inputs / old)
+        return d, new, inputs, old
+
+    def _restored_receipt_names(self, d, new):
+        shutil.rmtree(d)
+        self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        return json.loads((d / "job.json").read_text())["job_id"]
+
+    def test_an_older_upload_that_may_still_be_running_is_not_adopted_as_history(self):
+        """Review of fd2911f0 (1): an older upload the fleet reports ``running`` has no collection or retry guard once recorded as history,
+        so the adoption is refused until the job is terminal (or abandoned) and nothing is recorded for it."""
+        d, new, inputs, old = self._replacement_collected_at("2026-12-20T08:27:05Z")
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "running"}}))
+        self._adopt(inputs)
+        self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "a running job is not recorded as history")
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], new)
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z"}}))  # no state at all: just as unknown
+        self._adopt(inputs)
+        self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old])
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "done"}}))
+        self._adopt(inputs)
+        self.assertTrue([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "once it is done it is accounted for")
+
+    def test_adoption_and_restore_order_an_offset_upload_time_chronologically(self):
+        """Review of fd2911f0 (2): the replacement launched at 08:27:05Z; an upload stamped 10:27:00+02:00 (08:27:00Z) is five seconds older.
+        Adoption keeps the passing receipt and so does the ledger, which a later ``restore`` rebuilds the directory from."""
+        d, new, inputs, old = self._replacement_collected_at("2026-12-20T08:27:05Z")
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T10:27:00+02:00", "state": "done"}}))
+        self._adopt(inputs)
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], new)
+        self.assertTrue(rb.report_of_job(d / "report.json", new))
+        self.assertEqual(self._restored_receipt_names(d, new), new, "restore rebuilds the replacement's receipt, not the older upload's")
+
+    def test_an_upload_with_no_time_cannot_displace_the_current_evidence(self):
+        """Review of fd2911f0 (2): with no upload time and no ``--launched-at`` the adopted job's order is unknown, so the passing report stays,
+        the ledger keeps naming the replacement, and a ``restore`` after the adoption rebuilds the replacement's receipt."""
+        d, new, inputs, old = self._replacement_collected_at("2026-12-20T08:27:05Z")
+        (inputs / "index.json").write_text(json.dumps({old: {"state": "done"}}))
+        archived = sorted(x.name for x in d.glob("attempt*"))
+        self._adopt(inputs)
+        self.assertTrue(rb.report_of_job(d / "report.json", new), "the passing report was not archived")
+        self.assertEqual(sorted(x.name for x in d.glob("attempt*")), archived)
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], new)
+        self.assertEqual(self._restored_receipt_names(d, new), new)
 
     def test_a_local_rejection_before_the_fleet_call_leaves_no_attempt_to_recover(self):
         real = rb.deck_of

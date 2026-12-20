@@ -726,6 +726,30 @@ def refusal_definitive(refusal: dict) -> bool:
     return (refusal.get("code") or _envelope_code(refusal.get("message"))) in REFUSED_BEFORE_LAUNCH
 
 
+_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+# the states a fleet job's index entry can show once the job can no longer change: an adopted upload in any other state (running,
+# queued, or unreported) may still produce a report, so it is not history
+TERMINAL_FLEET_STATES = frozenset({"done", "failed", "timeout", "interrupted", "cancelled", "canceled", "error"})
+
+
+def launch_time(e: dict) -> datetime | None:
+    """When a ``launched`` or ``adopted`` event's fleet job began, as an aware datetime: the fleet's own upload time (``launched_at``), else
+    for a launch this client made the time it was recorded.  None for an adoption with no usable upload time: its order against the
+    other launches is unknown.  Adoption and the ledger both order launches with this, never by comparing the timestamp strings
+    (``2026-12-20T08:27:05Z`` and ``2026-12-20T10:27:00+02:00`` sort the wrong way round as text)."""
+    t = _parse_utc(e.get("launched_at"))
+    if t is None and e.get("event") != "adopted":
+        t = _parse_utc(e.get("at_utc"))
+    return t
+
+
+def launch_order_key(e: dict) -> tuple:
+    """Oldest launch first.  An unorderable adoption sorts before every dated launch (it cannot be shown to be the newer one), and among
+    unorderable ones the earlier-recorded wins, as adoption leaves the first one's receipt in place."""
+    t = launch_time(e)
+    return (t or _EPOCH, e["seq"] if t else -e["seq"])
+
+
 def ledger_jobs(run_id: str) -> dict:
     """Fold a run's ledger into one row per declared job (keyed ``<tag>/<job>``).
 
@@ -747,7 +771,7 @@ def ledger_jobs(run_id: str) -> dict:
         else:
             s.setdefault(e["event"], []).append(e)
     for s in out.values():
-        s["launches"] = sorted([*s.get("launched", []), *s.get("adopted", [])], key=lambda e: (e.get("launched_at") or e["at_utc"], e["seq"]))
+        s["launches"] = sorted([*s.get("launched", []), *s.get("adopted", [])], key=launch_order_key)
         cur = s["launches"][-1] if s["launches"] else None
         fid = cur.get("fleet_job_id") if cur else None
         s["abandoned_current"] = False
@@ -2216,9 +2240,17 @@ def cmd_adopt(args) -> int:
             # which launch is current is decided BEFORE any evidence is archived: the ledger orders launches by the fleet's own upload time, so an
             # upload older than a launch the ledger already holds is history, never the job's current attempt.  Its adoption is recorded (the job
             # is accounted for) and the directory is left alone: the newer launch's receipt and report stay where ``collect`` reads them
+            # (same ordering as the ledger's: ``launch_time``).  An upload whose time is unknown cannot be shown to be the newer one, so against
+            # any launch the ledger holds it is history too: the evidence already in the directory is never archived on a guess
             mine_at = _parse_utc(base["launched_at"])
-            newer = [e["fleet_job_id"] for e in s.get("launches", []) if mine_at and _parse_utc(e.get("launched_at") or e["at_utc"]) and _parse_utc(e.get("launched_at") or e["at_utc"]) > mine_at]
+            newer = [e["fleet_job_id"] for e in s.get("launches", []) if mine_at is None or ((launch_time(e) or _EPOCH) > mine_at)]
             if newer:
+                if info.get("state") not in TERMINAL_FLEET_STATES:
+                    # a job that may still be running has no collection or retry guard once it is only history: recording it would let
+                    # ``run --retry-failed`` submit the job again beside it.  Its disposition has to be known first
+                    kept.append(f"{key}: {fid} (not adopted: its upload is older than launch {newer[-1]} the ledger holds, but the fleet reports it "
+                                f"{info.get('state') or 'in no known state'}, so it may still produce a report; adopt it once it is done, or --abandon it)")
+                    continue
                 history = {"schema_version": 1, "status": "submitted", "job_id": fid, "unit_count": len(job["corners"]), "launched_at": base["launched_at"],
                            "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
                 adopted_ev = {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
