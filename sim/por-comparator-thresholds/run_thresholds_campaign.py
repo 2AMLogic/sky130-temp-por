@@ -1041,6 +1041,16 @@ def cmd_run(args) -> int:
     old, replay = replay_of_run(args, man)  # (None, None) unless --replay-record, or a retry of one
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="allow" if args.retry_failed else None)
+    try:
+        # one writer per run ID, from work selection through publication: an overlapping retry would otherwise
+        # select the same unusable work and submit a queued rate twice
+        with sim_common.run_lock(run_dir):
+            return _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now)
+    except sim_common.SubmitInFlight as exc:
+        raise SystemExit(f"run {run_id} is already being submitted by another command: {exc}")
+
+
+def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> int:
     axis = old["matrix"].get("axis", "main") if old else args.axis
     if args.retry_failed and not old and (run_dir / "run.json").is_file():
         axis = json.loads((run_dir / "run.json").read_text()).get("axis", "main")  # a retry keeps the run's own axis

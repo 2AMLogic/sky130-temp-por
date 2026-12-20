@@ -1106,11 +1106,59 @@ class JudgeReview703Round3Test(unittest.TestCase):
             self.assertEqual(res["job_id"], "klt-sim-1")
             self.assertLess(seen["order"].index("job.json"), seen["order"].index("submission.json"))
 
+    def test_a_failed_timeout_receipt_write_leaves_the_submission_unknown(self):
+        import subprocess
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = tmp / "v" / "r100"
+            real = m.sim_common._write_atomic
+
+            def fail_on_receipt(path, text):
+                if path.name == "submission.json":
+                    raise OSError("disk full")
+                real(path, text)
+
+            with mock.patch.object(m.sim_common, "_write_atomic", fail_on_receipt), self.assertRaises(OSError):
+                self.submit(d, effect=subprocess.TimeoutExpired("klt", 1, stderr=b"waiting"))
+            self.assertEqual(json.loads((d / "submission.json").read_text()), {"outcome": "submitting"})
+            q = self.read(d, tmp)
+            self.assertFalse(m.confirmed_not_executed(q))
+
+    def test_two_commands_on_one_run_id_never_submit_a_queued_rate_twice(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        args = argparse.Namespace(replay_record=OCTOBER[0], retry_failed=False, run_id="r", axis="main", variant=None,
+                                  mc_process=None, mc_seed=None, allow_dirty=True, wait_for_capacity=600, jobs=1)
+        calls = []
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(m, "BUILD", Path(td)):
+            def first_in_flight(fn, work, jobs):
+                calls.append(list(work))
+                retry = argparse.Namespace(**{**vars(args), "retry_failed": True, "replay_record": None})
+                with self.assertRaises(SystemExit) as ctx:  # the overlapping retry is refused before it selects any work
+                    m.cmd_run(retry)
+                self.assertIn("already being submitted", str(ctx.exception))
+                return []
+            with mock.patch.object(m.evidence_store, "preflight_or_exit"), mock.patch.object(m.sim_common, "load_manifest", return_value=man), \
+                    mock.patch.object(m.cr, "resolve_pdk", return_value={}), mock.patch.object(m.cr, "load_pin", return_value={}), \
+                    mock.patch.object(m.cr, "git_state", return_value={"sha": "abc", "dirty": False}), \
+                    mock.patch.object(m.sim_common, "refuse_unsubmittable"), mock.patch.object(m.sim_common, "fan_out", side_effect=first_in_flight), \
+                    mock.patch.object(m.sim_common, "klt_version", return_value="0.0.0-test"):
+                m.cmd_run(args)
+                self.assertEqual(len(calls), 1)  # one fan-out, so each rate is submitted once
+                calls_before = len(calls)
+                with mock.patch.object(m.sim_common, "fan_out", side_effect=lambda fn, work, jobs: calls.append(list(work)) or []):
+                    m.cmd_run(argparse.Namespace(**{**vars(args), "retry_failed": True, "replay_record": None}))  # the lock died with its holder
+                self.assertEqual(len(calls), calls_before + 1)
+
     def test_every_committed_replay_twin_rerenders_its_markdown_and_keeps_its_refusals(self):
         recs = sorted((Path(m.__file__).parent / "records").glob("*.json"))
         replays = [(f, json.loads(f.read_text())) for f in recs]
         replays = [(f, r) for f, r in replays if r.get("predecessor")]
-        self.assertEqual(len(replays), 6)
+        # the six successors #678 requires must be present; a later campaign may append more, and each is checked too
+        required = {("ideal-bias", "main"), ("ideal-bias", "passive-skew"), ("ideal-bias-postlayout", "main"),
+                    ("real-bias-core", "main"), ("real-bias-core", "passive-skew"), ("real-bias-core-postlayout", "main")}
+        self.assertGreaterEqual(len(replays), 6)
+        self.assertEqual(required - {(r["variant"]["name"], r["matrix"].get("axis")) for _, r in replays}, set())
         for f, r in replays:
             with self.subTest(record=f.name):
                 for q in r["requests"]:

@@ -1473,6 +1473,7 @@ SUBMIT_TIMEOUT_S = 4 * 3600
 
 
 SUBMIT_LOCK_NAME = ".submit.lock"
+RUN_LOCK_NAME = ".run.lock"
 
 
 class SubmitInFlight(RuntimeError):
@@ -1480,7 +1481,7 @@ class SubmitInFlight(RuntimeError):
 
 
 @contextlib.contextmanager
-def submit_lock(d: Path):
+def submit_lock(d: Path, name: str = SUBMIT_LOCK_NAME):
     """Exclusive, non-blocking lock on a request directory for the whole archive -> submit -> publish sequence.
 
     A second writer of the same run/request (an overlapping `run --retry-failed`, an attach) would archive the first
@@ -1489,7 +1490,7 @@ def submit_lock(d: Path):
     a retry after that is the normal recovery path.
     """
     d.mkdir(parents=True, exist_ok=True)
-    with open(d / SUBMIT_LOCK_NAME, "a") as fh:
+    with open(d / name, "a") as fh:
         try:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -1499,6 +1500,16 @@ def submit_lock(d: Path):
             yield
         finally:
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def run_lock(run_dir: Path):
+    """Exclusive, non-blocking lock on a whole campaign run directory, held from work selection through publication.
+
+    The per-request `submit_lock` only serialises one request; two commands on the same run ID (an initial run and
+    `--retry-failed`, or two retries) would each select the same unusable work and the second would submit whatever
+    the first had not reached yet.  Raises `SubmitInFlight` when another process holds the run.
+    """
+    return submit_lock(run_dir, RUN_LOCK_NAME)
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -1564,8 +1575,9 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
         # The client stopped waiting; nothing says whether a worker ran.  Keep whatever klt had printed, write no report
         # (there is none), and record the timeout so the record never reads this request as "not submitted".
         err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-        (d / "klt.stderr").write_text(err)
-        (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": SUBMIT_TIMEOUT_S}, indent=2) + "\n")
+        # Atomic replacement: a failed write here must leave the `submitting` receipt intact (unknown), never truncate it.
+        _write_atomic(d / "klt.stderr", err)
+        _write_atomic(d / SUBMISSION_NAME, json.dumps({"outcome": "client_timeout", "timeout_s": SUBMIT_TIMEOUT_S}, indent=2) + "\n")
         say(f"[done]   {done_label}: klt did not return within {SUBMIT_TIMEOUT_S} s (client timeout; worker execution unknown)")
         if not return_client_timeout:
             raise
