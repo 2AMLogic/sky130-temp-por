@@ -884,7 +884,7 @@ class JudgeReview703Round2Test(JudgeReview703Test):
         else:
             run = mock.Mock(return_value=subprocess.CompletedProcess([], 1, stdout=stdout, stderr=""))
         with mock.patch.object(m.sim_common.subprocess, "run", run), mock.patch.object(m.sim_common, "say"):
-            m.sim_common.submit_prepared(d, "* deck\n", {"netlist": "netlist.spice"}, tag, tag)
+            m.sim_common.submit_prepared(d, "* deck\n", {"netlist": "netlist.spice"}, tag, tag, return_client_timeout=True)
         rep, why = m.sim_common.load_request_report(d, tmp, tmp)
         self.assertIsNone(rep)
         return {"tag": tag, **m.sim_common.request_failure(d, why)}
@@ -946,6 +946,99 @@ class JudgeReview703Round2Test(JudgeReview703Test):
         self.assertIn("VPOR-down, hysteresis were unavailable at every point", tol_line)
         self.assertNotIn("Only 0 of", text)
         self.assertNotIn("could not be compared.\n", tol_line)
+
+
+class JudgeReview703Round3Test(unittest.TestCase):
+    """Review of 3cd8f30b: an unresolved submit is unknown, a timeout survives a retry, the shared helper keeps its contract."""
+
+    CAPACITY = json.dumps({"error": {"code": "batch_no_capacity", "message": "fleet is full"}})
+
+    def submit(self, d, *, effect=None, stdout=None, **kw):
+        import subprocess
+        from unittest import mock
+        run = mock.Mock(side_effect=effect) if effect is not None else mock.Mock(
+            return_value=subprocess.CompletedProcess([], 0 if stdout is None else 1, stdout=stdout or "", stderr=""))
+        with mock.patch.object(m.sim_common.subprocess, "run", run), mock.patch.object(m.sim_common, "say"):
+            return m.sim_common.submit_prepared(d, "* deck\n", {"netlist": "netlist.spice"}, "t", "t", **kw)
+
+    def read(self, d, tmp):
+        rep, why = m.sim_common.load_request_report(d, tmp, tmp)
+        self.assertIsNone(rep)
+        return {"tag": d.name, **m.sim_common.request_failure(d, why)}
+
+    def test_a_submit_in_flight_reads_unknown_not_not_submitted(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = tmp / "v" / "r100"
+            seen = {}
+
+            def during(*a, **k):  # the call is held open: analysis runs now
+                seen["q"] = self.read(d, tmp)
+                import subprocess
+                return subprocess.CompletedProcess([], 0, stdout=json.dumps({"corners": []}), stderr="")
+
+            self.submit(d, effect=during)
+        q = seen["q"]
+        self.assertEqual(q["submission"], {"outcome": "submitting"})
+        self.assertTrue(q["outcome"].startswith(m.sim_common.SUBMIT_UNRESOLVED))
+        self.assertFalse(q["outcome"].startswith(m.sim_common.NOT_SUBMITTED))
+        self.assertFalse(m.confirmed_not_executed(q))
+
+    def test_an_interrupted_submit_reads_unknown(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = tmp / "v" / "r100"
+            with self.assertRaises(KeyboardInterrupt):
+                self.submit(d, effect=KeyboardInterrupt())
+            q = self.read(d, tmp)
+        self.assertTrue(q["outcome"].startswith(m.sim_common.SUBMIT_UNRESOLVED))
+        self.assertFalse(m.confirmed_not_executed(q))
+
+    def test_a_request_never_attempted_is_still_not_submitted(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "v" / "r100"
+            d.mkdir(parents=True)
+            q = self.read(d, Path(t))
+        self.assertTrue(m.confirmed_not_executed(q))
+
+    def test_a_timeout_survives_a_successful_retry_in_the_history(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = tmp / "v" / "r100"
+            self.submit(d, effect=subprocess.TimeoutExpired("klt", 1, stderr=b"submitted, waiting"), return_client_timeout=True)
+            self.submit(d, stdout=None)
+            attempts = m.sim_common.attempt_messages(d, tmp, tmp)
+            refused = m.sim_common.refused_attempt_count(d)
+        self.assertEqual(len(attempts), 1)
+        self.assertTrue(attempts[0].startswith(m.sim_common.CLIENT_TIMEOUT), attempts)
+        self.assertEqual(refused, 0)
+        self.assertEqual(m.earlier_attempts_cell({"failed_earlier_attempts": attempts, "refused_earlier_attempts": refused}), "0 / 1")
+
+    def test_only_a_structured_capacity_refusal_counts_as_refused(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = tmp / "v" / "r100"
+            self.submit(d, effect=subprocess.TimeoutExpired("klt", 1), return_client_timeout=True)
+            self.submit(d, stdout=self.CAPACITY)
+            self.submit(d, stdout=json.dumps({"error": {"code": "batch_submit_failed", "message": "boom"}}))
+            self.submit(d, stdout=None)
+            attempts = m.sim_common.attempt_messages(d, tmp, tmp)
+            refused = m.sim_common.refused_attempt_count(d)
+        self.assertEqual((len(attempts), refused), (3, 1))
+        self.assertEqual(m.earlier_attempts_cell({"failed_earlier_attempts": attempts, "refused_earlier_attempts": refused}), "1 / 2")
+
+    def test_the_shared_helper_reraises_a_timeout_after_persisting_the_receipt(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "batch"
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.submit(d, effect=subprocess.TimeoutExpired("klt", 1, stderr=b"submitted, waiting"))
+            sub = json.loads((d / "submission.json").read_text())
+            self.assertEqual(sub["outcome"], "client_timeout")
+            self.assertEqual((d / "klt.stderr").read_text(), "submitted, waiting")
+            self.assertFalse((d / "report.json").exists())
 
 
 # --------------------------------------------------------------------------

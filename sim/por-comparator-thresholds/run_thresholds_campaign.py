@@ -220,7 +220,7 @@ def submit_mc(unit: tuple[str, float, int], variant_name: str, head: str, mc: di
     res = sim_common.submit_prepared(
         d, netlist, req,
         f"{variant_name} mc {label}: N={mc['n_per_corner']} mismatch samples, seed {req['monte_carlo']['seed']} -> batch fleet",
-        f"{variant_name} mc {label}")
+        f"{variant_name} mc {label}", return_client_timeout=True)
     return {"variant": variant_name, "process": proc, "temperature_c": temp,
             "seed_offset": offset, "seed": req["monte_carlo"]["seed"], **res}
 
@@ -406,7 +406,7 @@ def submit_replay(variant: str, rate: float, unit: dict, predecessor_id: str, ru
     res = sim_common.submit_prepared(
         run_dir / variant / unit["tag"], unit["deck_text"], req,
         f"{variant} {unit['tag']} (replay of {predecessor_id}): archived deck sha256 {unit['deck_sha256'][:12]} -> batch fleet",
-        f"{variant} {unit['tag']}")
+        f"{variant} {unit['tag']}", return_client_timeout=True)
     return {"variant": variant, "rate": rate, "tag": unit["tag"], **res}
 
 
@@ -454,6 +454,15 @@ TOOL_KEYS = ("fleet_ngspice", "fleet_runner_klt", "klt_client")
 COMPARISON_CAP = 40  # status / guard / beyond-tolerance changes listed in full; beyond that, counted only
 
 
+def earlier_attempts_cell(r: dict) -> str:
+    """`refused / not established` earlier submit attempts.  A refusal is the fleet's structured capacity refusal; a
+    client timeout, interrupted submit or any other failure is an attempt whose execution is not established.  A record
+    that predates `refused_earlier_attempts` cannot split them: its total is shown as not established."""
+    total = len(r.get("failed_earlier_attempts", []))
+    refused = r.get("refused_earlier_attempts")
+    return f"0 / {total}" if refused is None and total else f"{refused or 0} / {total - (refused or 0)}"
+
+
 def _delta(a, b):
     return None if a is None or b is None else b - a
 
@@ -479,10 +488,10 @@ def ran_archived_deck(q: dict, archived_sha256: str) -> bool | None:
 
 def confirmed_not_executed(q: dict) -> bool:
     """True only for a CONFIRMED pre-launch failure: the fleet's own capacity refusal (the structured `error_code`
-    klt printed, never a substring of its message), or no report ever written with no client timeout on record.  A
+    klt printed, never a substring of its message), or no report ever written and no submit attempt on record (no client timeout, no interrupted submit).  A
     client timeout, an unreadable / truncated report or any other klt error leaves it unestablished whether a worker ran."""
-    if (q.get("submission") or {}).get("outcome") == "client_timeout":
-        return False
+    if (q.get("submission") or {}).get("outcome") in sim_common.UNRESOLVED_OUTCOMES:
+        return False  # a client timeout, or a submit left `submitting` (interrupted / still in flight): a worker may have run
     if q.get("error_code") == "batch_no_capacity":
         return True
     o = str(q.get("outcome") or "")
@@ -1503,6 +1512,7 @@ def analyze_variant(variant: str, run_dir: Path, man: dict, corners_dir: Path) -
         attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
         if attempts:
             rq["failed_earlier_attempts"] = attempts
+            rq["refused_earlier_attempts"] = sim_common.refused_attempt_count(d)
         # the local digest of the deck this client staged is local evidence: it exists whether or not the fleet ever ran
         # the job, so a capacity refusal keeps it (None only when no staged file exists)
         rq["netlist_sha256_submitted"] = sim_common.file_sha256(d / "netlist.spice")
@@ -1643,11 +1653,11 @@ def render_md(rec: dict) -> str:
         L.append(f"- **{k}**: {v}")
     L.append("")
     L.append("## Fleet submissions")
-    L.append("| rate (V/s) | tstop (ms) | outcome | job id | runner klt | state | submitted at commit | refused earlier attempts |")
+    L.append("| rate (V/s) | tstop (ms) | outcome | job id | runner klt | state | submitted at commit | earlier attempts (refused / not established) |")
     L.append("|---|---|---|---|---|---|---|---|")
     for r in rec["requests"]:
         L.append(f"| {r['rate_v_per_s']:g} | {r['tstop_s'] * 1e3:.4g} | {r.get('outcome')} | {r.get('job_id')} | {r.get('runner_klt_version')} | {r.get('state')} | "
-                 f"{r.get('submit_git') or 'unknown'} | {len(r.get('failed_earlier_attempts', []))} |")
+                 f"{r.get('submit_git') or 'unknown'} | {earlier_attempts_cell(r)} |")
     L.append("")
     L += render_fleet_pdk(rec)
     prim = man["primary_rate"]
@@ -1845,11 +1855,11 @@ def render_mc_md(rec: dict) -> str:
     L.append("- Seed offsets: " + mc["seed_offsets"])
     L.append("")
     L.append("## Fleet submissions (one request per (process, temperature))")
-    L.append("| request | N | seed (base + offset) | outcome | job id | runner klt | state | submitted at commit | refused earlier attempts |")
+    L.append("| request | N | seed (base + offset) | outcome | job id | runner klt | state | submitted at commit | earlier attempts (refused / not established) |")
     L.append("|---|---|---|---|---|---|---|---|---|")
     for r in rec["requests"]:
         L.append(f"| {r['process']}/{cr.fmt_temp(r['temperature_c'])}C | {mc['n_per_corner']} | {r.get('seed')} ({mc['seed']} + {r.get('seed_offset')}) | {r.get('outcome')} | "
-                 f"{r.get('job_id')} | {r.get('runner_klt_version')} | {r.get('state')} | {r.get('submit_git') or 'unknown'} | {len(r.get('failed_earlier_attempts', []))} |")
+                 f"{r.get('job_id')} | {r.get('runner_klt_version')} | {r.get('state')} | {r.get('submit_git') or 'unknown'} | {earlier_attempts_cell(r)} |")
     L.append("")
     L.append(f"## Per-corner mismatch distributions (N = {mc['n_per_corner']} samples per corner, Bessel (n-1) sigmas)")
     L.append("Hysteresis is per sample (VPOR-up - VPOR-down of ONE realisation). `resolution` is the statistical resolution of that corner's sigma, "
@@ -2038,6 +2048,7 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
         if attempts:
             rq["failed_earlier_attempts"] = attempts
+            rq["refused_earlier_attempts"] = sim_common.refused_attempt_count(d)
         rq["submit_git"] = submit_git.get(cid)
         rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
         uc = corners_dir / cid
