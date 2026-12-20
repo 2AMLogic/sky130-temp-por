@@ -559,7 +559,7 @@ def reused_entry(doc, record_id, scen, var):
     for cid, gp in s["points"].items():
         # a point its record itself took from an earlier one keeps naming that one: a second reuse never re-attributes it
         g = {"reused_from": gp.get("reused_from") or record_id, "klt_status": None, "log": None, "deck": None}
-        if is_not_requested(gp):  # a gap in its record, not a grade it collected: no job to credit, so none is named
+        if is_not_requested(gp) or (is_omitted(gp) and s.get("targeted")):  # a gap in its record, not a grade it collected: no job to credit, so none is named
             g["reused_from"] = None
         if gp["status"] in ("pass", "fail"):
             m = {k: float(v) for k, v in GRADED_RE.findall(gp["graded"])}
@@ -634,6 +634,14 @@ def load_results(run_dir, reuse=None):
             if sim_common.report_usable(rp):
                 rep = json.loads(rp.read_text())
                 ent["report"] = rep
+                asked = requested_corners(run_dir, combo)
+                if asked is not None:
+                    # a row for a corner the saved request never declared is not this run's answer: it must not replace the
+                    # reuse record's grade for that corner, so a mismatched report is refused rather than accepted in part
+                    stray = sorted({corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep["corners"]} - asked)
+                    if stray:
+                        raise SystemExit(f"{combo}: the report returned corner(s) its saved request did not declare "
+                                         f"({', '.join(stray)}); refusing to grade them or to replace any earlier grade with them")
                 for c in rep["corners"]:
                     cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
                     art = c.get("artifacts") or {}
@@ -661,8 +669,8 @@ def load_results(run_dir, reuse=None):
                 # reconcile the returned rows with the declared grid: a requested corner the report omits is
                 # ungraded coverage (kept visible with its reason), never silently absent; a corner the run's own
                 # request never declared was not submitted by it, and is the reuse record's grade when there is one
-                asked = requested_corners(run_dir, combo)
                 src = reused_entry(reuse["doc"], reuse["record"], scen, var) if (reuse and asked) else None
+                ent["targeted_request"] = asked is not None and asked != {corner_id(*g_) for g_ in grid()}
                 for p_, t_, v_ in grid():
                     cid = corner_id(p_, t_, v_)
                     if cid in ent["points"]:
@@ -998,10 +1006,16 @@ def is_not_requested(g):
     return (g or {}).get("status") == "missing" and str((g or {}).get("reason") or "").startswith(NOT_REQUESTED_REASON)
 
 
+def is_omitted(g):
+    """A placeholder for a corner the request declared but the returned report carried no row for: requested, never collected."""
+    return (g or {}).get("status") == "missing" and str((g or {}).get("reason") or "").startswith(OMITTED_REASON)
+
+
 def collected_points(ent):
-    """`own_points()` less the placeholders for corners no submission asked for: what this run's request declared (and its
-    report answered or omitted), so no count, staged log or sampling claim covers a corner nobody ran."""
-    return {c: g for c, g in own_points(ent).items() if not is_not_requested(g)}
+    """`own_points()` less the placeholders for corners no submission asked for and for corners the report returned no row
+    for: only what the fleet actually answered, so no count, staged log, job credit or sampling claim covers a corner nobody ran."""
+    narrow = bool((ent or {}).get("targeted_request"))  # a whole-grid run keeps an omitted corner as requested coverage
+    return {c: g for c, g in own_points(ent).items() if not is_not_requested(g) and not (narrow and is_omitted(g))}
 
 
 def own_points(ent):
@@ -1176,7 +1190,7 @@ def point_sources(ent):
     credited to the one record that republished it."""
     out = {}
     for cid, g in sorted((ent.get("points") or {}).items()):
-        if is_not_requested(g) and not g.get("reused_from"):
+        if (is_not_requested(g) or is_omitted(g)) and not g.get("reused_from"):
             continue  # uncovered: no collecting job
         out.setdefault(g.get("reused_from") or ent["reused_from"], []).append(cid)
     return out
@@ -1375,7 +1389,8 @@ def cmd_record(args):
             for cid_, oid_ in sorted(took.items()):
                 by_src.setdefault(oid_, []).append(cid_)
             summary[combo]["reused_points"] = {"reused_from": next(iter(by_src)), "n": len(took), "corners": sorted(took),
-                                               "collected": sorted(collected_points(ent))}
+                                               "collected": sorted(collected_points(ent)),
+                                               "requested": sorted(asked & set(pts)) if asked is not None else sorted(collected_points(ent))}
             if len(by_src) > 1:  # grades of one combo taken from several records, each still named by the record that collected it
                 summary[combo]["reused_points"]["by_origin"] = by_src
         if wavevec.get(combo):
@@ -1785,10 +1800,13 @@ def sampling_lines(bounded, reuse_block):
         took = (bounded.get("reused_points") or {}).get(combo)
         if took:
             n_grid = len(list(grid()))
-            n_gap = n_grid - len(took['collected']) - took['n']
-            L += [f"- a targeted submission: this run requested {len(took['collected'])} of the {n_grid} corners "
-                  f"({', '.join(f'`{c}`' for c in took['collected'])}); {took['n']} other grade(s) are reused unchanged from "
+            asked_ = took.get("requested", took["collected"])
+            n_gap = n_grid - len(asked_) - took['n']
+            n_short = len(asked_) - len(took['collected'])
+            L += [f"- a targeted submission: this run requested {len(asked_)} of the {n_grid} corners "
+                  f"({', '.join(f'`{c}`' for c in asked_)}); {took['n']} other grade(s) are reused unchanged from "
                   f"{took_text(took)} and are neither collected nor traced here (see Coverage)"
+                  + (f"; {n_short} requested corner(s) came back with no row and are ungraded, credited to no job" if n_short else "")
                   + (f"; the remaining {n_gap} corner(s) are covered by no job" if n_gap else ""), ""]
         for cid, end in sorted((bounded.get("early_end") or {}).get(combo, {}).items()):
             last = end["last"]

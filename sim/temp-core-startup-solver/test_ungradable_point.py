@@ -1185,7 +1185,7 @@ class TargetedCornerRecordTest(unittest.TestCase):
         s = rec["summary"][self.COMBO]
         self.assertEqual((s["status"], s["n_points"], s["n_pass"], len(s["failing"])), ("ran", 45, 2, 43))
         self.assertNotIn("reused_from", s)  # the combo ran for this record: a later reuse must not re-attribute it wholesale
-        self.assertEqual(s["reused_points"], {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET]})
+        self.assertEqual(s["reused_points"], {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET], "requested": [TARGET]})
         self.assertEqual(s["points"][TARGET], {"status": "pass", "graded": s["points"][TARGET]["graded"]})
         self.assertEqual(s["points"][TARGET]["graded"], rss.graded_point({"status": "pass", "m": rss.grade_wave(
             rss.sim_common.load_wave(self.build / "corner-run" / self.COMBO / f"{TARGET}.json"), "en-delayed", "trtol7")["m"]})["graded"])
@@ -1198,7 +1198,7 @@ class TargetedCornerRecordTest(unittest.TestCase):
         self.assertEqual(rec["reuse"]["n_points"], 9 * 45 + 44)  # 449 reused grades and 1 collected: 450 accounted for
         self.assertEqual(rec["pdk"]["reused_fleet_pdk"]["fleet_pdk_jobs"], 11)  # SRC's two jobs and the December record's nine
         self.assertEqual(s["targeted"], {"requested": [TARGET], "of": 45})
-        self.assertEqual(rec["reuse"]["points"], {self.COMBO: {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET]}})
+        self.assertEqual(rec["reuse"]["points"], {self.COMBO: {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET], "requested": [TARGET]}})
         self.assertEqual(rec["bounded_waveforms"]["targeted"], {self.COMBO: [TARGET]})
         self.assertEqual(sorted(rec["reuse"]["by_origin"]), sorted(["20261219-205806-3d78c75b", SRC]))
         self.assertEqual(rec["reuse"]["by_origin"][SRC]["point_combos"], {self.COMBO: self.OTHERS})
@@ -1322,7 +1322,7 @@ class TargetedCornerRecordTest(unittest.TestCase):
         s = rec2["summary"][self.COMBO]
         self.assertEqual({p["reused_from"] for c, p in s["points"].items() if c != TARGET}, {SRC})  # not the successor, which holds one log
         self.assertNotIn("reused_from", s["points"][TARGET])
-        self.assertEqual(s["reused_points"], {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET]})
+        self.assertEqual(s["reused_points"], {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET], "requested": [TARGET]})
         self.assertEqual(rec2["reuse"]["by_origin"][SRC]["point_combos"], {self.COMBO: self.OTHERS})
         self.assertNotIn(self.COMBO, rec2["reuse"]["by_origin"].get(rid, {}).get("point_combos", {}))
         self.assertTrue(rec2["reuse"]["decks_identical_to_current_generator"][self.COMBO])
@@ -1360,7 +1360,7 @@ class TargetedCornerRecordTest(unittest.TestCase):
         s = rec_b["summary"][self.COMBO]
         gaps = sorted(set(self.OTHERS) - {other})
         self.assertEqual(len(gaps), 43)
-        self.assertEqual(s["reused_points"], {"reused_from": rid_a, "n": 1, "corners": [TARGET], "collected": [other]})
+        self.assertEqual(s["reused_points"], {"reused_from": rid_a, "n": 1, "corners": [TARGET], "collected": [other], "requested": [other]})
         self.assertEqual(rec_b["bounded_waveforms"]["reused_points"][self.COMBO]["collected"], [other])
         self.assertTrue(all(s["points"][c] == {"status": "missing", "reason": rss.NOT_REQUESTED_REASON} for c in gaps))
         self.assertEqual(rec_b["reuse"]["n_points"], 1)
@@ -1448,6 +1448,41 @@ class TargetedCornerRecordTest(unittest.TestCase):
         self.assertNotIn("waveform_end", rec["summary"][self.COMBO]["ungraded"][TARGET])
         self.assertIn("non-finite samples", rec["summary"][self.COMBO]["points"][TARGET]["reason"])
         self.assertNotIn("ended early", md)
+
+    def _widen_request(self, run, **axes):
+        """Rewrite the saved request's corner axes (the report keeps its one returned row)."""
+        req_path = run / self.COMBO / "request.json"
+        req = json.loads(req_path.read_text())
+        req["corners"].update(axes)
+        req_path.write_text(json.dumps(req))
+
+    def test_a_requested_corner_the_report_omits_is_not_credited_as_collected(self):
+        run = self._corner_run("pass")
+        self._widen_request(run, temperature_c=[-40, 27])
+        omitted = "ff_27c_2.97v"
+        rid_a, rec, md = self._rec(run)
+        s = rec["summary"][self.COMBO]
+        self.assertEqual(s["targeted"]["requested"], sorted([TARGET, omitted]))  # both stay in requested coverage
+        self.assertEqual(s["reused_points"]["collected"], [TARGET])  # only the returned row is collected
+        self.assertEqual(s["reused_points"]["requested"], sorted([TARGET, omitted]))
+        self.assertEqual(s["points"][omitted]["status"], "missing")
+        self.assertNotIn("reused_from", s["points"][omitted])
+        self.assertEqual(rec["bounded_waveforms"]["waveform_outcomes"][self.COMBO]["reported"], 1)
+        self.assertIn("came back with no row", md)
+        # a later whole-combo reuse of that record keeps the omission: no job is credited with the omitted corner
+        shutil.rmtree(self.build / "corner-run")
+        time.sleep(1.1)  # a record id is stamped to the second
+        _, rec_b, _ = self._rec(self._corner_run("pass"), reuse=rid_a)
+        self.assertEqual(rec_b["summary"][self.COMBO]["points"][omitted]["status"], "missing")
+        self.assertNotIn("reused_from", rec_b["summary"][self.COMBO]["points"][omitted])
+
+    def test_a_row_for_a_corner_the_request_never_declared_is_refused(self):
+        run = self._corner_run("pass")  # the report row is ff / -40 C / 2.97 V
+        self._widen_request(run, process=["tt"], temperature_c=[27], supply_v={"vset": [3.3]})
+        with self.assertRaises(SystemExit) as cm:
+            self._record(run)
+        self.assertIn(TARGET, str(cm.exception))
+        self.assertIn("did not declare", str(cm.exception))
 
 
 if __name__ == "__main__":
