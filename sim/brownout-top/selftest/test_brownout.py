@@ -1613,6 +1613,22 @@ class LaunchLedger(unittest.TestCase):
         (inputs / "index.json").write_text(json.dumps(index))
         return inputs, index
 
+    def _counting_adopt_patches(self):
+        """Patches counting ``build_netlist`` calls and ``_sha`` calls on generated deck text (uploaded files are digested separately)."""
+        built = set()
+        real_build, real_sha = rb.build_netlist, rb._sha
+        def build(*a, **k):
+            deck = real_build(*a, **k)
+            built.add(deck)
+            return deck
+        builds = mock.Mock(side_effect=build)
+        deck_hashes = mock.Mock(side_effect=real_sha)
+        def sha(text):
+            if isinstance(text, str) and text in built:
+                deck_hashes(text)
+            return real_sha(text)
+        return builds, (lambda: deck_hashes.call_count), (mock.patch.object(rb, "build_netlist", builds), mock.patch.object(rb, "_sha", sha))
+
     def test_adopt_registers_stranded_fleet_jobs_from_their_uploaded_inputs(self):
         units = [(r, j) for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r)][:4]  # one request's jobs: the same deck, four corner matrices
         inputs, index = self._fleet_inputs(self.td, units)
@@ -1621,8 +1637,13 @@ class LaunchLedger(unittest.TestCase):
         HEAD = mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD)
         abandon = fids[next(j["job"] for r, j in units if j["job"].endswith("sf_-40c-125c"))]
         argv = ["adopt", "--run-id", "r9", "--variant", "reltol2e-4-klu", "--job-inputs", str(inputs), "--source-sha", sha, "--abandon", abandon]
-        rc, out = self._main(argv, tb=HEAD)
+        tags = len(rb.selected_rerun_tags(MAN))  # one deck per declared request tag, however many jobs cut it (issue #729)
+        self.assertGreater(len(rb.declared_units(MAN, "reltol2e-4-klu")), tags)
+        builds, hashes, counting = self._counting_adopt_patches()
+        rc, out = self._main(argv, tb=HEAD, builds=counting[0], hashes=counting[1])
         self.assertEqual(rc, 0)
+        self.assertEqual(builds.call_count, tags)
+        self.assertEqual(hashes(), tags)  # each generated deck is hashed once, not once per job or per ledger write
         self.assertIn("adopted 3 fleet job(s), 1 abandoned, 0 left as they are", out)
         self.assertIn("nothing launched", out)
         events = rb.ledger_read("r9")
@@ -1634,7 +1655,12 @@ class LaunchLedger(unittest.TestCase):
             d = rb.job_dir(self.td / "r9", r, j)
             if e["event"] == "adopted":
                 self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], e["fleet_job_id"])
-                self.assertEqual((d / "netlist.spice").read_text(), (inputs / e["fleet_job_id"] / "netlist.cir").read_text())
+                uploaded = inputs / e["fleet_job_id"] / "netlist.cir"
+                self.assertEqual((d / "netlist.spice").read_text(), uploaded.read_text())  # the deck that matched is the deck written
+                self.assertEqual(rb._sha((d / "netlist.spice").read_text()), hashlib.sha256(uploaded.read_bytes()).hexdigest())  # ... and it is the uploaded one's digest
+                self.assertEqual((d / "fleet-inputs" / "netlist.cir").read_bytes(), uploaded.read_bytes())
+                self.assertEqual(e["netlist_sha256"], e["fleet_inputs"]["netlist_sha256"])  # the ledger entry names that same deck
+                self.assertEqual(e["netlist_sha256"], hashlib.sha256(uploaded.read_bytes()).hexdigest())  # ... and that deck is the uploaded one, not merely self-consistent
                 self.assertEqual(json.loads((d / "request.json").read_text())["options"]["waveform_max_bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
                 self.assertTrue((d / "fleet-inputs" / "request.json").is_file())
                 self.assertEqual(e["waveform_max_bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
@@ -1647,8 +1673,11 @@ class LaunchLedger(unittest.TestCase):
         sf = "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__sf_-40c-125c"
         self.assertEqual(sorted(k for k, s in jobs.items() if s["pending"]), sorted(k for k in jobs if k != sf))
         self.assertEqual((jobs[sf]["fleet_job_id"], list(jobs[sf]["abandoned"])), (None, [abandon]))
-        rc, out = self._main(argv, tb=HEAD)  # adopting the same fleet jobs again changes nothing; the ledger never holds two launches of one job
+        builds, hashes, counting = self._counting_adopt_patches()
+        rc, out = self._main(argv, tb=HEAD, builds=counting[0], hashes=counting[1])  # adopting the same fleet jobs again changes nothing; the ledger never holds two launches of one job
         self.assertEqual(rc, 0)
+        self.assertEqual(builds.call_count, tags)
+        self.assertEqual(hashes(), tags)
         self.assertIn("adopted 0 fleet job(s), 0 abandoned, 4 left as they are", out)
         self.assertEqual(len(rb.ledger_read("r9")), 4)
         with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:  # an unknown commit refuses
@@ -1663,6 +1692,14 @@ class LaunchLedger(unittest.TestCase):
         with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:  # and --abandon naming a fleet job that is not there
             rb.main([*argv, "--abandon", "klt-sim-none"])
         self.assertIn("absent from --job-inputs", str(cm.exception))
+        drifted, _ = self._fleet_inputs(self.td / "d", units[:1])  # an uploaded deck no declared deck hashes to: refused before anything is written
+        deck = drifted / fids[units[0][1]["job"]] / "netlist.cir"
+        deck.write_text(deck.read_text() + "* a line no declared deck carries\n")
+        with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:
+            rb.main(["adopt", "--run-id", "r10", "--variant", "reltol2e-4-klu", "--job-inputs", str(drifted), "--source-sha", sha])
+        self.assertIn(f"{deck.parent.name}: its uploaded deck and corner matrix match 0 declared job(s)", str(cm.exception))
+        self.assertFalse((self.td / "r10").exists())
+        self.assertFalse(rb.ledger_path("r10").exists())
 
     def test_adopt_takes_the_waveform_cap_from_the_jobs_own_request_and_refuses_any_other_difference(self):
         r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
