@@ -29,7 +29,13 @@ DIFFERENT device realisation at each temperature and the PTAT-vs-T curve of a "s
 meaningless.  The mismatch AGAUSS values are evaluated once at parse time, so one sample is one
 device realisation across the whole temperature range.
 
-Stages:  run | probe | record
+Like for like: ``run --netlist-snapshot <record-id>`` ships a superseded record's own committed
+decks instead of decks built from the live ``design/netlist/`` sources, and ``record`` /
+``compare`` verify the run directory against the commit before attributing the decks.  What the
+new record is to the one it replaces (a re-grade, or a new fleet run) is read off both records'
+``.json`` twins, never stated by a literal.
+
+Stages:  run | probe | record | compare
 """
 from __future__ import annotations
 
@@ -272,6 +278,257 @@ def variant_dir(base, variant):
     return base if variant == "baseline" else base / variant
 
 
+def run_units(terms):
+    """The (term, process section) units a run covers: `nominal` is one request over every section; each mismatch term is one request per section."""
+    return [(t, None) if t == "nominal" else (t, pr) for t in terms for pr in ([None] if t == "nominal" else PROCS)]
+
+
+def unit_dir(run_dir, term, proc):
+    return run_dir / term / proc if proc else run_dir / term
+
+
+def snapshot_tag(term, proc):
+    return term if proc is None else f"{term}.{proc}"
+
+
+LIVE_DECK_SOURCE = "design/netlist/{bias_core,temp_core}.spice"
+
+
+def committed_text(rel: Path) -> str | None:
+    """Text of a repo-relative file as COMMITTED at HEAD -- the commit, never the index or the working copy -- or None."""
+    try:
+        name = rel.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return None
+    blob = cr.committed_blob(name)
+    return None if blob is None else blob.decode()
+
+
+def archived_deck(record_id, term, proc, variant="baseline"):
+    """The committed deck of one unit from a prior record's snapshot, as text.
+
+    A like-for-like re-run has to change one thing, so `run --netlist-snapshot <record-id>` ships that
+    record's own frozen decks instead of decks regenerated from the live `design/netlist/` sources, which
+    may be a later circuit revision.  Only committed bytes qualify, and the record must own them: its own
+    `.json` twin and the deck under the directory named by its record id, both read from the same commit.
+    A `record` snapshot is flat (`netlist-snapshots/<record-id>/<tag>.spice`); a `compare` snapshot keeps
+    each deck under its own name (`<record-id>/baseline/`, `<record-id>/<variant>/`).  A working copy that
+    differs from the committed deck is refused as well, so what was run is what the tree shows.
+    """
+    root = REPO_ROOT / "sim" / SLUG
+    if committed_text(root / "records" / f"{record_id}.json") is None:
+        raise SystemExit(f"--netlist-snapshot {record_id}: no committed record sim/{SLUG}/records/{record_id}.json; "
+                         "only a committed record can own the decks a re-run cites")
+    flat = root / "netlist-snapshots" / record_id / f"{snapshot_tag(term, proc)}.spice"
+    paths = [flat.parent / variant / flat.name] if variant != "baseline" else [flat, flat.parent / "baseline" / flat.name]
+    found = [(pth, committed_text(pth)) for pth in paths]
+    found = [(pth, text) for pth, text in found if text is not None]
+    if not found:
+        raise SystemExit(f"--netlist-snapshot {record_id}: no committed deck for {snapshot_tag(term, proc)} under "
+                         f"sim/{SLUG}/netlist-snapshots/{record_id}/ (looked for "
+                         + ", ".join(pth.relative_to(root / "netlist-snapshots" / record_id).as_posix() for pth in paths)
+                         + "); only a committed deck is archived evidence a record can cite")
+    if len(found) > 1:
+        raise SystemExit(f"--netlist-snapshot {record_id}: {snapshot_tag(term, proc)} is committed twice under "
+                         f"sim/{SLUG}/netlist-snapshots/{record_id}/; refusing to choose between "
+                         + ", ".join(pth.relative_to(REPO_ROOT).as_posix() for pth, _ in found))
+    path, text = found[0]
+    if path.is_file() and path.read_bytes() != text.encode():
+        raise SystemExit(f"--netlist-snapshot {record_id}: {path.relative_to(REPO_ROOT)} differs from its committed copy at HEAD; "
+                         "commit or discard the change so the run ships the bytes the tree shows")
+    return text
+
+
+def scrubbed_bytes(path: Path, run_dir: Path) -> bytes:
+    """`path`'s bytes with the scrub applied, read and written without newline translation.
+
+    `read_text()` turns CRLF into LF, so a deck verified byte for byte against the committed predecessor would
+    be committed as different bytes.  Decoding with surrogateescape and encoding back keeps every byte the
+    scrub does not itself replace.
+    """
+    return sim_common.scrub(path.read_bytes().decode(errors="surrogateescape"), run_dir, REPO_ROOT).encode(errors="surrogateescape")
+
+
+def submissions(meta):
+    """The submissions a run.json evidences, as (label, entry) pairs: the first, then each resume that submitted.
+
+    A resume entry is only evidence of a submission at its (N, seed) when it submitted something.  A resume
+    whose own `submit_results` establish that every unit was skipped (a usable report already existed) or was
+    only the nominal reference (no Monte Carlo block) put no Monte Carlo request on the fleet: older writers recorded such an entry with the resume's default N, which says nothing
+    about the campaign being resumed, so it is not a submission.  An entry with no `submit_results` (the
+    resume was interrupted before they were written), an empty list, or any unit that was not skipped stays a
+    submission, so a genuinely mixed or ambiguous history is still refused.
+    """
+    def all_skipped(sub):
+        # No Monte Carlo request went out: every unit was skipped, or ran only as the nominal reference, whose request has
+        # no Monte Carlo block (`build_request`), so the N/seed such an entry records (a retry's default) describes nothing.
+        res = sub.get("submit_results")
+        return bool(res) and isinstance(res, list) and all(
+            isinstance(r, dict) and ("skipped" in r or r.get("term") == "nominal") for r in res)
+
+    # The first entry is held to the same rule as a resume: a nominal-only (or all-skipped) first submission put no
+    # Monte Carlo request on the fleet, so the default N/seed it records is not a setting of the campaign.
+    entries = [("first", meta)] + [(f"resume {i}", sub) for i, sub in enumerate(meta.get("resumes", []), 1)]
+    return [(label, sub) for label, sub in entries if not all_skipped(sub)]
+
+
+def record_mc_settings(*metas):
+    """The (N, base seed) a record states: that of the first actual Monte Carlo submission across `metas`.
+
+    A history with no Monte Carlo submission at all (nothing but nominal or skipped units) falls back to the first
+    run.json's own fields.  `require_one_mc_setting` has already refused histories whose submissions disagree.
+    """
+    for meta in metas:
+        for _, sub in submissions(meta):
+            if sub.get("n") is not None or sub.get("seed") is not None:
+                return sub.get("n"), sub.get("seed")
+    return metas[0].get("n"), metas[0].get("seed")
+
+
+def submitted_mc_settings(meta):
+    """The (N, base seed) pairs a run.json records: its first submission and every resume that submitted and stated one."""
+    return {(sub.get("n"), sub.get("seed")) for _, sub in submissions(meta)
+            if sub.get("n") is not None or sub.get("seed") is not None}
+
+
+def require_one_mc_setting(metas, run_dirs, terms):
+    """Refuse a record whose submissions did not all use one (N, base seed): the record states a single N and seed.
+
+    `metas` maps a deck name to its run.json, `run_dirs` the same names to their directories.  The first
+    submission and each resume that submitted in every run.json must agree on (N, base seed); a resume whose
+    results show every unit skipped is not a submission (`submissions`).  Each unit request on disk is then checked against what `run` submits for it: N, and the base seed plus the process section's index in
+    PROCS (`one()` in cmd_run), so a request with another N, another base seed or a wrong per-process offset
+    cannot be reported under the record's.
+    """
+    seen = {}
+    for name, meta in metas.items():
+        for _, sub in submissions(meta):
+            if sub.get("n") is not None or sub.get("seed") is not None:
+                seen.setdefault((sub.get("n"), sub.get("seed")), []).append(f"{name} run.json")
+    base = None
+    if len(seen) > 1:
+        sys.exit("the submissions used different Monte Carlo settings, so one N and seed cannot describe this record: "
+                 + "; ".join(f"N={n} seed={sd} in {', '.join(w[:3])}{' ...' if len(w) > 3 else ''}" for (n, sd), w in seen.items()))
+    if seen:
+        base = next(iter(seen))
+    bad = []
+    for name, meta in metas.items():
+        for term, proc in run_units(terms):
+            rq = unit_dir(run_dirs[name], term, proc) / "request.json"
+            if not rq.is_file():
+                continue
+            mc = (json.loads(rq.read_text()).get("monte_carlo") or {})
+            if not mc:
+                continue
+            want = (None, None) if base is None else (base[0], None if base[1] is None else base[1] + (PROCS.index(proc) if proc else 0))
+            got = (mc.get("n"), mc.get("seed"))
+            if base is None:
+                seen.setdefault(got, []).append(f"{name}/{snapshot_tag(term, proc)} request")
+            elif got != want:
+                bad.append(f"N={got[0]} seed={got[1]} in {name}/{snapshot_tag(term, proc)} request (expected N={want[0]} seed={want[1]})")
+    if bad or len(seen) > 1:
+        sys.exit("the submissions used different Monte Carlo settings, so one N and seed cannot describe this record: "
+                 + "; ".join(bad[:4]) + (" ..." if len(bad) > 4 else "") if bad else
+                 "the submissions used different Monte Carlo settings, so one N and seed cannot describe this record: "
+                 + "; ".join(f"N={n} seed={sd} in {', '.join(w[:3])}" for (n, sd), w in seen.items()))
+
+
+def stage_fleet_report(d: Path, cdir: Path, tag: str) -> None:
+    """Copy a unit's klt `report.json` -- the runner's own account of what it executed -- verbatim into the
+    staged evidence, when it has one (a refused submit leaves an empty file, which is nothing to store)."""
+    rp = d / "report.json"
+    if not (rp.is_file() and rp.read_text().strip()):
+        return
+    (cdir / "fleet-reports").mkdir(exist_ok=True)
+    (cdir / "fleet-reports" / f"{tag}.report.json").write_bytes(rp.read_bytes())
+
+
+def archived_source(meta):
+    """The deck source a run recorded when it was first submitted: its `archived_netlist` block, or None for live decks."""
+    return meta.get("archived_netlist") or None
+
+
+def require_snapshot_supersedes(archived, supersedes, old=None, run_id=None):
+    """A run on a snapshot record's decks succeeds that record, or a committed correction of this same run.
+
+    `--supersedes` must name the record that owns the snapshot, or -- for a second-generation regrade -- a
+    committed record (`old`, its twin) that is itself on this snapshot (same `archived_netlist.snapshot_record`)
+    and of this run (same run id).  The per-unit job identity is checked once the fleet block exists
+    (`require_same_outputs`).  An unrelated record is refused.
+    """
+    snap = archived["snapshot_record"]
+    if supersedes == snap:
+        return
+    if old and ((old.get("archived_netlist") or {}).get("snapshot_record") == snap
+                and run_id and old.get("run_id") == run_id):
+        return
+    sys.exit(f"the run's decks are the snapshot of record {snap} (--netlist-snapshot), so --supersedes "
+             f"must name that record or a committed record of this same run on that snapshot, not {supersedes!r}")
+
+
+def require_same_outputs(archived, supersedes, old, fleet):
+    """A correction naming a record other than the snapshot owner must regrade the same fleet jobs, unit by unit.
+
+    `fleet` is the run's `{unit: {"jobs": ...}}` (or `{deck: {term: ...}}`) block as the record will state it; the
+    predecessor's twin must carry exactly those job ids.  Raised before anything is written.
+    """
+    if archived and supersedes != archived["snapshot_record"]:
+        rel = job_relation(fleet, (old or {}).get("fleet"))["relation"]
+        if rel != "same":
+            sys.exit(f"--supersedes {supersedes}: that record's fleet job ids are not this run's, per unit ({rel}); "
+                     "only the snapshot owner or a record regrading these same jobs may be superseded")
+
+
+def verify_archived_decks(run_dir, snapshot_record, terms, variant="baseline"):
+    """Every deck this run submitted is the committed snapshot byte for byte; returns how many were checked.
+
+    Called before a record is written.  The record attributes its decks to the snapshot record, so a run
+    directory holding anything else -- an edited deck, a deck from another source -- refuses here instead
+    of being described as the snapshot.  The scrub the record applies to a deck it commits must leave these
+    bytes untouched as well, or the committed twin would differ from what ran.
+    """
+    checked = 0
+    for term, proc in run_units(terms):
+        d = unit_dir(run_dir, term, proc)
+        nl = d / "netlist.spice"
+        if not nl.is_file():
+            # A genuinely unrun unit (never submitted, nothing to grade) has no deck and no report.  A unit with a
+            # usable report was graded, so its deck must be there to be verified; a report without one is refused.
+            rp = d / "report.json"
+            if rp.is_file() and rp.read_text().strip():
+                raise SystemExit(f"unit {snapshot_tag(term, proc)} under {run_dir} has a report but no netlist.spice: "
+                                 f"its deck cannot be verified against record {snapshot_record}; refusing to grade it")
+            continue
+        ran = nl.read_bytes()
+        want = archived_deck(snapshot_record, term, proc, variant)
+        if ran != want.encode() or sim_common.scrub(ran.decode(errors="surrogateescape"), run_dir, REPO_ROOT).encode(errors="surrogateescape") != ran:
+            raise SystemExit(f"run deck {nl} is not record {snapshot_record}'s committed deck byte for byte; "
+                             "refusing to attribute it to that record")
+        checked += 1
+    return checked
+
+
+def archived_block(archived, decks_verified):
+    """A record's `archived_netlist` block, or None for a run on live decks."""
+    if not archived:
+        return None
+    old = archived["snapshot_record"]
+    return {"snapshot": f"sim/{SLUG}/netlist-snapshots/{old}/", "snapshot_record": old,
+            "decks_verified": decks_verified, "live_source_not_used": LIVE_DECK_SOURCE}
+
+
+def netlist_source_line(rec):
+    """The record's `Netlist source` line, or None when the decks came from the live sources."""
+    a = rec.get("archived_netlist")
+    if not a:
+        return None
+    n = a["decks_verified"]
+    what = f"{n} decks" if isinstance(n, int) else ", ".join(f"{k}: {v} decks" for k, v in n.items())
+    return (f"- **Netlist source**: archived netlist snapshot `{a['snapshot']}` (record `{a['snapshot_record']}`) -- the superseded "
+            f"record's own frozen decks ({what}), each verified byte for byte against the commit before this record was written "
+            f"and run unchanged for a like-for-like comparison; the live `{LIVE_DECK_SOURCE}` were not read for this record")
+
+
 def cmd_run(args):
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     git = cr.git_state()
@@ -279,15 +536,32 @@ def cmd_run(args):
     variant = args.variant
     if variant != "baseline" and not args.run_id:
         sys.exit("--variant needs --run-id: the variant shares the run id (and pin) of its baseline run")
+    terms = args.term or ["nominal", *RUN_TERMS]
+    archived = {"snapshot_record": args.netlist_snapshot} if args.netlist_snapshot else None
+    decks = {unit: (archived_deck(args.netlist_snapshot, unit[0], unit[1], variant) if archived
+                    else build_netlist(unit[0], variant)) for unit in run_units(terms)}
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git["sha"], reuse="allow" if args.resume else None,
         sub=None if variant == "baseline" else variant)
-    terms = args.term or ["nominal", *RUN_TERMS]
     this = {"variant": variant, "capacity_wait_s": args.wait_for_capacity, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git, "terms": terms,
-            "n": args.n, "seed": args.seed}
+            "n": args.n, "seed": args.seed, "archived_netlist": archived}
     if args.resume and (run_dir / "run.json").is_file():
         meta = json.loads((run_dir / "run.json").read_text())
+        was = archived_source(meta)
+        if (was or {}).get("snapshot_record") != args.netlist_snapshot:
+            src = f"record {was['snapshot_record']}'s snapshot" if was else "the live sources"
+            sys.exit(f"--resume: run {run_id} was submitted with decks from {src}; resuming it with "
+                     f"--netlist-snapshot {args.netlist_snapshot or '(none)'} would mix two deck sources in one run")
+        # Refuse before anything is written or submitted: a resume entry is evidence of a submission at its
+        # (N, seed), so recording one that disagrees with the run (even if every unit is then skipped) would
+        # make a completed campaign look mixed to the graders.
+        prior = submitted_mc_settings(meta)
+        if prior and prior != {(args.n, args.seed)}:
+            sys.exit(f"--resume: run {run_id} was submitted with "
+                     + ", ".join(f"N={n} seed={sd}" for n, sd in sorted(prior, key=str))
+                     + f"; resuming it with N={args.n} seed={args.seed} would mix Monte Carlo settings in one run "
+                     "(pass the original --n and --seed)")
         meta.setdefault("resumes", []).append(this)
         cur = this
     else:
@@ -312,11 +586,10 @@ def cmd_run(args):
         units = (1 if term == "nominal" else args.n) * len(SUPPLIES) * (1 if proc else len(PROCS))
         name = f"{term}/{proc or 'all-proc'}"
         res = sim_common.submit_prepared(
-            d, build_netlist(term, variant), req, f"{name}: {units} ngspice units -> batch fleet", name)
+            d, decks[unit], req, f"{name}: {units} ngspice units -> batch fleet", name)
         return {"term": term, "proc": proc, **res}
 
-    units_list = [(t, None) if t == "nominal" else (t, pr) for t in terms for pr in ([None] if t == "nominal" else PROCS)]
-    results = sim_common.fan_out(one, units_list, args.jobs)
+    results = sim_common.fan_out(one, run_units(terms), args.jobs)
     cur["submit_results"] = results
     (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
     print(f"raw outputs: {run_dir}")
@@ -578,9 +851,17 @@ def compare_control_line(name, c):
 
 
 def worst_over_T(corner_stats, sig, mode):
+    """-> (the worst 3 sigma over the evaluated temperatures, the temperature it occurs at).
+
+    Defined only when every evaluated temperature has a finite `k3sd`.  A single valid sample gives no sample
+    standard deviation: its `k3sd` is nan at every temperature, and `max()` over nan tuples returns the FIRST entry,
+    which attributed the undefined statistic to -40 C in the variant-compare twin (issue #700).  An undefined worst
+    case therefore carries no temperature: `(nan, None)`, `[null, null]` in the json twin."""
     ts = TEMPS if mode == "untrimmed" else [T_LO, T_HI]
     c = [(corner_stats["stats"][(sig, mode, t)]["k3sd"], t) for t in ts if (sig, mode, t) in corner_stats["stats"]]
-    return max(c) if c else (float("nan"), None)
+    if not c or not all(math.isfinite(k) for k, _ in c):
+        return (float("nan"), None)
+    return max(c)
 
 
 def term_summary(an, sig="ptat"):
@@ -600,6 +881,7 @@ def term_summary(an, sig="ptat"):
         out[mode] = {"worst_corner": {"corner": f"{wk[0]}_{wk[1]:.2f}V", "k3sd": rows[wk][0], "at_T": rows[wk][1]},
                      "tt_3p30": ({"k3sd": rows[("tt", 3.3)][0], "at_T": rows[("tt", 3.3)][1]} if ("tt", 3.3) in rows else None),
                      "pooled_k3sd_by_T": pooled, "pooled_worst": max(pooled.values()),
+                     "n_corners_contributing": len(rows), "n_corners": len(an),
                      "n_valid": sum(an[k]["n_valid"] for k in an), "n_total": sum(an[k]["n_total"] for k in an)}
     return out
 
@@ -665,10 +947,247 @@ def f3(x, nd=3):
     return "n/a" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{nd}f}"
 
 
+FLEET_PDK_KEYS = ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")
+
+
+def pdk_block(pdk, prov):
+    """The machine-readable twin of the record's PDK and Tools lines: the recording host's install and the fleet
+    runners' own stamps, each with its verdict against the pin (the Markdown sentence points at `pdk.fleet_matches_pin`)."""
+    return {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "matches_pin": bool(pdk.matches_pin),
+            "pinned_commit": pdk.pin["open_pdks_commit"], "root": str(pdk.root), "ngspice_lib": pdk.pin["ngspice_lib"],
+            **{k: prov[k] for k in FLEET_PDK_KEYS}, "fleet_engine": prov["fleet_engine"],
+            "fleet_engine_jobs": prov["fleet_engine_jobs"], "fleet_engine_reporting": prov["fleet_engine_reporting"],
+            "fleet_models_lib_comparison": prov["fleet_models_lib_comparison"],
+            "fleet_models_lib_jobs": prov["fleet_models_lib_jobs"],
+            "fleet_models_lib_reporting": prov["fleet_models_lib_reporting"],
+            "fleet_runner_models_lib_sha256": prov["fleet_runner_models_lib_sha256"],
+            "fleet_runner_models_lib_hash_reporting": prov["fleet_runner_models_lib_hash_reporting"]}
+
+
+def _json_safe(x):
+    """The twin with every non-finite float (`nan`, `inf`) replaced by None: an unavailable value is `null`, never the
+    bare `NaN` token Python emits and strict parsers (Node's JSON.parse) reject."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _json_safe(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_json_safe(v) for v in x]
+    return x
+
+
+def dump_twin(rec):
+    """Serialise a record twin as strict JSON; `allow_nan=False` makes any non-finite value that escaped `_json_safe` a hard error."""
+    return json.dumps(_json_safe(rec), indent=2, default=str, allow_nan=False) + "\n"
+
+
+def read_record_twin(rec_dir, record_id):
+    """A committed record's `.json` twin of this experiment, or None when the tree does not hold it."""
+    text = committed_text(Path(rec_dir) / "records" / f"{record_id}.json")
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def superseded_record(rec_dir, supersedes):
+    """The committed `.json` twin of the record `--supersedes` names, or None when none is named.
+
+    The record states what it is to the one it replaces -- a re-grade of the same fleet outputs, or a new
+    run -- and that is read off the two records' own `run_id`s.  A predecessor the tree does not hold is a
+    predecessor whose relationship cannot be stated, so it refuses rather than rendering a guess.
+    """
+    if not supersedes:
+        return None
+    old = read_record_twin(rec_dir, supersedes)
+    if old is None:
+        raise SystemExit(f"--supersedes {supersedes}: no committed record {Path(rec_dir) / 'records' / (supersedes + '.json')}; "
+                         "a successor must name a record the tree holds, so the relationship between the two can be stated")
+    return old
+
+
+def _predecessor_of(rec):
+    """A record's own predecessor id, with the legacy no-predecessor encodings (`"(none)"`, empty) read as None."""
+    s = rec.get("supersedes")
+    return s if s and s != "(none)" else None
+
+
+def _same(a, b):
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def compared(label, new, old, brief=str):
+    """One input of the superseded record, set beside this record's own: `equal`, or `DIFFERS` with both values shown (`brief` renders each)."""
+    return f"{label} (superseded record: {brief(old)}, {'equal' if _same(new, old) else 'DIFFERS'})"
+
+
+def _covered_grid(per_corner):
+    """`{term: [corner, ...]}` of a record's `per_corner` block -- the terms and corners it really graded."""
+    return {t: sorted(v) for t, v in (per_corner or {}).items() if v}
+
+
+def _grid_shape(grid):
+    return f"{len(grid)} terms x {len(next(iter(grid.values()), []))} corners" if grid else "none"
+
+
+def _guard_names(guards):
+    """The guard names of a guard mapping or of a list of them, comma-joined."""
+    return ",".join((guards or {}).keys() if isinstance(guards, dict) else (guards or [])) or "none"
+
+
+def _group_names(groups):
+    return ",".join((groups or {}).keys()) or "none"
+
+
+def record_inputs(rec):
+    """The superseded record's inputs, each compared with this record's own, for the successor paragraph."""
+    old = rec.get("superseded") or {}
+    old_g, new_g = old.get("grid") or {}, _covered_grid(rec.get("per_corner"))
+    items = [compared(f"N = {rec['n_per_corner']} samples per corner", rec["n_per_corner"], old.get("n_per_corner")),
+             compared(f"seed {rec['seed']}", rec["seed"], old.get("seed")),
+             compared(f"the term list and corner grid ({_grid_shape(new_g)})", new_g, old_g, _grid_shape),
+             compared(f"the operating-point guards ({_guard_names(rec.get('guards'))})", {k: list(v) for k, v in (rec.get("guards") or {}).items()},
+                      old.get("guards"), _guard_names),
+             compared("the term device groups", rec.get("groups"), old.get("groups"), _group_names)]
+    old_engines = old.get("fleet_engine") or []
+    if old_engines:
+        items.append(f"fleet engine, a difference and not an input: superseded record {'/'.join('ngspice-' + e for e in old_engines)}, "
+                     f"this run {rec['pdk']['fleet_engine']}")
+    return items
+
+
+def fleet_job_ids(fleet):
+    """(set of (unit, job id) pairs a twin's `fleet` block records, whether any job lacks an id).
+
+    A single-record twin keeps `fleet[term]["jobs"]`; a compare twin keeps `fleet[deck][term]["jobs"]`.  The
+    unit is part of the identity: the same id under another unit is a different job.
+    """
+    ids, incomplete = set(), False
+    for key, v in (fleet or {}).items():
+        units = [(key, v)] if "jobs" in (v or {}) else [(f"{key}/{t}", f) for t, f in (v or {}).items() if isinstance(f, dict)]
+        for unit, f in units:
+            for k, j in ((f or {}).get("jobs") or {}).items():
+                jid = (j or {}).get("job_id")
+                if jid:
+                    ids.add((f"{unit}/{k}", jid))
+                else:
+                    incomplete = True
+    return ids, incomplete
+
+
+def job_relation(new_fleet, old_fleet):
+    """How the fleet jobs of two twins relate, per unit: same | disjoint | partial | unknown (a side has no/incomplete ids)."""
+    new, new_inc = fleet_job_ids(new_fleet)
+    old, old_inc = fleet_job_ids(old_fleet)
+    if not new or not old or new_inc or old_inc:
+        return {"relation": "unknown", "shared": len(new & old), "new_only": len(new - old), "old_only": len(old - new)}
+    rel = "same" if new == old else "disjoint" if not new & old else "partial"
+    return {"relation": rel, "shared": len(new & old), "new_only": len(new - old), "old_only": len(old - new)}
+
+
+def successor_summary(rec_dir, old, run_id, fleet):
+    """What the new record's twin carries about the record it replaces: its run id, whether its fleet jobs are this
+    run's, its own inputs, and one step further back along the chain (None when nothing is superseded).
+
+    A run id is not an identity for the outputs: a resume keeps its run id and can add jobs.  The recorded job
+    ids, per unit, decide whether this is a re-grade of the same outputs.
+    """
+    if old is None:
+        return None
+    old_run = old.get("run_id")
+    jobs = job_relation(fleet, old.get("fleet"))
+    chain = None
+    if _predecessor_of(old):
+        grand = read_record_twin(rec_dir, _predecessor_of(old))
+        gjobs = job_relation(old.get("fleet"), (grand or {}).get("fleet")) if grand else None
+        chain = {"record_id": _predecessor_of(old), "run_id": (grand or {}).get("run_id"),
+                 "same_fleet_outputs": bool(grand) and bool(old_run) and grand.get("run_id") == old_run and gjobs["relation"] == "same",
+                 "job_relation": gjobs}
+    return {"record_id": old.get("record_id"), "run_id": old_run,
+            "same_fleet_outputs": bool(old_run) and old_run == run_id and jobs["relation"] == "same",
+            "job_relation": jobs,
+            "supersedes": _predecessor_of(old), "n_per_corner": old.get("n_per_corner"), "seed": old.get("seed"),
+            "git": old.get("git"), "graded_at_git": old.get("graded_at_git"), "klt": old.get("klt"),
+            "guards": old.get("guards"), "groups": old.get("groups"), "variant": old.get("variant"),
+            "dimensions": old.get("dimensions"), "grid": _covered_grid(old.get("per_corner")),
+            "guard_terms": {n: sorted(t) for n, t in (old.get("guard_counts") or {}).items()},
+            "fleet_engine": sorted({f.get("engine_version") for f in (old.get("fleet") or {}).values() if f.get("engine_version")}),
+            "chain": chain}
+
+
+def render_successor_paragraph(rec, inputs, n_jobs):
+    """The paragraph saying what this record is to the one it supersedes, derived from both records' own twins.
+
+    The wording used to be one literal -- "a re-grade of the same fleet outputs; no new simulation was run" --
+    written for every superseding record, so a record that re-ran the grid on the fleet under a new PDK said
+    of itself that nothing had been simulated.  Same `run_id` is a re-grade; anything else is a new run whose
+    inputs are listed as kept or changed, never assumed kept.
+    """
+    if not rec["supersedes"]:
+        return ""
+    old = rec.get("superseded") or {}
+    head = f"**Supersedes `{rec['supersedes']}`** (that record is left untouched; records are append-only)."
+    if old.get("same_fleet_outputs"):
+        text = (f" This is a **re-grade of the same fleet outputs** (run id `{rec['run_id']}`, the same {n_jobs} fleet job ids listed above); "
+                "**no new simulation was run**. ")
+        if old.get("guards") and BRANCH_GUARD not in old["guards"]:
+            return head + text + ("The only change is the analysis: the branch-consistency guard above was added because the superseded "
+                                  "record's guards (absolute windows plus PTAT monotonicity over three points) could not see a "
+                                  "single-temperature jump to another DC solution, and one such sample set its 1-point-trim headline. "
+                                  "The headline is reported below with and without the newly excluded samples.")
+        was = (old.get("graded_at_git") or old.get("git") or {}).get("sha")
+        if not old.get("guards"):
+            return head + text + ("The superseded record's twin carries no guard set, so this record does not state what changed in "
+                                  "the analysis beyond the grading commits "
+                                  f"(`{was}` then, `{rec['graded_at_git']['sha']}` now).")
+        return head + text + (f"The only change is the analysis code (`{was}` then, `{rec['graded_at_git']['sha']}` now); "
+                              "the headline is reported below with and without the branch-consistency guard.")
+    jr = old.get("job_relation") or {"relation": "unknown"}
+    same_run = bool(old.get("run_id")) and old.get("run_id") == rec["run_id"]
+    if jr["relation"] == "disjoint":
+        ids = f"{n_jobs} fleet job ids listed above and none of them the superseded record's"
+    elif jr["relation"] == "partial":
+        ids = (f"{n_jobs} fleet job ids listed above, {jr['shared']} of them also the superseded record's and {jr['new_only']} not "
+               f"(the superseded record has {jr['old_only']} that this one does not)")
+    else:
+        ids = (f"{n_jobs} fleet job ids listed above; **the job-id evidence is incomplete** (the superseded record's twin or this one lacks "
+               "recorded job ids for some unit), so whether any of them are the superseded record's is not established")
+    lead = " This is **not established to be a re-grade**: " if same_run and jr["relation"] != "disjoint" else " This is a **new fleet run**, not a re-grade: "
+    same_note = ", the same run id (a resume keeps its run id and can add jobs, so the id alone proves nothing)" if same_run else ""
+    text = (lead + f"run id `{rec['run_id']}` against the superseded record's `{old.get('run_id')}`{same_note}, {ids}. "
+            "Its inputs are the superseded record's, each set beside this record's own rather than assumed kept: "
+            + "; ".join(inputs) + ". "
+            "It was minted so that the superseded measurement stands on the `sim/pdk.json` pin in force at run time, on runners whose own "
+            "PDK stamps, and their verdict against that pin, are stated in the PDK line above.")
+    chain = old.get("chain") or {}
+    if old.get("supersedes") and chain.get("same_fleet_outputs"):
+        text += (f" Mapping: the superseded record is itself a re-grade of `{old['supersedes']}` (both run id `{old.get('run_id')}`), "
+                 f"so this run is the successor of both -- `{old['supersedes']}` -> `{rec['supersedes']}` -> `{rec['record_id']}`.")
+    elif old.get("supersedes"):
+        crun = chain.get("run_id")
+        rel = (chain.get("job_relation") or {}).get("relation", "unknown")
+        link = f" The superseded record supersedes `{old['supersedes']}` in turn (run id `{crun or 'not in the tree'}`)"
+        if crun and old.get("run_id") and crun != old.get("run_id"):
+            how = ", a different run"
+        elif rel == "disjoint":
+            how = ", a different run: none of the two records' fleet job ids are shared"
+        elif rel == "partial":
+            how = (", the same run id with only some fleet job ids in common (a resume added or replaced jobs), "
+                   "so the two are not established to be a re-grade of the same outputs")
+        else:
+            how = (", but the job-id evidence for that link is incomplete (a record's twin lacks recorded job ids for some unit), "
+                   "so whether it is a re-grade of the same outputs or a different run is not established")
+        text += link + how + f"; this record stands behind `{rec['supersedes']}` only."
+    return head + text
+
+
 def cmd_record(args):
     evidence_store.preflight_or_exit()
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
+    require_one_mc_setting({"run": meta}, {"run": run_dir}, ["nominal", *RUN_TERMS])
     last = meta.get("resumes", [None])[-1] or meta
     git = last["git"]
     klt_client = last.get("klt_client", meta["klt_client"])
@@ -689,7 +1208,15 @@ def cmd_record(args):
     # `run_solver_sweep.py` already do -- the alternative, rendering `unknown` for the
     # host half, would weaken every record to spare a host that cannot reproduce the run.
     pdk = cr.resolve_pdk(cr.load_pin())
+    superseded = superseded_record(rec_dir, args.supersedes)
+    archived = archived_source(meta)
+    decks_verified = 0
+    if archived:
+        require_snapshot_supersedes(archived, args.supersedes, superseded, args.run_id)
+        decks_verified = verify_archived_decks(run_dir, archived["snapshot_record"], ["nominal", *RUN_TERMS])
     ents ={t: load_term(run_dir, t) for t in ["nominal", *RUN_TERMS]}
+    require_same_outputs(archived, args.supersedes, superseded,
+                         {t: {"jobs": {k: fleet_job_fields(v) for k, v in e["jobs"].items()}} for t, e in ents.items()})
     nominal = ents["nominal"]
     for d in ("records", "netlist-snapshots"):
         (rec_dir / d).mkdir(exist_ok=True)
@@ -709,13 +1236,13 @@ def cmd_record(args):
             nl = d / "netlist.spice"
             if nl.is_file():
                 tag = t if pr is None else f"{t}.{pr}"
-                (snap / f"{tag}.spice").write_text(sim_common.scrub(nl.read_text(), run_dir, REPO_ROOT))
-                (snap / f"{tag}.request.json").write_text(sim_common.scrub((d / "request.json").read_text(), run_dir, REPO_ROOT))
+                (snap / f"{tag}.spice").write_bytes(scrubbed_bytes(nl, run_dir))
+                (snap / f"{tag}.request.json").write_bytes(scrubbed_bytes(d / "request.json", run_dir))
+            stage_fleet_report(d, cdir, snapshot_tag(t, pr))
         if ent["report"] is None:
             continue
         env0 = ent["report"]["environment"]
-        jobs = {k: {kk: v.get(kk) for kk in ("job_id", "instance_type", "lifecycle", "runner_klt_version", "client_klt_version", "elapsed_seconds", "state")}
-                for k, v in ent["jobs"].items()}
+        jobs = {k: fleet_job_fields(v) for k, v in ent["jobs"].items()}
         fleet[t] = {"jobs": jobs, "missing_procs": ent["missing_procs"],
                     "engine_version": env0.get("engine_version"),
                     "monte_carlo": {k: v for k, v in env0.get("monte_carlo", {}).items() if k != "family_mismatch"},
@@ -727,7 +1254,7 @@ def cmd_record(args):
             write_samples_csv(cdir / f"samples-{t}.csv", t, ent, anal[t])
             summ[t] = term_summary(anal[t], "ptat")
             summ_ctat[t] = term_summary(anal[t], "ctat")
-            # with/without: the same data graded WITHOUT the branch-consistency guard (= the superseded guard set)
+            # with/without: the same data graded WITHOUT the branch-consistency guard (the guard-disabled calculation)
             legacy = analyse_term(ent, nominal, branch_guard=False)
             summ_legacy[t] = term_summary(legacy, "ptat")
             sus = []
@@ -779,7 +1306,7 @@ def cmd_record(args):
                      "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
                      "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None},
            "git": git, "klt": klt_client, "backend": meta["klt_sim_backend_env"], "run_id": args.run_id,
-           "n_per_corner": meta["n"], "seed": meta["seed"], "guards": GUARDS, "groups": GROUPS, "fleet": fleet,
+           "n_per_corner": record_mc_settings(meta)[0], "seed": record_mc_settings(meta)[1], "guards": GUARDS, "groups": GROUPS, "fleet": fleet,
            "not_run_terms": not_run, "partial_terms_missing_process_sections": partial, "summary_ptat": summ, "summary_ctat": summ_ctat, "rss_check": rss, "controls": ctrl,
            "transient_crosscheck": xcheck, "resumes": meta.get("resumes", []), "graded_at_git": grade_git,
            "summary_ptat_without_branch_guard": summ_legacy, "branch_guard_suspects": branch_suspects,
@@ -789,11 +1316,33 @@ def cmd_record(args):
                                                        "offtrend_over_threshold": v["offtrend"], "max_abs_offtrend_degC": v["max_abs_offtrend_degC"],
                                                        "stats": {f"{a}|{b}|{c}": s for (a, b, c), s in v["stats"].items()}}
                               for k, v in a.items()} for t, a in anal.items() if a},
-           "supersedes": args.supersedes, "author": cr.default_author()}
-    (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
+           "supersedes": args.supersedes, "author": cr.default_author(),
+            "pdk": pdk_block(pdk, prov), "superseded": successor_summary(rec_dir, superseded, args.run_id, fleet),
+            "archived_netlist": archived_block(archived, decks_verified)}
+    if rec["archived_netlist"]:
+        rec["links"]["archived_netlist"] = rec["archived_netlist"]["snapshot"]
+    (rec_dir / "records" / f"{rid}.json").write_text(dump_twin(rec))
     (rec_dir / "records" / f"{rid}.md").write_text(render_md(rec, anal, pdk, prov) + "\n")
     print(rid)
     return 0
+
+
+JOB_KEYS = ("job_id", "instance_type", "lifecycle", "runner_klt_version", "client_klt_version",
+            "elapsed_seconds", "state")
+
+
+def fleet_job_fields(remote):
+    """One fleet job as the record's twin keeps it: what ran, where, and -- off the runner's own stamp --
+    which PDK it says it executed and how klt found its model library beside the client's."""
+    remote = remote or {}
+    return {**{k: remote.get(k) for k in JOB_KEYS}, "region": remote.get("region"),
+            "runner_pdk": sim_common.runner_pdk(remote),
+            "pdk_stamp_comparison": remote.get("pdk_stamp_comparison"),
+            "models_lib_comparison": remote.get("models_lib_comparison"),
+            "runner_models_lib_sha256": remote.get("runner_models_lib_sha256")}
+
+
+models_lib_evidence = sim_common.fleet_models_lib_evidence
 
 
 def observed_provenance(ents, pin):
@@ -824,10 +1373,16 @@ def observed_provenance(ents, pin):
     jv = sim_common.joined_versions
     engines = [{"tag": f"ngspice-{v}"} if v else {}
                for e in ents.values() for v in (e.get("engines") or {}).values()]
-    return {**sim_common.fleet_pdk_fields((sim_common.runner_pdk(j) for e in ents.values()
-                                           for j in (e.get("jobs") or {}).values()), pin),
+    jobs = [j for e in ents.values() for j in (e.get("jobs") or {}).values()]
+    comparisons = [(j or {}).get("models_lib_comparison") or {} for j in jobs]
+    return {**sim_common.fleet_pdk_fields((sim_common.runner_pdk(j) for j in jobs), pin),
             "fleet_engine": jv(engines, "tag"),
-            "fleet_engine_jobs": len(engines), "fleet_engine_reporting": sum(1 for e in engines if e.get("tag"))}
+            "fleet_engine_jobs": len(engines), "fleet_engine_reporting": sum(1 for e in engines if e.get("tag")),
+            "fleet_models_lib_comparison": jv(comparisons, "status"),
+            "fleet_models_lib_jobs": len(comparisons),
+            "fleet_models_lib_reporting": sum(1 for c in comparisons if c.get("status")),
+            "fleet_runner_models_lib_sha256": jv(jobs, "runner_models_lib_sha256"),
+            "fleet_runner_models_lib_hash_reporting": sum(1 for j in jobs if (j or {}).get("runner_models_lib_sha256"))}
 
 
 def render_pdk_tools_lines(rec, pdk, prov, fleet):
@@ -854,9 +1409,7 @@ def render_pdk_tools_lines(rec, pdk, prov, fleet):
         f"- **PDK**: {pdk.variant} @ open_pdks `{pdk.installed_commit}` ({sim_common.pin_state(pdk.matches_pin)}) on the host"
         f" that wrote this record, models `{pdk.pin['ngspice_lib']}` (`_mm` sections for"
         " mismatch); "
-        + sim_common.fleet_pdk_sentence(
-            prov, "this record has no evidence on the runner's model library itself",
-            mid_sentence=True),
+        + sim_common.fleet_pdk_sentence(prov, models_lib_evidence(prov), mid_sentence=True),
         f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; fleet engine"
         f" {prov['fleet_engine']}{engine_note}; fleet jobs: {jobs}",
     ]
@@ -872,6 +1425,7 @@ def render_md(rec, anal, pdk, prov):
          f"- **Experiment**: `{SLUG}` -- full-signal-path mismatch Monte Carlo of `temp_core`: temperature error in degC, per-term attribution (issue #105; DR-003 row 2 `[TBD-1]`)",
          "- **Claim**: NOT a spec claim and no `spec/` edit. Evidence toward `[TBD-1]`: the PTAT-referred temperature error of `temp_core` under local device mismatch, untrimmed and with a 1-point (27 C) gain trim, with the contribution of each mismatch term separated.",
          f"- **Netlist provenance**: schematic-derived committed `design/netlist/{{bias_core,temp_core}}.spice` in a generated testbench (`netlist-snapshots/{rid}/`); per-term device switching by `mmoff_*` wrapper subckts (see README)",
+         *([netlist_source_line(rec)] if rec.get("archived_netlist") else []),
          *render_pdk_tools_lines(rec, pdk, prov, fleet),
          f"- **Repo state**: `{git['sha']}` on `{git['branch']}` (working tree {'DIRTY' if git['dirty'] else 'clean'} at run time)"
          + "".join(f"; resumed {r['started_utc']} at `{r['git']['sha']}` ({'DIRTY' if r['git']['dirty'] else 'clean'})" for r in rec["resumes"])
@@ -881,11 +1435,8 @@ def render_md(rec, anal, pdk, prov):
          "- **Error definition**: `err(T) = (PTAT_sample(T) - PTAT_nominal(T)) / S` where nominal is the same-corner no-mismatch run and `S = (PTAT_nom(125 C) - PTAT_nom(-40 C))/165 C` (degC from volts via the nominal full-range slope). *Untrimmed* = as-is. *1-point trim* = ideal multiplicative gain trim so PTAT(27 C) equals nominal at 27 C, error evaluated at -40 and 125 C (27 C is zero by construction; trim resolution/quantization not modelled).",
          f"- **Operating-point trust**: DC sweep (not a cold-start transient). Operating-point trust is taken from the #86 solver-sweep record `{SOLVER_RECORD}` and its limits are inherited (six historical FAILs not reproduced on the current netlist, but some variant combos NOT-RUN; the original FAIL records remain). Physical guards applied to EVERY sample at all three temperatures: " + "; ".join(f"{k} in [{lo:g},{hi:g}]" for k, (lo, hi) in GUARDS.items() if k != BRANCH_GUARD) + "; PTAT strictly increasing over -40/27/125 C; **branch consistency** `" + BRANCH_GUARD + f"` = max over T of |d(T) - median_T d|, d = V(NA)-V(NB), in [{GUARDS[BRANCH_GUARD][0]:g},{GUARDS[BRANCH_GUARD][1]:g}] V (one device realisation keeps its amplifier offset across temperature; a DC solution on another branch at one temperature breaks loop closure there only). A sample failing any guard is INVALID: excluded from the statistics, never trimmed or substituted, and counted below.", ""]
     if rec["supersedes"]:
-        L += [f"**Supersedes `{rec['supersedes']}`** (that record is left untouched; records are append-only). This is a **re-grade of the same fleet outputs** "
-              f"(run id `{rec['run_id']}`, the same {sum(len(f['jobs']) for f in fleet.values())} fleet job ids listed above); **no new simulation was run**. "
-              "The only change is the analysis: the branch-consistency guard above was added because the superseded record's guards (absolute windows plus "
-              "PTAT monotonicity over three points) could not see a single-temperature jump to another DC solution, and one such sample set its 1-point-trim "
-              "headline. The headline is reported below with and without the newly excluded samples.", ""]
+        n_jobs = sum(len(f["jobs"]) for f in fleet.values())
+        L += [render_successor_paragraph(rec, record_inputs(rec), n_jobs), ""]
     if not_run:
         L += [f"**PARTIAL: terms NOT-RUN (fleet refusal/timeout): {', '.join(not_run)}.** Nothing was substituted by a local grid.", ""]
     if rec.get("partial_terms_missing_process_sections"):
@@ -895,7 +1446,9 @@ def render_md(rec, anal, pdk, prov):
     L += ["## Headline (PTAT-referred temperature error, 3 sigma, degC)", ""]
     if "all" in summ and summ["all"]["untrimmed"]:
         a = summ["all"]
-        L += ["| | worst corner (of 15) | tt / 3.30 V | RMS-pooled over the 15 corners |", "|---|---|---|---|"]
+        nc = a["untrimmed"]["n_corners_contributing"]
+        which = f"{nc} contributing corners" if nc == len(GRID) else f"{nc} contributing corners (of {len(GRID)}; the rest had no valid sample or too few for a standard deviation, at least two are needed)"
+        L += [f"| | worst corner (of {nc}) | tt / 3.30 V | RMS-pooled over the {which} |", "|---|---|---|---|"]
         for mode, name in (("untrimmed", "untrimmed (worst of -40/27/125 C)"), ("trim1", "1-point 27 C trim (worst of -40/125 C)")):
             m = a[mode]
             tt = m["tt_3p30"]
@@ -904,7 +1457,7 @@ def render_md(rec, anal, pdk, prov):
         L += ["", "DR-003 row-2 targets for reference: untrimmed +/-3 C, 1-point trim +/-1.5 C (a comparison of figures only; this record ratifies nothing).", ""]
         leg = rec["summary_ptat_without_branch_guard"]
         L += ["### Headline with and without the branch-consistency guard (same data)", "",
-              "| term | mode | WITH suspected branch jumps (superseded guard set): worst corner / tt 3.30 / pooled | branch-jump samples EXCLUDED (this record): worst corner / tt 3.30 / pooled | valid / total (with -> excluded) |",
+              "| term | mode | WITH suspected branch jumps (branch-consistency guard disabled): worst corner / tt 3.30 / pooled | branch-jump samples EXCLUDED (branch-consistency guard enabled, this record): worst corner / tt 3.30 / pooled | valid / total (with -> excluded) |",
               "|---|---|---|---|---|"]
 
         def trio(m):
@@ -959,7 +1512,9 @@ def render_md(rec, anal, pdk, prov):
         L += ["", "## `all`-terms 3 sigma at every PVT corner (PTAT, degC)", "", "| process | supply (V) | n valid / total | untrimmed 3 sigma (worst T) | 1-pt trim 3 sigma (worst T) |", "|---|---|---|---|---|"]
         for (p, v), cs in sorted(anal["all"].items()):
             u, tr = worst_over_T(cs, "ptat", "untrimmed"), worst_over_T(cs, "ptat", "trim1")
-            L.append(f"| {p} | {v:.2f} | {cs['n_valid']} / {cs['n_total']} | {f3(u[0], 2)} (at {u[1]} C) | {f3(tr[0], 2)} (at {tr[1]} C) |")
+            none_why = "n/a (no valid sample)" if not cs["n_valid"] else "n/a (insufficient samples: a standard deviation needs two)"
+            at = lambda w: f"{f3(w[0], 2)} (at {w[1]} C)" if w[0] is not None and math.isfinite(w[0]) and w[1] is not None else none_why
+            L.append(f"| {p} | {v:.2f} | {cs['n_valid']} / {cs['n_total']} | {at(u)} | {at(tr)} |")
     # CTAT
     if "all" in summ_ctat and summ_ctat["all"] and summ_ctat["all"]["untrimmed"]:
         c = summ_ctat["all"]
@@ -972,7 +1527,7 @@ def render_md(rec, anal, pdk, prov):
     sus = rec["branch_guard_suspects"]
     n_sus = sum(len(v) for v in sus.values())
     L += ["", "## Branch-consistency scan (suspected DC branch jumps; excluded)", "",
-          f"Every sample of every term and all 15 corners was scanned for the branch-jump signature. Samples that passed every guard of the superseded record but fail the branch-consistency guard: **{n_sus}** in total ("
+          f"Every sample of every term and all 15 corners was scanned for the branch-jump signature. Samples that pass every other guard but fail the branch-consistency guard (whether the superseded record already applied that guard is stated in its own paragraph above): **{n_sus}** in total ("
           + ", ".join(f"{t}: {len(sus.get(t, []))}" for t in RUN_TERMS if t in sus) + "). They are excluded from every statistic in this record and listed here:", ""]
     if n_sus:
         L += ["| term | corner | sample | V(NA)-V(NB) mV at -40 / 27 / 125 C | PTAT - nominal mV at -40 / 27 / 125 C | 27 C off-chord (degC) |", "|---|---|---|---|---|---|"]
@@ -1012,7 +1567,11 @@ def render_md(rec, anal, pdk, prov):
             L.append(f"- Liveness `{t}`: pooled untrimmed 3 sigma = {summ[t]['untrimmed']['pooled_worst']:.3g} degC " + ("(nonzero: that term's mismatch is live)" if summ[t]['untrimmed']['pooled_worst'] > 0 else "(**ZERO: term inert**)"))
     fm = next((f["family_mismatch"] for f in fleet.values() if f.get("family_mismatch")), None)
     if fm:
-        L.append("- klt per-family mismatch report: " + "; ".join(f"{x['family']}: active={x['active']}" for x in fm) + ". Families reported `null` (resistor, capacitor) are not curated by klt; the resistor term is confirmed live by the `res` liveness row above rather than by that report.")
+        nulls = [x["family"] for x in fm if x.get("active") is None]
+        res_active = next((x["active"] for x in fm if x["family"] == "resistor"), None)
+        L.append("- klt per-family mismatch report: " + "; ".join(f"{x['family']}: active={x['active']}" for x in fm) + ". "
+                 + (f"Families reported `null` ({', '.join(nulls)}) are not curated by klt; " if nulls else "")
+                 + f"the resistor term is confirmed live by the `res` liveness row above (klt reports its family active={res_active}).")
     xcheck = rec["transient_crosscheck"]
     if xcheck:
         L.append(f"- Operating-point cross-check vs the #86 EN-high `base` transient (`{xcheck['source']}`): nominal DC sweep vs transient final value at the same {xcheck['n_compared']} PVT points ({xcheck['n_skipped']} skipped as not on the physical branch in the transient): worst |dPTAT| = {abs(xcheck['worst_d_ptat_V'][0]):.3g} V at `{xcheck['worst_d_ptat_V'][1]}`, worst |dCTAT| = {abs(xcheck['worst_d_ctat_V'][0]):.3g} V at `{xcheck['worst_d_ctat_V'][1]}`.")
@@ -1029,7 +1588,9 @@ def render_md(rec, anal, pdk, prov):
            if not_run else "- **Statistical resolution**: N = " + str(N) + " samples per corner gives a coarse sigma estimate (chi-square 95 % interval on a per-corner sigma at n = 30: about -20 % / +34 %); every term, the `none` control and the `nominal` reference ran on all 15 corners (none NOT-RUN)."),
           "- **Branch detection resolution**: the branch-consistency guard sees only the three evaluation temperatures stored per sample; a branch excursion confined strictly between -40, 27 and 125 C would not be seen (the dense -40..125 C sweep is evaluated by `.meas` only at those points).", ""]
     L += ["## Links", "", f"- driver `sim/{SLUG}/run_accuracy_mc.py`; json twin `records/{rid}.json`; netlists and requests `netlist-snapshots/{rid}/`",
-          (f"- raw per-sample values (`samples-<term>.csv`) and nominal points (`nominal_*.log`) are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
+          *([f"- archived netlist snapshot run (the superseded record's own decks): `{rec['links']['archived_netlist']}`"]
+            if rec["links"].get("archived_netlist") else []),
+          (f"- raw per-sample values (`samples-<term>.csv`), nominal points (`nominal_*.log`) and each fleet job's own klt report (`fleet-reports/<tag>.report.json`, carrying the runner's PDK stamp and model-library comparison) are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-sample values were produced (every term was refused), so this record has no artifact manifest"),
           f"- **Timestamp**: {rec['timestamp']}", f"- **Author**: {rec['author']}", f"- **Supersedes**: {rec['supersedes'] or '(none)'}"]
     return "\n".join(L)
@@ -1077,6 +1638,7 @@ def cmd_compare(args):
             metas[name] = json.loads((d / "run.json").read_text())
         except (OSError, json.JSONDecodeError):
             sys.exit(f"no run.json under {d}: run `run --run-id {args.run_id}` for both variants first")
+    require_one_mc_setting(metas, {"baseline": base_dir, variant: var_dir}, CMP_TERMS)
     gits = {k: (m.get("resumes", [None])[-1] or m)["git"] for k, m in metas.items()}
     for k, g in gits.items():
         if g["dirty"] and not args.allow_dirty:
@@ -1092,10 +1654,26 @@ def cmd_compare(args):
     snap, cdir = rec_dir / "netlist-snapshots" / rid, evidence_store.stage_dir_for(SLUG, rid)
     sim_common.refuse_existing((rec_dir / "records" / f"{rid}.md", rec_dir / "records" / f"{rid}.json",
                                 snap, cdir, evidence_store.manifest_path(SLUG, rid)))
-    pdk = json.loads((SIM_DIR / "pdk.json").read_text())
     graded = {}
     for name, d in (("baseline", base_dir), (variant, var_dir)):
         graded[name] = _grade_variant(d)
+    pdk = cr.resolve_pdk(cr.load_pin())
+    prov = observed_provenance({f"{name}/{t}": ent for name in graded for t, ent in graded[name][0].items()}, pdk.pin)
+    superseded = superseded_record(rec_dir, args.supersedes)
+    archived = {name: archived_source(m) for name, m in metas.items()}
+    if len({(a or {}).get("snapshot_record") for a in archived.values()}) != 1:
+        sys.exit(f"the baseline and the {variant} runs were submitted from different deck sources "
+                 f"({', '.join(f'{n}: ' + ((a or {}).get('snapshot_record') or 'live sources') for n, a in archived.items())}); "
+                 "a compare record cannot attribute its decks to one source")
+    decks_verified = {}
+    for name, d, sub in (("baseline", base_dir, "baseline"), (variant, var_dir, variant)):
+        if archived[name]:
+            require_snapshot_supersedes(archived[name], args.supersedes, superseded, args.run_id)
+            decks_verified[name] = verify_archived_decks(d, archived[name]["snapshot_record"], CMP_TERMS, sub)
+            require_same_outputs(archived[name], args.supersedes, superseded,
+                                 {n: {t: {"jobs": {k: fleet_job_fields(v) for k, v in e["jobs"].items()}} for t, e in graded[n][0].items()}
+                                  for n in graded})
+    archived_rec = archived_block(archived["baseline"], decks_verified) if archived["baseline"] else None
     for d in (rec_dir / "records", snap, cdir):
         d.mkdir(parents=True, exist_ok=True)
     fleet = {}
@@ -1107,15 +1685,15 @@ def cmd_compare(args):
         for t in CMP_TERMS:
             subs = [(None, d / t)] if t == "nominal" else [(pr, d / t / pr) for pr in PROCS]
             for pr, dd in subs:
+                tag = t if pr is None else f"{t}.{pr}"  # per unit, before the deck check: a unit with no deck still stages its report
                 if (dd / "netlist.spice").is_file():
-                    tag = t if pr is None else f"{t}.{pr}"
-                    (snap / name / f"{tag}.spice").write_text(sim_common.scrub((dd / "netlist.spice").read_text(), d, REPO_ROOT))
-                    (snap / name / f"{tag}.request.json").write_text(sim_common.scrub((dd / "request.json").read_text(), d, REPO_ROOT))
+                    (snap / name / f"{tag}.spice").write_bytes(scrubbed_bytes(dd / "netlist.spice", d))
+                    (snap / name / f"{tag}.request.json").write_bytes(scrubbed_bytes(dd / "request.json", d))
+                stage_fleet_report(dd, cdir / name, tag)
             ent = ents[t]
             if ent["report"] is not None:
                 env0 = ent["report"]["environment"]
-                fleet[name][t] = {"jobs": {k: {kk: v.get(kk) for kk in ("job_id", "instance_type", "lifecycle", "runner_klt_version", "elapsed_seconds", "state")}
-                                           for k, v in ent["jobs"].items()},
+                fleet[name][t] = {"jobs": {k: fleet_job_fields(v) for k, v in ent["jobs"].items()},
                                   "missing_procs": ent["missing_procs"], "engine_version": env0.get("engine_version"),
                                   "models_lib_sha256": env0.get("models_lib_sha256"),
                                   "models_lib_sha256_scope": env0.get("models_lib_sha256_scope")}
@@ -1171,22 +1749,42 @@ def cmd_compare(args):
                      "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
                      "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None},
            "variant_description": VARIANT_DESC[variant], "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run_id": args.run_id,
-           "runs_git": gits, "graded_at_git": grade_git, "pdk_pin": pdk["open_pdks_commit"], "klt": metas["baseline"].get("klt_client"),
-           "backend": metas["baseline"].get("klt_sim_backend_env"), "n_per_corner": metas["baseline"]["n"], "seed": metas["baseline"]["seed"],
+           "runs_git": gits, "graded_at_git": grade_git, "pdk_pin": pdk.pin["open_pdks_commit"], "klt": metas["baseline"].get("klt_client"),
+           "backend": metas["baseline"].get("klt_sim_backend_env"), "n_per_corner": record_mc_settings(*metas.values())[0], "seed": record_mc_settings(*metas.values())[1],
            "capacity_wait_s": {k: m.get("capacity_wait_s") for k, m in metas.items()},
            "resumes": {k: {"resumes": m.get("resumes", [])} for k, m in metas.items()},
            "dr007_projection_ratio": DR007_PROJECTION, "headline": head, "per_corner": {f"{k[0]}_{k[1]:.2f}V": r for k, r in cmp_rows.items()},
            "guard_counts": {n: {t: {f"{k[0]}_{k[1]:.2f}V": c for k, c in g.items()} for t, g in gt.items()} for n, gt in guards.items()},
            "nominal_invalid_corners": nom_bad, "none_control": ctrl, "fleet": fleet,
            "dimensions": {"degen_W": DEGEN_W, "degen_L": DEGEN_L, "mirror_W_new": MIRROR_W_NEW}, "supersedes": args.supersedes,
-           "author": cr.default_author()}
-    (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
-    (rec_dir / "records" / f"{rid}.md").write_text(render_compare_md(rec, graded, variant, guards, cmp_rows, head) + "\n")
+           "author": cr.default_author(), "pdk": pdk_block(pdk, prov),
+           "superseded": successor_summary(rec_dir, superseded, args.run_id, fleet), "archived_netlist": archived_rec}
+    if rec["archived_netlist"]:
+        rec["links"]["archived_netlist"] = rec["archived_netlist"]["snapshot"]
+    (rec_dir / "records" / f"{rid}.json").write_text(dump_twin(rec))
+    (rec_dir / "records" / f"{rid}.md").write_text(render_compare_md(rec, graded, variant, guards, cmp_rows, head, pdk, prov) + "\n")
     print(rid)
     return 0
 
 
-def render_compare_md(rec, graded, variant, guards, cmp_rows, head):
+def compare_inputs(rec):
+    """The superseded compare record's inputs, each compared with this record's own, for the successor paragraph."""
+    old = rec.get("superseded") or {}
+
+    def decks(terms):
+        return ", ".join(f"{n}: {'/'.join(v)}" for n, v in terms.items()) or "none"
+
+    new_terms = {n: sorted(t) for n, t in (rec.get("guard_counts") or {}).items()}
+    old_terms = old.get("guard_terms") or {}
+    return [compared(f"N = {rec['n_per_corner']} per corner", rec["n_per_corner"], old.get("n_per_corner")),
+            compared(f"seed {rec['seed']}", rec["seed"], old.get("seed")),
+            compared(f"the graded terms per deck ({decks(new_terms)})", new_terms, old_terms, decks),
+            compared(f"the per-corner grid ({len(rec.get('per_corner') or {})} corners)", sorted(rec.get("per_corner") or {}),
+                      sorted(old.get("grid") or {}), lambda ks: f"{len(ks)} corners"),
+            compared(f"variant `{rec['variant']}` dimensions", rec.get("dimensions"), old.get("dimensions"))]
+
+
+def render_compare_md(rec, graded, variant, guards, cmp_rows, head, pdk, prov):
     rid, N = rec["record_id"], rec["n_per_corner"]
     L = [f"# Record {rid}", "",
          f"- **Record ID**: {rid}",
@@ -1194,16 +1792,22 @@ def render_compare_md(rec, graded, variant, guards, cmp_rows, head):
          "- **Claim**: NOT a spec claim; no `spec/` or `design/` edit, DR-007 untouched. Measures the mirror-term ratio DR-007 only projects.",
          f"- **Variant `{variant}`** (a rewrite of the generated deck only): {VARIANT_DESC[variant]}. Resistor: `res_xhigh_po` W={DEGEN_W} L={DEGEN_L}, ~679 kOhm at tt/27 C. "
          f"Mirror group = XMP1..3 (rewritten) **and** the unchanged cascodes XMPC1..3, as in the baseline record's mirror term, plus XRDEG1..3 in the variant.",
-         f"- **PDK**: sky130A @ open_pdks `{rec['pdk_pin']}` (`sim/pdk.json` pin). Baseline and variant ran in ONE run (`{rec['run_id']}`) under this pin; "
-         f"the 2026-10-11 record `{DR007_RECORD}` was made under `c6d73a3` and is NOT the baseline here.",
-         f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; `batch.capacity_wait_s` {rec['capacity_wait_s']}",
+         *([netlist_source_line(rec)] if rec.get("archived_netlist") else []),
+         f"- **PDK**: {pdk.variant} @ open_pdks `{pdk.installed_commit}` ({sim_common.pin_state(pdk.matches_pin)}) on the host that wrote this record; "
+         f"baseline and variant ran in ONE run (`{rec['run_id']}`); "
+         + sim_common.fleet_pdk_sentence(prov, models_lib_evidence(prov), mid_sentence=True)
+         + f" The 2026-10-11 record `{DR007_RECORD}` was made under `c6d73a3` and is NOT the baseline here.",
+         f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; `batch.capacity_wait_s` {rec['capacity_wait_s']}; fleet engine {prov['fleet_engine']}",
          "- **Fleet jobs**: " + "; ".join(f"{n}/{t}[{k}]={j['job_id']}" for n, ft in rec["fleet"].items() for t, f in ft.items() for k, j in f["jobs"].items()),
-         "- **Model library identity**: the request names the PDK `sky130A` and the library path; the report records the library sha256 `" + (next((f["models_lib_sha256"] for ft in rec["fleet"].values() for f in ft.values() if f.get("models_lib_sha256")), "?")) + "` with scope `client` (hashed on the submitting host, whose `~/.ciel/sky130A` resolves to the pinned open_pdks version). It is NOT an independent check of the library the fleet runner loaded.",
+         "- **Model library identity**: the request names the PDK `sky130A` and the library path; the report records the library sha256 `" + (next((f["models_lib_sha256"] for ft in rec["fleet"].values() for f in ft.values() if f.get("models_lib_sha256")), "?")) + "` with scope `client` (hashed on the submitting host). That hash on its own is not evidence about the runner's library; what the runners themselves stamped, and what they hashed, is stated in the PDK line above.",
          "- **Resumes**: " + ("; ".join(f"{n}: resumed {r['started_utc']} (terms {r['terms']}) at `{r['git']['sha']}`" for n, m in rec["resumes"].items() for r in m.get("resumes", [])) or "none")
          + ". A unit whose fleet job ended without usable results (e.g. `batch_job_interrupted`, a Spot reclaim) is resubmitted to the fleet and its earlier attempt is archived under `attemptN/` in the git-ignored run directory; no unit was run locally.",
          f"- **Repo state**: baseline run `{rec['runs_git']['baseline']['sha']}`, variant run `{rec['runs_git'][variant]['sha']}` (working trees clean at run time); graded at `{rec['graded_at_git']['sha']}`",
          f"- **PVT + MC**: process tt/ss/ff/sf/fs (`_mm`) x 2.97/3.30/3.63 V = 15 corners; -40..125 C swept in-process, evaluated at -40/27/125 C; `vary: mismatch`, **N = {N} per corner**, seed {rec['seed']}; terms `nominal`, `none` (control), `mirror`.",
          "- **Convention / error definition / guards**: identical to the base experiment (3 sigma = 3 x sample sd per corner; error vs same-corner nominal through the nominal PTAT slope; same operating-point guards, invalid samples excluded and counted). Variant statistics use the variant's OWN nominal.", ""]
+    if rec["supersedes"]:
+        n_jobs = sum(len(f["jobs"]) for ft in rec["fleet"].values() for f in ft.values())
+        L += [render_successor_paragraph(rec, compare_inputs(rec), n_jobs), ""]
     L += [f"## Mirror-term ratio, measured vs DR-007's projection of {DR007_PROJECTION:.2f}x", ""]
     if head:
         L += [f"| mode | scope | baseline 3 sigma (degC) | {variant} 3 sigma (degC) | **measured ratio** | DR-007 projection |", "|---|---|---|---|---|---|"]
@@ -1255,6 +1859,7 @@ def render_compare_md(rec, graded, variant, guards, cmp_rows, head):
           "- The degeneration resistor value is one sizing (about 0.3 V at 27 C, per DR-007 item 2); no optimisation across values was done. DR-007 is not edited; its update belongs to the ratification lane.",
           f"- Statistical resolution: N = {N} per corner (chi-square 95 % interval on a per-corner sigma: about -13 % / +17 % at n = 100); a ratio of two such estimates carries both.", ""]
     L += ["## Links", "", f"- driver `sim/{SLUG}/run_accuracy_mc.py` (`run --variant`, `compare`); json twin `records/{rid}.json`; decks and requests `netlist-snapshots/{rid}/<variant>/`",
+          f"- each fleet job's own klt report (`<variant>/fleet-reports/<tag>.report.json`: the runner's PDK stamp and model-library comparison each job entry of the twin was read from) is in the fleet artifact store, under the manifest below",
           (f"- per-variant samples (`<variant>/samples-<term>.csv`) and nominal points are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-variant samples were produced (every term was refused), so this record has no artifact manifest"),
           f"- **Timestamp**: {rec['timestamp']}", f"- **Author**: {rec['author']}", f"- **Supersedes**: {rec['supersedes'] or '(none)'}"]
@@ -1272,6 +1877,9 @@ def main():
     r.add_argument("--seed", type=int, default=DEFAULT_SEED)
     r.add_argument("--jobs", type=int, default=2)
     r.add_argument("--allow-dirty", action="store_true")
+    r.add_argument("--netlist-snapshot", default=None, metavar="RECORD-ID",
+                   help="run that committed record's own decks (sim/<slug>/netlist-snapshots/<record-id>/) instead of decks built from "
+                        "the live design/netlist sources: the like-for-like re-run of a superseded record whose circuit has since changed")
     r.add_argument("--variant", choices=VARIANTS, default="baseline",
                    help="deck variant (issue #284); 'mirror-degen' needs --run-id of the baseline run and writes under <run dir>/mirror-degen/")
     sim_common.add_capacity_wait_arg(r)
