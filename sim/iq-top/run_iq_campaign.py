@@ -477,12 +477,17 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
         receipt = sim_common.launch_receipt(d)
         if receipt and receipt["job_id"]:
             req["job_id"] = receipt["job_id"]  # a known job whose report could not be collected keeps its id
-        # A request that never reached the fleet leaves the pre-seeded "NOT SUBMITTED"
-        # per-point reason; one that was refused or failed after submission says so.  A job that exists but whose
-        # report could not be collected says nothing about how many corners ran, so its points say exactly that.
+        # A request that never reached the fleet leaves the pre-seeded "NOT SUBMITTED" per-point reason.  Only an
+        # ESTABLISHED refusal (the fleet's own structured `batch_no_capacity`) says no corner ran.  Anything else
+        # without a report -- a client interrupted while waiting, a timeout, a job that exists but whose report could
+        # not be collected -- is inconclusive about whether any corner ran, so its points say exactly that.
         if why != sim_common.NOT_SUBMITTED:
-            reason = ("fleet refused/failed before any corner ran (see request outcome)" if not req.get("job_id") else
-                      f"report of job {req['job_id']} could not be collected (see request outcome); whether any corner ran is unknown")
+            if req.get("job_id"):
+                reason = f"report of job {req['job_id']} could not be collected (see request outcome); whether any corner ran is unknown"
+            elif sim_common._error_code(d) == "batch_no_capacity":
+                reason = "fleet refused/failed before any corner ran (see request outcome)"
+            else:
+                reason = "no report was collected for this request (see request outcome: the report is missing or its collection was interrupted); whether any corner ran is unknown"
             for pt in pts.values():
                 pt["reason"] = reason
         return {"requests": req, "points": pts}

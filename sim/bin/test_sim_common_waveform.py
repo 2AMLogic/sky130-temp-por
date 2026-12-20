@@ -450,5 +450,30 @@ class RawReaderTest(unittest.TestCase):
                 list(sc.iter_raw_batches(p))
 
 
+    def test_crlf_rawfile_streams_with_bounded_memory_and_matches_lf(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as d:
+            lf, crlf = Path(d) / "lf.raw", Path(d) / "crlf.raw"
+            sc.write_raw_fixture(lf, _raw_cols(n=1500))
+            crlf.write_bytes(lf.read_bytes().replace(b"\n", b"\r\n"))
+            self.assertEqual(sc.raw_header(crlf), sc.raw_header(lf))
+            h = hashlib.sha256()
+            self.assertEqual(self._stream(crlf, hasher=h, batch_points=64), self._stream(lf, batch_points=64))
+            self.assertEqual(h.hexdigest(), hashlib.sha256(crlf.read_bytes()).hexdigest())
+            # the body offset the one header parser reports is just past the CRLF `Values:` line
+            raw = crlf.read_bytes()
+            with open(crlf, "rb") as fh:
+                _, _, body = sc._scan_raw_header(fh)
+            self.assertEqual(body, raw.index(b"Values:\r\n") + len(b"Values:\r\n"))
+
+    def test_rawfile_without_values_line_is_refused_for_both_endings(self):
+        with tempfile.TemporaryDirectory() as d:
+            for eol in ("\n", "\r\n"):
+                p = Path(d) / "w.raw"
+                p.write_bytes(eol.join(["Title: x", "No. Variables: 1", "No. Points: 1", "Variables:", "\t0\ttime\ttime", ""]).encode())
+                with self.assertRaisesRegex(ValueError, "no Values section"):
+                    list(sc.iter_raw_batches(p))
+
+
 if __name__ == "__main__":
     unittest.main()

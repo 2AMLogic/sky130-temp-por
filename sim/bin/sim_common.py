@@ -2264,38 +2264,61 @@ def write_raw_fixture(path: Path, cols: dict) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
+_RAW_HEADER_LINE_MAX = 1 << 20  # a header line longer than this is not an ngspice header
+
+
+def _scan_raw_header(fh, hasher=None) -> tuple[list[str], int, int | None]:
+    """Parse an open rawfile's header once: ``(names, npts, body offset)``; the offset is None when the file has no ``Values:`` line.
+
+    Reads line by line (each bounded), so a file with no ``Values:`` line stops at EOF having
+    buffered one line at a time, and returns the byte offset just past the ``Values:`` line
+    (LF or CRLF) -- where the body starts.  ``hasher`` is fed every byte consumed.
+    """
+    nvars = npts = None
+    names: list[str] = []
+    in_vars = False
+    offset = 0
+    found = False
+    while True:
+        raw = fh.readline(_RAW_HEADER_LINE_MAX)
+        if not raw:
+            break
+        offset += len(raw)
+        if hasher is not None:
+            hasher.update(raw)
+        line = raw.decode("ascii", "replace").strip()
+        if in_vars:
+            if not line:
+                continue
+            fields = line.split("\t")
+            if len(fields) < 3:
+                in_vars = False
+            else:
+                names.append(fields[1].lower())
+                continue
+        if line.startswith("No. Variables:"):
+            nvars = int(line.split(":", 1)[1])
+        elif line.startswith("No. Points:"):
+            npts = int(line.split(":", 1)[1])
+        elif line == "Variables:":
+            in_vars = True
+        elif line == "Values:":
+            found = True
+            break
+    if not nvars or npts is None or len(names) != nvars:
+        raise ValueError(f"malformed rawfile header: {len(names)} variable names for No. Variables {nvars}, No. Points {npts}")
+    return names, npts, (offset if found else None)
+
+
 def raw_header(path: Path) -> tuple[list[str], int]:
     """Header of an ngspice ASCII rawfile: ``(lowercased variable names, declared point count)``.
 
     The first variable is the scale (``time`` for a transient).  Raises ValueError when the
     header carries no ``No. Variables``, ``No. Points``, ``Variables`` or ``Values`` card, or
-    declares no variables.
+    declares no variables.  LF and CRLF line endings are both accepted.
     """
-    nvars = npts = None
-    names: list[str] = []
-    in_vars = False
     with open(path, "rb") as fh:
-        for raw in fh:
-            line = raw.decode("ascii", "replace").strip()
-            if in_vars:
-                if not line:
-                    continue
-                fields = line.split("\t")
-                if len(fields) < 3:
-                    in_vars = False
-                else:
-                    names.append(fields[1].lower())
-                    continue
-            if line.startswith("No. Variables:"):
-                nvars = int(line.split(":", 1)[1])
-            elif line.startswith("No. Points:"):
-                npts = int(line.split(":", 1)[1])
-            elif line == "Variables:":
-                in_vars = True
-            elif line == "Values:":
-                break
-    if not nvars or npts is None or len(names) != nvars:
-        raise ValueError(f"malformed rawfile header: {len(names)} variable names for No. Variables {nvars}, No. Points {npts}")
+        names, npts, _ = _scan_raw_header(fh)
     return names, npts
 
 
@@ -2313,22 +2336,15 @@ def iter_raw_batches(path: Path, batch_points: int = 2048, hasher=None, columns=
     that no longer needs to validate.  ``hasher`` (a ``hashlib`` object) is fed the file's
     bytes as they are read.
     """
-    names, _ = raw_header(path)
-    nv = len(names)
-    keep = list(range(nv)) if columns is None else [0, *sorted({int(c) for c in columns if 0 < int(c) < nv})]
-    keepset = set(keep)
-    full = columns is None
     with open(path, "rb") as fh:
-        buf = b""
-        while b"Values:\n" not in buf:
-            chunk = fh.read(32 << 20)
-            if not chunk:
-                raise ValueError("malformed rawfile: no Values section")
-            if hasher is not None:
-                hasher.update(chunk)
-            buf += chunk
-        at = 0 if buf.startswith(b"Values:\n") else buf.index(b"\nValues:\n") + 1
-        pending = buf[at + len(b"Values:\n"):]
+        names, _, body = _scan_raw_header(fh, hasher)  # one bounded header parse; the body streams from its offset
+        if body is None:
+            raise ValueError("malformed rawfile: no Values section")
+        nv = len(names)
+        keep = list(range(nv)) if columns is None else [0, *sorted({int(c) for c in columns if 0 < int(c) < nv})]
+        keepset = set(keep)
+        full = columns is None
+        pending = b""
         batch: list[float] = []
         n = 0            # complete points in `batch`
         pos = 0          # the column the next value line belongs to (0: a point's first line)
@@ -2348,6 +2364,8 @@ def iter_raw_batches(path: Path, batch_points: int = 2048, hasher=None, columns=
             else:
                 lines = data.split(b"\n") if data else []
             for ln in lines:
+                if ln.endswith(b"\r"):  # CRLF rawfile
+                    ln = ln[:-1]
                 if not ln:
                     continue
                 if ln[0:1] == b"\t":

@@ -250,6 +250,32 @@ class SplitCampaign(unittest.TestCase):
                                           "--variant", "baseline", "--process", "tt"]), 0)
             self.assertEqual(attached, ["klt-sim-baseline-tt"])
 
+    def test_a_record_made_with_variant_replays_by_default_from_the_unedited_record(self):
+        self.start_pair()
+        (self.root / "sim").mkdir()
+        (self.root / "sim" / "iq-top").symlink_to(self.root)  # the record's repo-relative links resolve here, so the record needs no edit
+        for p in ("ff", "fs", "ss", "sf", "tt"):  # the fleet reports of the baseline splits carry their job ids
+            rp = self.rd / f"baseline/split-{p}" / rs.STATE / self.tag / "report.json"
+            rep = json.loads(rp.read_text())
+            rep["environment"] = {"remote": {"job_id": f"klt-sim-baseline-{p}"}}
+            rp.write_text(json.dumps(rep))
+        with patch.object(rs.cr, "REPO_ROOT", self.root), patch.object(rs.rc, "REPO_ROOT", self.root), \
+                patch.object(rs.rc, "MANIFEST", self.root / "experiment.json", create=True):
+            rec = self.record("--variant", "baseline")
+            rec_path = next((self.root / "records").glob("*.json"))
+            attached = []
+            def fake_attach(d, job_id):
+                attached.append(job_id)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}]}))
+                return {"job_id": job_id, "exit": 0, "status": "pass"}
+            self.assertEqual(sorted(rec["requests"]["baseline"]["job_id"]), ["ff", "fs", "sf", "ss", "tt"])
+            with patch.object(rs.sim_common, "attach_submitted", side_effect=fake_attach):
+                # the documented command, no selector, the record exactly as `record` wrote it
+                self.assertEqual(rs.main(["assemble", "--run-id", "again", "--from-record", str(rec_path)]), 0)
+            self.assertEqual(sorted(attached), [f"klt-sim-baseline-{p}" for p in ("ff", "fs", "sf", "ss", "tt")])
+            meta = json.loads((self.root / "again" / "run.json").read_text())
+            self.assertEqual(sorted(meta["expected_hashes"]), sorted(rec["provenance"]["hashes"]))  # trap50 still binds a later import
+
     def test_retry_defaults_to_the_recorded_historical_dut(self):
         self.run_campaign("--variant", "baseline", "--split-process", "--dut-revision", "df85523")
         self.submit.reset_mock()
@@ -1469,6 +1495,23 @@ class AssembledRecovery(unittest.TestCase):
         reasons = {p["reason"] for p in res["points"].values() if p["process"] == "fs"}
         stderr = (d / "klt.stderr").read_text() if (d / "klt.stderr").is_file() else None
         return req, reasons, rs.sim_common.attempt_messages(d, self.build / run, self.root, cap=10**6), stderr
+
+    def test_an_interrupted_client_without_a_receipt_leaves_every_reason_unknown(self):
+        # the committed December 19 predecessor's trtol7/fs: no structured job id, the outcome quotes the SIGTERM
+        interrupted = ("NO JSON (klt failed before a report existed): klt sim: client terminated by SIGTERM while waiting on job "
+                       "klt-sim-10303e1dc0b4 (region us-east-1); the remote job is left running -- the fleet has no cancel")
+        pred = copy.deepcopy(self.pred)
+        del pred["requests"]["trtol7"]["job_id"]["fs"]
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"outcome": interrupted}}
+        self.pred_path.write_text(json.dumps(pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "intr", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"]), 0)
+        req, reasons, _, _ = self.fs_state("intr")
+        self.assertIn("SIGTERM", req["outcome"])
+        self.assertNotIn("job_id", req)  # no receipt: the job named in the prose is not a structured id
+        self.assertTrue(reasons)
+        for r in reasons:
+            self.assertNotIn("before any corner ran", r)
+            self.assertIn("whether any corner ran is unknown", r)
 
     def test_replaying_an_older_source_keeps_the_latest_refusal_standing(self):
         key, tag, deck, request = self.order_fixture()

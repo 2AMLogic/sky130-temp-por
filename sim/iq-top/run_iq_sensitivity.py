@@ -2070,8 +2070,12 @@ def cmd_assemble(args) -> int:
         existing = json.loads(saved.read_text())
     pred = json.loads(Path(args.from_record).read_text()) if args.from_record else None
     snap_dir = rc.REPO_ROOT / pred["links"]["netlist_snapshots"] if pred else None
+    # With no --variant the splits replayed are the variants the record itself recorded: a `record --variant X` writes
+    # snapshots for X only, though its provenance.hashes keep every split's inputs.  Those omitted splits are never
+    # opened here, yet their hashes still bind later imports through `expected` below.
+    replay_variants = list(args.variant) if args.variant else list((pred or {}).get("variants") or [])
     def wanted(variant: str, process: str) -> bool:
-        return (not args.variant or variant in args.variant) and (not args.process or process in args.process)
+        return (not replay_variants or variant in replay_variants) and (not args.process or process in args.process)
     sources = (_splits_from_record(pred, snap_dir, wanted) if pred else []) + \
               [s for r in args.from_run for s in _splits_from_run(Path(r).resolve())]
     # The hashes a split MUST reproduce: what the run being continued already holds, else the predecessor record's,
