@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -189,6 +190,11 @@ class AttributionTest(unittest.TestCase):
         cid = "solver__new__ng47__reltol2e-4"
         delays[cid] = 3.9e-3
         cmp, _ = self.run_compare(delays, {cid: True})
+        wr = cmp["who_reproduces"]
+        self.assertEqual(wr["n_released_runs"], 18)
+        self.assertEqual(len(wr["successor"]), 8)  # every ng47 run but the 3.9 ms one
+        self.assertEqual(len(wr["predecessor"]), 9)  # every ng46 run
+        self.assertEqual({e["engine"] for e in wr["successor"]}, {"ng47"})
         verdict, lines = rd.branch_statement(self.man, cmp)
         self.assertEqual((verdict, cmp["physical_branch"]["n"]), ("1 physical-branch run(s)", 1))
         self.assertEqual(cmp["physical_branch"]["release_delay_s_range"], [3.9e-3, 3.9e-3])
@@ -203,6 +209,31 @@ class AttributionTest(unittest.TestCase):
         for v in cmp["repeat"].values():
             self.assertEqual(v["rel_vs_first_run"], 0.0)
             self.assertIsNotNone(v["first_run"])
+
+    def test_a_graded_run_without_release_and_an_ungraded_run_are_counted_not_crashed(self):
+        cases = cases_from(self.man, self.engine_following())
+        nr = next(c for c in cases if c["id"] == "solver__new__ng46__reltol2e-4")
+        nr["check"].update(release_delay_s=None)
+        nr["check"]["resetn"].update(t_release_s=None, n_release=0)
+        nr["outcome"] = "FAIL (no_release)"
+        un = next(c for c in cases if c["id"] == "solver__new__ng46__reltol1e-4")
+        un["check"], un["outcome"] = None, "ERROR (no gradeable waveform: waveform_too_large; .meas cards above are all it returned)"
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        s = cmp["solver"]["ng46"]
+        self.assertEqual((s["n_graded"], s["n_no_release"], s["n_ungraded"], s["n_released"]), (6, 1, 1, 5))
+        self.assertEqual(rd.attribute(self.man, cmp)[0], "runner_toolchain")
+        verdict, lines = rd.branch_statement(self.man, cmp)
+        self.assertEqual(verdict, "no physical-branch run")
+        self.assertTrue(any("1 graded run(s) with no RESETn release" in l and "1 ungraded" in l for l in lines))
+
+    def test_a_reproduction_cell_without_release_cannot_reproduce_either_record(self):
+        delays = self.engine_following()
+        delays["reproduce__old__ng47__base"] = None
+        cmp, _ = self.run_compare(delays)
+        r = cmp["reproduce"]["old__ng47"]
+        self.assertFalse(r["measured"] or r["matches_predecessor"] or r["matches_successor"])
+        verdict, basis = rd.attribute(self.man, cmp)
+        self.assertEqual((verdict, "reproduce__old__ng47__base" in basis), ("unresolved", True))
 
 
 class WaveformTest(unittest.TestCase):
@@ -232,15 +263,25 @@ class RenderTest(unittest.TestCase):
     def record(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         d = rd.block(man)
-        cases = cases_from(man, {c["id"]: (PRED if c["engine"] == "ng46" else SUCC) for c in rd.build_matrix(man)})
+        delays = {c["id"]: (PRED if c["engine"] == "ng46" else SUCC) for c in rd.build_matrix(man)}
+        delays["solver__new__ng47__reltol2e-4"] = 3.9e-3
+        cases = cases_from(man, delays, {"solver__new__ng47__reltol2e-4": True})
+        nr = next(c for c in cases if c["id"] == "solver__new__ng46__reltol2e-4")
+        nr["check"].update(release_delay_s=None)
+        nr["check"]["resetn"].update(t_release_s=None, n_release=0)
+        nr["outcome"] = "FAIL (no_release)"
+        un = next(c for c in cases if c["id"] == "solver__new__ng46__reltol1e-4")
+        un["check"], un["outcome"] = None, "ERROR (no gradeable waveform: waveform_too_large; .meas cards above are all it returned)"
         pred, succ = {"release_delay_s": PRED, "t_release_s": PRED + 34e-6, "physical_ok": False, "isup_end_a": 3.6e-3, "ngspice": "ngspice-46"}, \
             {"release_delay_s": SUCC, "t_release_s": SUCC + 82e-6, "physical_ok": False, "isup_end_a": 2.8e-5, "ngspice": "ngspice-47"}
         cmp = rd.compare(man, cases, pred, succ)
         verdict, basis = rd.attribute(man, cmp)
         bv, bl = rd.branch_statement(man, cmp)
-        engines = {k: {"version": k[2:], "binary_sha256": "ab" * 32, "observed_in": []} for k in d["engines"]}
+        engines = {k: {"version": k[2:], "binary_sha256": "ab" * 32, "observed_in": [c["id"] for c in cases if c["engine"] == k]} for k in d["engines"]}
         for c in cases:
-            c["engine"], c["pdk"] = {"version": c["engine"][2:], "binary_sha256": "ab" * 32}, {"version": "open_pdks x", "models_lib_sha256": "cd" * 32, "netlist_sha256": "ef" * 32}
+            c["engine_observed"], c["pdk_observed"] = {"version": c["engine"][2:], "binary_sha256": "ab" * 32}, {"version": "open_pdks x", "models_lib_sha256": "cd" * 32, "netlist_sha256": "ef" * 32}
+        for v in engines.values():
+            v["observed_in"] = [c["id"] for c in cases if c["engine"] == v["version"].replace("ngspice-", "")] or v["observed_in"]
         return {"record_id": "r", "cites": {"predecessor": "p", "successor": "s"}, "claim": d["claim"], "frozen": {"deck": d["frozen_deck"],
                 "request": d["frozen_request"], "deck_git_blob": d["frozen_deck_git_blob"], "blob_verified": True, "deck_sha256": "00" * 32},
                 "point": d["point"], "pdks_declared": d["pdks"], "pdk": {"installed_commit": "f6eeac7", "matches_pin": True},
@@ -250,11 +291,19 @@ class RenderTest(unittest.TestCase):
                 "branch": {"verdict": bv, "basis": bl}, "record_context": rd.context_points(man), "absent_coverage": d["absent_coverage"],
                 "disclosure": d["disclosure"], "links": {"json": "j", "record": "m"}, "timestamp": "t", "author": "a", "supersedes": None}
 
+    def test_renders_identically_from_its_sorted_json_twin(self):
+        rec = self.record()
+        twin = json.loads(json.dumps(rec, sort_keys=True, default=float))
+        self.assertEqual(rd.render_md(twin), rd.render_md(rec))
+
     def test_renders_the_matrix_the_verdict_and_the_canonical_trailer(self):
         md = rd.render_md(self.record())
         self.assertIn("### **runner_toolchain**", md)
         self.assertIn("1.2555244728176536", md)
-        self.assertIn("**no physical-branch run**", md)
+        self.assertIn("**1 physical-branch run(s)**", md)
+        self.assertIn("| reltol2e-4 | - (no release) | - | 3.90000 | ok | - |", md)
+        self.assertIn("| reltol1e-4 | no waveform | - | 4.69768 | NONPHYSICAL | - |", md)
+        self.assertIn("no graded waveform pair to compare", md)
         for cid in ("reproduce__old__ng46__base", "solver__new__ng47__reltol2e-4-tmax1u", "repeat__new__ng47__base"):
             self.assertIn(f"| {cid} |", md)
         self.assertIn("Written by `sim/supply-ramp-top/run_release_delay_diagnosis.py`. " + rd.sim_common.RECORD_APPEND_ONLY, md)
