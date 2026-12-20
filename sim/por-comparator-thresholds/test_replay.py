@@ -864,6 +864,90 @@ class JudgeReview703Test(unittest.TestCase):
         self.assertIn("| NO |", row)
 
 
+class JudgeReview703Round2Test(JudgeReview703Test):
+    """Review of 746493c5: a failed submission keeps its cause; partial coverage is reported per metric."""
+
+    test_a_valid_vpor_up_exceedance_is_reported_when_vpor_down_is_missing_everywhere = None
+    test_unresolved_edges_do_not_reach_the_maxima_or_the_follow_up_list = None
+    test_an_unreadable_report_is_unavailable_not_did_not_execute = None
+    test_a_confirmed_capacity_refusal_still_reads_did_not_execute = None
+    test_the_client_side_statement_follows_the_staged_digest = None
+
+    def submit_and_read(self, tmp: Path, tag: str, *, stdout=None, timeout=False):
+        """One request through `submit_prepared` (klt mocked), `load_request_report` and `request_failure`, as analyze does."""
+        import subprocess
+        from unittest import mock
+        d = tmp / "variant" / tag
+        if timeout:
+            effect = subprocess.TimeoutExpired("klt", 1, stderr=b"submitted, waiting")
+            run = mock.Mock(side_effect=effect)
+        else:
+            run = mock.Mock(return_value=subprocess.CompletedProcess([], 1, stdout=stdout, stderr=""))
+        with mock.patch.object(m.sim_common.subprocess, "run", run), mock.patch.object(m.sim_common, "say"):
+            m.sim_common.submit_prepared(d, "* deck\n", {"netlist": "netlist.spice"}, tag, tag)
+        rep, why = m.sim_common.load_request_report(d, tmp, tmp)
+        self.assertIsNone(rep)
+        return {"tag": tag, **m.sim_common.request_failure(d, why)}
+
+    def test_a_structured_capacity_refusal_survives_the_message_and_reads_did_not_execute(self):
+        with tempfile.TemporaryDirectory() as t:
+            q = self.submit_and_read(Path(t), "r100", stdout=json.dumps({"error": {"code": "batch_no_capacity", "message": "fleet is full"}}))
+            self.assertEqual(q["error_code"], "batch_no_capacity")
+            self.assertNotIn("batch_no_capacity", q["outcome"])  # the message alone does not carry it
+            self.assertTrue(m.confirmed_not_executed(q))
+            self.assertEqual(q["submission"], {"outcome": "returned", "exit": 1})
+            p, text = self.build(self.clean, requests=lambda units: [
+                {**q, "rate_v_per_s": u["rate_v_per_s"], "tag": u["tag"], "netlist_sha256_submitted": u["deck_sha256"]} for u in units])
+        self.assertEqual((p["decks_not_executed"], p["decks_result_unavailable"]), (2, 0))
+        self.assertEqual({d["error_code"] for d in p["decks"]}, {"batch_no_capacity"})
+        self.assertIn("2 of 2 job(s) did NOT EXECUTE", text)
+
+    def test_other_klt_errors_stay_unestablished(self):
+        with tempfile.TemporaryDirectory() as t:
+            q = self.submit_and_read(Path(t), "r100", stdout=json.dumps({"error": {"code": "batch_submit_failed", "message": "boom"}}))
+        self.assertEqual(q["error_code"], "batch_submit_failed")
+        self.assertFalse(m.confirmed_not_executed(q))
+
+    def test_a_client_timeout_is_unknown_not_not_executed(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            q = self.submit_and_read(tmp, "r50", timeout=True)
+            self.assertEqual(q["submission"]["outcome"], "client_timeout")
+            self.assertEqual((tmp / "variant" / "r50" / "klt.stderr").read_text(), "submitted, waiting")
+        self.assertTrue(q["outcome"].startswith("CLIENT TIMEOUT"))
+        self.assertFalse(m.confirmed_not_executed(q))
+        p, text = self.build(self.clean, requests=lambda units: [
+            {**q, "rate_v_per_s": u["rate_v_per_s"], "tag": u["tag"], "netlist_sha256_submitted": u["deck_sha256"]} for u in units])
+        self.assertEqual((p["decks_not_executed"], p["decks_result_unavailable"]), (0, 2))
+        self.assertEqual(p["decks"][0]["submission"]["outcome"], "client_timeout")
+        self.assertNotIn("did NOT EXECUTE", text)
+        self.assertNotIn("not executed (no report)", text)
+        self.assertIn("CLIENT TIMEOUT", text)
+        self.assertIn("not established", text)
+
+    def test_a_retry_archives_the_earlier_submission_record(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            self.submit_and_read(tmp, "r50", timeout=True)
+            q = self.submit_and_read(tmp, "r50", stdout=json.dumps({"error": {"code": "batch_no_capacity", "message": "x"}}))
+            self.assertTrue((tmp / "variant" / "r50" / "attempt1" / "submission.json").is_file())
+        self.assertEqual(q["submission"]["outcome"], "returned")
+
+    def test_partial_coverage_with_every_delta_in_tolerance_is_reported_per_metric(self):
+        def ex(cid, rt, r):  # VPOR-up identical to the predecessor, no falling transition at all
+            return {"up": self.seg(r["vup"]), "down": {"result": "no_transition", "vdd_v": None}, "hysteresis_v": None}
+        p, text = self.build(ex)
+        self.assertEqual(p["comparison_coverage"]["compared"], 0)
+        self.assertEqual(p["corners_beyond_rate_guard_tolerance"], [])
+        cov_line = next(l for l in text.splitlines() if l.startswith("- **Comparison coverage**"))
+        tol_line = next(l for l in text.splitlines() if l.startswith("- **Against the campaign's stated tolerance**"))
+        self.assertIn("VPOR-up 8 of 8, VPOR-down 0 of 8, hysteresis 0 of 8", cov_line)
+        self.assertIn("VPOR-up at 8 of 8", tol_line)
+        self.assertIn("VPOR-down, hysteresis were unavailable at every point", tol_line)
+        self.assertNotIn("Only 0 of", text)
+        self.assertNotIn("could not be compared.\n", tol_line)
+
+
 # --------------------------------------------------------------------------
 # the CLI surface
 # --------------------------------------------------------------------------

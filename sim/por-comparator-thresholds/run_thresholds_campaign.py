@@ -477,11 +477,16 @@ def ran_archived_deck(q: dict, archived_sha256: str) -> bool | None:
     return closure == [archived_sha256]
 
 
-def confirmed_not_executed(outcome) -> bool:
-    """True only for a CONFIRMED pre-launch failure: no report was ever written (`NOT SUBMITTED`), or the fleet's own
-    capacity refusal.  An unreadable / truncated report or a klt error leaves it unestablished whether a worker ran."""
-    o = str(outcome or "")
-    return o.startswith(sim_common.NOT_SUBMITTED) or "batch_no_capacity" in o
+def confirmed_not_executed(q: dict) -> bool:
+    """True only for a CONFIRMED pre-launch failure: the fleet's own capacity refusal (the structured `error_code`
+    klt printed, never a substring of its message), or no report ever written with no client timeout on record.  A
+    client timeout, an unreadable / truncated report or any other klt error leaves it unestablished whether a worker ran."""
+    if (q.get("submission") or {}).get("outcome") == "client_timeout":
+        return False
+    if q.get("error_code") == "batch_no_capacity":
+        return True
+    o = str(q.get("outcome") or "")
+    return o.startswith(sim_common.NOT_SUBMITTED) or o == "batch_no_capacity"  # a record written before `error_code` existed
 
 
 def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: dict[str, dict],
@@ -513,9 +518,10 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
             # True: a report loaded.  False: a CONFIRMED pre-launch failure (no report was ever written, or the fleet's own
             # capacity refusal).  None: a result exists but could not be read (truncated / klt error) -- whether a worker ran
             # is not established, so it is never counted or worded as "did not execute".
-            "executed": True if q.get("runner_pdk") is not None else (False if confirmed_not_executed(q.get("outcome")) else None),
+            "executed": True if q.get("runner_pdk") is not None else (False if confirmed_not_executed(q) else None),
             "runner_ran_archived_deck": ran_archived_deck(q, u["deck_sha256"]),
             "archived_request": u["request"], "job_id": q.get("job_id"), "outcome": q.get("outcome"),
+            "error_code": q.get("error_code"), "submission": q.get("submission"),
             "request": request_equivalence(u["request_dict"], submitted.get(u["tag"]) or {}),
         })
     om, nm = old.get("matrix") or {}, new.get("matrix") or {}
@@ -940,9 +946,13 @@ def render_predecessor(rec: dict) -> list[str]:
     L.append("- **Largest absolute delta** (over the corner-and-rate points with a value in both records): " + ", ".join(widest) + ".")
     cov0 = p.get("comparison_coverage")
     if cov0:
+        pm0 = cov0.get("per_metric_compared")
+        pm0_txt = (" Per metric: " + ", ".join(f"{METRIC_LABEL[k]} {pm0[k]} of {cov0['expected']}" for k in METRIC_LABEL if k in pm0) + "."
+                   if pm0 else "")
         L.append(f"- **Comparison coverage**: {cov0['compared']} of {cov0['expected']} (corner, rate) points had VPOR-up, VPOR-down and "
                  "hysteresis edges in both records" + ("." if cov0["compared"] == cov0["expected"] else
-                 "; the rest (a missing or refused rate, or an edge the extractor did not find) are not compared and are listed in the `.json` twin."))
+                 "; the rest (a missing or refused rate, or an edge the extractor did not find) are not compared on every metric and are listed in the `.json` twin.")
+                 + pm0_txt)
     sc = p["status_changes"]
     L.append("- **Status changes**: " + (
         "none -- every corner carries the predecessor's status." if not sc else
@@ -958,9 +968,17 @@ def render_predecessor(rec: dict) -> list[str]:
             "campaign states, quoted here as the reference scale of the cross-PDK delta, not a ratified VPOR window): ")
     cov = p.get("comparison_coverage")  # a twin written before the coverage count existed renders as it was written
     partial = bool(cov and cov["compared"] < cov["expected"])
-    scope = (f" Only {cov['compared']} of {cov['expected']} (corner, rate) points had an edge in both records; the other "
-             f"{cov['expected'] - cov['compared']} (listed in the `.json` twin) could not be compared." if partial else "")
     pm = (cov or {}).get("per_metric_compared")
+    uniform = bool(pm) and all(pm.get(k) == cov["compared"] for k in pm)  # every metric missing at the same points
+    if partial and pm and not uniform:
+        # per metric, not all-or-nothing: a metric with an edge in both records at a point WAS compared there
+        done = [f"{METRIC_LABEL[k]} at {pm[k]} of {cov['expected']}" for k in METRIC_LABEL if pm.get(k)]
+        gone = [METRIC_LABEL[k] for k in METRIC_LABEL if k in pm and not pm[k]]
+        scope = (" Assessed: " + (", ".join(done) if done else "no metric") + "; the rest (listed in the `.json` twin) could not be compared"
+                 + (f", and {', '.join(gone)} {'was' if len(gone) == 1 else 'were'} unavailable at every point" if gone else "") + ".")
+    else:
+        scope = (f" Only {cov['compared']} of {cov['expected']} (corner, rate) points had an edge in both records; the other "
+                 f"{cov['expected'] - cov['compared']} (listed in the `.json` twin) could not be compared." if partial else "")
     pm_txt = ""
     if cov and pm:
         pm_txt = " Compared per metric: " + ", ".join(f"{METRIC_LABEL[k]} {pm[k]} of {cov['expected']}" for k in METRIC_LABEL if k in pm) + "."
@@ -977,8 +995,8 @@ def render_predecessor(rec: dict) -> list[str]:
         L.append(head + f"**NOT ASSESSED** -- no (corner, rate) point has all three edges in both records (0 of {cov['expected']} compared), "
                  "so no delta exists to hold against the tolerance, and nothing here supports a claim that it holds.")
     elif partial:
-        L.append(head + f"**none among the points compared** ({cov['compared']} of {cov['expected']}) -- the tolerance is NOT assessed for the rest."
-                 + scope + pm_txt)
+        L.append(head + "**none among the " + ("deltas" if pm and not uniform else "points") + " compared**"
+                 + ("" if pm and not uniform else f" ({cov['compared']} of {cov['expected']})") + f" -- the tolerance is NOT assessed for the rest.{scope}")
     else:
         L.append(head + "**none** -- no (corner, rate) point's old-to-new delta of VPOR-up, VPOR-down or hysteresis, at either swept rate, exceeds it.")
     ob, nb, bd = p["binding"]["old"], p["binding"]["new"], p["binding"]["delta"]
@@ -1490,7 +1508,8 @@ def analyze_variant(variant: str, run_dir: Path, man: dict, corners_dir: Path) -
         rq["netlist_sha256_submitted"] = sim_common.file_sha256(d / "netlist.spice")
         rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
         if rep is None:
-            rq["outcome"] = why
+            # the cause survives: klt's structured error code and the client's own submission outcome, not only the message
+            rq.update(sim_common.request_failure(d, why))
             requests.append(rq)
             continue
         rq.update(sim_common.fleet_job_fields(rep))
@@ -2023,7 +2042,8 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
         uc = corners_dir / cid
         if rep is None:
-            rq["outcome"] = why
+            rq.update(sim_common.request_failure(d, why))
+            why = rq["outcome"]
             st = {"result": f"NOT-RUN ({why})", "n_samples": 0, "n_valid": 0, "excluded": [], "sigma_resolution": None, "stats": None}
             requests.append(rq)
             corners.append({"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": []})

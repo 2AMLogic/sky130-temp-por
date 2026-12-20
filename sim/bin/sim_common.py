@@ -1100,6 +1100,12 @@ TRIAGE_CAP = 600
 # sim/iq-top/test_solver_sensitivity.py.
 NOT_SUBMITTED = "NOT SUBMITTED / no report"
 
+#: What the submitting client observed of one `klt sim` run, kept beside the request: `{"outcome": "returned", "exit": N}`
+#: when klt returned, `{"outcome": "client_timeout", "timeout_s": N}` when the client gave up waiting.  A timeout leaves
+#: no `report.json`, which on its own reads as "never submitted"; this record is what tells the two apart.
+SUBMISSION_NAME = "submission.json"
+CLIENT_TIMEOUT = "CLIENT TIMEOUT"
+
 FLEET_JOB_KEYS = ("job_id", "instance_type", "lifecycle", "runner_klt_version",
                   "client_klt_version", "elapsed_seconds", "state")
 
@@ -1142,6 +1148,36 @@ def load_request_report(d: Path, run_dir: Path, repo_root: Path, cap: int = TRIA
         msg = str((rep.get("error") or {}).get("message", rep))[:cap]
         return None, "klt error (no corners reported): " + scrub(msg, run_dir, repo_root)
     return rep, None
+
+
+def request_failure(d: Path, why: str) -> dict:
+    """The cause of a request that yielded no gradeable report, as fields a record can carry.
+
+    `why` is `load_request_report()`'s reason.  Returns `{"outcome", "error_code", "submission"}`: `error_code` is the
+    structured `error.code` klt printed (`batch_no_capacity`, ...) from `report.json`, else from the `klt.stderr`
+    envelope, None when klt printed none -- the message alone ("fleet is full") never carries it; `submission` is
+    the client's own observation (`SUBMISSION_NAME`), None for a request written before it existed.  A client
+    timeout replaces the "NOT SUBMITTED" reason: no report exists because the client stopped waiting, not
+    because nothing was submitted.
+    """
+    code = None
+    for name in ("report.json", "klt.stderr"):
+        f = d / name
+        body = _json_document(f.read_text()) if f.is_file() else None
+        err = body.get("error") if isinstance(body, dict) else None
+        if isinstance(err, dict) and isinstance(err.get("code"), str):
+            code = err["code"]
+            break
+    sub_f = d / SUBMISSION_NAME
+    try:
+        sub = json.loads(sub_f.read_text()) if sub_f.is_file() else None
+    except json.JSONDecodeError:
+        sub = None
+    sub = sub if isinstance(sub, dict) else None
+    if sub and sub.get("outcome") == "client_timeout":
+        why = (f"{CLIENT_TIMEOUT} (klt did not return within {sub.get('timeout_s')} s; no report was written, "
+               "so whether a worker ran is not established)")
+    return {"outcome": why, "error_code": code, "submission": sub}
 
 
 def fleet_job_fields(report: dict) -> dict:
@@ -1348,13 +1384,13 @@ def _next_attempt(d: Path) -> Path:
 
 
 def _archive_attempt(d: Path, keep_receipt: bool = False) -> Path | None:
-    """Move d's current report.json / klt.stderr / job.json into attemptN/ (N = the first free number): never overwritten.
+    """Move d's current report.json / klt.stderr / job.json / submission.json into attemptN/ (N = the first free number): never overwritten.
 
     `keep_receipt` leaves `job.json` in place: an attach re-reads the same job, so its launch receipt must stay
     reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.  Returns the attempt
     directory, or None when there was nothing to archive.
     """
-    names = [n for n in ("report.json", "klt.stderr", "job.json") if (d / n).is_file() and not (keep_receipt and n == "job.json")]
+    names = [n for n in ("report.json", "klt.stderr", "job.json", SUBMISSION_NAME) if (d / n).is_file() and not (keep_receipt and n == "job.json")]
     if not names:
         return None
     ad = _next_attempt(d)
@@ -1386,6 +1422,9 @@ def _klt_report_status(stdout: str) -> str:
     except json.JSONDecodeError:
         body = None
     return body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
+
+
+SUBMIT_TIMEOUT_S = 4 * 3600
 
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
@@ -1425,8 +1464,19 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     if submit_only:
         cmd.append("--submit-only")
     say(f"[submit] {submit_msg}")
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBMIT_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        # The client stopped waiting; nothing says whether a worker ran.  Keep whatever klt had printed, write no report
+        # (there is none), and record the timeout so the record never reads this request as "not submitted".
+        err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        (d / "klt.stderr").write_text(err)
+        (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": SUBMIT_TIMEOUT_S}, indent=2) + "\n")
+        say(f"[done]   {done_label}: klt did not return within {SUBMIT_TIMEOUT_S} s (client timeout; worker execution unknown)")
+        res = {"exit": None, "status": "CLIENT-TIMEOUT"}
+        return {**res, "job_id": None} if submit_only else res
     (d / "klt.stderr").write_text(p.stderr)
+    (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "returned", "exit": p.returncode}, indent=2) + "\n")
     if submit_only:
         (d / "job.json").write_text(p.stdout)
         try:
