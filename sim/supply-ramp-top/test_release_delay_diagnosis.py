@@ -1127,6 +1127,50 @@ class SubmitBatchFailureTest(unittest.TestCase):
             kept = rd.recover_receipts(man, self.cases, self.run, {"run_results": [{"id": self.cases[0]["id"], "submission": "refused"}]})
         self.assertEqual(next(r for r in kept if r["id"] == self.cases[0]["id"])["submission"], "refused")
 
+    def test_an_interrupted_mixed_run_keeps_its_finished_local_cells_submitted_and_the_fleet_cells_unknown(self):
+        local = self.cases[0]["id"]
+        (self.run / local).mkdir(parents=True)
+        (self.run / local / "report.json").write_text(json.dumps({"status": "ok", "corners": [{}]}))
+        backend = lambda man, c: "local" if c["id"] == local else "batch"
+        with unittest.mock.patch.object(rd, "case_backend", side_effect=backend):
+            got = rd.recover_receipts({"v": 1}, self.cases, self.run, {})
+        by = {r["id"]: r for r in got}
+        self.assertEqual([by[c["id"]]["submission"] for c in self.cases], ["accepted", "unknown", "unknown"])
+        cases = [{"id": c["id"], "outcome": "NOT SUBMITTED / no report", "report_loaded": c["id"] == local} for c in self.cases]
+        for c in cases:
+            rd.apply_submission(c, by[c["id"]])
+        f = rd.run_facts(cases)
+        self.assertEqual((f["submitted"], len(f["submission_unknown"])), (1, 2))
+
+    def test_an_interrupted_run_recovers_a_saved_whole_set_refusal_and_keeps_other_requests_unknown(self):
+        c0 = self.cases[0]["id"]
+        err = (f"error: --batch-set refused before submitting anything: 1 of 3 request(s) failed validation:\n"
+               f"  {self.run}/{c0}/{c0}.request.json: batch_set_preflight_failed: netlist missing\n")
+        (self.run / "batch-set.stderr").write_text(err)
+        (self.run / "batch-set.envelope.json").write_text("")
+        with unittest.mock.patch.object(rd, "case_backend", return_value="batch"):
+            got = rd.recover_receipts({"v": 1}, self.cases, self.run, {})
+        self.assertTrue(all(r["submission"] == "refused" for r in got))
+        cases, f = self._through_record(got)
+        self.assertEqual((f["ran"], len(f["not_run"])), (0, 3))
+        # with no saved outcome at all, the same requests stay unknown
+        (self.run / "batch-set.stderr").unlink()
+        (self.run / "batch-set.envelope.json").unlink()
+        with unittest.mock.patch.object(rd, "case_backend", return_value="batch"):
+            got = rd.recover_receipts({"v": 1}, self.cases, self.run, {})
+        self.assertTrue(all(r["submission"] == "unknown" for r in got))
+
+    def test_a_local_client_timeout_is_an_unknown_submission_in_the_row_and_the_summary(self):
+        import subprocess
+        c = self.cases[0]
+        ident = {"engines": {c["engine"]: {"binary": "x", "version": "v"}}, "pdks": {c["pdk"]: {"root": "/x", "version": "v"}}}
+        with unittest.mock.patch.object(rd.subprocess, "run", side_effect=subprocess.TimeoutExpired("klt", 1)):
+            r = rd.submit_case(c, "deck", {}, self.run, ident, "local")
+        self.assertEqual((r["status"], r["submission"]), ("CLIENT-TIMEOUT", "unknown"))
+        cases, f = self._through_record([r])
+        self.assertTrue(cases[0]["outcome"].startswith("SUBMISSION UNKNOWN"))
+        self.assertEqual((f["submitted"], f["submission_unknown"]), (0, [c["id"]]))
+
     def test_the_latest_committed_record_renders_byte_for_byte_from_its_twin(self):
         twin = sorted((Path(rd.__file__).parent / "records").glob("*-release-delay-diagnosis.json"))[-1]
         self.assertEqual(rd.render_md(json.loads(twin.read_text())), twin.with_suffix(".md").read_text())

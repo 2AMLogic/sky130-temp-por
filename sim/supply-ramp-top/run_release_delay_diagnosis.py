@@ -245,7 +245,8 @@ def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, ba
         err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         (d / "klt.stderr").write_text(err + f"\nklt did not return within {RUN_TIMEOUT_S} s\n")
         say(f"[done] {case['id']}: CLIENT TIMEOUT")
-        return {"id": case["id"], "exit": None, "status": "CLIENT-TIMEOUT"}
+        return {"id": case["id"], "exit": None, "status": "CLIENT-TIMEOUT", "submission": "unknown",
+                "submission_note": f"the local klt client did not return within {RUN_TIMEOUT_S} s and wrote no report"}
     (d / "klt.stderr").write_text(p.stderr)
     (d / "report.json").write_text(p.stdout)
     status = "?"
@@ -301,15 +302,22 @@ def submit_batch(cases: list[tuple[dict, str, dict]], run_dir: Path, wait_s: int
     if not isinstance(env, dict):
         env = {}
     members = reconcile_members([m for m in (env.get("requests") or []) if isinstance(m, dict)], manifest_entries(manifest_path))
-    refusal = None
-    text = f"{p.stderr or ''}\n{p.stdout or ''}"
-    if p.returncode != 0 and not manifest_path.exists() and not members and (PREFLIGHT_CODE in text or PREFLIGHT_PHRASE in text):
-        refusal = scrub_text(text.strip()[:800], run_dir)
+    refusal = set_refusal(f"{p.stderr or ''}\n{p.stdout or ''}", run_dir, manifest_path, members, p.returncode)
     return collect_members(cases, run_dir, members, p.returncode, out=out, reqs=reqs, refusal=refusal)
 
 
 PREFLIGHT_CODE = "batch_set_preflight_failed"
 PREFLIGHT_PHRASE = "refused before submitting anything"
+
+
+def set_refusal(text: str, run_dir: Path, manifest_path: Path, members: list[dict], returncode: int | None) -> str | None:
+    """klt's whole-set preflight refusal text, or None.  Explicit only: a failed exit (when known), no manifest, no member, and klt's own marker.
+
+    ``returncode`` is None on recovery: klt's saved envelope/stderr prove it returned, but not its exit status."""
+    failed = returncode is None or returncode != 0
+    if failed and not manifest_path.exists() and not members and (PREFLIGHT_CODE in text or PREFLIGHT_PHRASE in text):
+        return scrub_text(text.strip()[:800], run_dir)
+    return None
 
 
 def scrub_text(text: str, run_dir: Path) -> str:
@@ -478,6 +486,13 @@ def recover_receipts(man: dict, planned: list[dict], run_dir: Path, meta: dict) 
     missing = [c for c in planned if c["id"] not in have]
     fleet = [c for c in missing if case_backend(man, c) == "batch"]
     out = list(have.values())
+    for c in missing:  # a local cell finishes before the batch call: its on-disk report is its receipt, whatever stopped the driver later
+        if case_backend(man, c) == "batch":
+            continue
+        rep = run_dir / c["id"] / "report.json"
+        if rep.is_file() and rep.stat().st_size:
+            out.append({"id": c["id"], "exit": None, "status": read_status(rep), "submission": "accepted",
+                        "submission_note": "the local klt sim wrote a report (recovered from disk; the driver stopped before its run summary)"})
     if fleet:
         out_dir = run_dir / "batch-set"
         try:
@@ -487,7 +502,9 @@ def recover_receipts(man: dict, planned: list[dict], run_dir: Path, meta: dict) 
         env_members = [m for m in (env.get("requests") or []) if isinstance(m, dict)] if isinstance(env, dict) else []
         members = reconcile_members(env_members, manifest_entries(out_dir / "set-manifest.json"))
         reqs = [run_dir / c["id"] / f"{c['id']}.request.json" for c in fleet]
-        out += collect_members([(c, None, None) for c in fleet], run_dir, members, None, out=out_dir, reqs=reqs, timed_out=True)
+        text = "\n".join((run_dir / n).read_text(errors="replace") for n in ("batch-set.stderr", "batch-set.envelope.json") if (run_dir / n).is_file())
+        refusal = set_refusal(text, run_dir, out_dir / "set-manifest.json", members, None)  # the saved whole-set outcome, as the uninterrupted run reads it
+        out += collect_members([(c, None, None) for c in fleet], run_dir, members, None, out=out_dir, reqs=reqs, timed_out=True, refusal=refusal)
     return out
 
 
