@@ -317,6 +317,7 @@ class SplitCampaign(unittest.TestCase):
         self.assertIn("Re-covered evidence (issue #679)", text)
         self.assertIn("2 point(s) graded from the runner's ASCII rawfile", text)
         self.assertIn("`baseline/split-ff` -> `klt-sim-a`", text)
+        self.assertIn("- Collect history of the run directory (in order; a killed attach is kept", text)
         self.assertTrue(any("graded from the runner's ASCII rawfile" in a for a in rec["limitations"]))
 
     def test_general_retry_recovers_one_split_from_a_later_revision(self):
@@ -762,7 +763,7 @@ class AssembledRecovery(unittest.TestCase):
         def fake_attach(d, job_id):
             self.attached.append(job_id)
             rs.sim_common._archive_attempt(d, keep_receipt=True)  # as the real attach does for a dead earlier attempt
-            (d / "out").mkdir()
+            (d / "out").mkdir(exist_ok=True)
             (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job_id}}}))
             return {"job_id": job_id, "exit": 0, "status": "pass"}
 
@@ -800,7 +801,9 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path),
                                   "--variant", "trtol7", "--process", "fs"]), 0)
         self.assertEqual(self.attached, ["klt-sim-trtol7-fs"])
-        self.assertEqual(len(self.meta()["assembled"]["results"]), 5)
+        results = self.meta()["assembled"]["results"]
+        self.assertEqual(len(results), 5)
+        self.assertEqual((results[-1]["status"], "error" in results[-1]), ("pass", False))
         self.assertEqual((dead / "attempt1/klt.stderr").read_text(), "klt sim: batch job klt-sim-trtol7-fs: done\n")  # the dead attempt kept
 
     def test_a_split_whose_saved_inputs_moved_is_refused_before_any_attach(self):
@@ -830,6 +833,38 @@ class AssembledRecovery(unittest.TestCase):
         meta = self.meta()
         self.assertEqual(meta["assembled"]["jobs"][key], "klt-sim-fresh")
         self.assertEqual([Path(r).name for r in meta["assembled"]["from_runs"]], ["sib-resubmitted"])
+
+    def test_a_refused_attempt_is_imported_as_the_splits_own_attempt_so_its_refusal_is_quoted(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        sib = self.root / "sib-refused"
+        key = "trtol7/split-fs"
+        d = sib / key / "iq-total" / tag
+        d.mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        (sib / "run.json").write_text(json.dumps({"run_id": "sib", "hashes": {key: self.hashes[key]},
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        (d / "netlist.spice").write_text("* deck trtol7\n")
+        (d / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        (d / "report.json").write_text("")  # klt's stdout: nothing
+        refusal = ('klt: batch job klt-sim-refused submitting to s3://<bucket>/jobs/klt-sim-refused\n'
+                   '{"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity", "message": "batch backend failed: 224 vCPU already running"}}\n')
+        (d / "klt.stderr").write_text(refusal)
+        self.pred["provenance"]["hashes"].pop(key)  # the record never got this split back
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        (self.root / "snap").mkdir(exist_ok=True)
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # a later refusal of the same split
+        target = self.build / "rec/trtol7/split-fs/iq-total" / tag
+        self.assertEqual((target / "attempt1/klt.stderr").read_text(), refusal)  # the refusal, where attempt_messages reads it
+        self.assertEqual((target / "attempt2/klt.stderr").read_text(), refusal)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root),
+                         ["batch backend failed: 224 vCPU already running"] * 2)
+        self.assertEqual(self.attached, [])  # no job to collect: nothing was attached
+        self.assertFalse((target / "report.json").exists())
 
     def test_committed_e12_record_yields_its_splits_with_the_hash_check(self):
         rec = json.loads((RECORDS / "20261219-212441-5ef33d12-solver-sensitivity.json").read_text())

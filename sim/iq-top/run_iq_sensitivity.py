@@ -1740,12 +1740,14 @@ def recovery_lines(rec: dict) -> list[str]:
     asm, raw, eq, sup = rec.get("assembled"), rec.get("raw_graded") or [], rec.get("raw_equivalence"), rec.get("supersession")
     L = ["", "## Re-covered evidence (issue #679)"]
     if asm:
-        jobs = ", ".join(f"`{k}` -> `{j}`" for k, j in sorted((asm.get("jobs") or {}).items()))
-        res = "; ".join(f"{r.get('split')}: exit {r.get('exit')}, {r.get('status')}" for r in asm.get("results", []))
+        jobs = ", ".join(f"`{k}` -> {'`' + j + '`' if j else 'no job (refused before launch)'}" for k, j in sorted((asm.get("jobs") or {}).items()))
         runs = f" and run directories {', '.join(f'`{Path(r).name}`' for r in asm.get('from_runs', []))}" if asm.get("from_runs") else ""
         L += [f"- **Run directory assembled; nothing re-submitted for its re-collected splits**: `{asm.get('at_utc')}`, from record "
               f"`{asm.get('from_record')}`{runs}. Each split's saved deck and request were checked against the campaign's recorded "
-              f"sha256 values before its fleet job was re-collected with `klt sim --attach`. Jobs: {jobs}. Attach results: {res}."]
+              f"sha256 values before its fleet job was re-collected with `klt sim --attach`. Jobs: {jobs}.",
+              "- Collect history of the run directory (in order; a killed attach is kept as that split's `attemptN/`, its refusal as its `klt.stderr`):"]
+        L += [f"  - `{r.get('split')}`: job {('`' + r['job_id'] + '`') if r.get('job_id') else 'none'}, exit {r.get('exit')}, {r.get('status')}"
+              for r in asm.get("results", [])]
     if raw:
         L += [f"- **{len(raw)} point(s) graded from the runner's ASCII rawfile** (`graded_from: rawfile-stream`): klt skipped the JSON "
               "conversion of a rawfile over `options.waveform_max_bytes` (1 GiB; diagnostic `waveform_too_large`), so the rawfile the "
@@ -1822,7 +1824,8 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes,
                     "job_id": remote.get("job_id") if rep else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
-                    "stderr": err.read_text() if err.is_file() else None})
+                    "stderr": err.read_text() if err.is_file() else None,
+                    "report": (d / "report.json").read_text() if (d / "report.json").is_file() else ""})
     return out
 
 
@@ -1835,9 +1838,11 @@ def cmd_assemble(args) -> int:
     takes the committed split requests and decks of a solver-sensitivity record; ``--from-run`` a
     sibling run directory of the same campaign; ``--variant`` / ``--process`` select splits.  Every
     deck and request is checked against the hashes the source recorded before anything is reserved
-    or downloaded; a split that never got a usable report is imported with its ``klt.stderr`` only,
-    so its refusal stays quotable.  A split already in the run directory with a usable report is
-    refused; one whose attach died (no usable report) is re-collected, its dead attempt archived.
+    or downloaded.  A split that never got a job (a refused attempt) is imported as its
+    ``attempt1/`` -- klt's empty stdout and the ``klt.stderr`` carrying the refusal envelope -- so
+    the record quotes the refusal as that split's outcome, exactly as the submitting run would
+    have.  A split already in the run directory with a usable report is refused; one whose attach
+    died (no usable report) is re-collected, its dead attempt archived.
     """
     evidence_store.preflight_or_exit()
     if not args.from_record and not args.from_run:
@@ -1914,8 +1919,11 @@ def cmd_assemble(args) -> int:
         (d / "request.json").write_text(s["request"])
         if s["job_id"]:
             return sim_common.attach_submitted(d, s["job_id"])
-        if s.get("stderr"):
-            (d / "klt.stderr").write_text(s["stderr"])
+        if s.get("stderr"):  # a refused attempt: archived as attempt1/, the shape `attempt_messages` reads
+            ad = sim_common._next_attempt(d)
+            ad.mkdir()
+            (ad / "klt.stderr").write_text(s["stderr"])
+            (ad / "report.json").write_text(s.get("report") or "")
         return {"job_id": None, "exit": None, "status": sim_common.NOT_SUBMITTED}
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")
