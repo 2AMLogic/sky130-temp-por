@@ -556,6 +556,25 @@ def startup_missing(w: dict, tstop: float | None, tstart: float = 0.0, tstep: fl
     return t[0] > tstart + max(tstep or 0.0, tstop * 1e-6)
 
 
+def first_transition_gap(w: dict, res: dict) -> float | None:
+    """The largest sample gap up to and including the interval holding the first POR_RAW and RESETn midpoint crossings, when it
+    exceeds the checker's resolution limit; None when sampling there is adequate.  A coarse stretch inside that span can hide a
+    pulse before the measured transition, so a delay taken from such a trace is not the delay of the first release."""
+    t = w.get("time") or []
+    ends = [x for x in ((res.get("por_raw") or {}).get("t_rise_mid_s"), (res.get("resetn") or {}).get("t_release_mid_s")) if x is not None]
+    if len(t) < 2:
+        return None
+    t_end = max(ends) if ends else t[-1]
+    gaps = [t[i + 1] - t[i] for i in range(len(t) - 1) if t[i] < t_end]
+    worst = max(gaps, default=0.0)
+    return worst if worst > rc.MAX_DT else None
+
+
+def released(c) -> bool:
+    """RESETn released per the checker's Schmitt crossing count (a midpoint delay alone is not a confirmed release)."""
+    return bool(c) and (((c.get("check") or {}).get("resetn") or {}).get("n_release") or 0) >= 1
+
+
 def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool) -> dict:
     d = run_dir / case["id"]
     rec = dict(case)
@@ -604,6 +623,10 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     tstep, tstop, tstart = requested_window(man)
     rec["coverage_problems"] = coverage_problems(w, tstop, tstart, tstep)
     rec["startup_missing"] = startup_missing(w, tstop, tstart, tstep)
+    gap = first_transition_gap(w, res) if "resetn" in res else None
+    rec["first_transition_gap_s"] = gap
+    if gap is not None:
+        rec["coverage_problems"].append(f"sample gap {gap * 1e6:.6g} us before the first RESETn crossing exceeds {rc.MAX_DT * 1e6:.6g} us (first transition not resolved)")
     if rec["coverage_problems"]:
         rec["outcome"] = f"{rec['outcome']} [partial coverage: {'; '.join(rec['coverage_problems'])}]"
     if "resetn" in res:
@@ -793,7 +816,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
     def delay(c):
         """The delay that may establish reproduction, repeat agreement or a solver comparison: only when the trace covers the
         start of the window, so the first RESETn release is the one measured."""
-        return None if c and c.get("startup_missing") else raw_delay(c)
+        return None if c and (c.get("startup_missing") or c.get("first_transition_gap_s") is not None) else raw_delay(c)
 
     def wave(c):
         # a waveform from a cell whose identity is unverified is raw evidence only, never a comparison input
@@ -813,6 +836,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         for eng in d["engines"]:
             c = by.get(case_id("reproduce", pdk, eng, "base"))
             x = delay(c)
+            rel_ok = released(c)
             prob = (c or {}).get("identity_problems") or []
             if prob:
                 x = None  # an unverified identity cannot reproduce or contradict either record
@@ -822,7 +846,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                                    "ratio_over_predecessor": mult(x, pred["release_delay_s"]),
                                    "ratio_over_successor": mult(x, succ["release_delay_s"]),
                                    "rel_vs_predecessor": rel(x, pred["release_delay_s"]), "rel_vs_successor": rel(x, succ["release_delay_s"]),
-                                   "matches_predecessor": within(x, pred["release_delay_s"], tol), "matches_successor": within(x, succ["release_delay_s"], tol)}
+                                   "released": rel_ok,
+                                   "matches_predecessor": within(x if rel_ok else None, pred["release_delay_s"], tol), "matches_successor": within(x if rel_ok else None, succ["release_delay_s"], tol)}
     out["reproduce"] = rep
     out["pdk_effect"] = {}
     for eng in d["engines"]:
@@ -859,20 +884,20 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             c = by.get(cid)
             ck = (c or {}).get("check") or {}
             bad = unverified(c)
-            nostart = bool((c or {}).get("startup_missing"))  # first transition not covered: observed, but not a comparison input
+            nostart = bool((c or {}).get("startup_missing") or (c or {}).get("first_transition_gap_s") is not None)  # first transition not covered or not resolved: observed, but not a comparison input
             rows[v] = {"case": cid, "measured": "resetn" in ck and not bad and not nostart, "identity_problems": bad,
                        "raw_release_delay_s": ck.get("release_delay_s"), "startup_missing": nostart,
                        "release_delay_s": None if bad or nostart else ck.get("release_delay_s"),
                        "t_release_s": None if bad or nostart else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
                        "coverage_problems": (c or {}).get("coverage_problems") or [],
-                       "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
+                       "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")), "released": released(c),
                        "n_release": (ck.get("resetn") or {}).get("n_release"), "n_reassert": (ck.get("resetn") or {}).get("n_reassert"),
                        "n_samples": ck.get("n_samples"), "isup_end_a": (ck.get("physical") or {}).get("isup_end_a"),
                        "violations": sorted((ck.get("physical") or {}).get("violations_after_t0") or {}),
                        "runtime_s": (c or {}).get("runtime_s"), "outcome": (c or {}).get("outcome")}
-        xs = [r["release_delay_s"] for r in rows.values() if r["measured"] and r["release_delay_s"] is not None]
+        xs = [r["release_delay_s"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None]
         sol[eng] = {"variants": rows, "n_graded": sum(1 for r in rows.values() if r["measured"]),
-                    "n_no_release": sum(1 for r in rows.values() if r["measured"] and r["release_delay_s"] is None),
+                    "n_no_release": sum(1 for r in rows.values() if r["measured"] and not r["released"]),
                     "n_ungraded": sum(1 for r in rows.values() if not r["measured"]),
                     "n_released": len(xs), "spread_ms": [min(xs) * 1e3, max(xs) * 1e3] if xs else None,
                     "max_over_min": mult(max(xs), min(xs)) if xs else None}
@@ -901,7 +926,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                               "successor_over_mean": mult(succ["release_delay_s"], sum(xs) / len(xs)) if xs else None}
     every = [{"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"], "release_delay_s": c["check"]["release_delay_s"],
               "physical": solver_physical(c["check"], c)} for c in cases
-             if (c.get("check") or {}).get("release_delay_s") is not None and not c.get("identity_problems") and not c.get("startup_missing")]
+             if (c.get("check") or {}).get("release_delay_s") is not None and not c.get("identity_problems") and not c.get("startup_missing")
+             and c.get("first_transition_gap_s") is None and released(c)]
     meas = [c for c in cases if (c.get("check") or {}).get("physical")]
     out["physicality"] = {
         "n_cells": len(cases), "n_measured": len(meas),
@@ -1332,13 +1358,13 @@ def render_md(rec):
                 return f"unverified (raw {ms(r.get('raw_release_delay_s'), '.5f')})"
             if not r["measured"]:
                 return "no waveform"
-            return f"{ms(r['release_delay_s'], '.5f')}{' (no release)' if r['release_delay_s'] is None else ''}"
+            return f"{ms(r['release_delay_s'], '.5f')}{' (no release)' if not r['released'] else ''}"
 
         def ph(r):
             if not r["measured"]:
                 return "unverified" if r.get("identity_problems") else "-"
             tag = {True: "ok", False: "NONPHYSICAL", None: "unknown (partial coverage)"}[r["physical"]]
-            return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if r["release_delay_s"] is None else "")
+            return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if not r["released"] else "")
         L.append(f"| {v} | {cell(a)} | {ph(a)} | {cell(b)} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
     div = cmp.get("engine_divergence")
     if div:

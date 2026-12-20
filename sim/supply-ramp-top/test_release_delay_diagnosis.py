@@ -227,6 +227,44 @@ class AttributionTest(unittest.TestCase):
             self.assertIsNone(rep["rel_vs_first_run"])
         self.assertEqual(cmp["pdk_effect"]["ng47"]["rel_new_over_old"], None)
 
+    def test_an_interior_sampling_gap_before_the_first_crossing_blocks_reproduction(self):
+        res = {"por_raw": {"t_rise_mid_s": 1.0e-3}, "resetn": {"t_release_mid_s": 1.1e-3}}
+        dense = [i * 10e-6 for i in range(0, 130)]
+        self.assertIsNone(rd.first_transition_gap({"time": dense}, res))
+        gappy = [t for t in dense if not (0.2e-3 < t < 0.6e-3)]  # ~400 us hole before the first crossing
+        self.assertGreater(rd.first_transition_gap({"time": gappy}, res), rd.rc.MAX_DT)
+        late_hole = [t for t in dense if not (1.25e-3 < t < 1.28e-3)]  # after the measured transition: not this check's concern
+        self.assertIsNone(rd.first_transition_gap({"time": late_hole}, {"por_raw": {"t_rise_mid_s": 0.5e-3}, "resetn": {"t_release_mid_s": 0.6e-3}}))
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        cases = cases_from(self.man, delays, ids)
+        target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        target["first_transition_gap_s"] = 385e-6
+        target["coverage_problems"] = ["sample gap 385 us before the first RESETn crossing"]
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        row = cmp["reproduce"]["new__ng47"]
+        self.assertIsNone(row["release_delay_s"])
+        self.assertEqual(row["raw_release_delay_s"], SUCC)
+        self.assertEqual(rd.attribute(self.man, cmp)[0], "unresolved")
+        self.assertNotIn(target["id"], [e["case"] for e in cmp["who_reproduces"]["successor"]])
+
+    def test_a_delay_without_a_schmitt_release_is_not_counted_as_released(self):
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        cases = cases_from(self.man, delays, ids)
+        target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        target["check"]["resetn"]["n_release"] = 0
+        target["check"]["resetn"]["t_release_s"] = None
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        base = cmp["solver"]["ng47"]["variants"]["base"]
+        self.assertFalse(base["released"])
+        self.assertEqual(base["raw_release_delay_s"], SUCC)  # the midpoint delay stays recorded
+        self.assertEqual(cmp["solver"]["ng47"]["n_no_release"], 1)
+        self.assertNotIn(target["id"], [e["case"] for e in cmp["who_reproduces"]["successor"]])
+        self.assertFalse(cmp["reproduce"]["new__ng47"]["matches_successor"])
+        n_all = sum(1 for c in cases if (c.get("check") or {}).get("release_delay_s") is not None)
+        self.assertLess(cmp["who_reproduces"]["n_released_runs"], n_all)
+
     def test_who_reproduces_carries_the_three_state_physicality(self):
         cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})
         for c in cases:
