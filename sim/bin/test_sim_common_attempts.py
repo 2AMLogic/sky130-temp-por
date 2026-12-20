@@ -54,6 +54,26 @@ class OnLockedRunsOnlyOncePreparedTest(unittest.TestCase):
             run.assert_not_called()
             self.assertEqual(json.loads((d / "request.json").read_text()), {"old": True})
 
+    def test_a_failure_after_the_archive_restores_the_previous_attempt_as_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "request.json").write_text('{"old": true}')
+            (d / "netlist.spice").write_text("* old\n")
+            (d / "report.json").write_text('{"status": "fail"}')
+            (d / "job.json").write_text('{"job_id": "A"}')
+            published = []
+            with mock.patch.object(sc, "_write_atomic", side_effect=PermissionError("read-only")), \
+                    mock.patch.object(sc.subprocess, "run") as run:
+                with self.assertRaises(PermissionError):
+                    sc.submit_prepared(d, "* new\n", {"new": True}, "s", "done", on_locked=lambda: published.append(1))
+            run.assert_not_called()
+            self.assertEqual(published, [])
+            self.assertEqual(json.loads((d / "job.json").read_text()), {"job_id": "A"})  # A's receipt and outcome stay current
+            self.assertEqual(json.loads((d / "report.json").read_text()), {"status": "fail"})
+            self.assertEqual((d / "netlist.spice").read_text(), "* old\n")  # the deck A ran is not replaced
+            self.assertEqual(json.loads((d / "request.json").read_text()), {"old": True})
+            self.assertFalse((d / "attempt1").exists())
+
     def test_the_callback_runs_with_the_new_request_in_place_before_klt(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)

@@ -1742,6 +1742,28 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(self.meta("rec2")["hashes"], before["hashes"])
         self.assertNotIn("klt-sim-other", self.attached)
 
+    def test_add_keeps_a_known_submission_time_when_the_same_job_is_imported_without_one(self):
+        rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        key, at = "trtol7/split-fs", "2026-12-20T19:24:17Z"
+        meta = self.meta("rec")
+        meta["assembled"].setdefault("submitted_utc", {})[key] = at
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        dead = self.build / "rec" / key / "iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        (dead / "report.json").write_text("")  # a failed collection of the same job
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        meta = self.meta("rec")
+        self.assertEqual(meta["assembled"]["submitted_utc"][key], at)
+
+    def test_add_refuses_a_destination_that_is_not_an_assembled_run(self):
+        sub = self.build / "submitting"
+        sub.mkdir(parents=True)
+        text = json.dumps({"run_id": "submitting", "split_process": True})
+        (sub / "run.json").write_text(text)
+        with self.assertRaisesRegex(SystemExit, "ASSEMBLED run"):
+            rs.main(["assemble", "--add", "--run-id", "submitting", "--from-record", str(self.pred_path)])
+        self.assertEqual((sub / "run.json").read_text(), text)  # nothing was changed
+
     def test_a_replacement_whose_saved_inputs_conflict_with_its_own_record_is_not_attached(self):
         key = "trtol7/split-fs"
         deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()

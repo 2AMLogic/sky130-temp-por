@@ -2530,6 +2530,8 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         saved = BUILD / args.run_id / "run.json" if args.run_id else None
         if saved is None or not saved.is_file():
             raise SystemExit("--add continues an assembled run directory: pass its --run-id")
+        if not isinstance((json.loads(saved.read_text()).get("assembled") or {}).get("jobs"), dict):
+            raise SystemExit(f"--add continues an ASSEMBLED run directory: {args.run_id} holds no assembly metadata; nothing was changed")
         # the run record is read, extended and published under one owner: a second `--add` would otherwise start from the
         # same record and the later write would drop the split the earlier one added
         try:
@@ -2590,6 +2592,8 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             raise SystemExit(f"split {s['key']} appears in two sources, both with a job")
         base, other = (s, old) if (s["job_id"] and not old["job_id"]) else (old, s)
         out = dict(base)
+        if out["job_id"] and not out.get("submitted_utc") and other["job_id"] == out["job_id"]:
+            out["submitted_utc"] = other.get("submitted_utc")  # one job named by two sources: whichever knows its time supplies it
         # every refusal is history of the split, whichever source supplies the job: all kept, each source's events in
         # their own order, sources in the order given (a source's standing outcome stays ahead of the next source's events)
         # an occurrence both sources carry (a record, and the assembled directory that imported it) is one event: per
@@ -2689,11 +2693,15 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     # A source with no job (a replayed refusal) never takes a split's job away: a job, once held, is the split's current
     # outcome and an older source's refusal is only history behind it.
     held = {k for k, j in assembled["jobs"].items() if j}
+    prior_jobs = dict(assembled["jobs"])
+    prior_times = dict(assembled.get("submitted_utc") or {})
     assembled["jobs"].update({s["key"]: s["job_id"] for s in sources if s["job_id"] or s["key"] not in held})
     # when each split's job was submitted, as its source says (None = the source does not say, or the split holds no job
     # now: a superseded job's time never stays on its refusal); never the assembly time
     assembled.setdefault("submitted_utc", {}).update(
-        {s["key"]: s.get("submitted_utc") if s["job_id"] else None for s in sources if s["job_id"] or s["key"] not in held})
+        {s["key"]: (s.get("submitted_utc") or (prior_times.get(s["key"]) if prior_jobs.get(s["key"]) == s["job_id"] else None))
+         if s["job_id"] else None for s in sources if s["job_id"] or s["key"] not in held})
+    # (the same job re-imported keeps a time already known; a replacement job gets only its own source's time)
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
     # which run an older record's events came from, so a run directory added later is matched to what was already imported
     legacy_runs = assembled.setdefault("legacy_runs", {})  # split key -> {record id: the run that record names}

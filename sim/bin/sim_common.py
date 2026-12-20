@@ -1492,11 +1492,34 @@ def _archive_attempt(d: Path, keep_receipt: bool = False) -> Path | None:
         return None
     ad = _next_attempt(d)
     ad.mkdir()
-    for name in names:  # the replayed code and the occurrence mark are the archived outcome's own: the next attempt must not read them
-        shutil.move(str(d / name), str(ad / name))
-    if (d / CURRENT_MARK).is_file():
-        shutil.move(str(d / CURRENT_MARK), str(ad / IMPORT_MARK))
+    try:
+        for name in names:  # the replayed code and the occurrence mark are the archived outcome's own: the next attempt must not read them
+            shutil.move(str(d / name), str(ad / name))
+        if (d / CURRENT_MARK).is_file():
+            shutil.move(str(d / CURRENT_MARK), str(ad / IMPORT_MARK))
+    except BaseException:
+        _unarchive_attempt(d, ad)  # a half-done archive leaves the previous outcome exactly where it was
+        raise
     return ad
+
+
+def _unarchive_attempt(d: Path, ad: Path) -> None:
+    """Undo `_archive_attempt`: put every file of `ad` back as d's current outcome and drop the empty attempt directory.
+
+    Best effort per file (a failure here must not mask the error being handled); an item that cannot be moved back
+    stays in `ad`, still reachable as the attempt it was archived into.
+    """
+    for src in sorted(ad.iterdir()):
+        dst = d / (CURRENT_MARK if src.name == IMPORT_MARK else src.name)
+        try:
+            if not dst.exists():
+                shutil.move(str(src), str(dst))
+        except OSError:
+            pass
+    try:
+        ad.rmdir()
+    except OSError:
+        pass
 
 
 def archive_interrupted(d: Path, status: dict) -> Path:
@@ -1616,16 +1639,33 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
 
 def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
                             files: dict[str, str] | None, submit_only: bool, return_client_timeout: bool, on_locked=None) -> dict:
-    _archive_attempt(d)
-    if netlist is not None:
-        (d / "netlist.spice").write_text(netlist)
-    for rel, text in (files or {}).items():
-        unit_file = d / rel
-        unit_file.parent.mkdir(parents=True, exist_ok=True)
-        unit_file.write_text(text)
-    _write_atomic(d / "request.json", json.dumps(request, indent=2) + "\n")
-    if on_locked is not None:
-        on_locked()
+    ad = _archive_attempt(d)
+    # the files this preparation replaces, so a failure part-way leaves the previous attempt as it was: its report, receipt
+    # AND the deck/request it ran, never a new deck beside the old job's request
+    targets = ([d / "netlist.spice"] if netlist is not None else []) + [d / rel for rel in (files or {})] + [d / "request.json"]
+    before = {t: (t.read_bytes() if t.is_file() else None) for t in targets}
+    try:
+        if netlist is not None:
+            (d / "netlist.spice").write_text(netlist)
+        for rel, text in (files or {}).items():
+            unit_file = d / rel
+            unit_file.parent.mkdir(parents=True, exist_ok=True)
+            unit_file.write_text(text)
+        _write_atomic(d / "request.json", json.dumps(request, indent=2) + "\n")
+        if on_locked is not None:
+            on_locked()
+    except BaseException:
+        for t, data in before.items():
+            try:
+                if data is None:
+                    t.unlink(missing_ok=True)
+                else:
+                    _write_atomic(t, data.decode()) if t.name == "request.json" else t.write_bytes(data)
+            except OSError:
+                pass  # e.g. the read-only file that made the preparation fail: its content was never changed
+        if ad is not None:
+            _unarchive_attempt(d, ad)
+        raise
     (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "submitting"}, indent=2) + "\n")
     cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "-o", str(d / "out"), "--format", "json"]
     if submit_only:
