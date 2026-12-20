@@ -2156,6 +2156,14 @@ def cmd_assemble(args) -> int:
             else:
                 cur_mark.unlink()
         events = s.get("events") or []
+        if cur_ident is not None and not any(
+                _import_ident(s["key"], ev["src"], _final_files(ev, current=not s["job_id"] and k == len(events) - 1)) == cur_ident
+                for k, ev in enumerate(events)):
+            # This input does not carry the outcome standing from an earlier import (the predecessor was imported by a
+            # separate command): that outcome is older than everything this input adds, so it is archived first and
+            # keeps its place ahead of the new input's refusals.
+            _archive_current(d)
+            cur_ident = None
         seen: dict[str, int] = {}
         for k, ev in enumerate(events):
             is_current = not s["job_id"] and k == len(events) - 1  # with no job the latest outcome is the split's current one

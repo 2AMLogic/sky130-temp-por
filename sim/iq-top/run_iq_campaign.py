@@ -556,13 +556,12 @@ def grade_raw_cached(rawp: Path, cache_dir: Path, cid: str, state: str, vf: floa
            "manifest_sha256": hashlib.sha256(json.dumps(man, sort_keys=True).encode()).hexdigest(),
            "grader_sha256": [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (qc, sim_common)]}
     cf = cache_dir / (cid.replace("/", "_") + ".json")  # corner ids carry the fleet's "p/t/v" spelling
-    if cf.is_file():
-        try:
-            cached = json.loads(cf.read_text())
-        except (ValueError, OSError):  # corrupt or unreadable cache: grade the rawfile again (a cache is never evidence)
-            cached = None
-        if isinstance(cached, dict) and cached.get("key") == key and isinstance(cached.get("grade"), dict):
-            return {**cached["grade"], "_reduced": cached["reduced"]}
+    try:  # the whole lookup, the existence test included: an inaccessible cache directory raises from is_file()
+        cached = json.loads(cf.read_text()) if cf.is_file() else None
+    except (ValueError, OSError):  # corrupt or unreadable cache: grade the rawfile again (a cache is never evidence)
+        cached = None
+    if isinstance(cached, dict) and cached.get("key") == key and isinstance(cached.get("grade"), dict):
+        return {**cached["grade"], "_reduced": cached["reduced"]}
     reduced: dict = {}
     g = qc.grade_raw(rawp, state, vf, man, reduced=reduced)
     try:

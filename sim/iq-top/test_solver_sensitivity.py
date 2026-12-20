@@ -346,6 +346,10 @@ class SplitCampaign(unittest.TestCase):
         if fault == "read":  # an entry exists but cannot be read back
             rc.grade_raw_cached(raw1, cache, cid, rs.STATE, c1["supply_v"]["vset"], MAN)
             self.assertTrue(list(cache.glob("*.json")))
+        if fault == "dir":  # the directory itself is inaccessible: the existence test raises, not the read
+            cache.mkdir(parents=True, exist_ok=True)
+            cache.chmod(0o000)
+            self.addCleanup(cache.chmod, 0o755)
         real_write, real_read = Path.write_text, Path.read_text
 
         def write_text(self_, *a, **k):
@@ -376,6 +380,12 @@ class SplitCampaign(unittest.TestCase):
 
     def test_a_cache_that_cannot_be_read_falls_back_to_the_rawfile(self):
         self.cache_fault_record("read")
+
+    def test_an_inaccessible_cache_directory_keeps_the_valid_rawfile_grade(self):
+        if os.geteuid() == 0:
+            self.skipTest("mode 000 does not stop root")
+        cache = self.cache_fault_record("dir")
+        self.assertTrue(cache.is_dir())
 
     def test_unreadable_rawfile_is_kept_as_a_refusal_and_claims_follow_the_recorded_evidence(self):
         self.start_pair()  # an ordinary (not assembled) run: the raw/JSON comparison is not run at all
@@ -1385,6 +1395,26 @@ class AssembledRecovery(unittest.TestCase):
         add = ["assemble", "--add", "--run-id", "two", "--from-record", str(self.pred_path), "--from-run", str(good), "--variant", "trtol7", "--process", "fs"]
         self.assertEqual(rs.main(add), 0)
         self.assertEqual(msgs("two"), ["refusal A", "refusal B", "refusal C"])
+
+    def test_refusal_order_survives_the_documented_two_step_command_sequence(self):
+        key, tag, deck, request = self.order_fixture()
+        def msgs(run):
+            return rs.sim_common.attempt_messages(self.build / run / key / "iq-total" / tag, self.build / run, self.root, cap=10**6)
+        def sibling_with_c(name, **kw):
+            sib = self.sibling(name, key, deck, request, **kw)
+            ad = sib / key / "iq-total" / tag / "attempt1"  # the sibling's own later refusal C
+            ad.mkdir()
+            (ad / "klt.stderr").write_text(self.refusal_text("refusal C"))
+            (ad / "report.json").write_text("")
+            return sib
+        for label, kw in (("replaced", {"job": "klt-sim-replacement"}), ("refused", {"refusal": self.refusal_text("refusal D")})):
+            sib = sibling_with_c(f"sib-{label}", **kw)
+            run = f"seq-{label}"
+            # assemble --from-record PREDECESSOR, then assemble --add --from-run SIBLING for the same run ID: no predecessor the second time
+            self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path)]), 0)
+            add = ["assemble", "--add", "--run-id", run, "--from-run", str(sib), "--variant", "trtol7", "--process", "fs"]
+            self.assertEqual(rs.main(add), 0)
+            self.assertEqual(msgs(run)[:3], ["refusal A", "refusal B", "refusal C"], label)
 
     def test_refusal_order_survives_an_incremental_import_of_an_advancing_sibling(self):
         key, tag, deck, request = self.order_fixture()
