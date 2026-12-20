@@ -799,7 +799,10 @@ def ledger_jobs(run_id: str) -> dict:
                 s.setdefault("collected", {}).setdefault(lf, []).insert(0, {"event": "collected", "seq": l["seq"], "at_utc": l["at_utc"], "tag": l["tag"], "job": l.get("job"),
                                                       "fleet_job_id": lf, "state": "interrupted", "report_status": l["collect"].get("report_status"),
                                                       "basis": REPORT_BASIS, "derived_from_launch": True})
-        s["pending"] = bool(fid) and fid not in s.get("collected", {})
+        # a fleet job is accounted for by a collection only when that attach yielded a state or a report; a failed attach (nonzero exit, empty
+        # answer) stays in ``collected`` as history but leaves the job outstanding until a usable report, a terminal disposition or an abandonment
+        s["closed"] = {f for f, evs in s.get("collected", {}).items() if any(e.get("state") or e.get("report_status") is not None for e in evs)}
+        s["pending"] = bool(fid) and fid not in s["closed"]
         last = [e for e in [*s["launches"], *s.get("refused", [])]]
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
         # a launch that is already collected needs no receipt of its own: a refusal recorded AFTER it is the later attempt (a retry
@@ -1155,7 +1158,7 @@ def retry_decision(run_id: str, run_dir: Path, req: dict, job: dict, standing: d
         # the current launch ended by Spot reclamation (its report may already be archived by a retry the fleet then refused)
         return "retry", True
     if not sim_common.report_usable(rp):
-        if s.get("fleet_job_id") in s.get("collected", {}):
+        if s.get("fleet_job_id") in s.get("closed", set()):
             return "kept", f"{key}: fleet job {s['fleet_job_id']} was collected before but holds no usable report here"
         return "retry", False
     return "done", None
@@ -2259,7 +2262,7 @@ def cmd_adopt(args) -> int:
             # one still in flight is not
             others = sorted({e["fleet_job_id"] for e in s.get("launches", [])
                              if e.get("fleet_job_id") and e.get("fleet_job_id") != fid
-                             and e["fleet_job_id"] not in s.get("collected", {}) and e["fleet_job_id"] not in s.get("abandoned", {})
+                             and e["fleet_job_id"] not in s.get("closed", set()) and e["fleet_job_id"] not in s.get("abandoned", {})
                              and not e.get("history_only")})
             if others:
                 raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
@@ -2291,7 +2294,7 @@ def cmd_adopt(args) -> int:
                             f"{jd.name} keeps that launch's receipt and report)")
                 continue
             held = (_receipt_body(jd, "job.json") or {}).get("job_id")
-            if ((jd / "job.json").is_file() and (not held or held in s.get("collected", {}) or held in s.get("abandoned", {}))
+            if ((jd / "job.json").is_file() and (not held or held in s.get("closed", set()) or held in s.get("abandoned", {}))
                     or (not (jd / "job.json").is_file() and report_of_earlier_attempt(jd / "report.json", fid))):
                 # a receipt that names no fleet job (a refused or lost submit), or a fleet job the ledger already closed, is an earlier
                 # attempt of this job, not the adopted one: archived as attemptN/ (with its report) so the adopted job's receipt can take its place.

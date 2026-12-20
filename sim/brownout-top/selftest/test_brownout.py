@@ -1533,9 +1533,11 @@ class LaunchLedger(unittest.TestCase):
         self.assertEqual(sorted(argv), sorted(ids.values()))
         ev = next(e for e in rb.ledger_read("r1") if e["event"] == "collected" and e["fleet_job_id"] == gone)
         self.assertEqual((ev["state"], ev["basis"]), (None, rb.REPORT_BASIS))
-        rc, out, launched = self._retry()  # the job ran on the fleet; a retry attaches again rather than paying for it twice
-        self.assertEqual((rc, launched), (0, []))
-        self.assertIn(f"[kept]   {self.RECLAIM_KEY}: fleet job {gone} was collected before but holds no usable report here; `collect --run-id r1` attaches to it again, a retry would launch it twice", out)
+        # the failed attach accounts for nothing (review of 2416ce62): the job stays outstanding, so a retry is refused until it is attached again
+        with self.assertRaises(SystemExit) as cm:
+            self._retry()
+        self.assertIn("were launched with --submit-only and are not collected yet", str(cm.exception))
+        self.assertTrue(rb.ledger_jobs("r1")[self.RECLAIM_KEY]["pending"])
         rc, out, attached = self._collect(self._done)
         self.assertEqual(attached, [gone])
 
@@ -3753,6 +3755,31 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.calls.clear()
         self._retry()
         self.assertEqual(len(self.calls), 1, "retry submits exactly one replacement")
+
+    def test_a_failed_first_collection_keeps_the_job_outstanding_through_adoption_and_retry(self):
+        """Review of 2416ce62: a first ``collect --reattach`` that yields no state and no report (exit 1, empty answer) is history, not an
+        accounting of the job: it stays pending, an adoption of a newer job is still refused beside it, and a retry submits nothing."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.calls_before_run = True
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["pending"])
+        self.calls.clear()
+
+        def klt(cmd, capture_output, text, timeout):
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=klt):
+            self._main(["collect", "--run-id", "r1", "--reattach", "--only-job", "control__tt_-40c"])
+        s = rb.ledger_jobs("r1")[self.KEY]
+        self.assertTrue(s["collected"].get(fid), "the failed attach stays in the history")
+        self.assertTrue(s["pending"], "a failed attach does not account for the job")
+        inputs, newer = self._staged_now()
+        with self.assertRaises(SystemExit):
+            self._adopt(inputs)
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], fid, "the original job's receipt was not displaced")
+        with self.assertRaises(SystemExit):
+            self._retry()
+        self.assertEqual(len(self.calls), 0, "no further job was submitted beside the outstanding one")
 
     def test_a_failed_reattach_keeps_a_blocking_launchs_interruption(self):
         """Review of 3dcfeb95 (2), the blocking launch: its ``collect.state`` is the supported disposition a later stateless collection leaves."""
