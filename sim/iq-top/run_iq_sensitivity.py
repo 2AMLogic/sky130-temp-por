@@ -2832,6 +2832,22 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             meta["assembled"]["jobs"][s["key"]] = r.get("job_id")
             if not r.get("job_id"):
                 meta["assembled"].setdefault("submitted_utc", {})[s["key"]] = None
+    for s, r in zip(sources, results):
+        if "error" in r:
+            # the split's preparation raised: its directory still holds whatever receipt it held, so the job map and the
+            # job's submission time follow that receipt -- never a replacement job beside the old job's receipt, which a
+            # replay would attach under the replacement's time
+            k = s["key"]
+            cur = (sim_common.launch_receipt(run_dir / k / STATE / tag) or {}).get("job_id")
+            if s["job_id"] and cur == s["job_id"]:
+                continue
+            job = cur or prior_jobs.get(k)
+            meta["assembled"]["jobs"][k] = job
+            times = meta["assembled"].setdefault("submitted_utc", {})
+            if job and job == prior_jobs.get(k):
+                times[k] = prior_times.get(k)
+            else:
+                times[k] = None
     meta["assembled"]["results"].extend(results)
     sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
     print(f"assembled run: {run_dir}")

@@ -569,14 +569,19 @@ def grade_raw_cached(rawp: Path, cache_dir: Path, cid: str, state: str, vf: floa
 
     A multi-gigabyte rawfile takes minutes to grade, and a run directory is recorded more than once
     (a second ``record`` after a late split was added).  The cache key is the rawfile's path, size and
-    mtime, the grading inputs (state, supply, the manifest) and the bytes of the two grading modules,
-    so a re-downloaded file, a changed manifest or a changed checker grades again.  The returned dict
+    content sha256 (never its mtime: a restore can preserve the timestamp of a different waveform), the
+    grading inputs (state, supply, the manifest) and the bytes of the two grading modules, so a
+    re-downloaded or replaced file, a changed manifest or a changed checker grades again.  Hashing the
+    bytes is a sequential read, far cheaper than streaming the waveform through the grader.  The returned dict
     carries the reduced waveform under ``_reduced`` for the caller; nothing is cached for a rawfile
     that could not be read.  A cache that cannot be read or written only costs a re-grade: the
     grade is returned either way.
     """
-    st = rawp.stat()
-    key = {"path": str(rawp), "size": st.st_size, "mtime_ns": st.st_mtime_ns, "state": state, "vf": vf,
+    h = hashlib.sha256()
+    with rawp.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    key = {"path": str(rawp), "size": rawp.stat().st_size, "raw_sha256": h.hexdigest(), "state": state, "vf": vf,
            "manifest_sha256": hashlib.sha256(json.dumps(man, sort_keys=True).encode()).hexdigest(),
            "grader_sha256": [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (qc, sim_common)]}
     cf = cache_dir / (cid.replace("/", "_") + ".json")  # corner ids carry the fleet's "p/t/v" spelling

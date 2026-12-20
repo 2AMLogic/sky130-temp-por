@@ -1277,6 +1277,22 @@ class RawfileGrading(unittest.TestCase):
         fresh = rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
         self.assertEqual(fresh.pop("_reduced"), reduced)
 
+    def test_a_timestamp_preserving_replacement_is_graded_again(self):
+        raw, _ = self.pair(qc.irregular_wave())
+        cache = raw.parent / "grade-cache"
+        rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+        st = raw.stat()
+        data = bytearray(raw.read_bytes())
+        data[-1] ^= 0x01  # another waveform of the same size ...
+        raw.write_bytes(bytes(data))
+        os.utime(raw, ns=(st.st_atime_ns, st.st_mtime_ns))  # ... restored with the same path, size and mtime
+        with patch.object(qc, "grade_raw", wraps=qc.grade_raw) as spy:
+            try:
+                rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+            except (ValueError, OSError, EOFError):
+                pass  # a replacement that no longer parses is refused by the grader, never given the old grade
+        self.assertEqual(spy.call_count, 1)  # never the previous waveform's cached grade
+
     def test_oversized_input_is_streamed_in_bounded_batches(self):
         wave = qc.synth(rs.STATE, 3.3, n=400)
         raw, _ = self.pair(wave)
@@ -1286,6 +1302,22 @@ class RawfileGrading(unittest.TestCase):
         self.assertEqual(sum(n for n, _ in seen), 400)
         self.assertTrue(all(length == n * len(wave) for n, length in seen))
         self.assertLessEqual(max(n for n, _ in seen), 64)
+
+
+class RetryPreparation(unittest.TestCase):
+    def test_an_unreadable_deck_fails_the_preparation_before_the_receipt_is_archived(self):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "netlist.spice").write_text("* old\n")
+        (d / "request.json").write_text("{}\n")
+        (d / "job.json").write_text(json.dumps({"job_id": "job-A"}))
+        (d / "report.json").write_text("")
+        (d / "netlist.spice").chmod(0o000)
+        self.addCleanup((d / "netlist.spice").chmod, 0o644)
+        with patch.object(rs.sim_common.subprocess, "run", side_effect=AssertionError("klt called")):
+            with self.assertRaises(PermissionError):
+                rs.sim_common.submit_prepared(d, "* new\n", {"x": 1}, "m", "l", submit_only=True)
+        self.assertEqual(json.loads((d / "job.json").read_text()), {"job_id": "job-A"})  # still the current receipt
+        self.assertEqual(list(d.glob("attempt*")), [])
 
 
 REAL_ATTACH = rs.sim_common.attach_submitted  # before any test patches it
@@ -1449,6 +1481,26 @@ class AssembledRecovery(unittest.TestCase):
         meta = self.meta()
         self.assertEqual(meta["assembled"]["jobs"][key], "klt-sim-fresh")
         self.assertEqual([Path(r).name for r in meta["assembled"]["from_runs"]], ["sib-resubmitted"])
+
+    def test_a_failed_replacement_preparation_keeps_the_old_job_and_its_time_in_the_job_map(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        (d / "report.json").write_text("")  # job A's collection failed; its receipt stands
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        meta = self.meta()
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:55:43Z"
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        (d / "netlist.spice").chmod(0o444)  # the replacement's preparation cannot write the deck
+        self.addCleanup((d / "netlist.spice").chmod, 0o644)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        meta = self.meta()
+        self.assertIn("error", meta["assembled"]["results"][-1])
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-trtol7-fs")
+        self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]),
+                         ("klt-sim-trtol7-fs", "2026-12-19T18:55:43Z"))  # the receipt's job with its own time, never B's
 
     def test_a_refused_attempt_is_imported_as_the_splits_current_outcome_so_its_refusal_is_quoted(self):
         tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])

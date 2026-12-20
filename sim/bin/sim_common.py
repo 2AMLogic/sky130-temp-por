@@ -1639,12 +1639,14 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
 
 def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
                             files: dict[str, str] | None, submit_only: bool, return_client_timeout: bool, on_locked=None) -> dict:
-    ad = _archive_attempt(d)
     # the files this preparation replaces, so a failure part-way leaves the previous attempt as it was: its report, receipt
-    # AND the deck/request it ran, never a new deck beside the old job's request
+    # AND the deck/request it ran, never a new deck beside the old job's request.  They are read BEFORE anything is
+    # archived: an unreadable deck then fails with the previous attempt (receipt included) still in place.
     targets = ([d / "netlist.spice"] if netlist is not None else []) + [d / rel for rel in (files or {})] + [d / "request.json"]
     before = {t: (t.read_bytes() if t.is_file() else None) for t in targets}
+    ad = None
     try:
+        ad = _archive_attempt(d)
         if netlist is not None:
             (d / "netlist.spice").write_text(netlist)
         for rel, text in (files or {}).items():
