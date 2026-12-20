@@ -585,8 +585,22 @@ class SourceGuardTest(unittest.TestCase):
             if rel not in RUNNERS:
                 continue
             with self.subTest(rel):
-                self.assertNotIn("fleet_matches_pin\"] =", src,
-                                 "the verdict must come from the shared producer, not be assigned")
+                self.assertIsNone(self.VERDICT_ASSIGNMENT.search(src),
+                                  "the verdict must come from the shared producer, not be assigned")
+
+    # A write to the verdict field: `x["fleet_matches_pin"] = ...` (also augmented forms),
+    # but NOT a read such as `x["fleet_matches_pin"] == "match"` or `!=`.
+    VERDICT_ASSIGNMENT = re.compile(r"""fleet_matches_pin["']\]\s*(?:[-+*/|&^%]|//|<<|>>)?=(?!=)""")
+
+    def test_verdict_assignment_guard_separates_writes_from_comparisons(self):
+        writes = ['o["fleet_matches_pin"] = "match"', 'o["fleet_matches_pin"]="x"',
+                  "o['fleet_matches_pin'] = v", 'o["fleet_matches_pin"] |= v']
+        reads = ['all(o["fleet_matches_pin"] == "match" for o in xs)',
+                 'if o["fleet_matches_pin"] != "match":', 'o["fleet_matches_pin"]==1']
+        for w in writes:
+            self.assertIsNotNone(self.VERDICT_ASSIGNMENT.search(w), w)
+        for r in reads:
+            self.assertIsNone(self.VERDICT_ASSIGNMENT.search(r), r)
 
 
 if __name__ == "__main__":
