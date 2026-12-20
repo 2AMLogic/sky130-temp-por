@@ -8,17 +8,26 @@ record.  It is now a `nonconverged` point that names what klt reported, and the 
 verdict says "produced no usable waveform" instead of calling it a failure without the
 non-physical signature.
 
+Issue #688 closes the two gaps that left (`BoundedWaveformVectorsTest`, `WaveShapeTest`,
+`ReusedGradesTest`, `RecordWithReuseTest`): `run --waveform-vectors` bounds the exported
+artifact so those corners come back gradable, `wave_shape()` states how a waveform sampled
+its run, and `record --reuse` takes the grades of every combo a run did not collect from a
+committed record's twin, marked `reused_from` -- never re-read, re-graded or re-stamped.
+
 Stdlib only: no SPICE, no PDK, no fleet, no record written.
 
 Run: python3 -I sim/temp-core-startup-solver/test_ungradable_point.py
 """
 from __future__ import annotations
 
+import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -133,6 +142,282 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(rss.acceptance([], 13), "partial")
         self.assertEqual(rss.acceptance(["en-delayed__trtol7"], 0), "partial")
         self.assertEqual(rss.acceptance([], 0), "complete")
+
+
+REUSE = "20261219-205806-3d78c75b"  # the committed 9-of-10 successor whose two gaps issue #688 closes
+GAP_COMBOS = ["en-delayed__trtol7", "en-delayed__reltol2e-4"]
+
+
+def wave_doc(n=25, ptat=1.4, isup=7e-06):
+    """A passing waveform of `n` samples over 0..tstop (i(bvdd) is signed so that `isup = -i(bvdd)`)."""
+    t = [rss.TSTOP * i / (n - 1) for i in range(n)]
+    doc = {"variables": [{"name": "time"}, {"name": "v(ptat)"}, {"name": "v(ctat)"}, {"name": "v(xdut.na)"}, {"name": "v(xdut.nb)"},
+                         {"name": "i(bvdd)"}, {"name": "v(bias_ok)"}],
+           "points": [[x, ptat, 0.66, 0.66, 0.66, -isup, 3.3] for x in t]}
+    return doc
+
+
+def twin(combo, points, fleet=None):
+    """One `summary` entry of a committed record, in the shape `cmd_record` writes it."""
+    failing = {c: {"status": "fail", "nonphysical": True, "fails": g["fails"], **{k: g["m"][k] for k in ("ptat", "ctat", "na", "nb", "isup")}}
+               for c, g in points.items() if g["status"] == "fail"}
+    ungraded = {c: {"status": g["status"], "reason": g["reason"]} for c, g in points.items() if g["status"] not in ("pass", "fail")}
+    return {"status": "ran", "n_points": len(points), "n_pass": sum(g["status"] == "pass" for g in points.values()),
+            "failing": failing, "ungraded": ungraded,
+            "points": {c: rss.graded_point(g) for c, g in sorted(points.items())},
+            "fleet": fleet or {"job_id": "klt-sim-old", "runner_klt_version": "0.10.0", "client_klt_version": "0.10.8"},
+            "ngspice_engine_version": "47"}
+
+
+class BoundedWaveformVectorsTest(unittest.TestCase):
+    """Issue #688: a corner whose full rawfile is gigabytes is made gradable by bounding what is exported, not what is solved."""
+
+    def test_the_flag_alone_selects_the_default_and_every_graded_signal_stays(self):
+        self.assertEqual(rss.DEFAULT_WAVEFORM_VECTORS, rss.TRACE_SIGNALS + rss.WAVE_SIGNALS)
+        self.assertEqual(rss.parse_waveform_vectors(""), rss.DEFAULT_WAVEFORM_VECTORS)
+        self.assertEqual(rss.parse_waveform_vectors(" V(PTAT), i(BVDD),v(ptat) ," + ",".join(rss.DEFAULT_WAVEFORM_VECTORS)),
+                         ["v(ptat)", "i(bvdd)", "v(vdd)", "v(en)", "v(ctat)", "v(xdut.na)", "v(xdut.nb)", "v(bias_ok)"])  # folded, de-duplicated, order kept
+
+    def test_a_list_that_drops_a_graded_signal_or_is_not_a_vector_is_refused(self):
+        with self.assertRaises(SystemExit):
+            rss.parse_waveform_vectors("v(vdd),v(ptat)")
+        with self.assertRaises(SystemExit):
+            rss.parse_waveform_vectors(",".join(rss.DEFAULT_WAVEFORM_VECTORS) + ",ptat")
+
+    def test_the_request_carries_the_option_and_nothing_else_changes(self):
+        plain, bounded = rss.build_request("batch", capacity_wait_s=600), rss.build_request("batch", capacity_wait_s=600, waveform_vectors=rss.DEFAULT_WAVEFORM_VECTORS)
+        self.assertNotIn("waveform_vectors", plain["options"])
+        self.assertEqual(bounded["options"].pop("waveform_vectors"), rss.DEFAULT_WAVEFORM_VECTORS)
+        self.assertEqual(plain, bounded)
+
+    def test_a_run_records_the_vectors_per_submitted_combo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, rss.BUILD = rss.BUILD, Path(tmp)
+            self.addCleanup(setattr, rss, "BUILD", old)
+            args = mock.Mock(resume=False, run_id=None, dut_snapshot=None, allow_dirty=False, scenario=["en-delayed"],
+                             variant=["trtol7", "reltol2e-4"], jobs=1, wait_for_capacity=600, waveform_vectors="")
+            git = {"sha": "abc1234", "branch": "b", "dirty": False}
+            with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value=git), \
+                 mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "klt_version", return_value="x"), \
+                 mock.patch.object(rss.sim_common, "submit_prepared", return_value={"exit": 0, "status": "pass"}) as sub:
+                self.assertEqual(rss.cmd_run(args), 0)
+            run_dir = next(rss.BUILD.iterdir())
+            meta = json.loads((run_dir / "run.json").read_text())
+            self.assertEqual(rss.submitted_waveform_vectors(meta), {c: rss.DEFAULT_WAVEFORM_VECTORS for c in GAP_COMBOS})
+            for call in sub.call_args_list:
+                self.assertEqual(call.args[2]["options"]["waveform_vectors"], rss.DEFAULT_WAVEFORM_VECTORS)
+            # a resumed invocation that skips a combo (usable report) claims nothing for it
+            meta["resumes"] = [{"submit_results": [{"combo": "en-delayed__trtol7", "skipped": "usable report exists"},
+                                                    {"combo": "en-delayed__reltol2e-4", "exit": 0, "waveform_vectors": ["v(vdd)", *rss.WAVE_SIGNALS]}]}]
+            self.assertEqual(rss.submitted_waveform_vectors(meta)["en-delayed__trtol7"], rss.DEFAULT_WAVEFORM_VECTORS)
+            self.assertEqual(rss.submitted_waveform_vectors(meta)["en-delayed__reltol2e-4"], ["v(vdd)", *rss.WAVE_SIGNALS])
+
+
+class WaveShapeTest(unittest.TestCase):
+    def test_a_flat_run_and_a_chattering_run_read_differently(self):
+        flat = wave_doc(200)
+        flat["points"] = [[i * 5e-5, 1.4, 0.66, 0.66, 0.66, -7e-06, 3.3] for i in range(200)]  # 10 ms at 50 us
+        s = rss.wave_shape(rss.sim_common.load_wave(_wave_file(flat)), "reltol2e-4")
+        self.assertEqual(s["n_rows"], 200)
+        self.assertAlmostEqual(s["min_dt"], 5e-5)
+        self.assertTrue(0 < s["min_dt_at"] <= rss.TSTOP)
+        self.assertEqual(s["rows_by_phase"], {"ramp": 3, "en_low": 4, "en_release": 1, "settled": 192})  # every row in exactly one phase
+        self.assertEqual({k: v["reversals_after_en_release"] for k, v in s["loop_nodes_after_en_release"].items()}, {"ptat": 0, "na": 0, "nb": 0})
+        chat = wave_doc(400)
+        chat["points"] = [[i * 2.5e-5, 1.4 + (0.01 if (i > 30 and i % 2) else 0.0), 0.66, 0.66, 0.66, -7e-06, 3.3] for i in range(400)]
+        s = rss.wave_shape(rss.sim_common.load_wave(_wave_file(chat)), "reltol2e-4")
+        self.assertGreater(s["loop_nodes_after_en_release"]["ptat"]["reversals_after_en_release"], 300)
+        self.assertAlmostEqual(s["loop_nodes_after_en_release"]["ptat"]["span_after_en_release"], 0.01)
+
+    def test_the_grade_keeps_its_quantities_and_adds_the_earlier_sample_and_the_shape(self):
+        g = rss.grade_wave(rss.sim_common.load_wave(_wave_file(wave_doc())), "en-delayed", "base")
+        self.assertEqual((g["status"], set(g["m"])), ("pass", set(rss.WINDOWS)))
+        self.assertEqual(g["one_ms_earlier"], {"ptat": 1.4, "ctat": 0.66, "na": 0.66, "nb": 0.66, "isup": 7e-06, "bias_ok": 3.3})
+        self.assertEqual(g["shape"]["n_rows"], 25)
+
+
+def _wave_file(doc):
+    f = Path(tempfile.mkdtemp()) / "w.json"
+    rss.sim_common.write_wave_fixture(f, doc)
+    return f
+
+
+class ReusedGradesTest(unittest.TestCase):
+    """Issue #688: the eight combos a gap-closing run did not collect come from the committed record, marked as such."""
+
+    POINTS = {"tt_27c_3.30v": {"status": "pass", "m": {k: 1.5 for k in rss.WINDOWS}, "fails": []},
+              "ss_27c_3.30v": {"status": "fail", "m": {**{k: 1.5 for k in rss.WINDOWS}, "isup": -1e-3}, "fails": ["isup"]},
+              "ff_27c_3.30v": {"status": "nonconverged", "reason": "no waveform artifact"}}
+    DOC = {"windows": rss.WINDOWS, "variants": {k: {"options": v[0], "tramp_s": v[1]} for k, v in rss.VARIANTS.items()},
+           "dut": {"snapshot": "20261010-200708-47b96e5"}, "pdk": {"fleet_pdk": "open_pdks " + "a" * 40, "fleet_pdk_jobs": 9, "fleet_matches_pin": "match"},
+           "summary": {"en-delayed__base": twin("en-delayed__base", POINTS), "en-delayed__trtol7": {"status": "NOT-RUN", "refusal": {}}},
+           "links": {"artifact_manifest": "manifests/artifacts/old.manifest.json"}}
+
+    def test_every_grade_crosses_at_its_recorded_precision_and_names_its_source(self):
+        ent = rss.reused_entry(self.DOC, REUSE, "en-delayed", "base")
+        self.assertEqual(ent["reused_from"], REUSE)
+        self.assertEqual(ent["report"]["environment"]["remote"]["job_id"], "klt-sim-old")
+        self.assertEqual({c: g["status"] for c, g in ent["points"].items()},
+                         {"tt_27c_3.30v": "pass", "ss_27c_3.30v": "fail", "ff_27c_3.30v": "nonconverged"})
+        for c, g in ent["points"].items():
+            self.assertEqual(g["reused_from"], REUSE)
+            if "m" in g:
+                self.assertEqual(g["m"], self.POINTS[c]["m"])  # repr -> float round-trips exactly
+        self.assertEqual(ent["points"]["ss_27c_3.30v"]["fails"], ["isup"])
+        self.assertEqual(ent["points"]["ff_27c_3.30v"]["reason"], "no waveform artifact")
+        self.assertIsNone(rss.reused_entry(self.DOC, REUSE, "en-delayed", "trtol7"))  # NOT-RUN is not evidence
+
+    def test_a_combo_the_run_did_not_collect_comes_from_the_record_and_nothing_else_does(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            d = build / "run" / "en-delayed__reltol2e-4"
+            d.mkdir(parents=True)
+            (d / "report.json").write_text(json.dumps({"environment": {"remote": {}}, "corners": []}))
+            res = rss.load_results(build / "run", {"record": REUSE, "doc": self.DOC})
+            self.assertEqual(res["en-delayed__base"]["reused_from"], REUSE)
+            self.assertEqual(res["en-delayed__base"]["points"]["tt_27c_3.30v"]["status"], "pass")
+            self.assertEqual(res["en-delayed__reltol2e-4"]["points"]["tt_27c_3.30v"]["status"], "missing")  # the run's own (empty) report wins
+            self.assertNotIn("reused_from", res["en-delayed__reltol2e-4"])
+            self.assertEqual(res["en-delayed__trtol7"]["report"], None)  # neither the run nor the record ran it
+            self.assertEqual(res["en-high__base"]["report"], None)
+            self.assertEqual(rss.load_results(build / "run")["en-delayed__base"]["report"], None)  # no --reuse: as before
+
+    def test_the_reused_jobs_are_not_counted_as_this_record_s_fleet_pdk_evidence(self):
+        own = {"report": {"environment": {"remote": {"worker_environment": {"pdk": {"stamp_text": "open_pdks " + "a" * 40}}}}}}
+        reused = rss.reused_entry(self.DOC, REUSE, "en-delayed", "base")
+        fleet = {"runner_klt_version": "0.10.0", "client_klt_version": "0.10.0"}
+        summary = {c: {"status": "ran", "fleet": dict(fleet), "ngspice_engine_version": "47"} for c in ("en-delayed__reltol2e-4", "en-delayed__base")}
+        prov = rss.observed_provenance(summary, {"en-delayed__reltol2e-4": own, "en-delayed__base": reused},
+                                       {"open_pdks_commit": "a" * 40, "ngspice_lib": "x"})
+        self.assertEqual((prov["fleet_pdk_jobs"], prov["fleet_pdk_reporting"], prov["fleet_matches_pin"]), (1, 1, "match"))
+
+    def test_reuse_refuses_a_record_that_is_not_like_for_like(self):
+        import copy
+        with tempfile.TemporaryDirectory() as tmp:
+            old, rss.SIM_DIR = rss.SIM_DIR, Path(tmp)
+            self.addCleanup(setattr, rss, "SIM_DIR", old)
+            (rss.SIM_DIR / rss.SLUG / "records").mkdir(parents=True)
+            def put(doc, rid="r"):
+                (rss.SIM_DIR / rss.SLUG / "records" / f"{rid}.json").write_text(json.dumps(doc))
+                return rss.load_reuse(rid, {"snapshot": "20261010-200708-47b96e5"})
+            self.assertEqual(put(self.DOC)["record"], "r")
+            for path, val in (("windows", {}), ("variants", {}), ("dut", {"snapshot": "other"})):
+                doc = copy.deepcopy(self.DOC)
+                doc[path] = val
+                with self.assertRaises(SystemExit):
+                    put(doc)
+
+    def test_the_reused_deck_is_the_one_that_ran_and_a_live_difference_refuses(self):
+        reuse = {"record": REUSE}
+        ran = rss.build_netlist("en-delayed", "base", rss.dut_from_snapshot("20261010-200708-47b96e5"))
+        got, same = rss.reused_deck(reuse, "en-delayed__base", ran)
+        self.assertEqual((got, same), (ran, True))
+        commented = ran.replace("* Same circuit", "* A changed comment\n* Same circuit", 1)
+        got, same = rss.reused_deck(reuse, "en-delayed__base", commented)
+        self.assertEqual((got, same), (ran, False))
+        with self.assertRaises(SystemExit):
+            rss.reused_deck(reuse, "en-delayed__base", ran.replace(".param tramp=0.0001", ".param tramp=0.0002"))
+        with mock.patch.object(rss, "SIM_DIR", Path(tempfile.mkdtemp())):
+            with self.assertRaises(FileNotFoundError):  # no committed deck for that combo: nothing is invented
+                rss.reused_deck(reuse, "en-delayed__base", ran)
+
+
+class RecordWithReuseTest(unittest.TestCase):
+    """`record --reuse` end to end on a tree of committed evidence: two collected combos, eight reused, ten accounted for."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        real = rss.REPO_ROOT
+        root = Path(tmp.name)
+        self.exp = root / "sim" / rss.SLUG
+        self.exp.mkdir(parents=True)
+        for sub in ("records", "netlist-snapshots"):
+            shutil.copytree(real / "sim" / rss.SLUG / sub, self.exp / sub)
+        for rel in ("design", "sim/temp-core-startup", "sim/temp-core-startup-en-delayed"):
+            (root / rel).symlink_to(real / rel)
+        self.build = root / "build"
+        for name, val in (("BUILD", self.build), ("SIM_DIR", root / "sim"), ("REPO_ROOT", root)):
+            self.addCleanup(setattr, rss, name, getattr(rss, name))
+            setattr(rss, name, val)
+
+    def _run(self, wavevec):
+        run = self.build / "gap-run"
+        run.mkdir(parents=True)
+        _, info = rss.dut_from_snapshot("20261010-200708-47b96e5")
+        submitted = [{"combo": c, "exit": 0, "status": "pass", "waveform_vectors": wavevec} for c in GAP_COMBOS]
+        (run / "run.json").write_text(json.dumps({"run_id": "gap-run", "klt_client": "klt 0.10.8", "klt_sim_backend_env": "batch",
+                                                  "git": {"sha": "abc1234", "branch": "b", "dirty": False}, "dut": info,
+                                                  "combos": [["en-delayed", v] for v in ("trtol7", "reltol2e-4")], "submit_results": submitted}))
+        for combo in GAP_COMBOS:
+            d = run / combo
+            d.mkdir()
+            (d / "netlist.spice").write_text(rss.build_netlist("en-delayed", combo.split("__")[1], rss.dut_from_snapshot(info["snapshot"])))
+            corners = []
+            for proc, ptat, isup in (("tt", 1.4, 7e-06), ("ss", 3.6, -2e-3)):
+                cid = f"{proc}_27c_3.30v"
+                w = d / f"{cid}.json"
+                rss.sim_common.write_wave_fixture(w, wave_doc(ptat=ptat, isup=isup))
+                corners.append({"process": proc, "temperature_c": 27, "supply_v": {"vset": 3.3}, "status": "pass",
+                                "artifacts": {"waveform": str(w), "raw_bytes": 1, "log": None, "deck": None}})
+            (d / "report.json").write_text(json.dumps({"environment": {
+                "engine_version": "47", "remote": {"job_id": f"klt-sim-{combo[-6:]}", "instance_type": "m6i.4xlarge", "lifecycle": "spot",
+                                                    "runner_klt_version": "0.10.0", "client_klt_version": "0.10.8",
+                                                    "worker_environment": {"pdk": {"stamp_text": "open_pdks " + "f" * 40}}}},
+                "corners": corners}))
+        return run
+
+    def _record(self, run, rid_of_run="gap-run"):
+        class Pdk:
+            variant, installed_commit, matches_pin = "sky130A", "f" * 40, True
+            pin = {"open_pdks_commit": "f" * 40, "ngspice_lib": "lib"}
+        with mock.patch.object(rss.evidence_store, "preflight_or_exit"), \
+             mock.patch.object(rss.evidence_store, "stage_dir_for", side_effect=lambda s, r: self.build / "stage" / r), \
+             mock.patch.object(rss.evidence_store, "manifest_path", side_effect=lambda s, r: self.build / "manifest" / f"{r}.json"), \
+             mock.patch.object(rss.evidence_store, "store_or_exit", return_value=(None, None)), \
+             mock.patch.object(rss.cr, "resolve_pdk", return_value=Pdk()), mock.patch.object(rss.cr, "load_pin", return_value=Pdk.pin), \
+             mock.patch.object(rss.cr, "default_author", return_value="tester"), \
+             mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(rss.cmd_record(mock.Mock(run_id=rid_of_run, supersedes=REUSE, reuse=REUSE)), 0)
+            return out.getvalue().strip()
+
+    def test_ten_combos_are_accounted_for_and_the_eight_reused_ones_say_so(self):
+        rid = self._record(self._run(list(rss.DEFAULT_WAVEFORM_VECTORS)))
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        ran = [c for c, s in rec["summary"].items() if s["status"] == "ran"]
+        self.assertEqual(len(ran), 10)
+        self.assertEqual(rec["not_run_combos"], [])
+        self.assertEqual(sorted(rec["reuse"]["combos"]), sorted(c for c in ran if c not in GAP_COMBOS))
+        self.assertEqual(rec["reuse"]["n_points"], 8 * 45)
+        self.assertEqual(rec["reuse"]["fleet_matches_pin"], "match")
+        self.assertEqual(rec["pdk"]["fleet_pdk_jobs"], 2)  # only this run's two jobs carry a stamp this record read
+        self.assertEqual(rec["pdk"]["reused_fleet_pdk"]["fleet_pdk_jobs"], 9)  # the nine of the reused record are its statement
+        for c in rec["reuse"]["combos"]:
+            self.assertEqual(rec["summary"][c]["reused_from"], REUSE)
+            self.assertEqual(rec["all_failures"][0].get("reused_from"), REUSE)  # a reused failure is marked where it is listed too
+        for c in GAP_COMBOS:
+            self.assertNotIn("reused_from", rec["summary"][c])
+            self.assertEqual(rec["summary"][c]["waveform_vectors"], rss.DEFAULT_WAVEFORM_VECTORS)
+            self.assertEqual(len(rec["summary"][c]["points"]), 45)  # 2 graded + 43 `missing`: the run's own rows are not padded from the record
+        self.assertEqual(sorted(rec["bounded_waveforms"]["sampling"]), sorted(GAP_COMBOS))
+        six = rec["six_points"]["en-delayed:tt_125c_3.63v"]
+        # the two gap combos report only their own two synthetic rows: a corner they omit is `missing`, never padded from the record
+        self.assertEqual({v: (g or {}).get("status") for v, g in six["variants"].items()},
+                         {"base": "pass", "trtol7": "missing", "reltol2e-4": "missing", "ramp1u": "pass", "ramp2m": "pass"})
+        self.assertEqual(six["variants"]["base"]["reused_from"], REUSE)
+        md = (self.exp / "records" / f"{rid}.md").read_text()
+        self.assertIn("grades reused from `" + REUSE + "`", md)
+        self.assertIn("## Bounded waveform artifacts and sampling", md)
+        self.assertIn("this record's own jobs: ", md)
+        self.assertEqual(len(list((self.exp / "netlist-snapshots" / rid).glob("*.spice"))), 10)  # every combo's deck, copied or collected
+        self.assertTrue(all(rec["reuse"]["decks_identical_to_current_generator"].values()))
+
+    def test_without_bounding_and_without_reuse_the_record_is_as_before(self):
+        rid = self._record(self._run([]))
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        self.assertEqual(rec["bounded_waveforms"], {"combos": {}, "sampling": {}})
+        self.assertNotIn("## Bounded waveform artifacts", (self.exp / "records" / f"{rid}.md").read_text())
 
 
 if __name__ == "__main__":

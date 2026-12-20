@@ -360,16 +360,16 @@ def reversals(t, xs, t_from, eps):
 
 def wave_shape(wave, variant):
     """How a saved waveform sampled its own run: the row count, the smallest timestep and where it fell, and how
-    the rows and the three loop nodes behave in the deck's three phases -- the supply ramp, the EN release
-    (ten_start..ten_end of this variant's ramp) and the settled remainder.  This is the evidence behind a
-    "chattering or numerical artifact" reading; it grades nothing."""
+    the rows and the three loop nodes behave across the deck's phases -- the supply ramp (to `tramp`), the supply
+    up with EN still low, the EN release (ten_start..ten_end after this variant's ramp) and the settled remainder.
+    This is the evidence behind a "chattering or numerical artifact" reading; it grades nothing."""
     t = wave["time"]
     tramp = VARIANTS[variant][1]
     en0, en1 = tramp + 200e-6, tramp + 250e-6
     dts = [t[i] - t[i - 1] for i in range(1, len(t))]
     i_min = min(range(len(dts)), key=dts.__getitem__) if dts else None
-    rows = {"ramp": sum(1 for x in t if x <= tramp), "en_release": sum(1 for x in t if en0 < x <= en1),
-            "settled": sum(1 for x in t if x > en1)}
+    rows = {"ramp": sum(1 for x in t if x <= tramp), "en_low": sum(1 for x in t if tramp < x <= en0),
+            "en_release": sum(1 for x in t if en0 < x <= en1), "settled": sum(1 for x in t if x > en1)}
     nodes = {}
     for key, sig in (("ptat", "v(ptat)"), ("na", "v(xdut.na)"), ("nb", "v(xdut.nb)")):
         xs = [x for x, tt in zip(wave[sig], t) if tt > en1]
@@ -619,7 +619,8 @@ def verdict_for_point(cid, scen, res, ctx=None):
                + ". The original non-physical landing did not recur at this point, so the artifact explanation is NOT demonstrated at this point itself. "
                "What supports it is limited to " + mtx + ". Caveat: " + base_caveat(res) + ". No real failure was observed here")
     return {"verdict": v, "why": why, "n_variants_run": len(ran), "n_pass": len(passes), "ptat_spread_across_passing_V": spread,
-            "variants": {k: (None if g is None else {"status": g["status"], **({"m": g["m"]} if "m" in g else {"reason": g.get("reason")})})
+            "variants": {k: (None if g is None else {"status": g["status"], **({"m": g["m"]} if "m" in g else {"reason": g.get("reason")}),
+                                                     **({"reused_from": g["reused_from"]} if g.get("reused_from") else {})})
                          for k, g in rows.items()}}
 
 
@@ -706,7 +707,8 @@ def load_reuse(record_id, dut_info):
     doc = json.loads((SIM_DIR / SLUG / "records" / f"{record_id}.json").read_text())
     variants = {k: {"options": v[0], "tramp_s": v[1]} for k, v in VARIANTS.items()}
     same_dut = (doc.get("dut") or {}).get("snapshot") == (dut_info or {}).get("snapshot")
-    if doc.get("windows") != WINDOWS or doc.get("variants") != variants or not same_dut:
+    # the twin's windows come back from JSON with lists where WINDOWS holds tuples: compare like with like
+    if doc.get("windows") != {k: list(v) for k, v in WINDOWS.items()} or doc.get("variants") != variants or not same_dut:
         raise SystemExit(f"record {record_id} is not a like-for-like source: windows, variants or DUT snapshot differ from this run")
     return {"record": record_id, "doc": doc}
 
@@ -756,7 +758,6 @@ def store_traces(cdir, combo, ent, wavevec, run_dir):
     >= 1 mV or the supply current by >= 1 uA, every 1 us otherwise, first and last always."""
     if not wavevec:
         return
-    names = TRACE_SIGNALS + WAVE_SIGNALS
     th = {"v(ptat)": 1e-3, "v(ctat)": 1e-3, "v(xdut.na)": 1e-3, "v(xdut.nb)": 1e-3, "i(bvdd)": 1e-6}
     for c in ent["report"]["corners"]:
         cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
@@ -765,6 +766,7 @@ def store_traces(cdir, combo, ent, wavevec, run_dir):
         if cid not in ent["points"] or "m" not in ent["points"][cid] or not wave or not Path(wave).is_file():
             continue
         w = sim_common.load_wave(wave)
+        names = [n for n in wavevec if n in w]  # what this artifact actually carries
         cols = [w["time"], *[w[n] for n in names]]
         sim_common.write_gz_rows(cdir / combo / f"{cid}.trace.csv.gz", ",".join(["time", *names]),
                                  sim_common.decimate(cols, 1e-6, [None, *[th.get(n) for n in names]]))
@@ -1057,7 +1059,8 @@ def cmd_record(args):
     L += ["## Links", "", f"- driver: `sim/{SLUG}/run_solver_sweep.py`; json twin `records/{rid}.json`; netlists `netlist-snapshots/{rid}/`",
           (f"- per-point logs are in the fleet artifact store as `<scenario>__<variant>/<corner>.log`: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-point logs were produced (every combo was refused), so this record has no artifact manifest"),
-          (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`: time, {', '.join(TRACE_SIGNALS + WAVE_SIGNALS)}) are in the same store, under the same manifest"
+          (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`: time, "
+           f"{', '.join(sorted({n for v in rec['bounded_waveforms']['combos'].values() for n in v}))}) are in the same store, under the same manifest"
            if bounded else "- no bounded waveform artifact was requested for this record's own jobs"),
           (f"- reused record `{reuse['record']}`: `{rec['links']['reused_record']}`, decks under `{rec['links']['reused_netlist_snapshots']}`, its per-point evidence under `{rec['links']['reused_artifact_manifest']}`"
            if reuse_block else "- no grade in this record is reused from another record"),
@@ -1086,15 +1089,15 @@ def sampling_lines(bounded, reuse_block):
          "(`waveform.raw.json`); the full `save all` rawfile of such a corner ran to gigabytes and was never converted. "
          "The saved set, the solver `.options`, the `.tran` card and the grading windows are those of the other combos: "
          "the bound changes what is exported, not what is solved. `rows` is the number of saved samples; `min dt` the "
-         "smallest timestep and `at` when it fell; the phase columns count rows in the supply ramp, in the EN release "
-         "window (ten_start..ten_end of the variant's ramp; the same time band for EN-high) and after it; `rev` counts "
+         "smallest timestep and `at` when it fell; the phase columns count rows in the supply ramp, with the supply up and EN "
+         "still low, in the EN release window (ten_start..ten_end after the variant's ramp; the same time bands for EN-high) and after it; `rev` counts "
          "how often a loop node turns back on itself after the EN release with both legs longer than `eps` (1e-6 of the "
          "node's largest magnitude), and `span` its range there. A chattering node reverses nearly once per row with a "
          "span of millivolts or more; a settling one a few times; a flat one not at all.", ""]
     for combo in combos:
         pts = bounded["sampling"].get(combo, {})
         L += [f"### `{combo}`", "", f"- waveform vectors: {', '.join(f'`{v}`' for v in combos[combo])}", "",
-              "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) |",
+              "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) |",
               "|---|---|---:|---:|---:|---|---|---|---|"]
         for cid, e in sorted(pts.items()):
             s = e["shape"]
@@ -1102,7 +1105,7 @@ def sampling_lines(bounded, reuse_block):
             nd = s["loop_nodes_after_en_release"]
             rev = [f"{nd[k]['reversals_after_en_release']} ({nd[k]['span_after_en_release']:.3g})" if k in nd else "n/a" for k in ("ptat", "na", "nb")]
             L.append(f"| `{cid}` | {e['status']} | {s['n_rows']} | {s['min_dt']:.3g} | {s['min_dt_at']:.3g} | "
-                     f"{r['ramp']} / {r['en_release']} / {r['settled']} | " + " | ".join(rev) + " |")
+                     f"{r['ramp']} / {r['en_low']} / {r['en_release']} / {r['settled']} | " + " | ".join(rev) + " |")
         L += ["", "| corner | final ptat / ctat / na / nb (V) | final isup (A) | final bias_ok (V) | 1 ms earlier ptat / ctat / na / nb (V) | 1 ms earlier isup (A) / bias_ok (V) |",
               "|---|---|---:|---:|---|---|"]
         for cid, e in sorted(pts.items()):
