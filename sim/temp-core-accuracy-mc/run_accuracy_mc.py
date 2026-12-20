@@ -371,11 +371,19 @@ def verify_archived_decks(run_dir, snapshot_record, terms, variant="baseline"):
     """
     checked = 0
     for term, proc in run_units(terms):
-        nl = unit_dir(run_dir, term, proc) / "netlist.spice"
+        d = unit_dir(run_dir, term, proc)
+        nl = d / "netlist.spice"
         if not nl.is_file():
+            # A genuinely unrun unit (never submitted, nothing to grade) has no deck and no report.  A unit with a
+            # usable report was graded, so its deck must be there to be verified; a report without one is refused.
+            rp = d / "report.json"
+            if rp.is_file() and rp.read_text().strip():
+                raise SystemExit(f"unit {snapshot_tag(term, proc)} under {run_dir} has a report but no netlist.spice: "
+                                 f"its deck cannot be verified against record {snapshot_record}; refusing to grade it")
             continue
-        ran = nl.read_text()
-        if ran != archived_deck(snapshot_record, term, proc, variant) or sim_common.scrub(ran, run_dir, REPO_ROOT) != ran:
+        ran = nl.read_bytes()
+        want = archived_deck(snapshot_record, term, proc, variant)
+        if ran != want.encode() or sim_common.scrub(ran.decode(errors="surrogateescape"), run_dir, REPO_ROOT).encode(errors="surrogateescape") != ran:
             raise SystemExit(f"run deck {nl} is not record {snapshot_record}'s committed deck byte for byte; "
                              "refusing to attribute it to that record")
         checked += 1
@@ -738,6 +746,7 @@ def term_summary(an, sig="ptat"):
         out[mode] = {"worst_corner": {"corner": f"{wk[0]}_{wk[1]:.2f}V", "k3sd": rows[wk][0], "at_T": rows[wk][1]},
                      "tt_3p30": ({"k3sd": rows[("tt", 3.3)][0], "at_T": rows[("tt", 3.3)][1]} if ("tt", 3.3) in rows else None),
                      "pooled_k3sd_by_T": pooled, "pooled_worst": max(pooled.values()),
+                     "n_corners_contributing": len(rows), "n_corners": len(an),
                      "n_valid": sum(an[k]["n_valid"] for k in an), "n_total": sum(an[k]["n_total"] for k in an)}
     return out
 
@@ -816,7 +825,25 @@ def pdk_block(pdk, prov):
             "fleet_models_lib_comparison": prov["fleet_models_lib_comparison"],
             "fleet_models_lib_jobs": prov["fleet_models_lib_jobs"],
             "fleet_models_lib_reporting": prov["fleet_models_lib_reporting"],
-            "fleet_runner_models_lib_sha256": prov["fleet_runner_models_lib_sha256"]}
+            "fleet_runner_models_lib_sha256": prov["fleet_runner_models_lib_sha256"],
+            "fleet_runner_models_lib_hash_reporting": prov["fleet_runner_models_lib_hash_reporting"]}
+
+
+def _json_safe(x):
+    """The twin with every non-finite float (`nan`, `inf`) replaced by None: an unavailable value is `null`, never the
+    bare `NaN` token Python emits and strict parsers (Node's JSON.parse) reject."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _json_safe(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_json_safe(v) for v in x]
+    return x
+
+
+def dump_twin(rec):
+    """Serialise a record twin as strict JSON; `allow_nan=False` makes any non-finite value that escaped `_json_safe` a hard error."""
+    return json.dumps(_json_safe(rec), indent=2, default=str, allow_nan=False) + "\n"
 
 
 def read_record_twin(rec_dir, record_id):
@@ -933,12 +960,16 @@ def render_successor_paragraph(rec, inputs, n_jobs):
     if old.get("same_fleet_outputs"):
         text = (f" This is a **re-grade of the same fleet outputs** (run id `{rec['run_id']}`, the same {n_jobs} fleet job ids listed above); "
                 "**no new simulation was run**. ")
-        if BRANCH_GUARD not in (old.get("guards") or {}):
+        if old.get("guards") and BRANCH_GUARD not in old["guards"]:
             return head + text + ("The only change is the analysis: the branch-consistency guard above was added because the superseded "
                                   "record's guards (absolute windows plus PTAT monotonicity over three points) could not see a "
                                   "single-temperature jump to another DC solution, and one such sample set its 1-point-trim headline. "
                                   "The headline is reported below with and without the newly excluded samples.")
         was = (old.get("graded_at_git") or old.get("git") or {}).get("sha")
+        if not old.get("guards"):
+            return head + text + ("The superseded record's twin carries no guard set, so this record does not state what changed in "
+                                  "the analysis beyond the grading commits "
+                                  f"(`{was}` then, `{rec['graded_at_git']['sha']}` now).")
         return head + text + (f"The only change is the analysis code (`{was}` then, `{rec['graded_at_git']['sha']}` now); "
                               "the headline is reported below with and without the branch-consistency guard.")
     text = (f" This is a **new fleet run**, not a re-grade: run id `{rec['run_id']}` against the superseded record's "
@@ -1092,7 +1123,7 @@ def cmd_record(args):
             "archived_netlist": archived_block(archived, decks_verified)}
     if rec["archived_netlist"]:
         rec["links"]["archived_netlist"] = rec["archived_netlist"]["snapshot"]
-    (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
+    (rec_dir / "records" / f"{rid}.json").write_text(dump_twin(rec))
     (rec_dir / "records" / f"{rid}.md").write_text(render_md(rec, anal, pdk, prov) + "\n")
     print(rid)
     return 0
@@ -1116,16 +1147,35 @@ def fleet_job_fields(remote):
 def models_lib_evidence(prov):
     """The evidence tail of the PDK sentence, about the model library the RUNNER loaded.
 
-    klt's runner-vs-client library comparison when the runners made one (`models_lib_comparison` on the
-    report, with the runner's own hash beside it), else the honest negative: a commit match says nothing
-    about the library, and a record must not claim evidence it does not have -- nor deny evidence it does.
+    Rendered only from what the reports carried: how many jobs gave a runner-side library hash, how many
+    gave klt's runner-vs-client comparison, and the comparison outcome(s) observed.  A job with neither is
+    not described as having hashed or compared anything; with no job reporting either, the honest negative.
     """
-    if not prov["fleet_models_lib_reporting"]:
+    n, cmp_n, hash_n = prov["fleet_models_lib_jobs"], prov["fleet_models_lib_reporting"], prov.get("fleet_runner_models_lib_hash_reporting", 0)
+    if not cmp_n and not hash_n:
         return "this record has no evidence on the runner's model library itself"
-    return (f"the runners also hashed the model library they loaded and klt compared it with the client's: "
-            f"`{prov['fleet_models_lib_comparison']}` on {prov['fleet_models_lib_reporting']} of "
-            f"{prov['fleet_models_lib_jobs']} fleet jobs (`runner_pdk`, `models_lib_comparison` and "
-            "`runner_models_lib_sha256` per job in the twin)")
+    parts = []
+    if hash_n:
+        parts.append(f"{hash_n} of {n} fleet jobs reported the runner's own hash of the model library it loaded")
+    else:
+        parts.append(f"no fleet job reported a runner-side hash of the model library (0 of {n})")
+    if cmp_n:
+        parts.append(f"klt's runner-vs-client library comparison was reported on {cmp_n} of {n} fleet jobs: `{prov['fleet_models_lib_comparison']}`")
+    else:
+        parts.append(f"klt reported no runner-vs-client library comparison (0 of {n})")
+    return "; ".join(parts) + " (`runner_pdk`, `models_lib_comparison` and `runner_models_lib_sha256` per job in the twin)"
+
+
+def fleet_pdk_sentence(prov, tail):
+    """`sim_common.fleet_pdk_sentence()` for this runner's header lines.  The shared text says the only library hash a
+    report carries is the client-scope one; when the runners reported their own, that sentence would contradict the
+    evidence tail beside it, so it is narrowed to the report-level hash it describes."""
+    sent = sim_common.fleet_pdk_sentence(prov, tail, mid_sentence=True)
+    if prov.get("fleet_runner_models_lib_hash_reporting"):
+        shared = "and the only model-library hash a klt report carries (`environment.models_lib_sha256`) is client-scope"
+        assert shared in sent, "shared PIN_COMMIT_LIMIT wording changed"
+        sent = sent.replace(shared, "and the report-level hash (`environment.models_lib_sha256`) is client-scope")
+    return sent
 
 
 def observed_provenance(ents, pin):
@@ -1164,7 +1214,8 @@ def observed_provenance(ents, pin):
             "fleet_models_lib_comparison": jv(comparisons, "status"),
             "fleet_models_lib_jobs": len(comparisons),
             "fleet_models_lib_reporting": sum(1 for c in comparisons if c.get("status")),
-            "fleet_runner_models_lib_sha256": jv(jobs, "runner_models_lib_sha256")}
+            "fleet_runner_models_lib_sha256": jv(jobs, "runner_models_lib_sha256"),
+            "fleet_runner_models_lib_hash_reporting": sum(1 for j in jobs if (j or {}).get("runner_models_lib_sha256"))}
 
 
 def render_pdk_tools_lines(rec, pdk, prov, fleet):
@@ -1191,7 +1242,7 @@ def render_pdk_tools_lines(rec, pdk, prov, fleet):
         f"- **PDK**: {pdk.variant} @ open_pdks `{pdk.installed_commit}` ({sim_common.pin_state(pdk.matches_pin)}) on the host"
         f" that wrote this record, models `{pdk.pin['ngspice_lib']}` (`_mm` sections for"
         " mismatch); "
-        + sim_common.fleet_pdk_sentence(prov, models_lib_evidence(prov), mid_sentence=True),
+        + fleet_pdk_sentence(prov, models_lib_evidence(prov)),
         f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; fleet engine"
         f" {prov['fleet_engine']}{engine_note}; fleet jobs: {jobs}",
     ]
@@ -1228,7 +1279,9 @@ def render_md(rec, anal, pdk, prov):
     L += ["## Headline (PTAT-referred temperature error, 3 sigma, degC)", ""]
     if "all" in summ and summ["all"]["untrimmed"]:
         a = summ["all"]
-        L += ["| | worst corner (of 15) | tt / 3.30 V | RMS-pooled over the 15 corners |", "|---|---|---|---|"]
+        nc = a["untrimmed"]["n_corners_contributing"]
+        which = f"{nc} contributing corners" if nc == len(GRID) else f"{nc} contributing corners (of {len(GRID)}; the rest had no valid sample)"
+        L += [f"| | worst corner (of {nc}) | tt / 3.30 V | RMS-pooled over the {which} |", "|---|---|---|---|"]
         for mode, name in (("untrimmed", "untrimmed (worst of -40/27/125 C)"), ("trim1", "1-point 27 C trim (worst of -40/125 C)")):
             m = a[mode]
             tt = m["tt_3p30"]
@@ -1536,7 +1589,7 @@ def cmd_compare(args):
            "superseded": successor_summary(rec_dir, superseded, args.run_id), "archived_netlist": archived_rec}
     if rec["archived_netlist"]:
         rec["links"]["archived_netlist"] = rec["archived_netlist"]["snapshot"]
-    (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
+    (rec_dir / "records" / f"{rid}.json").write_text(dump_twin(rec))
     (rec_dir / "records" / f"{rid}.md").write_text(render_compare_md(rec, graded, variant, guards, cmp_rows, head, pdk, prov) + "\n")
     print(rid)
     return 0
@@ -1570,7 +1623,7 @@ def render_compare_md(rec, graded, variant, guards, cmp_rows, head, pdk, prov):
          *([netlist_source_line(rec)] if rec.get("archived_netlist") else []),
          f"- **PDK**: {pdk.variant} @ open_pdks `{pdk.installed_commit}` ({sim_common.pin_state(pdk.matches_pin)}) on the host that wrote this record; "
          f"baseline and variant ran in ONE run (`{rec['run_id']}`); "
-         + sim_common.fleet_pdk_sentence(prov, models_lib_evidence(prov), mid_sentence=True)
+         + fleet_pdk_sentence(prov, models_lib_evidence(prov))
          + f" The 2026-10-11 record `{DR007_RECORD}` was made under `c6d73a3` and is NOT the baseline here.",
          f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; `batch.capacity_wait_s` {rec['capacity_wait_s']}; fleet engine {prov['fleet_engine']}",
          "- **Fleet jobs**: " + "; ".join(f"{n}/{t}[{k}]={j['job_id']}" for n, ft in rec["fleet"].items() for t, f in ft.items() for k, j in f["jobs"].items()),

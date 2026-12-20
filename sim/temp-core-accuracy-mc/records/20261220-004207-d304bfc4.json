@@ -13181,7 +13181,8 @@
     "fleet_models_lib_comparison": "match",
     "fleet_models_lib_jobs": 36,
     "fleet_models_lib_reporting": 36,
-    "fleet_runner_models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84"
+    "fleet_runner_models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "fleet_runner_models_lib_hash_reporting": 36
   },
   "superseded": {
     "record_id": "20261011-165907-69d13ac",

@@ -512,10 +512,12 @@ class RecordPdkBlockTest(_Bench):
                                "fleet_pdk": ON_PIN, "fleet_pdk_jobs": 6, "fleet_pdk_reporting": 6, "fleet_matches_pin": "match",
                                "fleet_engine": "ngspice-47", "fleet_engine_jobs": 6, "fleet_engine_reporting": 6,
                                "fleet_models_lib_comparison": "match", "fleet_models_lib_jobs": 6,
-                               "fleet_models_lib_reporting": 6, "fleet_runner_models_lib_sha256": "ab" * 32})
+                               "fleet_models_lib_reporting": 6, "fleet_runner_models_lib_sha256": "ab" * 32,
+                               "fleet_runner_models_lib_hash_reporting": 6})
         md = (b / "sim" / ram.SLUG / "records" / f"{RID}.md").read_text()
         pdk_line = next(ln for ln in md.splitlines() if ln.startswith("- **PDK**:"))
-        self.assertIn("the runners also hashed the model library they loaded and klt compared it with the client's: `match` on 6 of 6 fleet jobs", pdk_line)
+        self.assertIn("6 of 6 fleet jobs reported the runner's own hash of the model library it loaded; klt's runner-vs-client library comparison was reported on 6 of 6 fleet jobs: `match`", pdk_line)
+        self.assertNotIn("the only model-library hash a klt report carries", pdk_line)
         self.assertNotIn("no evidence on the runner's model library", pdk_line)
 
     def test_each_fleet_job_keeps_its_own_runner_stamp_in_the_twin(self):
@@ -622,7 +624,7 @@ class CompareSuccessorTest(_Bench):
         self.assertIn("is NOT the baseline here", pdk_line)
         self.assertNotIn("under this pin", pdk_line)
         self.assertIn("That hash on its own is not evidence about the runner's library", text)
-        self.assertIn("klt compared it with the client's: `match` on 22 of 22 fleet jobs", pdk_line)
+        self.assertIn("22 of 22 fleet jobs reported the runner's own hash of the model library it loaded; klt's runner-vs-client library comparison was reported on 22 of 22 fleet jobs: `match`", pdk_line)
         self.assertNotIn("resolves to the pinned open_pdks version", text)
         self.assertIn("fleet engine ngspice-47", next(ln for ln in text.splitlines() if ln.startswith("- **Tools**:")))
         self.assertEqual(len(list((self.b / "store" / "stage" / ram.SLUG / RID / "baseline" / "fleet-reports").iterdir())), 11)
@@ -655,6 +657,62 @@ class CompareSuccessorTest(_Bench):
         refuse(lambda: self.compare(supersedes=OLD), "run deck", "mirror-degen/mirror/ff/netlist.spice")
         js, md = self.twins()
         self.assertFalse(js.exists() or md.exists())
+
+    def test_a_graded_unit_whose_deck_was_moved_aside_refuses(self):
+        (self.b / "build" / "run1" / "mirror-degen" / "mirror" / "ff" / "netlist.spice").unlink()
+        refuse(lambda: self.compare(supersedes=OLD), "has a report but no netlist.spice", "mirror.ff")
+        js, md = self.twins()
+        self.assertFalse(js.exists() or md.exists())
+
+    def test_a_unit_never_run_has_no_report_and_no_deck_and_is_not_refused(self):
+        import shutil as _sh
+        _sh.rmtree(self.b / "build" / "run1" / "mirror-degen" / "mirror" / "ff")
+        self.assertEqual(self.compare(supersedes=OLD)[0], 0)
+        self.assertEqual(json.loads(self.twins()[0].read_text())["archived_netlist"]["decks_verified"], {"baseline": 11, "mirror-degen": 10})
+
+    def test_a_line_ending_change_is_not_byte_identical(self):
+        p = self.b / "build" / "run1" / "mirror-degen" / "mirror" / "ff" / "netlist.spice"
+        p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))
+        refuse(lambda: self.compare(supersedes=OLD), "byte for byte")
+
+    def test_a_regrade_of_a_twin_without_guards_makes_no_branch_guard_claim(self):
+        text = SuccessorParagraphTest.record(self, self.old_no_guards(), run_id="run1")
+        self.assertNotIn("branch-consistency guard above was added", text)
+        self.assertNotIn("with and without the branch-consistency guard", text)
+        self.assertIn("carries no guard set", text)
+
+    def old_no_guards(self):
+        o = SuccessorParagraphTest.old(self, "run1")
+        o.pop("guards")
+        return o
+
+    def test_the_comparison_twin_is_strict_json_with_unavailable_values_null(self):
+        def strict(txt):
+            def bad(c):
+                raise ValueError(c)
+            return json.loads(txt, parse_constant=bad)
+        out = ram.dump_twin({"a": float("nan"), "b": [float("inf"), 1.5], "c": {"d": (float("-inf"),)}})
+        self.assertEqual(strict(out), {"a": None, "b": [None, 1.5], "c": {"d": [None]}})
+        self.assertNotIn("NaN", out)
+        self.compare(supersedes=OLD)
+        strict(self.twins()[0].read_text())
+
+    def test_the_pdk_evidence_is_rendered_only_from_the_observed_fields(self):
+        prov = {"fleet_models_lib_jobs": 22, "fleet_models_lib_reporting": 0, "fleet_models_lib_comparison": "unknown",
+                "fleet_runner_models_lib_hash_reporting": 0}
+        self.assertIn("no evidence on the runner's model library", ram.models_lib_evidence(prov))
+        prov.update(fleet_models_lib_reporting=22, fleet_models_lib_comparison="not_comparable")
+        txt = ram.models_lib_evidence(prov)
+        self.assertIn("no fleet job reported a runner-side hash of the model library (0 of 22)", txt)
+        self.assertIn("`not_comparable`", txt)
+        self.assertNotIn("also hashed", txt)
+
+    def test_the_headline_names_the_corners_that_contributed(self):
+        an = {(p, v): {"n_valid": 0 if (p, v) == ("tt", 3.63) else 5, "n_total": 5, "stats": {}} for p, v in ram.GRID}
+        for k, cs in an.items():
+            cs["stats"] = {("ptat", m, t): {"k3sd": 1.0, "sd": 1.0} for m, ts in (("untrimmed", ram.TEMPS), ("trim1", [ram.T_LO, ram.T_HI])) for t in ts}
+        out = ram.term_summary(an)["untrimmed"]
+        self.assertEqual((out["n_corners_contributing"], out["n_corners"]), (14, 15))
 
     def test_two_decks_from_two_sources_cannot_be_one_record(self):
         p = self.b / "build" / "run1" / "mirror-degen" / "run.json"
