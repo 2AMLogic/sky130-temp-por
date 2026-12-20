@@ -72,7 +72,7 @@ END_NODES = (
 )
 CONTEXT_RATES = (1000000.0, 500000.0, 100000.0)
 DIVERGENCE_ENGINES = ("ng46", "ng47")
-CORRECTABLE_SOURCE = "20261220-164824-bfde6b0e-release-delay-diagnosis"  # the one fleet record `correct` has a correction text for
+CORRECTABLE_SOURCE = "20261220-173208-069aeb42-release-delay-diagnosis"  # the one fleet record `correct` has a correction text for
 LOCAL_RECORD = "20261220-134056-ad79c95a-release-delay-diagnosis"  # the record whose local cells ran the ng46 rebuild
 
 
@@ -1449,11 +1449,11 @@ def cmd_correct(args) -> int:
                 "claim": fill_claim(d["claim"], rec["cases"], cmp), "disclosure": fill_claim(d["disclosure"], rec["cases"], cmp),
                 "absent_coverage": d["absent_coverage"], "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
                 "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "backend": observed_backend(rec["cases"]), "engines": engine_summary(man, rec["cases"], meta)},
-                "correction": (f"This record supersedes `{args.from_record}`. That record cited `20261220-155641-7ae96ecc-release-delay-diagnosis` as the local run that used the ng46 rebuild, "
-                               f"and its engine note said an ng46 cell used the rebuild although no ng46 case ran in it; the local run is `{LOCAL_RECORD}` (nine local ng46 cases, binary SHA-256 `3c65786a...`). "
-                               "Its coverage text also grouped the reproduction of both cited records among the missing comparisons: this record states them separately, "
-                               "because the fleet base and repeat cells (ng47, current pin) reproduce the successor record while the predecessor reproduction (`reproduce__old__ng46__base`) has no measurement here. "
-                               "Executed cases are now counted only where a klt report was read; a submitted case with no report is counted as attempted, not executed, and its backend is not asserted. "
+                "correction": (f"This record supersedes `{args.from_record}`. That record's JSON said `local` for `.tools.backend` and `.run_meta.backend` although its eight executed cases reported backend `batch`: "
+                               "the driver had copied the manifest's configured default into both. `.tools.backend` is now derived from the cases that returned a corner entry (the only evidence a case ran), "
+                               "and the configured default is kept apart as `.run_meta.backend_default`; a returned report with no corner establishes neither an execution nor a backend, in the JSON and in the Markdown, "
+                               "while its fleet job id stays as evidence that a report returned. Each archived case is also graded on the corner klt returned: exactly one corner whose process, temperature and supply equal "
+                               "the requested point, with the observed coordinates recorded in `corner_observed`; anything else excludes the case from reproduction and branch evidence. "
                                "Each archived klt report (restored with `klt artifact get`) is accepted only if its sha256 equals the source record's artifact-manifest entry for that case and its fleet "
                                "job id equals the recorded one. Every measurement, check and waveform comparison is carried over unchanged; nothing was re-simulated."),
                 "links": {**rec["links"], "json": f"sim/supply-ramp-top/records/{record_id}.json", "record": f"sim/supply-ramp-top/records/{record_id}.md"}})
