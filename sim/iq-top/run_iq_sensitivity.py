@@ -1927,6 +1927,11 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
         # the final outcome of a split that never got a job is its CURRENT state (what the recorder reads), not an archived attempt
         final = str(outcome) if not job and outcome and outcome != sim_common.NOT_SUBMITTED else None
         attempts = [{"klt.stderr": json.dumps({"error": {"message": m}})} for m in messages]
+        if job and outcome and str(outcome).startswith(_UNGRADEABLE_PREFIXES):
+            # a split that HAS a job but whose recorded outcome is a triage line (not a report status): that is the failed
+            # collection of this job.  The job is collected again, so the failure is history -- archived once, as the
+            # run-directory import archives it -- and never lost because the job id was present
+            attempts.append(_outcome_files(str(outcome)))
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes,
                     "finals": [{"outcome": final, "src": rec["record_id"]}] if final else [], "attempts": attempts, "attempt_src": [rec["record_id"]] * len(attempts),
                     "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
@@ -1935,9 +1940,13 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
     return out
 
 
+_NO_JSON, _KLT_ERROR = "NO JSON (klt failed before a report existed): ", "klt error (no corners reported): "
+_UNGRADEABLE_PREFIXES = (_NO_JSON, _KLT_ERROR)  # how `sim_common.load_request_report` words a report it cannot grade
+
+
 def _outcome_files(outcome: str) -> dict[str, str]:
     """The files whose triage (``sim_common.load_request_report``) yields exactly ``outcome``."""
-    nj, ke = "NO JSON (klt failed before a report existed): ", "klt error (no corners reported): "
+    nj, ke = _NO_JSON, _KLT_ERROR
     if outcome.startswith(nj):
         return {"report.json": "", "klt.stderr": outcome[len(nj):]}
     if outcome.startswith(ke):
@@ -1965,14 +1974,15 @@ def _import_ident(key: str, src: str, files: dict[str, str]) -> str:
     return f"{key}|{src}|{sha256(files.get('klt.stderr', '') + chr(0) + files.get('report.json', ''))}"
 
 
-def _archive_current(d: Path, job_id: str | None = None) -> None:
+def _archive_current(d: Path, job_id: str | None) -> None:
     """Archive the split's current report/stderr as the next ``attemptN/``, carrying the import identity it was written with.
 
-    With ``job_id`` (the job about to be collected) a launch receipt (``job.json``) naming a DIFFERENT job is the
-    superseded attempt's own: it moves into that attempt with its report, so the replacement never inherits it."""
+    ``job_id`` is the job the split holds once this import is done (None: it never got one).  A launch receipt
+    (``job.json``) naming any OTHER job -- or any job when the split has none -- is the superseded attempt's own: it
+    moves into that attempt with its report, so the replacement (a refusal or another job) never inherits it."""
     mark = d / CURRENT_MARK
     names = [n for n in ("report.json", "klt.stderr") if (d / n).is_file()]
-    old_receipt = sim_common.launch_receipt(d) if job_id else None
+    old_receipt = sim_common.launch_receipt(d)
     if old_receipt and old_receipt["job_id"] and old_receipt["job_id"] != job_id:
         names.append("job.json")
     if names:
@@ -2183,7 +2193,7 @@ def cmd_assemble(args) -> int:
             # separate command) and adds something newer: the standing outcome is older than everything this input adds,
             # so it is archived first and keeps its place ahead of the new input's refusals.  An input of only
             # already-recorded events (a replayed older source) leaves the standing outcome where it is.
-            _archive_current(d)
+            _archive_current(d, s["job_id"])
             cur_ident = None
         seen: dict[str, int] = {}
         for k, ev in enumerate(events):
@@ -2194,14 +2204,14 @@ def cmd_assemble(args) -> int:
             if cur_ident == ident and seen[ident] == imported.get(ident, 0) + 1:
                 # this event is the outcome already standing: it is history once a later event follows, archived in its own place
                 if not is_current:
-                    _archive_current(d)
+                    _archive_current(d, s["job_id"])
                     cur_ident = None
                 continue
             if seen[ident] <= imported.get(ident, 0):
                 continue
             if is_current:
                 # the newer outcome supersedes the one standing: that one is history now
-                _archive_current(d)
+                _archive_current(d, s["job_id"])
                 cur_ident = None
                 for name, text in files.items():
                     (d / name).write_text(text)

@@ -1504,6 +1504,57 @@ class AssembledRecovery(unittest.TestCase):
         self.assertTrue(any(json.loads((ad / "job.json").read_text())["job_id"] == "klt-sim-trtol7-fs"
                             for ad in d.glob("attempt*") if (ad / "job.json").is_file()))  # A's receipt travelled with A's attempt
 
+    def test_a_refused_replacement_takes_over_a_failed_collections_receipt_and_replay_keeps_both_outcomes(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = self.build / "fx" / key / "iq-total" / tag
+        self.assertEqual(rs.sim_common.launch_receipt(d)["job_id"], "klt-sim-trtol7-fs")  # A's collection failed: its receipt stands
+        refusal = self.refusal_text("224 vCPU already running")
+        sib = self.sibling("sib-refused-after-a", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), refusal=refusal)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs]), 0)
+        req, _, history, stderr = self.fs_state("fx")
+        self.assertNotIn("job_id", req)  # the refusal has no job: it is not paired with A
+        self.assertEqual(stderr, refusal)
+        self.assertIsNone(rs.sim_common.launch_receipt(d))
+        self.assertEqual(self.meta("fx")["assembled"]["jobs"][key], None)
+        self.assertTrue(any("attach failed: job vanished" in m for m in history), history)  # the collection failure is history
+        self.assertTrue(any(json.loads((ad / "job.json").read_text())["job_id"] == "klt-sim-trtol7-fs"
+                            for ad in d.glob("attempt*") if (ad / "job.json").is_file()))  # ... and it keeps A
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "fx"), *fs]), 0)
+        self.assertEqual(self.attached, [])  # replay does not attach A
+        req2, _, history2, stderr2 = self.fs_state("replay")
+        self.assertNotIn("job_id", req2)
+        self.assertEqual((stderr2, history2), (stderr, history))
+
+    def test_a_recorded_collection_failure_of_a_known_job_is_history_when_a_record_is_replayed(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        req, _, _, _ = self.fs_state("fx")
+        self.assertEqual(req["job_id"], "klt-sim-trtol7-fs")
+        self.assertTrue(req["outcome"].startswith(rs._UNGRADEABLE_PREFIXES))
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": req}  # the recorder's own request map
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "rr", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(self.attached, ["klt-sim-trtol7-fs"])  # the known job is collected again
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+
+        def hist(run):  # the fake attach's report has no gradeable corner: read the archived history directly
+            return rs.sim_common.attempt_messages(self.build / run / key / "iq-total" / tag, self.build / run, self.root, cap=10**6)
+        history = hist("rr")
+        self.assertTrue(any("attach failed: job vanished" in m for m in history), history)
+        self.assertEqual(len(history), 1)  # archived once; it was the standing outcome of the run it was recorded from
+        self.assertEqual(rs.main(["assemble", "--run-id", "rr2", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(hist("rr2"), history)
+
     def test_replaying_a_failed_collection_recovers_its_job_and_retries_it(self):
         key = "trtol7/split-fs"
         fs = ["--variant", "trtol7", "--process", "fs"]
