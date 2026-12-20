@@ -2509,7 +2509,8 @@ class ReviewFixes(unittest.TestCase):
         rb.ledger_append("r1", {"event": "refused", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None,
                                 "solver_variant": "reltol2e-4-klu", "refusal": {"code": "batch_no_capacity", "definitive": True}})
         man = rb.sim_common.load_manifest(rb.MANIFEST)
-        quiet = [mock.patch.object(rb, "restore_grades", return_value=[]), mock.patch.object(rb, "restore_cost_projections", return_value=[])]
+        quiet = [mock.patch.object(rb, "restore_grades", return_value=[]), mock.patch.object(rb, "restore_cost_projections", return_value=[]),
+                 mock.patch.object(rb.sim_common, "klt_version", return_value="klt test")]  # _run_json_from_ledger falls back to `klt --version`; no klt on the self-checks runner
         for q in quiet:
             q.start()
             self.addCleanup(q.stop)
