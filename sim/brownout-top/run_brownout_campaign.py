@@ -750,6 +750,13 @@ def launch_order_key(e: dict) -> tuple:
     return (t or _EPOCH, e["seq"] if t else -e["seq"])
 
 
+def disposition_event(events: list | None) -> dict | None:
+    """The ``collected`` event that carries a fleet job's last supported disposition: the latest one that names a state.  An attach that
+    yielded no fleet state (a failed reattach: nonzero exit, empty answer) stays in the history but never erases an earlier supported state."""
+    evs = events or []
+    return next((e for e in reversed(evs) if e.get("state")), evs[-1] if evs else None)
+
+
 def ledger_jobs(run_id: str) -> dict:
     """Fold a run's ledger into one row per declared job (keyed ``<tag>/<job>``).
 
@@ -786,10 +793,12 @@ def ledger_jobs(run_id: str) -> dict:
         # launch answered ``interrupted`` stays collected once a replacement is current
         for l in s["launches"]:
             lf = l.get("fleet_job_id")
-            if lf and lf not in s.get("collected", {}) and l.get("submit_mode") == "blocking" and (l.get("collect") or {}).get("state") == "interrupted":
-                s.setdefault("collected", {})[lf] = [{"event": "collected", "seq": l["seq"], "at_utc": l["at_utc"], "tag": l["tag"], "job": l.get("job"),
+            if (lf and not any(e.get("state") for e in s.get("collected", {}).get(lf, [])) and l.get("submit_mode") == "blocking"
+                    and (l.get("collect") or {}).get("state") == "interrupted"):
+                # ahead of any later attach that named no state: that attach stays in the history and does not erase the interruption
+                s.setdefault("collected", {}).setdefault(lf, []).insert(0, {"event": "collected", "seq": l["seq"], "at_utc": l["at_utc"], "tag": l["tag"], "job": l.get("job"),
                                                       "fleet_job_id": lf, "state": "interrupted", "report_status": l["collect"].get("report_status"),
-                                                      "basis": REPORT_BASIS, "derived_from_launch": True}]
+                                                      "basis": REPORT_BASIS, "derived_from_launch": True})
         s["pending"] = bool(fid) and fid not in s.get("collected", {})
         last = [e for e in [*s["launches"], *s.get("refused", [])]]
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
@@ -835,7 +844,7 @@ def ledger_jobs(run_id: str) -> dict:
                              for e in s.get("refused", []))
         # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
         # batch_job_interrupted, after --reattach) or only the fleet's status (collect's job_status probe) records it
-        col = (s.get("collected", {}).get(fid) or [None])[-1] if fid else None
+        col = disposition_event(s.get("collected", {}).get(fid)) if fid else None
         s["interrupted"] = {"fleet_job_id": fid, "basis": col.get("basis")} if (col or {}).get("state") == "interrupted" else None
     return out
 
@@ -850,7 +859,7 @@ def ledger_summary(run_id: str) -> dict | None:
 
     def standing(s: dict) -> dict:
         cur = s["launches"][-1] if s["launches"] else None
-        col = (s.get("collected", {}).get(s["fleet_job_id"]) or [None])[-1] if s["fleet_job_id"] else None
+        col = disposition_event(s.get("collected", {}).get(s["fleet_job_id"])) if s["fleet_job_id"] else None
         return {"tag": s["tag"], "job": s["job"], "fleet_job_id": s["fleet_job_id"], "launch_event": cur["event"] if cur else None,
                 "launched_at": cur.get("launched_at") if cur else None, "launch_source_sha": (cur.get("source") or {}).get("sha") if cur else None,
                 "launch_host": cur.get("host") if cur else None, "collected_at": col["at_utc"] if col else None, "collected_state": (col or {}).get("state"),
@@ -2236,6 +2245,9 @@ def cmd_adopt(args) -> int:
             # the two reads (its report published, its launch recorded, its marker removed) is missed by both, and this adoption would archive
             # the new job's report to write an older upload's receipt beside it
             if (jd / UNRECORDED_NAME).is_file():  # a submit still in flight (or one reconcile could not record): its reservation is not ours to write beside
+                # the supplied job is not accounted for in the ledger: the retry that holds the marker may still be refused, and a retry after
+                # that would submit the job again beside the running upload.  Incomplete (exit 1) until a later adoption records it
+                incomplete.append(key)
                 kept.append(f"{key}: {fid} (a submit attempt of this job is outstanding in {jd.name}; adopt after it answers or its submitter is gone)")
                 continue
             s = ledger_jobs(args.run_id).get(key) or {}  # the ledger now, not as read before the lock was taken
@@ -2288,6 +2300,7 @@ def cmd_adopt(args) -> int:
                 sim_common._archive_attempt(jd)
             own = held == fid or report_of_job(jd / "report.json", fid)  # local evidence that IS the adopted job (an earlier adoption whose ledger write failed)
             if ((jd / "job.json").is_file() or (jd / "report.json").is_file()) and not own:
+                incomplete.append(key)  # a different local receipt survives: the supplied job is not in the ledger yet
                 kept.append(f"{key}: {jd.name} already has a receipt or a report here")
                 continue
             if own:

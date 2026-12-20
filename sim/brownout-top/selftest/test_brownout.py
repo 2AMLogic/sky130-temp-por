@@ -3692,6 +3692,84 @@ class LostAttemptDisposition(RetryAfterInterruption):
         (d / "report.json").write_text(json.dumps({"status": "error", "corners": [], "environment": {"remote": {"job_id": original, "state": "interrupted"}}}))
         self._no_second_paid_submission()
 
+    def _staged_now(self):
+        """The staged upload of the pilot, stamped after the interrupted launch so it is the job's newest upload."""
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        j = next(x for x in rb.plan_jobs(MAN, r) if x["job"] == "control__tt_-40c")
+        inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
+        old = next(iter(index))
+        fid = "klt-sim-staged"
+        (inputs / old).rename(inputs / fid)
+        (inputs / "index.json").write_text(json.dumps({fid: {**index[old], "uploaded_at": "2999-01-01T00:00:00Z", "state": "running"}}))
+        return inputs, fid
+
+    def test_an_adoption_beside_an_outstanding_submit_marker_is_incomplete_until_the_job_is_accounted_for(self):
+        """Review of 3dcfeb95 (1): the supplied job is not in the ledger while a retry's marker holds the directory, so ``adopt`` exits 1 (an
+        automated caller stops before a retry that, once the fleet refuses it for capacity, would submit the same pilot beside the running upload).
+        Once the marker is gone the adoption records the job and the next retry submits nothing."""
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        inputs, fid = self._staged_now()
+        self._takeover(d, live=True)  # the retry waiting for capacity: its submitter is alive and its marker present
+        out = self._adopt(inputs)
+        self.assertEqual(self.last_rc, 1, out)
+        self.assertFalse(any(e.get("fleet_job_id") == fid for e in rb.ledger_read("r1")), "nothing was recorded for the running upload")
+        (d / rb.UNRECORDED_NAME).unlink()  # the retry was refused for capacity: its marker is removed
+        rb._inflight.discard(d)
+        self._adopt(inputs)
+        self.assertEqual(self.last_rc, 0)
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], fid)
+        before = len(self.calls)
+        self.mode = "ok"
+        with self.assertRaises(SystemExit):
+            self._retry()
+        self.assertEqual(len(self.calls), before, "the next retry submitted the pilot beside the adopted running upload")
+
+    def test_an_adoption_beside_a_different_local_receipt_is_incomplete(self):
+        """Review of 3dcfeb95 (1), the other unresolved path: a different local receipt survives, so the supplied job is not accounted for."""
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        inputs, fid = self._staged_now()
+        (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-someone-else"}))
+        self._adopt(inputs)
+        self.assertEqual(self.last_rc, 1)
+        self.assertFalse(any(e.get("fleet_job_id") == fid for e in rb.ledger_read("r1")))
+
+    def test_a_failed_reattach_keeps_the_interruption_in_the_retry_decision(self):
+        """Review of 3dcfeb95 (2): ``collect --reattach`` answered by exit 1 and empty stdout records ``state=None``; the last supported
+        disposition (``interrupted``) still decides the retry, and the failed attach stays in the attempt history."""
+        original = self._interrupted_pilot()
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["interrupted"]["fleet_job_id"], original)
+
+        def klt(cmd, capture_output, text, timeout):
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=klt):
+            self._main(["collect", "--run-id", "r1", "--reattach", "--only-job", "control__tt_-40c"])
+        s = rb.ledger_jobs("r1")[self.KEY]
+        self.assertGreaterEqual(len(s["collected"][original]), 2, "the failed attach is kept in the history")
+        self.assertIsNone(s["collected"][original][-1].get("state"))
+        self.assertEqual((s["interrupted"] or {}).get("fleet_job_id"), original)
+        self.mode = "ok"
+        self.calls.clear()
+        self._retry()
+        self.assertEqual(len(self.calls), 1, "retry submits exactly one replacement")
+
+    def test_a_failed_reattach_keeps_a_blocking_launchs_interruption(self):
+        """Review of 3dcfeb95 (2), the blocking launch: its ``collect.state`` is the supported disposition a later stateless collection leaves."""
+        def klt(cmd):
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": "pass", "corners": [], "environment": {"remote": {
+                "job_id": "klt-sim-blk", "state": "interrupted" if "control__tt_-40c" in cmd[2] else "done"}}}), "")
+        with self._real_submit(klt):
+            self._blocking_run()
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        rb.ledger_append("r1", {"event": "collected", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "klt_exit": 1, "state": None,
+                                "basis": rb.REPORT_BASIS})
+        s = rb.ledger_jobs("r1")[self.KEY]
+        self.assertEqual((s["interrupted"] or {}).get("fleet_job_id"), fid)
+        self.assertEqual(rb.ledger_summary("r1")["jobs"][self.KEY]["collected_state"], "interrupted")
+
     def test_restoring_a_stored_grade_never_puts_the_old_report_beside_a_live_submit(self):
         """Review of aee15609 (1), the second ordering: the original grade is stored and the replacement is waiting for its answer."""
         original = self._interrupted_pilot()
