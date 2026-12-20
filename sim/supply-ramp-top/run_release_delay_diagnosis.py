@@ -263,22 +263,44 @@ def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, ba
                 "submission_note": f"the local klt client did not return within {RUN_TIMEOUT_S} s and wrote no report"}
     (d / "klt.stderr").write_text(p.stderr)
     (d / "report.json").write_text(p.stdout)
-    status = "?"
-    try:
-        body = json.loads(p.stdout)
-        status = body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
-    except ValueError:
-        status = "NO-JSON"
+    status, submission, note = classify_local_report(p.stdout, p.stderr, p.returncode)
     say(f"[done] {case['id']}: exit {p.returncode}, report status {status}")
-    refused = local_refusal(p.stderr, p.stdout, p.returncode)
+    return {"id": case["id"], "exit": p.returncode, "status": status, "submission": submission, "submission_note": note}
+
+
+def parse_report(text: str) -> tuple[str, dict | None]:
+    """``(status, body)`` of a klt report text: ``NO-JSON`` with no body when it is unreadable, ``?`` when it names no top-level status."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return "NO-JSON", None
+    if not isinstance(body, dict):
+        return "NO-JSON", None
+    return str(body.get("status", "?")), body
+
+
+def report_has_run_evidence(body: dict | None) -> bool:
+    """A readable report whose corner shows klt accepted the request: an engine exit code, a signal or a runtime, and not an unrun placeholder."""
+    corners = (body or {}).get("corners")
+    return any(isinstance(c, dict) and not unrun_placeholder(c)
+               and (c.get("engine_exit_code") is not None or c.get("engine_killed_by_signal") is not None or c.get("runtime_s"))
+               for c in (corners if isinstance(corners, list) else []))
+
+
+def classify_local_report(stdout: str, stderr: str, returncode: int | None, *, suffix: str = "") -> tuple[str, str, str]:
+    """``(status, submission, note)`` for one local klt call: the ONE rule the live run and the on-disk recovery both apply.
+
+    A report that names a top-level status, or (without one) a corner that shows the simulator ran, is an accepted submission; a missing
+    top-level status keeps ``?`` so the case stays out of causal attribution.  Anything unreadable with no explicit refusal is unknown."""
+    status, body = parse_report(stdout)
+    refused = local_refusal(stderr, stdout, returncode)
     if refused:
-        return {"id": case["id"], "exit": p.returncode, "status": status, "submission": "refused",
-                "submission_note": f"the local klt client refused the request before any simulator ran: {refused}"}
-    if status in ("?", "NO-JSON"):  # klt wrote no readable report and named no explicit refusal: whether a simulator ran is not established
-        return {"id": case["id"], "exit": p.returncode, "status": status, "submission": "unknown",
-                "submission_note": "the local klt client wrote no readable report" + local_diagnostic(p.stderr)}
-    return {"id": case["id"], "exit": p.returncode, "status": status, "submission": "accepted",
-            "submission_note": "the local klt sim returned a report"}
+        return status, "refused", f"the local klt client refused the request before any simulator ran: {refused}{suffix}"
+    if status not in ("?", "NO-JSON"):
+        return status, "accepted", f"the local klt sim returned a report{suffix}"
+    if status == "?" and report_has_run_evidence(body):
+        return status, "accepted", f"the local klt sim returned a report with corner evidence but no top-level status; excluded from attribution{suffix}"
+    return status, "unknown", "the local klt client wrote no readable report" + local_diagnostic(stderr) + suffix
 
 
 def local_diagnostic(stderr: str) -> str:
@@ -420,7 +442,7 @@ REFUSAL_CODES = frozenset({"batch_no_capacity", "batch_concurrency_cap", "batch_
 def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
     """What klt reports about whether THIS member's request reached the fleet: ``(state, why)``.
 
-    ``accepted``  a job id was assigned (or a report came back), even while the result is still pending;
+    ``accepted``  a job id was assigned (or a VALIDATED report came back: ``has_report`` is True only for a readable report), even while the result is still pending;
     ``refused``   klt ended the member with an explicit refusal code (``REFUSAL_CODES``, e.g. ``batch_no_capacity``) before any job id was assigned: nothing was submitted;
     ``unknown``   no job id and no explicit refusal (an uncoded error such as a client timeout or lost response, no member entry): submission is not established.
     """
@@ -472,7 +494,11 @@ def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *
             shutil.copyfile(src, d / "report.json")
             status = read_status(d / "report.json")
         member_exit = m.get("exit_code") if isinstance(m, dict) else None
-        state, why = member_submission(m or {}, bool(src))
+        valid = False
+        if src:
+            st, body = parse_report(Path(d / "report.json").read_text(errors="replace"))
+            valid = st not in ("?", "NO-JSON") or report_has_run_evidence(body)
+        state, why = member_submission(m or {}, valid)
         row = {"id": case["id"], "exit": member_exit if isinstance(member_exit, int) else None, "aggregate_exit": aggregate_exit,
                "status": status, "batch_member": m or None, "submission": state, "submission_note": why}
         if state == "refused":
@@ -523,19 +549,13 @@ def recover_receipts(man: dict, planned: list[dict], run_dir: Path, meta: dict) 
         if case_backend(man, c) == "batch":
             continue
         rep = run_dir / c["id"] / "report.json"
-        if rep.is_file() and rep.stat().st_size:
-            out.append({"id": c["id"], "exit": None, "status": read_status(rep), "submission": "accepted",
-                        "submission_note": "the local klt sim wrote a report (recovered from disk; the driver stopped before its run summary)"})
-        else:  # no report: a saved explicit preflight refusal is still a refusal, anything else stays receipt-less (unknown)
-            err = run_dir / c["id"] / "klt.stderr"
-            refused = local_refusal(err.read_text(errors="replace"), "", 1) if err.is_file() and rep.is_file() else None
-            if refused:
-                out.append({"id": c["id"], "exit": None, "status": "NO-JSON", "submission": "refused",
-                            "submission_note": f"the local klt client refused the request before any simulator ran: {refused} (recovered from disk)"})
-            elif err.is_file() and rep.is_file():  # klt returned with no report and no explicit refusal: keep its diagnostic, never a submission
-                out.append({"id": c["id"], "exit": None, "status": "NO-JSON", "submission": "unknown",
-                            "submission_note": "the local klt client wrote no readable report"
-                                               + local_diagnostic(err.read_text(errors="replace")) + " (recovered from disk)"})
+        if not rep.is_file():  # no report on disk: nothing recoverable, the case stays receipt-less (unknown)
+            continue
+        err = run_dir / c["id"] / "klt.stderr"
+        stderr = err.read_text(errors="replace") if err.is_file() else ""
+        status, submission, note = classify_local_report(rep.read_text(errors="replace"), stderr, 1,
+                                                         suffix=" (recovered from disk; the driver stopped before its run summary)")
+        out.append({"id": c["id"], "exit": None, "status": status, "submission": submission, "submission_note": note})
     if fleet:
         out_dir = run_dir / "batch-set"
         try:

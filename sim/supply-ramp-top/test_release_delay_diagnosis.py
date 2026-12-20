@@ -1231,6 +1231,45 @@ class SubmitBatchFailureTest(unittest.TestCase):
             r = rd.submit_case(c, "deck", {}, self.run / "ok", ident, "local") if (self.run / "ok").mkdir() is None else None
         self.assertEqual(r["submission"], "accepted")
 
+    def test_live_and_recovered_local_receipts_agree_on_the_same_report_files(self):
+        import subprocess
+        c = self.cases[0]
+        ident = {"engines": {c["engine"]: {"binary": "x", "version": "v"}}, "pdks": {c["pdk"]: {"root": "/x", "version": "v"}}}
+        corner = {"engine_exit_code": 0, "runtime_s": 1.5}
+        for name, stdout, state, status in (("truncated", '{"status":', "unknown", "NO-JSON"),
+                                            ("no-status", json.dumps({"corners": [corner]}), "accepted", "?"),
+                                            ("no-status-no-corner", json.dumps({"corners": []}), "unknown", "?")):
+            with self.subTest(name):
+                run = self.run / name
+                run.mkdir()
+                with unittest.mock.patch.object(rd.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout, "")):
+                    live = rd.submit_case(c, "deck", {}, run, ident, "local")
+                with unittest.mock.patch.object(rd, "case_backend", return_value="local"):
+                    rec = rd.recover_receipts({"v": 1}, [c], run, {})[0]
+                self.assertEqual((live["submission"], live["status"]), (state, status))
+                self.assertEqual((rec["submission"], rec["status"]), (state, status))
+                _, f = self._through_record([live])
+                self.assertEqual(f["submitted"], 1 if state == "accepted" else 0)
+
+    def test_a_fleet_report_alone_proves_submission_only_when_it_is_readable(self):
+        import subprocess
+        out = self.run / "batch-set"
+        members = []
+        for c in self.cases:
+            d = out / c["id"]
+            d.mkdir(parents=True)
+            (d / "report.json").write_text('{"status":')
+            members.append({"request": str(self.run / c["id"] / f"{c['id']}.request.json"), "report": str(d / "report.json"),
+                            "status": "error", "error": {"message": "boom"}})
+        res = self.go(completed=subprocess.CompletedProcess([], 1, json.dumps({"requests": members}), ""))
+        self.assertEqual({r["submission"] for r in res}, {"unknown"})
+        import shutil
+        for c in self.cases:
+            shutil.rmtree(self.run / c["id"])
+        members[0]["job_id"] = "klt-sim-abc"  # an assigned job id stays independent evidence
+        res = self.go(completed=subprocess.CompletedProcess([], 1, json.dumps({"requests": members}), ""))
+        self.assertEqual(res[0]["submission"], "accepted")
+
     def test_the_latest_committed_record_renders_byte_for_byte_from_its_twin(self):
         twin = sorted((Path(rd.__file__).parent / "records").glob("*-release-delay-diagnosis.json"))[-1]
         self.assertEqual(rd.render_md(json.loads(twin.read_text())), twin.with_suffix(".md").read_text())
