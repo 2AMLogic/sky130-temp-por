@@ -791,13 +791,6 @@ def _report_corner_key(c: dict, supply_param: str | None = None) -> tuple:
     return (c.get("process"), float(c["temperature_c"]), float(supply))
 
 
-def results_from_report(
-    exp: Experiment, matrix: list[Corner], report: dict, corners_dir: Path, timeout: int
-) -> list[dict]:
-    """Per-corner result dicts from a single-sweep report (see `results_from_reports`)."""
-    return results_from_reports(exp, matrix, [(sweep_units(exp)[0], report)], corners_dir, timeout)
-
-
 def results_from_reports(
     exp: Experiment,
     matrix: list[Corner],

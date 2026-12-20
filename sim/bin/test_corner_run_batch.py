@@ -198,11 +198,14 @@ class ReportMapping(unittest.TestCase):
     def setUp(self):
         self.exp = cr.load_experiment(EXPERIMENT)
         self.matrix = full_matrix(self.exp)
+        self.units = cr.sweep_units(self.exp)
         self.corners_dir = REPO / "sim" / "bias-core-smoke" / "corners" / "TEST"
 
     def test_results_have_the_local_schema_and_apply_manifest_limits(self):
         report = fake_report(self.matrix)
-        results = cr.results_from_report(self.exp, self.matrix, report, self.corners_dir, 300)
+        results = cr.results_from_reports(
+            self.exp, self.matrix, [(u, report) for u in self.units], self.corners_dir, 300
+        )
         self.assertEqual(len(results), 45)
         self.assertTrue(all(r["pass"] for r in results))
         local_keys = {
@@ -212,14 +215,18 @@ class ReportMapping(unittest.TestCase):
         }
         self.assertTrue(local_keys <= set(results[0]))
         out_of_window = fake_report(self.matrix, vref=2.0)
-        bad = cr.results_from_report(self.exp, self.matrix, out_of_window, self.corners_dir, 300)
+        bad = cr.results_from_reports(
+            self.exp, self.matrix, [(u, out_of_window) for u in self.units], self.corners_dir, 300
+        )
         self.assertFalse(any(r["pass"] for r in bad))
         self.assertIn("above max", bad[0]["measurements"][0]["reason"])
 
     def test_corner_missing_from_report_fails_not_passes(self):
         missing = self.matrix[7].id
         report = fake_report(self.matrix, drop=missing)
-        results = cr.results_from_report(self.exp, self.matrix, report, self.corners_dir, 300)
+        results = cr.results_from_reports(
+            self.exp, self.matrix, [(u, report) for u in self.units], self.corners_dir, 300
+        )
         failed = [r["corner_id"] for r in results if not r["pass"]]
         self.assertEqual(failed, [missing])
 
@@ -465,8 +472,9 @@ class SubmitWithStubbedKlt(unittest.TestCase):
         )
 
     def minimal_record(self, fleet, fleet_commit):
-        results = cr.results_from_report(
-            self.exp, self.matrix, fake_report(self.matrix), EXPERIMENT / "corners" / "TEST", 300
+        units = cr.sweep_units(self.exp)
+        results = cr.results_from_reports(
+            self.exp, self.matrix, [(u, fake_report(self.matrix)) for u in units], EXPERIMENT / "corners" / "TEST", 300
         )
         pdk = {"variant": "sky130A", **fleet["pdk"], "installed_commit": fleet_commit}
         pdk.update(cr.fleet_pdk_block(fleet_commit, LOCAL_COMMIT, PIN))
