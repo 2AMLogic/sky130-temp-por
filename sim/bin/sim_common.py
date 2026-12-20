@@ -843,9 +843,35 @@ def fleet_pdk_sentence(fleet: dict, evidence_tail: str, *, mid_sentence: bool = 
     coverage = (f" -- {fleet['fleet_pdk_reporting']} of {fleet['fleet_pdk_jobs']} fleet jobs"
                 " reported a stamp"
                 if 0 < fleet["fleet_pdk_reporting"] < fleet["fleet_pdk_jobs"] else "")
+    limit = PIN_COMMIT_LIMIT_RUNNER_HASH if fleet.get("fleet_runner_models_lib_hash_reporting") else PIN_COMMIT_LIMIT
     return (f"{clause}{coverage}{', and ' if coverage else '; '}the verdict is recorded"
             f" as `pdk.fleet_matches_pin`. That comparison is of commits only, so "
-            f"{PIN_COMMIT_LIMIT}; {evidence_tail}.")
+            f"{limit}; {evidence_tail}.")
+
+
+def fleet_models_lib_evidence(fleet: dict) -> str:
+    """The evidence tail of the PDK sentence for a record whose fleet jobs may have reported what the RUNNER
+    loaded: a runner-side hash of the model library (`runner_models_lib_sha256`) and/or klt's runner-vs-client
+    comparison (`models_lib_comparison`).
+
+    Rendered only from what the reports carried: how many jobs gave each, out of how many ran, and the
+    comparison outcome(s) observed.  A job with neither is not described as having hashed or compared
+    anything; with no job reporting either, the honest negative -- the same text the fleet-only grids pass.
+    `fleet_pdk_sentence()` reads the same `fleet_runner_models_lib_hash_reporting` count to narrow its
+    hand-off, so the tail and the limit it follows cannot disagree about what the runners reported.
+    """
+    n, cmp_n = fleet["fleet_models_lib_jobs"], fleet["fleet_models_lib_reporting"]
+    hash_n = fleet.get("fleet_runner_models_lib_hash_reporting", 0)
+    if not cmp_n and not hash_n:
+        return "this record has no evidence on the runner's model library itself"
+    parts = [f"{hash_n} of {n} fleet jobs reported the runner's own hash of the model library it loaded"
+             if hash_n else
+             f"no fleet job reported a runner-side hash of the model library (0 of {n})"]
+    parts.append(f"klt's runner-vs-client library comparison was reported on {cmp_n} of {n} fleet jobs: "
+                 f"`{fleet['fleet_models_lib_comparison']}`"
+                 if cmp_n else
+                 f"klt reported no runner-vs-client library comparison (0 of {n})")
+    return "; ".join(parts) + " (`runner_pdk`, `models_lib_comparison` and `runner_models_lib_sha256` per job in the twin)"
 
 
 PIN_COMMIT_LIMIT = (
@@ -877,6 +903,15 @@ The runner does report a runner-scope hash -- `worker_environment.pdk.stamp_sha2
 open_pdks sources, not of the `sky130.lib.spice` the simulator loaded, so it answers the
 same question as the commit rather than a stronger one.
 """
+
+_CLIENT_ONLY = ("and the only model-library hash a klt report carries (`environment.models_lib_sha256`) "
+                "is client-scope")
+assert _CLIENT_ONLY in PIN_COMMIT_LIMIT, "PIN_COMMIT_LIMIT wording changed"
+PIN_COMMIT_LIMIT_RUNNER_HASH = PIN_COMMIT_LIMIT.replace(
+    _CLIENT_ONLY, "and the report-level hash (`environment.models_lib_sha256`) is client-scope")
+"""`PIN_COMMIT_LIMIT` for a record whose runners reported their own model-library hash: the client-scope sentence
+is narrowed to the report-level hash it describes, so it does not contradict the runner-side evidence in the tail."""
+
 
 
 @functools.lru_cache(maxsize=1)
@@ -1017,6 +1052,43 @@ def report_usable(report_path: Path, *, require_corner_result: bool = False) -> 
     return isinstance(corners, list) and any(
         isinstance(corner, dict) and corner.get("status") not in (None, "error") for corner in corners
     )
+
+
+def report_interrupted(rp: Path) -> bool:
+    """A report that says the fleet reclaimed the job and no corner was observed: ``environment.remote.state`` ``interrupted``,
+    or every corner carrying klt's ``batch_job_interrupted`` diagnostic.  Such a report holds no result (the fleet's own
+    wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried."""
+    if not report_usable(rp):
+        return False
+    rep = json.loads(rp.read_text())
+    if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
+        return True
+    corners = rep.get("corners") or []
+    return bool(corners) and all(any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics", [])) for c in corners)
+
+
+def launch_receipt(d: Path) -> dict | None:
+    """What a ``--submit-only`` launch receipt (``job.json``) in ``d`` says, or None when ``d`` holds none.
+
+    ``{"job_id": <id or None>, "refusal": None | {"code", "message"}}``: a receipt naming a job id is a launch
+    that may still be running (collect it); one without is a refused launch, whose klt error is the diagnostic
+    (``batch_no_capacity`` ...), taken from the receipt, else from ``klt.stderr``."""
+    f = d / "job.json"
+    if not f.is_file():
+        return None
+    body = _json_document(f.read_text())
+    body = body if isinstance(body, dict) else {}
+    job_id = body.get("job_id")
+    if job_id:
+        return {"job_id": job_id, "refusal": None}
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    if not err:
+        e = d / "klt.stderr"
+        env = _json_document(e.read_text()) if e.is_file() else None
+        err = env.get("error") if isinstance(env, dict) and isinstance(env.get("error"), dict) else {}
+        if not err and e.is_file():
+            err = {"message": e.read_text()[-300:].strip()}
+    return {"job_id": None, "refusal": {"code": err.get("code"), "message": str(err.get("message") or "launch refused (no job id, no klt error)")[:300]}}
 
 
 TRIAGE_CAP = 600
