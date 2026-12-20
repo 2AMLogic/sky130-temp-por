@@ -1471,6 +1471,64 @@ class AssembledRecovery(unittest.TestCase):
         md = rs.recovery_lines({"assembled": self.meta("to")["assembled"]})
         self.assertTrue(any("`klt-sim-trtol7-fs`" in l and "TimeoutExpired" in l for l in md))
 
+    def moved_fs_sibling(self, name="sib-moved"):
+        """A sibling run holding trtol7/split-fs with ANOTHER solver option, its own hashes regenerated to match itself."""
+        request = json.loads((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        request["solver"] = {"reltol": 1e-2}
+        return self.sibling(name, "trtol7/split-fs", "* deck trtol7\n", json.dumps(request, indent=2, sort_keys=True), job="klt-sim-other")
+
+    def test_a_partial_campaign_keeps_the_expected_inputs_of_its_uncollected_splits_when_replayed(self):
+        base = ["--variant", "baseline"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "part", "--from-record", str(self.pred_path), *base]), 0)
+        part = self.meta("part")
+        self.assertEqual(sorted(part["expected_hashes"]), sorted(self.hashes))  # the uncollected splits stay expected
+        sib = self.moved_fs_sibling()
+        self.attached.clear()
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # replayed run directory, then a replacement
+            rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "part")])
+            rs.main(["assemble", "--add", "--run-id", "replay", "--from-run", str(sib)])
+        self.assertNotIn("klt-sim-other", self.attached)
+        self.assertEqual(self.meta("replay")["expected_hashes"]["trtol7/split-fs"], self.hashes["trtol7/split-fs"])
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # both together
+            rs.main(["assemble", "--run-id", "both", "--from-run", str(self.build / "part"), "--from-run", str(sib)])
+        self.assertNotIn("klt-sim-other", self.attached)
+
+    def test_a_records_uncollected_split_inputs_bind_a_replacement(self):
+        rec = json.loads(self.pred_path.read_text())
+        prov = rec["provenance"]
+        prov["hashes"] = {k: v for k, v in self.hashes.items() if k.startswith("baseline/")}
+        prov["expected_hashes"] = {k: v for k, v in self.hashes.items() if k.startswith("trtol7/")}
+        rec["requests"].pop("trtol7")
+        path = self.root / "partial-record.json"
+        path.write_text(json.dumps(rec))
+        sib = self.moved_fs_sibling()
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):
+            rs.main(["assemble", "--run-id", "r1", "--from-record", str(path), "--from-run", str(sib)])
+        self.assertNotIn("klt-sim-other", self.attached)
+
+    def test_a_refusal_that_replaces_a_failed_collection_carries_neither_its_time_nor_a_generic_history_row(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        self.pred["variant_sources"] = {"trtol7": {"started_utc": "2026-12-19T20:00:00Z"}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(self.meta("fx")["assembled"]["submitted_utc"][key], "2026-12-19T20:00:00Z")
+        refusal = self.refusal_text("224 vCPU already running")
+        sib = self.sibling("sib-refused", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), refusal=refusal)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs]), 0)
+        asm = self.meta("fx")["assembled"]
+        self.assertIsNone(asm["jobs"][key])
+        self.assertIsNone(asm["submitted_utc"][key])  # the superseded job's time does not stay on its refusal
+        self.assertEqual(rs._assembly_source_fields(self.meta("fx"), "trtol7")["split_submitted_utc"]["fs"], None)
+        last = [r for r in asm["results"] if r.get("split") == key][-1]
+        self.assertIsNone(last["job_id"])
+        self.assertNotEqual(last["status"], rs.sim_common.NOT_SUBMITTED)  # the saved outcome, not the generic one
+        self.assertIn("224 vCPU already running", last["status"])
+        text = "\n".join(rs.recovery_lines({"assembled": asm}))
+        self.assertIn("224 vCPU already running", text)  # the rendered history row says it too
+
     def exit1_attach(self, calls=None):
         """The real attach, its klt subprocess exiting 1 with empty stdout and a diagnostic on stderr."""
         def run(cmd, *a, **kw):

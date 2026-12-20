@@ -2074,6 +2074,14 @@ def cmd_assemble(args) -> int:
         expected[k] = h
     for s in (x for x in sources if pred and x["key"] in ((pred.get("provenance") or {}).get("hashes") or {})):
         expected.setdefault(s["key"], s["hashes"])
+    # A partial campaign still holds the inputs of the splits it has not collected (`expected_hashes`, beside the
+    # `hashes` of those it has): a record's provenance and a run directory's run.json both carry them, and an
+    # incoming split is checked against them whichever way the partial campaign is replayed.
+    runs_meta = [json.loads((Path(r).resolve() / "run.json").read_text()) for r in args.from_run]
+    for carried in ((pred.get("provenance") or {}) if pred else {}, *runs_meta):
+        for k, h in {**(carried.get("hashes") or {}), **(carried.get("expected_hashes") or {})}.items():
+            if _split_key(k):
+                expected.setdefault(k, h)
     for s in sources:
         expected.setdefault(s["key"], s["hashes"])
     if args.variant or args.process:  # re-collect a selection: one re-submitted split, or the dead splits of an assembled run
@@ -2104,7 +2112,6 @@ def cmd_assemble(args) -> int:
     for s in sources_all:  # every contributing source, merged or not: its saved inputs, its own recorded hashes and the split's expected ones agree
         _check_split_bytes(s["key"], s["deck"], s["request"], s["hashes"], "the source's own record")
         _check_split_bytes(s["key"], s["deck"], s["request"], expected[s["key"]], "the split's expected inputs")
-    runs_meta = [json.loads((Path(r).resolve() / "run.json").read_text()) for r in args.from_run]
     identity = [(m.get("dut_sha256") or (m.get("provenance") or {}).get("dut_sha256"), m.get("manifest_sha256") or (m.get("provenance") or {}).get("manifest_sha256"))
                 for m in ([e for e in (existing, pred) if e] + runs_meta)]
     if len(set(identity)) != 1:
@@ -2142,8 +2149,9 @@ def cmd_assemble(args) -> int:
     assembled = (existing or {}).get("assembled") or {
         "at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "from_record": pred["record_id"] if pred else None, "from_runs": [], "jobs": {}, "results": []}
     assembled["jobs"].update({s["key"]: s["job_id"] for s in sources})
-    # when each split's job was submitted, as its source says (None = the source does not say); never the assembly time
-    assembled.setdefault("submitted_utc", {}).update({s["key"]: s.get("submitted_utc") for s in sources if s["job_id"]})
+    # when each split's job was submitted, as its source says (None = the source does not say, or the split holds no job
+    # now: a superseded job's time never stays on its refusal); never the assembly time
+    assembled.setdefault("submitted_utc", {}).update({s["key"]: s.get("submitted_utc") if s["job_id"] else None for s in sources})
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
     meta = existing or {
         "run_id": run_id, "started_utc": None,  # an assembled run submitted nothing: its dates are `assembled.at_utc` and the per-split `assembled.submitted_utc`
@@ -2238,7 +2246,8 @@ def cmd_assemble(args) -> int:
                 (d / "klt.stderr").write_text(f"collecting fleet job {s['job_id']} failed: {err!r}")
                 sim_common.say(f"[error] attach {s['key']} (job {s['job_id']}) raised: {err!r}")
                 return {"job_id": s["job_id"], "exit": None, "status": f"collection failed: {err!r}"}
-        return {"job_id": None, "exit": None, "status": sim_common.NOT_SUBMITTED}
+        _, saved = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)  # the refusal this split now stands on
+        return {"job_id": None, "exit": None, "status": saved or sim_common.NOT_SUBMITTED}
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")
     meta = json.loads((run_dir / "run.json").read_text())
@@ -2334,6 +2343,9 @@ def cmd_record(args) -> int:
             "capacity_wait_s": meta.get("capacity_wait_s"),
             "retries": meta.get("retries", []),
             "hashes": meta.get("hashes", {}),
+            # inputs of the splits of a partial campaign that no job came back for yet: a replay is bound to them too
+            **({"expected_hashes": uncollected} if (uncollected := {k: h for k, h in (meta.get("expected_hashes") or {}).items()
+                                                                    if k not in (meta.get("hashes") or {})}) else {}),
         },
         "fleet_pdk_note": sim_common.fleet_pdk_sentence(
             pdk_d, "the host pin is " + pin["open_pdks_commit"]),
