@@ -194,6 +194,8 @@ class SharedHelperDefinitionsTests(unittest.TestCase):
                         for p in sorted(BIN.rglob("*.py"))
                         for n, line in enumerate(p.read_text().splitlines(), start=1)
                         if re.match(rf"^def {helper}\b", line)]
-                self.assertEqual(sorted({hit.rsplit(":", 1)[0] for hit in hits}), sorted(allowed),
+                # One entry per hit, repeats kept: a second `def` in a registered file
+                # must fail, not collapse into the same path.
+                self.assertEqual(sorted(hit.rsplit(":", 1)[0] for hit in hits), sorted(allowed),
                                  f"`{helper}` must be defined only in {sorted(allowed)}; found:\n  "
                                  + "\n  ".join(hits))
