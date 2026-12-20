@@ -481,7 +481,11 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
         # ESTABLISHED refusal (the fleet's own structured `batch_no_capacity`) says no corner ran.  Anything else
         # without a report -- a client interrupted while waiting, a timeout, a job that exists but whose report could
         # not be collected -- is inconclusive about whether any corner ran, so its points say exactly that.
-        if why != sim_common.NOT_SUBMITTED:
+        if req.get("job_id") and why == sim_common.NOT_SUBMITTED:
+            # a receipt names a job but no report file exists at all (collection interrupted before it wrote one): the
+            # job is known, so the request is not "NOT SUBMITTED"; its current stays unknown and the record names the job
+            req["outcome"] = f"no report collected for job {req['job_id']} (receipt present, report file missing)"
+        if why != sim_common.NOT_SUBMITTED or req.get("job_id"):
             if req.get("job_id"):
                 reason = f"report of job {req['job_id']} could not be collected (see request outcome); whether any corner ran is unknown"
             elif sim_common._error_code(d) == "batch_no_capacity":

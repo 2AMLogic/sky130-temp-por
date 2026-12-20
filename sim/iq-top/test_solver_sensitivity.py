@@ -1517,7 +1517,7 @@ class AssembledRecovery(unittest.TestCase):
         key, tag, deck, request = self.order_fixture()
         sib = self.sibling("sib-sel", key, deck, request, job="klt-sim-replacement")
         pred = json.loads(self.pred_path.read_text())
-        pred["variants"] = ["baseline"]  # `record --variant baseline`: snapshots for baseline only, every split's hashes kept
+        pred["variants"] = pred["fresh_variants"] = ["baseline"]  # `record --variant baseline`: snapshots for baseline only, every split's hashes kept
         self.pred_path.write_text(json.dumps(pred))
         for pr in ("ff", "fs"):
             (self.root / f"snap/trtol7.split-{pr}.request.json").unlink()
@@ -1527,6 +1527,32 @@ class AssembledRecovery(unittest.TestCase):
                                   "--variant", "trtol7", "--process", "fs"]), 0)
         self.assertEqual(self.attached, ["klt-sim-replacement"])  # the selected split, once, from the sibling
         self.assertEqual(sorted(self.meta("sel")["expected_hashes"]), sorted(self.hashes))  # the record's omitted hashes still bind it
+
+    def test_a_record_with_a_joined_control_replays_only_its_fresh_splits(self):
+        # `record --variant trtol7 --control-record ...`: `variants` also lists the historical control, whose job id is a
+        # whole-grid string, not a per-process dict; `fresh_variants` names what this record ran
+        pred = copy.deepcopy(self.pred)
+        pred["fresh_variants"] = ["trtol7"]
+        pred["requests"]["old_baseline"] = {"job_id": "klt-sim-whole-grid"}
+        for pr in ("ff", "fs"):
+            pred["provenance"]["hashes"][f"old_baseline/split-{pr}"] = {"deck_sha256": "x", "request_sha256": "y"}
+        self.pred_path.write_text(json.dumps(pred))
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "ctl", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(sorted(self.attached), ["klt-sim-trtol7-ff", "klt-sim-trtol7-fs"])  # the fresh splits, once each
+
+    def test_a_known_job_whose_report_file_is_missing_is_not_called_not_submitted(self):
+        self.assertEqual(rs.main(["assemble", "--run-id", "miss", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"]), 0)
+        man = json.loads(self.manifest)
+        d = self.build / "miss/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+        (d / "report.json").unlink()  # a hard interruption after the receipt was written, before any report
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        req, reasons, _, _ = self.fs_state("miss")
+        self.assertEqual(req["job_id"], "klt-sim-trtol7-fs")
+        self.assertIn("klt-sim-trtol7-fs", req["outcome"])
+        self.assertNotIn(rs.sim_common.NOT_SUBMITTED, req["outcome"])
+        self.assertTrue(reasons and all("klt-sim-trtol7-fs" in r and "unknown" in r for r in reasons), reasons)
+        self.assertFalse(any(rs.sim_common.NOT_SUBMITTED in r for r in reasons))
 
     def test_the_summary_says_refused_only_for_an_established_refusal(self):
         text = lambda run: "\n".join(rs.recovery_lines({"assembled": self.meta(run)["assembled"]}))

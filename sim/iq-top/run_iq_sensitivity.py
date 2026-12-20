@@ -2082,7 +2082,9 @@ def cmd_assemble(args) -> int:
     # opened here, yet their hashes still bind later imports through `expected` below.
     # A --variant selector narrows what is replayed from EACH source, never what the record is asked for beyond what it
     # recorded: it may name a split only a sibling run holds, and the record has no snapshot for that one.
-    recorded_variants = list((pred or {}).get("variants") or [])
+    # `variants` of a committed record also lists its joined historical control columns, whose whole-grid job ids are not
+    # per-process splits: only `fresh_variants` (when the record has it) names variants whose splits this record ran.
+    recorded_variants = list(((pred or {}).get("fresh_variants") if "fresh_variants" in (pred or {}) else (pred or {}).get("variants")) or [])
     def wanted(variant: str, process: str) -> bool:
         return ((not recorded_variants or variant in recorded_variants)
                 and (not args.variant or variant in args.variant)
