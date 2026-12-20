@@ -1284,7 +1284,7 @@ class JudgeReview703Round3Test(unittest.TestCase):
             dest = Path(t) / "stage" / "r100"
             m.stage_rate_evidence(d, dest, run_dir)
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["klt.stderr", "submission.json"])
-            (d / "report.json").write_text("{}")
+            (d / "report.json").write_text(json.dumps({"corners": [{"status": "ok"}]}))
             dest2 = Path(t) / "stage" / "r200"
             m.stage_rate_evidence(d, dest2, run_dir)
             self.assertEqual([p.name for p in dest2.iterdir()], ["klt-report.json"])
@@ -1383,6 +1383,43 @@ class JudgeReview703Round4Test(unittest.TestCase):
             self.assertEqual(len(staged), 6)  # a receipt and stderr per request: the store has something to publish
             self.assertTrue(all(x.endswith(("submission.json", "klt.stderr")) for x in staged))
             self.assertTrue((snap / "mc_tt_27c.request.json").is_file())
+
+
+class JudgeReview703Round5Test(unittest.TestCase):
+    """Review of edab450f: the submit commit is stamped per attempt, an interrupted rate is retried, a non-report stdout keeps the envelope."""
+
+    def test_the_submit_commit_is_stamped_with_each_attempt_and_the_newest_wins(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "r50"
+            self.assertIsNone(m.submit_git_of_dir(d))
+            m.stamp_submit_git(d, {"sha": "11111111", "dirty": False})
+            self.assertEqual(m.submit_git_of_dir(d), "11111111 (clean)")
+            m.stamp_submit_git(d, {"sha": "22222222", "dirty": True})  # the retry, even if run.retry.json is never written
+            self.assertEqual(m.submit_git_of_dir(d), "22222222 (DIRTY)")
+
+    def test_an_interrupted_report_is_retried_and_a_good_one_is_not(self):
+        with tempfile.TemporaryDirectory() as t:
+            rd = Path(t)
+            self.assertTrue(m.needs_retry(rd / "absent.json"))
+            bad, good = rd / "bad.json", rd / "good.json"
+            bad.write_text(json.dumps({"environment": {"remote": {"state": "interrupted"}},
+                                       "corners": [{"status": "error", "diagnostics": [{"code": "batch_job_interrupted"}]}]}))
+            good.write_text(json.dumps({"corners": [{"status": "ok"}]}))
+            self.assertTrue(m.needs_retry(bad))
+            self.assertFalse(m.needs_retry(good))
+
+    def test_diagnostic_stdout_does_not_hide_the_stderr_envelope(self):
+        with tempfile.TemporaryDirectory() as t:
+            run_dir = Path(t) / "run"
+            d = run_dir / "v" / "r50"
+            d.mkdir(parents=True)
+            (d / "report.json").write_text("request rejected")
+            (d / "klt.stderr").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            (d / "submission.json").write_text(json.dumps({"outcome": "returned", "exit": 1}))
+            dest = Path(t) / "stage" / "r50"
+            m.stage_rate_evidence(d, dest, run_dir)
+            self.assertEqual(sorted(p.name for p in dest.iterdir()), ["klt-report.json", "klt.stderr", "submission.json"])
+            self.assertIn("batch_no_capacity", (dest / "klt.stderr").read_text())
 
 
 # --------------------------------------------------------------------------

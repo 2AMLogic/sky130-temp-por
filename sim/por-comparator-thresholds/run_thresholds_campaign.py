@@ -1032,6 +1032,32 @@ def render_predecessor(rec: dict) -> list[str]:
     return L
 
 
+SUBMIT_GIT_FILE = "submit-git.json"
+
+
+def needs_retry(report: Path) -> bool:
+    """``--retry-failed`` work test: no usable report, or one the fleet reclaimed (``interrupted``) with no corner observed."""
+    return not sim_common.report_usable(report) or sim_common.report_interrupted(report)
+
+
+def stamp_submit_git(d: Path, git_info: dict) -> None:
+    """Record the commit a request was just submitted at, in the request's own directory, the moment its submit returns.
+
+    ``run*.json`` is written only after the whole fan-out; a retry interrupted before that write would otherwise leave a
+    now-successful job attributable only to an earlier attempt's commit.  Written for every attempt (a refusal, a stderr-only
+    refusal included), so the newest file always names the latest attempt's commit."""
+    d.mkdir(parents=True, exist_ok=True)
+    sim_common._write_atomic(d / SUBMIT_GIT_FILE, json.dumps({"sha": git_info["sha"], "dirty": bool(git_info.get("dirty"))}) + "\n")
+
+
+def submit_git_of_dir(d: Path) -> str | None:
+    f = d / SUBMIT_GIT_FILE
+    if not f.is_file():
+        return None
+    g = json.loads(f.read_text())
+    return g["sha"] + (" (DIRTY)" if g.get("dirty") else " (clean)")
+
+
 def submit_result_key(s: dict) -> tuple:
     """Identity of one submitted request inside a run (deterministic: variant+tag; MC: process+temperature)."""
     return (s.get("variant"), s.get("tag"), s.get("process"), s.get("temperature_c"))
@@ -1100,6 +1126,11 @@ def cmd_run(args) -> int:
         raise SystemExit(f"run {run_id} is already being submitted by another command: {exc}")
 
 
+def _stamped(d: Path, git_info: dict, result: dict) -> dict:
+    stamp_submit_git(d, git_info)
+    return result
+
+
 def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> int:
     axis = old["matrix"].get("axis", "main") if old else args.axis
     if args.retry_failed and not old and (run_dir / "run.json").is_file():
@@ -1110,7 +1141,7 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
         by_tag = {u["tag"]: u for u in replay}
         work = [(variants[0], u["rate_v_per_s"]) for u in replay]
         if args.retry_failed:
-            work = [(v, r) for v, r in work if not sim_common.report_usable(run_dir / v / rate_tag(r) / "report.json")]
+            work = [(v, r) for v, r in work if needs_retry(run_dir / v / rate_tag(r) / "report.json")]
     elif axis == "mc":
         if args.variant:
             raise SystemExit("--axis mc runs only the monte_carlo.variant (real-bias-core); drop --variant")
@@ -1119,12 +1150,12 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
         work = list(mc_units(man, mc))
         if args.retry_failed:
             work = [(p, t, o) for p, t, o in work
-                    if not sim_common.report_usable(mc_dir(run_dir, variants[0], p, t) / "report.json")]
+                    if needs_retry(mc_dir(run_dir, variants[0], p, t) / "report.json")]
     else:
         variants = args.variant or [v for v in man["variants"] if not v.endswith(("-postlayout", "-biaspex"))]  # post-layout variants only on explicit --variant
         work = [(v, r) for v in variants for r, _ in all_rates(man)]
         if args.retry_failed:
-            work = [(v, r) for v, r in work if not sim_common.report_usable(run_dir / v / rate_tag(r) / "report.json")]
+            work = [(v, r) for v, r in work if needs_retry(run_dir / v / rate_tag(r) / "report.json")]
     heads = ({} if replay else
              {v: tb_netlist_head(man["variants"][v], run_dir / ("retry" if args.retry_failed else "."), pdk) for v in variants})
     meta = {
@@ -1161,14 +1192,17 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
         sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
     if replay:
         results = sim_common.fan_out(
-            lambda vr: submit_replay(vr[0], vr[1], by_tag[rate_tag(vr[1])], old["record_id"], run_dir, args.wait_for_capacity),
+            lambda vr: _stamped(run_dir / vr[0] / rate_tag(vr[1]), git_info,
+                                submit_replay(vr[0], vr[1], by_tag[rate_tag(vr[1])], old["record_id"], run_dir, args.wait_for_capacity)),
             work, args.jobs)
     elif axis == "mc":
         results = sim_common.fan_out(
-            lambda u: submit_mc(u, variants[0], heads[variants[0]], mc, man, run_dir, args.wait_for_capacity), work, args.jobs)
+            lambda u: _stamped(mc_dir(run_dir, variants[0], u[0], u[1]), git_info,
+                               submit_mc(u, variants[0], heads[variants[0]], mc, man, run_dir, args.wait_for_capacity)), work, args.jobs)
     else:
         results = sim_common.fan_out(
-            lambda vr: submit(vr[0], vr[1], heads[vr[0]], man, run_dir, args.wait_for_capacity, axis), work, args.jobs)
+            lambda vr: _stamped(run_dir / vr[0] / rate_tag(vr[1]), git_info,
+                                submit(vr[0], vr[1], heads[vr[0]], man, run_dir, args.wait_for_capacity, axis)), work, args.jobs)
     path = run_dir / ("run.retry.json" if args.retry_failed else "run.json")
     meta["submit_results"] = carry_prior_retry_results(path, results) if args.retry_failed else results
     sim_common._write_atomic(path, json.dumps(meta, indent=2) + "\n")  # old content or all of the new, never truncated
@@ -2122,7 +2156,10 @@ def stage_rate_evidence(d: Path, dest: Path, run_dir: Path) -> None:
     if has_report:
         dest.mkdir(parents=True, exist_ok=True)
         (dest / "klt-report.json").write_text(scrub(report.read_text(), run_dir))
-        return
+        if sim_common.report_usable(report):
+            return
+        # stdout held text that is no klt report (diagnostic prose): the refusal envelope on stderr and the submission
+        # receipt are the evidence, so stage them beside it rather than let the two words stand for the outcome
     for diag in ("submission.json", "klt.stderr"):
         if (d / diag).is_file():
             dest.mkdir(parents=True, exist_ok=True)
@@ -2172,7 +2209,7 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         if attempts:
             rq["failed_earlier_attempts"] = attempts
             rq["refused_earlier_attempts"] = sim_common.refused_attempt_count(d)
-        rq["submit_git"] = submit_git.get(cid)
+        rq["submit_git"] = submit_git_of_dir(d) or submit_git.get(cid)
         rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
         uc = corners_dir / cid
         if rep is None:
@@ -2306,7 +2343,7 @@ def _cmd_record_locked(args, run_dir: Path) -> int:
         # per-request submit commit: a retried request ran at the retry's (clean) commit, not run.json's
         submit_git = submit_git_by_key(run_dir, lambda s: s["tag"] if s.get("variant") == variant else None)
         for rq in res["requests"]:
-            rq["submit_git"] = submit_git.get(rq["tag"])
+            rq["submit_git"] = submit_git_of_dir(run_dir / variant / rq["tag"]) or submit_git.get(rq["tag"])
         table = point_table(man, res["points"], procs)
         b = binding(table)
         margin = None
