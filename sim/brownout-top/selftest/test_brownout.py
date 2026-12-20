@@ -2906,6 +2906,30 @@ class RetryReservationAndRecovery(unittest.TestCase):
         self.assertFalse(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, lambda m: self.fail("recorded twice")))
         self.assertFalse((d / rb.UNRECORDED_NAME).exists())
 
+    def test_a_delayed_submitter_leaves_the_next_attempts_marker_and_is_recorded_once(self):
+        d = self._marked("attB")  # retry B's in-flight marker, written after A's refusal was recovered
+        appended = []
+        def rec(m):
+            appended.append(1)
+            rb.ledger_append("r1", {"event": "launched", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-x", "attempt_id": "attA"})
+        self.assertTrue(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, rec, attempt_id="attA"))
+        self.assertFalse(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, rec, attempt_id="attA"))  # a replay appends nothing
+        self.assertEqual(len(appended), 1)
+        self.assertEqual(json.loads((d / rb.UNRECORDED_NAME).read_text())["attempt_id"], "attB")  # B's marker is intact
+
+    def test_the_answer_rewrite_never_overwrites_or_recreates_another_attempts_marker(self):
+        d = self._marked("attB")
+        before = (d / rb.UNRECORDED_NAME).read_text()
+        rb.answer_mark(self.td / "r1", d, self.KEY, "attA", lambda: self.fail("overwrote B's marker"))
+        self.assertEqual((d / rb.UNRECORDED_NAME).read_text(), before)
+        (d / rb.UNRECORDED_NAME).unlink()
+        rb.answer_mark(self.td / "r1", d, self.KEY, "attA", lambda: self.fail("recreated a finished marker"))
+        self.assertFalse((d / rb.UNRECORDED_NAME).exists())
+        d = self._marked("attA")
+        hit = []
+        rb.answer_mark(self.td / "r1", d, self.KEY, "attA", lambda: hit.append(1))
+        self.assertEqual(hit, [1])
+
     def test_concurrent_run_json_updates_keep_every_entry(self):
         import threading
         run_dir = self.td / "r1"

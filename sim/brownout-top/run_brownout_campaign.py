@@ -606,9 +606,11 @@ def update_run_json(run_dir: Path, mutate) -> dict:
     return meta
 
 
-def finish_attempt(run_id: str, run_dir: Path, d: Path, key: str, record) -> bool:
+def finish_attempt(run_id: str, run_dir: Path, d: Path, key: str, record, attempt_id: str | None = None) -> bool:
     """Record one marked attempt in the ledger and remove its marker, exactly once.  Under the attempt's finish lock the marker is read again:
     gone (another process finished it) or already in the ledger by ``attempt_id`` means nothing is appended.  ``record(m)`` appends the event.
+    With ``attempt_id`` (the submitter's own attempt) the finish is bound to that attempt: a marker that names a different attempt belongs to a
+    later submit in flight, so it is left in place and this attempt is recorded (once) from the submitter's own data.
     Returns whether this call recorded it."""
     with _file_lock(finish_lock_path(run_dir, key)):
         try:
@@ -617,12 +619,29 @@ def finish_attempt(run_id: str, run_dir: Path, d: Path, key: str, record) -> boo
             return False
         except (OSError, json.JSONDecodeError):
             raise OSError("unreadable marker")
+        mine = attempt_id is None or m.get("attempt_id") == attempt_id
+        subject = m if mine else {"attempt_id": attempt_id}
         recorded = False
-        if not _attempt_recorded(run_id, m):
+        if not _attempt_recorded(run_id, subject):
             record(m)
             recorded = True
-        (d / UNRECORDED_NAME).unlink(missing_ok=True)
+        if mine:
+            (d / UNRECORDED_NAME).unlink(missing_ok=True)
         return recorded
+
+
+def answer_mark(run_dir: Path, d: Path, key: str, attempt_id: str, write) -> None:
+    """Rewrite this attempt's marker with the fleet's answer, only while the marker is still this attempt's: under the finish lock, a marker
+    that is gone (finished by recovery) or names a later attempt is never recreated or overwritten.  ``write()`` publishes the new marker."""
+    with _file_lock(finish_lock_path(run_dir, key)):
+        try:
+            m = json.loads((d / UNRECORDED_NAME).read_text())
+        except FileNotFoundError:
+            return
+        except (OSError, json.JSONDecodeError):
+            m = {"attempt_id": attempt_id}  # unreadable: this attempt's own half-written mark; the answer replaces it
+        if m.get("attempt_id") == attempt_id:
+            write()
 
 
 def reservation_lock_path(run_dir: Path, key: str) -> Path:
@@ -1505,18 +1524,20 @@ def cmd_run(args) -> int:
         reservation = contextlib.ExitStack()
         reservation.enter_context(_file_lock(reservation_lock_path(run_dir, key)))
         try:
+            # both launch paths (the initial submit and a retry) respect an existing reservation or launch: a retry of another process may have
+            # launched this job after the initial submit's earlier jobs were refused
+            # the marker is read BEFORE the ledger: a submitter appends its event and only then removes the marker, so a marker seen gone means
+            # the ledger read next already holds that attempt (a ledger read taken first could predate the event and miss the marker's removal)
+            if (d / UNRECORDED_NAME).is_file():
+                say(f"[skip]   {job_label(u[1])}: another process has launched or reserved it since this run selected it; nothing submitted")
+                return {"tag": u[0]["tag"], "job": u[1]["job"], "exit": None, "status": "skipped", "job_id": None,
+                        "skipped": "launched or reserved by another process after selection"}
+            standing = ledger_jobs(run_id)
+            if job_held(run_id, run_dir, u[0], u[1], standing) or retry_decision(run_id, run_dir, u[0], u[1], standing)[0] != "retry":
+                say(f"[skip]   {job_label(u[1])}: another process has launched or reserved it since this run selected it; nothing submitted")
+                return {"tag": u[0]["tag"], "job": u[1]["job"], "exit": None, "status": "skipped", "job_id": None,
+                        "skipped": "launched or reserved by another process after selection"}
             if args.retry_failed:
-                # the marker is read BEFORE the ledger: a submitter appends its event and only then removes the marker, so a marker seen gone means
-                # the ledger read next already holds that attempt (a ledger read taken first could predate the event and miss the marker's removal)
-                if (d / UNRECORDED_NAME).is_file():
-                    say(f"[skip]   {job_label(u[1])}: another process has launched or reserved it since this retry selected it; nothing submitted")
-                    return {"tag": u[0]["tag"], "job": u[1]["job"], "exit": None, "status": "skipped", "job_id": None,
-                            "skipped": "launched or reserved by another process after selection"}
-                standing = ledger_jobs(run_id)
-                if job_held(run_id, run_dir, u[0], u[1], standing) or retry_decision(run_id, run_dir, u[0], u[1], standing)[0] != "retry":
-                    say(f"[skip]   {job_label(u[1])}: another process has launched or reserved it since this retry selected it; nothing submitted")
-                    return {"tag": u[0]["tag"], "job": u[1]["job"], "exit": None, "status": "skipped", "job_id": None,
-                            "skipped": "launched or reserved by another process after selection"}
                 # the interruption the report states is kept in the (append-only) ledger BEFORE the attempt archives that report
                 persist_report_interruption(run_id, run_dir, u[0], u[1])
             return launch_reserved(u, began, attempt, d, reservation)
@@ -1549,18 +1570,24 @@ def cmd_run(args) -> int:
                              on_not_started=withdraw_in_flight)
         finally:
             _inflight.discard(d)
+        key = ledger_key(u[0]["tag"], u[1]["job"])
         try:
-            unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began, attempt)
+            answer_mark(run_dir, d, key, attempt, lambda: unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, res, gi,
+                                                                          args.submit_only, source, began, attempt))
         except OSError:
             pass  # the in-flight mark still holds the job and reconcile records the attempt from its receipt
         # recorded exactly once with any concurrent recovery: whichever finishes the attempt first under its finish lock, the other finds it done
         try:
-            finish_attempt(run_id, run_dir, d, ledger_key(u[0]["tag"], u[1]["job"]), lambda m: ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi,
-                                                                            args.submit_only, source, began, attempt))
+            finish_attempt(run_id, run_dir, d, key, lambda m: ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi,
+                                                                            args.submit_only, source, began, attempt), attempt_id=attempt)
         except OSError:
             ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began, attempt) \
                 if not _attempt_recorded(run_id, {"attempt_id": attempt}) else None
-            (d / UNRECORDED_NAME).unlink(missing_ok=True)
+            try:  # remove only this attempt's own marker, never a later attempt's
+                if json.loads((d / UNRECORDED_NAME).read_text()).get("attempt_id") == attempt:
+                    (d / UNRECORDED_NAME).unlink(missing_ok=True)
+            except (OSError, json.JSONDecodeError):
+                pass
         return res
     results = sim_common.fan_out(launch, units, args.jobs, label=lambda u: job_label(u[1]))
     if args.retry_failed:
@@ -1573,9 +1600,8 @@ def cmd_run(args) -> int:
             batch["deck_source"] = source
         update_run_json(run_dir, lambda old: old.setdefault("retries", []).append(batch))
     else:
-        meta["submit_results"] = results
-        with _file_lock(run_json_lock_path(run_dir)):
-            write_run_json(run_dir, meta)
+        # merged into the CURRENT run.json under the metadata lock: a retry that finished meanwhile keeps its history
+        update_run_json(run_dir, lambda cur: cur.update({"submit_results": results}))
     print(f"raw outputs: {run_dir}")
     return 0
 
