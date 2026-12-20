@@ -19,8 +19,8 @@ only the current pin.  A manifest ``batch_cells`` block (absent in the committed
 until a fleet run is recorded) routes exactly the cells the fleet can supply through ONE
 ``klt sim --batch-set --wait-for-capacity 600``.  The engine binary reaches klt through
 ``$KLT_NGSPICE_BINARY`` and the PDK root through ``--pdk-root``, so the archived request
-stays free of machine paths, and the request pins ``models.pdk_version`` so klt refuses a
-tree that is not the declared revision.  At record time every case's OBSERVED PDK, models
+stays free of machine paths, and a local request pins ``models.pdk_version`` so klt refuses a
+tree that is not the declared revision (klt refuses that field on a batch request: a fleet case is checked against the worker's executed PDK stamp at grading time).  At record time every case's OBSERVED PDK, models
 library, engine and deck identity is checked against what it was submitted with; a
 mismatch leaves the affected comparison unresolved.
 
@@ -150,7 +150,12 @@ def request_for(man: dict, case: dict, archived: dict) -> dict:
     req = json.loads(json.dumps(archived))
     req["backend"] = case_backend(man, case)
     req["corners"] = {"process": [pt["process"]], "supply_v": {"vset": [pt["supply_v"]]}, "temperature_c": [pt["temperature_c"]]}
-    req["models"]["pdk_version"] = d["pdks"][case["pdk"]]["open_pdks_commit"]
+    if req["backend"] == "batch":
+        # klt refuses models.pdk_version on a batch request; the PDK a fleet case ran on is read back from the worker's own executed
+        # stamp and checked against the declared pin at grading time (identity_problems), so the pin is verified after the run, not asserted by klt.
+        req["models"].pop("pdk_version", None)
+    else:
+        req["models"]["pdk_version"] = d["pdks"][case["pdk"]]["open_pdks_commit"]
     req.pop("batch", None)
     if v.get("tmax_s"):
         parts = archived["analysis"]["args"].split()

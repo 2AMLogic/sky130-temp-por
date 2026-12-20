@@ -82,7 +82,10 @@ class MatrixTest(unittest.TestCase):
             self.assertEqual(req["corners"], {"process": [pt["process"]], "supply_v": {"vset": [pt["supply_v"]]}, "temperature_c": [pt["temperature_c"]]})
             self.assertEqual(req["measurements"], archived["measurements"])
             self.assertEqual(req["options"], archived["options"])
-            self.assertEqual(req["models"]["pdk_version"], self.d["pdks"][c["pdk"]]["open_pdks_commit"])
+            if req["backend"] == "batch":
+                self.assertNotIn("pdk_version", req["models"])  # klt refuses the field on batch; the worker stamp is graded instead
+            else:
+                self.assertEqual(req["models"]["pdk_version"], self.d["pdks"][c["pdk"]]["open_pdks_commit"])
             self.assertEqual(req["backend"], rd.case_backend(self.man, c))
             self.assertNotIn("batch", req)
             parts = req["analysis"]["args"].split()
