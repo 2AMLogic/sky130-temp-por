@@ -333,6 +333,40 @@ class TargetedCornerRunTest(unittest.TestCase):
             self.assertIsNone(rss.requested_corners(run, "b"))
 
 
+class EarlyEndingWaveformTest(unittest.TestCase):
+    """The retry of the one corner PR #713 could not grade: a waveform that stops before tstop stays ungraded, and keeps how it stopped."""
+
+    def test_an_early_ending_waveform_is_ungraded_and_keeps_its_end_and_the_engine_diagnostic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            d = build / "run" / "en-delayed__trtol7"
+            d.mkdir(parents=True)
+            doc = wave_doc(n=25)
+            doc["points"] = [[r[0] * 0.55946, *r[1:]] for r in doc["points"]]
+            w = d / f"{TARGET}.json"
+            rss.sim_common.write_wave_fixture(w, doc)
+            graded = d / "tt_27c_3.30v.json"
+            rss.sim_common.write_wave_fixture(graded, wave_doc())
+            (d / "report.json").write_text(json.dumps({"environment": {"remote": {}}, "corners": [
+                {"process": "ff", "temperature_c": -40, "supply_v": {"vset": 2.97}, "status": "error", "diagnostics": ABORT,
+                 "artifacts": {"waveform": str(w), "raw_bytes": 94186249, "log": None, "deck": None}},
+                {"process": "tt", "temperature_c": 27, "supply_v": {"vset": 3.3}, "status": "pass", "diagnostics": ABORT,
+                 "artifacts": {"waveform": str(graded), "raw_bytes": 1, "log": None, "deck": None}}]}))
+            pts = rss.load_results(build / "run")["en-delayed__trtol7"]["points"]
+            g = pts[TARGET]
+            self.assertEqual(g["status"], "nonconverged")
+            self.assertEqual(g["reason"], "ended at 0.005595s < tstop; engine diagnostic: timestep_too_small at 0.0055946 s, timestep 1.25e-17 s, "
+                             "node ben#branch; measurement; analysis_aborted")
+            self.assertEqual(g["klt_status"], "error")
+            self.assertEqual(g["end"]["n_rows"], 25)
+            self.assertAlmostEqual(g["end"]["t_end"], 0.0055946, places=15)
+            self.assertAlmostEqual(g["end"]["min_dt"], 0.0055946 / 24, places=12)
+            self.assertEqual(g["end"]["last"], {"ptat": 1.4, "ctat": 0.66, "na": 0.66, "nb": 0.66, "isup": 7e-06, "bias_ok": 3.3})
+            self.assertEqual(pts["tt_27c_3.30v"]["status"], "pass")  # a graded corner is graded: klt's diagnostics do not touch it
+            self.assertNotIn("end", pts["tt_27c_3.30v"])
+            self.assertNotIn("engine diagnostic", rss.graded_point(pts["tt_27c_3.30v"]).get("reason", ""))
+
+
 class WaveShapeTest(unittest.TestCase):
     def test_a_flat_run_and_a_chattering_run_read_differently(self):
         flat = wave_doc(200)
@@ -603,8 +637,7 @@ class RecordWithReuseTest(unittest.TestCase):
                 "corners": corners}))
         return run
 
-    def _record(self, run, rid_of_run="gap-run", reuse=None):
-        reuse = reuse or REUSE
+    def _record(self, run, rid_of_run="gap-run", reuse=REUSE):
         class Pdk:
             variant, installed_commit, matches_pin = "sky130A", PIN, True
             pin = {"open_pdks_commit": PIN, "ngspice_lib": "lib"}
@@ -1005,6 +1038,190 @@ class RecordWithReuseTest(unittest.TestCase):
              mock.patch.object(rss.cr, "resolve_pdk", return_value=Other()), mock.patch.object(rss.cr, "load_pin", return_value=Other.pin):
             with self.assertRaisesRegex(SystemExit, "runner PDK"):
                 rss.cmd_record(mock.Mock(run_id="gap-run", supersedes=REUSE, reuse=REUSE))
+        self.assertEqual(sorted(p.name for p in (self.exp / "records").glob("*.json")), before)
+
+
+SRC = "20261220-061605-7aca1f60"  # the PR #713 successor: 10 combos, 449 grades, this one corner ungraded
+ABORT = [{"code": "timestep_too_small", "time_s": 0.0055946, "timestep_s": 1.25e-17, "node": "ben#branch"},
+         {"code": "measurement"}, {"code": "analysis_aborted"}]
+
+
+class TargetedCornerRecordTest(unittest.TestCase):
+    """Issue #688: one corner re-run on the fleet is recorded inside the 45-point combo it belongs to, the other 44 kept with their provenance."""
+
+    COMBO = "en-delayed__trtol7"
+    OTHERS = sorted(rss.corner_id(p, t, v) for p, t, v in rss.grid() if rss.corner_id(p, t, v) != TARGET)
+    setUp = RecordWithReuseTest.setUp
+
+    def _corner_run(self, outcome):
+        """A targeted fleet re-run of TARGET: the combo's request declares that one corner and its report carries that one row."""
+        run = self.build / "corner-run"
+        run.mkdir(parents=True)
+        _, info = rss.dut_from_snapshot("20261010-200708-47b96e5")
+        submitted = {"combo": self.COMBO, "exit": 0, "status": "pass", "waveform_vectors": list(rss.DEFAULT_WAVEFORM_VECTORS), "corners": [TARGET]}
+        (run / "run.json").write_text(json.dumps({"run_id": "corner-run", "klt_client": "klt 0.10.8", "klt_sim_backend_env": "batch",
+                                                  "git": {"sha": "abc1234", "branch": "b", "dirty": False}, "dut": info,
+                                                  "combos": [["en-delayed", "trtol7"]], "corners": [TARGET], "submit_results": [submitted]}))
+        d = run / self.COMBO
+        d.mkdir()
+        (d / "netlist.spice").write_text(rss.build_netlist("en-delayed", "trtol7", rss.dut_from_snapshot(info["snapshot"])))
+        (d / "request.json").write_text(json.dumps(rss.build_request("batch", corners=(["ff"], [-40], [2.97]), capacity_wait_s=600,
+                                                                      waveform_vectors=rss.DEFAULT_WAVEFORM_VECTORS)))
+        row = {"process": "ff", "temperature_c": -40, "supply_v": {"vset": 2.97}, "status": "pass"}
+        if outcome == "early":
+            doc = wave_doc(n=25)  # the bounded export of an aborted transient: every column, but only to 56 % of tstop
+            doc["points"] = [[r[0] * 0.55946, *r[1:]] for r in doc["points"]]
+            w = d / f"{TARGET}.json"
+            rss.sim_common.write_wave_fixture(w, doc)
+            row.update(status="error", artifacts={"waveform": str(w), "raw_bytes": 94186249, "log": None, "deck": None}, diagnostics=ABORT)
+        elif outcome == "aborted":
+            (d / f"{TARGET}.log").write_text("No. of Data Rows : 435686\ndoAnalyses: TRAN:  Timestep too small; time = 0.0055946, timestep = 1.25e-17: "
+                                             'trouble with node "ben#branch"\n')
+            row.update(status="error", artifacts={"waveform": None, "raw_bytes": 94186249, "log": str(d / f"{TARGET}.log"), "deck": None},
+                       diagnostics=ABORT)
+        else:
+            w = d / f"{TARGET}.json"
+            rss.sim_common.write_wave_fixture(w, wave_doc(ptat=1.9, isup=-2e-3 if outcome == "fail" else 7e-06))
+            row["artifacts"] = {"waveform": str(w), "raw_bytes": 1, "log": None, "deck": None}
+        (d / "report.json").write_text(json.dumps({"environment": {
+            "engine_version": "47", "remote": {"job_id": "klt-sim-corner", "instance_type": "c7i.4xlarge", "lifecycle": "spot",
+                                                "runner_klt_version": "0.10.0", "client_klt_version": "0.10.8",
+                                                "worker_environment": {"pdk": {"stamp_text": "open_pdks " + PIN}}}},
+            "corners": [row]}))
+        return run
+
+    def _record(self, run, reuse=SRC):
+        return RecordWithReuseTest._record(self, run, rid_of_run="corner-run", reuse=reuse)
+
+    def _rec(self, run, reuse=SRC):
+        rid = self._record(run, reuse)
+        return rid, json.loads((self.exp / "records" / f"{rid}.json").read_text()), (self.exp / "records" / f"{rid}.md").read_text()
+
+    def test_a_graded_corner_replaces_the_ungraded_one_and_the_other_44_keep_their_source(self):
+        src = json.loads((self.exp / "records" / f"{SRC}.json").read_text())
+        rid, rec, md = self._rec(self._corner_run("pass"))
+        s = rec["summary"][self.COMBO]
+        self.assertEqual((s["status"], s["n_points"], s["n_pass"], len(s["failing"])), ("ran", 45, 2, 43))
+        self.assertNotIn("reused_from", s)  # the combo ran for this record: a later reuse must not re-attribute it wholesale
+        self.assertEqual(s["reused_points"], {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET]})
+        self.assertEqual(s["points"][TARGET], {"status": "pass", "graded": s["points"][TARGET]["graded"]})
+        self.assertEqual(s["points"][TARGET]["graded"], rss.graded_point({"status": "pass", "m": rss.grade_wave(
+            rss.sim_common.load_wave(self.build / "corner-run" / self.COMBO / f"{TARGET}.json"), "en-delayed", "trtol7")["m"]})["graded"])
+        for c in self.OTHERS:  # every other grade is the source's own number, at its recorded precision, named as such
+            self.assertEqual(s["points"][c], {**src["summary"][self.COMBO]["points"][c], "reused_from": SRC})
+        self.assertEqual((rec["n_ungraded_corners"], rec["acceptance"], rec["not_run_combos"]), (0, "complete", []))
+        self.assertEqual(sum(len(x["points"]) for x in rec["summary"].values()), 450)
+        self.assertEqual(rec["reuse"]["record"], SRC)
+        self.assertEqual(sorted(rec["reuse"]["combos"]), sorted(c for c in rec["summary"] if c != self.COMBO))  # the other nine, whole
+        self.assertEqual(rec["reuse"]["n_points"], 9 * 45 + 44)  # 449 reused grades and 1 collected: 450 accounted for
+        self.assertEqual(rec["pdk"]["reused_fleet_pdk"]["fleet_pdk_jobs"], 11)  # SRC's two jobs and the December record's nine
+        self.assertEqual(s["targeted"], {"requested": [TARGET], "of": 45})
+        self.assertEqual(rec["reuse"]["points"], {self.COMBO: {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET]}})
+        self.assertEqual(rec["bounded_waveforms"]["targeted"], {self.COMBO: [TARGET]})
+        self.assertEqual(sorted(rec["reuse"]["by_origin"]), sorted(["20261219-205806-3d78c75b", SRC]))
+        self.assertEqual(rec["reuse"]["by_origin"][SRC]["point_combos"], {self.COMBO: self.OTHERS})
+        self.assertNotIn(self.COMBO, rec["reuse"]["fleet"])  # only whole-reused combos stand there, with their own records' jobs
+        self.assertEqual(rec["pdk"]["fleet_pdk_jobs"], 1)  # only this run's one job carries a stamp this record read
+        self.assertEqual(s["fleet"]["job_id"], "klt-sim-corner")
+        self.assertEqual((s["ngspice_engine_version"], rec["pdk"]["fleet_ngspice"]), ("47", "ngspice-47"))
+        self.assertTrue(rec["reuse"]["decks_identical_to_current_generator"][self.COMBO])  # the 44 reused grades were earned on this deck
+        self.assertEqual(rec["all_failures_nonphysical_signature"], src["all_failures_nonphysical_signature"])
+        self.assertEqual({k: v["verdict"] for k, v in rec["six_points"].items()}, {k: v["verdict"] for k, v in src["six_points"].items()})
+        self.assertTrue(all(f.get("reused_from") == SRC for f in rec["all_failures"] if f["combo"] == self.COMBO))
+        self.assertEqual(sorted(rec["bounded_waveforms"]["sampling"]), [self.COMBO])
+        self.assertEqual(sorted(rec["bounded_waveforms"]["sampling"][self.COMBO]), [TARGET])  # a reused grade supplies no sampling block
+        self.assertEqual(rec["bounded_waveforms"]["trace_columns"], {self.COMBO: {TARGET: OBSERVED}})
+        staged = sorted(p.name for p in (self.build / "stage" / rid / self.COMBO).iterdir())
+        self.assertEqual(staged, [f"{TARGET}.log", f"{TARGET}.trace.csv.gz"])  # the 44 reused corners stage nothing: their logs are SRC's
+        self.assertIn("- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`; columns per combo, the union over its "
+                      "corners -- `bounded_waveforms.trace_columns` in the `.json` twin and the sampling section give each corner's own: "
+                      f"`{self.COMBO}`: time, ", md)
+        self.assertEqual((self.exp / "netlist-snapshots" / rid / f"{self.COMBO}.spice").read_text(),
+                         (self.exp / "netlist-snapshots" / SRC / f"{self.COMBO}.spice").read_text())  # this run's deck = the deck the 44 ran on
+        self.assertIn(f"`{self.COMBO}` ran for this record as a targeted submission of 1 corner(s) of its 45 (`{TARGET}`); of its other 44 corner(s), 44 grade(s) are reused unchanged from `{SRC}`", md)
+        self.assertIn(f"{self.COMBO}=klt-sim-corner (targeted: 1 of 45 corner(s) requested)", md)
+        self.assertIn(f"2/45 PASS; 44 grades reused from `{SRC}` (targeted submission of 1 corner(s))", md)
+        self.assertEqual(rec["supersedes"], SRC)
+        self.assertIn(f"Supersedes**: {SRC}", md)
+        self.assertIn("in `en-delayed__trtol7` only 1 corner(s) ran for this record and the other 44 grades are the superseded record's own", md)
+
+    def test_an_early_ending_retry_stays_ungraded_and_the_record_says_how_it_ended(self):
+        rid, rec, md = self._rec(self._corner_run("early"))
+        s = rec["summary"][self.COMBO]
+        self.assertEqual((s["points"][TARGET]["status"], rec["n_ungraded_corners"], rec["acceptance"]), ("nonconverged", 1, "partial"))
+        self.assertNotIn("reused_from", s["points"][TARGET])
+        self.assertEqual(s["points"][TARGET]["reason"], "ended at 0.005595s < tstop; engine diagnostic: timestep_too_small at 0.0055946 s, "
+                         "timestep 1.25e-17 s, node ben#branch; measurement; analysis_aborted")
+        end = s["ungraded"][TARGET]["waveform_end"]
+        self.assertEqual((end["n_rows"], end["last"]), (25, {"ptat": 1.4, "ctat": 0.66, "na": 0.66, "nb": 0.66, "isup": 7e-06, "bias_ok": 3.3}))
+        self.assertAlmostEqual(end["t_end"], 0.0055946, places=15)
+        self.assertAlmostEqual(end["min_dt"], 0.0055946 / 24, places=12)
+        self.assertEqual(rec["ungraded_corners"], [{"combo": self.COMBO, "corner": TARGET, "status": "nonconverged", "reason": s["points"][TARGET]["reason"],
+                                                    "waveform_end": end}])
+        self.assertEqual(rec["bounded_waveforms"]["sampling"], {self.COMBO: {}})  # ungraded: no sampling block
+        self.assertEqual(rec["bounded_waveforms"]["early_end"], {self.COMBO: {TARGET: end}})
+        self.assertIn("ungraded: `ff_-40c_2.97v` (nonconverged: ended at 0.005595s < tstop; engine diagnostic: timestep_too_small at 0.0055946 s", md)
+        self.assertIn("- `ff_-40c_2.97v` ended early: its waveform stops at 0.0055946 s of 0.01 s (25 rows, smallest timestep 0.000233 s at 0.00466217 s)", md)
+        self.assertIn("last sample ptat 1.4 V, ctat 0.66 V, na 0.66 V, nb 0.66 V, isup 7e-06 A, bias_ok 3.3 V; ungraded, and no trace is staged for it", md)
+        self.assertEqual(sorted(p.name for p in (self.build / "stage" / rid / self.COMBO).iterdir()), [f"{TARGET}.log"])
+        self.assertEqual(md.count("ended early: its waveform stops"), 1)
+        self.assertIn("- `en-delayed__trtol7` returned a bounded waveform artifact but staged no trace: every corner this run collected in it is "
+                      "ungraded (see Bounded waveform artifacts and sampling)", md)
+        self.assertNotIn("change-triggered traces", md)  # nothing is claimed to be in the store that is not
+
+    def test_a_graded_failure_is_recorded_as_graded_never_as_ungraded(self):
+        rid, rec, _ = self._rec(self._corner_run("fail"))
+        s = rec["summary"][self.COMBO]
+        self.assertEqual((s["points"][TARGET]["status"], s["n_pass"], rec["n_ungraded_corners"]), ("fail", 1, 0))
+        self.assertEqual(s["failing"][TARGET]["nonphysical"], True)
+        self.assertNotIn("reused_from", s["failing"][TARGET])
+
+    def test_an_aborted_retry_stays_ungraded_and_names_the_engine_diagnostic(self):
+        rid, rec, md = self._rec(self._corner_run("aborted"))
+        s = rec["summary"][self.COMBO]
+        self.assertEqual((s["points"][TARGET]["status"], s["n_pass"], len(s["failing"])), ("nonconverged", 1, 43))
+        self.assertIn("no waveform artifact named in the report (klt status error, raw 94186249 bytes)", s["points"][TARGET]["reason"])
+        self.assertIn('engine diagnostic: timestep_too_small at 0.0055946 s, timestep 1.25e-17 s, node ben#branch; measurement; analysis_aborted', s["points"][TARGET]["reason"])
+        self.assertEqual((rec["n_ungraded_corners"], rec["acceptance"]), (1, "partial"))
+        self.assertEqual(rec["ungraded_corners"], [{"combo": self.COMBO, "corner": TARGET, "status": "nonconverged", "reason": s["points"][TARGET]["reason"]}])
+        self.assertEqual(rec["bounded_waveforms"]["missing_waveforms"], {self.COMBO: [TARGET]})
+        self.assertEqual(rec["bounded_waveforms"]["waveform_outcomes"][self.COMBO], {"no_artifact": [TARGET], "reported": 1, "of": 45})
+        self.assertEqual(rec["bounded_waveforms"]["trace_columns"], {})  # no waveform, so no trace and no bounded export
+        self.assertNotIn(self.COMBO, rec["bounded_waveforms"]["combos"])
+        self.assertIn("the runner returned no waveform for any corner of `en-delayed__trtol7` (1 corners)", md)
+        self.assertNotIn("this run's submission of the combo did not ask for (ungraded)", md)  # the 44 it did not ask for are reused grades, not a gap
+        self.assertIn(f"Supersedes**: {SRC}", md)
+        self.assertIn("in `en-delayed__trtol7` only 1 corner(s) ran for this record and the other 44 grades are the superseded record's own", md)
+        self.assertEqual(sorted(p.name for p in (self.build / "stage" / rid / self.COMBO).iterdir()), [f"{TARGET}.log"])
+        staged = (self.build / "stage" / rid / self.COMBO / f"{TARGET}.log").read_text()  # the engine's own words travel with the grade
+        self.assertIn("verdict-input status=nonconverged", staged)
+        self.assertIn("graded: waveform unreadable: no waveform artifact named in the report (klt status error, raw 94186249 bytes)", staged)
+        self.assertIn("--- ngspice log ---\nNo. of Data Rows : 435686", staged)
+        self.assertIn("1 corner(s) have no usable waveform (ungraded), so the measurements are incomplete and this record is PARTIAL", md)
+
+    def test_without_a_reuse_source_the_corners_not_asked_for_are_said_apart_from_the_omitted_ones(self):
+        rid, rec, md = self._rec(self._corner_run("pass"), reuse=None)
+        s = rec["summary"][self.COMBO]
+        self.assertEqual(s["points"][TARGET]["status"], "pass")
+        self.assertNotIn("reused_points", s)
+        self.assertTrue(all(s["points"][c] == {"status": "missing", "reason": rss.NOT_REQUESTED_REASON} for c in self.OTHERS))
+        self.assertEqual(rec["bounded_waveforms"]["waveform_outcomes"][self.COMBO], {"not_requested": self.OTHERS, "reported": 1, "of": 45})
+        self.assertEqual(rec["bounded_waveforms"]["reused_points"], {})
+        self.assertEqual(rec["summary"][self.COMBO]["targeted"], {"requested": [TARGET], "of": 45})
+        self.assertIn("44 corner(s) this run's submission of the combo did not ask for (ungraded)", md)
+        self.assertNotIn("omitted entirely", md)
+        self.assertEqual((rec["n_ungraded_corners"], rec["acceptance"], rec["reuse"]), (44, "partial", None))
+
+    def test_a_targeted_deck_that_differs_from_the_reused_one_refuses_before_anything_is_written(self):
+        run = self._corner_run("pass")
+        before = sorted(p.name for p in (self.exp / "records").glob("*.json"))
+        real = rss.build_netlist
+
+        def drifted(scen, var, dut):
+            text = real(scen, var, dut)
+            return text.replace(".param tramp=0.0001", ".param tramp=0.0002") if (scen, var) == ("en-delayed", "trtol7") else text
+        with mock.patch.object(rss, "build_netlist", side_effect=drifted), self.assertRaises(SystemExit):
+            self._record(run)
         self.assertEqual(sorted(p.name for p in (self.exp / "records").glob("*.json")), before)
 
 
