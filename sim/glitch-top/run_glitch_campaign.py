@@ -355,8 +355,13 @@ def archived_netlists(pred: str, only_class: str | None = None) -> dict:
     if only_class and only_class != cls:
         raise SystemExit(f"--netlist-snapshot: record {pred} is the {cls} record; --only-class {only_class} is not its class")
     own = {q["tag"]: q for q in rec.get("requests", [])}
+    planned = plan_requests(sim_common.load_manifest(MANIFEST), cls)
+    dropped = sorted(set(own) - {r["tag"] for r in planned})
+    if dropped:
+        raise SystemExit(f"--netlist-snapshot: today's manifest no longer declares {len(dropped)} request(s) record {pred} ran "
+                         f"({', '.join(dropped)}); a like-for-like re-run keeps every request of its predecessor -- restore them before submitting")
     out = {"record": pred, "class": cls, "commit": head, "netlists": {}, "requests": {}, "sha256": {}, "paths": {}}
-    for r in plan_requests(sim_common.load_manifest(MANIFEST), cls):
+    for r in planned:
         tag = r["tag"]
         n_rel, q_rel = f"{snap}{tag}.netlist.spice", f"{snap}{tag}.request.json"
         n_blob, q_blob = cr.committed_blob(n_rel, head), cr.committed_blob(q_rel, head)
@@ -476,6 +481,17 @@ def cmd_run(args) -> int:
     sim_common.refuse_unsubmittable(gi, args.allow_dirty, require_pushed=True)
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None)
+    # One submitter per run: the retry decision (which receipts exist) and the receipt write must not interleave with another
+    # launch of the same run, or both launch a request and the later receipt hides the earlier job from `collect`.
+    with open(run_dir / ".submit.lock", "w") as submit_lock:
+        try:
+            fcntl.flock(submit_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(f"run {run_id}: another submit or retry of this run is in progress; wait for it to return its receipts, then retry") from None
+        return _launch_locked(args, man, pdk, run_id, run_dir, now, gi)
+
+
+def _launch_locked(args, man: dict, pdk: dict, run_id: str, run_dir: Path, now: datetime, gi: dict) -> int:
     earlier = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else {}
     launched = (earlier.get("netlist_source") or {}).get("record")
     pred = args.netlist_snapshot or launched
@@ -820,7 +836,9 @@ def render_md(rec: dict) -> str:
         L += ["## Notes", rec["follow_on"], ""]
     L += sim_common.record_footer_lines(
         rec, "sim/glitch-top/run_glitch_campaign.py",
-        after_links=["- **Evidence bytes**: none stored -- no point of this class was graded and no request was submitted (all points NOT_COVERED)."]
+        after_links=["- **Evidence bytes**: none stored -- no point of this class was graded"
+                     + (f" and {len(rec['pending_collection'])} launched request(s) hold no report yet (all points NOT_COVERED)." if rec.get("pending_collection")
+                        else " and no request was submitted (all points NOT_COVERED).")]
         if not rec["links"].get("artifact_manifest") else ())
     return "\n".join(L)
 

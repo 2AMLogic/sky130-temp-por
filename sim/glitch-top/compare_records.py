@@ -114,10 +114,13 @@ def index(rec: dict) -> dict:
     return {(p["tag"], p["id"]): p for p in rec.get("points", [])}
 
 
-def pair(old: dict | None, new: dict) -> dict:
-    oc, nc = (old or {}).get("check") or {}, new.get("check") or {}
-    graded = bool(old) and old["outcome"] not in ("NOT_COVERED",) and new["outcome"] not in ("NOT_COVERED",) and bool(oc) and bool(nc)
-    resolved = bool(old) and old["outcome"] in RESOLVED and new["outcome"] in RESOLVED and bool(oc) and bool(nc)
+def pair(old: dict | None, new: dict | None) -> dict:
+    """One (tag, id) key seen on either side; a side that does not carry the key is ``ABSENT``."""
+    oc, nc = (old or {}).get("check") or {}, (new or {}).get("check") or {}
+    key = new or old
+    new_outcome = new["outcome"] if new else ABSENT
+    graded = bool(old) and bool(new) and old["outcome"] not in ("NOT_COVERED",) and new["outcome"] not in ("NOT_COVERED",) and bool(oc) and bool(nc)
+    resolved = bool(old) and bool(new) and old["outcome"] in RESOLVED and new["outcome"] in RESOLVED and bool(oc) and bool(nc)
     values = {}
     for label, path, unit, scale in FIELDS:
         o, n = dig(oc, path), dig(nc, path)
@@ -127,19 +130,21 @@ def pair(old: dict | None, new: dict) -> dict:
         if o is not None or n is not None:
             values[label] = {"unit": unit, "old": None if o is None else o * scale, "new": None if n is None else n * scale, "relative_delta": rel}
     call = "expectation" if "expectation" in nc or "expectation" in oc else "detectability"
-    return {"tag": new["tag"], "id": new["id"], "old_outcome": old["outcome"] if old else ABSENT, "new_outcome": new["outcome"],
+    return {"tag": key["tag"], "id": key["id"], "old_outcome": old["outcome"] if old else ABSENT, "new_outcome": new_outcome,
             "old_call": dig(oc, (call, "call")), "new_call": dig(nc, (call, "call")),
             "old_fail_codes": oc.get("fail_codes") or [], "new_fail_codes": nc.get("fail_codes") or [],
             "old_unresolved_reasons": oc.get("unresolved_reasons") or [], "new_unresolved_reasons": nc.get("unresolved_reasons") or [],
-            "old_error": oc.get("error_class") or (old or {}).get("reason"), "new_error": nc.get("error_class") or new.get("reason"),
-            "verdict_changed": bool(old) and old["outcome"] != new["outcome"], "graded_both": graded, "resolved_both": resolved, "values": values}
+            "old_error": oc.get("error_class") or (old or {}).get("reason"), "new_error": nc.get("error_class") or (new or {}).get("reason"),
+            "verdict_changed": (old["outcome"] if old else ABSENT) != new_outcome, "graded_both": graded, "resolved_both": resolved, "values": values}
 
 
 def compare(old: dict, new: dict) -> dict:
     if old.get("class") != new.get("class"):
         raise SystemExit(f"records are not the same class: {old.get('class')} vs {new.get('class')}")
     oi = index(old)
-    pairs = [pair(oi.get((p["tag"], p["id"])), p) for p in new.get("points", [])]
+    ni = index(new)
+    # every key of either record is one pair: a key only the predecessor carries is lost coverage, one only the successor carries is gained
+    pairs = [pair(oi.get(k), ni.get(k)) for k in (*ni, *(k for k in oi if k not in ni))]
     states = (*OUTCOMES, ABSENT)
     matrix = {o: {n: 0 for n in states} for o in states}
     for p in pairs:
@@ -152,12 +157,14 @@ def compare(old: dict, new: dict) -> dict:
         rels = [p["values"][label]["relative_delta"] for p in pairs if label in p["values"] and p["resolved_both"] and not p["verdict_changed"] and p["values"][label]["relative_delta"] is not None]
         if rels:
             deltas[label] = {"points": len(rels), "min_relative_delta": min(rels), "max_relative_delta": max(rels)}
-    new_tags = sorted({p["tag"] for p in pairs} - {t for t, _ in oi})
+    new_tags = sorted({t for t, _ in ni} - {t for t, _ in oi})
+    dropped_tags = sorted({t for t, _ in oi} - {t for t, _ in ni})
     return {"predecessor": provenance(old), "successor": provenance(new, old), "verdict_matrix": matrix, "points": pairs,
             "requests": [{"tag": t, "points": len(ps), "changed": sum(p["verdict_changed"] for p in ps),
                           "old": {o: sum(p["old_outcome"] == o for p in ps) for o in states},
                           "new": {o: sum(p["new_outcome"] == o for p in ps) for o in states}} for t, ps in by_request.items()],
-            "unchanged_verdict_deltas": deltas, "requests_absent_from_predecessor": new_tags}
+            "unchanged_verdict_deltas": deltas, "requests_absent_from_predecessor": new_tags,
+            "requests_absent_from_successor": dropped_tags}
 
 
 def _counts(d: dict) -> str:
@@ -190,15 +197,17 @@ def render(c: dict) -> str:
         L.append(f"| `{r['tag']}` | {_counts(r['old'])} | {_counts(r['new'])} | {r['changed']} |")
     if c["requests_absent_from_predecessor"]:
         L += ["", "Requests the predecessor does not carry: " + ", ".join(f"`{t}`" for t in c["requests_absent_from_predecessor"]) + "."]
+    if c["requests_absent_from_successor"]:
+        L += ["", "Requests the successor does not carry: " + ", ".join(f"`{t}`" for t in c["requests_absent_from_successor"]) + "."]
     changed = [p for p in c["points"] if p["verdict_changed"]]
-    graded = [p for p in changed if p["old_outcome"] not in ("NOT_COVERED", ABSENT) and p["new_outcome"] != "NOT_COVERED"]
+    graded = [p for p in changed if p["old_outcome"] not in ("NOT_COVERED", ABSENT) and p["new_outcome"] not in ("NOT_COVERED", ABSENT)]
     lost = {}
     for p in changed:
-        if p["old_outcome"] not in ("NOT_COVERED", ABSENT) and p["new_outcome"] == "NOT_COVERED":
+        if p["old_outcome"] not in ("NOT_COVERED", ABSENT) and p["new_outcome"] in ("NOT_COVERED", ABSENT):
             lost.setdefault(p["tag"], []).append(p["id"])
     gained = {}
     for p in changed:
-        if p["old_outcome"] in ("NOT_COVERED", ABSENT) and p["new_outcome"] != "NOT_COVERED":
+        if p["old_outcome"] in ("NOT_COVERED", ABSENT) and p["new_outcome"] not in ("NOT_COVERED", ABSENT):
             gained.setdefault(p["tag"], []).append(p["id"])
     L += ["", f"Points whose verdict changed: {len(changed)} of {len(c['points'])} ({len(graded)} graded on both sides, "
           f"{sum(len(v) for v in lost.values())} lost coverage, {sum(len(v) for v in gained.values())} gained coverage)."]
@@ -207,8 +216,8 @@ def render(c: dict) -> str:
         L.append(f"- `{p['tag']}` {p['id']}: {p['old_outcome']} -> {p['new_outcome']}" + (f" (call {p['old_call']} -> {p['new_call']})" if p["old_call"] != p["new_call"] else "")
                  + (f"; {why[0][:110]}" if why else ""))
     for tag, ids in lost.items():
-        L.append(f"- coverage lost, `{tag}`: {len(ids)} point(s) now NOT_COVERED ({', '.join(ids[:6])}{', ...' if len(ids) > 6 else ''}); reason: "
-                 f"{next(p['new_error'] for p in changed if p['tag'] == tag and p['id'] == ids[0])}")
+        L.append(f"- coverage lost, `{tag}`: {len(ids)} point(s) now NOT_COVERED or absent ({', '.join(ids[:6])}{', ...' if len(ids) > 6 else ''}); reason: "
+                 f"{next(p['new_error'] or ('not in the successor record' if p['new_outcome'] == ABSENT else None) for p in changed if p['tag'] == tag and p['id'] == ids[0])}")
     for tag, ids in gained.items():
         L.append(f"- coverage gained, `{tag}`: {len(ids)} point(s) now graded ({', '.join(ids[:6])}{', ...' if len(ids) > 6 else ''})")
     L += ["", "Measured old/new on the changed points (graded on both sides):", "| request / point | verdicts | " + " | ".join(f[0] for f in FIELDS if any(f[0] in p["values"] for p in graded)) + " |",

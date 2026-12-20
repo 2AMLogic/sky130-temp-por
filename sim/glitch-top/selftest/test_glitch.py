@@ -908,6 +908,35 @@ class LikeForLike(unittest.TestCase):
             self.assertIn("analysis.args", str(cm.exception))
             self.assertEqual(seen, [])
 
+    def test_run_refuses_while_another_submitter_holds_the_run(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            build = Path(td) / "build"
+            (build / "run1").mkdir(parents=True)
+            (build / "run1" / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg.sim_common, "submit_prepared")]:
+                stack.enter_context(p)
+            with open(build / "run1" / ".submit.lock", "w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                with self.assertRaises(SystemExit) as cm:
+                    rg.cmd_run(self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=None, submit_only=True))
+                self.assertIn("another submit or retry of this run is in progress", str(cm.exception))
+            rg.sim_common.submit_prepared.assert_not_called()
+
+    def test_snapshot_refuses_a_manifest_that_dropped_a_request_the_predecessor_ran(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            root = self._repo(Path(td))
+            for p in self._as_repo(root):
+                stack.enter_context(p)
+            planned = rg.plan_requests(MAN, B)
+            gone = planned[0]["tag"]
+            stack.enter_context(mock.patch.object(rg, "plan_requests", return_value=planned[1:]))
+            with self.assertRaises(SystemExit) as cm:
+                rg.archived_netlists(self.PRED)
+            self.assertIn("no longer declares 1 request(s)", str(cm.exception))
+            self.assertIn(gone, str(cm.exception))
+
     def test_retry_cannot_change_the_netlist_source_of_a_run(self):
         for launched, again in ((self.PRED, self.OTHER), (None, self.PRED)):
             with self.subTest(launched=launched, again=again), tempfile.TemporaryDirectory() as td:
@@ -1128,6 +1157,23 @@ class CompareRecords(unittest.TestCase):
         self.assertIn("3 of 3 points", text)
         self.assertIn("NONPHYSICAL", text.split("Verdict transitions")[1].split("\n")[1])
         self.assertIn("UNRESOLVED", text.split("Verdict transitions")[1].split("\n")[1])
+
+    def test_points_only_one_side_carries_are_lost_or_gained_coverage_in_both_directions(self):
+        import compare_records as cmp
+        full = self._rec("full", ["PASS", "FAIL", "PASS"], [1.0] * 3)
+        part = self._rec("part", ["PASS"], [1.0])
+        lost = cmp.compare(full, part)
+        self.assertEqual((len(lost["points"]), lost["verdict_matrix"]["PASS"]["ABSENT"], lost["verdict_matrix"]["FAIL"]["ABSENT"]), (3, 1, 1))
+        text = cmp.render(lost)
+        self.assertIn("3 of 3 points", text)
+        self.assertIn("3 of 3 points", text.split("Verdict transitions")[1])
+        self.assertIn("2 lost coverage, 0 gained coverage", text)
+        self.assertEqual(lost["requests_absent_from_successor"], [])
+        gained = cmp.compare(part, full)
+        self.assertEqual(gained["verdict_matrix"]["ABSENT"]["PASS"] + gained["verdict_matrix"]["ABSENT"]["FAIL"], 2)
+        self.assertIn("0 lost coverage, 2 gained coverage", cmp.render(gained))
+        dropped = self._rec("d", [], [])
+        self.assertEqual(cmp.compare(full, dropped)["requests_absent_from_successor"], ["r"])
 
 
 if __name__ == "__main__":
