@@ -161,7 +161,7 @@ class RunIdentityTest(unittest.TestCase):
             old, rss.BUILD = rss.BUILD, Path(tmp)
             self.addCleanup(setattr, rss, "BUILD", old)
             args = mock.Mock(resume=True, run_id=None, dut_snapshot=None, allow_dirty=False, scenario=None, variant=None,
-                             jobs=1, wait_for_capacity=0, waveform_vectors=None)
+                             jobs=1, wait_for_capacity=0, waveform_vectors=None, corner=None)
             git = {"sha": "abc1234", "branch": "b", "dirty": False}
             with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value=git), \
                     mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "submit_prepared", return_value={}), \
