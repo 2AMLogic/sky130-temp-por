@@ -249,20 +249,15 @@ def variant_request(archived: dict, capacity_wait_s: float, timeout_s: int | Non
     return r
 
 
-def flatten(obj, path: str = "") -> dict:
-    if isinstance(obj, dict):
-        return {k: v for name, x in obj.items() for k, v in flatten(x, f"{path}{name}.").items()}
-    if isinstance(obj, list):
-        return {k: v for i, x in enumerate(obj) for k, v in flatten(x, f"{path}{i}.").items()}
-    return {path[:-1]: obj}
-
-
 def request_differences(submitted: dict | None, archived: dict) -> dict:
-    """`{declared: {key: [archived, submitted]}, undeclared: [key]}`: how a submitted request differs from the archived one."""
-    a, b = flatten(submitted or {}), flatten(archived)
-    keys = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
-    return {"declared": {k: [b.get(k), a.get(k)] for k in keys if k in TRANSPORT_KEYS},
-            "undeclared": [k for k in keys if k not in TRANSPORT_KEYS]}
+    """`{declared: {key: [archived, submitted]}, undeclared: [key]}`: how a submitted request differs from the archived one.
+
+    Read off the campaign's one comparison of an archived request; this driver's allowlist (``TRANSPORT_KEYS``) declares
+    what it lets through.  A missing request document reads as no key at all: every archived key then differs, and lands
+    on whichever side of the allowlist names it."""
+    changed = rg.changed_keys(submitted or {}, archived)
+    return {"declared": {k: v for k, v in changed.items() if k in TRANSPORT_KEYS},
+            "undeclared": [k for k in changed if k not in TRANSPORT_KEYS]}
 
 
 def sha256(text: str) -> str:

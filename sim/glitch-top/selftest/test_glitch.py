@@ -888,14 +888,27 @@ class LikeForLike(unittest.TestCase):
         r = rg.plan_requests(MAN, B)[0]
         ran = rg.build_request(r, MAN, "batch", 600, 7200)
         guards = rg.build_request(r, MAN, "batch", 1800, 3480)
+        self.assertEqual(rg.changed_keys(guards, ran), {"batch.capacity_wait_s": [600.0, 1800.0], "options.timeout_s": [7200, 3480]})
         self.assertEqual(rg.request_differences(guards, ran), [])
         self.assertEqual(rg.transport_differences(guards, ran), {"batch.capacity_wait_s": [600.0, 1800.0], "options.timeout_s": [7200, 3480]})
         moved = json.loads(json.dumps(ran))
         moved["analysis"]["args"] = "1e-06 0.02 0 1e-05"
         moved["corners"]["temperature_c"].remove(125)
         moved["measurements"][0]["spice"] += " x"
+        self.assertEqual(rg.changed_keys(moved, ran), {"analysis.args": [ran["analysis"]["args"], "1e-06 0.02 0 1e-05"], "corners.temperature_c.2": [125, None],
+                                                       "measurements.0.spice": [ran["measurements"][0]["spice"], ran["measurements"][0]["spice"] + " x"]})
         self.assertEqual(rg.request_differences(moved, ran), ["analysis.args", "corners.temperature_c.2", "measurements.0.spice"])
         self.assertEqual(rg.transport_differences(moved, ran), {})
+
+    def test_a_changed_export_setting_is_a_simulation_difference_the_replay_refuses(self):
+        """``options.save_mode`` is no transport guard here: the solver sweep declares it, a like-for-like replay refuses it."""
+        r = rg.plan_requests(MAN, B)[0]
+        ran = rg.build_request(r, MAN, "batch", 600, 7200)
+        exported = rg.build_request(r, MAN, "batch", 1800, 3480)
+        exported["options"]["save_mode"] = "netlist"
+        self.assertEqual(rg.changed_keys(exported, ran), {"batch.capacity_wait_s": [600.0, 1800.0], "options.save_mode": [None, "netlist"], "options.timeout_s": [7200, 3480]})
+        self.assertEqual(rg.request_differences(exported, ran), ["options.save_mode"])
+        self.assertEqual(rg.transport_differences(exported, ran), {"batch.capacity_wait_s": [600.0, 1800.0], "options.timeout_s": [7200, 3480]})
 
     def test_netlist_source_counts_the_identity_of_what_was_submitted(self):
         with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
@@ -970,6 +983,12 @@ class LikeForLike(unittest.TestCase):
                 rg.cmd_run(self._run_args(run_id="run2"))
             self.assertIn(f"differs from the one record {self.PRED} ran", str(cm.exception))
             self.assertIn("analysis.args", str(cm.exception))
+            self.assertEqual(seen, [])
+            stack.enter_context(mock.patch.object(rg, "build_request", side_effect=lambda *a, **k: {**built(*a, **k), "options": {**built(*a, **k)["options"], "save_mode": "netlist"}}))
+            with self.assertRaises(SystemExit) as cm:
+                rg.cmd_run(self._run_args(run_id="run3"))
+            self.assertIn(f"differs from the one record {self.PRED} ran", str(cm.exception))
+            self.assertIn("options.save_mode", str(cm.exception))
             self.assertEqual(seen, [])
 
     def test_run_refuses_while_another_submitter_holds_the_run(self):

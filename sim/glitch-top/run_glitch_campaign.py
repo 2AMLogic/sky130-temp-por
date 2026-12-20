@@ -329,19 +329,26 @@ def _flatten(obj, path: str = "") -> dict:
     return {path[:-1]: obj}
 
 
+def changed_keys(submitted: dict, archived: dict) -> dict:
+    """``{dotted key: [archived, submitted]}`` for every key where two request documents differ, in key order.
+
+    This is the one comparison of an archived request both glitch drivers read (the solver's disposition sweep imports this
+    module); each applies its own allowlist to it.  A key one document lacks reads ``None``."""
+    a, b = _flatten(submitted), _flatten(archived)
+    return {k: [b.get(k), a.get(k)] for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)}
+
+
 def request_differences(built: dict, ran: dict) -> list[str]:
     """Dotted keys where a request built from today's manifest differs from the one a predecessor ran.
 
     Two settings are left out of the refusal: how long a launch waits for fleet capacity and the
     per-unit time limit guard the transport, reach no simulator and are reported beside the comparison."""
-    a, b = _flatten(built), _flatten(ran)
-    return sorted(k for k in set(a) | set(b) if k not in TRANSPORT_KEYS and a.get(k) != b.get(k))
+    return [k for k in changed_keys(built, ran) if k not in TRANSPORT_KEYS]
 
 
 def transport_differences(submitted: dict, ran: dict) -> dict:
     """The transport-guard settings (``TRANSPORT_KEYS``) that differ, as ``{key: [ran, submitted]}``."""
-    a, b = _flatten(submitted), _flatten(ran)
-    return {k: [b.get(k), a.get(k)] for k in TRANSPORT_KEYS if a.get(k) != b.get(k)}
+    return {k: v for k, v in changed_keys(submitted, ran).items() if k in TRANSPORT_KEYS}
 
 
 def archived_netlists(pred: str, only_class: str | None = None) -> dict:
