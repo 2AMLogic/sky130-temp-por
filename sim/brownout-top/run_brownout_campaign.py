@@ -815,8 +815,12 @@ def _receipt_body(d: Path, name: str) -> dict | None:
 
 def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key: str | None, capacity_wait_s: float, res: dict, gi: dict,
                   submit_only: bool, deck_source: dict | None = None, attempt_started_utc: str | None = None,
-                  attempt_id: str | None = None) -> dict:
-    """Record one submit as the ledger event it is: ``launched`` (fleet job id, receipt) or ``refused`` (no job id)."""
+                  attempt_id: str | None = None, answer_kept: bool = True) -> dict:
+    """Record one submit as the ledger event it is: ``launched`` (fleet job id, receipt) or ``refused`` (no job id).
+
+    ``answer_kept`` False: the attempt's answer was never recorded (a replayed in-flight mark), so a receipt on disk may hold only part of it
+    (a write that failed after the file was opened leaves an empty receipt beside a surviving error envelope).  A refusal read from such a
+    receipt is never definitive: acceptance stays unknown and the job pending, since a retry could launch a second paid job."""
     d = job_dir(run_dir, req, job)
     body = _receipt_body(d, "job.json" if submit_only else "report.json")
     remote = ((body or {}).get("environment") or {}).get("remote") or {}
@@ -834,7 +838,7 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
           # either submit mode.  A refusal that is not definitive leaves acceptance unknown and keeps its job pending across hosts
           # (ledger_jobs' `uncertain`), so a restore cannot retry it.
           "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300],
-                                         "definitive": refusal_from_answer(d, res, submit_only)},
+                                         "definitive": answer_kept and refusal_from_answer(d, res, submit_only)},
           "collect": None if submit_only else {"state": report_state(d / "report.json", remote), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
     if deck_source is not None:  # a run netlisted from this tree keeps the event shape every earlier ledger carries
         ev["deck_source"] = deck_source
@@ -945,7 +949,8 @@ def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
                     continue
                 def record(_cur, m=m):
                     ledger_launch(run_id, {"tag": m["tag"]}, {"job": m["job"]}, run_dir, m.get("variant_key"), m.get("capacity_wait_s") or 0, m.get("res") or {},
-                                  m.get("gi") or {}, bool(m.get("submit_only")), m.get("deck_source"), m.get("attempt_started_utc"), m.get("attempt_id"))
+                                  m.get("gi") or {}, bool(m.get("submit_only")), m.get("deck_source"), m.get("attempt_started_utc"), m.get("attempt_id"),
+                                  answer_kept=not (m.get("in_flight") and m.get("res") is None))
             # one finish per attempt: under the attempt's finish lock the marker is read again, so a submitter that recorded it meanwhile
             # (or a second recovery) leaves nothing to append twice
             # bound to the attempt observed above: a marker naming a different attempt once the lock is held is a later submit (in flight or

@@ -3677,6 +3677,44 @@ class LostAttemptDisposition(RetryAfterInterruption):
                         self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, "--retry-failed", *flags])
                     self.assertEqual(len(calls), n, "the retry submitted a job the fleet may hold")
 
+    # ---- Judge findings on #691 (eighth review) ----
+
+    def test_a_receipt_truncated_by_a_full_disk_never_authorizes_a_second_submission(self):
+        """klt answered ``batch_submit_failed`` on stdout and ``batch_no_capacity`` on stderr; the receipt was opened (left empty) and its
+        write failed with ENOSPC, then the answer-marker rewrite and the ledger append failed too.  After storage recovers, reconciling the
+        in-flight mark must not read the surviving envelope as the whole answer: the job stays pending and a retry makes no fleet call."""
+        ambiguous = json.dumps({"error": {"code": "batch_submit_failed", "message": "x"}})
+        capacity = json.dumps({"error": {"code": "batch_no_capacity", "message": "no capacity"}})
+        for submit_only, receipt in ((True, "job.json"), (False, "report.json")):
+            with self.subTest(submit_only=submit_only):
+                run_id = f"r-trunc-{receipt[:3]}"
+                calls = []
+                real_write = Path.write_text
+                full = {"on": True}
+
+                def write(p, text, *a, **k):
+                    if p.name == receipt:
+                        real_write(p, "")  # opened and truncated, then the disk filled
+                        raise OSError(28, "No space left on device")
+                    if p.name == rb.UNRECORDED_NAME + ".tmp" and '"in_flight": false' in text:
+                        raise OSError(28, "No space left on device")  # the answer-marker rewrite
+                    return real_write(p, text, *a, **k)
+
+                def klt(cmd):
+                    calls.append(cmd)
+                    return subprocess.CompletedProcess(cmd, 1, ambiguous, capacity)
+                flags = ["--pilot", "--wait-for-capacity", "600", *(["--submit-only"] if submit_only else [])]
+                with self._real_submit(klt):
+                    with self._failing_ledger(), mock.patch.object(Path, "write_text", write):
+                        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, *flags])
+                    self.write_ok = True  # storage recovered
+                    rb.reconcile_unrecorded(run_id, self.td / run_id)
+                    n = len(calls)
+                    self.assertTrue(all(j["uncertain"] for j in rb.ledger_jobs(run_id).values()))
+                    with self.assertRaises(SystemExit):
+                        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, "--retry-failed", *flags])
+                    self.assertEqual(len(calls), n, "the retry submitted a job the fleet may hold")
+
     def test_a_blocking_job_id_survives_a_report_write_that_fails(self):
         """The fleet accepted a blocking submit (exit 0, report naming ``environment.remote.job_id``); ``report.json`` then could not be
         written.  The ledger keeps the fleet job id, so collect attaches to it and nothing is submitted twice."""
