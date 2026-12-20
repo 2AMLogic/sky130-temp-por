@@ -789,6 +789,14 @@ def bounded_by_evidence(ent, requested):
     return bool(cols) and all(set(c) <= set(requested) for c in cols.values())
 
 
+def observed_vectors(ent, requested):
+    """The requested vectors some collected waveform of the combo actually carries (request order): the columns a
+    bounded combo's traces, JSON and Markdown name.  A requested vector no corner exported (e.g. `v(en)` of an
+    EN-high deck) is not listed as exported."""
+    seen = {n for cols in ((ent or {}).get("wave_columns") or {}).values() for n in cols}
+    return [n for n in requested if n in seen]
+
+
 def reused_deck(reuse, combo, deck):
     """The deck a reused combo ran: the reused record's own committed snapshot deck, copied forward unchanged.
 
@@ -868,8 +876,10 @@ def cmd_record(args):
     # a bounded export is a claim about a combo this record collected; a combo whose grades were reused has no waveform here
     wavevec = {c: v for c, v in submitted_waveform_vectors(meta, run_dir).items() if not res.get(c, {}).get("reused_from")}
     # the request is only what was asked for: a runner that ignores `options.waveform_vectors` returns the full export,
-    # so a combo counts as bounded only when every waveform actually collected carries no column beyond the request
-    wavevec = {c: v for c, v in wavevec.items() if bounded_by_evidence(res.get(c, {}), v)}
+    # so a combo counts as bounded only when every waveform actually collected carries no column beyond the request.
+    # `requested` keeps what was asked; `wavevec` is what the collected waveforms of the bounded combos actually carry.
+    requested = wavevec
+    wavevec = {c: observed_vectors(res.get(c, {}), v) for c, v in requested.items() if bounded_by_evidence(res.get(c, {}), v)}
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d-%H%M%S}-{git['sha']}"
     rec_dir = SIM_DIR / SLUG
@@ -1034,6 +1044,12 @@ def cmd_record(args):
         "caveats": [base_caveat(res)], "resumes": meta.get("resumes", []),
         "supersedes": args.supersedes, "reuse": reuse_block,
         "bounded_waveforms": {"combos": {c: v for c, v in wavevec.items() if c in summary and summary[c]["status"] == "ran"},
+                              # what was asked for, kept apart from what the runner exported (`combos`): a combo asked to
+                              # bound its export that came back with every column is listed here and not in `combos`
+                              "requested": {c: v for c, v in requested.items() if c in summary and summary[c]["status"] == "ran"},
+                              "full_despite_request": {c: max(len(x) for x in (res[c].get("wave_columns") or {}).values())
+                                                      for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                      and c not in wavevec and res.get(c, {}).get("wave_columns")},
                               "sampling": sampling},
         "author": cr.default_author(),
         "dut": dut,
@@ -1162,10 +1178,15 @@ def cmd_record(args):
     L += ["## Links", "", f"- driver: `sim/{SLUG}/run_solver_sweep.py`; json twin `records/{rid}.json`; netlists `netlist-snapshots/{rid}/`",
           (f"- per-point logs are in the fleet artifact store as `<scenario>__<variant>/<corner>.log`: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-point logs were produced (every combo was refused), so this record has no artifact manifest"),
-          (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`: time, "
-           f"{', '.join(sorted({n for v in rec['bounded_waveforms']['combos'].values() for n in v}))}; every row where a loop node moved "
+          (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`; columns per combo: "
+           + "; ".join(f"`{c}`: time, {', '.join(v)}" for c, v in sorted(rec["bounded_waveforms"]["combos"].items()))
+           + f"; every row where a loop node moved "
            f">= 1 mV or the supply current >= 1 uA, else every 1 us, thinned to at most {TRACE_MAX_ROWS:,} rows) are in the same store, under the same manifest"
-           if bounded else "- no bounded waveform artifact was requested for this record's own jobs"),
+           if bounded else
+           ("- a bounded waveform artifact was requested but the runner returned every column for "
+            + ", ".join(f"`{c}` ({n} columns)" for c, n in sorted(rec["bounded_waveforms"]["full_despite_request"].items()))
+            + "; no trace was staged for them" if rec["bounded_waveforms"]["full_despite_request"]
+            else "- no bounded waveform artifact was requested for this record's own jobs")),
           (f"- reused record `{reuse['record']}`: `{rec['links']['reused_record']}`; the records that collected its reused combos are {origin_list(reuse_block)}: decks under "
            + ", ".join(f"`{d}`" for d in rec['links']['reused_netlist_snapshots']) + ", per-point evidence under "
            + ", ".join(f"`{m}`" for m in rec['links']['reused_artifact_manifests'])
@@ -1194,7 +1215,10 @@ def sampling_lines(bounded, reuse_block):
     its run and what the graded signals held at the end and 1 ms earlier -- the evidence a chattering reading rests on."""
     combos = bounded["combos"]
     if not combos:
-        return []
+        full = bounded.get("full_despite_request") or {}
+        return ["## Bounded waveform artifacts and sampling", "",
+                "`options.waveform_vectors` was requested for " + ", ".join(f"`{c}`" for c in sorted(full)) + " but the runner returned the full "
+                "export (" + ", ".join(f"{n} columns" for _, n in sorted(full.items())) + "), so these combos are not recorded as bounded.", ""] if full else []
     L = ["## Bounded waveform artifacts and sampling", "",
          "These combos were submitted with `options.waveform_vectors` so the runner exports only the vectors below "
          "(`waveform.raw.json`); the full `save all` rawfile of such a corner ran to gigabytes and was never converted. "
@@ -1209,7 +1233,10 @@ def sampling_lines(bounded, reuse_block):
          "reversed supply current is the sweep's non-physical signature, not a circuit oscillation.", ""]
     for combo in combos:
         pts = bounded["sampling"].get(combo, {})
-        L += [f"### `{combo}`", "", f"- waveform vectors: {', '.join(f'`{v}`' for v in combos[combo])}", "",
+        asked = bounded.get("requested", {}).get(combo, combos[combo])
+        L += [f"### `{combo}`", "", f"- waveform vectors exported (the trace columns): {', '.join(f'`{v}`' for v in combos[combo])}"
+              + (f"; requested but not exported: {', '.join(f'`{v}`' for v in asked if v not in combos[combo])}"
+                 if set(asked) != set(combos[combo]) else ""), "",
               "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) | isup after EN release: min / max (A), fraction <= 0 |",
               "|---|---|---:|---:|---:|---|---|---|---|---|"]
         for cid, e in sorted(pts.items()):

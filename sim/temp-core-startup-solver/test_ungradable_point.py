@@ -20,6 +20,7 @@ Run: python3 -I sim/temp-core-startup-solver/test_ungradable_point.py
 """
 from __future__ import annotations
 
+import gzip
 import io
 import json
 import shutil
@@ -466,6 +467,9 @@ class InterruptedRunAndTracePrecisionTest(unittest.TestCase):
             self.assertEqual(gzip.open(p, "rt").read().split("\n")[1], "0.0091,1.42")
 
 
+OBSERVED = [n for n in rss.DEFAULT_WAVEFORM_VECTORS if n in rss.WAVE_SIGNALS]  # what the fixture waveform carries
+
+
 class RecordWithReuseTest(unittest.TestCase):
     """`record --reuse` end to end on a tree of committed evidence: two collected combos, eight reused, ten accounted for."""
 
@@ -542,7 +546,11 @@ class RecordWithReuseTest(unittest.TestCase):
             self.assertEqual(rec["all_failures"][0].get("reused_from"), REUSE)  # a reused failure is marked where it is listed too
         for c in GAP_COMBOS:
             self.assertNotIn("reused_from", rec["summary"][c])
-            self.assertEqual(rec["summary"][c]["waveform_vectors"], rss.DEFAULT_WAVEFORM_VECTORS)
+            # the exported columns, not the request: the fixture waveform carries the six graded signals only
+            self.assertEqual(rec["summary"][c]["waveform_vectors"], OBSERVED)
+            self.assertEqual(rec["bounded_waveforms"]["requested"][c], rss.DEFAULT_WAVEFORM_VECTORS)
+            with gzip.open(next(self.build.glob(f"stage/*/{c}/tt_27c_3.30v.trace.csv.gz")), "rt") as fh:
+                self.assertEqual(fh.readline().strip().split(","), ["time", *OBSERVED])  # trace header = JSON = Markdown
             self.assertEqual(len(rec["summary"][c]["points"]), 45)  # 2 graded + 43 `missing`: the run's own rows are not padded from the record
         self.assertEqual(sorted(rec["bounded_waveforms"]["sampling"]), sorted(GAP_COMBOS))
         six = rec["six_points"]["en-delayed:tt_125c_3.63v"]
@@ -554,13 +562,16 @@ class RecordWithReuseTest(unittest.TestCase):
         self.assertIn("grades reused from `" + REUSE + "`", md)
         self.assertIn("## Bounded waveform artifacts and sampling", md)
         self.assertIn("this record's own jobs: ", md)
+        self.assertIn("requested but not exported: `v(vdd)`, `v(en)`", md)
+        for c in GAP_COMBOS:
+            self.assertIn(f"`{c}`: time, " + ", ".join(OBSERVED), md)  # per-combo trace columns, as in the JSON and the trace header
         self.assertEqual(len(list((self.exp / "netlist-snapshots" / rid).glob("*.spice"))), 10)  # every combo's deck, copied or collected
         self.assertTrue(all(rec["reuse"]["decks_identical_to_current_generator"].values()))
 
     def test_without_bounding_and_without_reuse_the_record_is_as_before(self):
         rid = self._record(self._run([]))
         rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
-        self.assertEqual(rec["bounded_waveforms"], {"combos": {}, "sampling": {}})
+        self.assertEqual(rec["bounded_waveforms"], {"combos": {}, "requested": {}, "full_despite_request": {}, "sampling": {}})
         self.assertNotIn("## Bounded waveform artifacts", (self.exp / "records" / f"{rid}.md").read_text())
 
     def test_a_refused_bounded_submission_whose_grades_are_reused_records_without_sampling(self):
@@ -607,7 +618,7 @@ class RecordWithReuseTest(unittest.TestCase):
         self.assertEqual(by[first]["artifact_manifest"], json.loads((self.exp / "records" / f"{first}.json").read_text())["links"]["artifact_manifest"])
         self.assertEqual(rec["links"]["reused_artifact_manifests"], [by[REUSE]["artifact_manifest"], by[first]["artifact_manifest"]])
         # the export claim comes from the record that holds the combo: bounded for `first`'s own, full for the December ones
-        self.assertEqual(by[first]["waveform_export"]["en-delayed__reltol2e-4"], {"bounded": rss.DEFAULT_WAVEFORM_VECTORS})
+        self.assertEqual(by[first]["waveform_export"]["en-delayed__reltol2e-4"], {"bounded": OBSERVED})
         self.assertEqual(set(by[REUSE]["waveform_export"].values()), {"full"})
         md = (self.exp / "records" / f"{second}.md").read_text()
         self.assertIn(f"`{first}`: `en-delayed__reltol2e-4` bounded to", md)
@@ -622,6 +633,13 @@ class RecordWithReuseTest(unittest.TestCase):
         self.assertEqual(rec["bounded_waveforms"]["combos"], {})
         self.assertNotIn("waveform_vectors", rec["summary"][GAP_COMBOS[0]])
         self.assertEqual(rec["bounded_waveforms"]["sampling"], {})
+        # the request is kept apart from the observation, and the Markdown says what happened rather than "not requested"
+        self.assertEqual(sorted(rec["bounded_waveforms"]["requested"]), sorted(GAP_COMBOS))
+        self.assertEqual(set(rec["bounded_waveforms"]["full_despite_request"]), set(GAP_COMBOS))
+        md = (self.exp / "records" / f"{rid}.md").read_text()
+        self.assertNotIn("no bounded waveform artifact was requested", md)
+        self.assertIn("requested but the runner returned every column", md)
+        self.assertIn("the runner returned the full export", md)
 
     def test_evidence_decides_bounded_not_the_request(self):
         req = ["v(vdd)", *rss.WAVE_SIGNALS]
