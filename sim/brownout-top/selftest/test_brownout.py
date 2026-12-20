@@ -951,8 +951,9 @@ class JobSplit(unittest.TestCase):
                 argv.append((d, job_id))
                 return real_attach(d, job_id)
 
-            def fake_klt(cmd, capture_output, text, timeout):
-                return subprocess.CompletedProcess(cmd, 0, json.dumps(self.USABLE), "")
+            def fake_klt(cmd, capture_output, text, timeout):  # the report names the fleet job it attached to, as klt's does
+                rep = {**self.USABLE, "environment": {"remote": {**self.USABLE["environment"]["remote"], "job_id": cmd[cmd.index("--attach") + 1]}}} if "--attach" in cmd else self.USABLE
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(rep), "")
             with mock.patch.object(rb, "BUILD", td), mock.patch.object(rb, "HERE", td / "here"), mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach) as att, \
                     mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_klt), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
@@ -1728,6 +1729,31 @@ class LaunchLedger(unittest.TestCase):
         self.assertEqual(json.loads((d / "attempt1" / "job.json").read_text()), {"schema_version": 1, "status": "submitted"})
         self.assertEqual((rb.ledger_jobs("r8")[key]["uncertain"], rb.pending_launches("r8", self.td / "r8")), (False, [key]))  # now a known fleet job, collectable
 
+    def test_adopt_registers_a_lost_retry_beside_its_collected_interrupted_original(self):
+        r, pilot = self._pilot()
+        inputs, _ = self._fleet_inputs(self.td, [(r, pilot)])
+        fid = next(p.name for p in inputs.iterdir() if p.is_dir())
+        run_dir = self.td / "r8"
+        d = rb.job_dir(run_dir, r, pilot)
+        d.mkdir(parents=True)
+        (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-orig"}))
+        (d / "report.json").write_text(json.dumps({"status": "error", "corners": [], "environment": {"remote": {"job_id": "klt-sim-orig", "state": "interrupted"}}}))
+        base = {"tag": r["tag"], "job": pilot["job"], "submit_mode": "submit-only", "solver_variant": "reltol2e-4-klu"}
+        rb.ledger_append("r8", {**base, "event": "launched", "fleet_job_id": "klt-sim-orig", "launched_at": "2026-12-07T16:00:00Z"})
+        rb.ledger_append("r8", {**base, "event": "collected", "fleet_job_id": "klt-sim-orig", "state": "interrupted", "basis": rb.REPORT_BASIS})
+        rb.ledger_append("r8", {**base, "event": "refused", "fleet_job_id": None, "receipt": None, "refusal": {"code": "batch_submit_failed", "message": "x", "definitive": False}})
+        key = rb.ledger_key(r["tag"], pilot["job"])
+        self.assertEqual(rb.pending_launches("r8", run_dir), [key])
+        sha = subprocess.run(["git", "-C", str(rb.REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        rc, out = self._main(["adopt", "--run-id", "r8", "--variant", "reltol2e-4-klu", "--job-inputs", str(inputs), "--source-sha", sha],
+                             tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertIn("adopted 1 fleet job(s)", out)
+        s = rb.ledger_jobs("r8")[key]
+        self.assertEqual((s["fleet_job_id"], s["uncertain"], s["pending"]), (fid, False, True))
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], fid)
+        self.assertEqual(json.loads((d / "attempt1" / "report.json").read_text())["environment"]["remote"]["job_id"], "klt-sim-orig")  # history kept
+
     def test_adopt_takes_the_waveform_cap_from_the_jobs_own_request_and_refuses_any_other_difference(self):
         r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
         pilot = next(j for j in rb.plan_jobs(MAN, r) if j["pilot"])
@@ -2489,6 +2515,128 @@ class RefusedLaunchRetry(unittest.TestCase):
         (self.td / "r1").mkdir()
         (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted"}))  # no job id, no error
         self.assertFalse(rb.refused_launch(d))
+
+
+class RetryAfterInterruption(unittest.TestCase):
+    """Judge findings on #691 (third review): the retry of a Spot-interrupted job, driven through the CLI with a counting mock fleet."""
+
+    GI, HEAD, ENVELOPE = RefusedLaunchRetry.GI, RefusedLaunchRetry.HEAD, RefusedLaunchRetry.ENVELOPE
+    KEY = "control/control__tt_-40c"
+    LOST = json.dumps({"schema_version": 1, "error": {"command": "sim", "code": "batch_submit_failed", "message": "lost the launch response"}})
+    setUp = RefusedLaunchRetry.setUp
+    _main = RefusedLaunchRetry._main
+
+    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False):
+        """``self.mode``: ``ok`` launches (``klt-sim-retry-N``), ``cap`` is a definitive capacity refusal, ``lost`` a lost launch response."""
+        self.calls.append(done)
+        d.mkdir(parents=True, exist_ok=True)
+        rb.sim_common._archive_attempt(d)
+        (d / "netlist.spice").write_text(netlist)
+        (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+        if self.mode == "ok":
+            jid = f"klt-sim-retry-{len(self.calls)}" if self.calls_before_run else "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
+            (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid}))
+            return {"exit": 0, "status": "submitted", "job_id": jid}
+        (d / "job.json").write_text("")
+        (d / "klt.stderr").write_text(self.ENVELOPE if self.mode == "cap" else self.LOST)
+        return {"exit": 1, "status": "NO-JSON", "job_id": None}
+
+    calls_before_run = False
+
+    def _main(self, argv):  # noqa: F811 -- the submit mock is this class's own
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "HERE", self.td / "here"),
+                      mock.patch.object(rb, "source_state", return_value=self.GI), mock.patch.object(rb, "deck_drift", return_value=[]),
+                      mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), mock.patch.object(rb.cr, "resolve_pdk"),
+                      mock.patch.object(rb.cr, "load_pin"), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD),
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"),
+                      mock.patch.object(rb.sim_common, "submit_prepared", side_effect=self._submit), contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
+            rb.main(argv)
+        return out.getvalue()
+
+    def _interrupted_pilot(self):
+        """Launch the three pilots, collect two and Spot-interrupt the third (``KEY``); returns the interrupted fleet job id."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.calls_before_run = True  # every later launch is a retry
+        run_dir = self.td / "r1"
+        for e in rb.ledger_read("r1"):
+            d = run_dir / e["tag"] / e["job"]
+            lost = f"{e['tag']}/{e['job']}" == self.KEY
+            rep = {"status": "error" if lost else "pass", "corners": [],
+                   "environment": {"remote": {"job_id": e["fleet_job_id"], "state": "interrupted" if lost else "done"}}}
+            (d / "report.json").write_text(json.dumps(rep))
+            rb.ledger_append("r1", {"event": "collected", "tag": e["tag"], "job": e["job"], "fleet_job_id": e["fleet_job_id"],
+                                    "state": rep["environment"]["remote"]["state"], "basis": rb.REPORT_BASIS})
+        self.calls.clear()
+        return next(e["fleet_job_id"] for e in rb.ledger_read("r1") if f"{e['tag']}/{e['job']}" == self.KEY and e["event"] == "launched")
+
+    def _retry(self):
+        return self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+
+    def test_abandoning_the_original_job_leaves_a_lost_retry_pending(self):
+        original = self._interrupted_pilot()
+        self.mode = "lost"
+        self._retry()
+        self.assertEqual(len(self.calls), 1)
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": original, "reason": "interrupted original"})
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])  # the original's disposition says nothing about the lost retry
+        shutil.rmtree(self.td / "r1")  # a fresh host: restore rebuilds from the ledger, then the documented retry
+        self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        self.mode = "ok"
+        with self.assertRaises(SystemExit) as cm:
+            self._retry()
+        self.assertIn("not collected yet", str(cm.exception))
+        self.assertEqual(len(self.calls), 1)  # no second submit
+        # an abandonment of the lost retry's own fleet job (unknown to the ledger before) settles it
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost", "reason": "never launched"})
+        self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+
+    def test_a_definitive_refusal_after_an_interrupted_job_is_not_undone_by_restore(self):
+        self._interrupted_pilot()
+        self.mode = "cap"
+        self._retry()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(rb.ledger_read("r1")[-1]["event"], "refused")
+        for _ in range(2):  # restore leaves the later attempt's receipt in place, so the retry submits the pilot again, once
+            plan = rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu")
+            self.assertEqual([k for k, *_ in plan], [])
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])
+        self.mode = "ok"
+        self._retry()
+        self.assertEqual(len(self.calls), 2)  # one more submit, for the pilot
+        self.assertEqual(rb.ledger_read("r1")[-1]["fleet_job_id"], "klt-sim-retry-2")
+
+    def test_a_grade_of_the_interrupted_attempt_is_not_restored_over_its_replacement(self):
+        original = self._interrupted_pilot()
+        tag, job = "control", "control__tt_-40c"
+        rb.ledger_append("r1", {"event": "graded", "tag": tag, "job": job, "fleet_job_id": original, "report_sha256": "x"})
+        rb.ledger_append("r1", {"event": rb.STORE_EVENT, "tag": tag, "job": job, "fleet_job_id": original, "graded_seq": rb.ledger_read("r1")[-1]["seq"],
+                                "store": {"id": "s", "manifest": "m", "manifest_sha256": "0", "prefix": "p/", "entries": {}}})
+        rb.ledger_append("r1", {"event": "launched", "tag": tag, "job": job, "fleet_job_id": "klt-sim-retry", "submit_mode": "submit-only", "launched_at": "2999-01-01T00:00:00Z"})
+        shutil.rmtree(self.td / "r1" / tag / job)  # the retry archived the report; nothing of the interrupted attempt is here
+        with mock.patch.object(rb.evidence_store, "fetch_run", side_effect=AssertionError("must not fetch the earlier attempt's grade")):
+            self.assertEqual(rb.restore_grades("r1", self.td / "r1", MAN, "reltol2e-4-klu"), [])
+
+    def test_collect_attaches_when_the_report_is_an_earlier_attempts(self):
+        original = self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-retry"}))
+        rb.ledger_append("r1", {"event": "launched", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-retry", "submit_mode": "submit-only",
+                                "launched_at": "2999-01-01T00:00:00Z", "receipt": json.loads((d / "job.json").read_text())})
+        attached = []
+
+        def attach(dd, job_id):
+            attached.append(job_id)
+            (dd / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job_id, "state": "done"}}}))
+            return {"job_id": job_id, "exit": 0, "status": "pass"}
+        with mock.patch.object(rb.sim_common, "attach_submitted", side_effect=attach), mock.patch.object(rb.sim_common, "job_status", return_value=None):
+            self._main(["collect", "--run-id", "r1"])
+        self.assertEqual(attached, ["klt-sim-retry"])  # the interrupted attempt's report did not stand in for the replacement
+        self.assertNotEqual(original, "klt-sim-retry")
 
 
 class ReviewFixes(unittest.TestCase):

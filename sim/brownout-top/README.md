@@ -278,7 +278,11 @@ own request (the pilot jobs ran under klt's default), rebuilds the job directory
 with a receipt naming the fleet job id, and appends `adopted`. `--abandon`
 records a fleet job that will never be collected (staged but never launched) and
 writes nothing for it, so the job is submitted afresh by the next
-`run --retry-failed`. Neither command launches anything. The record cites the
+`run --retry-failed`. Each resolution belongs to the attempt it names: abandoning
+a job the ledger had already seen (the original a retry replaced) does not settle
+a later lost submit, and `adopt` accepts a job beside attempts the ledger has
+closed (collected or abandoned). A report or stored grade counts only for the
+fleet job of the current launch. Neither command launches anything. The record cites the
 ledger (path, sha256, event counts, each job's launch standing, refusals,
 abandoned fleet jobs). The run's committed pilot cost projections come back
 too: a record of the run (`run_meta.run_id`) copied them into its netlist

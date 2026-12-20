@@ -619,13 +619,24 @@ def ledger_jobs(run_id: str) -> dict:
         s["pending"] = bool(fid) and fid not in s.get("collected", {})
         last = [e for e in [*s["launches"], *s.get("refused", [])]]
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
+        # a launch that is already collected needs no receipt of its own: a refusal recorded AFTER it is the later attempt (a retry
+        # the fleet turned away) and its receipt is the one that belongs in the working directory, never the collected launch's
+        if cur and not s["pending"]:
+            later = [e for e in s.get("refused", []) if e["seq"] > cur["seq"]]
+            if later:
+                s["receipt_event"] = max(later, key=lambda e: e["seq"])
         # a submit-only refusal that is not definitive (no job id, no pre-launch refusal code) leaves acceptance unknown: the fleet
         # may hold the job, so a retry from any host could launch it twice.  Each attempt is judged alone: a definitive refusal or a
         # launch of a LATER attempt says nothing about this one (both leave a null or another fleet id).  Only evidence about the
-        # fleet's own jobs settles it: an adoption or an abandonment recorded after it.  An event written before the flag existed
-        # reads as definitive when its own evidence names a pre-launch refusal.
-        settled_at = max((e["seq"] for e in [*s.get("adopted", []), *s.get("abandoned", {}).values()]), default=-1)
-        s["uncertain"] = any(e.get("submit_mode") == "submit-only" and not refusal_definitive(e.get("refusal") or {}) and e["seq"] > settled_at
+        # fleet's own jobs settles it: an adoption of a fleet job, or the abandonment of one the ledger had not yet seen when the
+        # refusal was recorded (the lost launch's own job).  Abandoning a job launched BEFORE the refusal -- the attempt it retried --
+        # is that attempt's disposition and says nothing about the lost one.  An event written before the flag existed reads as
+        # definitive when its own evidence names a pre-launch refusal.
+        def settled(r: dict) -> bool:
+            before = {e.get("fleet_job_id") for e in s["launches"] if e["seq"] < r["seq"]}
+            return any(e["seq"] > r["seq"] for e in s.get("adopted", [])) or any(
+                e["seq"] > r["seq"] and fid_ not in before for fid_, e in s.get("abandoned", {}).items())
+        s["uncertain"] = any(e.get("submit_mode") == "submit-only" and not refusal_definitive(e.get("refusal") or {}) and not settled(e)
                              for e in s.get("refused", []))
         # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
         # batch_job_interrupted, after --reattach) or only the fleet's status (collect's job_status probe) records it
@@ -802,8 +813,8 @@ def stale_receipt(d: Path, s: dict) -> bool:
     while the ledger's current launch of the job names a fleet job whose report is not here.  Its receipt hides the verified fleet
     job from ``collect``, so the restore archives the earlier attempt and writes the ledger's receipt."""
     fid = s.get("fleet_job_id")
-    if not fid or not (d / "job.json").is_file() or report_of_job(d / "report.json", fid):
-        return False
+    if not fid or not s.get("pending") or not (d / "job.json").is_file() or report_of_job(d / "report.json", fid):
+        return False  # a collected launch (its retry refused or lost) leaves the later attempt's receipt where it is
     return (_receipt_body(d, "job.json") or {}).get("job_id") != fid
 
 
@@ -1097,7 +1108,8 @@ def cmd_run(args) -> int:
             rp = job_dir(run_dir, r, j) / "report.json"
             if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
                 retry.append((r, j, True))
-            elif report_interrupted(rp):
+            elif report_interrupted(rp) or s.get("interrupted"):
+                # the current launch ended by Spot reclamation (its report may already be archived by a retry the fleet then refused)
                 retry.append((r, j, True))
             elif not sim_common.report_usable(rp):
                 if s.get("fleet_job_id") in s.get("collected", {}):
@@ -1269,7 +1281,7 @@ def cmd_collect(args) -> int:
         name = str(d.relative_to(run_dir))
         if not job_id:
             say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
-        elif sim_common.report_usable(d / "report.json") and not args.reattach:
+        elif report_of_job(d / "report.json", job_id) and not args.reattach:
             say(f"[skip]   {name}: already collected (--reattach attaches again)")
         elif name not in declared:
             raise SystemExit(f"{name}: a launch receipt for no declared job of this manifest -- refusing to attach an unknown job")
@@ -1591,7 +1603,11 @@ def cmd_adopt(args) -> int:
         if any(e.get("fleet_job_id") == fid for e in s.get("launches", [])):
             kept.append(f"{key}: {fid} (already in the ledger)")
             continue
-        others = sorted({e["fleet_job_id"] for e in s.get("launches", []) if e.get("fleet_job_id") and e.get("fleet_job_id") != fid})
+        # an attempt the ledger already closed (collected, e.g. Spot-interrupted, or abandoned) is history the adopted job may sit beside;
+        # one still in flight is not
+        others = sorted({e["fleet_job_id"] for e in s.get("launches", [])
+                         if e.get("fleet_job_id") and e.get("fleet_job_id") != fid
+                         and e["fleet_job_id"] not in s.get("collected", {}) and e["fleet_job_id"] not in s.get("abandoned", {})})
         if others:
             raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
         cap = (fleet_req.get("options") or {}).get("waveform_max_bytes")
@@ -1601,9 +1617,10 @@ def cmd_adopt(args) -> int:
             raise SystemExit(f"{fid}: its uploaded request differs from the regenerated one in {bad} -- refusing to adopt it as {key}")
         netlist = deck_of(source, head, req, man, variant_key)
         jd = job_dir(run_dir, req, job)
-        if (jd / "job.json").is_file() and not (_receipt_body(jd, "job.json") or {}).get("job_id"):
-            # a receipt that names no fleet job (a refused or lost submit) is an earlier attempt of this job, not the adopted one:
-            # archived as attemptN/ so the adopted fleet job's receipt can take its place
+        held = (_receipt_body(jd, "job.json") or {}).get("job_id")
+        if (jd / "job.json").is_file() and (not held or held in s.get("collected", {}) or held in s.get("abandoned", {})):
+            # a receipt that names no fleet job (a refused or lost submit), or a fleet job the ledger already closed, is an earlier
+            # attempt of this job, not the adopted one: archived as attemptN/ (with its report) so the adopted job's receipt can take its place
             sim_common._archive_attempt(jd)
         if (jd / "job.json").is_file() or (jd / "report.json").is_file():
             kept.append(f"{key}: {jd.name} already has a receipt or a report here")
@@ -1898,6 +1915,8 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
     fetched = []
     for key, s in sorted(ledger_jobs(run_id).items()):
         ev = (s.get("graded") or [None])[-1]
+        if ev and ev.get("fleet_job_id") != s.get("fleet_job_id"):
+            continue  # graded from an earlier attempt's report: the current launch (a retry) has its own report to attach and grade
         st = next((x for x in reversed(s.get(STORE_EVENT, [])) if x.get("graded_seq") == ev["seq"]), None) if ev else None
         if st is None:
             continue
