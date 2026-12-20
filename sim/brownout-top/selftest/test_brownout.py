@@ -3907,6 +3907,50 @@ class LostAttemptDisposition(RetryAfterInterruption):
         an empty attach, yet the fleet job is neither collected, adoptable-beside nor retryable."""
         self._assert_poll_timeout_keeps_the_job_outstanding("running")
 
+    def _record_superseding(self, pred_id):
+        """``record --supersedes`` over this run (the fleet, store and drift checks stubbed); returns the written record's JSON."""
+        here = self.td / "here"
+        (here / "records").mkdir(parents=True, exist_ok=True)
+        pts = [Requalification._pt(r["tag"], rb.corner_id(*c), "PASS", None, None, 0, True, 95.0) for r in rb.plan_requests(MAN) for c in rb.corners_of(MAN)]
+        pred = {"record_id": pred_id, "pdk": {"pinned_commit": "d" * 40, "installed_commit": "d" * 40}, "git": {"sha_full": "c" * 40},
+                "run_source": {"sha_full": "b" * 40}, "run_meta": {"run_id": "fleet2"}, "links": {"corners_dir": str(self.td / "nope")},
+                "summary": {"total": {"PASS": len(pts)}}, "requests": [], "points": pts}
+        (here / "records" / f"{pred_id}.json").write_text(json.dumps(pred))
+        before = set((here / "records").iterdir())
+        ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=pred_id, allow_dirty=False, allow_deck_drift=False)
+        gi = {**self.GI, "sha": "f80b00" + str(len(before))}  # a record id of its own per call
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "HERE", here), mock.patch.object(rb, "source_state", return_value=gi), \
+                mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb, "_git", return_value=None), _fake_store(), \
+                mock.patch.object(rb.evidence_store, "STAGE_ROOT", self.td / "stage"), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rb.cmd_record(ns), 0)
+        new = next(p for p in (here / "records").glob("*.json") if p not in before)
+        return json.loads(new.read_text())
+
+    def test_a_record_superseding_a_predecessor_keeps_a_poll_timed_out_job_not_covered(self):
+        """Review of 5a016168: a partial record written while the fleet job is still ``running`` graded its three corners ``ERROR``
+        (``batch_poll_timeout``) and counted them graded; they stay ``NOT_COVERED`` with the polling reason and the job id until a terminal report."""
+        fid = self._poll_timed_out_pilot("running")
+        pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
+        rec = self._record_superseding("20261010-222529-41bde9f")
+        mine = [p for p in rec["points"] if p["tag"] == "control" and p["id"] in pilot]
+        self.assertEqual(len(mine), 3)
+        self.assertEqual({p["outcome"] for p in mine}, {"NOT_COVERED"})
+        for p in mine:
+            self.assertIn("batch_poll_timeout", p["reason"])
+            self.assertIn(fid, p["reason"])
+        self.assertEqual(rec["summary"]["n_points_graded"] if "n_points_graded" in rec["summary"] else sum(1 for p in rec["points"] if p["outcome"] != "NOT_COVERED"), 0)
+        self.assertEqual(rec["requalification"]["n_graded_both"], 0)
+        self.assertEqual(rec["requalification"]["transition_matrix"], {"PASS": {"NOT_COVERED": len(rec["points"])}})
+        # a terminal report for the same job (the attach completed, here a runner-side failure) is graded, and the count follows it
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        rep = {"status": "error", "environment": {"remote": {"job_id": fid, "state": "done"}},
+               "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "error",
+                            "diagnostics": [{"severity": "error", "code": "ngspice_failed", "message": "no result"}]} for v in (2.97, 3.3, 3.63)]}
+        (d / "report.json").write_text(json.dumps(rep))
+        after = self._record_superseding("20261010-222529-41bde9e")
+        graded = [p for p in after["points"] if p["tag"] == "control" and p["id"] in pilot and p["outcome"] != "NOT_COVERED"]
+        self.assertEqual(len(graded), 3)
+
     def test_a_poll_timeout_on_an_interrupted_job_within_grace_does_not_authorise_a_retry(self):
         """Review of 3ed8b400 (interrupted within grace): no ``batch_job_interrupted`` and no fleet status past the grace, so no completed interruption."""
         self._assert_poll_timeout_keeps_the_job_outstanding("interrupted")

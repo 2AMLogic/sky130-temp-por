@@ -1396,6 +1396,12 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
     if attempts:
         info["failed_earlier_attempts"] = attempts
     rep, why = load_request_report(d, run_dir, repo_root)
+    if rep is not None and body_poll_timeout(rep):
+        # the attach ran out of its poll budget: the fleet job has not answered, so its corners hold no result (an ERROR per corner here would
+        # count a still-running job as graded); they stay NOT_COVERED, with the polling reason and the job id, until a terminal report arrives
+        remote = (rep.get("environment") or {}).get("remote") or {}
+        rep, why = None, (f"fleet job {remote.get('job_id')} still outstanding: batch_poll_timeout polling "
+                          f"(last observed state {remote.get('state')}); no result yet")
     pts = []
     if rep is None:
         info["outcome"] = why
