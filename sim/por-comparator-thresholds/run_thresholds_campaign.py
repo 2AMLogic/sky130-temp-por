@@ -1032,6 +1032,45 @@ def render_predecessor(rec: dict) -> list[str]:
     return L
 
 
+def submit_result_key(s: dict) -> tuple:
+    """Identity of one submitted request inside a run (deterministic: variant+tag; MC: process+temperature)."""
+    return (s.get("variant"), s.get("tag"), s.get("process"), s.get("temperature_c"))
+
+
+def carry_prior_retry_results(path: Path, results: list[dict]) -> list[dict]:
+    """This retry's submit results plus the earlier retries' results this one did not resubmit.
+
+    Every retry rewrites ``run.retry.json``; a later retry that submits nothing (every request already usable) or only
+    some of the work must not erase the earlier retry's record of WHICH commit a now-successful request ran at.  A carried
+    result keeps its own submit commit in ``git`` (the file's ``git`` describes only its last writer); a result this retry
+    resubmitted supersedes the earlier one.
+    """
+    if not path.is_file():
+        return results
+    prior = json.loads(path.read_text())
+    again = {submit_result_key(r) for r in results}
+    carried = [{**s, "git": s.get("git") or prior.get("git")} for s in prior.get("submit_results", [])
+               if submit_result_key(s) not in again]
+    return carried + results
+
+
+def submit_git_by_key(run_dir: Path, key_of) -> dict[str, str]:
+    """Submit commit of each request that was actually submitted, newest run file last.
+
+    ``key_of(result)`` names the request (None = not one of the requested units).  A result carries its own ``git`` when
+    ``carry_prior_retry_results`` kept it across a later retry; otherwise the file's ``git`` is the one it ran at.
+    """
+    out = {}
+    for mf in sorted(run_dir.glob("run*.json"), key=lambda p: p.stat().st_mtime):
+        m = json.loads(mf.read_text())
+        for s in m.get("submit_results", []):
+            key = key_of(s)
+            if key is not None and s.get("status") not in (None, "NO-JSON"):
+                g = s.get("git") or m["git"]
+                out[key] = g["sha"] + (" (DIRTY)" if g.get("dirty") else " (clean)")
+    return out
+
+
 def cmd_run(args) -> int:
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     man = sim_common.load_manifest(MANIFEST)
@@ -1130,8 +1169,8 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
     else:
         results = sim_common.fan_out(
             lambda vr: submit(vr[0], vr[1], heads[vr[0]], man, run_dir, args.wait_for_capacity, axis), work, args.jobs)
-    meta["submit_results"] = results
     path = run_dir / ("run.retry.json" if args.retry_failed else "run.json")
+    meta["submit_results"] = carry_prior_retry_results(path, results) if args.retry_failed else results
     sim_common._write_atomic(path, json.dumps(meta, indent=2) + "\n")  # old content or all of the new, never truncated
     print(f"raw outputs: {run_dir}")
     return 0
@@ -1638,6 +1677,17 @@ def binding(rows: list[dict]) -> dict:
     return out
 
 
+def serialize_record(record: dict, render=None) -> tuple[str, str]:
+    """(`.json` text, `.md` text) of one record, the Markdown rendered from the SERIALIZED record.
+
+    ``sort_keys`` reorders every dict (and ``default=float`` coerces), and ``render_md`` walks some of them in order
+    (``definitions``), so rendering the in-memory dict can differ line-for-line from what a reader re-renders from the
+    ``.json`` twin.  Rendering the round-tripped record makes the two agree by construction.
+    """
+    record_json = json.dumps(record, indent=1, sort_keys=True, default=float) + "\n"
+    return record_json, (render or render_md)(json.loads(record_json))
+
+
 def render_md(rec: dict) -> str:
     man = rec["manifest_excerpt"]
     L = [f"# Record {rec['record_id']}", ""]
@@ -2062,6 +2112,19 @@ def stage_rate_evidence(d: Path, dest: Path, run_dir: Path) -> None:
             (dest / diag).write_text(scrub((d / diag).read_text(errors="replace"), run_dir))
 
 
+def stage_mc_requests(units, variant: str, run_dir: Path, snap_dir: Path, corners_dir: Path) -> None:
+    """Stage every MC request's evidence: its deck and request under ``snap_dir``, and under ``corners_dir/mc_<corner>``
+    the klt report when klt returned one -- otherwise (all-timeout, stderr-only refusal) the submission receipt, klt's stderr
+    and every superseded attempt, so a run whose requests all failed can still publish that evidence."""
+    for proc, temp, _ in units:
+        d = mc_dir(run_dir, variant, proc, temp)
+        tag = f"mc_{proc}_{cr.fmt_temp(temp)}c"
+        for name in ("netlist.spice", "request.json"):
+            if (d / name).is_file():
+                shutil.copyfile(d / name, snap_dir / f"{tag}.{name}")
+        stage_rate_evidence(d, corners_dir / tag, run_dir)
+
+
 def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
@@ -2079,12 +2142,8 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(SLUG, record_id)))
     v = man["variants"][variant]
     units = [(p, t, o) for p, t, o in mc_units(man, mc)]
-    submit_git = {}
-    for mf in sorted(run_dir.glob("run*.json"), key=lambda p: p.stat().st_mtime):
-        m = json.loads(mf.read_text())
-        for s in m.get("submit_results", []):
-            if s.get("process") and s.get("status") not in (None, "NO-JSON"):
-                submit_git[f"{s['process']}_{cr.fmt_temp(s['temperature_c'])}c"] = m["git"]["sha"] + (" (DIRTY)" if m["git"].get("dirty") else " (clean)")
+    submit_git = submit_git_by_key(
+        run_dir, lambda s: f"{s['process']}_{cr.fmt_temp(s['temperature_c'])}c" if s.get("process") else None)
     corners, requests, fleet_pdks, graded_reps = [], [], [], []
     for proc, temp, offset in units:
         d = mc_dir(run_dir, variant, proc, temp)
@@ -2115,8 +2174,7 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         corners.append({"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": samples})
     fleet_pdks = mc_runner_pdks(graded_reps)
     snap_dir.mkdir(parents=True)
-    for proc, temp, _ in units:
-        sim_common.snapshot_request_artifacts(mc_dir(run_dir, variant, proc, temp), f"mc_{proc}_{cr.fmt_temp(temp)}c", snap_dir, corners_dir, run_dir, REPO_ROOT)
+    stage_mc_requests(units, variant, run_dir, snap_dir, corners_dir)
     pdk_d, tools_d = sim_common.record_pdk_tools(
         pdk, pin, meta, [s for c in corners for s in c["samples"]], requests,
         lib_file=f"$PDK_ROOT/{pdk.variant}/{pin['ngspice_lib']} (fleet: models.pdk={pdk.variant}, models.lib={MODEL_LIB})",
@@ -2168,8 +2226,9 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         if not old_path.is_file():
             raise SystemExit(f"--against-record: {old_path} not found")
         record["reproduction"] = mc_reproduction(json.loads(old_path.read_text()), record)
-    (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
-    (rec_dir / f"{record_id}.md").write_text(render_mc_md(record))
+    record_json, markdown = serialize_record(record, render_mc_md)
+    (rec_dir / f"{record_id}.json").write_text(record_json)
+    (rec_dir / f"{record_id}.md").write_text(markdown)
     ok = sum(1 for c in corners if c["stats"]["result"] == "OK")
     repro_txt = ""
     if record.get("reproduction"):
@@ -2215,12 +2274,7 @@ def cmd_record(args) -> int:
         sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(SLUG, record_id)))
         res = analyze_variant(variant, run_dir, man, corners_dir)
         # per-request submit commit: a retried request ran at the retry's (clean) commit, not run.json's
-        submit_git = {}
-        for mf in sorted(run_dir.glob("run*.json"), key=lambda p: p.stat().st_mtime):
-            m = json.loads(mf.read_text())
-            for s in m.get("submit_results", []):
-                if s.get("variant") == variant and s.get("status") not in (None, "NO-JSON"):
-                    submit_git[s["tag"]] = m["git"]["sha"] + (" (DIRTY)" if m["git"].get("dirty") else " (clean)")
+        submit_git = submit_git_by_key(run_dir, lambda s: s["tag"] if s.get("variant") == variant else None)
         for rq in res["requests"]:
             rq["submit_git"] = submit_git.get(rq["tag"])
         table = point_table(man, res["points"], procs)
@@ -2300,8 +2354,7 @@ def cmd_record(args) -> int:
         }
         if old:
             record["links"]["archived_netlist"] = record["predecessor"]["archived_netlist"]["snapshot_dir"]
-        markdown = render_md(record)  # rendered before anything is stored: a failure here leaves no manifest behind
-        record_json = json.dumps(record, indent=1, sort_keys=True, default=float) + "\n"
+        record_json, markdown = serialize_record(record)  # rendered before anything is stored: a failure here leaves no manifest behind
         evidence_store.store_or_exit(SLUG, record_id, corners_dir)
         rec_dir.mkdir(parents=True, exist_ok=True)
         (rec_dir / f"{record_id}.json").write_text(record_json)

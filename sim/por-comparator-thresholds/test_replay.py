@@ -1309,6 +1309,61 @@ class JudgeReview703Round3Test(unittest.TestCase):
                 self.assertEqual(m.render_md(r), f.with_suffix(".md").read_text())
 
 
+class JudgeReview703Round4Test(unittest.TestCase):
+    """Review of 9df99d20: the writer's own output re-renders, a retry keeps the earlier submit commits, an all-failed MC run stages evidence."""
+
+    def test_the_markdown_is_rendered_from_the_serialized_record(self):
+        doc = RenderTest().doc()
+        doc["definitions"] = {"hysteresis": "h", "binding corner": "b", "edge": "e"}  # not in sorted order, as the writer builds it
+        in_memory = m.render_md(doc)
+        record_json, markdown = m.serialize_record(doc)
+        self.assertNotEqual(in_memory, markdown)  # the defect: sort_keys reorders `definitions`, so the in-memory render differs
+        self.assertEqual(markdown, m.render_md(json.loads(record_json)))  # what a reader of the .json twin re-renders
+
+    def _run_file(self, run_dir, name, sha, results, mtime):
+        f = run_dir / name
+        f.write_text(json.dumps({"git": {"sha": sha, "dirty": False}, "submit_results": results}))
+        import os
+        os.utime(f, (mtime, mtime))
+
+    def test_a_later_retry_that_submits_nothing_keeps_the_earlier_retrys_submit_commit(self):
+        ok = lambda tag, **k: {"variant": "ideal-bias", "tag": tag, "status": "ok", **k}  # noqa: E731
+        with tempfile.TemporaryDirectory() as t:
+            rd = Path(t)
+            self._run_file(rd, "run.json", "11111111", [ok("r100"), {"variant": "ideal-bias", "tag": "r50", "status": "NO-JSON"}], 1000)
+            retry = rd / "run.retry.json"
+            self._run_file(rd, "run.retry.json", "22222222", m.carry_prior_retry_results(retry, [ok("r50")]), 2000)
+            self._run_file(rd, "run.retry.json", "33333333", m.carry_prior_retry_results(retry, []), 3000)  # second retry: zero jobs
+            got = m.submit_git_by_key(rd, lambda s: s["tag"] if s.get("variant") == "ideal-bias" else None)
+        self.assertEqual(got, {"r100": "11111111 (clean)", "r50": "22222222 (clean)"})
+
+    def test_a_resubmitted_request_supersedes_its_earlier_retry_result(self):
+        r = lambda sha: {"variant": "v", "tag": "r50", "status": "ok"}  # noqa: E731
+        with tempfile.TemporaryDirectory() as t:
+            rd = Path(t)
+            self._run_file(rd, "run.retry.json", "22222222", [r("a")], 1000)
+            carried = m.carry_prior_retry_results(rd / "run.retry.json", [r("b")])
+        self.assertEqual(len(carried), 1)
+        self.assertNotIn("git", carried[0])  # the new result runs at the new file's git, not the carried one
+
+    def test_an_all_timeout_mc_run_stages_its_receipts_and_stderr(self):
+        units = [("tt", -40.0, 0), ("tt", 27.0, 1), ("tt", 125.0, 2)]
+        with tempfile.TemporaryDirectory() as t:
+            rd, snap, stage = Path(t) / "run", Path(t) / "snap", Path(t) / "stage"
+            for proc, temp, _ in units:
+                d = m.mc_dir(rd, "real-bias-core", proc, temp)
+                d.mkdir(parents=True)
+                (d / "submission.json").write_text(json.dumps({"outcome": "CLIENT-TIMEOUT"}))
+                (d / "klt.stderr").write_text("waiting")
+                (d / "request.json").write_text("{}")  # no report.json: klt never returned one
+            snap.mkdir()
+            m.stage_mc_requests(units, "real-bias-core", rd, snap, stage)
+            staged = sorted(str(f.relative_to(stage)) for f in stage.rglob("*") if f.is_file())
+            self.assertEqual(len(staged), 6)  # a receipt and stderr per request: the store has something to publish
+            self.assertTrue(all(x.endswith(("submission.json", "klt.stderr")) for x in staged))
+            self.assertTrue((snap / "mc_tt_27c.request.json").is_file())
+
+
 # --------------------------------------------------------------------------
 # the CLI surface
 # --------------------------------------------------------------------------
