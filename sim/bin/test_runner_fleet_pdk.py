@@ -59,6 +59,7 @@ import sim_common  # noqa: E402
 import run_accuracy_mc as ram  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
+import run_glitch_solver as rgs  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
 import run_pad_load as rpl  # noqa: E402
@@ -146,6 +147,22 @@ def _glitch(run_dir: Path, pin: dict, **kw) -> dict:
     return sim_common.fleet_pdk_fields([res["info"].get("runner_pdk")], pin)
 
 
+def _glitch_solver(run_dir: Path, pin: dict, **kw) -> dict:
+    """The sweep's one unit = one campaign request under one numerical setting, walked like a request."""
+    man = one_point_manifest(rg, supply_v=[SUPPLY])
+    r = rg.plan_requests(man, rg.CLASSES[0])[0]
+    u = {"name": f"{r['tag']}__default", "dir": f"{r['tag']}/default", "tag": r["tag"], "variant": "default", "class": rg.CLASSES[0]}
+    archived = {"record": "r", "netlists": {r["tag"]: rg.build_netlist("* head\n", r)}, "sha256": {r["tag"]: "0" * 64},
+                "requests": {r["tag"]: rg.build_request(r, man, "batch")}}
+    d = run_dir / u["dir"]
+    d.mkdir(parents=True)
+    (d / "netlist.spice").write_text(archived["netlists"][r["tag"]])
+    (d / "request.json").write_text(json.dumps(rgs.variant_request(archived["requests"][r["tag"]], 0, None)))
+    write_report(d, **kw)
+    res = rgs.analyze_unit(u, r, man, run_dir, run_dir / "corners", archived, write=False)
+    return sim_common.fleet_pdk_fields([res["info"].get("runner_pdk")], pin)
+
+
 def _ramp(run_dir: Path, pin: dict, **kw) -> dict:
     man = one_point_manifest(rr, supply_v=[SUPPLY])
     variant = next(iter(man["variants"]))
@@ -207,6 +224,7 @@ FLEET_KEYS = ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_match
 RUNNERS = {
     "brownout-top/run_brownout_campaign.py": _brownout,
     "glitch-top/run_glitch_campaign.py": _glitch,
+    "glitch-top/run_glitch_solver.py": _glitch_solver,
     "supply-ramp-top/run_ramp_campaign.py": _ramp,
     "iq-top/run_iq_campaign.py": _iq_campaign,
     "iq-top/run_iq_sensitivity.py": _iq_sensitivity,

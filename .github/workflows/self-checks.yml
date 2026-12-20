@@ -183,10 +183,11 @@ jobs:
       - name: Brown-out campaign runner unit tests (no simulation, no PDK, no records written)
         run: python3 -I sim/brownout-top/selftest/test_brownout.py
 
-      - name: Glitch checker synthetic verdict cases and campaign unit tests (no simulation, no records written)
+      - name: Glitch checker synthetic verdict cases, campaign unit tests and solver-disposition unit tests (no simulation, no records written)
         run: |
           python3 -I sim/glitch-top/glitch_checker.py
           python3 -I sim/glitch-top/selftest/test_glitch.py
+          python3 -I sim/glitch-top/selftest/test_glitch_solver.py
 
       - name: Committed netlists satisfy the pinout invariants
         run: python3 design/check_committed_netlists.py
