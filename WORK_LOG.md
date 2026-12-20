@@ -12,6 +12,16 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-20
 
+- **PR #701**: docs: disposition DC-sweep landings in accuracy-MC successor records
+- **PR #702**: fix(sim): give a one-draw compare corner no worst-case temperature
+- **PR #699**: test(sim): re-qualify glitch-top records under open_pdks f6eeac7
+- **PR #697**: test(sim): re-qualify temp-core accuracy Monte Carlo on the new pin
+- **PR #687**: sim(temp-core-startup-solver): re-qualify the solver sweep under open_pdks f6eeac7 on the historical DUT
+- **Issue #696** (closed): temp_core accuracy Monte Carlo: the f6eeac7 successors lose the tt_3.63V nominal to a non-physical DC landing and add an sf_3.30V off-branch cluster; disposition the DC-sweep landings
+- **Issue #700** (closed): Fix undefined worst-case temperature for single-draw accuracy MC comparison corners
+- **Issue #681** (closed): Re-qualify glitch injection campaign under open_pdks f6eeac7
+- **Issue #682** (closed): Re-qualify temp-core accuracy Monte Carlo under open_pdks f6eeac7
+- **Issue #675** (closed): Re-qualify temp-core startup solver variants under open_pdks f6eeac7
 - **PR #694**: docs: disposition temp_core startup FAILs at the current PDK pin
 - **Issue #690** (closed): temp_core startup: 15 corners land non-physical in the f6eeac7 successor records; disposition the new FAIL sets
 
