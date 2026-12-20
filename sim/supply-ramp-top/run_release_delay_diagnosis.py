@@ -1310,11 +1310,12 @@ def cmd_correct(args) -> int:
                 "claim": fill_claim(d["claim"], rec["cases"]), "disclosure": fill_claim(d["disclosure"], rec["cases"]),
                 "absent_coverage": d["absent_coverage"], "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
                 "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "engines": engine_summary(man, rec["cases"], meta)},
-                "correction": (f"Record `{args.from_record}` described its run from a constant (\"every cell ran locally, both pins resolved and pinned in every request, "
-                               "every cell re-run\"), which the recorded cases contradict. This record re-derives that text from the recorded cases, keeps the "
-                               "worker's and the client's model-library hashes in separate scopes (read from the archived klt reports, restored with `klt artifact get`), "
-                               "grades each fleet case on the worker's comparison status, and re-applies attribution. Every measurement, check and waveform "
-                               "comparison is carried over from the superseded record; nothing was re-simulated."),
+                "correction": (f"This record supersedes `{args.from_record}`, whose provenance text was derived from the recorded cases but still described the declared matrix "
+                               "as what was submitted, attributed an ng46 rebuild to this run, and labelled the unrun baseline comparisons \"neither\". This record states the declared "
+                               "matrix separately from the executed pin/engine combinations, attributes the ng46 rebuild to the earlier local record, shows each comparison "
+                               "with no measurement as not measured, and keeps the worker's and the client's model-library hashes in separate scopes. Each archived klt report "
+                               "(restored with `klt artifact get`) is accepted only if its sha256 equals the source record's artifact-manifest entry for that case and its fleet "
+                               "job id equals the recorded one. Every measurement, check and waveform comparison is carried over unchanged; nothing was re-simulated."),
                 "links": {**rec["links"], "json": f"sim/supply-ramp-top/records/{record_id}.json", "record": f"sim/supply-ramp-top/records/{record_id}.md"}})
     (rec_dir / f"{record_id}.json").write_text(json.dumps(rec, indent=1, sort_keys=True, default=float) + "\n")
     (rec_dir / f"{record_id}.md").write_text(render_md(rec))
