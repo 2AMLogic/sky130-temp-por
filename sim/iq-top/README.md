@@ -116,7 +116,7 @@ citations are left to the reconciliation issue; this table is where each cited
 | cited record | standing | successor / verification |
 |---|---|---|
 | `20261009-191705-df85523` (por-iq, iq-total, incremental temp-iq) | old pin, runner stamp not reported | superseded by `20261219-190229-5ef33d12`: DUT held at `df85523`, both fleet jobs stamp the pin |
-| `20261011-073715-9d8605a-solver-sensitivity` (E12) | old pin, runner stamp not reported | superseded by `20261219-212441-5ef33d12-solver-sensitivity`: DUT held at `df85523`, 13 of 15 splits submitted and returned, but only 102 of 135 fresh points carry a settled-window value; see the gap note below |
+| `20261011-073715-9d8605a-solver-sensitivity` (E12) | old pin, runner stamp not reported | superseded by `20261219-212441-5ef33d12-solver-sensitivity` (102 of 135 fresh points graded), itself superseded by `20261220-051920-5ef33d12-solver-sensitivity`: DUT held at `df85523`, 135 of 135 fresh points graded, all 15 fleet runners stamp the pin; see the recovery note below |
 | `20261204-002335-58edda92-solver-sensitivity` (E12b) | new pin | reused: both stored fleet reports re-read from the artifact store, both runners stamp the pin |
 | `20261204-085238-5366e271-solver-sensitivity` (E12c) | new pin | reused: 10 of 10 stored fleet reports re-read, every runner stamps the pin |
 | `20261206-212751-d4cda11a` (natural reset) | new pin | reused: its stored fleet report re-read, the runner stamps the pin |
@@ -132,14 +132,31 @@ the "only the PDK differs" claim and separate the E12 assembly directory from
 per-variant submission provenance (split job IDs kept, run-to-job mapping
 unknown). Cite each successor together with its correction.
 
-**E12 successor gap (33 of 135 fresh points have no settled-window value).**
-Two causes, which are losses of grading evidence, not observed changes in circuit
-behavior: (1) no split report, 18 points (`trtol7/fs` 9, `reltol2e-4/ff` 9; fleet
-`batch_no_capacity` refusals, and one cancelled run); (2) the runner passed but
-the returned waveform was too large to grade, 15 points (`trtol7` 9,
-`reltol2e-4` 6). Five of those 15 had a grade on the old pin (four `ok`, one
-`unsettled`); e.g. `trtol7/tt_-40c_3.30v` shows the recorder's `nonconverged`
-fallback although the runner reported `pass`. Read those cells as unknown.
+**E12 recovery (record `20261220-051920-5ef33d12-solver-sensitivity`, 2026-12-20).** The 33 fresh points of
+`20261219-212441-5ef33d12-solver-sensitivity` that had no settled-window value are
+recovered; none of them is a change in circuit behavior. (1) The 15 whose runner
+passed but whose waveform klt could not convert are graded from the rawfiles the
+same fleet jobs kept (`graded_from: rawfile-stream`): none is `ok` -- 8 `non-physical-branch`,
+7 `unsettled`. (2) The 18 of `trtol7/fs` and `reltol2e-4/ff` come from two fresh fleet jobs
+(`trtol7/fs` `klt-sim-9e756442f374`, `reltol2e-4/ff` `klt-sim-073d621c2599`) that the fleet accepted on
+2026-12-20 after refusing the splits (`batch_no_capacity`) seven times on 2026-12-19 and
+twice more on 2026-12-20; 12 of them grade from klt's JSON waveform and
+6 needed the rawfile grade too. Across the record 21 points
+(1.2-8.2 GB rawfiles, 83 GB in all) are graded from rawfiles:
+none is `ok` -- 14 `non-physical-branch`, 7 `unsettled`. The rawfile-stream grade equals the JSON grade on 114 of 114
+corners of this run that carry both (`recovery.raw_equivalence`). The predecessor's 102
+graded points are re-read from the same 13 fleet jobs: identical status and current at
+every one of them (max rel diff 0.0e+00);
+verdict changes 0, points still without a value 0,
+currents beyond the predeclared 1 % rule 0. Per variant, graded
+before -> now: `baseline` 45 -> 45, `reltol2e-4` 30 -> 45, `trtol7` 27 -> 45.
+Everything else is as the predecessor had it: the 13 re-collected splits are the same jobs,
+decks and requests (hash-checked before re-collection), and the two new splits were
+submitted with decks byte-identical to the campaign's recorded ones. Cite
+`20261219-212441-…` only together with `20261220-051920-5ef33d12-solver-sensitivity` and the corrections
+`20261219-224000-5ef33d12-correction` (E10) and
+`20261219-224001-5ef33d12-solver-sensitivity-correction` (E12); the record lists both in
+its citation lineage.
 
 `--dut-revision` / `--dut-sha256`: `crosscheck` and `run --retry-failed` bind to the
 DUT the run recorded; a run from before `dut_source` existed declines a revision
