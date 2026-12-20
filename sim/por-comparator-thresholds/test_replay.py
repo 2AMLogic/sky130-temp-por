@@ -37,6 +37,7 @@ import copy
 import hashlib
 import json
 import sys
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -1233,6 +1234,45 @@ class JudgeReview703Round3Test(unittest.TestCase):
                     self.assertFalse((Path(td) / "fresh").exists())
                 m.cmd_run(argparse.Namespace(**{**vars(args), "retry_failed": False}))  # the corrected command now works
                 self.assertEqual(len(submitted), 1)
+
+    def test_a_refusal_then_success_stages_the_earlier_attempts_beside_the_final_report(self):
+        with tempfile.TemporaryDirectory() as t:
+            run_dir = Path(t) / "run"
+            d = run_dir / "v" / "r100"
+            ad = d / "attempt1"
+            ad.mkdir(parents=True)
+            (ad / "klt.stderr").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            (ad / "submission.json").write_text(json.dumps({"outcome": "returned", "exit": 1}))
+            (ad / "report.json").write_text("")  # klt's empty stdout: nothing worth staging
+            (d / "report.json").write_text("{}")
+            self.assertEqual(m.sim_common.refused_attempt_count(d), 1)
+            dest = Path(t) / "stage" / "r100"
+            m.stage_rate_evidence(d, dest, run_dir)
+            self.assertEqual(sorted(p.name for p in dest.iterdir()), ["attempt1", "klt-report.json"])
+            self.assertEqual(sorted(p.name for p in (dest / "attempt1").iterdir()), ["klt.stderr", "submission.json"])
+            self.assertIn("batch_no_capacity", (dest / "attempt1" / "klt.stderr").read_text())
+
+    def test_a_refused_retry_never_removes_the_run_directory_an_original_command_is_creating(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        args = argparse.Namespace(replay_record=OCTOBER[0], retry_failed=False, run_id="r", axis="main", variant=None,
+                                  mc_process=None, mc_seed=None, allow_dirty=True, wait_for_capacity=600, jobs=1)
+        retry = argparse.Namespace(**{**vars(args), "retry_failed": True, "replay_record": None})
+        with tempfile.TemporaryDirectory() as td:
+            calls = []
+            with self._run_env(td, man, lambda fn, work, jobs: calls.append(list(work)) or []):
+                run_dir = Path(td) / "r"
+                run_dir.mkdir()  # the original has created the directory but not yet bound run.json
+                with m.sim_common.run_lock(run_dir):  # ... and holds the lock
+                    with self.assertRaises(SystemExit):
+                        m.cmd_run(retry)
+                    self.assertTrue(run_dir.is_dir())  # the refused retry cleaned nothing up
+                    self.assertTrue((run_dir / m.sim_common.RUN_LOCK_NAME).exists())
+                self.assertEqual(calls, [])
+            # the original then proceeds against its still-present directory
+            with self._run_env(td, man, lambda fn, work, jobs: calls.append(list(work)) or []):
+                shutil.rmtree(run_dir)
+                m.cmd_run(args)
+                self.assertEqual(len(calls), 1)
 
     def test_a_request_with_no_report_stages_its_receipt_and_stderr(self):
         with tempfile.TemporaryDirectory() as t:

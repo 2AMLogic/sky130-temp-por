@@ -1038,9 +1038,11 @@ def cmd_run(args) -> int:
     pdk = cr.resolve_pdk(cr.load_pin())
     git_info = cr.git_state()
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
-    existed = bool(args.run_id) and (BUILD / args.run_id).exists()
+    # A retry only ever opens an EXISTING run ("require"): it never creates a run directory, so it can never clean one up
+    # either -- a refused retry that raced an initial command's directory creation must not unlink that command's lock
+    # file and directory out from under it.
     run_id, run_dir, now = sim_common.open_run(
-        BUILD, args.run_id, git_info["sha"], reuse="allow" if args.retry_failed else None)
+        BUILD, args.run_id, git_info["sha"], reuse="require" if args.retry_failed else None)
     try:
         # one writer per run ID, from predecessor resolution through publication: an overlapping retry would otherwise
         # select the same unusable work and submit a queued rate twice, and a predecessor read before the lock can be
@@ -1057,20 +1059,6 @@ def cmd_run(args) -> int:
             return _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now)
     except sim_common.SubmitInFlight as exc:
         raise SystemExit(f"run {run_id} is already being submitted by another command: {exc}")
-    except SystemExit:
-        if args.retry_failed and not existed:
-            _discard_empty_run_dir(run_dir)  # a refused retry must not leave behind the directory it created
-        raise
-
-
-def _discard_empty_run_dir(run_dir: Path) -> None:
-    """Remove a run directory holding nothing but its lock file, so the corrected (non-retry) command can create it."""
-    try:
-        if all(p.name == sim_common.RUN_LOCK_NAME for p in run_dir.iterdir()):
-            (run_dir / sim_common.RUN_LOCK_NAME).unlink(missing_ok=True)
-            run_dir.rmdir()
-    except OSError:
-        pass
 
 
 def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> int:
@@ -2054,6 +2042,16 @@ def stage_rate_evidence(d: Path, dest: Path, run_dir: Path) -> None:
     execution outcome instead of the store refusing an empty manifest."""
     report = d / "report.json"
     has_report = report.is_file() and bool(report.read_text().strip())  # the submitter writes an empty report for empty stdout
+    # The superseded submits (`attemptN/`) are the evidence behind `refused_earlier_attempts` / `failed_earlier_attempts`:
+    # stage them whether or not the final attempt returned a report.
+    for ad in sorted(d.glob("attempt*")):
+        if not ad.is_dir():
+            continue
+        for diag in ("report.json", "klt.stderr", "submission.json", "job.json"):
+            f = ad / diag
+            if f.is_file() and f.read_text(errors="replace").strip():
+                (dest / ad.name).mkdir(parents=True, exist_ok=True)
+                (dest / ad.name / diag).write_text(scrub(f.read_text(errors="replace"), run_dir))
     if has_report:
         dest.mkdir(parents=True, exist_ok=True)
         (dest / "klt-report.json").write_text(scrub(report.read_text(), run_dir))
