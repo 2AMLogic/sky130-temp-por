@@ -54,11 +54,14 @@ def graded(text):
 
 
 def point_status(summ, corner):
-    """One side's grade of a point: `pass`, `fail`, `nonconverged` (ungraded) or None (the side holds no grade for it)."""
+    """One side's grade of a point: `pass`, `fail`, `nonconverged` (ungraded) or None (the side holds no grade for it).
+
+    The writer records a requested corner the report omitted as `status: missing`; that is no grade, the same as an absent key."""
     if corner in summ.get("failing", {}):
         return summ["failing"][corner]["status"]
     if "points" in summ:  # a record that lists its points states each one's own grade, even when the list is empty
-        return summ["points"][corner]["status"] if corner in summ["points"] else None
+        st = summ["points"][corner]["status"] if corner in summ["points"] else None
+        return None if st == "missing" else st
     return "pass"  # October-shape record: no per-point list, so a point not in `failing` passed
 
 

@@ -140,6 +140,27 @@ class GradeChangeKindsTest(unittest.TestCase):
         self.assertEqual(row["missing"]["new"], [ids[0]])
         self.assertEqual(row["changes"], [])
 
+    def test_a_corner_the_writer_marked_missing_is_no_grade_in_either_direction(self):
+        # the writer's own shape (run_solver_sweep: `status: missing`), not an absent key
+        ids = [rss.corner_id(p, t, v) for p, t, v in rss.grid()]
+        full = {c: {"status": "pass", "graded": ptat(1.25)} for c in ids}
+        short = {c: dict(full[c]) for c in ids[1:]}
+        short[ids[0]] = {"status": "missing", "reason": "corner requested but absent from the returned report",
+                         "klt_status": None, "log": None, "deck": None}
+        a = record("ran", n_pass=len(ids), points=full)
+        b = record("ran", n_pass=len(ids) - 1, points=short)
+        for old, new, side in ((a, b, "new"), (b, a, "old")):
+            row = cr.combo_row(old["json"], new["json"], COMBO, lambda c, k: None)
+            self.assertEqual(row["changes"], [])
+            self.assertEqual(row["missing"][side], [ids[0]])
+        # a measured failure on the other side is still not a recovery/regression against an omitted corner
+        failed = {c: dict(v) for c, v in full.items()}
+        failed[ids[0]] = {"status": "fail", "graded": ptat(9.0)}
+        f = record("ran", n_pass=len(ids) - 1, failing={ids[0]: {"status": "fail", "ptat": 9.0, "ctat": 0.7, "isup": -1e-03}}, points=failed)
+        for old, new in ((f, b), (b, f)):
+            self.assertEqual(cr.combo_row(old["json"], new["json"], COMBO, lambda c, k: None)["changes"], [])
+        self.assertIsNone(cr.transition("fail", cr.point_status(b["json"]["summary"][COMBO], ids[0])))
+
     def test_a_record_with_no_per_point_list_is_compared_by_its_own_schema(self):
         row = cr.combo_row(OLD["json"], OLD["json"], COMBO, logs)  # neither side lists points
         self.assertEqual(row["changes"], [])
