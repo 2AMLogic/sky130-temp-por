@@ -1317,6 +1317,35 @@ class PreLaunchRefusalAndGradingTest(RenderTest):
         self.assertTrue(rd.corner_executed({"corners": [real]}))  # an actual simulator failure stays countable
         self.assertTrue(rd.corner_executed({"corners": [{**self.PLACEHOLDER, "engine_killed_by_signal": 9, "diagnostics": [{"code": "engine_killed"}]}]}))
 
+    def test_an_executable_launch_failure_is_not_an_executed_simulation(self):
+        # klt sim._run_corner on a missing executable: deck kept, elapsed stamped around the failed launch, no exit code, no signal
+        launch = {"status": "error", "runtime_s": 0.001, "engine_exit_code": None, "engine_killed_by_signal": None,
+                  "artifacts": {"deck": "/tmp/x/corner.cir"},
+                  "diagnostics": [{"severity": "error", "code": "unknown", "message": "could not launch ngspice: [Errno 2] No such file or directory"}]}
+        self.assertTrue(rd.launch_failed(launch))
+        self.assertFalse(rd.corner_executed({"corners": [launch]}))
+        started = {**launch, "engine_exit_code": 1, "diagnostics": [{"severity": "error", "code": "simulator_failed", "message": "ngspice exited 1"}]}
+        self.assertFalse(rd.launch_failed(started))
+        self.assertTrue(rd.corner_executed({"corners": [started]}))  # a simulator that starts and exits unsuccessfully stays countable
+
+    def test_a_checker_error_response_is_executed_but_not_a_usable_grade(self):
+        err = {"verdict": "ERROR", "fail_codes": [], "detail": "waveform lacks ['v(resetn)']"}
+        self.assertFalse(rd.usable_grade({"check": err}))
+        self.assertFalse(rd.usable_grade({"check": None}))
+        self.assertTrue(rd.usable_grade({"check": {"verdict": "FAIL", "resetn": {}}}))  # a valid failing grade still counts
+        rec = self.record()
+        for c in rec["cases"]:
+            if c.get("check") and c["id"].startswith(("reproduce__new__", "reproduce__old__")):
+                c["report_loaded"], c["corner_read"], c["klt_status"] = True, True, "pass"
+                c["fleet"] = {"job_id": "job-" + c["id"]}
+        ex = [c for c in rec["cases"] if c["id"] in rd.run_facts(rec["cases"])["executed"]]
+        victim = next(c for c in ex if c.get("check"))
+        before = sum(1 for c in ex if rd.usable_grade(c))
+        victim["check"] = err
+        claim = rd.fill_claim(rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["claim"], rec["cases"])
+        self.assertIn(f"{before - 1} of the {len(ex)} executed cell(s) have a usable waveform grade", claim)
+        self.assertIn(victim["id"], claim)
+
     def test_the_claim_counts_graded_cells_apart_from_executed_ones(self):
         rec = self.record()
         for c in rec["cases"]:

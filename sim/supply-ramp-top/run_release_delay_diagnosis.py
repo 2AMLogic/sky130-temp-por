@@ -607,6 +607,16 @@ def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | No
 UNRUN_CORNER_CODES = frozenset({"batch_poll_timeout", "batch_job_interrupted", "batch_job_failed", "batch_job_timeout", "batch_launch_credentials", "pdk_stamp_mismatch", "pdk_stamp_not_comparable", "budget_exceeded", "orphaned", "lost_shard", "timeout_budget_unreachable"})
 
 
+def launch_failed(corner: dict) -> bool:
+    """True when klt could not start the simulator executable (sim._run_corner's FileNotFoundError branch: diagnostic code `unknown`,
+    message `could not launch <engine>: ...`).  The deck was written and a nonzero elapsed time was stamped around the failed launch, so
+    runtime and artifacts look like a run; the absent engine exit code and signal are what say the process never started.  A simulator
+    that started and exited unsuccessfully carries an exit code or a signal and stays countable."""
+    corner = corner or {}
+    return (corner.get("engine_exit_code") is None and corner.get("engine_killed_by_signal") is None
+            and any(str((g or {}).get("message") or "").startswith("could not launch ") for g in corner.get("diagnostics") or []))
+
+
 def unrun_placeholder(corner: dict) -> bool:
     """True for a corner klt synthesized for a unit whose simulator never started (sim_remote._unrun_corner_report: batch launch
     credential refusal, failed/timed-out job, PDK stamp refusal, poll timeout, ...).  Recognised by its listed code OR by its shape,
@@ -614,6 +624,8 @@ def unrun_placeholder(corner: dict) -> bool:
     simulator failure carries an exit code, a signal, a runtime or an artifact and so stays countable."""
     corner = corner or {}
     if any((g or {}).get("code") in UNRUN_CORNER_CODES for g in corner.get("diagnostics") or []):
+        return True
+    if launch_failed(corner):
         return True
     arts = corner.get("artifacts") or {}
     return (corner.get("status") == "error" and not corner.get("runtime_s") and corner.get("engine_exit_code") is None
@@ -1260,6 +1272,14 @@ def case_loaded(c: dict) -> bool:
     return bool(v) if v is not None else c.get("klt_status") is not None
 
 
+def usable_grade(c: dict) -> bool:
+    """True when the case carries a checker grade computed from a waveform.  The checker's error-only response (`verdict` ERROR, no
+    `resetn` section: waveform lacks nodes, too few samples, bad time axis) is a diagnostic, not a grade; a valid failing grade still has
+    its sections and counts.  The claim count and the per-case table both use this one criterion."""
+    ck = (c or {}).get("check")
+    return bool(ck) and "resetn" in ck
+
+
 def case_executed(c: dict) -> bool:
     """True only when a report was read AND it carried a corner entry: evidence a corner executed.
 
@@ -1339,8 +1359,8 @@ def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
     scope = (f"counted as executed here ({len(f['executed'])} of the {f['ran']} submitted case(s); the {len(f['not_run'])} listed NOT RUN"
              + (f" and the {unexec} submitted without corner evidence" if unexec else "") + " are not counted)")
     ex = [c for c in cases if c["id"] in f["executed"]]
-    graded = [c for c in ex if c.get("check")]  # execution and grading differ: a run can return no gradeable waveform (error, too large, unreadable)
-    ungraded = [c["id"] for c in ex if not c.get("check")]
+    graded = [c for c in ex if usable_grade(c)]  # execution and grading differ: a run can return no gradeable waveform (error, too large, unreadable)
+    ungraded = [c["id"] for c in ex if not usable_grade(c)]
     graded_scope = (f"{len(graded)} of the {len(ex)} executed cell(s) have a usable waveform grade"
                     + (f"; {len(ungraded)} executed without one ({', '.join(ungraded)}) and are counted as executed but not graded" if ungraded else ""))
     return (text.replace("{run_backends}", backends_phrase(f)).replace("{executed_combos}", executed).replace("{rerun_scope}", scope)
@@ -1480,7 +1500,7 @@ def render_md(rec):
           "|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|---|"]
     for r in rec["cases"]:
         c = r.get("check")
-        if not c or "resetn" not in c:
+        if not usable_grade(r):
             L.append(f"| {r['id']} | - | - | - | - | - | - | - | - | - | - | - | - |")
             continue
         x = c["release_delay_s"]
