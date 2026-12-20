@@ -3570,6 +3570,50 @@ class LostAttemptDisposition(RetryAfterInterruption):
                                 "reason": "older upload disposed of"})
         self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"], "disposing of the older upload leaves the accepted-but-unidentified submit pending")
 
+    def test_an_adoption_waits_for_the_submit_reservation_and_then_sees_that_submits_marker(self):
+        """Review of a76afe03: a submit that accepted the job but lost its answer marks the attempt AFTER an adoption first looked.
+
+        The adoption must take the job's reservation before it checks the marker, so it blocks while the submitter holds it, then finds the
+        marker and writes no receipt beside it.  Abandoning the older upload then leaves the lost attempt pending.
+        """
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        for n in ("job.json", "report.json", "klt.stderr"):
+            (d / n).unlink(missing_ok=True)
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        j = next(x for x in rb.plan_jobs(MAN, r) if x["job"] == "control__tt_-40c")
+        inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
+        fid = "klt-sim-staged"
+        (inputs / next(iter(index))).rename(inputs / fid)
+        (inputs / "index.json").write_text(json.dumps({fid: {"uploaded_at": "2026-12-07T17:23:14Z"}}))
+        done = threading.Event()
+        errors = []
+
+        def adopt():
+            try:
+                self._adopt(inputs)
+            except BaseException as e:  # noqa: BLE001 - surfaced below
+                errors.append(e)
+            finally:
+                done.set()
+
+        with rb._file_lock(rb.reservation_lock_path(self.td / "r1", self.KEY)):  # the submitter: reserved, not yet marked
+            t = threading.Thread(target=adopt)
+            t.start()
+            self.assertFalse(done.wait(1.0), "the adoption must wait for the submitter's reservation")
+            self._lost_mark(d)  # the submit is accepted, its answer lost: the marker is written under the reservation
+            (d / rb.UNRECORDED_NAME).write_text((d / rb.UNRECORDED_NAME).read_text())
+            m = json.loads((d / rb.UNRECORDED_NAME).read_text())
+            m["pid"] = os.getpid()  # a live submitter: its reservation is not ours to write beside
+            (d / rb.UNRECORDED_NAME).write_text(json.dumps(m))
+        t.join(30)
+        self.assertTrue(done.is_set())
+        self.assertEqual(errors, [])
+        self.assertFalse((d / "job.json").exists(), "no older receipt was written beside the live submitter's marker")
+        self.assertTrue((d / rb.UNRECORDED_NAME).exists())
+        self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted"])
+        self.assertEqual(len([c for c in self.calls]), len(set(self.calls)))
+
     def test_a_local_rejection_before_the_fleet_call_leaves_no_attempt_to_recover(self):
         real = rb.deck_of
         with mock.patch.object(rb, "deck_of", side_effect=SystemExit("predecessor digest mismatch")):
