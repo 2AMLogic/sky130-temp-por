@@ -1353,18 +1353,25 @@ def render_md(rec):
     for v in sorted(rec["variants"]):
         a, b = cmp["solver"]["ng46"]["variants"][v], cmp["solver"]["ng47"]["variants"][v]
 
+        def rel(r):
+            # Archived rows predate the `released` field: fall back to the recorded crossing count; None = no release evidence.
+            if r.get("released") is not None:
+                return bool(r["released"])
+            n = r.get("n_release")
+            return None if n is None else n >= 1
+
         def cell(r):
             if r.get("identity_problems"):
                 return f"unverified (raw {ms(r.get('raw_release_delay_s'), '.5f')})"
             if not r["measured"]:
                 return "no waveform"
-            return f"{ms(r['release_delay_s'], '.5f')}{' (no release)' if not r['released'] else ''}"
+            return f"{ms(r['release_delay_s'], '.5f')}{' (no release)' if rel(r) is False else ' (release unconfirmed)' if rel(r) is None else ''}"
 
         def ph(r):
             if not r["measured"]:
                 return "unverified" if r.get("identity_problems") else "-"
             tag = {True: "ok", False: "NONPHYSICAL", None: "unknown (partial coverage)"}[r["physical"]]
-            return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if not r["released"] else "")
+            return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if rel(r) is False else " (release unconfirmed)" if rel(r) is None else "")
         L.append(f"| {v} | {cell(a)} | {ph(a)} | {cell(b)} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
     div = cmp.get("engine_divergence")
     if div:
