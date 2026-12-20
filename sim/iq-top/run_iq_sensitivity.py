@@ -1905,9 +1905,15 @@ def supersession_fields(pred_id: str | None, per_fresh: dict, fresh_names: list[
     # `assemble` uses (`recorded_variants`), so such a predecessor (the original E12 record) is compared, not skipped.
     pred_variants = (pred.get("fresh_variants") if "fresh_variants" in pred else pred.get("variants")) or []
     for n in fresh_names:
-        if n not in pred_variants or n not in (pred.get("points") or {}):
+        if n not in pred_variants:
             continue
-        old, new = pred["points"][n], per_fresh[n]["points"]
+        if n in (pred.get("points") or {}):
+            old = pred["points"][n]
+        elif n == PHYSICAL_START and pred.get("pairs"):  # a physical-start record keeps its measurements per corner pair
+            old = {cid: pair.get("fresh") or {} for cid, pair in pred["pairs"].items()}
+        else:
+            continue
+        new = per_fresh[n]["points"]
         both, worst = 0, None  # None = no pair of physical `ok` currents was compared: unavailable, not a measured zero
         for cid in sorted(new):
             p0, p1 = old.get(cid) or {}, new[cid]
@@ -1932,6 +1938,8 @@ def supersession_fields(pred_id: str | None, per_fresh: dict, fresh_names: list[
                 out["still_unknown"].append({"id": cid, "variant": n, "reason": p1.get("reason", ""), "klt_status": p1.get("klt_status")})
         out["per_variant"][n] = {"points": len(new), "graded_before": sum(p.get("i_total_a") is not None for p in old.values()),
                                  "graded_now": sum(p.get("i_total_a") is not None for p in new.values()), "graded_in_both": both, "max_rel_diff": worst}
+    if not out["per_variant"]:  # nothing was compared: no numerical conclusion (not "0 currents beyond tolerance") may be published
+        return {"record": pred_id, "tolerance_rel": tol, "unavailable": "the predecessor shares no fresh variant with this record"}
     return out
 
 
@@ -2051,7 +2059,9 @@ def recovery_lines(rec: dict, requests: dict | None = None) -> list[str]:
         bad = f"; MISMATCHES: {eq['mismatches']}" if eq.get("mismatches") else ""
         L += [f"- **Equivalence of the rawfile-stream grade, live on this run**: {eq['equal']} of {eq['corners']} corner(s) that klt "
               f"converted and also kept the rawfile for give the identical grade dict (`onset` included){worst}{bad}."]
-    if sup:
+    if sup and sup.get("unavailable"):
+        L += [f"- **Delta against the superseded record `{sup['record']}`**: unavailable ({sup['unavailable']}); no agreement-rule conclusion is drawn."]
+    elif sup:
         L += [f"- **Delta against the superseded record `{sup['record']}`** (its fresh points; agreement rule {sup['tolerance_rel']:.0%}):",
               "| variant | points | graded before | graded now | graded in both | max rel diff |", "|---|---|---|---|---|---|"]
         L += [f"| {n} | {v['points']} | {v['graded_before']} | {v['graded_now']} | {v['graded_in_both']} | {'N/A' if v['max_rel_diff'] is None else format(v['max_rel_diff'], '.2e')} |"
@@ -2978,7 +2988,18 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
 
 
 def cmd_record(args) -> int:
+    """Record a run.  The run directory is owned (``sim_common.run_lock``) from the read of run.json through the
+    snapshot of the split outputs, so an overlapping retry cannot change a job or its measurements between them."""
     evidence_store.preflight_or_exit()
+    with contextlib.ExitStack() as locks:
+        try:
+            locks.enter_context(sim_common.run_lock(BUILD / args.run_id))
+        except sim_common.SubmitInFlight as err:
+            raise SystemExit(f"{args.run_id}: {err}; nothing was recorded") from None
+        return _record(args)
+
+
+def _record(args) -> int:
     run_dir = BUILD / args.run_id
     meta = reconcile_unfinished_retries(json.loads((run_dir / "run.json").read_text()), run_dir)
     manifest = submitted_manifest(run_dir, meta)

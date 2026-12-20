@@ -3184,6 +3184,39 @@ class AssembledRecovery(unittest.TestCase):
         self.assertIn("| trtol7 | 2 | 2 | 2 | 2 | 1.00e-01 |", "\n".join(rs.recovery_lines(rec)))
         self.assertIsNone(rs.recovery_fields({}, per, ["trtol7"], None, None, 0.01))  # no predecessor named: nothing to report
 
+    def test_a_physical_start_predecessor_is_compared_through_its_corner_pairs(self):
+        # a physical-start record keeps its measurements in pairs[corner].fresh, not points[variant] (review of #711)
+        phys = rs.PHYSICAL_START
+        (rs.HERE / "records").mkdir(parents=True)
+        pred = {"fresh_variants": [phys], "pairs": {"a": {"fresh": pt("ok", 2.0e-5)}, "b": {"fresh": pt("ok", 2.0e-5)}}}
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps(pred))
+        new = {"a": pt("ok", 2.2e-5), "b": pt("ok", 2.0e-5)}
+        out = rs.supersession_fields("pred-solver-sensitivity", {phys: {"points": new}}, [phys], 0.01)
+        self.assertEqual([x["id"] for x in out["beyond_tolerance"]], ["a"])
+        self.assertEqual(out["per_variant"][phys]["graded_in_both"], 2)
+
+    def test_a_predecessor_sharing_no_fresh_variant_is_unavailable_not_zero_beyond_tolerance(self):
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(
+            json.dumps({"fresh_variants": ["baseline"], "points": {"baseline": {"a": pt("ok", 2.0e-5)}}}))
+        out = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": {"a": pt("ok", 2.2e-5)}}}, ["trtol7"], 0.01)
+        self.assertIn("unavailable", out)
+        self.assertNotIn("beyond_tolerance", out)
+        text = "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out}))
+        self.assertIn("unavailable", text)
+        self.assertNotIn("beyond the agreement rule: 0", text)
+
+    def test_record_refuses_while_another_command_holds_the_run(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        rd = root / "pair"
+        rd.mkdir()
+        args = SimpleNamespace(run_id="pair")
+        with patch.object(rs, "BUILD", root), patch.object(rs.evidence_store, "preflight_or_exit"), \
+                rs.sim_common.run_lock(rd):  # an overlapping retry/assemble owns the run
+            with self.assertRaises(SystemExit) as cm:
+                rs.cmd_record(args)
+        self.assertIn("nothing was recorded", str(cm.exception))
+
     def test_supersession_max_rel_diff_is_unavailable_when_no_current_pair_qualifies(self):
         old = {"a": pt("nonconverged", reason="x"), "b": pt("unsettled", 2.0e-5)}
         new = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}  # a: no predecessor value; b: predecessor not `ok`
