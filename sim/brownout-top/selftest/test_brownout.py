@@ -3621,6 +3621,53 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(attached, [replacement])  # collected by its actual id, never the interrupted job's
         self.assertNotEqual(original, replacement)
 
+    # ---- Judge findings on #691 (sixth review) ----
+
+    def test_a_confirmed_capacity_refusal_survives_a_receipt_write_that_fails(self):
+        """klt answered ``batch_no_capacity`` (the fleet took nothing); the receipt file then could not be written (ENOSPC).  The attempt is
+        recorded from klt's answer as a definitive refusal, so the next retry proceeds; an answer with no envelope stays unknown."""
+        refusal = json.dumps({"error": {"code": "batch_no_capacity", "message": "no capacity"}})
+        for submit_only, receipt in ((True, "job.json"), (False, "report.json")):
+            for answer, uncertain in (((("", refusal)), False), ((("", "")), True)):
+                with self.subTest(submit_only=submit_only, receipt=receipt, confirmed=not uncertain):
+                    run_id = f"r-{receipt[:3]}-{int(not uncertain)}"
+                    real_write = Path.write_text
+
+                    def write(p, text, *a, **k):
+                        if p.name == receipt:
+                            raise OSError(28, "No space left on device")
+                        return real_write(p, text, *a, **k)
+                    with self._real_submit(lambda cmd: subprocess.CompletedProcess(cmd, 1, *answer)), mock.patch.object(Path, "write_text", write):
+                        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, "--pilot", "--wait-for-capacity", "600",
+                                    *(["--submit-only"] if submit_only else [])])
+                    rb.reconcile_unrecorded(run_id, self.td / run_id)
+                    jobs = rb.ledger_jobs(run_id)
+                    self.assertTrue(jobs)
+                    self.assertEqual({j["uncertain"] for j in jobs.values()}, {uncertain})
+
+    def test_a_restore_planned_before_a_retry_never_replaces_the_retrys_receipt(self):
+        """A restore drew its plan (an old refusal), then another process's retry was accepted and wrote its receipt.  Applying the old plan
+        must leave the accepted receipt (and the marker) alone."""
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        run_dir = self.td / "r1"
+        key = self.KEY
+        for fresh_mark in (True, False):
+            with self.subTest(marker=fresh_mark):
+                accepted = {"schema_version": 1, "status": "submitted", "job_id": "klt-sim-accepted"}
+                (d / "job.json").write_text(json.dumps(accepted))
+                if fresh_mark:
+                    self._lost_mark(d)
+                    (d / "job.json").write_text(json.dumps(accepted))
+                plan_ev = {"seq": 10 ** 6}  # a plan entry that is no longer what the ledger says
+                with mock.patch.object(rb, "deck_of", return_value=""), mock.patch.object(rb, "build_job_request", return_value={}), \
+                        mock.patch.object(rb, "restore_needed", return_value=[]):
+                    res = rb.restore_apply("r1", run_dir, {}, "reltol2e-4-klu", "", [(key, {"tag": "control"}, {"job": "control__tt_-40c"},
+                                                                                       {**plan_ev, "event": "refused", "at_utc": "x", "receipt": None, "fleet_job_id": None})])
+                self.assertEqual(res["created"], [], "the restore wrote over a job that moved on")
+                self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-accepted")
+                (d / rb.UNRECORDED_NAME).unlink(missing_ok=True)
+
 
 class ReviewFixes(unittest.TestCase):
     """Judge findings on #691: ambiguous submit errors hold the retry, jobs count against the named predecessor, a true median."""

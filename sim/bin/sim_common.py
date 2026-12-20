@@ -1476,17 +1476,30 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
         if on_not_started is not None and _client_never_started(exc, cmd[0]):
             on_not_started()
         raise
-    (d / "klt.stderr").write_text(p.stderr)
-    if submit_only:
-        (d / "job.json").write_text(p.stdout)
+    # klt has answered: whatever the fleet said must survive a local write that fails from here on (a full disk).  The answer, and the error
+    # envelopes it carried (``error_envelopes``), are returned in ``res`` so the caller records the attempt from them even when a receipt
+    # file could not be written; a confirmed pre-launch refusal is then not read later as an answer that never arrived.
+    write_errors = []
+    def keep(name: str, text: str) -> None:
         try:
-            body = json.loads(p.stdout)
+            (d / name).write_text(text)
+        except OSError as exc:
+            write_errors.append(f"{name}: {exc}")
+    keep("klt.stderr", p.stderr)
+    keep("job.json" if submit_only else "report.json", p.stdout)
+    body = _json_document(p.stdout)
+    errs = [doc["error"] for doc in (body, _json_document(p.stderr)) if isinstance(doc, dict) and doc.get("error")]
+    res = {"exit": p.returncode, "status": _klt_report_status(p.stdout)}
+    if errs:
+        res["error_envelopes"] = errs
+    if submit_only:
+        try:
+            strict = json.loads(p.stdout)
         except json.JSONDecodeError:
-            body = None
-        res = {"exit": p.returncode, "status": _klt_report_status(p.stdout), "job_id": body.get("job_id") if isinstance(body, dict) else None}
-    else:
-        (d / "report.json").write_text(p.stdout)
-        res = {"exit": p.returncode, "status": _klt_report_status(p.stdout)}
+            strict = None
+        res["job_id"] = strict.get("job_id") if isinstance(strict, dict) else None
+    if write_errors:
+        res["write_errors"] = write_errors
     say(f"[done]   {done_label}: exit {p.returncode}, report status {res['status']}")
     return res
 

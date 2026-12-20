@@ -834,7 +834,7 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
           # either submit mode.  A refusal that is not definitive leaves acceptance unknown and keeps its job pending across hosts
           # (ledger_jobs' `uncertain`), so a restore cannot retry it.
           "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300],
-                                         "definitive": refused_launch(d, "job.json" if submit_only else "report.json")},
+                                         "definitive": refused_launch(d, "job.json" if submit_only else "report.json") or refused_in_answer(res)},
           "collect": None if submit_only else {"state": report_state(d / "report.json", remote), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
     if deck_source is not None:  # a run netlisted from this tree keeps the event shape every earlier ledger carries
         ev["deck_source"] = deck_source
@@ -1136,15 +1136,21 @@ def restore_apply(run_id: str, run_dir: Path, man: dict, variant_key: str, head:
                                  "refusing to restore a job whose deck or request is not the one the fleet ran")
         receipt = ev.get("receipt") if ev.get("receipt") is not None else {"schema_version": 1, "status": "submitted", "job_id": ev.get("fleet_job_id")}
         built.append((key, job_dir(run_dir, req, job), netlist, request,
-                      _json_text({**receipt, "restored_from_ledger": {"path": _rel(ledger_path(run_id)), "seq": ev["seq"], "at_utc": ev["at_utc"]}})))
+                      _json_text({**receipt, "restored_from_ledger": {"path": _rel(ledger_path(run_id)), "seq": ev["seq"], "at_utc": ev["at_utc"]}}), ev["seq"]))
     created = []
-    for key, d, netlist, request, receipt in built:
-        d.mkdir(parents=True, exist_ok=True)
-        if (d / "job.json").is_file() or (d / "report.json").is_file():  # an earlier attempt's receipt or report (restore_needed): kept as attemptN/, never overwritten
-            sim_common._archive_attempt(d)
-        (d / "netlist.spice").write_text(netlist)
-        (d / "request.json").write_text(request)
-        (d / "job.json").write_text(receipt)
+    for key, d, netlist, request, receipt, planned_seq in built:
+        # the plan was drawn from the ledger and the directory some time ago: a retry of another process may have launched the job since.  Under the
+        # job's reservation (the lock a submit holds from its last look at the ledger to its in-flight mark) the need is judged again from the
+        # present marker, ledger and receipt, and a job whose standing moved is left to the next restore -- never overwritten with an older attempt
+        with _file_lock(reservation_lock_path(run_dir, key)):
+            if (d / UNRECORDED_NAME).is_file() or not any(k == key and e["seq"] == planned_seq for k, _r, _j, e in restore_needed(run_id, run_dir, man, variant_key)):
+                continue
+            d.mkdir(parents=True, exist_ok=True)
+            if (d / "job.json").is_file() or (d / "report.json").is_file():  # an earlier attempt's receipt or report (restore_needed): kept as attemptN/, never overwritten
+                sim_common._archive_attempt(d)
+            (d / "netlist.spice").write_text(netlist)
+            (d / "request.json").write_text(request)
+            (d / "job.json").write_text(receipt)
         created.append(key)
     run_json = _run_json_from_ledger(run_id, run_dir, man, variant_key)
     return {"created": created, "events": len(ledger_read(run_id)), "run_json": run_json}
@@ -1268,6 +1274,13 @@ def refused_launch(d: Path, receipt: str = "job.json") -> bool:
     # Only a definitive pre-launch refusal clears the guard; any other envelope (a failure reading the launch
     # response, a generic submit failure) leaves acceptance unknown, and a retry could launch a second paid job.
     return bool(envs) and all(_refusal_code(e) in REFUSED_BEFORE_LAUNCH for e in envs)
+
+
+def refused_in_answer(res: dict) -> bool:
+    """Whether klt's own answer to this attempt (the error envelopes ``submit_prepared`` returned) is a pre-launch refusal and names no job: the
+    evidence a receipt-file write that failed (a full disk) could not keep on disk.  An answer with no envelope, a job id or any other code is not."""
+    envs = res.get("error_envelopes") or []
+    return not res.get("job_id") and bool(envs) and all(_refusal_code(e) in REFUSED_BEFORE_LAUNCH for e in envs)
 
 
 #: klt error codes that mean the fleet took nothing: the submit was turned away before any job existed.

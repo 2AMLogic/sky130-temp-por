@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:c65c00c1e656b5bcbe460d3bfb7ba47fffa1b7818de48deaf3f91bb6d70c5c81"
+        "content_hash": "sha256:cdf2c94bd7e6754d7a3bbe3eca7a3d1732d7d4a32f32dce0e92dce6946789fd1"
       },
       {
         "check": "present",
@@ -73,7 +73,7 @@
         "role": "testbench",
         "path": "sim/brownout-top/run_brownout_campaign.py",
         "passed": true,
-        "content_hash": "sha256:81b0b1c5b89e7174caca1b80f340f25a7e6d9c4c425be5b9a96b2e925fe4be16"
+        "content_hash": "sha256:14be97b26f0dd06f0d8b7b3b0e20da7083c7a7a385614965b15052d3670a3a82"
       },
       {
         "check": "present",
