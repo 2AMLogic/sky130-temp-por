@@ -83,7 +83,7 @@ class MatrixTest(unittest.TestCase):
             self.assertEqual(req["measurements"], archived["measurements"])
             self.assertEqual(req["options"], archived["options"])
             self.assertEqual(req["models"]["pdk_version"], self.d["pdks"][c["pdk"]]["open_pdks_commit"])
-            self.assertEqual(req["backend"], self.d["backend"])
+            self.assertEqual(req["backend"], rd.case_backend(self.man, c))
             self.assertNotIn("batch", req)
             parts = req["analysis"]["args"].split()
             self.assertEqual(parts[:3], archived["analysis"]["args"].split()[:3])
@@ -297,8 +297,17 @@ class ObservedIdentityTest(unittest.TestCase):
             self.meta.setdefault("case_backends", {})[c["id"]] = "batch" if fleet else "local"
             c["pdk_observed"]["backend"] = "batch" if fleet else "local"
             c["fleet"] = {"job_id": "job-" + c["id"]} if fleet else None
+            c["worker_observed"] = None
             if fleet:
                 c["engine_observed"]["binary_sha256"] = "fleet-image-binary"  # the fleet's binary is not a host hash
+                c["worker_observed"] = self.worker(c)
+
+    def worker(self, c, **over):
+        w = {"pdk_stamp_text": f"open_pdks {rd.block(self.man)['pdks'][c['pdk']]['open_pdks_commit']}", "pdk_stamp_scope": "executed",
+             "pdk_commit": rd.block(self.man)["pdks"][c["pdk"]]["open_pdks_commit"], "engine_version": c["engine"][2:],
+             "version_banner": f"** ngspice-{c['engine'][2:]} : Circuit level simulation program"}
+        w.update(over)
+        return w
 
     def grade(self):
         for c in self.cases:
@@ -330,7 +339,7 @@ class ObservedIdentityTest(unittest.TestCase):
         self.assertEqual(self.grade()[1][0], "unresolved")
 
     def test_a_missing_observation_is_a_mismatch_and_a_mismatched_solver_cell_is_not_physical_branch_evidence(self):
-        c = next(c for c in self.cases if c["id"] == "solver__new__ng47__trtol7")
+        c = next(c for c in self.cases if c["id"] == "solver__new__ng46__trtol7")
         c["check"] = check(3.9e-3, physical=True)
         self.assertEqual(self.grade()[0]["physical_branch"]["n"], 1)
         c["pdk_observed"].pop("models_lib_sha256")
@@ -358,6 +367,81 @@ class ObservedIdentityTest(unittest.TestCase):
         stored = json.loads(json.dumps(cmp, sort_keys=True))
         self.assertEqual(rd.branch_statement(self.man, stored), rd.branch_statement(self.man, cmp))
         self.assertTrue(all("role" in r for r in stored["physical_branch"]["runs"]))
+
+
+    def test_a_fleet_cell_is_graded_on_the_workers_pdk_not_the_clients(self):
+        c = next(c for c in self.cases if c["id"] == "reproduce__new__ng47__base")
+        # client resolved the declared pin, the worker executed the OLD pin: the archived client/worker split
+        c["worker_observed"] = self.worker(c, pdk_stamp_text="open_pdks " + rd.block(self.man)["pdks"]["old"]["open_pdks_commit"],
+                                           pdk_commit=rd.block(self.man)["pdks"]["old"]["open_pdks_commit"])
+        got = rd.identity_problems(c, self.man, self.meta)
+        self.assertTrue(any(p.startswith("pdk version: observed") for p in got), got)
+        self.assertEqual(self.grade()[1][0], "unresolved")
+
+    def test_unreported_worker_fields_are_named_and_leave_the_comparison_unresolved(self):
+        c = next(c for c in self.cases if c["id"] == "solver__new__ng47__trtol7")
+        c["worker_observed"] = self.worker(c, pdk_stamp_text=None, pdk_commit=None, engine_version=None, version_banner=None)
+        got = rd.identity_problems(c, self.man, self.meta)
+        for what in ("pdk version", "worker pdk stamp", "engine version", "worker simulator banner"):
+            self.assertIn(f"{what}: not observed", got)
+        c["worker_observed"] = None
+        self.assertTrue(rd.identity_problems(c, self.man, self.meta))
+
+    def _batch_report(self, d, stamp, banner="** ngspice-47 : Circuit"):
+        d.mkdir(parents=True)
+        (d / "report.json").write_text(json.dumps({
+            "status": "pass", "corners": [{"status": "error", "diagnostics": [], "measurements": [], "artifacts": {}}],
+            "provenance": {"pdk": {"version": "open_pdks " + rd.block(self.man)["pdks"]["new"]["open_pdks_commit"], "source": "client"}},
+            "environment": {"backend": {"resolved": "batch"}, "engine_version": "ngspice-47", "models_lib_sha256": "client-hash",
+                            "netlist_sha256": "deck-solver__new__ng47__trtol7",
+                            "remote": {"job_id": "job-1", "worker_environment": {"pdk": {"stamp_text": stamp, "stamp_scope": "executed"},
+                                                                                  "simulator": {"version_banner": banner}}}}}))
+
+    def test_the_report_loader_catches_a_client_worker_pin_split(self):
+        import tempfile
+        old, new = (rd.block(self.man)["pdks"][k]["open_pdks_commit"] for k in ("old", "new"))
+        case = next(dict(c) for c in self.cases if c["id"] == "solver__new__ng47__trtol7")
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            for name, stamp, ok in (("split", f"open_pdks {old}", False), ("clean", f"open_pdks {new}", True)):
+                case["id"] = f"solver__new__ng47__trtol7-{name}"
+                self._batch_report(run / case["id"], stamp)
+                self.meta["case_inputs"][case["id"]] = {"deck_sha256": "deck-solver__new__ng47__trtol7"}
+                self.meta["case_backends"][case["id"]] = "batch"
+                rec = rd.load_case(case, run, self.man, run, False)
+                self.assertEqual(rec["worker_observed"]["pdk_commit"], old if not ok else new)
+                self.assertEqual(rec["pdk_observed"]["version"], f"open_pdks {new}")  # the client value stays the client's
+                got = rd.identity_problems(rec, self.man, self.meta)
+                self.assertEqual([p for p in got if p.startswith("pdk version")] == [], ok, got)
+
+    def test_the_record_stage_summary_survives_a_missing_engine_hash(self):
+        a = {"binary_sha256": None, "version_banner": "b"}
+        b = {"binary_sha256": "abc", "version_banner": "b"}
+        builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in (a, b)}, key=lambda x: (x[0] is not None, x[0] or "", x[1]))
+        self.assertEqual(builds[0][0], None)
+        self.assertEqual(rd.engine_summary(self.man, [dict(c, engine_observed=(a if c["id"] == "reproduce__new__ng47__base" else b) if c["engine"] == "ng47" else c["engine_observed"]) for c in self.cases], {})["ng47"]["cases_without_binary_sha256"],
+                         ["reproduce__new__ng47__base"])
+
+
+class SubmitBatchTest(unittest.TestCase):
+    def test_each_member_keeps_its_own_exit_code_and_the_aggregate_is_kept_separately(self):
+        import subprocess, tempfile
+        from unittest import mock
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        base, archived = rd.frozen_deck(man), rd.frozen_request(man)
+        cases = [c for c in rd.build_matrix(man)][:2]
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            envelope = {"requests": [{"request": f"{c['id']}.request.json", "exit_code": code, "report": str(run / "batch-set" / c["id"] / "report.json")}
+                                     for c, code in zip(cases, (0, 4))]}
+            for c in cases:
+                (run / "batch-set" / c["id"]).mkdir(parents=True)
+                (run / "batch-set" / c["id"] / "report.json").write_text(json.dumps({"status": "pass"}))
+            done = subprocess.CompletedProcess([], 4, json.dumps(envelope), "")
+            with mock.patch.object(rd.subprocess, "run", return_value=done):
+                res = rd.submit_batch([(c, *rd.case_inputs(man, c, base, archived)) for c in cases], run, 600, 4)
+        self.assertEqual([r["exit"] for r in res], [0, 4])
+        self.assertEqual([r["aggregate_exit"] for r in res], [4, 4])
 
 
 class WaveformTest(unittest.TestCase):
@@ -431,6 +515,24 @@ class RenderTest(unittest.TestCase):
                 "comparison": cmp, "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
                 "branch": {"verdict": bv, "basis": bl}, "record_context": rd.context_points(man), "absent_coverage": d["absent_coverage"],
                 "disclosure": d["disclosure"], "links": {"json": "j", "record": "m"}, "timestamp": "t", "author": "a", "supersedes": None}
+
+    def test_mixed_backends_render_from_the_recorded_cases_and_name_a_case_without_an_engine_hash(self):
+        rec = self.record()
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        for i, c in enumerate(rec["cases"]):
+            fleet = "__new__ng47__" in c["id"]
+            c["pdk_observed"]["backend"] = "batch" if fleet else "local"
+            c["fleet"] = {"job_id": f"job-{i}"} if fleet else None
+            c["worker_observed"] = {"pdk_stamp_text": "open_pdks w"} if fleet else None
+        gone = next(c for c in rec["cases"] if c["id"] == "reproduce__new__ng47__base")
+        gone["engine_observed"]["binary_sha256"] = None
+        rec["tools"]["engines"] = rd.engine_summary(man, rec["cases"], {})
+        md = rd.render_md(rec)
+        self.assertNotIn("no fleet worker ran any case", md)
+        self.assertIn("8 fleet job id(s) recorded for the 8 fleet case(s)", md)
+        self.assertIn("10 case(s) ran on backend `local`", md)
+        self.assertIn("binary hash NOT observed in reproduce__new__ng47__base", md)
+        self.assertEqual(rd.render_md(json.loads(json.dumps(rec, sort_keys=True, default=float))), md)
 
     def test_renders_identically_from_its_sorted_json_twin(self):
         rec = self.record()

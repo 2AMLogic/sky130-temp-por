@@ -291,7 +291,9 @@ def submit_batch(cases: list[tuple[dict, str, dict]], run_dir: Path, wait_s: int
             except ValueError:
                 status = "NO-JSON"
             # point the artifact paths' parent where load_case reads them from
-        results.append({"id": case["id"], "exit": p.returncode, "status": status, "batch_member": m or None})
+        member_exit = m.get("exit_code") if isinstance(m, dict) else None
+        results.append({"id": case["id"], "exit": member_exit if isinstance(member_exit, int) else None, "aggregate_exit": p.returncode,
+                        "status": status, "batch_member": m or None})
         say(f"[done] {case['id']}: batch member report status {status}")
     return results
 
@@ -307,10 +309,18 @@ def cmd_run(args) -> int:
     man = sim_common.load_manifest(MANIFEST)
     git_info = cr.git_state()
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
-    ident = resolve_identities(args, man)
+    if args.fleet_only:
+        if args.pdk_root or args.ngspice_binary or args.spice_lib_dir:
+            raise SystemExit("--fleet-only runs no local cell: do not name --pdk-root/--ngspice-binary/--spice-lib-dir")
+        if not block(man).get("batch_cells"):
+            raise SystemExit("--fleet-only needs the manifest's batch_cells block")
+        ident = {"pdks": {}, "engines": {}}
+    else:
+        ident = resolve_identities(args, man)
     run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, git_info["sha"])
     base, archived = frozen_deck(man), frozen_request(man)
-    cases = build_matrix(man)
+    declared = build_matrix(man)
+    cases = [c for c in declared if case_backend(man, c) == "batch"] if args.fleet_only else declared
     digests = {}
     for c in cases:
         deck, req = case_inputs(man, c, base, archived)
@@ -323,7 +333,7 @@ def cmd_run(args) -> int:
               "spice_lib_dirs": {k: s(e["spice_lib_dir"]) for k, e in ident["engines"].items() if e.get("spice_lib_dir")}}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
-            "backend": block(man)["backend"], "case_backends": {c["id"]: case_backend(man, c) for c in cases}, "jobs": args.jobs, "cases": [c["id"] for c in cases],
+            "backend": block(man)["backend"], "case_backends": {c["id"]: case_backend(man, c) for c in cases}, "jobs": args.jobs, "cases": [c["id"] for c in cases], "declared_cases": [c["id"] for c in declared], "fleet_only": bool(args.fleet_only),
             "case_roles": {c["id"]: c["role"] for c in cases}, "case_inputs": digests, "identities": public,
             "frozen_deck_sha256": hashlib.sha256(base.encode()).hexdigest(),
             "frozen_request_sha256": hashlib.sha256(json.dumps(archived, sort_keys=True).encode()).hexdigest()}
@@ -385,6 +395,27 @@ def context_points(man: dict) -> dict:
     return out
 
 
+def worker_evidence(rep: dict) -> dict:
+    """What the fleet machine that RAN a batch case reports about itself (``environment.remote.worker_environment``).
+
+    ``provenance.pdk`` and the top-level ``models_lib_sha256`` are scoped to the submitting client, so they say nothing
+    about the PDK the runner executed against; ``sim_common.runner_pdk`` is the one reader of the worker's stamp.  A field the
+    worker did not report is None here, never filled from the client's value.
+    """
+    wp = sim_common.runner_pdk(rep)
+    wenv = (((rep.get("environment") or {}).get("remote") or {}).get("worker_environment")) or {}
+    banner = (wenv.get("simulator") or {}).get("version_banner")
+    m = re.search(r"ngspice-(\d+)", banner or "")
+    stamp = wp.get("stamp_text")
+    commit = sim_common.fleet_pdk_commit(stamp) if stamp else None
+    return {"pdk_stamp_text": stamp, "pdk_stamp_scope": wp.get("stamp_scope"), "pdk_stamp_sha256": wp.get("stamp_sha256"),
+            "pdk_commit": None if commit == "unknown" else commit, "engine_version": m.group(1) if m else None,
+            "version_banner": banner,
+            "models_lib_sha256": None,
+            "models_evidence": "unavailable: the report's top-level models_lib_sha256 is client-scoped and the worker reports no model-library hash; "
+                               "the executed PDK stamp (sources hash of the worker's own PDK tree) is the worker-side PDK evidence"}
+
+
 def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool) -> dict:
     d = run_dir / case["id"]
     rec = dict(case)
@@ -402,6 +433,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     rec["pdk_observed"] = {"version": prov.get("version"), "source": prov.get("source"), "models_lib_sha256": env.get("models_lib_sha256"),
                   "netlist_sha256": env.get("netlist_sha256"), "backend": (env.get("backend") or {}).get("resolved")}
     rec["fleet"] = sim_common.fleet_job_fields(rep) if (env.get("backend") or {}).get("resolved") == "batch" else None
+    rec["worker_observed"] = worker_evidence(rep) if rec["fleet"] is not None else None
     rec["report_diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code")} for g in rep.get("diagnostics") or []]
     c = (rep.get("corners") or [None])[0] or {}
     rec["diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code"), "message": s(str(g.get("message", ""))[:300])}
@@ -472,8 +504,17 @@ def identity_problems(case: dict, man: dict, meta: dict) -> list[str]:
         "netlist_sha256": (po.get("netlist_sha256"), ((meta.get("case_inputs") or {}).get(case["id"]) or {}).get("deck_sha256")),
     }
     if want["backend"][1] == "batch":
-        # the fleet's own ngspice binary is not the host's: require it be observed and carry a fleet job id, not match a host hash
-        want["engine binary_sha256"] = (eo.get("binary_sha256"), eo.get("binary_sha256"))
+        # The client-scoped fields (provenance.pdk, top-level models hash, client engine fields) describe the submitting host, not
+        # the fleet machine that ran the case.  Grade the WORKER's own evidence instead; an unreported field is a mismatch.
+        wo = case.get("worker_observed") or {}
+        want["pdk version"] = (wo.get("pdk_commit"), d["pdks"][case["pdk"]]["open_pdks_commit"])
+        if wo.get("pdk_stamp_scope") not in (None, "executed"):
+            want["worker pdk stamp scope"] = (wo.get("pdk_stamp_scope"), "executed")
+        want["worker pdk stamp"] = (wo.get("pdk_stamp_text"), wo.get("pdk_stamp_text"))
+        want.pop("models_lib_sha256")  # no worker-side model hash is reported: recorded as unavailable in worker_observed.models_evidence
+        want["engine version"] = (wo.get("engine_version"), d["engines"][case["engine"]]["engine_version"])
+        want.pop("engine binary_sha256")  # the worker reports a banner, not a binary hash
+        want["worker simulator banner"] = (wo.get("version_banner"), wo.get("version_banner"))
         if not ((case.get("fleet") or {}).get("job_id")):
             want["fleet job_id"] = (None, "x")
     out = []
@@ -777,6 +818,37 @@ def short(x):
     return "-" if not x else f"`{x[:12]}`"
 
 
+def pdk_shown(r) -> str:
+    """The PDK a case ran on: the fleet worker's executed stamp for a fleet case, klt's resolved version otherwise."""
+    w = r.get("worker_observed")
+    if w is not None:
+        return f"worker: {w.get('pdk_stamp_text') or 'not reported'}"
+    return str((r.get("pdk_observed") or {}).get("version"))
+
+
+def backend_summary(rec) -> str:
+    """The backend sentence, derived from what each recorded case reports it ran on (never a constant)."""
+    cases = rec["cases"]
+    if all("worker_observed" not in c for c in cases):  # a record written before fleet cells existed: every case ran locally, as it always said
+        return (f"backend local (one single-corner `klt sim --backend local` per case, {rec['run_meta']['jobs']} at a time; "
+                "engine via `$KLT_NGSPICE_BINARY`, PDK root via `--pdk-root`); no fleet worker ran any case")
+    by = {}
+    for c in cases:
+        b = (c.get("pdk_observed") or {}).get("backend") or "not observed"
+        by.setdefault(b, []).append(c)
+    parts = [f"{len(v)} case(s) ran on backend `{k}`" for k, v in sorted(by.items())]
+    jobs = sorted({(c.get("fleet") or {}).get("job_id") for c in by.get("batch", []) if (c.get("fleet") or {}).get("job_id")})
+    out = "backend per recorded case: " + "; ".join(parts)
+    if by.get("local"):
+        out += f" (each one single-corner `klt sim --backend local`, {rec['run_meta']['jobs']} at a time; engine via `$KLT_NGSPICE_BINARY`, PDK root via `--pdk-root`)"
+    if by.get("batch"):
+        out += (f"; {len(jobs)} fleet job id(s) recorded for the {len(by['batch'])} fleet case(s): " + (", ".join(f"`{j}`" for j in jobs) or "none")
+                + "; fleet cases are graded on the worker's own executed PDK stamp and simulator banner, not the client's resolved PDK")
+    else:
+        out += "; no fleet worker ran any case"
+    return out
+
+
 def render_md(rec):
     cmp = rec["comparison"]
     cr_, rep, band = cmp["cross_record"], cmp["reproduce"], cmp["band"]
@@ -790,8 +862,10 @@ def render_md(rec):
          "- **PDK**: two pins crossed, each verified by `klt pdk find` before any run and pinned in every request: "
          + "; ".join(f"`{k}` = open_pdks `{v['open_pdks_commit']}` ({v['role']})" for k, v in sorted(rec["pdks_declared"].items()))
          + f"; sim/pdk.json resolves to `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}); per-case `models_lib_sha256` is klt's own observation",
-         "- **Engines**: " + "; ".join(f"`{k}` = ngspice-{v['version']} (binary sha256 {short(v['binary_sha256'])}, one build observed in {len(v['observed_in'])} case(s))" for k, v in sorted(engines.items()))
-         + f"; klt client `{rec['tools']['klt_client']}` for every case; backend local (one single-corner `klt sim --backend local` per case, {rec['run_meta']['jobs']} at a time; engine via `$KLT_NGSPICE_BINARY`, PDK root via `--pdk-root`); no fleet worker ran any case",
+         "- **Engines**: " + "; ".join(f"`{k}` = ngspice-{v['version']} (binary sha256 {short(v['binary_sha256'])}, "
+         + ((f"{v['distinct_builds_observed']} build(s) observed in " if "cases_without_binary_sha256" in v else "one build observed in ") + f"{len(v['observed_in'])} case(s)")
+         + (f"; binary hash NOT observed in {', '.join(v['cases_without_binary_sha256'])}" if v.get("cases_without_binary_sha256") else "") + ")" for k, v in sorted(engines.items()))
+         + f"; klt client `{rec['tools']['klt_client']}` for every case; {backend_summary(rec)}",
          f"- **Repo state**: `{rec['git']['sha']}` on `{rec['git']['branch']}` ({'DIRTY' if rec['git']['dirty'] else 'clean working tree'}); run id `{rec['run_id']}`",
          "- **Statistical convention**: N/A (diagnostic cases, not a distribution claim)",
          "- **Status**: EXPLORATORY. No ratified ramp envelope exists (DR-003 Sec8); nothing here is a spec claim, the [0.8, 1.25] band is retained, no gf180 numeric limit is used, `spec/` and circuit geometry are untouched, and no other point is re-graded.", "",
@@ -809,7 +883,7 @@ def render_md(rec):
          "| case | role | pdk | engine | variant | outcome | klt | engine version | pdk version | runtime (s) |", "|---|---|---|---|---|---|---|---|---|---:|"]
     for r in rec["cases"]:
         L.append(f"| {r['id']} | {r['role']} | {r['pdk']} | {r['engine']} | {r['variant']} | {str(r['outcome'])[:80]} | {r.get('klt_status')} | "
-                 f"{(r.get('engine_observed') or {}).get('version')} | {(r.get('pdk_observed') or {}).get('version')} | {fmt(r.get('runtime_s'), '.4g')} |")
+                 f"{(r.get('engine_observed') or {}).get('version')} | {pdk_shown(r)} | {fmt(r.get('runtime_s'), '.4g')} |")
     L += ["", "Variants:", ""]
     for k, v in sorted(rec["variants"].items()):
         L.append(f"- `{k}`: {v['description']}")
@@ -902,6 +976,23 @@ def render_md(rec):
     return "\n".join(L)
 
 
+def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
+    d = block(man)
+    engines = {}
+    for name, spec in d["engines"].items():
+        seen = [c["engine_observed"] for c in cases if c.get("engine_observed") and c["engine"] == name]
+        # a build identity can be incomplete (a case whose hash was not observed): sort with None first, never compare None to str
+        builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in seen}, key=lambda b: (b[0] is not None, b[0] or "", b[1]))
+        incomplete = [c["id"] for c in cases if c.get("engine_observed") and c["engine"] == name and not c["engine_observed"].get("binary_sha256")]
+        engines[name] = {"declared_engine_version": spec["engine_version"], "role": spec["role"], "provenance_limit": spec.get("provenance_limit"),
+                         "version": next((s.get("version") for s in seen if s.get("version")), None),
+                         "binary_sha256": builds[0][0] if len(builds) == 1 else None,
+                         "version_banner": builds[0][1] if len(builds) == 1 else None,
+                         "distinct_builds_observed": len(builds), "cases_without_binary_sha256": incomplete, "observed_in": [c["id"] for c in cases if c.get("engine_observed") and c["engine"] == name],
+                         "resolved_at_submit": (meta.get("identities") or {}).get("engines", {}).get(name)}
+    return engines
+
+
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
     man = sim_common.load_manifest(MANIFEST)
@@ -917,9 +1008,14 @@ def cmd_record(args) -> int:
         raise SystemExit("working tree is dirty: commit the driver/manifest before recording")
     now = datetime.now(timezone.utc)
     d = block(man)
-    planned = build_matrix(man)
-    if meta.get("cases") != [c["id"] for c in planned]:
+    declared = build_matrix(man)
+    if meta.get("declared_cases", meta.get("cases")) != [c["id"] for c in declared]:
         raise SystemExit("refusing to record: the run declared case(s) the manifest no longer builds (or in another order); restore the manifest this run was submitted under")
+    ran = set(meta.get("cases") or [])
+    if not ran <= {c["id"] for c in declared} or (not meta.get("fleet_only") and ran != {c["id"] for c in declared}):
+        raise SystemExit("refusing to record: the cases this run submitted are not the declared matrix (only --fleet-only may submit a subset)")
+    planned = [c for c in declared if c["id"] in ran]  # the cases this run submitted
+    not_run = [c for c in declared if c["id"] not in ran]
     if meta.get("case_roles") != {c["id"]: c["role"] for c in planned}:
         raise SystemExit("refusing to record: case roles differ from those the run was submitted under")
     base, archived = frozen_deck(man), frozen_request(man)
@@ -951,6 +1047,10 @@ def cmd_record(args) -> int:
                                 evidence_store.manifest_path(SLUG, record_id)))
     stage_dir.mkdir(parents=True)
     cases = [load_case(c, run_dir, man, stage_dir, True) for c in planned]
+    for c in not_run:  # declared, none dropped: a cell this run did not submit is listed as such, never graded
+        cases.append({**c, "check": None, "klt_status": None, "worker_observed": None, "fleet": None,
+                      "outcome": "NOT RUN (fleet-only run: this host cannot supply this cell's PDK pin and/or engine; the comparison it would give stays unresolved)"})
+    cases.sort(key=lambda c: [x["id"] for x in declared].index(c["id"]))
     for c in cases:
         c["identity_problems"] = identity_problems(c, man, meta)
     pred, succ = record_point(d["predecessor_record"], man), record_point(d["successor_record"], man)
@@ -964,16 +1064,7 @@ def cmd_record(args) -> int:
             shutil.copyfile(dd / "netlist.spice", snap_dir / f"{c['id']}.spice")
             shutil.copyfile(dd / "request.json", snap_dir / f"{c['id']}.request.json")
     tv = sim_common.host_tool_versions()
-    engines = {}
-    for name, spec in d["engines"].items():
-        seen = [c["engine_observed"] for c in cases if c.get("engine_observed") and c["engine"] == name]
-        builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in seen})
-        engines[name] = {"declared_engine_version": spec["engine_version"], "role": spec["role"], "provenance_limit": spec.get("provenance_limit"),
-                         "version": next((s.get("version") for s in seen if s.get("version")), None),
-                         "binary_sha256": builds[0][0] if len(builds) == 1 else None,
-                         "version_banner": builds[0][1] if len(builds) == 1 else None,
-                         "distinct_builds_observed": len(builds), "observed_in": [c["id"] for c in cases if c.get("engine_observed") and c["engine"] == name],
-                         "resolved_at_submit": (meta.get("identities") or {}).get("engines", {}).get(name)}
+    engines = engine_summary(man, cases, meta)
     record = {
         "record_id": record_id, "run_id": args.run_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or cr.default_author(), "supersedes": args.supersedes,
@@ -1024,6 +1115,9 @@ def main(argv):
     r.add_argument("--ngspice-binary", action="append", metavar="NAME=PATH", help="one per declared engine: ng46=PATH ng47=PATH")
     r.add_argument("--spice-lib-dir", action="append", metavar="NAME=DIR", help="optional SPICE_LIB_DIR per engine (a relocated build's share/ngspice)")
     r.add_argument("--allow-dirty", action="store_true")
+    r.add_argument("--fleet-only", action="store_true",
+                   help="submit only the cells the manifest routes to the fleet (no local cell, so no --pdk-root/--ngspice-binary); every other "
+                        "declared cell is recorded as NOT RUN and its comparison stays unresolved")
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
     sim_common.add_record_args(c)
