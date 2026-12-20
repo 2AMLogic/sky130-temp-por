@@ -1349,7 +1349,7 @@ def cmd_correct(args) -> int:
                 "claim": fill_claim(d["claim"], rec["cases"]), "disclosure": fill_claim(d["disclosure"], rec["cases"]),
                 "absent_coverage": d["absent_coverage"], "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
                 "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "engines": engine_summary(man, rec["cases"], meta)},
-                "correction": (f"This record supersedes `{args.from_record}`. That record cited `20261220-155641-7ae96ecc-release-delay-diagnosis` as the local run that used the ngspice 46 rebuild, "
+                "correction": (f"This record supersedes `{args.from_record}`. That record cited `20261220-155641-7ae96ecc-release-delay-diagnosis` as the local run that used the ng46 rebuild, "
                                f"and its engine note said an ng46 cell used the rebuild although no ng46 case ran in it; the local run is `{LOCAL_RECORD}` (nine local ng46 cases, binary SHA-256 `3c65786a...`). "
                                "Its coverage text also grouped the reproduction of both cited records among the missing comparisons: this record states them separately, "
                                "because the fleet base and repeat cells (ng47, current pin) reproduce the successor record while the predecessor reproduction (`reproduce__old__ng46__base`) has no measurement here. "
