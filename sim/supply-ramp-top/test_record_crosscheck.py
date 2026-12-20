@@ -40,7 +40,7 @@ class RecordCrosscheckTest(unittest.TestCase):
                         d = run / variant / campaign.rate_tag(r)
                         d.mkdir(parents=True)
                         (d / "netlist.spice").write_text("* deck\n")
-                        (d / "request.json").write_text("{}")
+                        (d / "request.json").write_text(json.dumps(campaign.build_request("netlist.spice", r, man, "batch", 600)))
                     (run / variant / campaign.rate_tag(1e4) / "report.json").write_text(json.dumps({"corners": [fleet]}))
 
                 pdk = SimpleNamespace(variant="sky130A", installed_commit="test", matches_pin=False)
@@ -92,7 +92,7 @@ class RefusedCampaignRecordTest(unittest.TestCase):
                 d = run / "as-drawn" / campaign.rate_tag(rate)
                 d.mkdir(parents=True)
                 (d / "netlist.spice").write_text("* deck\n")
-                (d / "request.json").write_text("{}")
+                (d / "request.json").write_text(json.dumps(campaign.build_request("netlist.spice", rate, man, "batch", 600)))
                 (d / "report.json").write_text("")  # klt refused before printing a report
                 (d / "klt.stderr").write_text("batch_no_capacity: fleet vCPU budget exhausted")
             pdk = SimpleNamespace(variant="sky130A", installed_commit="test", matches_pin=False)

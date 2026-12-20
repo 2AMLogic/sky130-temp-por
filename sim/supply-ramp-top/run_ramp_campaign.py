@@ -97,18 +97,52 @@ def quasi_static_sentence(man: dict) -> str:
 
 
 def run_signature(man: dict) -> dict:
-    """What a run freezes at submission about the matrix and the grading, checked again at retry and record."""
-    return {"matrix": [[r, p] for r, p in all_rates(man)], "grading": quasi_static_params(man)}
+    """What a run freezes at submission about the matrix, corners and grading, checked again at retry and record."""
+    c = man["corners"]
+    return {"matrix": [[r, p] for r, p in all_rates(man)], "grading": quasi_static_params(man),
+            "corners": {"process": list(c["process"]), "temperature_c": list(c["temperature_c"]), "supply_v": list(c["supply_v"])}}
 
 
-def verify_run_signature(saved: dict, man: dict, what: str) -> None:
-    """Refuse when the manifest's rate matrix or grading parameters changed since the run was submitted."""
+def verify_prepared_requests(run_dir: Path, variants: list[str], man: dict, what: str) -> int:
+    """Refuse when a prepared request.json is not what today's manifest builds (beyond the capacity wait).
+
+    The prepared requests are the experiment actually submitted, so the published corner axes and
+    point count are derived from them, never from the manifest alone.  Returns how many were checked.
+    """
+    checked = 0
+    for v in variants:
+        for r, _ in all_rates(man):
+            rp = run_dir / v / rate_tag(r) / "request.json"
+            if not rp.is_file():
+                continue
+            req = json.loads(rp.read_text())
+            req.get("batch", {}).pop("capacity_wait_s", None)
+            if req != build_request("netlist.spice", r, man, "batch", 0):
+                raise SystemExit(f"{what}: prepared request {rp} differs from what the manifest builds (corners, window, measurements or timeouts changed since submission); refusing to publish or resume on a different experiment")
+            checked += 1
+    return checked
+
+
+def verify_run_signature(saved: dict, man: dict, what: str, run_dir: Path | None = None) -> None:
+    """Refuse when the manifest's rate matrix, corners or grading changed since the run was submitted.
+
+    A run saved before signatures existed is accepted only when its inputs can be re-established:
+    it replayed a committed record (whose grading, matrix and decks ``load_replay`` checked against
+    that predecessor) and every prepared request matches today's manifest.
+    """
     sig = saved.get("signature")
     if not sig:
-        raise SystemExit(f"{what}: run.json carries no submission-time matrix/grading signature; it cannot be checked against today's manifest, so re-run it")
+        replay = saved.get("netlist_snapshot")
+        if not (replay and run_dir is not None):
+            raise SystemExit(f"{what}: run.json carries no submission-time matrix/grading signature and no cited predecessor to reconstruct it from, so it cannot be checked against today's manifest; re-run it")
+        fresh = load_replay(replay["source_record"], list(replay["decks"]), man)  # matrix + grading vs predecessor
+        verify_saved_replay(replay, fresh)
+        if not verify_prepared_requests(run_dir, list(replay["decks"]), man, what):
+            raise SystemExit(f"{what}: no prepared request to verify a signature-less run against")
+        return
     live = run_signature(man)
-    for k in ("matrix", "grading"):
-        if sig.get(k) != live[k]:
+    for k in ("matrix", "grading", "corners"):
+        if k in sig and sig[k] != live[k]:
             raise SystemExit(f"{what}: the manifest's {k} changed since the run was submitted (saved {sig.get(k)}, now {live[k]}); refusing to publish or resume on a different experiment")
 
 
@@ -334,7 +368,7 @@ def cmd_run(args) -> int:
             raise SystemExit(f"--retry-failed: {run_dir / 'run.json'} is missing; nothing to resume")
         saved = json.loads((run_dir / "run.json").read_text())
         sel_variants, snap = retry_selection(saved, args.variant, args.netlist_snapshot)
-        verify_run_signature(saved, man, "--retry-failed")
+        verify_run_signature(saved, man, "--retry-failed", run_dir)
     head = tb_netlist_head(run_dir, pdk) if not args.retry_failed else tb_netlist_head(run_dir / "retry", pdk)
     variants = sel_variants or list(man["variants"])
     replay = None
@@ -695,8 +729,9 @@ def cmd_record(args) -> int:
     replay = meta.get("netlist_snapshot")
     if replay and args.supersedes != replay["source_record"]:
         raise SystemExit(f"this run replayed the frozen decks of record {replay['source_record']}: record it with --supersedes {replay['source_record']} (append-only: the replay is that record's successor)")
-    verify_run_signature(meta, man, "record")
+    verify_run_signature(meta, man, "record", run_dir)
     variants = args.variant or meta["variants"]
+    verify_prepared_requests(run_dir, variants, man, "record")
     # Every declared (variant, rate) must have been prepared by the run: a rate dropped from the
     # matrix between submission and recording is caught by the signature above, a missing request
     # here, so a record can never claim the full matrix over fewer inputs.
@@ -795,7 +830,7 @@ def cmd_record(args) -> int:
         if replay:
             experiment["provenance_source"] = (
                 f"archived netlist snapshot {replay['snapshot_dir']} (record {replay['source_record']}); "
-                f"the live testbench {TB_REL} was not netlisted")
+                f"the live testbench {TB_REL} was not netlisted into the submitted decks (host xschem netlisted it only for the local cross-check)")
             experiment["archived_netlist"] = {
                 "snapshot": replay["snapshot_dir"], "snapshot_record": replay["source_record"],
                 "live_testbench_not_netlisted": TB_REL,

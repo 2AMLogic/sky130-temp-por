@@ -228,6 +228,12 @@ def saved_inputs_mismatch(saved: dict, case_id: str, deck: str, req: dict) -> st
     return None
 
 
+def undeclared_cases(ids: list[str], man: dict) -> list[str]:
+    """Saved case ids the manifest no longer builds: a reduced matrix must never pass as the saved experiment."""
+    have = {c["id"] for c in build_matrix(man)}
+    return [i for i in ids if i not in have]
+
+
 def retry_selection(saved: dict, snapshot_arg: str | None, only: list[str] | None, src: str) -> tuple[str | None, list[str]]:
     """The replay source and case ids a ``--retry-failed`` run resumes: the saved run's own.
 
@@ -274,6 +280,8 @@ def cmd_run(args) -> int:
         snap, saved_ids = retry_selection(saved, snap, args.only, src)
         if args.live_build and snap:
             raise SystemExit(f"--retry-failed: the saved run replayed record {snap}; --live-build would switch circuits")
+    if saved_ids is not None and undeclared_cases(saved_ids, man):
+        raise SystemExit(f"--retry-failed: the saved run declared case(s) the manifest no longer builds: {undeclared_cases(saved_ids, man)}; refusing to resume a reduced experiment")
     head = None if snap else camp.tb_netlist_head(run_dir / ("retry" if retry else "."), pdk)
     cases = build_matrix(man)
     if saved_ids is not None:
@@ -295,7 +303,14 @@ def cmd_run(args) -> int:
         bad = {}
         for c in cases:
             deck, req = case_inputs(man, c, head, bases.get(c["id"]))
-            why = prepared_mismatch(run_dir / c["id"], deck, req) or saved_inputs_mismatch(saved, c["id"], deck, req)
+            why = prepared_mismatch(run_dir / c["id"], deck, req)
+            if not why:
+                d = run_dir / c["id"]
+                legacy_ok = (not (saved.get("case_inputs") or {}) and snap
+                             and (d / "netlist.spice").is_file() and (d / "request.json").is_file())
+                # A run saved before input freezing is resumable only for a case whose prepared
+                # deck/request just matched today's assembly on top of the verified frozen base.
+                why = None if legacy_ok else saved_inputs_mismatch(saved, c["id"], deck, req)
             if why:
                 bad[c["id"]] = why
         if bad:
@@ -663,6 +678,9 @@ def cmd_record(args) -> int:
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir,
                                 evidence_store.manifest_path(SLUG, record_id)))
     matrix = build_matrix(man)
+    declared_gone = undeclared_cases(meta.get("cases", []), man)
+    if declared_gone:
+        raise SystemExit(f"refusing to record: the run declared case(s) the manifest no longer builds: {declared_gone}; restore the manifest this run was submitted under")
     if snap:
         pts0 = man["reassert_diagnosis"]["points"]
         bad = {}

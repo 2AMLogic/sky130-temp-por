@@ -345,5 +345,40 @@ class FrozenBaseTest(unittest.TestCase):
         self.assertIn("is not committed at HEAD", str(cm.exception))
 
 
+class FrozenInputsTest(unittest.TestCase):
+    def setUp(self):
+        self.man = campaign.sim_common.load_manifest(campaign.MANIFEST)
+
+    def _run_dir(self, tmp, man):
+        for r, _ in campaign.all_rates(man):
+            d = Path(tmp) / "as-drawn" / campaign.rate_tag(r)
+            d.mkdir(parents=True)
+            (d / "request.json").write_text(json.dumps(campaign.build_request("netlist.spice", r, man, "batch", 600)))
+
+    def test_changed_corner_axes_are_refused_by_signature_and_by_prepared_requests(self):
+        saved = {"signature": campaign.run_signature(self.man)}
+        narrowed = json.loads(json.dumps(self.man))
+        narrowed["corners"]["process"] = ["tt"]
+        with self.assertRaises(SystemExit) as cm:
+            campaign.verify_run_signature(saved, narrowed, "record")
+        self.assertIn("corners", str(cm.exception))
+        with tempfile.TemporaryDirectory() as tmp:
+            self._run_dir(tmp, self.man)
+            self.assertGreater(campaign.verify_prepared_requests(Path(tmp), ["as-drawn"], self.man, "record"), 0)
+            with self.assertRaises(SystemExit):
+                campaign.verify_prepared_requests(Path(tmp), ["as-drawn"], narrowed, "record")
+
+    def test_a_signature_less_run_is_refused_without_a_cited_predecessor(self):
+        with self.assertRaises(SystemExit) as cm:
+            campaign.verify_run_signature({}, self.man, "record", Path("/nonexistent"))
+        self.assertIn("no cited predecessor", str(cm.exception))
+
+    def test_diagnosis_refuses_declared_cases_the_manifest_no_longer_builds(self):
+        man = diag.sim_common.load_manifest(diag.MANIFEST)
+        ids = [c["id"] for c in diag.build_matrix(man)]
+        self.assertEqual(diag.undeclared_cases(ids, man), [])
+        self.assertEqual(diag.undeclared_cases(ids + ["gone__base__r1"], man), ["gone__base__r1"])
+
+
 if __name__ == "__main__":
     unittest.main()
