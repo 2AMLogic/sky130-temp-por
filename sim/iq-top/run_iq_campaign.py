@@ -505,6 +505,8 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
                 pt["reason"] = reason
         return {"requests": req, "points": pts}
     req.update(sim_common.fleet_job_fields(rep))
+    if sim_common.report_dict_interrupted(rep):
+        req["state"] = "interrupted"  # an interruption the corners report (no remote state) is the same event: the record must name it
     # Both PDK values this job's report carries, each under a key that says whose it is:
     # the stamp of the machine that RAN the corners (`sim_common.runner_pdk()`, the repo's
     # one reader of it) and, separately, the PDK the submitting CLIENT resolved for itself.

@@ -2016,6 +2016,54 @@ class AssembledRecovery(unittest.TestCase):
         d2 = self.build / "again" / key / "iq-total" / tag
         self.assertEqual(len(list(d2.glob("attempt*/report.json"))), 1)
 
+    def test_an_interruption_reported_only_by_the_corners_is_kept_once_on_both_routes(self):
+        key, tag = "baseline/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        corner_only = {"status": "error", "environment": {"remote": {"job_id": "klt-sim-baseline-fs"}},
+                       "corners": [{"status": "error", "diagnostics": [{"code": "batch_job_interrupted"}]}]}
+        self.assertTrue(rs.sim_common.report_dict_interrupted(corner_only))  # no remote state: the corners say it
+
+        def dead_attach(d, job_id, **_kw):
+            raise RuntimeError("job no longer available")
+
+        # run route: the replayed directory keeps the interruption once beside the later collection failure
+        self.assertEqual(rs.main(["assemble", "--run-id", "ok", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "fs"]), 0)
+        (self.build / "ok" / key / "iq-total" / tag / "report.json").write_text(json.dumps(corner_only))
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=dead_attach):
+            rs.main(["assemble", "--run-id", "again", "--from-run", str(self.build / "ok"), "--variant", "baseline", "--process", "fs"])
+        d = self.build / "again" / key / "iq-total" / tag
+        self.assertEqual(len(list(d.glob("attempt*/report.json"))), 1)
+        # record route: the request record made from such a report names the interruption, and its replay keeps it once
+        with tempfile.TemporaryDirectory() as td:
+            man = json.loads(self.manifest)
+            p, t, v = next(iter(rs.rc.grid(man, rs.STATE)))
+            corner = {"process": p, "temperature_c": t, "supply_v": {"vset": v}, "status": "error",
+                      "diagnostics": [{"severity": "error", "code": "batch_job_interrupted", "message": "reclaimed"}]}
+            rd = Path(td) / rs.STATE / rs.sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+            rd.mkdir(parents=True)
+            (rd / "report.json").write_text(json.dumps({**corner_only, "corners": [corner]}))
+            self.assertEqual(rs.rc.analyze_state(rs.STATE, Path(td), man, {})["requests"]["state"], "interrupted")
+        self.pred["requests"]["baseline"]["split_by_process"] = {"fs": {"state": "interrupted"}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=dead_attach):
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "fs"])
+        d2 = self.build / "rec" / key / "iq-total" / tag
+        self.assertEqual(len(list(d2.glob("attempt*/report.json"))), 1)
+
+    def test_same_job_from_two_directories_keeps_the_known_record_in_either_order(self):
+        key = "trtol7/split-fs"
+        args = ["--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "withrec", "--from-record", str(self.pred_path), *args]), 0)
+        shutil.copytree(self.build / "withrec", self.build / "norec")
+        meta = json.loads((self.build / "norec" / "run.json").read_text())
+        meta["assembled"]["job_records"].pop(key)  # an original directory: no record names its job
+        (self.build / "norec" / "run.json").write_text(json.dumps(meta))
+        for run_id, order in (("ab", ("norec", "withrec")), ("ba", ("withrec", "norec"))):
+            argv = ["assemble", "--run-id", run_id]
+            for src in order:
+                argv += ["--from-run", str(self.build / src)]
+            self.assertEqual(rs.main([*argv, *args]), 0)
+            self.assertEqual(self.meta(run_id)["assembled"]["job_records"][key], "pred-record", order)
+
     def test_add_refuses_a_destination_that_is_not_an_assembled_run(self):
         sub = self.build / "submitting"
         sub.mkdir(parents=True)

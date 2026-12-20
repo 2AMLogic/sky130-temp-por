@@ -2535,7 +2535,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         # a refusal is the output of a split that never got a job; a failed collection of a known job is kept as history
         # (its diagnostic), and the job is collected again -- the corners stay unknown until a gradeable artifact arrives
         keep_final = bool(files) and not collected
-        if collected and remote.get("state") == "interrupted":  # the interruption is history behind the job's next collection
+        if collected and sim_common.report_dict_interrupted(rep):  # the interruption is history behind the job's next collection
             attempts.append(_interrupted_files(remote["job_id"]))
             attempt_srcs.append(_occurrence_ids(d, origin)[1])
         submitted = _split_submitted_utc(meta, key, process) if job_id else None
@@ -2654,6 +2654,8 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         out = dict(base)
         if out["job_id"] and not out.get("submitted_utc") and other["job_id"] == out["job_id"]:
             out["submitted_utc"] = other.get("submitted_utc")  # one job named by two sources: whichever knows its time supplies it
+        if out["job_id"] and not out.get("record_id") and other["job_id"] == out["job_id"]:
+            out["record_id"] = other.get("record_id")  # likewise its citation: whichever source knows the record naming the job
         # every refusal is history of the split, whichever source supplies the job: all kept, each source's events in
         # their own order, sources in the order given (a source's standing outcome stays ahead of the next source's events)
         # an occurrence both sources carry (a record, and the assembled directory that imported it) is one event: per

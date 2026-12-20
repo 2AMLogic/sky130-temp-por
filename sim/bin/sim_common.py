@@ -1063,7 +1063,11 @@ def report_interrupted(rp: Path) -> bool:
     wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried."""
     if not report_usable(rp):
         return False
-    rep = json.loads(rp.read_text())
+    return report_dict_interrupted(json.loads(rp.read_text()))
+
+
+def report_dict_interrupted(rep: dict) -> bool:
+    """`report_interrupted`'s criteria applied to an already-parsed, usable klt report."""
     if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
         return True
     corners = rep.get("corners") or []
