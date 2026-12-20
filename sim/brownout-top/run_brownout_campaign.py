@@ -653,7 +653,9 @@ def ledger_jobs(run_id: str) -> dict:
             began = _parse_utc(r.get("attempt_started_utc")) or max(
                 filter(None, (_parse_utc(e["at_utc"]) for e in s["events"] if e["seq"] < r["seq"])), default=None)
             ended = _parse_utc(r.get("at_utc"))
-            for e in [*s.get("adopted", []), *s.get("abandoned", {}).values()]:
+            disposed = {e.get("fleet_job_id") for e in [*s.get("adopted", []), *s.get("abandoned", {}).values()]}
+            # a link appended after the disposition (``attempt_bound``) counts only for a fleet job the ledger holds a disposition of
+            for e in [*s.get("adopted", []), *s.get("abandoned", {}).values(), *(b for b in s.get("attempt_bound", []) if b.get("fleet_job_id") in disposed)]:
                 up = _parse_utc(e.get("launched_at"))
                 # the upload time only EXCLUDES a job (a time window cannot tell this attempt's upload from a concurrent run's identical one);
                 # settling needs the disposition itself to name this attempt and give its evidence (``adopt --lost-attempt SEQ --attempt-evidence``)
@@ -714,7 +716,7 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
     d = job_dir(run_dir, req, job)
     body = _receipt_body(d, "job.json" if submit_only else "report.json")
     remote = ((body or {}).get("environment") or {}).get("remote") or {}
-    fleet = res.get("job_id") or remote.get("job_id")
+    fleet = res.get("job_id") or remote.get("job_id") or ((body or {}).get("job_id") if submit_only else None)
     err = (body or {}).get("error") or {}
     request = _receipt_body(d, "request.json") or {}
     stderr = (d / "klt.stderr").read_text()[-300:] if (d / "klt.stderr").is_file() else ""
@@ -743,11 +745,34 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
 UNRECORDED_NAME = "ledger-unrecorded.json"
 
 
-def unrecorded_mark(d: Path, run_id: str, req: dict, job: dict, variant_key: str | None, capacity_wait_s: float, res: dict, gi: dict,
+def unrecorded_mark(d: Path, run_id: str, req: dict, job: dict, variant_key: str | None, capacity_wait_s: float, res: dict | None, gi: dict,
                     submit_only: bool, deck_source: dict | None, attempt_started_utc: str | None) -> None:
+    """Keep this submit's call arguments beside the receipt.  Written BEFORE the fleet is called (``res`` None: the attempt is in flight, and
+    a failed write stops the submit), then rewritten with the answer; a mark that never got its answer is reconciled as a lost attempt."""
+    d.mkdir(parents=True, exist_ok=True)
     (d / UNRECORDED_NAME).write_text(json.dumps(
         {"run_id": run_id, "tag": req["tag"], "job": job["job"], "variant_key": variant_key, "capacity_wait_s": capacity_wait_s, "res": res, "gi": gi,
-         "submit_only": submit_only, "deck_source": deck_source, "attempt_started_utc": attempt_started_utc}, indent=2, default=str) + "\n")
+         "submit_only": submit_only, "deck_source": deck_source, "attempt_started_utc": attempt_started_utc,
+         "in_flight": res is None, "pid": os.getpid(), "host": _host()}, indent=2, default=str) + "\n")
+
+
+_inflight: set = set()  # job directories this process is submitting right now (their marks are not yet an answer-less attempt)
+
+
+def _mark_live(d: Path, m: dict) -> bool:
+    """Whether an in-flight mark belongs to a submit still running: in this process, or in another live process on this host."""
+    if d in _inflight:
+        return True
+    pid = m.get("pid")
+    if m.get("host") != _host() or not isinstance(pid, int) or pid == os.getpid():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def unrecorded_launches(run_dir: Path) -> list[Path]:
@@ -767,9 +792,24 @@ def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
             continue  # unreadable: it keeps holding the job
         if m.get("run_id") != run_id:
             continue
+        began = m.get("attempt_started_utc")
+        receipt = next((d / n for n in ("job.json", "report.json") if (d / n).is_file()), None)
+        fresh = receipt is not None and (began is None or (_parse_utc(began) is None) or receipt.stat().st_mtime >= _parse_utc(began).timestamp() - 1)
         try:
-            ledger_launch(run_id, {"tag": m["tag"]}, {"job": m["job"]}, run_dir, m.get("variant_key"), m.get("capacity_wait_s") or 0, m.get("res") or {},
-                          m.get("gi") or {}, bool(m.get("submit_only")), m.get("deck_source"), m.get("attempt_started_utc"))
+            if m.get("in_flight") and not fresh:
+                if _mark_live(d, m):
+                    continue  # still submitting: it holds the job until it answers
+                # the fleet's answer never reached the ledger and no receipt of this attempt exists: whether the fleet took the job is unknown
+                ledger_append(run_id, {"event": "refused", "tag": m["tag"], "job": m["job"], "fleet_job_id": None, "solver_variant": m.get("variant_key"),
+                                       "submit_mode": "submit-only" if m.get("submit_only") else "blocking", "capacity_wait_s": m.get("capacity_wait_s") or 0,
+                                       "refusal": {"code": None, "message": "no answer was recorded for this submit attempt (interrupted before the fleet's response was kept)",
+                                                   "definitive": False},
+                                       "attempt_started_utc": began, "status": None})
+            else:
+                if m.get("in_flight") and _mark_live(d, m):
+                    continue
+                ledger_launch(run_id, {"tag": m["tag"]}, {"job": m["job"]}, run_dir, m.get("variant_key"), m.get("capacity_wait_s") or 0, m.get("res") or {},
+                              m.get("gi") or {}, bool(m.get("submit_only")), m.get("deck_source"), m.get("attempt_started_utc"))
         except OSError:
             continue
         (d / UNRECORDED_NAME).unlink()
@@ -1258,9 +1298,19 @@ def cmd_run(args) -> int:
 
     def launch(u):
         began = _utc()
-        res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only, source)
         d = job_dir(run_dir, u[0], u[1])
-        unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began)
+        # the attempt is persisted BEFORE the fleet is called: a write that fails here stops the submit, because a response lost after it
+        # could not be told from "never submitted" and a retry would launch the job twice
+        unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, None, gi, args.submit_only, source, began)
+        _inflight.add(d)
+        try:
+            res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only, source)
+        finally:
+            _inflight.discard(d)
+        try:
+            unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began)
+        except OSError:
+            pass  # the in-flight mark still holds the job and reconcile records the attempt from its receipt
         ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began)
         (d / UNRECORDED_NAME).unlink()  # recorded: the ledger accounts for this receipt now
         return res
@@ -1684,6 +1734,19 @@ def cmd_adopt(args) -> int:
         decks.setdefault(_sha(deck_of(source, head, r, man, variant_key)), []).append((r, j))
     known = ledger_jobs(args.run_id)
     adopted, abandoned, kept = [], [], []
+
+    def bind_later(key, fid, s, disposition, base):
+        """The disposition of ``fid`` is already recorded: a validated ``--lost-attempt`` link given now is appended as its own event (an
+        ``attempt_bound`` event, so no recorded event is edited), also for a disposition recorded before links existed.  Repeating a link
+        that is already recorded writes nothing.  Returns the line to report, or None when no link was asked for."""
+        if args.lost_attempt is None:
+            return None
+        linked = [e for e in (disposition, *s.get("attempt_bound", [])) if e.get("fleet_job_id") == fid and e.get("attempt_seq") == args.lost_attempt
+                  and str(e.get("attempt_evidence") or "").strip()]
+        if linked:
+            return f"{key}: {fid} (already linked to lost attempt {args.lost_attempt})"
+        ledger_append(args.run_id, {**base, "event": "attempt_bound"})
+        return f"{key}: {fid} (disposition already recorded; link to lost attempt {args.lost_attempt} appended)"
     for fid in ids:
         d = args.job_inputs / fid
         nl, rq = d / "netlist.cir", d / "request.json"
@@ -1719,13 +1782,14 @@ def cmd_adopt(args) -> int:
             base.update({"attempt_seq": args.lost_attempt, "attempt_evidence": args.attempt_evidence})
         if fid in (args.abandon or []):
             if fid in s.get("abandoned", {}):
-                kept.append(f"{key}: {fid} (already abandoned in the ledger)")
+                kept.append(bind_later(key, fid, s, s["abandoned"][fid], base) or f"{key}: {fid} (already abandoned in the ledger)")
             else:
                 ledger_append(args.run_id, {**base, "event": "abandoned", "reason": args.abandon_reason})
                 abandoned.append(f"{key}: {fid}")
             continue
         if any(e.get("fleet_job_id") == fid for e in s.get("launches", [])):
-            kept.append(f"{key}: {fid} (already in the ledger)")
+            prior = next(e for e in s["launches"] if e.get("fleet_job_id") == fid)
+            kept.append(bind_later(key, fid, s, prior, base) or f"{key}: {fid} (already in the ledger)")
             continue
         # an attempt the ledger already closed (collected, e.g. Spot-interrupted, or abandoned) is history the adopted job may sit beside;
         # one still in flight is not

@@ -2863,6 +2863,71 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"], f"ledger tail after recovery: {tail}")
         self.assertFalse((run_dir / "control" / "control__tt_-40c" / rb.UNRECORDED_NAME).exists())
 
+    def test_a_failed_write_of_the_pending_attempt_stops_the_submit(self):
+        self._interrupted_pilot()
+        self.mode = "lost"
+        with mock.patch.object(rb, "unrecorded_mark", side_effect=OSError(28, "No space left on device")):
+            self._retry()
+        self.assertEqual(len(self.calls), 0)  # nothing reached the fleet: the attempt could not be recorded first
+        self.mode = "ok"
+        self._retry()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_lost_response_whose_answer_mark_and_ledger_both_failed_still_holds_the_retry(self):
+        self._interrupted_pilot()
+        self.mode = "lost"
+        real = rb.unrecorded_mark
+
+        def mark(d, run_id, req, job, vk, cw, res, *a):  # the pending attempt is written before the call; the write after the answer fails
+            if res is not None:
+                raise OSError(28, "No space left on device")
+            return real(d, run_id, req, job, vk, cw, res, *a)
+        with mock.patch.object(rb, "unrecorded_mark", side_effect=mark), self._failing_ledger():
+            self._retry()
+            self.mode = "ok"
+            with self.assertRaises(SystemExit):
+                self._retry()
+        self.assertEqual(len(self.calls), 1)
+        self.write_ok = True
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.KEY])
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+
+    def test_an_attempt_that_never_got_its_answer_is_recorded_as_a_lost_one(self):
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        for n in ("job.json", "report.json", "klt.stderr"):
+            (d / n).unlink(missing_ok=True)  # the process died before klt wrote anything
+        run = next(e for e in rb.ledger_read("r1"))
+        rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600, None, self.GI, True, None, rb._utc())
+        m = json.loads((d / rb.UNRECORDED_NAME).read_text())
+        m["pid"] = 2 ** 22 + 12345  # not a live process
+        (d / rb.UNRECORDED_NAME).write_text(json.dumps(m))
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.KEY])
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        self.assertFalse((d / rb.UNRECORDED_NAME).exists())
+        self.assertIsNotNone(run)
+
+    def test_evidence_supplied_later_settles_an_already_recorded_abandonment_once(self):
+        self._lost_retry()
+        inputs, fid = self._staged()
+        seq = next(e["seq"] for e in rb.ledger_read("r1") if e["event"] == "refused" and e["tag"] == "control")
+        self._adopt(inputs, "--abandon", fid)  # recorded without the attempt's evidence: held
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        n = len(rb.ledger_read("r1"))
+        self._adopt(inputs, "--abandon", fid, "--lost-attempt", str(seq), "--attempt-evidence", "client log names it")
+        self.assertEqual(len(rb.ledger_read("r1")), n + 1)
+        self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])
+        self._adopt(inputs, "--abandon", fid, "--lost-attempt", str(seq), "--attempt-evidence", "client log names it")
+        self.assertEqual(len(rb.ledger_read("r1")), n + 1)  # repeating the link writes nothing
+
+    def test_a_link_cannot_settle_an_attempt_without_a_disposition_of_that_job(self):
+        self._lost_retry()
+        seq = next(e["seq"] for e in rb.ledger_read("r1") if e["event"] == "refused" and e["tag"] == "control")
+        rb.ledger_append("r1", {"event": "attempt_bound", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-nowhere",
+                                "launched_at": _lost_at("r1", self.KEY), "attempt_seq": seq, "attempt_evidence": "x"})
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+
     def test_an_accepted_retry_whose_ledger_write_failed_is_not_replaced_by_the_interrupted_job(self):
         original = self._interrupted_pilot()
         self.mode = "ok"
