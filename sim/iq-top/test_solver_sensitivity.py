@@ -1601,6 +1601,70 @@ class AssembledRecovery(unittest.TestCase):
         done = rs.reconcile_unfinished_retries(self.meta(), self.build / "rec")
         self.assertEqual(done["assembled"]["jobs"][key], "klt-sim-fresh")
 
+    def check_interrupted_no_receipt_replacement(self, outcome):
+        """`assemble --add` of a source with NO job over a split holding job A, interrupted after the worker finished
+        (A's receipt archived, the no-receipt outcome standing) but before the parent saved the job map."""
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        request = (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        sib = self.sibling("sib-none", key, "* deck trtol7\n", request, refusal="" if outcome == "timeout" else self.refusal_text("full"))
+        if outcome == "timeout":
+            (sib / key / "iq-total" / tag / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 60}))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        (d / "report.json").write_text("")  # job A's collection failed; its receipt stands
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        meta = self.meta()
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:00:00Z"
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        real = rs.sim_common.fan_out
+
+        def finish_then_die(*a, **kw):
+            real(*a, **kw)  # the workers complete ...
+            raise KeyboardInterrupt  # ... the parent never saves their results
+
+        with patch.object(rs.sim_common, "fan_out", side_effect=finish_then_die):
+            with self.assertRaises(KeyboardInterrupt):
+                rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)])
+        self.assertFalse((d / "job.json").is_file())  # A's receipt is history now
+        raw = self.meta()["assembled"]
+        self.assertEqual(raw["jobs"][key], "klt-sim-trtol7-fs")  # on disk the map still names A
+        rec_meta = rs.reconcile_unfinished_retries(self.meta(), self.build / "rec")  # what `record` reads
+        self.assertEqual((rec_meta["assembled"]["jobs"][key], rec_meta["assembled"]["submitted_utc"][key]), (None, None))
+        self.assertEqual({s["key"]: s["job_id"] for s in rs._splits_from_run(self.build / "rec")}[key], None)
+        self.attached.clear()  # replaying the directory through the CLI attaches nothing for this split
+        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "rec")]), 0)
+        self.assertNotIn("klt-sim-trtol7-fs", self.attached)
+        self.assertIsNone(self.meta("replay")["assembled"]["jobs"][key])
+        # A stays in the split's history
+        self.assertTrue(any("klt-sim-trtol7-fs" in (a / "job.json").read_text() for a in d.glob("attempt*") if (a / "job.json").is_file()))
+
+    def test_an_interrupted_replacement_that_timed_out_does_not_replay_the_superseded_job(self):
+        self.check_interrupted_no_receipt_replacement("timeout")
+
+    def test_an_interrupted_replacement_that_was_refused_does_not_record_the_superseded_job(self):
+        self.check_interrupted_no_receipt_replacement("refused")
+
+    def test_an_added_record_is_cited_for_the_jobs_it_supplied(self):
+        key = "trtol7/split-fs"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None  # the first record never got this split back
+        self.pred_path.write_text(json.dumps(self.pred))
+        later = json.loads(json.dumps(self.pred))
+        later["record_id"] = "later-record"
+        later["requests"]["trtol7"]["job_id"]["fs"] = "klt-sim-later"
+        later_path = self.root / "later.json"
+        later_path.write_text(json.dumps(later))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(later_path),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        asm = self.meta()["assembled"]
+        self.assertEqual(asm["from_records"], ["pred-record", "later-record"])
+        self.assertEqual((asm["jobs"][key], asm["job_records"][key]), ("klt-sim-later", "later-record"))
+        self.assertEqual(asm["job_records"]["baseline/split-ff"], "pred-record")
+        text = "\n".join(rs.recovery_lines({"assembled": asm}))
+        self.assertIn("`pred-record`, `later-record`", text)
+        self.assertIn("`trtol7/split-fs` -> `klt-sim-later` (from record `later-record`)", text)
+
     def test_a_refused_attempt_is_imported_as_the_splits_current_outcome_so_its_refusal_is_quoted(self):
         tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
         sib = self.root / "sib-refused"

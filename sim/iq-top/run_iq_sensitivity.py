@@ -989,14 +989,22 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
     # job's own submission time (the pair `superseded` kept), exactly as `_splits_from_run` replays it.
     for key, old in sorted((asm.get("superseded") or {}).items()):
         d = run_dir / key / STATE / tag
-        if not d.is_dir() or (asm.get("jobs") or {}).get(key) == old.get("job_id"):
+        if not d.is_dir():
             continue
         rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
         held = ((((rep or {}).get("environment") or {}).get("remote") or {}).get("job_id")
                 or (sim_common.launch_receipt(d) or {}).get("job_id"))
         if held and held == old.get("job_id"):
-            asm["jobs"][key] = held
-            asm.setdefault("submitted_utc", {})[key] = old.get("submitted_utc")
+            if (asm.get("jobs") or {}).get(key) != held:
+                asm["jobs"][key] = held
+                asm.setdefault("submitted_utc", {})[key] = old.get("submitted_utc")
+        elif (not held and (asm.get("jobs") or {}).get(key) == old.get("job_id")
+              and any((d / n).is_file() for n in OUTCOME_FILES)):
+            # A source with no job (a client timeout, a capacity refusal) replaced the job this split held: its worker
+            # archived the job's receipt (history) and left the no-receipt outcome as the split's current one before the
+            # parent saved its results.  The map follows the directory: no job, and no submission time.
+            asm["jobs"][key] = None
+            asm.setdefault("submitted_utc", {})[key] = None
     if not unfinished:
         return meta
     latest: dict[str, dict] = {}
@@ -1989,10 +1997,15 @@ def recovery_lines(rec: dict, requests: dict | None = None) -> list[str]:
             if r.get("refused"):
                 return "no job (refused before launch)"
             return f"no job id recorded; outcome: {str(r.get('status') or 'not recorded')[:160]}; whether any corner ran is unknown"
-        jobs = ", ".join(f"`{k}` -> {'`' + j + '`' if j else no_job(k)}" for k, j in sorted((asm.get("jobs") or {}).items()))
+        jrec = asm.get("job_records") or {}
+        jobs = ", ".join(f"`{k}` -> {'`' + j + '`' if j else no_job(k)}"
+                         + (f" (from record `{jrec[k]}`)" if j and jrec.get(k) else "")
+                         for k, j in sorted((asm.get("jobs") or {}).items()))
+        frs = asm.get("from_records") or ([asm["from_record"]] if asm.get("from_record") else [])
+        from_txt = ", ".join(f"`{r}`" for r in frs) if frs else f"`{asm.get('from_record')}`"
         runs = f" and run directories {', '.join(f'`{Path(r).name}`' for r in asm.get('from_runs', []))}" if asm.get("from_runs") else ""
-        L += [f"- **Run directory assembled; nothing re-submitted for its re-collected splits**: `{asm.get('at_utc')}`, from record "
-              f"`{asm.get('from_record')}`{runs}. Each split's saved deck and request were checked against the campaign's recorded "
+        L += [f"- **Run directory assembled; nothing re-submitted for its re-collected splits**: `{asm.get('at_utc')}`, from record(s) "
+              f"{from_txt}{runs}. Each split's saved deck and request were checked against the campaign's recorded "
               f"sha256 values before any fleet job was re-collected with `klt sim --attach` (a split with no job id re-collected nothing). Jobs: {jobs}.",
               "- Collect history of the run directory (in order; a killed attach is kept as that split's `attemptN/`, its refusal as its `klt.stderr`):"]
         L += [f"  - `{r.get('split')}`: job {('`' + r['job_id'] + '`') if r.get('job_id') else 'none'}, exit {r.get('exit')}, {r.get('status')}"
@@ -2733,10 +2746,22 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         "at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "from_record": pred["record_id"] if pred else None, "from_runs": [], "jobs": {}, "results": []}
     # A source with no job (a replayed refusal) never takes a split's job away: a job, once held, is the split's current
     # outcome and an older source's refusal is only history behind it.
+    if pred:  # every record a job is imported from stays cited: an added split's job is found in ITS source record
+        from_records = assembled.setdefault("from_records", [assembled["from_record"]] if assembled.get("from_record") else [])
+        if pred["record_id"] not in from_records:
+            from_records.append(pred["record_id"])
+        assembled["from_record"] = assembled.get("from_record") or pred["record_id"]
     held = {k for k, j in assembled["jobs"].items() if j}
     prior_jobs = dict(assembled["jobs"])
     prior_times = dict(assembled.get("submitted_utc") or {})
     assembled["jobs"].update({s["key"]: s["job_id"] for s in sources if s["job_id"] or s["key"] not in held})
+    job_records = assembled.setdefault("job_records", {})  # split key -> the committed record its job was imported from
+    for s in sources:
+        if s["job_id"]:
+            if s.get("record_id"):
+                job_records[s["key"]] = s["record_id"]
+            else:
+                job_records.pop(s["key"], None)  # a run directory's job: no record names it
     # when each split's job was submitted, as its source says (None = the source does not say, or the split holds no job
     # now: a superseded job's time never stays on its refusal); never the assembly time
     assembled.setdefault("submitted_utc", {}).update(
@@ -2746,8 +2771,10 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     # The replacement map is on disk before any worker attaches: a job a replacement is about to supersede keeps its
     # (job, time) pair until the replacement's receipt is durable, so an interruption in between replays the receipt
     # that is actually on disk under its own submission time (`_splits_from_run`); cleared once this command completes.
+    # (a source with no job over a split that holds one is pending too: its worker may archive the held job's receipt and
+    # leave a no-receipt outcome before the map is saved, which `reconcile_unfinished_retries` then follows)
     superseded = {k: {"job_id": j, "submitted_utc": prior_times.get(k)} for k, j in prior_jobs.items()
-                  if j and assembled["jobs"].get(k) != j}
+                  if j and (assembled["jobs"].get(k) != j or any(s["key"] == k and not s["job_id"] for s in sources))}
     if superseded:
         assembled["superseded"] = {**(assembled.get("superseded") or {}), **superseded}
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
