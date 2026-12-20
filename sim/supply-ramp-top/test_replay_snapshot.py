@@ -473,20 +473,45 @@ class ReportDeckIdentityTest(unittest.TestCase):
 class ReplayProvenanceTest(unittest.TestCase):
     """The replay prose follows what was observed, not what a successful run would have shown."""
 
-    def _rec(self, klt, ngspice):
+    def _rec(self, klt, ngspice, reported=0, total=8):
         decks = {"v": {"xmn1": "L=25", "live_build": {"identical": True}}}
+        reqs = [({"runner_pdk": {}} if i < reported else {"outcome": "refused"}) for i in range(total)]
         return {"archived_netlist_replay": {"decks": decks, "replayed_decks_match_snapshot": True},
                 "experiment": {"archived_netlist": {"snapshot": "s", "snapshot_record": "r", "live_testbench_not_netlisted": "tb", "live_dut_not_spliced": "dut"}},
-                "tools": {"fleet_runner_klt": klt, "fleet_ngspice": ngspice}}
+                "tools": {"fleet_runner_klt": klt, "fleet_ngspice": ngspice}, "requests": reqs}
 
     def test_an_all_refused_run_does_not_claim_the_toolchain_changed(self):
-        text = campaign.replay_netlist_lines(self._rec("unknown", "unknown"))[0]
-        self.assertNotIn("toolchain also changed", text)
-        self.assertNotIn("may also differ", text)
-        self.assertIn("not observed", text)
+        lines = campaign.replay_netlist_lines(self._rec("unknown", "unknown"))
+        self.assertNotIn("may also differ", lines[0])
+        self.assertIn("no request returned a report", lines[0])
+        self.assertIn("0 of 8", lines[1])
+        self.assertNotIn("actually run", " ".join(lines))
 
     def test_an_observed_toolchain_is_compared(self):
-        self.assertIn("may also differ", campaign.replay_netlist_lines(self._rec("0.9.2", "ngspice-44"))[0])
+        self.assertIn("may also differ", campaign.replay_netlist_lines(self._rec("0.9.2", "ngspice-44", reported=7))[0])
+
+    def test_reports_without_an_ngspice_version_still_count_as_reports(self):
+        # the original-card shape: workers reported (klt known), ngspice banner never seen
+        text = campaign.replay_netlist_lines(self._rec("0.10.0", "unknown", reported=7))[0]
+        self.assertNotIn("no request returned a report", text)
+        self.assertIn("klt 0.10.0", text)
+        self.assertIn("ngspice not observed", text)
+
+    def test_reports_without_a_klt_version_are_reported_independently(self):
+        text = campaign.replay_netlist_lines(self._rec("unknown", "ngspice-44", reported=3))[0]
+        self.assertIn("klt not observed", text)
+        self.assertIn("ngspice ngspice-44", text)
+
+    def test_host_note_does_not_claim_execution_without_a_report(self):
+        self.assertNotIn("executed the archived", campaign.replay_xschem_note(0, 8))
+        self.assertIn("unconfirmed", campaign.replay_xschem_note(0, 8))
+        self.assertIn("7 of 8", campaign.replay_xschem_note(7, 8))
+
+    def test_markdown_for_a_zero_report_record_never_says_run(self):
+        rec = self._rec("unknown", "unknown")
+        rec["variant"] = {"name": "v", "description": "d"}
+        md = "\n".join(campaign.replay_netlist_lines(rec))
+        self.assertNotIn("Deck actually run", md)
 
 
 if __name__ == "__main__":

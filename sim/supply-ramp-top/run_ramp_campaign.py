@@ -640,6 +640,16 @@ def summarize(points: list[dict]) -> dict:
     return out
 
 
+def reports_returned(requests: list[dict]) -> tuple[int, int]:
+    """(requests that returned a fleet report, all requests), from the per-request evidence.
+
+    Only a request that reached the fleet and came back carries `runner_pdk` (see
+    `analyze_variant`); a refused or capacity-rejected one carries only its outcome.  Tool
+    versions are NOT evidence of this: either can be unobserved on a request that reported.
+    """
+    return sum(1 for r in requests if "runner_pdk" in r), len(requests)
+
+
 def replay_netlist_lines(rec: dict) -> list[str]:
     """The provenance lines of a frozen-deck replay: what ran, and how it differs from a live build."""
     rp = rec.get("archived_netlist_replay")
@@ -655,14 +665,18 @@ def replay_netlist_lines(rec: dict) -> list[str]:
     else:
         vs_live = "; ".join(f"{t}: {replay_summary(d)}" for t, d in decks.items())
     t = rec["tools"]
-    observed = "unknown" not in (t.get("fleet_runner_klt"), t.get("fleet_ngspice"))
-    toolchain_clause = (
-        "the open_pdks pin is NOT the only variable: the runner toolchain may also differ (see **Fleet runner** below for this record's klt/ngspice against the predecessor's)"
-        if observed else
-        "the runner toolchain was not observed (no request returned a report), so this record does not state whether it differs from the predecessor's")
+    n_rep, n_req = reports_returned(rec.get("requests") or [])
+    klt, ngs = t.get("fleet_runner_klt", "unknown"), t.get("fleet_ngspice", "unknown")
+    if n_rep == 0:
+        toolchain_clause = "no request returned a report, so the runner toolchain was not observed and this record does not state whether it differs from the predecessor's"
+    elif "unknown" not in (klt, ngs):
+        toolchain_clause = "the open_pdks pin is NOT the only variable: the runner toolchain may also differ (see **Fleet runner** below for this record's klt/ngspice against the predecessor's)"
+    else:
+        seen = [f"klt {klt}" if klt != "unknown" else "klt not observed", f"ngspice {ngs}" if ngs != "unknown" else "ngspice not observed"]
+        toolchain_clause = f"the runner toolchain was observed only in part ({'; '.join(seen)}), so this record does not state whether it differs from the predecessor's"
     return [
-        f"- **Netlist source**: archived netlist snapshot `{ar['snapshot']}` -- the superseded record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then), resubmitted byte-for-byte; the deck bytes are therefore unchanged vs the predecessor, but {toolchain_clause}. The live testbench `{ar['live_testbench_not_netlisted']}` and live DUT export `{ar['live_dut_not_spliced']}` are compared against (\"vs a live build today\") but are not what the fleet executed",
-        f"- **Deck actually run**: `{decks[tags[0]]['xmn1']}`; the deck submitted for every request matches its snapshot bytes: {rp['replayed_decks_match_snapshot']}; vs a live build today: {vs_live}",
+        f"- **Netlist source**: archived netlist snapshot `{ar['snapshot']}` -- the superseded record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then), resubmitted byte-for-byte; the deck bytes are therefore unchanged vs the predecessor, but {toolchain_clause}. The live testbench `{ar['live_testbench_not_netlisted']}` and live DUT export `{ar['live_dut_not_spliced']}` are compared against (\"vs a live build today\") but are not what was submitted to the fleet",
+        f"- **Deck submitted** ({n_rep} of {n_req} request(s) returned a report; execution is confirmed only for those): `{decks[tags[0]]['xmn1']}`; the deck submitted for every request matches its snapshot bytes: {rp['replayed_decks_match_snapshot']}; vs a live build today: {vs_live}",
     ]
 
 
@@ -672,7 +686,7 @@ def render_md(rec: dict) -> str:
     L.append(f"- **Claim**: {rec['experiment']['claim']}")
     if rec.get("archived_netlist_replay"):
         rp0 = rec["archived_netlist_replay"]["decks"]
-        L.append(f"- **Variant**: `{rec['variant']['name']}` -- live-manifest description (NOT derived from the archived deck): {rec['variant']['description']}; the archived deck actually run carries `{next(iter(rp0.values()))['xmn1']}`")
+        L.append(f"- **Variant**: `{rec['variant']['name']}` -- live-manifest description (NOT derived from the archived deck): {rec['variant']['description']}; the archived deck submitted carries `{next(iter(rp0.values()))['xmn1']}`")
     else:
         L.append(f"- **Variant**: `{rec['variant']['name']}` -- {rec['variant']['description']}")
     L.append(f"- **Netlist provenance**: {rec['experiment']['provenance']} (`{rec['experiment']['provenance_source']}`)")
@@ -757,9 +771,13 @@ def render_md(rec: dict) -> str:
     return "\n".join(L)
 
 
-REPLAY_XSCHEM_NOTE = ("no DUT was spliced and no testbench netlisted for what the fleet ran: it executed the archived frozen decks. "
-                      "The live testbench was netlisted by host xschem only to compute the 'vs a live build today' comparison "
-                      "(host xschem leaves expr() parameters unevaluated); that live build was not executed.")
+def replay_xschem_note(n_reports: int, n_requests: int) -> str:
+    ran = (f"{n_reports} of {n_requests} request(s) returned a report, so only those are known to have executed them"
+           if n_reports else "no request returned a report, so whether any executed them is unconfirmed")
+    return ("no DUT was spliced and no testbench netlisted for what was submitted to the fleet: it carried the archived frozen decks; " + ran + ". "
+            "The live testbench was netlisted by host xschem only to compute the 'vs a live build today' comparison "
+            "(host xschem leaves expr() parameters unevaluated); that live build was not submitted or executed.")
+
 
 ABSENT = [
     "The orthogonal passive-skew (`ll`/`hh`) resistor/capacitor axis is NOT crossed with the ramp-rate axis: this first increment is not the complete spec/porting-plan.md Sec3.1 x Sec3.3 grid.",
@@ -872,7 +890,7 @@ def cmd_record(args) -> int:
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, pts, res["requests"])
         pdk_d.update(fleet_pdk)
         if replay:
-            tools_d["xschem_note"] = REPLAY_XSCHEM_NOTE
+            tools_d["xschem_note"] = replay_xschem_note(*reports_returned(res["requests"]))
         # A run whose every request was refused stages no report bytes: record the per-rate
         # refusals (in `requests`) with null artifact links rather than tripping the store's
         # fail-closed empty-manifest refusal, as run_reassert_diagnosis.py does.
