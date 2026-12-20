@@ -1,0 +1,197 @@
+{
+  "run_id": "20261219-232746-a85a02a6-por_raw_inject",
+  "started_utc": "2026-12-19T23:27:46Z",
+  "source": {
+    "sha": "a85a02a6",
+    "branch": "feature/issue-681",
+    "dirty": false,
+    "sha_full": "a85a02a67a54c1d027febb2ac15d8aba0010067a",
+    "pushed_to_remote": true,
+    "remote_branches": [
+      "origin/feature/issue-681"
+    ]
+  },
+  "klt_client": "klt 0.10.8.dev196+g9f3d9b03a87f",
+  "klt_sim_backend_env": "batch",
+  "request_timeout_s": 7200,
+  "submit_mode": "submit-only",
+  "declared": {
+    "requests": 9,
+    "points_per_request": 45,
+    "points": 405
+  },
+  "submitted_tags": [
+    "por_raw_cube_r1000_w2em05_e2em05",
+    "por_raw_cube_r1000_w0.0002_e2em05",
+    "por_raw_cube_r1000_w0.002_e2em05",
+    "por_raw_cube_r30000_w2em05_e2em05",
+    "por_raw_cube_r30000_w0.0002_e2em05",
+    "por_raw_cube_r30000_w0.002_e2em05",
+    "por_raw_edge_r1000_w0.0002_e1em05",
+    "por_raw_edge_r1000_w0.0002_e0.0002",
+    "por_raw_control"
+  ],
+  "netlist_source": {
+    "kind": "predecessor_snapshot",
+    "record": "20261012-113515-25e2978-por_raw_inject",
+    "class": "por_raw_inject",
+    "commit": "a85a02a67a54c1d027febb2ac15d8aba0010067a",
+    "netlist_sha256": {
+      "por_raw_cube_r1000_w2em05_e2em05": "f5256650f574f7807fb259fdbf792091ad3f6019243ff97bc6fcd80b2ec7f947",
+      "por_raw_cube_r1000_w0.0002_e2em05": "02f8d98a600d3e3e5d78cc4e75eba0f6a633d2c93e22453f1b05055bcfcdef70",
+      "por_raw_cube_r1000_w0.002_e2em05": "f6aa174dfb7d1b2265fe1734ccf8bfce12dae1e575cea202e8762962f4e5d37e",
+      "por_raw_cube_r30000_w2em05_e2em05": "3fee926f20962cb3014db55ef3502c3c4f06e57574f9356dc0a79ae24f965e1f",
+      "por_raw_cube_r30000_w0.0002_e2em05": "3210c343934805dbdac7117077a8ea00368a76107a15effbf07386cecc25e017",
+      "por_raw_cube_r30000_w0.002_e2em05": "9f75314411fbe91aef6e0911da058af0d67c830fa903a73a37e0148a5e779116",
+      "por_raw_edge_r1000_w0.0002_e1em05": "9c93c2f546f6584c556e90304d053b7a27d6a3b9e15a81d73152c71bf6d9e5b6",
+      "por_raw_edge_r1000_w0.0002_e0.0002": "151136d178fedea583db360a1a3bb066f9907e86c3b16e6f7b9fffccb226b1ad",
+      "por_raw_control": "e2d6d87740acf9cb6e67ac8005d170f0a75bba3adc2299ba3f7f23a4bd24b98f"
+    },
+    "paths": {
+      "por_raw_cube_r1000_w2em05_e2em05": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_cube_r1000_w2em05_e2em05.netlist.spice",
+      "por_raw_cube_r1000_w0.0002_e2em05": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_cube_r1000_w0.0002_e2em05.netlist.spice",
+      "por_raw_cube_r1000_w0.002_e2em05": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_cube_r1000_w0.002_e2em05.netlist.spice",
+      "por_raw_cube_r30000_w2em05_e2em05": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_cube_r30000_w2em05_e2em05.netlist.spice",
+      "por_raw_cube_r30000_w0.0002_e2em05": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_cube_r30000_w0.0002_e2em05.netlist.spice",
+      "por_raw_cube_r30000_w0.002_e2em05": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_cube_r30000_w0.002_e2em05.netlist.spice",
+      "por_raw_edge_r1000_w0.0002_e1em05": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_edge_r1000_w0.0002_e1em05.netlist.spice",
+      "por_raw_edge_r1000_w0.0002_e0.0002": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_edge_r1000_w0.0002_e0.0002.netlist.spice",
+      "por_raw_control": "sim/glitch-top/netlist-snapshots/20261012-113515-25e2978-por_raw_inject/por_raw_control.netlist.spice"
+    }
+  },
+  "submit_results": [
+    {
+      "tag": "por_raw_cube_r1000_w2em05_e2em05",
+      "exit": 0,
+      "status": "submitted",
+      "job_id": "klt-sim-220886613bee"
+    },
+    {
+      "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+      "exit": 0,
+      "status": "submitted",
+      "job_id": "klt-sim-d6f4ece8d15c"
+    },
+    {
+      "tag": "por_raw_cube_r1000_w0.002_e2em05",
+      "exit": 0,
+      "status": "submitted",
+      "job_id": "klt-sim-99b581022cf8"
+    },
+    {
+      "tag": "por_raw_cube_r30000_w2em05_e2em05",
+      "exit": 1,
+      "status": "NO-JSON",
+      "job_id": null
+    },
+    {
+      "tag": "por_raw_cube_r30000_w0.0002_e2em05",
+      "exit": 0,
+      "status": "submitted",
+      "job_id": "klt-sim-7bfecec838f2"
+    },
+    {
+      "tag": "por_raw_cube_r30000_w0.002_e2em05",
+      "exit": 1,
+      "status": "NO-JSON",
+      "job_id": null
+    },
+    {
+      "tag": "por_raw_edge_r1000_w0.0002_e1em05",
+      "exit": 1,
+      "status": "NO-JSON",
+      "job_id": null
+    },
+    {
+      "tag": "por_raw_edge_r1000_w0.0002_e0.0002",
+      "exit": 0,
+      "status": "submitted",
+      "job_id": "klt-sim-8eadfae7ccb7"
+    },
+    {
+      "tag": "por_raw_control",
+      "exit": 0,
+      "status": "submitted",
+      "job_id": "klt-sim-fa24d5e1e40d"
+    }
+  ],
+  "collects": [
+    {
+      "at_utc": "2026-12-20T00:16:49Z",
+      "results": [
+        {
+          "tag": "por_raw_control",
+          "job_id": "klt-sim-fa24d5e1e40d",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "tag": "por_raw_cube_r30000_w0.0002_e2em05",
+          "job_id": "klt-sim-7bfecec838f2",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "tag": "por_raw_edge_r1000_w0.0002_e0.0002",
+          "job_id": "klt-sim-8eadfae7ccb7",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-20T00:21:28Z",
+      "results": [
+        {
+          "tag": "por_raw_cube_r30000_w0.002_e2em05",
+          "job_id": "klt-sim-3d59dc0674c3",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "tag": "por_raw_cube_r30000_w2em05_e2em05",
+          "job_id": "klt-sim-0832a5b79c88",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-20T00:37:05Z",
+      "results": [
+        {
+          "tag": "por_raw_edge_r1000_w0.0002_e1em05",
+          "job_id": "klt-sim-0c3dd9ee08c3",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    }
+  ],
+  "retries": [
+    {
+      "at_utc": "2026-12-20T00:22:40Z",
+      "capacity_wait_s": 1800.0,
+      "results": [
+        {
+          "tag": "por_raw_cube_r30000_w2em05_e2em05",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-0832a5b79c88"
+        },
+        {
+          "tag": "por_raw_cube_r30000_w0.002_e2em05",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-3d59dc0674c3"
+        },
+        {
+          "tag": "por_raw_edge_r1000_w0.0002_e1em05",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-0c3dd9ee08c3"
+        }
+      ]
+    }
+  ]
+}
