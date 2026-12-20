@@ -1313,6 +1313,25 @@ class LaunchLedger(unittest.TestCase):
             JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
         self.assertIn("cost projection", str(cm.exception))
 
+    def test_a_fresh_submit_refuses_a_run_id_that_already_has_a_ledger(self):
+        JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        shutil.rmtree(self.td / "r1")  # a fresh host: the ledger is committed, the run directory is not
+        with self.assertRaises(SystemExit) as cm:
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.assertIn("already has a launch ledger", str(cm.exception))
+        self.assertIn("restore --run-id r1", str(cm.exception))
+        self.assertEqual(len([e for e in rb.ledger_read("r1") if e["event"] == "launched"]), 3)  # nothing was submitted again
+
+    def test_a_run_with_only_definitive_refusals_resumes_on_a_fresh_host(self):
+        base = {"tag": "control", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None, "event": "refused", "solver_variant": "reltol2e-4-klu",
+                "source": self.GI, "capacity_wait_s": 600, "refusal": {"code": "batch_no_capacity", "message": "x", "definitive": True}}
+        rb.ledger_append("r1", {**base, "job": "control__tt_-40c"})
+        self.assertFalse((self.td / "r1").exists())
+        rc, _ = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        meta = json.loads((self.td / "r1" / "run.json").read_text())  # rebuilt from the ledger although no receipt was restored
+        self.assertEqual((meta["run_id"], meta["solver_variant"]), ("r1", "reltol2e-4-klu"))
+
     def test_restore_brings_back_the_runs_committed_cost_projections(self):
         """A run directory rebuilt from the ledger lacks the pilot projection `--retry-failed` requires; the run's own record holds it."""
         JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only"])
@@ -2469,6 +2488,25 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__ss_27c", "control/control__tt_-40c"])  # a fresh host: no job.json anywhere
         self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()},
                          {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": False})
+
+    def test_a_legacy_refusal_is_definitive_only_on_its_own_evidence(self):
+        td = self._ledger_here()
+        base = {"tag": "control", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None, "event": "refused"}
+        rb.ledger_append("r1", {**base, "job": "control__tt_-40c", "refusal": {"code": None, "message": "{'code': 'batch_submit_failed'}"}})  # no flag, no pre-launch code
+        rb.ledger_append("r1", {**base, "job": "control__tt_27c", "refusal": {"code": None, "message": "error: batch_no_capacity (fleet full)"}})  # code only in the message
+        rb.ledger_append("r1", {**base, "job": "control__ss_27c", "refusal": {"code": "batch_no_capacity", "message": "x"}})
+        self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()},
+                         {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": False})
+        self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__tt_-40c"])
+
+    def test_matching_decks_do_not_claim_the_pdk_is_the_only_variable(self):
+        ds = {"record": "r", "n_jobs_matched": 1, "n_jobs": 1, "n_requests_matched": 1, "n_requests": 1, "all_match": True, "predecessor_simulation_commit": "c",
+              "live_tree_differences": [], "predecessor_toolchain": {"fleet_ngspice": "ngspice-46", "fleet_runner_klt": "0.5.0"}}
+        text = " ".join(rb.frozen_deck_lines(ds))
+        self.assertNotIn("is the only variable.", text)
+        self.assertIn("not shown to be the only one", text)
+        self.assertIn("ngspice-46", text)
+        self.assertIn("0.5.0", text)
 
     def test_adoption_checks_refusals_when_it_picks_the_deck_source(self):
         td = self._ledger_here()

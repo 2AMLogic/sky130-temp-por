@@ -61,8 +61,8 @@ a predecessor record's committed decks (``netlist-snapshots/<record-id>/``)
 byte-for-byte instead of netlisting this tree, each verified against the
 digests that record's runners reported and against the stimulus the
 manifest declares for the request today.  A PDK re-qualification holds the
-circuit at the predecessor's revision, so the runner-side PDK is the only
-variable; ``run.json`` and every launch-ledger event name the deck source, and
+circuit at the predecessor's revision (the decks, not the runner's ngspice or klt,
+are what is held constant); ``run.json`` and every launch-ledger event name the deck source, and
 ``restore`` / ``record`` read it back from there.  ``record --supersedes
 <record-id>`` maps the predecessor against this record point by point
 (``requalification``: verdict transitions and measured deltas).
@@ -568,6 +568,14 @@ def ledger_read(run_id: str) -> list[dict]:
     return out
 
 
+def refusal_definitive(refusal: dict) -> bool:
+    """Whether a ledger refusal turned the submit away before any job existed.  The stored flag decides; an event written before
+    the flag existed is definitive only when its own evidence (code, or the code in its message) names a pre-launch refusal."""
+    if "definitive" in refusal:
+        return refusal["definitive"] is True
+    return any(c in REFUSED_BEFORE_LAUNCH for c in [refusal.get("code"), *(c for c in REFUSED_BEFORE_LAUNCH if c in str(refusal.get("message") or ""))])
+
+
 def ledger_jobs(run_id: str) -> dict:
     """Fold a run's ledger into one row per declared job (keyed ``<tag>/<job>``).
 
@@ -603,7 +611,7 @@ def ledger_jobs(run_id: str) -> dict:
         # an event written before the flag existed reads as definitive.
         newest = max(last, key=lambda e: e["seq"]) if last else None
         s["uncertain"] = bool(newest and newest["event"] == "refused" and newest.get("submit_mode") == "submit-only"
-                              and (newest.get("refusal") or {}).get("definitive", True) is False)
+                              and not refusal_definitive(newest.get("refusal") or {}))
         # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
         # batch_job_interrupted, after --reattach) or only the fleet's status (collect's job_status probe) records it
         col = (s.get("collected", {}).get(fid) or [None])[-1] if fid else None
@@ -835,7 +843,8 @@ def restore_run(run_id: str, run_dir: Path, man: dict, variant_key: str, pdk=Non
     ``restore_cost_projections``: the run's committed pilot cost projections."""
     plan = restore_needed(run_id, run_dir, man, variant_key)
     if not plan:
-        res = {"created": [], "events": len(ledger_read(run_id)), "run_json": None}
+        # nothing to rebuild (e.g. only refusals): run.json still comes from the ledger so `run --retry-failed` can continue the run
+        res = {"created": [], "events": len(ledger_read(run_id)), "run_json": _run_json_from_ledger(run_id, run_dir, man, variant_key)}
     else:
         # a frozen deck is read from its snapshot; only a run netlisted from this tree needs xschem and the PDK here
         live = any(not is_frozen(ev.get("deck_source")) for *_, ev in plan)
@@ -969,6 +978,10 @@ def cmd_run(args) -> int:
     # create=False: the run directory is created below, once the request selection is validated
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None, create=False)
+    if not args.retry_failed and ledger_path(run_id).is_file():
+        raise SystemExit(f"run {run_id} already has a launch ledger ({_rel(ledger_path(run_id))}): another host (or an earlier session) submitted it. "
+                         f"Restore and resume it (`restore --run-id {run_id}`, then `collect` / `run --retry-failed`); a fresh submit under the same run id "
+                         "could launch a different deck beside a job that is still in flight")
     meta = None
     if args.retry_failed:
         meta = json.loads((run_dir / "run.json").read_text())
@@ -2023,6 +2036,7 @@ def deck_provenance(source: dict | None, requests: list[dict], gi: dict) -> dict
             "requests": rows, "n_requests": len(rows), "n_requests_matched": sum(r["matches"] for r in rows.values()),
             "n_jobs": len(all_jobs), "n_jobs_matched": sum(j["matches_predecessor"] for j in all_jobs),
             "all_match": bool(rows) and all(r["matches"] for r in rows.values()),
+            "predecessor_toolchain": {"fleet_ngspice": (rec.get("tools") or {}).get("fleet_ngspice"), "fleet_runner_klt": (rec.get("tools") or {}).get("fleet_runner_klt")},
             "live_tree_differences": deck_drift((rec.get("run_source") or {}).get("sha_full"), gi.get("sha_full"))}
 
 
@@ -2030,6 +2044,9 @@ def frozen_deck_lines(ds: dict) -> list[str]:
     """The record's ``Decks (frozen)`` bullet: what was submitted, how it was verified, and what differs in the live tree."""
     diffs = ds.get("live_tree_differences")
     tail = "identical" if diffs == [] else (", ".join(f"`{x}`" for x in diffs) if diffs else "not determinable")
+    tc = ds.get("predecessor_toolchain") or {}
+    toolchain = (f" Toolchain: the deck hashes say nothing about the runner's tools; the predecessor ran on ngspice `{tc.get('fleet_ngspice')}` / runner klt "
+                 f"`{tc.get('fleet_runner_klt')}`, and this record's own versions are on its Fleet runner line -- any difference between them is a variable beside the PDK pin.")
     if not ds.get("all_match"):  # verification failed or is missing: claim only what was verified, never that the PDK was the sole variable
         bad = sorted(f"{t}/{j}" for t, r in (ds.get("requests") or {}).items() for j, v in r["jobs"].items() if not v["matches_predecessor"])
         return [f"- **Decks (frozen)**: the jobs were submitted from the committed snapshots of predecessor record `{ds['record']}` "
@@ -2037,14 +2054,14 @@ def frozen_deck_lines(ds: dict) -> list[str]:
                 f"{ds['n_requests_matched']} of {ds['n_requests']} request(s) carry a deck whose sha256 equals the digest that record's runner reported and came back "
                 f"in this run's own reports. Missing or conflicting evidence: {', '.join(bad) or 'no job'}. "
                 f"Deck inputs of this tree against the predecessor's simulation commit `{ds['predecessor_simulation_commit']}`: {tail}. "
-                "That the runner-side PDK is the only variable is NOT established by this record."]
+                "That the runner-side PDK is the only variable is NOT established by this record." + toolchain]
     return [f"- **Decks (frozen)**: every job submitted the committed deck of predecessor record `{ds['record']}` "
             f"(`netlist-snapshots/{ds['record']}/<tag>.netlist.spice`) byte-for-byte: {ds['n_jobs_matched']} of {ds['n_jobs']} job(s) over "
             f"{ds['n_requests_matched']} of {ds['n_requests']} request(s) carry a deck whose sha256 equals the digest that record's runner "
             "reported, and the same digest came back in this run's own reports; nothing was netlisted from this tree (no xschem, no live DUT). "
             f"Deck inputs of this tree against the predecessor's simulation commit `{ds['predecessor_simulation_commit']}`: {tail} -- the live "
-            "design and pin have moved on since the predecessor ran; this record holds the circuit at the predecessor's revision, so the "
-            "runner-side PDK is the only variable."]
+            "design and pin have moved on since the predecessor ran. What the hashes establish is that the decks are the predecessor's, byte for byte; "
+            "the runner-side PDK pin is the variable this re-qualification changes, and it is not shown to be the only one." + toolchain]
 
 
 # --------------------------------------------------------------------------
@@ -2292,10 +2309,10 @@ def render_requalification_md(rq: dict) -> list[str]:
         d = hc.get("decks")
         decks = ("decks netlisted from this tree, not frozen from the predecessor" if d is None else
                  f"decks frozen from the predecessor's committed snapshots, {d['n_jobs_matched']} of {d['n_jobs']} job(s) byte-identical"
-                 + ("" if d.get("all_match") else "; deck verification NOT satisfied, so the PDK being the only variable is not established")
+                 + ("; the runner's ngspice and klt versions are not held constant by the deck check" if d.get("all_match") else "; deck verification NOT satisfied, so the PDK being the only variable is not established")
                  if d["frozen_from"] == p["record_id"] else
                  f"decks frozen from record `{d['frozen_from']}`, NOT the predecessor: {d['n_jobs_matched']} of {d['n_jobs']} job(s) carry the "
-                 f"deck digest of `{d['frozen_from']}`; the PDK is the only variable only to the extent that record's decks equal the predecessor's"
+                 f"deck digest of `{d['frozen_from']}`; the decks match the predecessor's only to the extent that record's do; the runner's ngspice and klt versions are not held constant by the deck check"
                  + ("" if d.get("all_match") else " (deck verification NOT satisfied)"))
         sec = hc.get("manifest_sections_identical")
         same = None if sec is None else [k for k in MANIFEST_SECTIONS if sec.get(k)]

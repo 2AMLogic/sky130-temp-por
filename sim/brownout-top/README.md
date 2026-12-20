@@ -325,7 +325,7 @@ the record. The default-deck record is never edited. The new record names it as
 
 `sim/pdk.json` was re-pinned for #188. A record cited as evidence under the
 old pin is re-qualified by re-running **the same decks** under the new one, so
-the runner-side PDK is the only variable. That is not what netlisting this
+the runner-side PDK is the variable under test (the decks are held constant; the runner's ngspice and klt versions are not, and each record states its own). That is not what netlisting this
 tree does: the live design has moved on since the predecessor ran (the #455
 `bias_core` OK-detector fix changed `design/netlist/`), so a deck regenerated
 here would put a different circuit under the comparison.
