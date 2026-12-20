@@ -645,16 +645,18 @@ def ledger_jobs(run_id: str) -> dict:
         # definitive when its own evidence names a pre-launch refusal.
         def settled(r: dict) -> bool:
             before = {e.get("fleet_job_id") for e in s["launches"] if e["seq"] < r["seq"]}
-            if any(e["seq"] > r["seq"] for e in s.get("adopted", [])):
-                return True
-            # an abandonment settles the lost attempt only when the abandoned job's own upload time (``launched_at``, from the
-            # uploaded-inputs index) is no earlier than that attempt began: the inputs establish a job's deck and corners, not
-            # which submission it answers, so an older matching upload (or one with no upload time) leaves the attempt pending
+            # a resolution (an adoption or an abandonment of a fleet job the ledger had not seen when the refusal was recorded) settles the
+            # lost attempt only when that job's own upload time (``launched_at``, from the uploaded-inputs index) falls inside the attempt:
+            # no earlier than it began and no later than the refusal that recorded the lost response.  The inputs establish a job's deck
+            # and corners, not which submission it answers, so an older matching upload, a later one, or one with no upload time leaves
+            # the attempt pending
             began = _parse_utc(r.get("attempt_started_utc")) or max(
                 filter(None, (_parse_utc(e["at_utc"]) for e in s["events"] if e["seq"] < r["seq"])), default=None)
-            for fid_, e in s.get("abandoned", {}).items():
+            ended = _parse_utc(r.get("at_utc"))
+            for e in [*s.get("adopted", []), *s.get("abandoned", {}).values()]:
                 up = _parse_utc(e.get("launched_at"))
-                if e["seq"] > r["seq"] and fid_ not in before and up is not None and (began is None or up >= began):
+                if (e["seq"] > r["seq"] and e.get("fleet_job_id") not in before and up is not None
+                        and (began is None or up >= began) and (ended is None or up <= ended)):
                     return True
             return False
         s["uncertain"] = any(e.get("submit_mode") == "submit-only" and not refusal_definitive(e.get("refusal") or {}) and not settled(e)
@@ -1000,12 +1002,16 @@ def pending_launches(run_id: str, run_dir: Path) -> list[str]:
     nothing is in flight for them); the launch ledger adds the ones another host launched, unless a report
     for that job has arrived here since.
     """
-    pending = [str(p.parent.relative_to(run_dir)) for p in launched_receipts(run_dir)
-               if not refused_launch(p.parent) and not (p.parent / "report.json").is_file()]
+    standing = ledger_jobs(run_id)
+    # a receipt that names no fleet job is a lost or refused submit; once the ledger resolves that attempt (an abandonment or an adoption
+    # bound to it) the receipt is history, so the ledger alone decides and a retry may submit the job again
+    pending = [k for p in launched_receipts(run_dir) for k in [str(p.parent.relative_to(run_dir))]
+               if not refused_launch(p.parent) and not (p.parent / "report.json").is_file()
+               and not (k in standing and not (_receipt_body(p.parent, "job.json") or {}).get("job_id") and not standing[k]["uncertain"])]
     # An uncertain submit (the fleet may hold a job whose launch response was lost) is resolved only by a later adoption or
     # abandonment in the ledger, never by a report.json on disk or another attempt's refusal.  A launched job is collected only
     # by a report that names ITS fleet job: a report left by an earlier attempt of the same job does not count.
-    return sorted(set(pending) | {k for k, s in ledger_jobs(run_id).items()
+    return sorted(set(pending) | {k for k, s in standing.items()
                                   if s["uncertain"] or (s["pending"] and not report_of_job(run_dir / k / "report.json", s["fleet_job_id"]))})
 
 
