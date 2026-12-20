@@ -228,6 +228,24 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test", *flags]), 0)
         return json.loads(next((self.root / "records").glob("*.json")).read_text())
 
+    def test_each_split_is_dated_by_its_own_submit_not_the_campaign_start(self):
+        ticks = iter(range(100))
+
+        class Clock(rs.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return rs.datetime(2026, 12, 19, 22, 3, next(ticks), tzinfo=tz)
+
+        with patch.object(rs, "datetime", Clock):
+            self.start_pair()
+        meta = json.loads(self.meta_path.read_text())
+        times = meta["submit_times"]
+        self.assertEqual(len(times), len(set(times.values())))  # every split has its own time
+        self.assertEqual(len(times), 10)  # 2 variants x 5 processes, each recorded when its own lock was taken
+        for k, t in times.items():
+            variant, _, proc = k.partition("/split-")
+            self.assertEqual(rs._split_submitted_utc(meta, k, proc), t)
+
     def test_a_record_made_with_variant_replays_its_selected_split(self):
         self.start_pair()
         with patch.object(rs.cr, "REPO_ROOT", self.root), patch.object(rs.rc, "REPO_ROOT", self.root):
@@ -492,7 +510,8 @@ class SplitCampaign(unittest.TestCase):
         meta = json.loads(asm_meta.read_text())
         meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:55:43Z"
         meta["retries"].append({"at_utc": "2026-12-20T09:00:00Z", "capacity_wait_s": 600, "split_process": True,
-                                "processes": ["fs"], "keys": [key]})  # no `results`: the batch never finished
+                                "processes": ["fs"], "keys": [key]})
+        meta.setdefault("submit_times", {})[key] = "2026-12-20T09:00:00Z"  # no `results`: the batch never finished
         asm_meta.write_text(json.dumps(meta))
         rs.sim_common._archive_attempt(d)
         if outcome == "ok":
@@ -561,7 +580,7 @@ class SplitCampaign(unittest.TestCase):
     def test_a_successful_retry_of_an_assembled_split_names_its_own_job_and_time(self):
         key, d = self.assembled_fs_with_failed_attach()
         meta = self.retry_assembled("ok")
-        at = meta["retries"][-1]["at_utc"]
+        at = meta["submit_times"][key]
         self.assertEqual(meta["assembled"]["jobs"][key], "job-B")
         self.assertEqual(meta["assembled"]["submitted_utc"][key], at)
         self.assertNotIn(key, meta["assembled"].get("job_records") or {})  # job-B is in no source record
@@ -1548,7 +1567,8 @@ class AssembledRecovery(unittest.TestCase):
         key = "trtol7/split-fs"
         sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
         sm = json.loads((sib / "run.json").read_text())
-        sm["started_utc"] = "2026-12-20T04:03:13Z"  # job B's own submission time
+        sm["started_utc"] = "2026-12-20T04:03:13Z"
+        sm["submit_times"] = {key: "2026-12-20T04:03:13Z"}  # job B's own submission time (per-split receipt)
         (sib / "run.json").write_text(json.dumps(sm))
         self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
         d = self.build / "rec" / key / "iq-total" / tag
@@ -1592,7 +1612,8 @@ class AssembledRecovery(unittest.TestCase):
         key = "trtol7/split-fs"
         sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
         sm = json.loads((sib / "run.json").read_text())
-        sm["started_utc"] = "2026-12-20T04:03:13Z"  # job B's own submission time
+        sm["started_utc"] = "2026-12-20T04:03:13Z"
+        sm["submit_times"] = {key: "2026-12-20T04:03:13Z"}  # job B's own submission time (per-split receipt)
         (sib / "run.json").write_text(json.dumps(sm))
         self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
         d = self.build / "rec" / key / "iq-total" / tag
@@ -1887,7 +1908,8 @@ class AssembledRecovery(unittest.TestCase):
 
     def test_assembly_dates_itself_and_each_split_by_its_own_submission_not_the_predecessors_write_time(self):
         self.pred["variant_sources"] = {"baseline": {"started_utc": "2026-12-19T20:00:00Z", "retries": [
-            {"at_utc": "2026-12-19T21:00:00Z", "processes": ["fs"], "keys": ["baseline/split-fs"]}]}}
+            {"at_utc": "2026-12-19T21:00:00Z", "processes": ["fs"], "keys": ["baseline/split-fs"]}],
+            "split_submitted_utc": {"ff": "2026-12-19T20:00:00Z", "fs": "2026-12-19T21:00:00Z"}}}
         self.pred_path.write_text(json.dumps(self.pred))
         self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
         meta = self.meta()
@@ -2927,7 +2949,7 @@ class AssembledRecovery(unittest.TestCase):
     def test_a_refusal_that_replaces_a_failed_collection_carries_neither_its_time_nor_a_generic_history_row(self):
         key = "trtol7/split-fs"
         fs = ["--variant", "trtol7", "--process", "fs"]
-        self.pred["variant_sources"] = {"trtol7": {"started_utc": "2026-12-19T20:00:00Z"}}
+        self.pred["variant_sources"] = {"trtol7": {"started_utc": "2026-12-19T20:00:00Z", "split_submitted_utc": {"fs": "2026-12-19T20:00:00Z"}}}
         self.pred_path.write_text(json.dumps(self.pred))
         a, b = self.exit1_attach()
         with a, b:
@@ -3130,12 +3152,14 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual({s["submitted_utc"] for s in splits}, {None})  # unknown, never 2026-12-19T21:24:41Z
 
     def test_a_retry_dates_only_the_variant_and_process_it_named(self):
-        src = {"started_utc": "08:03:42Z", "retries": [{"at_utc": "08:03:43Z", "processes": ["fs"], "keys": ["trap50/split-fs"]}]}
-        self.assertEqual(rs._split_submitted_utc(src, "trap50/split-fs", "fs"), "08:03:43Z")
+        src = {"started_utc": "08:03:42Z", "retries": [{"at_utc": "08:03:43Z", "processes": ["fs"], "keys": ["trap50/split-fs"]}],
+               "submit_times": {"trap50/split-fs": "08:03:44Z", "baseline/split-fs": "08:03:42Z"}}
+        self.assertEqual(rs._split_submitted_utc(src, "trap50/split-fs", "fs"), "08:03:44Z")
         self.assertEqual(rs._split_submitted_utc(src, "baseline/split-fs", "fs"), "08:03:42Z")
-        old = {"started_utc": "08:03:42Z", "retries": [{"at_utc": "08:03:43Z", "processes": ["fs"]}]}  # no variant identity kept
+        # no per-split receipt: the campaign's or a retry's shared time would predate the split's own submit call -> unknown
+        old = {"started_utc": "08:03:42Z", "retries": [{"at_utc": "08:03:43Z", "processes": ["fs"]}]}
         self.assertIsNone(rs._split_submitted_utc(old, "baseline/split-fs", "fs"))
-        self.assertEqual(rs._split_submitted_utc(old, "baseline/split-tt", "tt"), "08:03:42Z")
+        self.assertIsNone(rs._split_submitted_utc(old, "baseline/split-tt", "tt"))
 
     def test_supersession_compares_a_predecessor_that_predates_fresh_variants(self):
         # the original E12 record lists its runs under `variants` only (review of #711)
@@ -3147,6 +3171,18 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(out["per_variant"]["trtol7"]["graded_in_both"], 1)
         self.assertEqual([x["id"] for x in out["recovered"]], ["b"])
         self.assertEqual([(x["id"], x["from"], x["to"]) for x in out["verdict_changes"]], [("a", "ok", "non-physical-branch")])
+
+    def test_a_json_only_run_that_names_a_predecessor_still_gets_the_delta(self):
+        # no assembly, no rawfile-graded point: the comparison must still be computed and rendered (review of #711)
+        old = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}
+        new = {"a": pt("ok", 2.2e-5), "b": pt("ok", 2.0e-5)}
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old}}))
+        per = {"trtol7": {"points": new}}
+        rec = rs.recovery_fields({}, per, ["trtol7"], None, "pred-solver-sensitivity", 0.01)
+        self.assertEqual([x["id"] for x in rec["supersession"]["beyond_tolerance"]], ["a"])
+        self.assertIn("| trtol7 | 2 | 2 | 2 | 2 | 1.00e-01 |", "\n".join(rs.recovery_lines(rec)))
+        self.assertIsNone(rs.recovery_fields({}, per, ["trtol7"], None, None, 0.01))  # no predecessor named: nothing to report
 
     def test_supersession_max_rel_diff_is_unavailable_when_no_current_pair_qualifies(self):
         old = {"a": pt("nonconverged", reason="x"), "b": pt("unsettled", 2.0e-5)}

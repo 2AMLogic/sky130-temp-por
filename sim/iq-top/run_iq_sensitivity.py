@@ -918,6 +918,9 @@ def _run(args, locks: contextlib.ExitStack) -> int:
             # the request that actually ran is the split's one authoritative declaration: the plan keeps only work that
             # never started, or a replay would find a retry at another wait contradicting its own planned hash
             meta.setdefault("expected_hashes", {})[key] = meta["hashes"][key]
+            # this split's own submission time (its lock is held, the klt launch follows): never the campaign's or the
+            # retry's shared start, which predates every later submit (review of #711)
+            meta.setdefault("submit_times", {})[key] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             if retry is not None:
                 retry["keys"] = sorted({*retry["keys"], key})
                 retry["processes"] = list(dict.fromkeys([*retry["processes"], pr]))
@@ -949,7 +952,7 @@ def _run(args, locks: contextlib.ExitStack) -> int:
                 if request_key(n, pr) not in retry["keys"]:
                     continue  # its submit lock was refused: nothing in that split changed, the job map stays as it was
                 _follow_retry_in_job_map(asm, run_dir, run_dir / request_key(n, pr) / STATE / sim_common.rate_tag(rate),
-                                         request_key(n, pr), retry["at_utc"])
+                                         request_key(n, pr), (meta.get("submit_times") or {}).get(request_key(n, pr)))
     else:
         meta["submit_results"] = results
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
@@ -957,7 +960,7 @@ def _run(args, locks: contextlib.ExitStack) -> int:
     return 0
 
 
-def _follow_retry_in_job_map(asm: dict, run_dir: Path, d: Path, key: str, retry_at: str) -> None:
+def _follow_retry_in_job_map(asm: dict, run_dir: Path, d: Path, key: str, retry_at: str | None) -> None:
     """Make an assembled run's job map name what split ``key``'s directory holds after a retry: the job the retry got
     (its report's, else its launch receipt's) with the retry's own submission time, or none after a refusal or a client
     timeout -- never the superseded job and never its submission time.  A job the directory still holds is the one
@@ -1021,7 +1024,7 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
             latest[key] = r
     for key, r in sorted(latest.items()):
         if "results" not in r and (run_dir / key / STATE / tag).is_dir():
-            _follow_retry_in_job_map(asm, run_dir, run_dir / key / STATE / tag, key, r["at_utc"])
+            _follow_retry_in_job_map(asm, run_dir, run_dir / key / STATE / tag, key, (meta.get("submit_times") or {}).get(key))
     return meta
 
 
@@ -1746,6 +1749,8 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
             "run_id": args.run_id,
             "capacity_wait_s": meta.get("capacity_wait_s"),
             "started_utc": meta.get("started_utc"),
+            "split_submitted_utc": {k.partition("/split-")[2] if "/split-" in k else k: v for k, v in sorted((meta.get("submit_times") or {}).items())
+                                    if k.partition("/split-")[0] == n},
             **_assembly_source_fields(meta, n),
             # every later submit into this run directory (a retry or a split), so the assembly is reproducible
             "retries": [{"at_utc": r.get("at_utc"), "capacity_wait_s": r.get("capacity_wait_s"), "processes": r.get("processes"), "keys": r.get("keys")}
@@ -1942,7 +1947,10 @@ def recovery_fields(meta: dict, per_fresh: dict, fresh_names: list[str], raw_che
     raw_graded = [x for x in raw_points if x["i_total_a"] is not None and x["raw_sha256"]]
     raw_rejected = [x for x in raw_points if x not in raw_graded]
     assembled = meta.get("assembled")
-    if not assembled and not raw_points:
+    # A named, comparable predecessor is always compared: a fresh JSON-only run re-collected by an equivalent fleet job
+    # supersedes it just as an assembled or rawfile-graded one does (review of #711).
+    supersession = supersession_fields(supersedes, per_fresh, fresh_names, tol)
+    if not assembled and not raw_points and not supersession:
         return None
     eq = None
     if raw_check:
@@ -1954,7 +1962,7 @@ def recovery_fields(meta: dict, per_fresh: dict, fresh_names: list[str], raw_che
     return {"assembled": assembled, "raw_graded": raw_graded, "raw_rejected": raw_rejected, "raw_equivalence": eq,
             "raw_equivalence_checked": raw_check is not None,
             "raw_conversion": {"rawfile_points": len(raw_points), "waveform_too_large": too_large},
-            "supersession": supersession_fields(supersedes, per_fresh, fresh_names, tol)}
+            "supersession": supersession}
 
 
 def raw_equivalence_statement(rec: dict) -> str:
@@ -2270,19 +2278,15 @@ def _split_submitted_utc(source: dict | None, key: str, process: str) -> str | N
     """When a split's fleet job was submitted, from the source that submitted it; None when that source does not say.
 
     `source` is a fresh-variant `variant_sources` entry or a run.json: an assembled one carries each split's own
-    submission time; a submitting run has its start and the later submits (`retries`) that named the process."""
+    submission time; a submitting run carries the time each split's lock was taken (`submit_times`)."""
     src = source or {}
     asm = src.get("assembled") or {}
-    given = (asm.get("submitted_utc") or src.get("split_submitted_utc") or {})
+    given = (asm.get("submitted_utc") or src.get("split_submitted_utc") or src.get("submit_times") or {})
     if key in given or process in given:
         return given.get(key, given.get(process))
-    for r in reversed(src.get("retries") or []):
-        if r.get("keys") is not None:
-            if key in r["keys"]:
-                return r.get("at_utc")
-        elif process in (r.get("processes") or []):
-            return None  # an older retry names only the process: which variant it resubmitted is ambiguous, so unknown
-    return None if asm or src.get("assembled_utc") else src.get("started_utc")
+    # No per-split receipt: the campaign's or a retry's shared start would date a queued split before its own submit
+    # call began, so an older job that has neither is unknown.
+    return None
 
 
 def _record_legacy_map(rec: dict, key: str, variant: str, legacy: bool) -> dict[str, str]:
