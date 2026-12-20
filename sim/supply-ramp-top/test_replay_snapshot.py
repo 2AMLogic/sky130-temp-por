@@ -437,5 +437,57 @@ class FrozenInputsTest(unittest.TestCase):
         self.assertEqual(diag.undeclared_cases(ids + ["gone__base__r1"], man), ["gone__base__r1"])
 
 
+class ReportDeckIdentityTest(unittest.TestCase):
+    """A fleet report names the deck it simulated; a report filed over another deck must not be published."""
+
+    def _dir(self, tmp, deck_text, report_deck_text, role="netlist"):
+        import hashlib
+        d = Path(tmp)
+        (d / "netlist.spice").write_text(deck_text)
+        h = "sha256:" + hashlib.sha256(report_deck_text.encode()).hexdigest()
+        (d / "report.json").write_text(json.dumps({"corners": [], "provenance": {"input": {"content_hash": h, "role": role}}}))
+        return d
+
+    def test_a_matching_report_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(diag.sim_common.report_deck_mismatch(self._dir(tmp, deck(5000), deck(5000))))
+
+    def test_a_same_case_deck_of_another_circuit_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self._dir(tmp, deck(5000, "L=20 W=0.5"), deck(5000, "L=20 W=0.42"))
+            self.assertIn("prepared deck", diag.sim_common.report_deck_mismatch(d))
+
+    def test_a_report_of_another_rate_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNotNone(diag.sim_common.report_deck_mismatch(self._dir(tmp, deck(500), deck(1000))))
+
+    def test_nothing_to_compare_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            self.assertIsNone(diag.sim_common.report_deck_mismatch(d))
+            (d / "netlist.spice").write_text("x")
+            (d / "report.json").write_text(json.dumps({"error": {"message": "refused"}}))
+            self.assertIsNone(diag.sim_common.report_deck_mismatch(d))
+
+
+class ReplayProvenanceTest(unittest.TestCase):
+    """The replay prose follows what was observed, not what a successful run would have shown."""
+
+    def _rec(self, klt, ngspice):
+        decks = {"v": {"xmn1": "L=25", "live_build": {"identical": True}}}
+        return {"archived_netlist_replay": {"decks": decks, "replayed_decks_match_snapshot": True},
+                "experiment": {"archived_netlist": {"snapshot": "s", "snapshot_record": "r", "live_testbench_not_netlisted": "tb", "live_dut_not_spliced": "dut"}},
+                "tools": {"fleet_runner_klt": klt, "fleet_ngspice": ngspice}}
+
+    def test_an_all_refused_run_does_not_claim_the_toolchain_changed(self):
+        text = campaign.replay_netlist_lines(self._rec("unknown", "unknown"))[0]
+        self.assertNotIn("toolchain also changed", text)
+        self.assertNotIn("may also differ", text)
+        self.assertIn("not observed", text)
+
+    def test_an_observed_toolchain_is_compared(self):
+        self.assertIn("may also differ", campaign.replay_netlist_lines(self._rec("0.9.2", "ngspice-44"))[0])
+
+
 if __name__ == "__main__":
     unittest.main()

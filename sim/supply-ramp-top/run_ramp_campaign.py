@@ -654,8 +654,14 @@ def replay_netlist_lines(rec: dict) -> list[str]:
         vs_live = "none can be built live today (" + decks[tags[0]]["live_build"]["live_build_error"] + ")"
     else:
         vs_live = "; ".join(f"{t}: {replay_summary(d)}" for t, d in decks.items())
+    t = rec["tools"]
+    observed = "unknown" not in (t.get("fleet_runner_klt"), t.get("fleet_ngspice"))
+    toolchain_clause = (
+        "the open_pdks pin is NOT the only variable: the runner toolchain may also differ (see **Fleet runner** below for this record's klt/ngspice against the predecessor's)"
+        if observed else
+        "the runner toolchain was not observed (no request returned a report), so this record does not state whether it differs from the predecessor's")
     return [
-        f"- **Netlist source**: archived netlist snapshot `{ar['snapshot']}` -- the superseded record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then), resubmitted byte-for-byte; the deck bytes are therefore unchanged vs the predecessor, but the open_pdks pin is NOT the only variable: the runner toolchain also changed (see **Fleet runner** below for this record's klt/ngspice against the predecessor's). The live testbench `{ar['live_testbench_not_netlisted']}` and live DUT export `{ar['live_dut_not_spliced']}` are compared against (\"vs a live build today\") but are not what the fleet executed",
+        f"- **Netlist source**: archived netlist snapshot `{ar['snapshot']}` -- the superseded record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then), resubmitted byte-for-byte; the deck bytes are therefore unchanged vs the predecessor, but {toolchain_clause}. The live testbench `{ar['live_testbench_not_netlisted']}` and live DUT export `{ar['live_dut_not_spliced']}` are compared against (\"vs a live build today\") but are not what the fleet executed",
         f"- **Deck actually run**: `{decks[tags[0]]['xmn1']}`; the deck submitted for every request matches its snapshot bytes: {rp['replayed_decks_match_snapshot']}; vs a live build today: {vs_live}",
     ]
 
@@ -797,6 +803,10 @@ def cmd_record(args) -> int:
         corners_dir = evidence_store.stage_dir_for(SLUG, record_id)  # git-ignored scratch; stored below
         snap_dir = HERE / "netlist-snapshots" / record_id
         sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(SLUG, record_id)))
+        bad_rep = {f"{variant}/{rate_tag(r)}": why for r, _ in all_rates(man)
+                   if (why := sim_common.report_deck_mismatch(run_dir / variant / rate_tag(r)))}
+        if bad_rep:
+            raise SystemExit(f"refusing to publish: fleet report(s) for {variant} do not match the prepared decks, nothing published: {bad_rep}")
         if replay:
             bad = [d["path"] for tag, d in replay["decks"][variant].items()
                    if not (run_dir / variant / tag / "netlist.spice").is_file()
@@ -872,7 +882,7 @@ def cmd_record(args) -> int:
         if replay:
             experiment["provenance_source"] = (
                 f"archived netlist snapshot {replay['snapshot_dir']} (record {replay['source_record']}); "
-                f"the live testbench {TB_REL} was not netlisted into the submitted decks (host xschem netlisted it only for the local cross-check)")
+                f"the live testbench {TB_REL} was not netlisted into the submitted decks (host xschem netlisted it only to compute the 'vs a live build today' deck comparison; a replay cross-check reads the frozen deck)")
             experiment["archived_netlist"] = {
                 "snapshot": replay["snapshot_dir"], "snapshot_record": replay["source_record"],
                 "live_testbench_not_netlisted": TB_REL,

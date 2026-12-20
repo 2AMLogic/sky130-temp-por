@@ -885,6 +885,11 @@ def cmd_record(args) -> int:
                 bad_opts[c["id"]] = why
     if bad_opts:
         raise SystemExit(f"refusing to record: prepared decks disagree with the manifest's solver options, nothing published: {bad_opts}")
+    # A fleet report names the deck it simulated; it must be the deck archived beside it, in both modes
+    # and for runs saved before input digests alike (the case-id/rate check above cannot see a circuit swap).
+    bad_rep = {c["id"]: why for c in matrix if (why := sim_common.report_deck_mismatch(run_dir / c["id"]))}
+    if bad_rep:
+        raise SystemExit(f"refusing to record: fleet reports do not match the prepared decks, nothing published: {bad_rep}")
     if snap:
         pts0 = man["reassert_diagnosis"]["points"]
         bad = {}
