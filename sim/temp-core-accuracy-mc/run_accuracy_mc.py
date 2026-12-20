@@ -1144,38 +1144,7 @@ def fleet_job_fields(remote):
             "runner_models_lib_sha256": remote.get("runner_models_lib_sha256")}
 
 
-def models_lib_evidence(prov):
-    """The evidence tail of the PDK sentence, about the model library the RUNNER loaded.
-
-    Rendered only from what the reports carried: how many jobs gave a runner-side library hash, how many
-    gave klt's runner-vs-client comparison, and the comparison outcome(s) observed.  A job with neither is
-    not described as having hashed or compared anything; with no job reporting either, the honest negative.
-    """
-    n, cmp_n, hash_n = prov["fleet_models_lib_jobs"], prov["fleet_models_lib_reporting"], prov.get("fleet_runner_models_lib_hash_reporting", 0)
-    if not cmp_n and not hash_n:
-        return "this record has no evidence on the runner's model library itself"
-    parts = []
-    if hash_n:
-        parts.append(f"{hash_n} of {n} fleet jobs reported the runner's own hash of the model library it loaded")
-    else:
-        parts.append(f"no fleet job reported a runner-side hash of the model library (0 of {n})")
-    if cmp_n:
-        parts.append(f"klt's runner-vs-client library comparison was reported on {cmp_n} of {n} fleet jobs: `{prov['fleet_models_lib_comparison']}`")
-    else:
-        parts.append(f"klt reported no runner-vs-client library comparison (0 of {n})")
-    return "; ".join(parts) + " (`runner_pdk`, `models_lib_comparison` and `runner_models_lib_sha256` per job in the twin)"
-
-
-def fleet_pdk_sentence(prov, tail):
-    """`sim_common.fleet_pdk_sentence()` for this runner's header lines.  The shared text says the only library hash a
-    report carries is the client-scope one; when the runners reported their own, that sentence would contradict the
-    evidence tail beside it, so it is narrowed to the report-level hash it describes."""
-    sent = sim_common.fleet_pdk_sentence(prov, tail, mid_sentence=True)
-    if prov.get("fleet_runner_models_lib_hash_reporting"):
-        shared = "and the only model-library hash a klt report carries (`environment.models_lib_sha256`) is client-scope"
-        assert shared in sent, "shared PIN_COMMIT_LIMIT wording changed"
-        sent = sent.replace(shared, "and the report-level hash (`environment.models_lib_sha256`) is client-scope")
-    return sent
+models_lib_evidence = sim_common.fleet_models_lib_evidence
 
 
 def observed_provenance(ents, pin):
@@ -1242,7 +1211,7 @@ def render_pdk_tools_lines(rec, pdk, prov, fleet):
         f"- **PDK**: {pdk.variant} @ open_pdks `{pdk.installed_commit}` ({sim_common.pin_state(pdk.matches_pin)}) on the host"
         f" that wrote this record, models `{pdk.pin['ngspice_lib']}` (`_mm` sections for"
         " mismatch); "
-        + fleet_pdk_sentence(prov, models_lib_evidence(prov)),
+        + sim_common.fleet_pdk_sentence(prov, models_lib_evidence(prov), mid_sentence=True),
         f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; fleet engine"
         f" {prov['fleet_engine']}{engine_note}; fleet jobs: {jobs}",
     ]
@@ -1623,7 +1592,7 @@ def render_compare_md(rec, graded, variant, guards, cmp_rows, head, pdk, prov):
          *([netlist_source_line(rec)] if rec.get("archived_netlist") else []),
          f"- **PDK**: {pdk.variant} @ open_pdks `{pdk.installed_commit}` ({sim_common.pin_state(pdk.matches_pin)}) on the host that wrote this record; "
          f"baseline and variant ran in ONE run (`{rec['run_id']}`); "
-         + fleet_pdk_sentence(prov, models_lib_evidence(prov))
+         + sim_common.fleet_pdk_sentence(prov, models_lib_evidence(prov), mid_sentence=True)
          + f" The 2026-10-11 record `{DR007_RECORD}` was made under `c6d73a3` and is NOT the baseline here.",
          f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; `batch.capacity_wait_s` {rec['capacity_wait_s']}; fleet engine {prov['fleet_engine']}",
          "- **Fleet jobs**: " + "; ".join(f"{n}/{t}[{k}]={j['job_id']}" for n, ft in rec["fleet"].items() for t, f in ft.items() for k, j in f["jobs"].items()),
