@@ -473,6 +473,22 @@ class SplitCampaign(unittest.TestCase):
         self.submit.assert_not_called()
         self.run_campaign("--retry-failed")  # the lock died with its holder: the retry is the normal recovery path
 
+    def test_a_record_of_a_missing_run_leaves_the_run_id_available(self):
+        with self.assertRaisesRegex(SystemExit, "no such run"):
+            rs.main(["record", "--run-id", "pair"])
+        self.assertFalse(self.rd.exists())  # the failed read created no lock directory
+        self.start_pair()  # the same ID still starts a run
+
+    def test_assembly_reads_its_source_run_under_the_source_campaign_lock(self):
+        self.start_pair()
+        self.with_job_ids("fs")
+        with rs.sim_common.run_lock(self.rd):  # an overlapping `run --retry-failed` owns the source run
+            for extra in ([],):
+                with self.assertRaises(SystemExit) as ctx:
+                    rs.main(["assemble", "--run-id", "asm", "--from-run", str(self.rd), *extra])
+                self.assertIn("nothing was changed", str(ctx.exception))
+        self.assertFalse((self.root / "asm").exists())  # nothing was reserved
+
     def test_the_recovery_summary_reads_a_splits_current_outcome_not_the_assembled_one(self):
         key = "baseline/split-fs"
         asm = {"at_utc": "t", "from_record": None, "jobs": {key: None},

@@ -2631,6 +2631,21 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
 
     def wanted(variant: str, process: str) -> bool:
         return (not recorded_variants or variant in recorded_variants) and cli_selected(variant, process)
+    # Each source run directory is read (run.json, split reports, receipts, inputs) under its own run lock, held until
+    # this command returns: an overlapping `run --retry-failed` on the source cannot change a split's job between the
+    # job read and the later reads of its time or the validation.  The run being continued is already owned above.
+    held = {(BUILD / args.run_id).resolve()} if existing is not None else set()
+    for r in args.from_run:
+        src_dir = Path(r).resolve()
+        if not (src_dir / "run.json").is_file():
+            raise SystemExit(f"--from-run {r}: no run.json there; nothing was changed")
+        if src_dir in held:
+            continue
+        try:
+            locks.enter_context(sim_common.run_lock(src_dir))
+        except sim_common.SubmitInFlight as err:
+            raise SystemExit(f"{src_dir.name}: {err}; nothing was changed") from None
+        held.add(src_dir)
     sources = (_splits_from_record(pred, snap_dir, wanted) if pred else []) + \
               [s for r in args.from_run for s in _splits_from_run(Path(r).resolve(), cli_selected)]
     # The hashes a split MUST reproduce: what the run being continued already holds, else the predecessor record's,
@@ -2991,6 +3006,8 @@ def cmd_record(args) -> int:
     """Record a run.  The run directory is owned (``sim_common.run_lock``) from the read of run.json through the
     snapshot of the split outputs, so an overlapping retry cannot change a job or its measurements between them."""
     evidence_store.preflight_or_exit()
+    if not (BUILD / args.run_id / "run.json").is_file():  # before the lock: taking it would create the missing directory
+        raise SystemExit(f"{args.run_id}: no such run (no run.json); nothing was recorded")
     with contextlib.ExitStack() as locks:
         try:
             locks.enter_context(sim_common.run_lock(BUILD / args.run_id))
