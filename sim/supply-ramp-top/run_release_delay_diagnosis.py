@@ -602,6 +602,20 @@ def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | No
     return None
 
 
+# klt's synthesized "unit never ran" corner codes (sim_remote._unrun_corner_report; batch_poll_timeout / batch_job_interrupted from
+# sim_batch._poll_timeout_corners): the corner entry is a placeholder with no runtime and no waveform, not evidence a simulation executed.
+UNRUN_CORNER_CODES = frozenset({"batch_poll_timeout", "batch_job_interrupted", "budget_exceeded", "orphaned", "lost_shard", "timeout_budget_unreachable"})
+
+
+def corner_executed(rep: dict) -> bool:
+    """True when the report carries a corner entry that is not a synthesized unrun placeholder.  A real simulator failure keeps its own
+    diagnostic codes and still establishes execution; a queued/timed-out/lost unit does not."""
+    corners = rep.get("corners") or []
+    if not corners:
+        return False
+    return not any((g or {}).get("code") in UNRUN_CORNER_CODES for c in corners for g in (c or {}).get("diagnostics") or [])
+
+
 def build_sha(c):
     return ((c or {}).get("engine_observed") or {}).get("binary_sha256")
 
@@ -652,7 +666,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     build = env.get("engine_build") or {}
     rec["klt_status"] = rep.get("status")
     rec["report_loaded"] = True  # a report was read: it is graded on its own identity evidence even if its top-level status is absent
-    rec["corner_read"] = bool(rep.get("corners"))  # a corner entry came back: the only evidence a corner executed (a report with none is not one)
+    rec["corner_read"] = corner_executed(rep)  # a real corner entry came back: the only evidence a corner executed (no corner, or an unrun placeholder, is not one)
     rec["corner_observed"] = corner_observed(rep)
     rec["engine_observed"] = {"version": env.get("engine_version"), "binary": s(str(env.get("ngspice_binary") or "")),
                      "binary_sha256": build.get("binary_sha256"), "version_banner": build.get("version_banner"),
@@ -972,6 +986,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                                              "release_delay_s": dr, "rel_vs_first_run": rel(dr, do), "ratio_vs_first_run": mult(dr, do),
                                              "waveform": waveform_identity(wave(r), wave(o)) if (wave(r) and wave(o)) else None,
                                              "engine_build_sha256": [build_sha(r), build_sha(o)],
+                                             "n_waveforms": sum(1 for x in (r, o) if wave(x)),  # members with a graded waveform, independent of whether a delay was measured
                                              "same_build": same_build(r, o),  # True = one executable ran both (a controlled repeat); False = the executable changed; None = not established
                                              "waveform_order": [cid, o["id"]]}
     sol = {}
@@ -1491,7 +1506,7 @@ def render_md(rec):
         how = "BIT-IDENTICAL" if wi.get("identical") else "differ" if wi else "not compared (no graded waveform pair)"
         xb = ""
         if "same_build" in v:  # archived records predate the field and keep their committed wording
-            st = build_status(v["engine_build_sha256"], v["same_build"], 2 if v.get("measured") else 0)
+            st = build_status(v["engine_build_sha256"], v["same_build"], v["n_waveforms"] if "n_waveforms" in v else 2 if v.get("measured") else 0)
             if st == "changed":
                 xb = (" [CROSS-BUILD: the two runs recorded different ngspice executables (" + " / ".join(str(h)[:12] if h else "unrecorded" for h in v["engine_build_sha256"])
                       + "); this is not a repeat of the same inputs on one build]")
@@ -1774,7 +1789,7 @@ def cmd_correct(args) -> int:
         rep = restored_report(c, arts, source_entries)
         env = rep.get("environment") or {}
         c["report_loaded"] = True
-        c["corner_read"] = bool(rep.get("corners"))
+        c["corner_read"] = corner_executed(rep)
         c["corner_observed"] = corner_observed(rep)
         c["klt_status"] = rep.get("status")
         c["fleet"] = sim_common.fleet_job_fields(rep) if (env.get("backend") or {}).get("resolved") == "batch" else None

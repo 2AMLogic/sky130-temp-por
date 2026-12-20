@@ -1045,6 +1045,41 @@ class RenderTest(unittest.TestCase):
         eng = rd.engine_summary(rd.sim_common.load_manifest(rd.MANIFEST), rec["cases"], {})
         self.assertEqual(eng["ng47"]["distinct_builds_observed"], 0)
 
+    def test_a_queued_or_timed_out_placeholder_corner_is_not_an_executed_simulation(self):
+        placeholder = {"status": "error", "runtime_s": 0, "diagnostics": [{"severity": "error", "code": "batch_poll_timeout", "message": "last state queued"}]}
+        self.assertFalse(rd.corner_executed({"corners": [placeholder]}))
+        self.assertFalse(rd.corner_executed({"corners": [{**placeholder, "diagnostics": [{"code": "batch_job_interrupted"}]}]}))
+        self.assertFalse(rd.corner_executed({"corners": []}))
+        self.assertFalse(rd.corner_executed({}))
+        failed = {"status": "error", "diagnostics": [{"severity": "error", "code": "simulator_failed"}]}
+        self.assertTrue(rd.corner_executed({"corners": [failed]}))  # an actual simulator failure still establishes execution
+        self.assertTrue(rd.corner_executed({"corners": [{"status": "pass", "diagnostics": []}]}))
+        rec = self.record()
+        cases = [c for c in rec["cases"] if c["id"] == "reproduce__new__ng47__base"]
+        for c in cases:
+            c["report_loaded"], c["corner_read"], c["klt_status"] = True, rd.corner_executed({"corners": [placeholder]}), "ok"
+            c["fleet"] = {"job_id": "job-queued"}
+        f = rd.run_facts(cases)
+        self.assertEqual(f["executed"], [])
+        self.assertEqual(f["no_corner"], ["reproduce__new__ng47__base"])
+        self.assertEqual(f["jobs"], ["job-queued"])  # the submission and job id are preserved
+
+    def test_a_completed_repeat_with_zero_releases_is_not_reported_as_never_run(self):
+        rec = self.record()
+        by = {c["id"]: c for c in rec["cases"]}
+        for cid in ("repeat__new__ng47__base", "reproduce__new__ng47__base"):
+            c = by[cid]
+            c["engine_observed"] = {"version": "47"}  # no binary hash
+            c["_wave"] = {"time": [0.0, 1.0], "n": [0.0, 1.0]}
+            c["check"] = {**c["check"], "release_delay_s": None, "resetn": {"t_release_s": None, "n_release": 0, "n_reassert": 0}}
+        md = self._recompute(rec)
+        v = rec["comparison"]["repeat"]["new__ng47"]
+        self.assertIsNone(v["release_delay_s"])  # zero releases: no delay
+        self.assertEqual(v["n_waveforms"], 2)  # both members still graded
+        line = next(l for l in md.splitlines() if l.startswith("- new / ng47") and "second run" in l)
+        self.assertNotIn("no graded pair ran", line)
+        self.assertIn("build identity unrecorded", line)
+
     def test_a_pin_pair_with_one_missing_hash_reports_an_unknown_executable(self):
         rec = self.record()
         by = {c["id"]: c for c in rec["cases"]}
