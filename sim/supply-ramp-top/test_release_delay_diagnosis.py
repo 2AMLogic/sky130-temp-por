@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Matrix, input-shape, comparison and attribution-rule tests for run_release_delay_diagnosis.py
+(issue #710). Stdlib only, no SPICE, no PDK, no fleet.
+
+Run: python3 -I sim/supply-ramp-top/test_release_delay_diagnosis.py
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_release_delay_diagnosis as rd  # noqa: E402
+
+PRED, SUCC = 0.003741605192464135, 0.004697676886760329
+
+
+def check(delay, physical=False, resolved=True, n_release=1, n_reassert=0):
+    return {"release_delay_s": delay, "resolution_ok": resolved, "ramp_ok": resolved, "n_samples": 3000,
+            "resetn": {"t_release_s": delay + 34e-6, "n_release": n_release, "n_reassert": n_reassert},
+            "por_raw": {"t_rise_mid_s": 40e-6, "n_rise": 2, "n_fall": 1},
+            "physical": {"ok": physical, "violations_after_t0": {} if physical else {"v(ptat)": {}}, "isup_end_a": 1e-5}}
+
+
+def cases_from(man, delays, physical=None):
+    out = []
+    for c in rd.build_matrix(man):
+        d = delays.get(c["id"])
+        rec = dict(c)
+        rec["check"] = None if d is None else check(d, physical=(physical or {}).get(c["id"], False))
+        rec["outcome"] = "NO JSON" if d is None else ("PASS" if rec["check"]["physical"]["ok"] else "FAIL")
+        out.append(rec)
+    return out
+
+
+class MatrixTest(unittest.TestCase):
+    def setUp(self):
+        self.man = rd.sim_common.load_manifest(rd.MANIFEST)
+        self.d = rd.block(self.man)
+        self.cases = rd.build_matrix(self.man)
+
+    def test_reproduce_cells_cross_both_pins_with_both_engines(self):
+        rep = [c for c in self.cases if c["role"] == "reproduce"]
+        self.assertEqual(sorted((c["pdk"], c["engine"], c["variant"]) for c in rep),
+                         sorted((*cell,) for cell in self.d["matrix"]["reproduce"]))
+        self.assertEqual({c["variant"] for c in rep}, {"base"})
+        self.assertEqual(len(rep), 4)
+        self.assertEqual(len({c["id"] for c in self.cases}), len(self.cases))
+
+    def test_solver_cells_cover_every_variant_on_every_declared_engine(self):
+        sol = [c for c in self.cases if c["role"] == "solver"]
+        engines = self.d["matrix"]["solver_engines"]
+        self.assertEqual(sorted((c["engine"], c["variant"]) for c in sol),
+                         sorted((e, v) for e in engines for v in self.d["solver_variants"] if v != "base"))
+        self.assertTrue(all(c["pdk"] == self.d["matrix"]["solver_pdk"] for c in sol))
+
+    def test_base_deck_is_the_frozen_deck_byte_for_byte(self):
+        base = rd.frozen_deck(self.man)
+        self.assertEqual(hashlib.sha1(b"blob %d\0" % len(base.encode()) + base.encode()).hexdigest(), self.d["frozen_deck_git_blob"])
+        for c in self.cases:
+            deck = rd.netlist_for(base, self.man, c)
+            spec = self.d["solver_variants"][c["variant"]]
+            if spec.get("options"):
+                lines = deck.split("\n")
+                self.assertEqual(lines[-1], "")
+                self.assertEqual(lines[-2], f".options {spec['options']}")
+                self.assertTrue(lines[-3].startswith(f"* ---- issue #710 diagnostic addition (case {c['id']})"))
+                self.assertEqual("\n".join(lines[:-3]) + "\n", base)
+                self.assertEqual(base.rstrip("\n") + "\n", base)
+            else:
+                self.assertEqual(deck, base)
+
+    def test_request_preserves_the_archived_window_and_measurement_cards(self):
+        archived = rd.frozen_request(self.man)
+        pt = self.d["point"]
+        for c in self.cases:
+            req = rd.request_for(self.man, c, archived)
+            self.assertEqual(req["corners"], {"process": [pt["process"]], "supply_v": {"vset": [pt["supply_v"]]}, "temperature_c": [pt["temperature_c"]]})
+            self.assertEqual(req["measurements"], archived["measurements"])
+            self.assertEqual(req["options"], archived["options"])
+            self.assertEqual(req["models"]["pdk_version"], self.d["pdks"][c["pdk"]]["open_pdks_commit"])
+            self.assertEqual(req["backend"], self.d["backend"])
+            self.assertNotIn("batch", req)
+            parts = req["analysis"]["args"].split()
+            self.assertEqual(parts[:3], archived["analysis"]["args"].split()[:3])
+            tmax = self.d["solver_variants"][c["variant"]].get("tmax_s")
+            self.assertEqual(parts[3], f"{tmax:.3g}" if tmax else archived["analysis"]["args"].split()[3])
+        self.assertEqual(archived["analysis"]["args"], "1u 0.01500726 0 5e-06")
+
+    def test_undeclared_cell_is_refused(self):
+        man = copy.deepcopy(self.man)
+        man[rd.KEY]["matrix"]["reproduce"].append(["old", "ng99", "base"])
+        with self.assertRaises(SystemExit):
+            rd.build_matrix(man)
+
+
+class RecordsTest(unittest.TestCase):
+    def setUp(self):
+        self.man = rd.sim_common.load_manifest(rd.MANIFEST)
+
+    def test_cross_record_ratio_is_computed_at_full_precision_and_is_beyond_the_band(self):
+        pred, succ = rd.record_point(self.man["release_delay_diagnosis"]["predecessor_record"], self.man), \
+            rd.record_point(self.man["release_delay_diagnosis"]["successor_record"], self.man)
+        self.assertEqual(pred["release_delay_s"], PRED)
+        self.assertEqual(succ["release_delay_s"], SUCC)
+        self.assertEqual(succ["release_delay_s"] / pred["release_delay_s"], 1.2555244728176536)
+        self.assertFalse(self.man["release_delay_diagnosis"]["band"][0] <= SUCC / PRED <= self.man["release_delay_diagnosis"]["band"][1])
+        self.assertEqual((pred["t_release_s"], succ["t_release_s"]), (0.003775985752356215, 0.004779394211654459))
+        self.assertEqual((pred["ngspice"], succ["ngspice"]), ("ngspice-46", "ngspice-47"))
+        self.assertFalse(pred["physical_ok"] or succ["physical_ok"])
+
+    def test_context_reads_the_neighbouring_rates_off_both_records(self):
+        ctx = rd.context_points(self.man)
+        self.assertEqual(list(ctx), ["r1e06", "r500000", "r100000"])
+        self.assertEqual(ctx["r500000"]["ratio_successor_over_predecessor"], 1.2555244728176536)
+        self.assertAlmostEqual(ctx["r1e06"]["ratio_successor_over_predecessor"], 1.0000235, places=6)
+        self.assertTrue(ctx["r100000"]["successor"]["physical_ok"])
+        self.assertFalse(ctx["r100000"]["predecessor"]["physical_ok"])
+
+
+class AttributionTest(unittest.TestCase):
+    def setUp(self):
+        self.man = rd.sim_common.load_manifest(rd.MANIFEST)
+        self.pred = {"release_delay_s": PRED, "t_release_s": PRED + 34e-6}
+        self.succ = {"release_delay_s": SUCC, "t_release_s": SUCC + 82e-6}
+
+    def run_compare(self, delays, physical=None):
+        cases = cases_from(self.man, delays, physical)
+        return rd.compare(self.man, cases, self.pred, self.succ), cases
+
+    def engine_following(self):
+        return {c["id"]: (PRED if c["engine"] == "ng46" else SUCC) for c in rd.build_matrix(self.man)}
+
+    def test_engine_following_cells_are_attributed_to_the_runner_toolchain(self):
+        cmp, _ = self.run_compare(self.engine_following())
+        verdict, basis = rd.attribute(self.man, cmp)
+        self.assertEqual(verdict, "runner_toolchain")
+        for v in cmp["pdk_effect"].values():
+            self.assertEqual(v["rel_new_over_old"], 0.0)
+            self.assertIsNone(v["waveform"])  # no waveform objects in a synthetic matrix
+        self.assertAlmostEqual(cmp["engine_effect"]["old"]["ratio_ng47_over_ng46"], 1.2555244728176536)
+        self.assertEqual(cmp["cross_record"]["ratio_successor_over_predecessor"], 1.2555244728176536)
+        self.assertFalse(cmp["cross_record"]["in_band"])
+        self.assertIn("ng47/ng46 1.255524473", basis)
+
+    def test_pin_following_cells_are_attributed_to_the_pdk_pin(self):
+        delays = {c["id"]: (PRED if c["pdk"] == "old" else SUCC) for c in rd.build_matrix(self.man)}
+        cmp, _ = self.run_compare(delays)
+        self.assertEqual(rd.attribute(self.man, cmp)[0], "pdk_pin")
+
+    def test_a_missing_reproduction_cell_leaves_the_excursion_unresolved_and_names_it(self):
+        delays = self.engine_following()
+        delays.pop("reproduce__new__ng47__base")
+        cmp, _ = self.run_compare(delays)
+        verdict, basis = rd.attribute(self.man, cmp)
+        self.assertEqual((verdict, "reproduce__new__ng47__base" in basis), ("unresolved", True))
+
+    def test_cells_following_neither_axis_are_unresolved(self):
+        delays = self.engine_following()
+        delays["reproduce__old__ng47__base"] = PRED * 1.1
+        cmp, _ = self.run_compare(delays)
+        verdict, basis = rd.attribute(self.man, cmp)
+        self.assertEqual(verdict, "unresolved")
+        self.assertIn("reproduce__old__ng47__base", basis)
+
+    def test_reproduction_tolerance_is_the_declared_one(self):
+        delays = self.engine_following()
+        tol = self.man[rd.KEY]["reproduce_rel_tol"]
+        delays["reproduce__new__ng46__base"] = PRED * (1 + tol / 2)
+        cmp, _ = self.run_compare(delays)
+        self.assertEqual(rd.attribute(self.man, cmp)[0], "runner_toolchain")
+        delays["reproduce__new__ng46__base"] = PRED * (1 + tol * 2)
+        cmp, _ = self.run_compare(delays)
+        self.assertEqual(rd.attribute(self.man, cmp)[0], "unresolved")
+
+    def test_branch_statement_without_a_physical_run(self):
+        cmp, _ = self.run_compare(self.engine_following())
+        verdict, lines = rd.branch_statement(self.man, cmp)
+        self.assertEqual(verdict, "no physical-branch run")
+        self.assertEqual(cmp["physical_branch"]["n"], 0)
+        self.assertIsNone(cmp["physical_branch"]["predecessor_inside"])
+        self.assertTrue(any("not established" in l for l in lines))
+
+    def test_branch_statement_with_a_physical_run_locates_the_committed_values(self):
+        delays = self.engine_following()
+        cid = "solver__new__ng47__reltol2e-4"
+        delays[cid] = 3.9e-3
+        cmp, _ = self.run_compare(delays, {cid: True})
+        verdict, lines = rd.branch_statement(self.man, cmp)
+        self.assertEqual((verdict, cmp["physical_branch"]["n"]), ("1 physical-branch run(s)", 1))
+        self.assertEqual(cmp["physical_branch"]["release_delay_s_range"], [3.9e-3, 3.9e-3])
+        self.assertFalse(cmp["physical_branch"]["predecessor_inside"] or cmp["physical_branch"]["successor_inside"])
+        self.assertIn("ngspice 47 reltol2e-4 3.9000 ms", lines[0])
+        self.assertAlmostEqual(cmp["solver_ratio_ng47_over_ng46"]["reltol2e-4"], 3.9e-3 / PRED)
+        self.assertEqual(cmp["solver"]["ng46"]["max_over_min"], 1.0)
+        self.assertAlmostEqual(cmp["solver"]["ng47"]["max_over_min"], SUCC / 3.9e-3)
+
+    def test_repeat_cells_compare_against_the_first_run(self):
+        cmp, _ = self.run_compare(self.engine_following())
+        for v in cmp["repeat"].values():
+            self.assertEqual(v["rel_vs_first_run"], 0.0)
+            self.assertIsNotNone(v["first_run"])
+
+
+class WaveformTest(unittest.TestCase):
+    def wave(self, ts, f):
+        return {"time": list(ts), "v(a)": [f(t) for t in ts], "v(b)": [0.0 for _ in ts]}
+
+    def test_identity_needs_the_same_grid_the_same_nodes_and_the_same_values(self):
+        a = self.wave([0.0, 1e-6, 2e-6], lambda t: t)
+        self.assertTrue(rd.waveform_identity(a, self.wave([0.0, 1e-6, 2e-6], lambda t: t))["identical"])
+        b = self.wave([0.0, 1e-6, 2e-6], lambda t: t + 1e-12)
+        wi = rd.waveform_identity(a, b)
+        self.assertFalse(wi["identical"])
+        self.assertEqual((wi["differing_sample_values"], wi["n_nodes"]), (3, 2))
+        g = rd.waveform_identity(a, self.wave([0.0, 1.5e-6, 3e-6], lambda t: t))
+        self.assertFalse(g["time_grid_identical"])
+        self.assertEqual((g["time_grid_first_differs_at_index"], g["time_grid_first_differs_at_s"]), (1, 1e-6))
+
+    def test_first_divergence_interpolates_the_coarser_run(self):
+        fine = self.wave([0.0, 1e-6, 2e-6, 3e-6, 4e-6], lambda t: 1.0 if t >= 2e-6 else 0.0)
+        coarse = self.wave([0.0, 4e-6], lambda t: 0.0)
+        fd = rd.first_divergence(fine, coarse, "ng46", "ng47", thr=0.5)
+        self.assertEqual((fd["first"]["node"], fd["first"]["t_s"], fd["first"]["ng46"], fd["first"]["ng47"]), ("v(a)", 2e-6, 1.0, 0.0))
+        self.assertIsNone(rd.first_divergence(coarse, coarse, "ng46", "ng47")["first"])
+
+
+class RenderTest(unittest.TestCase):
+    def record(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        d = rd.block(man)
+        cases = cases_from(man, {c["id"]: (PRED if c["engine"] == "ng46" else SUCC) for c in rd.build_matrix(man)})
+        pred, succ = {"release_delay_s": PRED, "t_release_s": PRED + 34e-6, "physical_ok": False, "isup_end_a": 3.6e-3, "ngspice": "ngspice-46"}, \
+            {"release_delay_s": SUCC, "t_release_s": SUCC + 82e-6, "physical_ok": False, "isup_end_a": 2.8e-5, "ngspice": "ngspice-47"}
+        cmp = rd.compare(man, cases, pred, succ)
+        verdict, basis = rd.attribute(man, cmp)
+        bv, bl = rd.branch_statement(man, cmp)
+        engines = {k: {"version": k[2:], "binary_sha256": "ab" * 32, "observed_in": []} for k in d["engines"]}
+        for c in cases:
+            c["engine"], c["pdk"] = {"version": c["engine"][2:], "binary_sha256": "ab" * 32}, {"version": "open_pdks x", "models_lib_sha256": "cd" * 32, "netlist_sha256": "ef" * 32}
+        return {"record_id": "r", "cites": {"predecessor": "p", "successor": "s"}, "claim": d["claim"], "frozen": {"deck": d["frozen_deck"],
+                "request": d["frozen_request"], "deck_git_blob": d["frozen_deck_git_blob"], "blob_verified": True, "deck_sha256": "00" * 32},
+                "point": d["point"], "pdks_declared": d["pdks"], "pdk": {"installed_commit": "f6eeac7", "matches_pin": True},
+                "tools": {"engines": engines, "klt_client": "klt x"}, "git": {"sha": "abc", "branch": "b", "dirty": False}, "run_id": "run",
+                "run_meta": {"jobs": 1}, "records": {"predecessor": pred, "successor": succ}, "cases": cases, "variants": d["solver_variants"],
+                "comparison": cmp, "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
+                "branch": {"verdict": bv, "basis": bl}, "record_context": rd.context_points(man), "absent_coverage": d["absent_coverage"],
+                "disclosure": d["disclosure"], "links": {"json": "j", "record": "m"}, "timestamp": "t", "author": "a", "supersedes": None}
+
+    def test_renders_the_matrix_the_verdict_and_the_canonical_trailer(self):
+        md = rd.render_md(self.record())
+        self.assertIn("### **runner_toolchain**", md)
+        self.assertIn("1.2555244728176536", md)
+        self.assertIn("**no physical-branch run**", md)
+        for cid in ("reproduce__old__ng46__base", "solver__new__ng47__reltol2e-4-tmax1u", "repeat__new__ng47__base"):
+            self.assertIn(f"| {cid} |", md)
+        self.assertIn("Written by `sim/supply-ramp-top/run_release_delay_diagnosis.py`. " + rd.sim_common.RECORD_APPEND_ONLY, md)
+        self.assertEqual(md.count("Timestamp / author"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

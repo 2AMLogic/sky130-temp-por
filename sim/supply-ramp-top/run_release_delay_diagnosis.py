@@ -1,0 +1,832 @@
+#!/usr/bin/env python3
+"""Focused diagnosis of the one cross-record release-delay excursion in the as-drawn
+supply-ramp campaign (issue #710).
+
+Predecessor record 20261010-015905-fbd6329 (open_pdks c6d73a35, fleet klt 0.5.0 /
+ngspice 46) and successor record 20261220-033253-662609a0 (open_pdks f6eeac7, fleet
+klt 0.10.0 / ngspice 47) ran the SAME frozen as-drawn_r500000 deck.  At
+fs / -40 C / 3.30 V its release_delay_s moved 0.003741605192464135 s -> 0.004697676886760329 s
+(cross-record ratio 1.2555244728176536, beyond the retained [0.8, 1.25] band).
+
+Question: is that a PDK-pin effect, a runner-toolchain effect, or the known
+nonphysical temp_core startup branch (issue #86) moving?
+
+The matrix is declared in experiment.json (``release_delay_diagnosis``).  Every case is
+ONE single-corner ``klt sim --backend local`` request on the UNCHANGED frozen deck
+(solver variants append one ``.options`` card or change ``tmax`` only).  Nothing goes to
+the batch fleet: its image enforces ngspice >= 47 and carries only the current pin, so
+the predecessor's engine and pin cannot be had there.  The engine binary reaches klt
+through ``$KLT_NGSPICE_BINARY`` and the PDK root through ``--pdk-root``, so the archived
+request stays free of machine paths, and the request pins ``models.pdk_version`` so klt
+refuses a tree that is not the declared revision.
+
+Stages:  matrix | run | record
+"""
+
+from __future__ import annotations
+
+import argparse
+import bisect
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import ramp_checker as rc  # noqa: E402
+import run_ramp_campaign as camp  # noqa: E402
+
+sim_common = camp.sim_common
+evidence_store = camp.evidence_store
+cr = camp.cr
+SLUG = camp.SLUG
+MANIFEST = camp.MANIFEST
+BUILD = camp.BUILD
+REPO_ROOT = camp.REPO_ROOT
+SCRIPT = "sim/supply-ramp-top/run_release_delay_diagnosis.py"
+KEY = "release_delay_diagnosis"
+SUFFIX = "release-delay-diagnosis"
+say = camp.say
+fmt = sim_common.fmt
+def s(text: str) -> str:
+    return sim_common.scrub(text, BUILD, REPO_ROOT)
+
+
+
+RUN_TIMEOUT_S = 2400
+DIV_V = 1e-3
+END_NODES = (
+    "v(vdd)", "v(resetn)", "v(xdut.por_raw)", "v(xdut.ibias)", "v(xdut.vref)", "v(xdut.bias_ok)",
+    "v(ptat)", "v(ctat)", "v(xdut.xtemp.na)", "v(xdut.xtemp.nb)", "i(bvdd)",
+)
+CONTEXT_RATES = (1000000.0, 500000.0, 100000.0)
+DIVERGENCE_ENGINES = ("ng46", "ng47")
+
+
+# --------------------------------------------------------------------------
+# matrix
+# --------------------------------------------------------------------------
+
+
+def block(man: dict) -> dict:
+    return man[KEY]
+
+
+def case_id(role: str, pdk: str, engine: str, variant: str) -> str:
+    return f"{role}__{pdk}__{engine}__{variant}"
+
+
+def build_matrix(man: dict) -> list[dict]:
+    d = block(man)
+    m = d["matrix"]
+    cells = [("reproduce", *c) for c in m["reproduce"]] + [("repeat", *c) for c in m["repeat"]]
+    for e in m["solver_engines"]:
+        cells += [("solver", m["solver_pdk"], e, v) for v in d["solver_variants"] if v != "base"]
+    known = set(d["pdks"]), set(d["engines"]), set(d["solver_variants"])
+    cases = []
+    for role, pdk, eng, var in cells:
+        if pdk not in known[0] or eng not in known[1] or var not in known[2]:
+            raise SystemExit(f"matrix cell names an undeclared pdk/engine/variant: {(role, pdk, eng, var)}")
+        cases.append({"id": case_id(role, pdk, eng, var), "role": role, "pdk": pdk, "engine": eng, "variant": var})
+    ids = [c["id"] for c in cases]
+    if len(ids) != len(set(ids)):
+        raise SystemExit("duplicate matrix case")
+    return cases
+
+
+def committed(rel: str, what: str) -> bytes:
+    blob = cr.committed_blob(rel)
+    if blob is None:
+        raise SystemExit(f"{what} is not committed at HEAD: {rel}")
+    return blob
+
+
+def frozen_deck(man: dict) -> str:
+    """The frozen deck from HEAD, verified to be the declared Git blob in BOTH records' snapshots."""
+    d = block(man)
+    rels = (d["frozen_deck"], f"sim/supply-ramp-top/netlist-snapshots/{d['predecessor_record']}/as-drawn_r500000.spice")
+    for rel in rels:
+        blob = committed(rel, "frozen deck")
+        got = hashlib.sha1(b"blob %d\0" % len(blob) + blob).hexdigest()
+        if got != d["frozen_deck_git_blob"]:
+            raise SystemExit(f"{rel} is Git blob {got}, not the declared {d['frozen_deck_git_blob']}")
+    return blob.decode()
+
+
+def frozen_request(man: dict) -> dict:
+    return json.loads(committed(block(man)["frozen_request"], "frozen request"))
+
+
+def netlist_for(base: str, man: dict, case: dict) -> str:
+    v = block(man)["solver_variants"][case["variant"]]
+    if not v.get("options"):
+        return base
+    return (base.rstrip("\n") + "\n"
+            f"* ---- issue #710 diagnostic addition (case {case['id']}): solver options only, circuit untouched ----\n"
+            f".options {v['options']}\n")
+
+
+def request_for(man: dict, case: dict, archived: dict) -> dict:
+    """The archived request with the PVT axes narrowed to the one point; everything else as archived."""
+    d = block(man)
+    pt = d["point"]
+    v = d["solver_variants"][case["variant"]]
+    req = json.loads(json.dumps(archived))
+    req["backend"] = d["backend"]
+    req["corners"] = {"process": [pt["process"]], "supply_v": {"vset": [pt["supply_v"]]}, "temperature_c": [pt["temperature_c"]]}
+    req["models"]["pdk_version"] = d["pdks"][case["pdk"]]["open_pdks_commit"]
+    req.pop("batch", None)
+    if v.get("tmax_s"):
+        parts = archived["analysis"]["args"].split()
+        parts[3] = f"{v['tmax_s']:.3g}"
+        req["analysis"] = {"kind": "tran", "args": " ".join(parts)}
+    return req
+
+
+def case_inputs(man: dict, case: dict, base: str, archived: dict) -> tuple[str, dict]:
+    return netlist_for(base, man, case), request_for(man, case, archived)
+
+
+# --------------------------------------------------------------------------
+# run
+# --------------------------------------------------------------------------
+
+
+def parse_pairs(values, what: str) -> dict[str, str]:
+    out = {}
+    for item in values or ():
+        if "=" not in item:
+            raise SystemExit(f"--{what} expects NAME=PATH, got {item!r}")
+        name, path = item.split("=", 1)
+        if not name or not path:
+            raise SystemExit(f"--{what} expects NAME=PATH, got {item!r}")
+        out[name] = str(Path(path).expanduser().resolve())
+    return out
+
+
+def resolve_identities(args, man: dict) -> dict:
+    """Every PDK root and engine binary named on the command line, verified against the manifest's identity."""
+    d = block(man)
+    roots = parse_pairs(args.pdk_root, "pdk-root")
+    binaries = parse_pairs(args.ngspice_binary, "ngspice-binary")
+    libs = parse_pairs(args.spice_lib_dir, "spice-lib-dir")
+    if set(roots) != set(d["pdks"]) or set(binaries) != set(d["engines"]):
+        raise SystemExit(f"name every declared pdk ({sorted(d['pdks'])}) and engine ({sorted(d['engines'])}) exactly once")
+    if set(libs) - set(d["engines"]):
+        raise SystemExit(f"--spice-lib-dir names an undeclared engine: {sorted(set(libs) - set(d['engines']))}")
+    out = {"pdks": {}, "engines": {}}
+    for name, spec in d["pdks"].items():
+        p = subprocess.run(["klt", "pdk", "find", "--pdk", "sky130A", "--pdk-root", roots[name], "--format", "json"],
+                           capture_output=True, text=True, timeout=300)
+        try:
+            found = json.loads(p.stdout) if isinstance(p.stdout, str) else {}
+        except ValueError:
+            found = {}
+        version = found.get("version") if isinstance(found, dict) else None
+        want = f"open_pdks {spec['open_pdks_commit']}"
+        if p.returncode != 0 or version != want:
+            raise SystemExit(f"pdk {name!r}: {roots[name]} resolves to {version!r}, not {want}")
+        lib = Path(roots[name]) / "sky130A" / sim_common.MODEL_LIB
+        out["pdks"][name] = {"root": roots[name], "version": version, "models_lib": s(str(lib)),
+                             "models_lib_sha256": sim_common.file_sha256(lib)}
+    for name, spec in d["engines"].items():
+        binary = Path(binaries[name])
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise SystemExit(f"engine {name!r}: {binary} is not an executable file")
+        p = subprocess.run([str(binary), "--version"], capture_output=True, text=True, timeout=60)
+        banner = (p.stdout or p.stderr).strip()
+        m = re.search(r"ngspice-(\d+)", banner)
+        if p.returncode != 0 or not m or m.group(1) != spec["engine_version"]:
+            raise SystemExit(f"engine {name!r}: {binary} reports {m.group(0) if m else banner[:80]!r}, not ngspice-{spec['engine_version']}")
+        out["engines"][name] = {"binary": str(binary), "version": m.group(0), "version_banner": banner,
+                                "binary_sha256": sim_common.file_sha256(binary), "spice_lib_dir": libs.get(name)}
+    return out
+
+
+def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, backend: str) -> dict:
+    d = run_dir / case["id"]
+    d.mkdir(parents=True)
+    (d / "netlist.spice").write_text(deck)
+    (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
+    eng, pdk = ident["engines"][case["engine"]], ident["pdks"][case["pdk"]]
+    env = dict(os.environ)
+    env["KLT_NGSPICE_BINARY"] = eng["binary"]
+    if eng.get("spice_lib_dir"):
+        env["SPICE_LIB_DIR"] = eng["spice_lib_dir"]
+    cmd = ["klt", "sim", str(d / "request.json"), "--backend", backend, "--pdk-root", pdk["root"], "-o", str(d / "out"), "--format", "json"]
+    say(f"[run]  {case['id']}: local klt sim, pdk {pdk['version']}, engine {eng['version']}")
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=RUN_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        (d / "klt.stderr").write_text(err + f"\nklt did not return within {RUN_TIMEOUT_S} s\n")
+        say(f"[done] {case['id']}: CLIENT TIMEOUT")
+        return {"id": case["id"], "exit": None, "status": "CLIENT-TIMEOUT"}
+    (d / "klt.stderr").write_text(p.stderr)
+    (d / "report.json").write_text(p.stdout)
+    status = "?"
+    try:
+        body = json.loads(p.stdout)
+        status = body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
+    except ValueError:
+        status = "NO-JSON"
+    say(f"[done] {case['id']}: exit {p.returncode}, report status {status}")
+    return {"id": case["id"], "exit": p.returncode, "status": status}
+
+
+def cmd_matrix(args) -> int:
+    for c in build_matrix(sim_common.load_manifest(MANIFEST)):
+        print(f"{c['id']:40s} {c['role']:10s} pdk={c['pdk']} engine={c['engine']} variant={c['variant']}")
+    return 0
+
+
+def cmd_run(args) -> int:
+    evidence_store.preflight_or_exit()
+    man = sim_common.load_manifest(MANIFEST)
+    git_info = cr.git_state()
+    sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
+    ident = resolve_identities(args, man)
+    run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, git_info["sha"])
+    base, archived = frozen_deck(man), frozen_request(man)
+    cases = build_matrix(man)
+    digests = {}
+    for c in cases:
+        deck, req = case_inputs(man, c, base, archived)
+        digests[c["id"]] = {"deck_sha256": hashlib.sha256(deck.encode()).hexdigest(),
+                            "request_sha256": hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()}
+    public = {"pdks": {k: {x: v for x, v in p.items() if x != "root"} for k, p in ident["pdks"].items()},
+              "engines": {k: {x: v for x, v in e.items() if x not in ("binary", "spice_lib_dir")} for k, e in ident["engines"].items()},
+              "pdk_roots": {k: s(p["root"]) for k, p in ident["pdks"].items()},
+              "engine_binaries": {k: s(e["binary"]) for k, e in ident["engines"].items()},
+              "spice_lib_dirs": {k: s(e["spice_lib_dir"]) for k, e in ident["engines"].items() if e.get("spice_lib_dir")}}
+    meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
+            "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
+            "backend": block(man)["backend"], "jobs": args.jobs, "cases": [c["id"] for c in cases],
+            "case_roles": {c["id"]: c["role"] for c in cases}, "case_inputs": digests, "identities": public,
+            "frozen_deck_sha256": hashlib.sha256(base.encode()).hexdigest(),
+            "frozen_request_sha256": hashlib.sha256(json.dumps(archived, sort_keys=True).encode()).hexdigest()}
+    mp = run_dir / "run.json"
+    mp.write_text(json.dumps(meta, indent=2) + "\n")
+    say(f"run id {run_id}: {len(cases)} case(s), one local single-corner klt sim each")
+    results = sim_common.fan_out(lambda c: submit_case(c, *case_inputs(man, c, base, archived), run_dir, ident, meta["backend"]),
+                                 cases, args.jobs, label=lambda c: c["id"], tag="case")
+    meta["run_results"] = results
+    mp.write_text(json.dumps(meta, indent=2) + "\n")
+    print(f"raw outputs: {run_dir}")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# grading
+# --------------------------------------------------------------------------
+
+
+def campaign_point(record_id: str, man: dict, rate: float | None = None) -> dict | None:
+    """One point's committed grading in a campaign record, read from HEAD at the declared PVT and rate."""
+    pt = block(man)["point"]
+    tag = sim_common.rate_tag(pt["rate_v_per_s"] if rate is None else rate)
+    doc = json.loads(committed(f"sim/supply-ramp-top/records/{record_id}.json", "campaign record"))
+    return next((p for p in doc["points"] if p["rate_tag"] == tag and p["id"] == pt["id"]), None)
+
+
+def record_point(record_id: str, man: dict) -> dict:
+    hit = campaign_point(record_id, man)
+    c = (hit or {}).get("check") or {}
+    if "resetn" not in c:
+        raise SystemExit(f"record {record_id} carries no graded point {block(man)['point']['id']} at the declared rate")
+    return {"record_id": record_id, "release_delay_s": c["release_delay_s"], "t_release_s": c["resetn"]["t_release_s"],
+            "t_release_mid_s": c["resetn"]["t_release_mid_s"], "por_raw_t_rise_mid_s": c["por_raw"]["t_rise_mid_s"],
+            "physical_ok": c["physical"]["ok"], "violations_after_t0": c["physical"]["violations_after_t0"],
+            "isup_end_a": c["physical"]["isup_end_a"], "end": c["end"], "n_samples": c["n_samples"],
+            "verdict": c["verdict"], "transition_verdict": c["transition_verdict"], "ngspice": hit["ngspice"]}
+
+
+def context_points(man: dict) -> dict:
+    """The same PVT at the primary rate and both neighbours, read off the two committed records (not re-simulated)."""
+    out = {}
+    for rate in CONTEXT_RATES:
+        row = {"rate_v_per_s": rate}
+        for tag, rid in (("predecessor", block(man)["predecessor_record"]), ("successor", block(man)["successor_record"])):
+            hit = campaign_point(rid, man, rate) or {}
+            c = hit.get("check") or {}
+            row[tag] = {"release_delay_s": c.get("release_delay_s"), "physical_ok": (c.get("physical") or {}).get("ok"),
+                        "isup_end_a": (c.get("physical") or {}).get("isup_end_a"), "ngspice": hit.get("ngspice")}
+        a, b = row["predecessor"]["release_delay_s"], row["successor"]["release_delay_s"]
+        row["ratio_successor_over_predecessor"] = (b / a) if (a and b) else None
+        out[sim_common.rate_tag(rate)] = row
+    return out
+
+
+def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool) -> dict:
+    d = run_dir / case["id"]
+    rec = dict(case)
+    rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
+    if rep is None:
+        rec["outcome"], rec["check"] = why, None
+        return rec
+    env = rep.get("environment") or {}
+    prov = (rep.get("provenance") or {}).get("pdk") or {}
+    build = env.get("engine_build") or {}
+    rec["klt_status"] = rep.get("status")
+    rec["engine"] = {"version": env.get("engine_version"), "binary": s(str(env.get("ngspice_binary") or "")),
+                     "binary_sha256": build.get("binary_sha256"), "version_banner": build.get("version_banner"),
+                     "probe": build.get("probe"), "ngspice_init": env.get("ngspice_init"), "host": env.get("engine_host")}
+    rec["pdk"] = {"version": prov.get("version"), "source": prov.get("source"), "models_lib_sha256": env.get("models_lib_sha256"),
+                  "netlist_sha256": env.get("netlist_sha256"), "backend": (env.get("backend") or {}).get("resolved")}
+    rec["report_diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code")} for g in rep.get("diagnostics") or []]
+    c = (rep.get("corners") or [None])[0] or {}
+    rec["diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code"), "message": s(str(g.get("message", ""))[:300])}
+                          for g in c.get("diagnostics") or []]
+    rec["runtime_s"] = c.get("runtime_s")
+    rec["measurements"] = {m["name"]: m.get("value") for m in c.get("measurements") or []}
+    art = c.get("artifacts") or {}
+    wp = Path(art["waveform"]) if art.get("waveform") else None
+    if c.get("status") != "pass" or wp is None or not wp.is_file():
+        rec["outcome"] = f"ERROR (corner status {c.get('status')!r}, waveform {'present' if wp is not None and wp.is_file() else 'absent'})"
+        rec["check"] = None
+        return rec
+    pt = block(man)["point"]
+    w = rc.load_wave(wp)
+    res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
+    rec["check"], rec["outcome"] = res, res["verdict"]
+    rec["n_nodes"] = len(w) - 1
+    if "resetn" in res:
+        res["stored_trace"] = rc.stored_trace_summary(rc.compress(w), pt["supply_v"], res)
+        rec["end_state"] = {k: w[k][-1] for k in END_NODES if k in w}
+        rec["_wave"] = w
+    if write:
+        if "resetn" in res:
+            rc.write_trace(stage_dir / f"{case['id']}.trace.csv.gz", rc.compress(w))
+        (stage_dir / f"{case['id']}.klt-report.json").write_text(s((d / "report.json").read_text()))
+        for key, name in (("deck", "corner.cir"), ("log", "ngspice.log")):
+            if art.get(key) and Path(art[key]).is_file():
+                (stage_dir / f"{case['id']}.{name}").write_text(s(Path(art[key]).read_text()))
+    return rec
+
+
+def rel(a, b):
+    return None if (a is None or b is None or b == 0) else abs(a - b) / abs(b)
+
+
+def within(a, b, tol):
+    r = rel(a, b)
+    return r is not None and r <= tol
+
+
+def waveform_identity(wa, wb) -> dict:
+    """Whether two full-resolution waveforms are the same bytes of numbers (a first, b second)."""
+    out = {"time_grid_identical": wa["time"] == wb["time"], "n_samples": [len(wa["time"]), len(wb["time"])],
+           "time_grid_first_differs_at_index": None, "time_grid_first_differs_at_s": None}
+    n = min(len(wa["time"]), len(wb["time"]))
+    i = next((i for i in range(n) if wa["time"][i] != wb["time"][i]), n)
+    if i < n:
+        out["time_grid_first_differs_at_index"] = i
+        out["time_grid_first_differs_at_s"] = wa["time"][i]
+        return out
+    ka = sorted(k for k in wa if k != "time")
+    kb = {k for k in wb if k != "time"}
+    out["n_nodes"] = len(ka)
+    out["node_sets_identical"] = set(ka) == kb
+    out["differing_sample_values"] = sum(1 for k in ka if k in wb for x, y in zip(wa[k], wb[k]) if x != y)
+    out["identical"] = out["node_sets_identical"] and out["differing_sample_values"] == 0
+    return out
+
+
+def first_divergence(wa, wb, label_a: str, label_b: str, thr=DIV_V) -> dict:
+    """Earliest time any shared node differs by more than ``thr`` (the coarser run interpolated onto the finer grid)."""
+    coarse, fine = (wa, wb) if len(wa["time"]) <= len(wb["time"]) else (wb, wa)
+    tc, tf = coarse["time"], fine["time"]
+    fine_label = label_a if fine is wa else label_b
+    coarse_label = label_b if fine is wa else label_a
+    best = None
+    for k in sorted(k for k in wa if k != "time" and k in wb):
+        if len(wa[k]) != len(wa["time"]) or len(wb[k]) != len(wb["time"]):
+            continue
+        for i, t in enumerate(tf):
+            if t > tc[-1]:
+                break
+            j = bisect.bisect_left(tc, t)
+            if j == 0:
+                v = coarse[k][0]
+            elif j >= len(tc):
+                v = coarse[k][-1]
+            else:
+                t0, t1 = tc[j - 1], tc[j]
+                f = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+                v = coarse[k][j - 1] * (1 - f) + coarse[k][j] * f
+            x = fine[k][i]
+            if abs(v - x) > thr and (best is None or t < best["t_s"]):
+                best = {"t_s": t, "node": k, label_a: v if coarse is wa else x, label_b: x if coarse is wa else v}
+                break
+    return {"threshold_v": thr, "coarser_run": coarse_label, "finer_run": fine_label, "first": best}
+
+
+def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
+    d = block(man)
+    tol, band = d["reproduce_rel_tol"], d["band"]
+    by = {c["id"]: c for c in cases}
+
+    def delay(c):
+        return (c.get("check") or {}).get("release_delay_s") if c else None
+
+    def wave(c):
+        return c.get("_wave") if c else None
+
+    ratio = succ["release_delay_s"] / pred["release_delay_s"]
+    out = {"reproduce_rel_tol": tol, "band": band,
+           "cross_record": {"predecessor_release_delay_s": pred["release_delay_s"], "successor_release_delay_s": succ["release_delay_s"],
+                            "ratio_successor_over_predecessor": ratio, "in_band": band[0] <= ratio <= band[1],
+                            "predecessor_t_release_s": pred["t_release_s"], "successor_t_release_s": succ["t_release_s"],
+                            "ratio_t_release": succ["t_release_s"] / pred["t_release_s"]}}
+    rep = {}
+    for pdk in d["pdks"]:
+        for eng in d["engines"]:
+            c = by.get(case_id("reproduce", pdk, eng, "base"))
+            x = delay(c)
+            rep[f"{pdk}__{eng}"] = {"case": c["id"] if c else None, "measured": x is not None, "release_delay_s": x,
+                                   "t_release_s": (c["check"]["resetn"]["t_release_s"]) if x is not None else None,
+                                   "ratio_over_predecessor": (x / pred["release_delay_s"]) if x else None,
+                                   "ratio_over_successor": (x / succ["release_delay_s"]) if x else None,
+                                   "rel_vs_predecessor": rel(x, pred["release_delay_s"]), "rel_vs_successor": rel(x, succ["release_delay_s"]),
+                                   "matches_predecessor": within(x, pred["release_delay_s"], tol), "matches_successor": within(x, succ["release_delay_s"], tol)}
+    out["reproduce"] = rep
+    out["pdk_effect"] = {}
+    for eng in d["engines"]:
+        a, b = rep[f"old__{eng}"], rep[f"new__{eng}"]
+        ca, cb = by.get(a["case"]), by.get(b["case"])
+        out["pdk_effect"][eng] = {"rel_new_over_old": rel(b["release_delay_s"], a["release_delay_s"]),
+                                  "waveform": waveform_identity(wave(ca), wave(cb)) if (wave(ca) and wave(cb)) else None,
+                                  "waveform_order": [a["case"], b["case"]]}
+    out["engine_effect"] = {}
+    for pdk in d["pdks"]:
+        a, b = rep[f"{pdk}__ng46"], rep[f"{pdk}__ng47"]
+        out["engine_effect"][pdk] = {"ratio_ng47_over_ng46": (b["release_delay_s"] / a["release_delay_s"]) if (a["release_delay_s"] and b["release_delay_s"]) else None}
+    out["repeat"] = {}
+    for pdk in d["pdks"]:
+        for eng in d["engines"]:
+            cid = case_id("repeat", pdk, eng, "base")
+            r, o = by.get(cid), by.get(case_id("reproduce", pdk, eng, "base"))
+            if r is None:
+                continue
+            out["repeat"][f"{pdk}__{eng}"] = {"case": cid, "first_run": o["id"] if o else None, "measured": delay(r) is not None,
+                                             "release_delay_s": delay(r), "rel_vs_first_run": rel(delay(r), delay(o)),
+                                             "waveform": waveform_identity(wave(r), wave(o)) if (wave(r) and wave(o)) else None,
+                                             "waveform_order": [cid, o["id"]]}
+    sol = {}
+    for eng in d["matrix"]["solver_engines"]:
+        rows = {}
+        for v in d["solver_variants"]:
+            cid = case_id("reproduce" if v == "base" else "solver", d["matrix"]["solver_pdk"], eng, v)
+            c = by.get(cid)
+            ck = (c or {}).get("check") or {}
+            rows[v] = {"case": cid, "measured": "resetn" in ck, "release_delay_s": ck.get("release_delay_s"),
+                       "t_release_s": ck.get("resetn", {}).get("t_release_s"), "physical": (ck.get("physical") or {}).get("ok"),
+                       "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
+                       "n_release": (ck.get("resetn") or {}).get("n_release"), "n_reassert": (ck.get("resetn") or {}).get("n_reassert"),
+                       "n_samples": ck.get("n_samples"), "isup_end_a": (ck.get("physical") or {}).get("isup_end_a"),
+                       "violations": sorted((ck.get("physical") or {}).get("violations_after_t0") or {}),
+                       "runtime_s": (c or {}).get("runtime_s")}
+        xs = [r["release_delay_s"] for r in rows.values() if r["measured"]]
+        sol[eng] = {"variants": rows, "n_measured": len(xs), "spread_ms": [min(xs) * 1e3, max(xs) * 1e3] if xs else None,
+                    "max_over_min": (max(xs) / min(xs)) if xs else None}
+    out["solver"] = sol
+    good = [{"engine": e, "variant": v, **{k: r[k] for k in ("case", "release_delay_s", "t_release_s")}}
+            for e in d["matrix"]["solver_engines"] for v, r in sol[e]["variants"].items()
+            if r["measured"] and r["physical"] and r["resolved"] and r["n_release"] == 1 and not r["n_reassert"]]
+    xs = [g["release_delay_s"] for g in good]
+    out["physical_branch"] = {"runs": good, "n": len(good), "release_delay_s_range": [min(xs), max(xs)] if xs else None,
+                              "spread_rel": rel(max(xs), min(xs)) if xs else None,
+                              "predecessor_inside": (min(xs) * (1 - tol) <= pred["release_delay_s"] <= max(xs) * (1 + tol)) if xs else None,
+                              "successor_inside": (min(xs) * (1 - tol) <= succ["release_delay_s"] <= max(xs) * (1 + tol)) if xs else None}
+    out["solver_ratio_ng47_over_ng46"] = {
+        v: (sol["ng47"]["variants"][v]["release_delay_s"] / sol["ng46"]["variants"][v]["release_delay_s"])
+        if (sol["ng46"]["variants"][v]["release_delay_s"] and sol["ng47"]["variants"][v]["release_delay_s"]) else None
+        for v in d["solver_variants"]}
+    a, b = by.get(case_id("reproduce", "new", DIVERGENCE_ENGINES[0], "base")), by.get(case_id("reproduce", "new", DIVERGENCE_ENGINES[1], "base"))
+    if wave(a) and wave(b):
+        out["engine_divergence"] = {"cases": [a["id"], b["id"]], "labels": list(DIVERGENCE_ENGINES), "pdk": "new",
+                                    "time_grid": waveform_identity(wave(a), wave(b)),
+                                    "first_node_divergence": first_divergence(wave(a), wave(b), *DIVERGENCE_ENGINES),
+                                    "end_state": {k: {DIVERGENCE_ENGINES[0]: a["end_state"].get(k), DIVERGENCE_ENGINES[1]: b["end_state"].get(k)} for k in END_NODES}}
+    else:
+        out["engine_divergence"] = None
+    for c in cases:
+        c.pop("_wave", None)
+    return out
+
+
+def attribute(man: dict, cmp: dict) -> tuple[str, str]:
+    d = block(man)
+    tol = cmp["reproduce_rel_tol"]
+    rep = cmp["reproduce"]
+    missing = [r["case"] for r in rep.values() if not r["measured"]]
+    if missing:
+        return "unresolved", (f"reproduction cell(s) {', '.join(missing)} produced no graded waveform, so the "
+                              f"{'/'.join(d['engines'])} x {'/'.join(d['pdks'])} comparison is incomplete: the exact missing comparison is each named cell against both records")
+    pdk_ok = all(r["rel_new_over_old"] is not None and r["rel_new_over_old"] <= tol for r in cmp["pdk_effect"].values())
+    pred_ok = all(r["matches_predecessor"] for k, r in rep.items() if k.endswith("__ng46"))
+    succ_ok = all(r["matches_successor"] for k, r in rep.items() if k.endswith("__ng47"))
+    if pdk_ok and pred_ok and succ_ok:
+        pe = ", ".join(f"ngspice {e[2:]}: new/old {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items())
+        ee = ", ".join(f"pin {p}: ng47/ng46 {r['ratio_ng47_over_ng46']:.9f}" for p, r in cmp["engine_effect"].items())
+        return "runner_toolchain", (f"under each engine the old and new pin agree on release_delay_s within {tol:g} ({pe}); every ng46 cell "
+                                    f"reproduces the predecessor record and every ng47 cell the successor within {tol:g}; the excursion "
+                                    f"follows the ngspice major and crosses the band on that axis alone ({ee})")
+    old_pred = all(r["matches_predecessor"] for k, r in rep.items() if k.startswith("old__"))
+    new_succ = all(r["matches_successor"] for k, r in rep.items() if k.startswith("new__"))
+    if (not pdk_ok) and old_pred and new_succ:
+        return "pdk_pin", "the old-pin cells reproduce the predecessor and the new-pin cells the successor under each engine, while the pins disagree beyond tolerance"
+    bits = []
+    if not pdk_ok:
+        bits.append("the pins disagree beyond tolerance under at least one engine: " + ", ".join(f"ngspice {e[2:]} new/old {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items()))
+    if not pred_ok:
+        bits.append("ng46 cell(s) do not reproduce the predecessor within tolerance: " + ", ".join(f"{r['case']} (x{r['ratio_over_predecessor']:.9f})" for k, r in rep.items() if k.endswith("__ng46") and not r["matches_predecessor"]))
+    if not succ_ok:
+        bits.append("ng47 cell(s) do not reproduce the successor within tolerance: " + ", ".join(f"{r['case']} (x{r['ratio_over_successor']:.9f})" for k, r in rep.items() if k.endswith("__ng47") and not r["matches_successor"]))
+    return "unresolved", "; ".join(bits) or "the cells follow neither the engine nor the pin"
+
+
+def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
+    pb = cmp["physical_branch"]
+    lines = []
+    for eng, s in cmp["solver"].items():
+        if s["n_measured"]:
+            nphys = sum(1 for r in s["variants"].values() if r["measured"] and r["physical"] and r["resolved"])
+            lines.append(f"under ngspice {eng[2:]}, {s['n_measured']} of {len(s['variants'])} solver settings measured: release_delay_s spans "
+                         f"{s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms (max/min x{s['max_over_min']:.4f}); {nphys} physical+resolved run(s)")
+        else:
+            lines.append(f"under ngspice {eng[2:]}, no solver-setting case produced a graded waveform")
+    if pb["n"] == 0:
+        return "no physical-branch run", ["No physical+resolved single-release run exists anywhere in this matrix, under either engine: the point's "
+                "physical-branch release delay is not established, and every value compared here (both committed records and every reproduced "
+                "cell) is a nonphysical-branch value (issue #86).", *lines]
+    inside = f"the committed predecessor value is {'inside' if pb['predecessor_inside'] else 'OUTSIDE'} and the successor value {'inside' if pb['successor_inside'] else 'OUTSIDE'} that range"
+    return f"{pb['n']} physical-branch run(s)", [
+        f"{pb['n']} physical+resolved single-release run(s) at the exact rate: "
+        + ", ".join(f"ngspice {g['engine'][2:]} {g['variant']} {g['release_delay_s'] * 1e3:.4f} ms" for g in pb["runs"])
+        + f"; release_delay_s range {pb['release_delay_s_range'][0] * 1e3:.4g}-{pb['release_delay_s_range'][1] * 1e3:.4g} ms (spread {pb['spread_rel']:.2%}); {inside}",
+        *lines]
+
+
+# --------------------------------------------------------------------------
+# record
+# --------------------------------------------------------------------------
+
+
+def ms(x, spec=".6g"):
+    return "-" if x is None else format(x * 1e3, spec)
+
+
+def xr(x, spec=".6f"):
+    return "-" if x is None else f"x{format(x, spec)}"
+
+
+def short(x):
+    return "-" if not x else f"`{x[:12]}`"
+
+
+def render_md(rec):
+    cmp = rec["comparison"]
+    cr_, rep, band = cmp["cross_record"], cmp["reproduce"], cmp["band"]
+    engines = rec["tools"]["engines"]
+    L = [f"# Record {rec['record_id']}", "",
+         f"- **Record ID**: {rec['record_id']}",
+         f"- **Experiment**: `supply-ramp-top` -- release-delay excursion diagnosis (issue #710); compares predecessor record `{rec['cites']['predecessor']}` with successor record `{rec['cites']['successor']}`",
+         "- **Claim**: " + rec["claim"],
+         f"- **Netlist provenance**: archived netlist snapshot `{rec['frozen']['deck']}` -- the frozen `as-drawn_r500000` deck both cited records submitted (identical Git blob `{rec['frozen']['deck_git_blob']}` in both records' snapshots, verified against HEAD: {rec['frozen']['blob_verified']}); base cases submit it byte-for-byte (sha256 `{rec['frozen']['deck_sha256'][:16]}`), solver cases append only the disclosed `.options` card; the request is the archived `{Path(rec['frozen']['request']).name}` with the PVT axes narrowed to the one point and `models.pdk_version` pinned; decks and requests under `netlist-snapshots/{rec['record_id']}/`",
+         f"- **Point**: {rec['point']['id']} at {rec['point']['rate_v_per_s']:g} V/s (analysis window, measurement cards and solver settings as archived)",
+         "- **PDK**: two pins crossed, each verified by `klt pdk find` before any run and pinned in every request: "
+         + "; ".join(f"`{k}` = open_pdks `{v['open_pdks_commit']}` ({v['role']})" for k, v in rec["pdks_declared"].items())
+         + f"; sim/pdk.json resolves to `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}); per-case `models_lib_sha256` is klt's own observation",
+         "- **Engines**: " + "; ".join(f"`{k}` = ngspice-{v['version']} (binary sha256 {short(v['binary_sha256'])}, one build observed in {len(v['observed_in'])} case(s))" for k, v in engines.items())
+         + f"; klt client `{rec['tools']['klt_client']}` for every case; backend local (one single-corner `klt sim --backend local` per case, {rec['run_meta']['jobs']} at a time; engine via `$KLT_NGSPICE_BINARY`, PDK root via `--pdk-root`); no fleet worker ran any case",
+         f"- **Repo state**: `{rec['git']['sha']}` on `{rec['git']['branch']}` ({'DIRTY' if rec['git']['dirty'] else 'clean working tree'}); run id `{rec['run_id']}`",
+         "- **Statistical convention**: N/A (diagnostic cases, not a distribution claim)",
+         "- **Status**: EXPLORATORY. No ratified ramp envelope exists (DR-003 Sec8); nothing here is a spec claim, the [0.8, 1.25] band is retained, no gf180 numeric limit is used, `spec/` and circuit geometry are untouched, and no other point is re-graded.", "",
+         "## The excursion, from the two committed records", "",
+         "| quantity | predecessor | successor | successor / predecessor |", "|---|---:|---:|---:|",
+         f"| `release_delay_s` (s, full precision; the graded quantity) | {cr_['predecessor_release_delay_s']!r} | {cr_['successor_release_delay_s']!r} | {cr_['ratio_successor_over_predecessor']!r} |",
+         f"| `resetn.t_release_s` (s, reported separately) | {cr_['predecessor_t_release_s']!r} | {cr_['successor_t_release_s']!r} | {cr_['ratio_t_release']!r} |",
+         f"| physical (ramp_checker) | {rec['records']['predecessor']['physical_ok']} | {rec['records']['successor']['physical_ok']} | - |",
+         f"| settled supply current (A) | {rec['records']['predecessor']['isup_end_a']:.4g} | {rec['records']['successor']['isup_end_a']:.4g} | - |",
+         f"| fleet engine | {rec['records']['predecessor']['ngspice']} | {rec['records']['successor']['ngspice']} | - |",
+         "",
+         f"Cross-record ratio {cr_['ratio_successor_over_predecessor']!r} against the retained band {band}: {'within' if cr_['in_band'] else 'BEYOND'} band. "
+         "This is a same-point, two-record comparison; it is not the full/half-rate quasi-staticity ratio the band was defined for.", "",
+         "## Matrix (all declared cases, none dropped)", "",
+         "| case | role | pdk | engine | variant | outcome | klt | engine version | pdk version | runtime (s) |", "|---|---|---|---|---|---|---|---|---|---:|"]
+    for r in rec["cases"]:
+        L.append(f"| {r['id']} | {r['role']} | {r['pdk']} | {r['engine']} | {r['variant']} | {str(r['outcome'])[:80]} | {r.get('klt_status')} | "
+                 f"{(r.get('engine') or {}).get('version')} | {(r.get('pdk') or {}).get('version')} | {fmt(r.get('runtime_s'), '.4g')} |")
+    L += ["", "Variants:", ""]
+    for k, v in rec["variants"].items():
+        L.append(f"- `{k}`: {v['description']}")
+    L += ["", "## Per-case grading (full-resolution waveforms)", "",
+          "| case | physical | resolved | release_delay (ms) | RESETn release (ms) | POR_RAW V_MID rise (us) | vs predecessor | vs successor | settled isup (A) | violating nodes | engine binary sha256 | models_lib sha256 | netlist sha256 |",
+          "|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|---|"]
+    for r in rec["cases"]:
+        c = r.get("check")
+        if not c or "resetn" not in c:
+            L.append(f"| {r['id']} | - | - | - | - | - | - | - | - | - | - | - | - |")
+            continue
+        x = c["release_delay_s"]
+        L.append(f"| {r['id']} | {'ok' if c['physical']['ok'] else 'NONPHYSICAL'} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {x * 1e3:.6f} | "
+                 f"{c['resetn']['t_release_s'] * 1e3:.6f} | {c['por_raw']['t_rise_mid_s'] * 1e6:.4g} | {xr(x / cr_['predecessor_release_delay_s'])} | "
+                 f"{xr(x / cr_['successor_release_delay_s'])} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
+                 f"{short(r['engine'].get('binary_sha256'))} | {short(r['pdk'].get('models_lib_sha256'))} | {short(r['pdk'].get('netlist_sha256'))} |")
+    L += ["", "## Reproduction of the two records (base variant, `release_delay_s`)", "",
+          f"Agreement threshold: relative difference <= {cmp['reproduce_rel_tol']:g}.", "",
+          "| pdk | engine | release_delay (ms) | vs predecessor | vs successor | reproduces |", "|---|---|---:|---:|---:|---|"]
+    for k, r in rep.items():
+        pdk, eng = k.split("__")
+        who = ("predecessor" if r["matches_predecessor"] and not r["matches_successor"] else "successor" if r["matches_successor"] and not r["matches_predecessor"]
+               else "both" if r["matches_successor"] else "neither")
+        L.append(f"| {pdk} | {eng} | {ms(r['release_delay_s'], '.6f')} | {xr(r['ratio_over_predecessor'])} | {xr(r['ratio_over_successor'])} | {who} |")
+    L += ["", "**PDK-pin effect** (new pin over old pin, same engine):"]
+    for e, v in cmp["pdk_effect"].items():
+        wi = v["waveform"] or {}
+        if wi.get("identical"):
+            L.append(f"- ngspice {e[2:]}: {xr(v['rel_new_over_old'], '.3g')} on release_delay_s; full waveforms BIT-IDENTICAL ({wi['n_nodes']} nodes x {wi['n_samples'][0]} samples, 0 differing values)")
+        else:
+            L.append(f"- ngspice {e[2:]}: {xr(v['rel_new_over_old'], '.3g')} on release_delay_s; waveforms differ ({wi.get('differing_sample_values', 'n/a')} differing values; time grids {'identical' if wi.get('time_grid_identical') else 'differ'})")
+    L += ["", "**Engine effect** (ngspice 47 over ngspice 46, same pin):"]
+    for p, v in cmp["engine_effect"].items():
+        L.append(f"- pin {p}: {xr(v['ratio_ng47_over_ng46'])} on release_delay_s")
+    L += ["", "## Repeat agreement (same inputs run twice)", ""]
+    for k, v in cmp["repeat"].items():
+        wi = v["waveform"] or {}
+        L.append(f"- {k.replace('__', ' / ')}: second run {ms(v['release_delay_s'], '.6f')} ms, {xr(v['rel_vs_first_run'], '.3g')} vs the first run; waveforms {'BIT-IDENTICAL' if wi.get('identical') else 'differ'}")
+    L += ["", "## Solver sensitivity (new pin; the pin was shown above to contribute nothing)", "",
+          "| variant | ng46 delay (ms) | ng46 physical | ng47 delay (ms) | ng47 physical | ng47 / ng46 |", "|---|---:|---|---:|---|---:|"]
+    for v in rec["variants"]:
+        a, b = cmp["solver"]["ng46"]["variants"][v], cmp["solver"]["ng47"]["variants"][v]
+        ph = lambda r: "-" if not r["measured"] else ("ok" if r["physical"] else "NONPHYSICAL")  # noqa: E731
+        L.append(f"| {v} | {ms(a['release_delay_s'], '.5f') if a['measured'] else '-'} | {ph(a)} | {ms(b['release_delay_s'], '.5f') if b['measured'] else '-'} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
+    div = cmp.get("engine_divergence")
+    if div:
+        tg, fd, (la, lb) = div["time_grid"], div["first_node_divergence"], div["labels"]
+        if tg["time_grid_identical"]:
+            grid = f"time grids identical ({tg['n_samples'][0]} samples)"
+        else:
+            t0 = tg["time_grid_first_differs_at_s"]
+            grid = (f"time grids first differ at sample index {tg['time_grid_first_differs_at_index']}, t = {t0 * 1e6:.6f} us (VDD = {t0 * rec['point']['rate_v_per_s']:.3g} V); "
+                    f"samples {la} {tg['n_samples'][0]}, {lb} {tg['n_samples'][1]}")
+        L += ["", f"## Where the two engines part ({la} vs {lb}; new pin; base variant)", "", f"- {grid}"]
+        f = fd["first"]
+        L.append(f"- first shared node diverging by more than {fd['threshold_v'] * 1e3:g} mV: "
+                 + (f"`{f['node']}` at t = {f['t_s'] * 1e6:.3f} us (VDD = {f['t_s'] * rec['point']['rate_v_per_s']:.3g} V; {la} {f[la]:.4g} V, {lb} {f[lb]:.4g} V)" if f else "none")
+                 + f" ({fd['coarser_run']} interpolated onto the {fd['finer_run']} grid)")
+        L += ["", "| node (end of window) | ngspice 46 | ngspice 47 |", "|---|---:|---:|"]
+        L += [f"| `{k}` | {fmt(v[la], '.6g')} | {fmt(v[lb], '.6g')} |" for k, v in div["end_state"].items()]
+    L += ["", "## Attribution", "", f"### **{rec['attribution']['verdict']}**", "", rec["attribution"]["basis"], "",
+          "Rules (issue #710, applied mechanically by `run_release_delay_diagnosis.py`):", ""]
+    for k, v in rec["attribution_rules"].items():
+        L.append(f"- `{k}`: {v}")
+    L += ["", "## Branch statement", "", f"**{rec['branch']['verdict']}**", ""]
+    L += ["- " + line for line in rec["branch"]["basis"]]
+    L += ["", "## Context read off the two committed records (same PVT; not re-simulated here)", "",
+          "| rate (V/s) | predecessor delay (ms) | successor delay (ms) | successor / predecessor | predecessor physical | successor physical |", "|---|---:|---:|---:|---|---|"]
+    for r in rec["record_context"].values():
+        L.append(f"| {r['rate_v_per_s']:g} | {ms(r['predecessor']['release_delay_s'], '.6f')} | {ms(r['successor']['release_delay_s'], '.6f')} | {xr(r['ratio_successor_over_predecessor'], '.6f')} | "
+                 f"{'ok' if r['predecessor']['physical_ok'] else 'NONPHYSICAL'} | {'ok' if r['successor']['physical_ok'] else 'NONPHYSICAL'} |")
+    L += ["", "## Absent coverage (stated, not hidden)"]
+    for a in rec["absent_coverage"]:
+        L.append(f"- {a}")
+    L += ["", "**Disclosure**: " + rec["disclosure"], ""]
+    L += [""] + sim_common.record_footer_lines(rec, SCRIPT)
+    return "\n".join(L)
+
+
+def cmd_record(args) -> int:
+    evidence_store.preflight_or_exit()
+    man = sim_common.load_manifest(MANIFEST)
+    run_dir = BUILD / args.run_id
+    mp = run_dir / "run.json"
+    if not mp.is_file():
+        raise SystemExit(f"--run-id: {mp} is missing; nothing to record")
+    meta = json.loads(mp.read_text())
+    pin = cr.load_pin()
+    pdk = cr.resolve_pdk(pin)
+    git_info = cr.git_state()
+    if git_info["dirty"]:
+        raise SystemExit("working tree is dirty: commit the driver/manifest before recording")
+    now = datetime.now(timezone.utc)
+    d = block(man)
+    planned = build_matrix(man)
+    if meta.get("cases") != [c["id"] for c in planned]:
+        raise SystemExit("refusing to record: the run declared case(s) the manifest no longer builds (or in another order); restore the manifest this run was submitted under")
+    if meta.get("case_roles") != {c["id"]: c["role"] for c in planned}:
+        raise SystemExit("refusing to record: case roles differ from those the run was submitted under")
+    base, archived = frozen_deck(man), frozen_request(man)
+    bad = {}
+    for c in planned:
+        deck, req = case_inputs(man, c, base, archived)
+        dd = run_dir / c["id"]
+        if not (dd / "netlist.spice").is_file() or not (dd / "request.json").is_file():
+            bad[c["id"]] = "no prepared deck/request on disk"
+            continue
+        if (dd / "netlist.spice").read_text() != deck:
+            bad[c["id"]] = "the prepared deck differs from the deck assembled now"
+        try:
+            if json.loads((dd / "request.json").read_text()) != req:
+                bad[c["id"]] = "the prepared request differs from the request built now"
+        except ValueError:
+            bad[c["id"]] = "the prepared request.json is unreadable"
+        fr = meta.get("case_inputs", {}).get(c["id"])
+        if fr and (fr.get("deck_sha256") != hashlib.sha256(deck.encode()).hexdigest()
+                   or fr.get("request_sha256") != hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()):
+            bad[c["id"]] = "inputs differ from the submission-time digests"
+    if bad:
+        raise SystemExit(f"refusing to record, nothing published: {bad}")
+    record_id = f"{now:%Y%m%d-%H%M%S}-{git_info['sha']}-{SUFFIX}"
+    rec_dir = HERE / "records"
+    stage_dir = evidence_store.stage_dir_for(SLUG, record_id)
+    snap_dir = HERE / "netlist-snapshots" / record_id
+    sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", stage_dir, snap_dir,
+                                evidence_store.manifest_path(SLUG, record_id)))
+    cases = [load_case(c, run_dir, man, stage_dir, True) for c in planned]
+    pred, succ = record_point(d["predecessor_record"], man), record_point(d["successor_record"], man)
+    cmp = compare(man, cases, pred, succ)
+    verdict, basis = attribute(man, cmp)
+    bverdict, bbasis = branch_statement(man, cmp)
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    for c in planned:
+        dd = run_dir / c["id"]
+        if (dd / "netlist.spice").is_file():
+            shutil.copyfile(dd / "netlist.spice", snap_dir / f"{c['id']}.spice")
+            shutil.copyfile(dd / "request.json", snap_dir / f"{c['id']}.request.json")
+    tv = sim_common.host_tool_versions()
+    engines = {}
+    for name, spec in d["engines"].items():
+        seen = [c["engine"] for c in cases if c.get("engine") and c["engine"] == name]
+        builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in seen})
+        engines[name] = {"declared_engine_version": spec["engine_version"], "role": spec["role"], "provenance_limit": spec.get("provenance_limit"),
+                         "version": next((s.get("version") for s in seen if s.get("version")), None),
+                         "binary_sha256": builds[0][0] if len(builds) == 1 else None,
+                         "version_banner": builds[0][1] if len(builds) == 1 else None,
+                         "distinct_builds_observed": len(builds), "observed_in": [c["id"] for c in cases if c.get("engine") == name],
+                         "resolved_at_submit": (meta.get("identities") or {}).get("engines", {}).get(name)}
+    record = {
+        "record_id": record_id, "run_id": args.run_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "author": args.author or cr.default_author(), "supersedes": args.supersedes,
+        "cites": {"predecessor": d["predecessor_record"], "successor": d["successor_record"]},
+        "claim": d["claim"], "git": git_info, "point": d["point"],
+        "frozen": {"deck": d["frozen_deck"], "request": d["frozen_request"], "deck_git_blob": d["frozen_deck_git_blob"], "blob_verified": True,
+                   "deck_sha256": meta["frozen_deck_sha256"], "request_sha256": meta["frozen_request_sha256"]},
+        "records": {"predecessor": pred, "successor": succ},
+        "pdks_declared": d["pdks"],
+        "pdk": {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "pinned_commit": pin["open_pdks_commit"], "matches_pin": pdk.matches_pin,
+                "roots_resolved_at_submit": (meta.get("identities") or {}).get("pdks")},
+        "tools": {"platform": tv["platform"], "python": tv["python"], "klt_client": meta.get("klt_client"), "backend": meta.get("backend"),
+                  "ngspice_host": tv["ngspice"], "engines": engines},
+        "run_meta": meta, "variants": d["solver_variants"], "cases": cases, "comparison": cmp,
+        "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
+        "branch": {"verdict": bverdict, "basis": bbasis}, "record_context": context_points(man),
+        "disclosure": d["disclosure"], "absent_coverage": d["absent_coverage"],
+        "links": {"manifest": "sim/supply-ramp-top/experiment.json", "driver": SCRIPT,
+                  "predecessor_record": f"sim/supply-ramp-top/records/{d['predecessor_record']}.md",
+                  "successor_record": f"sim/supply-ramp-top/records/{d['successor_record']}.md",
+                  "frozen_deck": d["frozen_deck"], "frozen_request": d["frozen_request"],
+                  "netlist_snapshots": f"sim/supply-ramp-top/netlist-snapshots/{record_id}/",
+                  "artifact_manifest": None, "artifact_summary": None,
+                  "json": f"sim/supply-ramp-top/records/{record_id}.json", "record": f"sim/supply-ramp-top/records/{record_id}.md"},
+    }
+    staged = stage_dir.is_dir() and any(p.is_file() for p in stage_dir.rglob("*"))
+    art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, stage_dir) if staged else (None, None)
+    if art_manifest:
+        record["links"]["artifact_manifest"] = str(art_manifest.relative_to(REPO_ROOT))
+        record["links"]["artifact_summary"] = str(art_summary.relative_to(REPO_ROOT))
+    (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
+    (rec_dir / f"{record_id}.md").write_text(render_md(record))
+    print(f"record {record_id}")
+    print(f"  attribution: {verdict} -- {basis}")
+    print(f"  branch: {bverdict}")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("matrix")
+    r = sub.add_parser("run")
+    r.add_argument("--jobs", type=int, default=1, help="local klt sim processes at a time (default 1; the host is shared)")
+    r.add_argument("--run-id")
+    r.add_argument("--pdk-root", action="append", metavar="NAME=PATH", help="one per declared pdk: old=PATH new=PATH")
+    r.add_argument("--ngspice-binary", action="append", metavar="NAME=PATH", help="one per declared engine: ng46=PATH ng47=PATH")
+    r.add_argument("--spice-lib-dir", action="append", metavar="NAME=DIR", help="optional SPICE_LIB_DIR per engine (a relocated build's share/ngspice)")
+    r.add_argument("--allow-dirty", action="store_true")
+    c = sub.add_parser("record")
+    c.add_argument("--run-id", required=True)
+    sim_common.add_record_args(c)
+    a = ap.parse_args(argv)
+    return {"matrix": cmd_matrix, "run": cmd_run, "record": cmd_record}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

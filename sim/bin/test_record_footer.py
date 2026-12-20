@@ -77,6 +77,7 @@ import run_pad_load as rpl  # noqa: E402
 import run_pnp_mismatch as rpnp  # noqa: E402
 import run_ramp_campaign as rr  # noqa: E402
 import run_reassert_diagnosis as rrd  # noqa: E402
+import run_release_delay_diagnosis as rrld  # noqa: E402
 import run_thresholds_campaign as rth  # noqa: E402
 
 cr = sim_common.load_corner_run()
@@ -101,6 +102,7 @@ RENDERERS = {
     f"sim/{rth.SLUG}/run_thresholds_campaign.py": rth.render_md,
     "sim/supply-ramp-top/run_ramp_campaign.py": rr.render_md,
     "sim/supply-ramp-top/run_reassert_diagnosis.py": rrd.render_md,
+    "sim/supply-ramp-top/run_release_delay_diagnosis.py": rrld.render_md,
 }
 
 # Where each renderer's source lives, for the source guards (same keys as above).
@@ -410,7 +412,7 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
 
     def renderer_sources(self) -> dict[str, str]:
         found = {name: path.read_text() for name, path in SOURCES.items()}
-        self.assertEqual(len(found), 13, "the table must name all thirteen renderers")
+        self.assertEqual(len(found), 14, "the table must name all fourteen renderers")
         return found
 
     def runner_scripts(self) -> dict[str, str]:

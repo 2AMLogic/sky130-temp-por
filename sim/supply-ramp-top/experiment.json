@@ -136,5 +136,134 @@
       "Solver variants change integration settings only; none changes the circuit, and none removes the temp_core startup nonphysical-branch behaviour of #86 by construction, so a 'no physical-branch run exists' outcome is possible and is reported as unresolved."
     ],
     "post_hoc_note": "The predecessor matrix (issue #142) was extended post hoc with reltol1e-4, reltol2e-4-tmax1u and the reltol2e-4 adjacent-rate controls; this re-run declares that full 13-case matrix for its point before any result, so nothing here is post hoc. The predecessor's point A (ss, -40 C, 3.63 V, 500 kV/s) is not in this matrix because the source campaign did not re-assert RESETn there: its only transition FAIL at 500 kV/s is fs / 27 C / 3.30 V (no_release within window, nonphysical), so at A there is no re-assertion to diagnose."
+  },
+  "release_delay_diagnosis": {
+    "claim": "Issue #710 -- NOT a spec claim and NOT a ratified ramp envelope (DR-003 Sec8). Diagnoses the single cross-record release-delay excursion of the as-drawn supply-ramp campaign: point fs / -40 C / 3.30 V / 500 kV/s, release_delay_s 0.003741605192464135 s in predecessor record 20261010-015905-fbd6329 (open_pdks c6d73a35, fleet klt 0.5.0 / ngspice 46) -> 0.004697676886760329 s in successor record 20261220-033253-662609a0 (open_pdks f6eeac7, fleet klt 0.10.0 / ngspice 47), cross-record ratio 1.2555244728176536 against the retained [0.8, 1.25] band. The point is re-run on the frozen as-drawn_r500000 deck (identical Git blob in both records' snapshots) as single-corner LOCAL klt sim requests that cross the two open_pdks pins with the two ngspice majors, every cell graded from its full-resolution waveform with ramp_checker.py under the archived analysis window, measurement cards and solver settings. The attribution (pdk_pin | runner_toolchain | unresolved) and the branch statement are assigned mechanically by run_release_delay_diagnosis.py under the rules below. The band is retained, no spec changes, and no other point is re-graded (#706 owns the other campaign gaps).",
+    "predecessor_record": "20261010-015905-fbd6329",
+    "successor_record": "20261220-033253-662609a0",
+    "point": {
+      "id": "fs_-40c_3.30v",
+      "process": "fs",
+      "temperature_c": -40,
+      "supply_v": 3.3,
+      "rate_v_per_s": 500000.0
+    },
+    "frozen_deck": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/as-drawn_r500000.spice",
+    "frozen_request": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/as-drawn_r500000.request.json",
+    "frozen_deck_git_blob": "16cfef630f97ad46dc9b1af101f151ac056a6677",
+    "band": [
+      0.8,
+      1.25
+    ],
+    "reproduce_rel_tol": 1e-06,
+    "backend": "local",
+    "local_rationale": "Every cell runs as one single-corner `klt sim --backend local` on the host, never on the batch fleet: the batch image enforces an ngspice >= 47 floor and carries only the current open_pdks pin, so neither the predecessor's engine nor its PDK pin can be had there. A multi-corner or Monte Carlo grid is never launched by hand; the cells run one at a time (--jobs 1). The engine binary reaches klt through $KLT_NGSPICE_BINARY and the PDK root through --pdk-root, so the archived request stays free of machine paths; the request pins models.pdk_version so klt itself refuses a tree that is not the declared revision.",
+    "pdks": {
+      "old": {
+        "open_pdks_commit": "c6d73a35f524070e85faff4a6a9eef49553ebc2b",
+        "role": "the predecessor record's pin (sim/pdk.json before #188)"
+      },
+      "new": {
+        "open_pdks_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "role": "the successor record's pin (sim/pdk.json)"
+      }
+    },
+    "engines": {
+      "ng46": {
+        "engine_version": "46",
+        "role": "the predecessor record's fleet engine major",
+        "provenance_limit": "The fleet's historical ngspice-46 binary is not archived anywhere this run can reach (the batch image now enforces ngspice >= 47), so this cell runs a build made for this diagnosis from the upstream release tarball with the batch image's own configure flags; whether it is the predecessor's binary is NOT asserted -- the evidence that it stands in for that engine is that it reproduces the predecessor record's graded values at reproduction precision."
+      },
+      "ng47": {
+        "engine_version": "47",
+        "role": "the successor record's fleet engine major (the batch image's IHP artifact, ngspice-47p1, the same build the dispatch workers carry)"
+      }
+    },
+    "solver_variants": {
+      "base": {
+        "description": "The archived deck byte-for-byte (testbench `.options method=gear trtol=50`, tmax 5 us) and the archived request with only the PVT axes narrowed to the one point; nothing added. Reproduction control for both records."
+      },
+      "trtol7": {
+        "description": "A trailing `.options method=gear trtol=7` appended to the frozen deck (tighter local-truncation-error acceptance; the #86 discriminator of the same name).",
+        "options": "method=gear trtol=7"
+      },
+      "reltol2e-4": {
+        "description": "A trailing `.options method=gear trtol=50 reltol=2e-4` (tighter relative tolerance; the #86 discriminator of the same name).",
+        "options": "method=gear trtol=50 reltol=2e-4"
+      },
+      "trap": {
+        "description": "A trailing `.options method=trap trtol=7` (trapezoidal instead of gear integration).",
+        "options": "method=trap trtol=7"
+      },
+      "tmax1u": {
+        "description": "The archived deck unchanged; maximum time step 1 us in the request's analysis line (5x finer than the archived 5 us).",
+        "tmax_s": 1e-06
+      },
+      "reltol1e-4": {
+        "description": "A trailing `.options method=gear trtol=50 reltol=1e-4`.",
+        "options": "method=gear trtol=50 reltol=1e-4"
+      },
+      "reltol2e-4-tmax1u": {
+        "description": "`reltol2e-4` options combined with maximum time step 1 us.",
+        "options": "method=gear trtol=50 reltol=2e-4",
+        "tmax_s": 1e-06
+      }
+    },
+    "matrix": {
+      "reproduce": [
+        [
+          "old",
+          "ng46",
+          "base"
+        ],
+        [
+          "new",
+          "ng46",
+          "base"
+        ],
+        [
+          "old",
+          "ng47",
+          "base"
+        ],
+        [
+          "new",
+          "ng47",
+          "base"
+        ]
+      ],
+      "repeat": [
+        [
+          "old",
+          "ng46",
+          "base"
+        ],
+        [
+          "new",
+          "ng47",
+          "base"
+        ]
+      ],
+      "solver_pdk": "new",
+      "solver_engines": [
+        "ng46",
+        "ng47"
+      ],
+      "cell_format": "[pdk, engine, variant]"
+    },
+    "disclosure": "Before this matrix was declared, four exploratory single-point probes (the four reproduction cells) were run by hand under sim/build/ (git-ignored scratch, not recorded evidence) to learn that both open_pdks pins and both ngspice majors were reachable on this host. They showed the engine, not the pin, moving the delay; the solver and repeat roles were then added to this declared matrix to test the branch hypothesis, and every cell below is re-run by the driver as this record's own evidence. The verdict rules were fixed before any declared cell ran.",
+    "attribution_rules": {
+      "runner_toolchain": "Under EACH engine the two PDK cells agree on release_delay_s within reproduce_rel_tol, AND each ng46 cell reproduces the predecessor record's release_delay_s within reproduce_rel_tol, AND each ng47 cell reproduces the successor record's within reproduce_rel_tol: the excursion follows the engine and the PDK pin contributes nothing at reproduction precision.",
+      "pdk_pin": "Under EACH engine the two PDK cells disagree beyond reproduce_rel_tol, AND each old-pin cell reproduces the predecessor within reproduce_rel_tol while each new-pin cell reproduces the successor: the excursion follows the pin.",
+      "unresolved": "anything else; the record names the exact comparison that failed or is missing."
+    },
+    "absent_coverage": [
+      "Only the one point (and its solver-setting neighbours) is simulated; this is a focused diagnosis of one cross-record excursion, not a re-run of the 360-point campaign, and it re-grades no other point (#706 owns the other campaign gaps).",
+      "The predecessor's actual fleet binary (klt 0.5.0 composing for its own ngspice 46) cannot be reconstructed: the batch image enforces ngspice >= 47 and archives no older engine artifact. The ng46 cells use a build from the upstream release tarball with the batch image's configure flags; the klt version is the host client's for every cell, so a klt 0.5.0-vs-0.10 deck-composition effect is excluded only insofar as the ng46 cells reproduce the predecessor record exactly.",
+      "The cross-record ratio compares the same point in two records; it is NOT the full/half-rate quasi-staticity ratio the [0.8, 1.25] band was defined for, which is reported by the campaign records themselves and is not recomputed here.",
+      "The orthogonal ll/hh passive-skew axis and mismatch Monte Carlo are not exercised; no ratified ramp envelope exists (DR-003 Sec8).",
+      "Solver variants change integration settings only; none changes the circuit, and none removes the temp_core startup nonphysical-branch behaviour of #86 by construction, so a 'no physical-branch run exists' outcome is possible and is reported as such.",
+      "Adjacent-rate behaviour is read off the two committed records (not re-simulated) and is cited as context only."
+    ]
   }
 }
