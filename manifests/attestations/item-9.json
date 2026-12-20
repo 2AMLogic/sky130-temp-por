@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:afa4dcee6b641be3b54fce0a5ce65b99b8d33620872497a4add103fc16bd1f21"
+        "content_hash": "sha256:b723e682a3265746c4b3979a21c04dc3271d89218b99f1760cad32867c2fb710"
       },
       {
         "check": "present",
@@ -199,7 +199,7 @@
         "role": "testbench",
         "path": "sim/por-comparator-thresholds/run_thresholds_campaign.py",
         "passed": true,
-        "content_hash": "sha256:e8d46677c043442c68ea408d3f930d34a708d344cb35d69f52cf97c9856828c3"
+        "content_hash": "sha256:7d24c5d25b91fb39afa6d6e6e0ad715dc30264b1b9d153fbfbcfa9f3d83c5733"
       },
       {
         "check": "present",
