@@ -622,6 +622,75 @@ def _git(root: Path, *args: str) -> str:
     return p.stdout.strip()
 
 
+class LaunchReceipts(unittest.TestCase):
+    """An uncollected or refused --submit-only launch keeps its receipt's facts in the record; a confirmed Spot interruption is retried."""
+
+    def _walk(self, files):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            r = rg.plan_requests(MAN, A)[0]
+            d = run_dir / r["tag"]
+            d.mkdir()
+            for fn, body in files.items():
+                (d / fn).write_text(body)
+            res = rg.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)
+            return rg.apply_launch_receipt(res, d), r
+
+    def test_uncollected_launch_keeps_its_job_id_and_pending_status(self):
+        res, _ = self._walk({"job.json": json.dumps({"job_id": "klt-sim-9", "status": "launched"})})
+        info = res["info"]
+        self.assertEqual((info["job_id"], info["launch_pending"]), ("klt-sim-9", True))
+        self.assertIn("klt-sim-9", info["outcome"])
+        self.assertEqual(rg.sim_common.submit_failures([{"tag": "t", **info}]), [])
+        self.assertTrue(all(p["outcome"] == "NOT_COVERED" and "klt-sim-9" in p["reason"] for p in res["points"]))
+
+    def test_refused_launch_keeps_the_capacity_diagnostic(self):
+        res, r = self._walk({"job.json": json.dumps({"status": "error", "error": {"code": "batch_no_capacity", "message": "fleet is full"}})})
+        info = res["info"]
+        self.assertIsNone(info.get("job_id"))
+        self.assertEqual(info["launch_refusal"], {"code": "batch_no_capacity", "message": "fleet is full"})
+        self.assertIn("batch_no_capacity", info["outcome"])
+        fails = rg.sim_common.submit_failures([{"tag": r["tag"], **info}])
+        self.assertEqual(len(fails), 1)
+        self.assertIn("fleet is full", fails[0]["reason"])
+
+    def test_refusal_is_read_from_klt_stderr_when_the_receipt_has_no_error(self):
+        res, _ = self._walk({"job.json": "", "klt.stderr": json.dumps({"error": {"code": "batch_no_capacity", "message": "no vCPU"}})})
+        self.assertEqual(res["info"]["launch_refusal"]["code"], "batch_no_capacity")
+
+    def test_no_receipt_and_a_report_are_left_alone(self):
+        res, _ = self._walk({})
+        self.assertEqual(res["info"]["outcome"], rg.sim_common.NOT_SUBMITTED)
+        res, _ = self._walk({"job.json": json.dumps({"job_id": "j"}), "report.json": json.dumps({"corners": [], "status": "ok"})})
+        self.assertNotIn("launch_pending", res["info"])
+
+    def test_interrupted_report_is_recognised_and_other_reports_are_not(self):
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "report.json"
+            for body, want in (({"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}, True),
+                               ({"corners": [], "environment": {"remote": {"state": "interrupted"}}}, True),
+                               ({"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}, {"diagnostics": []}]}, False),
+                               ({"corners": [], "environment": {"remote": {"state": "running"}}}, False)):
+                rp.write_text(json.dumps(body))
+                self.assertEqual(rg.sim_common.report_interrupted(rp), want)
+
+    def test_collect_points_a_reclaimed_job_at_retry_and_does_not_call_it_collected(self):
+        tag = rg.plan_requests(MAN, A)[0]["tag"]
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            d = build / "run1" / tag
+            d.mkdir(parents=True)
+            (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
+            (d / "report.json").write_text(json.dumps({"corners": [], "environment": {"remote": {"state": "interrupted"}}}))
+            (build / "run1" / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            out = io.StringIO()
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg.sim_common, "attach_submitted") as att, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False))
+            att.assert_not_called()
+            self.assertIn("--retry-failed", out.getvalue())
+            self.assertNotIn("already collected", out.getvalue())
+
+
 class LikeForLike(unittest.TestCase):
     """``--netlist-snapshot``: a superseded record's own committed decks are what a like-for-like run submits, and nothing else is."""
 
@@ -736,6 +805,13 @@ class LikeForLike(unittest.TestCase):
             self.assertEqual(src["transport_differences"], {reqs[0]["tag"]: {"batch.capacity_wait_s": [600.0, 1800.0], "options.timeout_s": [7200, 3480]}})
             self.assertEqual(src["request_differences"], {reqs[1]["tag"]: ["analysis.args"]})
 
+    def test_netlist_source_carries_the_launch_commit_and_names_the_verification_commit_apart(self):
+        archived = {"record": "pred", "class": B, "commit": "verify" + "0" * 34, "sha256": {}, "requests": {}}
+        with tempfile.TemporaryDirectory() as td:
+            src = rg.netlist_source(archived, Path(td), [], "launch" + "0" * 34)
+            self.assertEqual((src["commit"], src["verified_at_commit"]), ("launch" + "0" * 34, "verify" + "0" * 34))
+            self.assertEqual(rg.netlist_source(archived, Path(td), [])["commit"], archived["commit"])
+
     def test_run_like_for_like_submits_the_archived_deck_and_never_netlists_the_live_tree(self):
         with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
             td = Path(td)
@@ -814,6 +890,28 @@ class LikeForLike(unittest.TestCase):
             meta = json.loads((build / "run1" / "run.json").read_text())
             self.assertEqual(meta["retries"][0]["results"], [{"tag": first, "exit": 0, "status": "submitted", "job_id": "klt-sim-2"}])
             self.assertEqual(meta["netlist_source"]["record"], self.PRED)
+
+    def test_retry_resubmits_a_confirmed_interruption_and_keeps_a_live_or_unattached_job(self):
+        reqs = rg.plan_requests(MAN, B)
+        reclaimed, live, done = (r["tag"] for r in reqs[:3])
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            td = Path(td)
+            build = td / "build"
+            run = build / "run1"
+            for tag in (reclaimed, live, done):
+                (run / tag).mkdir(parents=True)
+                (run / tag / "job.json").write_text(json.dumps({"job_id": f"klt-sim-{tag}"}))
+            (run / reclaimed / "report.json").write_text(json.dumps({"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}))
+            (run / done / "report.json").write_text(json.dumps({"corners": [{"status": "pass"}]}))
+            (run / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg, "tb_netlist_head", return_value="* head\n"), mock.patch.object(rg, "build_netlist", return_value="* deck\n"), mock.patch.object(rg.sim_common, "klt_version", return_value="test"),
+                      mock.patch.object(rg.sim_common, "submit_prepared", return_value={"exit": 0, "status": "submitted", "job_id": "klt-sim-new"}),
+                      contextlib.redirect_stdout(io.StringIO())]:
+                stack.enter_context(p)
+            args = self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=None, only=[reclaimed, live, done], submit_only=True)
+            self.assertEqual(rg.cmd_run(args), 0)
+            self.assertEqual([c.args[0].name for c in rg.sim_common.submit_prepared.call_args_list], [reclaimed])
 
     def test_retry_cannot_switch_submit_mode_before_anything_is_submitted(self):
         with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
@@ -921,6 +1019,28 @@ class CompareRecords(unittest.TestCase):
     def _rec(rid, outcomes, bias, netlist_source=None, sha="a" * 40):
         pts = [{"tag": "r", "id": f"p{i}", "outcome": o, "check": {"baseline": {"delivered_bias_a": b}}} for i, (o, b) in enumerate(zip(outcomes, bias))]
         return {"record_id": rid, "class": "B", "run_source": {"sha_full": sha}, "git": {"sha_full": "g" * 40}, "points": pts, "summary": {"total": {}}, "netlist_source": netlist_source}
+
+    def test_circuit_revision_only_where_the_predecessor_ran_the_live_testbench(self):
+        import compare_records as cmp
+        live = self._rec("old", ["PASS"], [1.0], sha="c" * 40)
+        ns = {"kind": "predecessor_snapshot", "record": "old", "commit": "s" * 40}
+        new = self._rec("new", ["PASS"], [1.0], netlist_source=ns)
+        self.assertEqual(cmp.provenance(new, live)["deck_source"]["record_circuit_revision"], "c" * 40)
+        # a predecessor that itself re-ran archived decks says nothing about the circuit: no revision is invented
+        replay = self._rec("old", ["PASS"], [1.0], netlist_source={"kind": "predecessor_snapshot", "record": "older", "commit": "x" * 40}, sha="d" * 40)
+        self.assertNotIn("record_circuit_revision", cmp.provenance(new, replay)["deck_source"])
+
+    def test_snapshot_commit_is_the_launch_commit_from_the_archived_run_json(self):
+        import compare_records as cmp
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(cmp, "SNAPSHOTS", Path(td)):
+            (Path(td) / "new").mkdir()
+            (Path(td) / "new" / "run.json").write_text(json.dumps({"netlist_source": {"commit": "launch"}}))
+            rec = self._rec("new", ["PASS"], [1.0], netlist_source={"kind": "predecessor_snapshot", "record": "old", "commit": "grading"})
+            self.assertEqual(cmp.launch_snapshot_commit(rec), ("launch", "grading"))
+            ds = cmp.provenance(rec)["deck_source"]
+            self.assertEqual((ds["snapshot_commit"], ds["verified_at_commit"]), ("launch", "grading"))
+            rec2 = self._rec("other", ["PASS"], [1.0], netlist_source={"kind": "predecessor_snapshot", "record": "old", "commit": "only"})
+            self.assertEqual(cmp.launch_snapshot_commit(rec2), ("only", None))
 
     def test_relative_deltas_only_for_points_resolved_on_both_sides(self):
         import compare_records as cmp

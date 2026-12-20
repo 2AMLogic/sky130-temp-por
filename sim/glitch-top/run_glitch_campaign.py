@@ -360,13 +360,18 @@ def archived_netlists(pred: str, only_class: str | None = None) -> dict:
     return out
 
 
-def netlist_source(archived: dict, run_dir: Path, requests: list[dict]) -> dict:
+def netlist_source(archived: dict, run_dir: Path, requests: list[dict], launch_commit: str | None = None) -> dict:
     """What a like-for-like run actually submitted, against the predecessor's committed netlists.
 
     Read from the run directory at record time, so a retry or a re-attach is what is compared: the
     netlist each request has on disk against the archived sha256, and each request's submitted
-    request document against the archived one (simulation-bearing keys, then the transport guards)."""
-    src = {"kind": "predecessor_snapshot", "record": archived["record"], "class": archived["class"], "commit": archived["commit"],
+    request document against the archived one (simulation-bearing keys, then the transport guards).
+
+    ``commit`` is the commit the snapshot was read from AT LAUNCH (``run.json``'s ``netlist_source.commit``); the commit
+    this record's grading re-read it from is ``verified_at_commit``, kept apart so a later verification commit is never
+    cited as the deck's source."""
+    src = {"kind": "predecessor_snapshot", "record": archived["record"], "class": archived["class"], "commit": launch_commit or archived["commit"],
+           "verified_at_commit": archived["commit"],
            "n_requests": len(requests), "n_netlist_identical": 0, "n_request_identical": 0, "request_differences": {}, "transport_differences": {}}
     for q in requests:
         tag = q["tag"]
@@ -485,8 +490,12 @@ def cmd_run(args) -> int:
         kept = pending_launches(run_dir, reqs)
         for tag in kept:
             say(f"[kept]   {tag}: launched with --submit-only and not collected yet; `collect --run-id {run_id}` attaches to it, a retry would launch it twice")
-        reqs = [r for r in reqs if r["tag"] not in kept and not sim_common.report_usable(run_dir / r["tag"] / "report.json")]
-        say(f"retrying {len(reqs)} request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}")
+        # submitted again: no usable report, or a report that says the fleet Spot-reclaimed the job (no corner observed);
+        # submit_prepared archives the earlier attempt (report, stderr, receipt) as attemptN/ first
+        reclaimed = [r["tag"] for r in reqs if r["tag"] not in kept and sim_common.report_interrupted(run_dir / r["tag"] / "report.json")]
+        reqs = [r for r in reqs if r["tag"] not in kept and (r["tag"] in reclaimed or not sim_common.report_usable(run_dir / r["tag"] / "report.json"))]
+        say(f"retrying {len(reqs)} request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}"
+            + (f"; {len(reclaimed)} of them Spot-reclaimed on their last launch" if reclaimed else ""))
     head = None if archived else tb_netlist_head(run_dir / ("retry" if args.retry_failed else "."), pdk)
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "request_timeout_s": args.timeout_s,
@@ -534,6 +543,8 @@ def cmd_collect(args) -> int:
             job_id = None
         if not job_id:
             say(f"[skip]   {d.name}: its launch receipt names no job id (the launch was refused)")
+        elif sim_common.report_interrupted(d / "report.json"):
+            say(f"[skip]   {d.name}: the fleet reclaimed this job (Spot interruption, no corner observed); `run --retry-failed` submits it again")
         elif sim_common.report_usable(d / "report.json") and not args.reattach:
             say(f"[skip]   {d.name}: already collected (--reattach attaches again)")
         else:
@@ -689,7 +700,8 @@ def render_md(rec: dict) -> str:
     ns = rec.get("netlist_source")
     if ns:
         L.append(f"- **Netlist source**: archived netlist snapshots of superseded record `{ns['record']}` "
-                 f"(`sim/glitch-top/netlist-snapshots/{ns['record']}/<request>.netlist.spice`, read from commit `{ns['commit']}`) -- that record's own "
+                 f"(`sim/glitch-top/netlist-snapshots/{ns['record']}/<request>.netlist.spice`, read at launch from commit `{ns['commit']}`; "
+                 f"re-verified at grading from `{ns.get('verified_at_commit') or ns['commit']}`) -- that record's own "
                  "frozen decks, run unchanged for a like-for-like comparison; the live testbench and `design/netlist/temp_por_top.spice` "
                  f"were not netlisted for this record. {ns['n_netlist_identical']} of {ns['n_requests']} submitted netlists are byte-identical "
                  f"(sha256) to the archived ones; {ns['n_request_identical']} of {ns['n_requests']} submitted requests equal the archived requests "
@@ -767,6 +779,12 @@ def render_md(rec: dict) -> str:
         for f in rec["submit_failures"]:
             L.append(f"- `{f['tag']}`: {f['reason']}")
         L.append("")
+    if rec.get("pending_collection"):
+        L.append("## Launched, not collected (no report yet; zero graded points until `collect` attaches)")
+        for q in rec["requests"]:
+            if q.get("launch_pending"):
+                L.append(f"- `{q['tag']}`: fleet job `{q['job_id']}`")
+        L.append("")
     L.append("## Absent coverage (stated, not hidden)")
     for a in rec["absent_coverage"]:
         L.append(f"- {a}")
@@ -791,6 +809,33 @@ def absent(man: dict, cls: str) -> list[str]:
         return common + ["This class is INSTRUMENTED-assembly evidence: it says how the deglitch dwell reacts to a finite-impedance disturbance at POR_RAW, not that the as-drawn block tolerates any physical disturbance source.",
                          "The VDD-level class is a separate record; neither class stands in for the other."]
     return common + ["The POR_RAW-domain injection class is a separate record; a VDD-level result says nothing about the deglitch dwell in isolation."]
+
+
+def apply_launch_receipt(res: dict, d: Path) -> dict:
+    """Keep what a ``--submit-only`` launch receipt says when its request has no report to grade.
+
+    Without a report the walk can only say "NOT SUBMITTED / no report", which loses a launched job's id (it is
+    uncollected, not unsubmitted) and a refused launch's klt diagnostic.  A launched job keeps its ``job_id`` and a
+    pending status (``launch_pending``), a refused one its refusal code and message; both still have zero graded
+    points.  A request with a report, or no receipt, is returned unchanged."""
+    info = res["info"]
+    if info.get("outcome") != sim_common.NOT_SUBMITTED:
+        return res
+    rc = sim_common.launch_receipt(d)
+    if rc is None:
+        return res
+    if rc["job_id"]:
+        why = f"LAUNCHED, NOT COLLECTED: fleet job {rc['job_id']} has no report yet (`collect --run-id` attaches to it)"
+        info.update({"job_id": rc["job_id"], "launch_pending": True})
+    else:
+        ref = rc["refusal"]
+        why = f"LAUNCH REFUSED ({ref['code'] or 'no klt error code'}): {ref['message']}"
+        info.update({"launch_refusal": ref})
+    info["outcome"] = why
+    for p in res["points"]:
+        if p["outcome"] == "NOT_COVERED":
+            p["reason"] = why
+    return res
 
 
 def cmd_record(args) -> int:
@@ -827,6 +872,7 @@ def cmd_record(args) -> int:
         points, requests = [], []
         for r in plan_requests(man, cls):
             res = analyze_request(r, run_dir, man, corners_dir, write=True)
+            res = apply_launch_receipt(res, run_dir / r["tag"])
             points += res["points"]
             requests.append(res["info"])
             src = run_dir / r["tag"]
@@ -838,7 +884,7 @@ def cmd_record(args) -> int:
             snap_dir.mkdir(parents=True, exist_ok=True)
             if (run_dir / "run.json").is_file():
                 shutil.copyfile(run_dir / "run.json", snap_dir / "run.json")
-        source = netlist_source(archived, run_dir, requests) if archived else None
+        source = netlist_source(archived, run_dir, requests, ns.get("commit")) if archived else None
         fails = sim_common.submit_failures(requests)
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, points, requests)
         # The fleet half of the PDK block: the SET of stamps the runners that executed
@@ -865,7 +911,7 @@ def cmd_record(args) -> int:
                             "verdicts": ph["verdicts"], "deck attribution": ph["deck_attribution"], "stimulus": man["stimulus"]["construction"],
                             "observation": man["stimulus"]["observation_rationale"], "grid": man["grid"][cls]["rationale"], "expansion policy": man["grid"]["expansion_policy"],
                             "trace storage": ph["trace_storage"]},
-            "requests": requests, "points": points, "summary": summarize(points), "submit_failures": fails, "netlist_source": source,
+            "requests": requests, "points": points, "summary": summarize(points), "submit_failures": fails, "pending_collection": [q["tag"] for q in requests if q.get("launch_pending")], "netlist_source": source,
             "absent_coverage": absent(man, cls), "follow_on": Path(args.notes_file).read_text().strip() if args.notes_file else "",
             "links": {"testbench": "sim/glitch-top/testbench/tb_temp_por_glitch.sch", "manifest": "sim/glitch-top/experiment.json",
                       "driver": "sim/glitch-top/run_glitch_campaign.py", "checker": "sim/glitch-top/glitch_checker.py",

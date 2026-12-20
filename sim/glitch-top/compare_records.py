@@ -55,6 +55,28 @@ def dig(d: dict, path: tuple):
 RESOLVED = ("PASS", "FAIL")
 
 
+SNAPSHOTS = Path(__file__).resolve().parent / "netlist-snapshots"
+
+
+def launch_snapshot_commit(rec: dict) -> tuple[str | None, str | None]:
+    """``(commit the snapshot was read from at launch, later commit that re-verified it or None)`` for a like-for-like record.
+
+    The archived ``run.json`` the record carries is the launch-time authority (``netlist_source.commit`` as the run
+    wrote it).  Earlier records stored the commit grading re-read the snapshot at under ``netlist_source.commit``;
+    when it differs from the launch commit it is reported as the verification commit, never as the deck's source."""
+    ns = rec.get("netlist_source") or {}
+    launch = None
+    f = SNAPSHOTS / str(rec.get("record_id")) / "run.json"
+    if f.is_file():
+        try:
+            launch = ((json.loads(f.read_text()).get("netlist_source")) or {}).get("commit")
+        except (ValueError, AttributeError):
+            launch = None
+    launch = launch or ns.get("commit")
+    verified = ns.get("verified_at_commit") or (ns.get("commit") if ns.get("commit") != launch else None)
+    return launch, verified
+
+
 def provenance(rec: dict, predecessor: dict | None = None) -> dict:
     pdk = rec.get("pdk") or {}
     fleet = pdk.get("fleet_pdk")
@@ -62,8 +84,12 @@ def provenance(rec: dict, predecessor: dict | None = None) -> dict:
         fleet = f"(client-side report, not a runner stamp) {(pdk.get('fleet_pdk_report') or {}).get('version')}"
     ns = rec.get("netlist_source") or {}
     if ns:
-        src = {"kind": ns.get("kind"), "record": ns.get("record"), "snapshot_commit": ns.get("commit")}
-        if predecessor is not None and predecessor.get("record_id") == ns.get("record"):
+        launch, verified = launch_snapshot_commit(rec)
+        src = {"kind": ns.get("kind"), "record": ns.get("record"), "snapshot_commit": launch, "verified_at_commit": verified}
+        # A circuit revision is stated only where its source establishes it: a predecessor that ran the LIVE testbench
+        # ran the circuit of its own submission commit.  One that itself re-ran archived decks says nothing about
+        # the circuit (its submission commit only carried those decks), so none is reported for it.
+        if predecessor is not None and predecessor.get("record_id") == ns.get("record") and not predecessor.get("netlist_source"):
             src["record_circuit_revision"] = (predecessor.get("run_source") or {}).get("sha_full")
         deck_source = src
     else:
