@@ -926,6 +926,51 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(self.meta("rec2")["hashes"], before["hashes"])
         self.assertNotIn("klt-sim-other", self.attached)
 
+    def test_a_replacement_whose_saved_inputs_conflict_with_its_own_record_is_not_attached(self):
+        key = "trtol7/split-fs"
+        deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        sib = self.sibling("sib-restored", key, deck, request, job="klt-sim-conflict")
+        other = json.loads(request)
+        other["solver"] = {"reltol": 1e-2}
+        meta = json.loads((sib / "run.json").read_text())  # the submission recorded another request; the scratch copy was restored
+        meta["hashes"][key]["request_sha256"] = rs.request_hash(other)
+        (sib / "run.json").write_text(json.dumps(meta))
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # combined import
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(sib)])
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec2", "--from-record", str(self.pred_path)]), 0)
+        before = self.meta("rec2")["hashes"]
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # a later --add
+            rs.main(["assemble", "--add", "--run-id", "rec2", "--from-run", str(sib)])
+        self.assertEqual(self.meta("rec2")["hashes"], before)
+        self.assertNotIn("klt-sim-conflict", self.attached)
+
+    def test_every_refusal_of_a_split_is_kept_beside_its_replacement_job(self):
+        key = "trtol7/split-fs"
+        deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        refusal = lambda m: '{"error": {"code": "batch_no_capacity", "message": "%s"}}\n' % m
+        a = self.sibling("sib-a", key, deck, request, refusal=refusal("refusal A"))
+        b = self.sibling("sib-b", key, deck, request, refusal=refusal("refusal B"))
+        good = self.sibling("sib-good", key, deck, request, job="klt-sim-replacement")
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        target = self.build / "rec/trtol7/split-fs/iq-total" / tag
+        args = ["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]
+        self.assertEqual(rs.main(args + ["--from-run", str(a), "--from-run", str(b), "--from-run", str(good)]), 0)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), ["refusal A", "refusal B"])
+        self.assertIn("klt-sim-replacement", self.attached)
+        # the ordinary retry path: a successful sibling that already carries its own attempt1/ keeps that refusal
+        retry = self.sibling("sib-retry", key, deck, request, job="klt-sim-retry")
+        ad = retry / key / "iq-total" / tag / "attempt1"
+        ad.mkdir()
+        (ad / "klt.stderr").write_text(refusal("refusal C"))
+        (ad / "report.json").write_text("")
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec4", "--from-record", str(self.pred_path), "--from-run", str(retry)]), 0)
+        t4 = self.build / "rec4/trtol7/split-fs/iq-total" / tag
+        self.assertEqual(rs.sim_common.attempt_messages(t4, self.build / "rec4", self.root), ["refusal C"])
+
     def test_a_refusal_survives_a_combined_import_with_the_predecessor_and_a_replacement(self):
         key = "trtol7/split-fs"
         refusal = '{"error": {"code": "batch_no_capacity", "message": "no capacity"}}\n'

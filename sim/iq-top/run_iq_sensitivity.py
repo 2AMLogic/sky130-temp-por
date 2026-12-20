@@ -1790,10 +1790,23 @@ def _split_key(key: str) -> tuple[str, str] | None:
     return (variant, process) if sep and process else None
 
 
-def _check_split_bytes(key: str, deck: str, request_text: str, hashes: dict) -> None:
+def _check_split_bytes(key: str, deck: str, request_text: str, hashes: dict, whose: str = "recorded") -> None:
     """The saved deck and request must reproduce the hashes the campaign recorded for this split."""
     if sha256(deck) != hashes.get("deck_sha256") or request_hash(json.loads(request_text)) != hashes.get("request_sha256"):
-        raise SystemExit(f"{key}: the split's saved deck/request does not reproduce its recorded hashes; refusing to assemble")
+        raise SystemExit(f"{key}: the split's saved deck/request does not reproduce its recorded hashes ({whose}); refusing to assemble")
+
+
+ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.FLEET_STATUS_NAME)
+
+
+def _source_attempts(d: Path) -> list[dict]:
+    """The earlier attempts a sibling run kept for one split (`attemptN/`, oldest first): each a {file name: text} map."""
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    return [{n: (ad / n).read_text() for n in ATTEMPT_FILES if (ad / n).is_file()}
+            for ad in sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order)]
 
 
 def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
@@ -1806,7 +1819,7 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
             continue  # a whole-grid attempt, superseded inside its own campaign by the splits
         variant, process = split
         job = ((jobs.get(variant) or {}).get("job_id") or {}).get(process)
-        out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes,
+        out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "attempts": [],
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out
@@ -1826,12 +1839,14 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
         rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
         remote = ((rep or {}).get("environment") or {}).get("remote") or {}
         err = d / "klt.stderr"
+        # every refusal the split met: its archived attempts, then (a split that never got a job) its current stderr
+        attempts = _source_attempts(d)
+        if err.is_file() and not (rep and remote.get("job_id")):  # a refusal is the stderr of a split that never got a job; a collected job's is its log
+            attempts.append({"klt.stderr": err.read_text(), "report.json": (d / "report.json").read_text() if (d / "report.json").is_file() else ""})
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes,
                     "job_id": remote.get("job_id") if rep else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
-                    # a refusal is the stderr of a split that never got a job; a collected job's stderr is only its log
-                    "stderr": err.read_text() if err.is_file() and not (rep and remote.get("job_id")) else None,
-                    "report": (d / "report.json").read_text() if (d / "report.json").is_file() else ""})
+                    "attempts": attempts})
     return out
 
 
@@ -1883,11 +1898,11 @@ def cmd_assemble(args) -> int:
             raise SystemExit(f"split {s['key']} appears in two sources, both with a job")
         base, other = (s, old) if (s["job_id"] and not old["job_id"]) else (old, s)
         out = dict(base)
-        if not out.get("stderr") and other.get("stderr"):  # a refusal is history of the split, whichever source supplies the job
-            out["stderr"], out["report"] = other["stderr"], other.get("report", "")
+        # every refusal is history of the split, whichever source supplies the job: all kept, in source order
+        out["attempts"] = [*old["attempts"], *s["attempts"]]
         merged[s["key"]] = out
     sources_all = sources
-    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k].get("stderr")]
+    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["attempts"]]
     if args.variant or args.process:  # re-collect a selection: one re-submitted split, or the dead splits of an assembled run
         def selected(s: dict) -> bool:
             return (not args.variant or s["variant"] in args.variant) and (not args.process or s["process"] in args.process)
@@ -1895,8 +1910,9 @@ def cmd_assemble(args) -> int:
         sources_all = [s for s in sources_all if selected(s)]
     if not sources:
         raise SystemExit("no split request found in the given sources")
-    for s in sources_all:  # every contributing source, merged or not, against the split's expected hashes
-        _check_split_bytes(s["key"], s["deck"], s["request"], expected[s["key"]])
+    for s in sources_all:  # every contributing source, merged or not: its saved inputs, its own recorded hashes and the split's expected ones agree
+        _check_split_bytes(s["key"], s["deck"], s["request"], s["hashes"], "the source's own record")
+        _check_split_bytes(s["key"], s["deck"], s["request"], expected[s["key"]], "the split's expected inputs")
     runs_meta = [json.loads((Path(r).resolve() / "run.json").read_text()) for r in args.from_run]
     identity = [(m.get("dut_sha256") or (m.get("provenance") or {}).get("dut_sha256"), m.get("manifest_sha256") or (m.get("provenance") or {}).get("manifest_sha256"))
                 for m in ([e for e in (existing, pred) if e] + runs_meta)]
@@ -1944,12 +1960,12 @@ def cmd_assemble(args) -> int:
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(s["deck"])
         (d / "request.json").write_text(s["request"])
-        if s.get("stderr"):
-            # a refused attempt: archived as attemptN/, the shape `attempt_messages` reads (before any attach)
+        for attempt in s["attempts"]:
+            # each refusal archived as its own attemptN/, the shape `attempt_messages` reads (before any attach)
             ad = sim_common._next_attempt(d)
             ad.mkdir()
-            (ad / "klt.stderr").write_text(s["stderr"])
-            (ad / "report.json").write_text(s.get("report") or "")
+            for name, text in attempt.items():
+                (ad / name).write_text(text)
         if s["job_id"]:
             return sim_common.attach_submitted(d, s["job_id"])
         return {"job_id": None, "exit": None, "status": sim_common.NOT_SUBMITTED}
