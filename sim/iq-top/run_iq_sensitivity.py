@@ -831,7 +831,8 @@ def cmd_run(args) -> int:
     if args.retry_failed:
         processes = list(dict.fromkeys(pr for _, pr in work))
         retry = {"at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
-                 "split_process": any(pr is not None for pr in processes), "processes": processes}
+                 "split_process": any(pr is not None for pr in processes), "processes": processes,
+                 "keys": sorted(request_key(n, pr) for n, pr in work)}  # which variant/process requests this submit named
         retries = meta.setdefault("retries", [])
         retry_index = len(retries)
         retries.append(retry)
@@ -1572,7 +1573,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
             "started_utc": meta.get("started_utc"),
             **_assembly_source_fields(meta, n),
             # every later submit into this run directory (a retry or a split), so the assembly is reproducible
-            "retries": [{"at_utc": r.get("at_utc"), "capacity_wait_s": r.get("capacity_wait_s"), "processes": r.get("processes")}
+            "retries": [{"at_utc": r.get("at_utc"), "capacity_wait_s": r.get("capacity_wait_s"), "processes": r.get("processes"), "keys": r.get("keys")}
                         for r in meta.get("retries", [])],
             "hashes": variant_hashes(meta, n),
         }
@@ -1694,7 +1695,11 @@ def citation_lineage(supersedes: str | None, original: str) -> dict | None:
             continue
         if isinstance(d, dict) and d.get("record_id"):
             recs[d["record_id"]] = d
-    family = {supersedes} | {rid for rid, d in recs.items() if d.get("supersedes") == original and rid != supersedes}
+    chain, cur = [], supersedes  # the whole predecessor chain, so corrections of every earlier link are carried too
+    while cur and cur not in chain and (cur == supersedes or cur in recs):
+        chain.append(cur)
+        cur = (recs.get(cur) or {}).get("supersedes")
+    family = set(chain) | {rid for rid, d in recs.items() if d.get("supersedes") == original and rid != supersedes}
     corrections = sorted(rid for rid, d in recs.items()
                          if "correction" in str(d.get("kind", "")).lower() and d.get("supersedes") in family)
     return {"superseded": supersedes, "family": sorted(family), "corrections": corrections}
@@ -1892,14 +1897,20 @@ def _split_submitted_utc(source: dict | None, key: str, process: str) -> str | N
     if key in given or process in given:
         return given.get(key, given.get(process))
     for r in reversed(src.get("retries") or []):
-        if process in (r.get("processes") or []):
-            return r.get("at_utc")
+        if r.get("keys") is not None:
+            if key in r["keys"]:
+                return r.get("at_utc")
+        elif process in (r.get("processes") or []):
+            return None  # an older retry names only the process: which variant it resubmitted is ambiguous, so unknown
     return None if asm or src.get("assembled_utc") else src.get("started_utc")
 
 
 def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
     """Every split of a committed solver-sensitivity record: its snapshot request and deck, and the job that ran them."""
     jobs = rec.get("requests") or {}
+    # a recovery record carries its own assembly provenance (per-job times where known); its variant_sources
+    # entries only describe the run the jobs were first submitted from, so they must not date a replayed job
+    rec_asm = (rec.get("recovery") or {}).get("assembled")
     out = []
     for key, hashes in sorted((rec.get("provenance") or {}).get("hashes", {}).items()):
         split = _split_key(key)
@@ -1908,7 +1919,7 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
         variant, process = split
         job = ((jobs.get(variant) or {}).get("job_id") or {}).get(process)
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "attempts": [], "attempt_src": [],
-                    "submitted_utc": _split_submitted_utc((rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
+                    "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out

@@ -155,8 +155,10 @@ decks and requests (hash-checked before re-collection), and the two new splits w
 submitted with decks byte-identical to the campaign's recorded ones. Cite
 `20261219-212441-…` only together with `20261220-051920-5ef33d12-solver-sensitivity` and the corrections
 `20261219-224000-5ef33d12-correction` (E10) and
-`20261219-224001-5ef33d12-solver-sensitivity-correction` (E12); the record lists both in
-its citation lineage.
+`20261219-224001-5ef33d12-solver-sensitivity-correction` (E12),
+`20261220-075729-5ef33d12-correction` and `20261220-080706-5ef33d12-correction` (the last two correct
+the record's timestamps: none of its 15 jobs has a recorded submission time); the record lists all
+four in its citation lineage.
 
 `--dut-revision` / `--dut-sha256`: `crosscheck` and `run --retry-failed` bind to the
 DUT the run recorded; a run from before `dut_source` existed declines a revision

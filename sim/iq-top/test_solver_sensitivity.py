@@ -1051,7 +1051,7 @@ class AssembledRecovery(unittest.TestCase):
 
     def test_assembly_dates_itself_and_each_split_by_its_own_submission_not_the_predecessors_write_time(self):
         self.pred["variant_sources"] = {"baseline": {"started_utc": "2026-12-19T20:00:00Z", "retries": [
-            {"at_utc": "2026-12-19T21:00:00Z", "processes": ["fs"]}]}}
+            {"at_utc": "2026-12-19T21:00:00Z", "processes": ["fs"], "keys": ["baseline/split-fs"]}]}}
         self.pred_path.write_text(json.dumps(self.pred))
         self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
         meta = self.meta()
@@ -1233,8 +1233,38 @@ class AssembledRecovery(unittest.TestCase):
                       "their text corrections carry over.", md)
         with patch.object(rs, "HERE", RECORDS.parent):  # the committed records: both corrections of the PR #689 successors
             real = rs.citation_lineage("20261219-212441-5ef33d12-solver-sensitivity", "20261009-191705-df85523")
-        self.assertEqual(real["family"], ["20261219-190229-5ef33d12", "20261219-212441-5ef33d12-solver-sensitivity"])
+        self.assertEqual(real["family"], ["20261011-073715-9d8605a-solver-sensitivity", "20261219-190229-5ef33d12",
+                                          "20261219-212441-5ef33d12-solver-sensitivity"])  # the predecessor chain is walked, not just one link
         self.assertEqual(real["corrections"], ["20261219-224000-5ef33d12-correction", "20261219-224001-5ef33d12-solver-sensitivity-correction"])
+
+    def test_lineage_walks_the_whole_chain_and_lists_every_correction_of_the_recovery_record(self):
+        with patch.object(rs, "HERE", RECORDS.parent):
+            lin = rs.citation_lineage("20261220-051920-5ef33d12-solver-sensitivity", "20261009-191705-df85523")
+        for rid in ("20261219-224001-5ef33d12-solver-sensitivity-correction", "20261220-075729-5ef33d12-correction",
+                    "20261220-080706-5ef33d12-correction"):
+            self.assertIn(rid, lin["corrections"])
+        self.assertIn("20261219-224000-5ef33d12-correction", lin["corrections"])
+
+    def test_replaying_the_committed_recovery_record_gives_no_job_the_predecessors_write_time(self):
+        rec = json.loads((RECORDS / "20261220-051920-5ef33d12-solver-sensitivity.json").read_text())
+        snap = self.root / "recovery-snap"
+        snap.mkdir()
+        for key in (rec.get("provenance") or {}).get("hashes", {}):
+            sp = rs._split_key(key)
+            if sp:
+                (snap / f"{sp[0]}.split-{sp[1]}.request.json").write_text("{}")
+                (snap / f"{sp[0]}.netlist.spice").write_text("")
+        splits = rs._splits_from_record(rec, snap)
+        self.assertEqual(len(splits), 15)
+        self.assertEqual({s["submitted_utc"] for s in splits}, {None})  # unknown, never 2026-12-19T21:24:41Z
+
+    def test_a_retry_dates_only_the_variant_and_process_it_named(self):
+        src = {"started_utc": "08:03:42Z", "retries": [{"at_utc": "08:03:43Z", "processes": ["fs"], "keys": ["trap50/split-fs"]}]}
+        self.assertEqual(rs._split_submitted_utc(src, "trap50/split-fs", "fs"), "08:03:43Z")
+        self.assertEqual(rs._split_submitted_utc(src, "baseline/split-fs", "fs"), "08:03:42Z")
+        old = {"started_utc": "08:03:42Z", "retries": [{"at_utc": "08:03:43Z", "processes": ["fs"]}]}  # no variant identity kept
+        self.assertIsNone(rs._split_submitted_utc(old, "baseline/split-fs", "fs"))
+        self.assertEqual(rs._split_submitted_utc(old, "baseline/split-tt", "tt"), "08:03:42Z")
 
     def test_supersession_separates_recovered_moved_and_still_unknown_points(self):
         old = {"a": pt("nonconverged", reason="no waveform retrieved: waveform_too_large"), "b": pt("ok", 2.0e-5), "c": pt("ok", 3.0e-5),
