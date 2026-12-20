@@ -1206,6 +1206,31 @@ class SubmitBatchFailureTest(unittest.TestCase):
         self.assertIsNone(rd.local_refusal(err, "{}", 1))
         self.assertIsNone(rd.local_refusal("error: boom\n", "", 1))
 
+    def test_a_local_launch_failure_is_never_counted_as_a_submission_live_or_recovered(self):
+        import subprocess
+        c = self.cases[0]
+        ident = {"engines": {c["engine"]: {"binary": "x", "version": "v"}}, "pdks": {c["pdk"]: {"root": "/x", "version": "v"}}}
+        for err, state in (("error: $KLT_NGSPICE_BINARY does not name a runnable ngspice binary\n", "refused"),
+                           ("error: boom\n", "unknown")):
+            with self.subTest(state=state):
+                run = self.run / state
+                run.mkdir()
+                done = subprocess.CompletedProcess([], 2, "", err)
+                with unittest.mock.patch.object(rd.subprocess, "run", return_value=done):
+                    r = rd.submit_case(c, "deck", {}, run, ident, "local")
+                self.assertEqual(r["submission"], state)
+                self.assertIn(err.strip().split(": ", 1)[1][:20], r["submission_note"])
+                _, f = self._through_record([r])
+                self.assertEqual(f["submitted"], 0)
+                with unittest.mock.patch.object(rd, "case_backend", return_value="local"):
+                    got = rd.recover_receipts({"v": 1}, [c], run, {})
+                self.assertEqual(got[0]["submission"], state)  # the recovered receipt agrees with the live one
+                self.assertIn(err.strip().split(": ", 1)[1][:20], got[0]["submission_note"])
+        ok = subprocess.CompletedProcess([], 0, json.dumps({"status": "ok", "corners": [{}]}), "")
+        with unittest.mock.patch.object(rd.subprocess, "run", return_value=ok):
+            r = rd.submit_case(c, "deck", {}, self.run / "ok", ident, "local") if (self.run / "ok").mkdir() is None else None
+        self.assertEqual(r["submission"], "accepted")
+
     def test_the_latest_committed_record_renders_byte_for_byte_from_its_twin(self):
         twin = sorted((Path(rd.__file__).parent / "records").glob("*-release-delay-diagnosis.json"))[-1]
         self.assertEqual(rd.render_md(json.loads(twin.read_text())), twin.with_suffix(".md").read_text())

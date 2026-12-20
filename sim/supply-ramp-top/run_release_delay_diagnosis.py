@@ -228,7 +228,7 @@ def resolve_identities(args, man: dict) -> dict:
 
 
 #: klt's explicit local preflight refusals (exit != 0, nothing on stdout, no simulator run): the request never reached a simulator
-LOCAL_REFUSAL_CODES = frozenset({"pdk_version_unmet"})
+LOCAL_REFUSAL_CODES = frozenset({"pdk_version_unmet", "does not name a runnable ngspice binary"})
 
 
 def local_refusal(stderr: str, stdout: str, returncode: int | None) -> str | None:
@@ -274,7 +274,17 @@ def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, ba
     if refused:
         return {"id": case["id"], "exit": p.returncode, "status": status, "submission": "refused",
                 "submission_note": f"the local klt client refused the request before any simulator ran: {refused}"}
-    return {"id": case["id"], "exit": p.returncode, "status": status}
+    if status in ("?", "NO-JSON"):  # klt wrote no readable report and named no explicit refusal: whether a simulator ran is not established
+        return {"id": case["id"], "exit": p.returncode, "status": status, "submission": "unknown",
+                "submission_note": "the local klt client wrote no readable report" + local_diagnostic(p.stderr)}
+    return {"id": case["id"], "exit": p.returncode, "status": status, "submission": "accepted",
+            "submission_note": "the local klt sim returned a report"}
+
+
+def local_diagnostic(stderr: str) -> str:
+    """The first non-empty stderr line of a local klt call, as a note suffix (empty when klt said nothing)."""
+    first = next((ln.strip() for ln in (stderr or "").splitlines() if ln.strip()), "")
+    return f": {first[:300]}" if first else ""
 
 
 def submitted_request_file(man: dict, case: dict, d: Path) -> Path:
@@ -522,6 +532,10 @@ def recover_receipts(man: dict, planned: list[dict], run_dir: Path, meta: dict) 
             if refused:
                 out.append({"id": c["id"], "exit": None, "status": "NO-JSON", "submission": "refused",
                             "submission_note": f"the local klt client refused the request before any simulator ran: {refused} (recovered from disk)"})
+            elif err.is_file() and rep.is_file():  # klt returned with no report and no explicit refusal: keep its diagnostic, never a submission
+                out.append({"id": c["id"], "exit": None, "status": "NO-JSON", "submission": "unknown",
+                            "submission_note": "the local klt client wrote no readable report"
+                                               + local_diagnostic(err.read_text(errors="replace")) + " (recovered from disk)"})
     if fleet:
         out_dir = run_dir / "batch-set"
         try:
@@ -1973,12 +1987,14 @@ def cmd_record(args) -> int:
     cmp = compare(man, cases, pred, succ)
     verdict, basis = attribute(man, cmp)
     bverdict, bbasis = branch_statement(man, cmp)
-    snap_dir.mkdir(parents=True, exist_ok=True)
+    snap_stage = run_dir / f"snapshots-{record_id}"  # untracked until the upload succeeds: a failed attempt must not dirty the tree
+    shutil.rmtree(snap_stage, ignore_errors=True)
+    snap_stage.mkdir(parents=True)
     for c in planned:
         dd = run_dir / c["id"]
         if (dd / "netlist.spice").is_file():
-            shutil.copyfile(dd / "netlist.spice", snap_dir / f"{c['id']}.spice")
-            shutil.copyfile(submitted_request_file(man, c, dd), snap_dir / f"{c['id']}.request.json")
+            shutil.copyfile(dd / "netlist.spice", snap_stage / f"{c['id']}.spice")
+            shutil.copyfile(submitted_request_file(man, c, dd), snap_stage / f"{c['id']}.request.json")
     tv = sim_common.host_tool_versions()
     engines = engine_summary(man, cases, meta)
     record = {
@@ -2012,6 +2028,8 @@ def cmd_record(args) -> int:
     if art_manifest:
         record["links"]["artifact_manifest"] = str(art_manifest.relative_to(REPO_ROOT))
         record["links"]["artifact_summary"] = str(art_summary.relative_to(REPO_ROOT))
+    snap_dir.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(snap_stage), str(snap_dir))  # published only now that the artifact store accepted the upload
     (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
     (rec_dir / f"{record_id}.md").write_text(render_md(record))
     print(f"record {record_id}")
