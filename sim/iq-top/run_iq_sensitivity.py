@@ -1924,29 +1924,31 @@ def _reconcile_legacy_events(sources: list[dict]) -> None:
 
     An older record names no occurrences (its events carry the record's id and are told apart by content), so replayed
     beside the run directory that produced it, every refusal would count twice.  When the record names the run it came
-    from (``legacy_run``) and a source is that run (same persisted ``run_id``), each legacy event takes the identity of the
+    from (``legacy_map``) and a source is that run (same persisted ``run_id``), each legacy event takes the identity of the
     run event with the same wording.  Where the two disagree about how many times a wording occurred, which occurrence is
     which cannot be told: that is refused rather than published as a count."""
     runs = [s for s in sources if s.get("run_id")]
-    for leg in (s for s in sources if s.get("legacy_run")):
-        for run in (r for r in runs if r["run_id"] == leg["legacy_run"] and r["key"] == leg["key"] and r is not leg):
-            legacy = [e for e in leg["events"] if not str(e["src"]).startswith(OCC)]
-            theirs = [e for e in run["events"] if str(e["src"]).startswith(OCC)]
-            lt = [(e, _event_text(_final_files(e, current=False))) for e in legacy]
-            rt = [(e, _event_text(_final_files(e, current=False))) for e in theirs]
-            for text in {t[0] for _, t in lt} & {t[0] for _, t in rt}:
-                a = [e for e, t in lt if t[0] == text]
-                b = [e for e, t in rt if t[0] == text]
-                if len(a) != len(b):
-                    raise SystemExit(
-                        f"split {leg['key']}: the record names {len(a)} attempt(s) with the wording {text[:80]!r} and run "
-                        f"{run['run_id']} holds {len(b)}; which occurrences are the same cannot be told, so the overlap is not "
-                        f"counted -- import the run's own history only, or the record only")
-                for x, y in zip(a, b):
-                    # the same occurrence: the run kept the attempt's own files (its structured error.code among them), the
-                    # record only the wording, so what the run holds is the evidence and the record's copy is dropped
-                    x.clear()
-                    x.update(y)
+    for leg in (s for s in sources if s.get("legacy_map")):
+        for run_id in dict.fromkeys(leg["legacy_map"].values()):
+            rids = {rid for rid, r in leg["legacy_map"].items() if r == run_id}
+            for run in (r for r in runs if r["run_id"] == run_id and r["key"] == leg["key"] and r is not leg):
+                legacy = [e for e in leg["events"] if str(e["src"]) in rids]
+                theirs = [e for e in run["events"] if str(e["src"]).startswith(OCC)]
+                lt = [(e, _event_text(_final_files(e, current=False))) for e in legacy]
+                rt = [(e, _event_text(_final_files(e, current=False))) for e in theirs]
+                for text in {t[0] for _, t in lt} & {t[0] for _, t in rt}:
+                    a = [e for e, t in lt if t[0] == text]
+                    b = [e for e, t in rt if t[0] == text]
+                    if len(a) != len(b):
+                        raise SystemExit(
+                            f"split {leg['key']}: the record names {len(a)} attempt(s) with the wording {text[:80]!r} and run "
+                            f"{run['run_id']} holds {len(b)}; which occurrences are the same cannot be told, so the overlap is not "
+                            f"counted -- import the run's own history only, or the record only")
+                    for x, y in zip(a, b):
+                        # the same occurrence: the run kept the attempt's own files (its structured error.code among them), the
+                        # record only the wording, so what the run holds is the evidence and the record's copy is dropped
+                        x.clear()
+                        x.update(y)
 
 
 def _imported_events(d: Path) -> list[dict]:
@@ -2094,6 +2096,16 @@ def _split_submitted_utc(source: dict | None, key: str, process: str) -> str | N
     return None if asm or src.get("assembled_utc") else src.get("started_utc")
 
 
+def _record_legacy_map(rec: dict, key: str, variant: str, legacy: bool) -> dict[str, str]:
+    """Which run each older record's events of split ``key`` came from, as this record knows it: its own id for the run it
+    names (an older record), and the mapping an assembled run carried into a record made from it (``recovery.assembled``)."""
+    out = {str(r): str(run) for r, run in (((rec.get("recovery") or {}).get("assembled") or {}).get("legacy_runs") or {}).get(key, {}).items()}
+    run = ((rec.get("variant_sources") or {}).get(variant) or {}).get("run_id") if legacy else None
+    if run:
+        out[rec["record_id"]] = run
+    return out
+
+
 def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
     """The splits of a committed solver-sensitivity record: each one's snapshot request and deck, and the job that ran them.
 
@@ -2135,7 +2147,7 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
             attempts.append(_outcome_files(str(outcome), out_code))
         legacy = not (req.get("failed_earlier_attempt_ids") and req.get("outcome_id"))
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "record_id": rec["record_id"],
-                    "legacy_run": ((rec.get("variant_sources") or {}).get(variant) or {}).get("run_id") if legacy else None,
+                    "legacy_map": _record_legacy_map(rec, key, variant, legacy),
                     "finals": [{"outcome": final, "src": out_id, "code": out_code}] if final else [], "attempts": attempts, "attempt_src": ids + ([out_id] if len(attempts) > len(ids) else []),
                     "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
@@ -2165,8 +2177,9 @@ def _message_files(message: str, code: str | None = None) -> dict[str, str]:
     """An archived attempt's files, rebuilt from the message a record kept for it (`sim_common.attempt_message`) and the
     structured ``error.code`` it recorded (None: klt printed none)."""
     sub = _submission_from_text(message)
-    if sub is not None:
-        return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n"}
+    if sub is not None:  # the client's own record cannot hold klt's structured code: it rides in the sidecar
+        return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n",
+                **({sim_common.ERROR_CODE_NAME: json.dumps({"code": code})} if code else {})}
     return {"klt.stderr": json.dumps({"error": {"message": message, **({"code": code} if code else {})}})}
 
 
@@ -2176,7 +2189,8 @@ def _outcome_files(outcome: str, code: str | None = None) -> dict[str, str]:
     nj, ke = _NO_JSON, _KLT_ERROR
     sub = _submission_from_text(outcome)
     if sub is not None:  # the client's own record of the call is what yields this outcome (`sim_common.request_failure`)
-        return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n"}
+        return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n",
+                **({sim_common.ERROR_CODE_NAME: json.dumps({"code": code})} if code else {})}
     if outcome.startswith(nj):  # the stderr tail is the outcome's text verbatim, so the code cannot ride in it
         return {"report.json": "", "klt.stderr": outcome[len(nj):],
                 **({sim_common.ERROR_CODE_NAME: json.dumps({"code": code})} if code else {})}
@@ -2279,6 +2293,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
                     "submitted_utc": _split_submitted_utc(meta, key, process) if job_id else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
                     "finals": [{"files": files, "src": _occurrence_ids(d, origin)[1]}] if keep_final else [],
+                    "legacy_map": dict(((meta.get("assembled") or {}).get("legacy_runs") or {}).get(key) or {}),
                     "attempts": attempts, "attempt_src": attempt_srcs})
     return out
 
@@ -2491,8 +2506,8 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             for rid, run in (recs or {}).items():
                 legacy_runs.setdefault(k, {}).setdefault(rid, run)
     for x in sources_all:
-        if x.get("legacy_run"):
-            legacy_runs.setdefault(x["key"], {})[x["record_id"]] = x["legacy_run"]
+        for rid, run in (x.get("legacy_map") or {}).items():
+            legacy_runs.setdefault(x["key"], {}).setdefault(rid, run)
     meta = existing or {
         "run_id": run_id, "started_utc": None,  # an assembled run submitted nothing: its dates are `assembled.at_utc` and the per-split `assembled.submitted_utc`
         "capacity_wait_s": prov.get("capacity_wait_s"), "split_process": True, "retries": [],

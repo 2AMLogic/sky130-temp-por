@@ -1744,6 +1744,60 @@ class AssembledRecovery(unittest.TestCase):
         a, b = (json.loads((self.build / r / "run.json").read_text())["assembled"]["legacy_runs"] for r in ("rp-direct", "rp-replay"))
         self.assertEqual(a, b)
 
+    def test_a_partial_assembled_run_and_its_source_count_each_refusal_once_in_every_route(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        self.assertEqual(rs.main(["assemble", "--run-id", "partial", "--from-record", str(self.pred_path), *self.SEL]), 0)
+        partial = self.build / "partial"
+        # the record made from that partial run carries its record-to-run mapping, as `record` writes it (`recovery.assembled`)
+        res = rs.analyze_variant("trtol7", partial, json.loads(self.manifest), {})
+        rec = json.loads(self.pred_path.read_text())
+        rec["record_id"] = "rec-of-partial"
+        rec["requests"]["trtol7"]["split_by_process"] = {"fs": res["requests"]["split_by_process"]["fs"]}
+        rec["recovery"] = {"assembled": self.meta("partial")["assembled"]}
+        rec_path = self.root / "rec-of-partial.json"
+        rec_path.write_text(json.dumps(rec))
+        frm = lambda *runs: [x for r in runs for x in ("--from-run", str(r))]
+        routes = {
+            "partial-then-source": lambda run: [["assemble", "--run-id", run, *frm(partial, moved), *self.SEL]],
+            "source-then-partial": lambda run: [["assemble", "--run-id", run, *frm(moved, partial), *self.SEL]],
+            "partial-then-add-source": lambda run: [["assemble", "--run-id", run, *frm(partial), *self.SEL],
+                                                    ["assemble", "--add", "--run-id", run, *frm(moved), *self.SEL]],
+            "record-of-partial-with-source": lambda run: [["assemble", "--run-id", run, "--from-record", str(rec_path), *frm(moved), *self.SEL]],
+            "record-of-partial-then-add-source": lambda run: [["assemble", "--run-id", run, "--from-record", str(rec_path), *self.SEL],
+                                                              ["assemble", "--add", "--run-id", run, *frm(moved), *self.SEL]],
+        }
+        for name, argvs in routes.items():
+            with self.subTest(route=name):
+                run = f"pr-{name}"
+                for argv in argvs(run):
+                    self.assertEqual(rs.main(argv), 0)
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"], name)  # one archived occurrence, however the run was replayed
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_a_client_timeout_keeps_the_fleets_error_code_through_record_and_replay(self):
+        pair, d = self.refused_pair("klt.stderr")
+        timeout = {"outcome": "client_timeout", "timeout_s": 14400}
+        for where in (d / "attempt1", d):  # klt printed its envelope, then the client gave up: a receipt beside the envelope
+            (where / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps(timeout))
+        res = rs.analyze_variant("trtol7", pair, json.loads(self.manifest), {})
+        recorded = res["requests"]["split_by_process"]["fs"]
+        self.assertEqual(recorded["outcome_error_code"], "batch_no_capacity")
+        self.assertEqual(recorded["failed_earlier_attempt_codes"], ["batch_no_capacity"])
+        pred = json.loads(self.pred_path.read_text())
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": recorded}
+        self.pred_path.write_text(json.dumps(pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "to-code", "--from-record", str(self.pred_path), *self.SEL]), 0)
+        run_d = self.build / "to-code/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        self.assertEqual(rs.sim_common._error_code(run_d / "attempt1"), "batch_no_capacity")  # the archived attempt
+        self.assertEqual(rs.sim_common._error_code(run_d), "batch_no_capacity")  # the current outcome
+        req, reasons, _, _ = self.fs_state("to-code")
+        self.assertEqual(req["outcome_error_code"], "batch_no_capacity")
+        for r in reasons:
+            self.assertIn("before any corner ran", r)
+
     def test_an_older_record_and_its_run_replay_once_in_every_import_order(self):
         pair, _ = self.refused_pair("klt.stderr")
         self.legacy_record("pair")
