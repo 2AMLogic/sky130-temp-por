@@ -69,19 +69,9 @@
   },
   "ngspice_note": "The fleet runner (klt 0.5.0, ngspice 46) ignores options.ngspice_init and expr measurements, so the equivalent of sim/spiceinit's ng_nomodcheck is set by a .control block carried in the netlist body ('set ng_nomodcheck'); without it the fleet aborts on the nvt native device's BSIM4 parameter check. Local ngspice is 42; a single-point local cross-check is recorded.",
   "reassert_diagnosis": {
-    "claim": "Issue #142 -- NOT a spec claim and NOT a ratified ramp envelope (DR-003 Sec8). Diagnoses the two RESETn re-assertions recorded in 20261010-015905-fbd6329 (as-drawn, 360 points) by re-running exactly those two PVT/rate points on the unchanged assembled temp_por_top netlist with solver discriminators and adjacent-rate controls, as single-corner klt sim requests on the Spot batch fleet, graded from full-resolution waveforms with extra internal nodes saved for event ordering. A per-point verdict (solver/nonphysical artifact | physical design-level re-assertion | unresolved) is assigned mechanically by run_reassert_diagnosis.py under the issue's evidence rules.",
-    "source_record": "20261010-015905-fbd6329",
+    "claim": "Issue #142, re-qualified for #677 -- NOT a spec claim and NOT a ratified ramp envelope (DR-003 Sec8). Diagnoses the RESETn re-assertion recorded in 20261220-033253-662609a0 (as-drawn, the frozen decks of 20261010-015905-fbd6329 replayed under open_pdks f6eeac7) by re-running exactly that PVT/rate point on the source campaign's own frozen deck with solver discriminators and adjacent-rate controls, as single-corner klt sim requests on the Spot batch fleet, graded from full-resolution waveforms with extra internal nodes saved for event ordering. A per-point verdict (solver/nonphysical artifact | physical design-level re-assertion | unresolved) is assigned mechanically by run_reassert_diagnosis.py under the issue's evidence rules. Supersedes the diagnosis of the predecessor campaign (20261010-115058-392ad30-reassert-diagnosis), whose second point (ss, -40 C, 3.63 V, 500 kV/s) did not re-assert in the new campaign and is therefore not in this matrix.",
+    "source_record": "20261220-033253-662609a0",
     "points": {
-      "A_ss_m40c_3p63v_500kVs": {
-        "process": "ss",
-        "temperature_c": -40,
-        "supply_v": 3.63,
-        "rate_v_per_s": 500000.0,
-        "adjacent_rates_v_per_s": [
-          250000.0,
-          1000000.0
-        ]
-      },
       "B_fs_27c_2p97v_5kVs": {
         "process": "fs",
         "temperature_c": 27,
@@ -140,11 +130,11 @@
       }
     },
     "absent_coverage": [
-      "Only two PVT points (and their listed solver/rate neighbours) are simulated; this is a focused diagnosis, not a re-run of the 360-point campaign, and it does not re-grade any other point.",
+      "Only one PVT point (and its listed solver/rate neighbours) is simulated; this is a focused diagnosis of the source campaign's single re-assertion, not a re-run of the 360-point campaign, and it does not re-grade any other point.",
       "The orthogonal ll/hh passive-skew axis and mismatch Monte Carlo are not exercised.",
       "No ratified ramp envelope exists (DR-003 Sec8); adjacent rates are a factor of 2 either side of each target and are exploratory controls only.",
       "Solver variants change integration settings only; none changes the circuit, and none removes the temp_core startup nonphysical-branch behaviour of #86 by construction, so a 'no physical-branch run exists' outcome is possible and is reported as unresolved."
     ],
-    "post_hoc_note": "The first batch (18 cases: base, trtol7, reltol2e-4, trap, tmax1u at the exact rate; base and trtol7 at the adjacent rates) was submitted at 124894f. After inspecting it the matrix was extended with reltol1e-4, reltol2e-4-tmax1u (exact rate) and reltol2e-4 (adjacent rates), submitted as a second batch into the same run directory. The extension was chosen to obtain more physical-branch runs, not to change the verdict rules, which were fixed before any result."
+    "post_hoc_note": "The predecessor matrix (issue #142) was extended post hoc with reltol1e-4, reltol2e-4-tmax1u and the reltol2e-4 adjacent-rate controls; this re-run declares that full 13-case matrix for its point before any result, so nothing here is post hoc. The predecessor's point A (ss, -40 C, 3.63 V, 500 kV/s) is not in this matrix because the source campaign did not re-assert RESETn there: its only transition FAIL at 500 kV/s is fs / 27 C / 3.30 V (no_release within window, nonphysical), so at A there is no re-assertion to diagnose."
   }
 }
