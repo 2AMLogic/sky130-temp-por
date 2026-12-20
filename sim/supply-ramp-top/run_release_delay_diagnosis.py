@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import copy
 import hashlib
 import json
 import os
@@ -255,6 +256,17 @@ def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, ba
     return {"id": case["id"], "exit": p.returncode, "status": status}
 
 
+def member_for(case_id: str, members: list[dict]) -> dict:
+    """The one batch member whose submitted request IS this case's request file (exact name, never a substring).
+
+    Case ids overlap (``solver__new__ng47__reltol2e-4`` is a prefix of its ``-tmax1u`` variant), so a containment test
+    can hand one case another's report.  A case with no member, or an ambiguous one, is left unassigned.
+    """
+    want = {f"{case_id}.request.json", case_id}
+    hits = [m for m in members if Path(str(m.get("request") or m.get("name") or "")).name in want]
+    return hits[0] if len(hits) == 1 else {}
+
+
 def submit_batch(cases: list[tuple[dict, str, dict]], run_dir: Path, wait_s: int, max_in_flight: int) -> list[dict]:
     """ONE ``klt sim --batch-set`` for every fleet-supplied cell, never a hand-written loop (host rule; sim guide)."""
     reqs = []
@@ -281,13 +293,13 @@ def submit_batch(cases: list[tuple[dict, str, dict]], run_dir: Path, wait_s: int
         env = json.loads(p.stdout)
     except ValueError:
         env = {}
-    by_stem = {(m.get("request") or m.get("name") or ""): m for m in (env.get("requests") or []) if isinstance(m, dict)}
+    members = [m for m in (env.get("requests") or []) if isinstance(m, dict)]
     results = []
     for case, _, _ in cases:
         d = run_dir / case["id"]
-        m = next((v for k, v in by_stem.items() if case["id"] in str(k)), {})
+        m = member_for(case["id"], members)
         rp = m.get("report")
-        src = Path(rp) if rp and Path(rp).is_file() else next(iter(sorted((out / case["id"]).glob("report.json"))), None)
+        src = Path(rp) if rp and Path(rp).is_file() else None  # a case with no matching member stays unassigned: no directory-glob fallback
         status = "NO-REPORT"
         if src and Path(src).is_file():
             shutil.copyfile(src, d / "report.json")
@@ -413,12 +425,19 @@ def worker_evidence(rep: dict) -> dict:
     m = re.search(r"ngspice-(\d+)", banner or "")
     stamp = wp.get("stamp_text")
     commit = sim_common.fleet_pdk_commit(stamp) if stamp else None
+    renv = (rep.get("environment") or {})
+    remote = renv.get("remote") or {}
+    cmpd = remote.get("models_lib_comparison")
+    cmp_status = cmpd.get("status") if isinstance(cmpd, dict) else cmpd
     return {"pdk_stamp_text": stamp, "pdk_stamp_scope": wp.get("stamp_scope"), "pdk_stamp_sha256": wp.get("stamp_sha256"),
             "pdk_commit": None if commit == "unknown" else commit, "engine_version": m.group(1) if m else None,
             "version_banner": banner,
-            "models_lib_sha256": None,
-            "models_evidence": "unavailable: the report's top-level models_lib_sha256 is client-scoped and the worker reports no model-library hash; "
-                               "the executed PDK stamp (sources hash of the worker's own PDK tree) is the worker-side PDK evidence"}
+            # worker scope: environment.remote.runner_models_lib_sha256; client scope: the report's top-level models_lib_sha256
+            "models_lib_sha256": remote.get("runner_models_lib_sha256"),
+            "models_lib_sha256_client": renv.get("models_lib_sha256"),
+            "models_lib_comparison": cmp_status,
+            "models_evidence": "worker scope: environment.remote.runner_models_lib_sha256 (None = the worker reported none); client scope: the report's "
+                               "top-level models_lib_sha256, kept separately; klt's own comparison of the two is environment.remote.models_lib_comparison.status"}
 
 
 def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool) -> dict:
@@ -432,6 +451,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     prov = (rep.get("provenance") or {}).get("pdk") or {}
     build = env.get("engine_build") or {}
     rec["klt_status"] = rep.get("status")
+    rec["report_loaded"] = True  # a report was read: it is graded on its own identity evidence even if its top-level status is absent
     rec["engine_observed"] = {"version": env.get("engine_version"), "binary": s(str(env.get("ngspice_binary") or "")),
                      "binary_sha256": build.get("binary_sha256"), "version_banner": build.get("version_banner"),
                      "probe": build.get("probe"), "ngspice_init": env.get("ngspice_init"), "host": env.get("engine_host")}
@@ -496,8 +516,11 @@ def identity_problems(case: dict, man: dict, meta: dict) -> list[str]:
     observation is a mismatch: the label alone is never evidence.  A case with no report at
     all is not checked here (it is already ungraded).
     """
-    if case.get("klt_status") is None:
-        return []
+    loaded = case.get("report_loaded")
+    if loaded is None:  # a case record written before the flag: a status meant a report was read
+        loaded = case.get("klt_status") is not None
+    if not loaded:
+        return []  # no report at all (not run / not returned): already ungraded
     d = block(man)
     ident = meta.get("identities") or {}
     po, eo = case.get("pdk_observed") or {}, case.get("engine_observed") or {}
@@ -517,13 +540,19 @@ def identity_problems(case: dict, man: dict, meta: dict) -> list[str]:
         if wo.get("pdk_stamp_scope") not in (None, "executed"):
             want["worker pdk stamp scope"] = (wo.get("pdk_stamp_scope"), "executed")
         want["worker pdk stamp"] = (wo.get("pdk_stamp_text"), wo.get("pdk_stamp_text"))
-        want.pop("models_lib_sha256")  # no worker-side model hash is reported: recorded as unavailable in worker_observed.models_evidence
+        # the worker's OWN model-library hash (client hash is client-scoped) and klt's comparison of the two: a mismatch or an
+        # unreported comparison keeps the cell out of attribution
+        want["worker models_lib_sha256"] = (wo.get("models_lib_sha256"), wo.get("models_lib_sha256"))
+        want["worker models_lib_comparison"] = (wo.get("models_lib_comparison"), "match")
+        want.pop("models_lib_sha256")
         want["engine version"] = (wo.get("engine_version"), d["engines"][case["engine"]]["engine_version"])
         want.pop("engine binary_sha256")  # the worker reports a banner, not a binary hash
         want["worker simulator banner"] = (wo.get("version_banner"), wo.get("version_banner"))
         if not ((case.get("fleet") or {}).get("job_id")):
             want["fleet job_id"] = (None, "x")
     out = []
+    if case.get("klt_status") is None:
+        out.append("report status: not observed")
     for what, (got, exp) in want.items():
         if got is None or exp is None:
             out.append(f"{what}: {'not observed' if got is None else 'no submitted value to compare with'}")
@@ -832,9 +861,68 @@ def pdk_shown(r) -> str:
     return str((r.get("pdk_observed") or {}).get("version"))
 
 
+def run_facts(cases: list[dict]) -> dict:
+    """What actually ran, counted from the recorded cases (never from a declared constant)."""
+    not_run = [c["id"] for c in cases if str(c.get("outcome") or "").startswith("NOT RUN")]
+    ran = [c for c in cases if c["id"] not in not_run]
+    by = {}
+    for c in ran:
+        by.setdefault((c.get("pdk_observed") or {}).get("backend") or "not observed", []).append(c["id"])
+    fleet = [c for c in ran if (c.get("fleet") or {}).get("job_id")]
+    jobs = sorted({c["fleet"]["job_id"] for c in fleet})
+    pinned = [c["id"] for c in ran if c.get("submitted_models_pdk_version")]
+    stamps = sorted({(c.get("worker_observed") or {}).get("pdk_stamp_text") or "not reported" for c in ran if c.get("worker_observed") is not None})
+    return {"declared": len(cases), "ran": len(ran), "not_run": not_run, "by_backend": {k: len(v) for k, v in sorted(by.items())},
+            "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps}
+
+
+def backends_phrase(f: dict) -> str:
+    parts = [f"{n} on backend `{k}`" for k, n in f["by_backend"].items()]
+    return f"{f['ran']} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'}); {len(f['not_run'])} declared case(s) were NOT RUN"
+
+
+def fill_claim(text: str, cases: list[dict]) -> str:
+    """The manifest claim/disclosure with its run-description placeholders filled from the recorded cases."""
+    f = run_facts(cases)
+    return (text.replace("{run_backends}", backends_phrase(f))
+            .replace("{rerun_scope}", f"the {f['ran']} case(s) listed as run (not the {len(f['not_run'])} listed NOT RUN)"))
+
+
+def pdk_line(rec) -> str:
+    f = run_facts(rec["cases"])
+    pins = "; ".join(f"`{k}` = open_pdks `{v['open_pdks_commit']}` ({v['role']})" for k, v in sorted(rec["pdks_declared"].items()))
+    resolved = sorted((rec.get("run_meta", {}).get("identities") or {}).get("pdks") or {})
+    return (f"- **PDK**: two pins declared: {pins}; sim/pdk.json resolves to `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}). "
+            f"Of the {f['ran']} submitted request(s), {len(f['pinned_requests'])} pin `models.pdk_version` and {len(resolved)} PDK root(s) were resolved at submit"
+            + ("" if not f["n_fleet"] else f"; the {f['n_fleet']} fleet case(s) are graded on the worker's executed PDK stamp ({'; '.join(f'`{x}`' for x in f['worker_stamps'])}), not on a client-resolved pin")
+            + "; the model-library hash is scoped per case (client = klt's observation on the submitting host, worker = `environment.remote.runner_models_lib_sha256`)")
+
+
+def absent_derived(rec) -> list[str]:
+    f = run_facts(rec["cases"])
+    out = []
+    if f["not_run"]:
+        out.append(f"{len(f['not_run'])} declared case(s) were NOT RUN in this record ({', '.join(f['not_run'])}): the fleet cannot supply their PDK pin and/or engine, "
+                   "so every comparison that needs them (pin effect under an engine, engine effect under a pin, reproduction of each cited record) is not established here.")
+    bad = [c["id"] for c in rec["cases"] if c.get("identity_problems")]
+    if bad:
+        out.append(f"{len(bad)} submitted case(s) carry unverified observed identity and are excluded from attribution: {', '.join(bad)}.")
+    return out
+
+
+def hash_cell(r, key) -> str:
+    """Model-library hash cell: client and worker scopes shown separately for a fleet case."""
+    po, w = r.get("pdk_observed") or {}, r.get("worker_observed")
+    if w is None:
+        return short(po.get(key))
+    return f"client {short(po.get(key))} / worker {short(w.get('models_lib_sha256'))} ({w.get('models_lib_comparison') or 'no comparison'})"
+
+
 def backend_summary(rec) -> str:
     """The backend sentence, derived from what each recorded case reports it ran on (never a constant)."""
     cases = rec["cases"]
+    nr = run_facts(cases)["not_run"] if rec.get("derived_provenance") else []
+    cases = [c for c in cases if c["id"] not in nr]  # a case that was NOT RUN ran on no backend
     if all("worker_observed" not in c for c in cases):  # a record written before fleet cells existed: every case ran locally, as it always said
         return (f"backend local (one single-corner `klt sim --backend local` per case, {rec['run_meta']['jobs']} at a time; "
                 "engine via `$KLT_NGSPICE_BINARY`, PDK root via `--pdk-root`); no fleet worker ran any case")
@@ -852,6 +940,8 @@ def backend_summary(rec) -> str:
                 + "; fleet cases are graded on the worker's own executed PDK stamp and simulator banner, not the client's resolved PDK")
     else:
         out += "; no fleet worker ran any case"
+    if nr:
+        out += f"; {len(nr)} declared case(s) NOT RUN"
     return out
 
 
@@ -863,11 +953,13 @@ def render_md(rec):
          f"- **Record ID**: {rec['record_id']}",
          f"- **Experiment**: `supply-ramp-top` -- release-delay excursion diagnosis (issue #710); compares predecessor record `{rec['cites']['predecessor']}` with successor record `{rec['cites']['successor']}`",
          "- **Claim**: " + rec["claim"],
+         *([f"- **Corrects**: {rec['supersedes']} (its run provenance text; the measurements are unchanged)"] if rec.get("correction") else []),
          f"- **Netlist provenance**: archived netlist snapshot `{rec['frozen']['deck']}` -- the frozen `as-drawn_r500000` deck both cited records submitted (identical Git blob `{rec['frozen']['deck_git_blob']}` in both records' snapshots, verified against HEAD: {rec['frozen']['blob_verified']}); base cases submit it byte-for-byte (sha256 `{rec['frozen']['deck_sha256'][:16]}`), solver cases append only the disclosed `.options` card; the request is the archived `{Path(rec['frozen']['request']).name}` with the PVT axes narrowed to the one point and `models.pdk_version` pinned; decks and requests under `netlist-snapshots/{rec['record_id']}/`",
          f"- **Point**: {rec['point']['id']} at {rec['point']['rate_v_per_s']:g} V/s (analysis window, measurement cards and solver settings as archived)",
-         "- **PDK**: two pins crossed, each verified by `klt pdk find` before any run and pinned in every request: "
-         + "; ".join(f"`{k}` = open_pdks `{v['open_pdks_commit']}` ({v['role']})" for k, v in sorted(rec["pdks_declared"].items()))
-         + f"; sim/pdk.json resolves to `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}); per-case `models_lib_sha256` is klt's own observation",
+         pdk_line(rec) if rec.get("derived_provenance") else
+         ("- **PDK**: two pins crossed, each verified by `klt pdk find` before any run and pinned in every request: "
+          + "; ".join(f"`{k}` = open_pdks `{v['open_pdks_commit']}` ({v['role']})" for k, v in sorted(rec["pdks_declared"].items()))
+          + f"; sim/pdk.json resolves to `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}); per-case `models_lib_sha256` is klt's own observation"),
          "- **Engines**: " + "; ".join(f"`{k}` = ngspice-{v['version']} (binary sha256 {short(v['binary_sha256'])}, "
          + ((f"{v['distinct_builds_observed']} build(s) observed in " if "cases_without_binary_sha256" in v else "one build observed in ") + f"{len(v['observed_in'])} case(s)")
          + (f"; binary hash NOT observed in {', '.join(v['cases_without_binary_sha256'])}" if v.get("cases_without_binary_sha256") else "") + ")" for k, v in sorted(engines.items()))
@@ -905,7 +997,7 @@ def render_md(rec):
         L.append(f"| {r['id']} | {'ok' if c['physical']['ok'] else 'NONPHYSICAL'} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
                  f"{ms(c['resetn']['t_release_s'], '.6f')} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(x / cr_['predecessor_release_delay_s'] if x else None)} | "
                  f"{xr(x / cr_['successor_release_delay_s'] if x else None)} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
-                 f"{short(r['engine_observed'].get('binary_sha256'))} | {short(r['pdk_observed'].get('models_lib_sha256'))} | {short(r['pdk_observed'].get('netlist_sha256'))} |")
+                 f"{short(r['engine_observed'].get('binary_sha256'))} | {hash_cell(r, 'models_lib_sha256') if rec.get('derived_provenance') else short(r['pdk_observed'].get('models_lib_sha256'))} | {short(r['pdk_observed'].get('netlist_sha256'))} |")
     L += ["", "## Reproduction of the two records (base variant, `release_delay_s`)", "",
           f"Agreement threshold: relative difference <= {cmp['reproduce_rel_tol']:g}.", "",
           "| pdk | engine | release_delay (ms) | vs predecessor | vs successor | reproduces |", "|---|---|---:|---:|---:|---|"]
@@ -975,8 +1067,10 @@ def render_md(rec):
         L.append(f"| {r['rate_v_per_s']:g} | {ms(r['predecessor']['release_delay_s'], '.6f')} | {ms(r['successor']['release_delay_s'], '.6f')} | {xr(r['ratio_successor_over_predecessor'], '.6f')} | "
                  f"{'ok' if r['predecessor']['physical_ok'] else 'NONPHYSICAL'} | {'ok' if r['successor']['physical_ok'] else 'NONPHYSICAL'} |")
     L += ["", "## Absent coverage (stated, not hidden)"]
-    for a in rec["absent_coverage"]:
+    for a in [*rec["absent_coverage"], *(absent_derived(rec) if rec.get("derived_provenance") else [])]:
         L.append(f"- {a}")
+    if rec.get("correction"):
+        L += ["", "## Correction", "", rec["correction"]]
     L += ["", "**Disclosure**: " + rec["disclosure"], ""]
     L += [""] + sim_common.record_footer_lines(rec, SCRIPT, links=sorted(rec["links"].items()))
     return "\n".join(L)
@@ -1053,8 +1147,10 @@ def cmd_record(args) -> int:
                                 evidence_store.manifest_path(SLUG, record_id)))
     stage_dir.mkdir(parents=True)
     cases = [load_case(c, run_dir, man, stage_dir, True) for c in planned]
+    for c in cases:
+        c["submitted_models_pdk_version"] = (case_inputs(man, c, base, archived)[1].get("models") or {}).get("pdk_version")
     for c in not_run:  # declared, none dropped: a cell this run did not submit is listed as such, never graded
-        cases.append({**c, "check": None, "klt_status": None, "worker_observed": None, "fleet": None,
+        cases.append({**c, "check": None, "klt_status": None, "report_loaded": False, "worker_observed": None, "fleet": None,
                       "outcome": "NOT RUN (fleet-only run: this host cannot supply this cell's PDK pin and/or engine; the comparison it would give stays unresolved)"})
     cases.sort(key=lambda c: [x["id"] for x in declared].index(c["id"]))
     for c in cases:
@@ -1075,7 +1171,7 @@ def cmd_record(args) -> int:
         "record_id": record_id, "run_id": args.run_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or cr.default_author(), "supersedes": args.supersedes,
         "cites": {"predecessor": d["predecessor_record"], "successor": d["successor_record"]},
-        "claim": d["claim"], "git": git_info, "point": d["point"],
+        "claim": fill_claim(d["claim"], cases), "git": git_info, "point": d["point"], "derived_provenance": True,
         "frozen": {"deck": d["frozen_deck"], "request": d["frozen_request"], "deck_git_blob": d["frozen_deck_git_blob"], "blob_verified": True,
                    "deck_sha256": meta["frozen_deck_sha256"], "request_sha256": meta["frozen_request_sha256"]},
         "records": {"predecessor": pred, "successor": succ},
@@ -1088,7 +1184,7 @@ def cmd_record(args) -> int:
         "run_meta": meta, "variants": d["solver_variants"], "cases": cases, "comparison": cmp,
         "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
         "branch": {"verdict": bverdict, "basis": bbasis}, "record_context": context_points(man),
-        "disclosure": d["disclosure"], "absent_coverage": d["absent_coverage"],
+        "disclosure": fill_claim(d["disclosure"], cases), "absent_coverage": d["absent_coverage"],
         "links": {"manifest": "sim/supply-ramp-top/experiment.json", "driver": SCRIPT,
                   "predecessor_record": f"sim/supply-ramp-top/records/{d['predecessor_record']}.md",
                   "successor_record": f"sim/supply-ramp-top/records/{d['successor_record']}.md",
@@ -1110,6 +1206,74 @@ def cmd_record(args) -> int:
     return 0
 
 
+def cmd_correct(args) -> int:
+    """Append a corrected successor to a committed record, from its own committed JSON and its archived klt reports.
+
+    No simulation runs and no waveform is needed: every measurement, check and waveform comparison is carried over from
+    the superseded record unchanged.  What is re-derived is the PROVENANCE text (claim, PDK header, backend and absent
+    coverage, disclosure), the worker's model-library evidence (read from each archived report), and the identity
+    grading and attribution that depend on it.
+    """
+    evidence_store.preflight_or_exit()
+    man = sim_common.load_manifest(MANIFEST)
+    d = block(man)
+    old = json.loads((HERE / "records" / f"{args.from_record}.json").read_text())
+    arts = Path(args.artifacts)
+    git_info = cr.git_state()
+    if git_info["dirty"]:
+        raise SystemExit("working tree is dirty: commit the driver/manifest before recording")
+    now = datetime.now(timezone.utc)
+    rec = copy.deepcopy(old)
+    meta = rec["run_meta"]
+    snaps = REPO_ROOT / old["links"]["netlist_snapshots"]
+    for c in rec["cases"]:
+        if str(c.get("outcome") or "").startswith("NOT RUN"):
+            continue
+        reports = sorted(arts.rglob(f"{c['id']}.klt-report.json"))
+        if len(reports) != 1:
+            raise SystemExit(f"--artifacts: expected exactly one archived klt report for {c['id']}, found {len(reports)}")
+        rep = json.loads(reports[0].read_text())
+        env = rep.get("environment") or {}
+        c["report_loaded"] = True
+        c["klt_status"] = rep.get("status")
+        c["fleet"] = sim_common.fleet_job_fields(rep) if (env.get("backend") or {}).get("resolved") == "batch" else None
+        c["worker_observed"] = worker_evidence(rep) if c["fleet"] is not None else None
+        c["runner_pdk"] = sim_common.runner_pdk(rep) if c["fleet"] is not None else None
+        c["pdk_observed"] = {**(c.get("pdk_observed") or {}), "backend": (env.get("backend") or {}).get("resolved"),
+                             "models_lib_sha256": env.get("models_lib_sha256")}
+        req = json.loads((snaps / f"{c['id']}.request.json").read_text())
+        c["submitted_models_pdk_version"] = (req.get("models") or {}).get("pdk_version")
+    for c in rec["cases"]:
+        c["identity_problems"] = identity_problems(c, man, meta)
+    pred, succ = rec["records"]["predecessor"], rec["records"]["successor"]
+    cmp = compare(man, rec["cases"], pred, succ)
+    for sect in ("pdk_effect", "repeat"):  # waveform pairs were compared on the full-resolution waveforms of the superseded record
+        for k, v in cmp[sect].items():
+            v["waveform"] = ((old["comparison"][sect].get(k)) or {}).get("waveform")
+    cmp["engine_divergence"] = old["comparison"].get("engine_divergence")
+    verdict, basis = attribute(man, cmp)
+    bverdict, bbasis = branch_statement(man, cmp)
+    record_id = f"{now:%Y%m%d-%H%M%S}-{git_info['sha']}-{SUFFIX}"
+    rec_dir = HERE / "records"
+    sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json"))
+    rec.update({"record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),
+                "supersedes": args.from_record, "git": git_info, "derived_provenance": True, "comparison": cmp,
+                "claim": fill_claim(d["claim"], rec["cases"]), "disclosure": fill_claim(d["disclosure"], rec["cases"]),
+                "absent_coverage": d["absent_coverage"], "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
+                "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "engines": engine_summary(man, rec["cases"], meta)},
+                "correction": (f"Record `{args.from_record}` described its run from a constant (\"every cell ran locally, both pins resolved and pinned in every request, "
+                               "every cell re-run\"), which the recorded cases contradict. This record re-derives that text from the recorded cases, keeps the "
+                               "worker's and the client's model-library hashes in separate scopes (read from the archived klt reports, restored with `klt artifact get`), "
+                               "grades each fleet case on the worker's comparison status, and re-applies attribution. Every measurement, check and waveform "
+                               "comparison is carried over from the superseded record; nothing was re-simulated."),
+                "links": {**rec["links"], "json": f"sim/supply-ramp-top/records/{record_id}.json", "record": f"sim/supply-ramp-top/records/{record_id}.md"}})
+    (rec_dir / f"{record_id}.json").write_text(json.dumps(rec, indent=1, sort_keys=True, default=float) + "\n")
+    (rec_dir / f"{record_id}.md").write_text(render_md(rec))
+    print(f"record {record_id} (corrects {args.from_record})")
+    print(f"  attribution: {verdict} -- {basis}")
+    return 0
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1128,8 +1292,12 @@ def main(argv):
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
     sim_common.add_record_args(c)
+    k = sub.add_parser("correct", help="append a corrected successor to a committed record from its JSON and its archived klt reports")
+    k.add_argument("--from-record", required=True)
+    k.add_argument("--artifacts", required=True, help="directory the record's artifact manifest was restored into (klt artifact get --all)")
+    k.add_argument("--author")
     a = ap.parse_args(argv)
-    return {"matrix": cmd_matrix, "run": cmd_run, "record": cmd_record}[a.cmd](a)
+    return {"matrix": cmd_matrix, "run": cmd_run, "record": cmd_record, "correct": cmd_correct}[a.cmd](a)
 
 
 if __name__ == "__main__":
