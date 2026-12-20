@@ -1539,7 +1539,7 @@ def _late_report_dir(d: Path, job_id: str) -> Path:
     return ad
 
 
-def attach_submitted(d: Path, job_id: str, guard=None) -> dict:
+def attach_submitted(d: Path, job_id: str, guard=None, keep_report: bool = False) -> dict:
     """Collect a `--submit-only` job of `d/request.json`: `klt sim --attach JOB_ID`, which never re-launches.
 
     Waits for the job (bounded by the request's own `batch.poll_timeout_s`) and writes its report as
@@ -1549,7 +1549,9 @@ def attach_submitted(d: Path, job_id: str, guard=None) -> dict:
     The report is published only while `d` is still the attempt that job answers (`holds_receipt_of`): the wait can outlive a later submit
     of the same declared job (a Spot-reclaimed job's replacement), and that submit's directory must never receive its predecessor's report.
     A report that arrives after the directory moved on is written beside the archived receipt of its own job (`attemptN/`) and the result
-    says so (`superseded`, `report_path`); nothing at `d/report.json` or `d/klt.stderr` is touched.  `guard`, when given, returns a context
+    says so (`superseded`, `report_path`); nothing at `d/report.json` or `d/klt.stderr` is touched.  With `keep_report` the result also carries the report body that was written
+    (`report_text`; never part of the default result): a caller records the attach from that body, never from a re-read of `d/report.json`, which a retry may archive once the guard is
+    released.  `guard`, when given, returns a context
     manager that serialises the check and the write with the other writers of the job directory (the campaign passes the job's reservation).
     """
     guard = guard or contextlib.nullcontext
@@ -1573,7 +1575,7 @@ def attach_submitted(d: Path, job_id: str, guard=None) -> dict:
             res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout), "superseded": True, "report_path": str(ad / "report.json")}
             say(f"[late]   {d.name}: fleet job {job_id} answered after a later submit took the directory; its report is kept in {ad.name}/")
     say(f"[done]   {d.name}: exit {p.returncode}, report status {res['status']}")
-    return res
+    return {**res, "report_text": p.stdout} if keep_report else res
 
 
 def job_status(d: Path, job_id: str) -> dict | None:

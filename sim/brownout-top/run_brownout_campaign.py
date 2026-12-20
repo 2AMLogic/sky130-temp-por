@@ -95,6 +95,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -1020,17 +1021,25 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
     # the report this attach produced: a report that arrived after a later submit took the directory was kept elsewhere (``report_path``) and
     # ``d/report.json`` is that later submit's own
     rpath = Path(res["report_path"]) if res.get("report_path") else d / "report.json"
-    rep = _receipt_body(rpath.parent, rpath.name) or {}
-    remote = (rep.get("environment") or {}).get("remote") or {}
-    mine = {corner_id(*c) for c in job["corners"]}
-    try:
-        got = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep.get("corners") or []}
-    except (TypeError, KeyError):
-        got = set()
+    # the body the attach itself received, when it carries one: ``d/report.json`` is re-read after the job's reservation was released, and a retry
+    # that archived it (then was refused for capacity) leaves an empty path, which would record this collection as ``state=None`` and lose the
+    # interruption that makes the job eligible for retry
+    with tempfile.TemporaryDirectory() as tmp:
+        if res.get("report_text") is not None:
+            rpath = Path(tmp) / "report.json"
+            rpath.write_text(res["report_text"])
+        rep = _receipt_body(rpath.parent, rpath.name) or {}
+        remote = (rep.get("environment") or {}).get("remote") or {}
+        mine = {corner_id(*c) for c in job["corners"]}
+        try:
+            got = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep.get("corners") or []}
+        except (TypeError, KeyError):
+            got = set()
+        state = report_state(rpath, remote)
     sub = sim_common.file_sha256(d / "netlist.spice")
     reported = (rep.get("environment") or {}).get("netlist_sha256")
     return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": res.get("job_id"), "klt_exit": res.get("exit"),
-                                  "status": res.get("status"), "state": report_state(rpath, remote),
+                                  "status": res.get("status"), "state": state,
                                   "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
                                   "netlist_matches_report": sub is not None and sub == reported,
                                   "corners_match": (got == mine) if got else None, "basis": REPORT_BASIS})
@@ -1827,14 +1836,15 @@ def cmd_collect(args) -> int:
                 say(f"[reclaimed] {name}: fleet job {job_id} was reclaimed by Spot {ev['elapsed_seconds']} s into its run and the fleet has not "
                     "relaunched it; recorded in the launch ledger from `klt sim --job-status`, nothing attached -- `run --retry-failed` submits it again")
                 return {"job_id": job_id, "exit": None, "status": "interrupted", "reclaimed": True}
-        res = sim_common.attach_submitted(d, job_id, guard=lambda: _file_lock(reservation_lock_path(run_dir, ledger_key(req["tag"], job["job"]))))
+        res = sim_common.attach_submitted(d, job_id, guard=lambda: _file_lock(reservation_lock_path(run_dir, ledger_key(req["tag"], job["job"]))), keep_report=True)
         if res.get("superseded"):
             # the job's directory belongs to a later submit: the report (when one arrived) is kept beside its own receipt and recorded as what the
             # fleet job answered; it is never the directory's current report, so nothing is graded from it
             if res.get("report_path"):
                 ledger_collected(args.run_id, req, job, d, res)
-            return res
+            return {k: v for k, v in res.items() if k != "report_text"}
         ev = ledger_collected(args.run_id, req, job, d, res)
+        res = {k: v for k, v in res.items() if k != "report_text"}  # the body is the ledger's evidence, not run.json's
         if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
             say(f"[warn]   {name}: fleet job {job_id} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
                 "against this job's deck and corner matrix (recorded in the launch ledger)")
@@ -2203,6 +2213,22 @@ def cmd_adopt(args) -> int:
             if others:
                 raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
             netlist = deck_of(source, head, req, man, variant_key)
+            # which launch is current is decided BEFORE any evidence is archived: the ledger orders launches by the fleet's own upload time, so an
+            # upload older than a launch the ledger already holds is history, never the job's current attempt.  Its adoption is recorded (the job
+            # is accounted for) and the directory is left alone: the newer launch's receipt and report stay where ``collect`` reads them
+            mine_at = _parse_utc(base["launched_at"])
+            newer = [e["fleet_job_id"] for e in s.get("launches", []) if mine_at and _parse_utc(e.get("launched_at") or e["at_utc"]) and _parse_utc(e.get("launched_at") or e["at_utc"]) > mine_at]
+            if newer:
+                history = {"schema_version": 1, "status": "submitted", "job_id": fid, "unit_count": len(job["corners"]), "launched_at": base["launched_at"],
+                           "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
+                adopted_ev = {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
+                              "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": history}
+                if source is not None:
+                    adopted_ev["deck_source"] = source
+                ledger_append(args.run_id, adopted_ev)
+                kept.append(f"{key}: {fid} (recorded as history only: its upload is older than launch {newer[-1]} the ledger already holds; "
+                            f"{jd.name} keeps that launch's receipt and report)")
+                continue
             held = (_receipt_body(jd, "job.json") or {}).get("job_id")
             if ((jd / "job.json").is_file() and (not held or held in s.get("collected", {}) or held in s.get("abandoned", {}))
                     or (not (jd / "job.json").is_file() and report_of_earlier_attempt(jd / "report.json", fid))):

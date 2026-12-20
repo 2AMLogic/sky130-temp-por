@@ -3733,6 +3733,56 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted"], "the older upload is not adopted")
         self.assertFalse((d / "job.json").exists())
 
+    def test_a_refused_retry_between_the_attach_and_its_record_keeps_the_interruption(self):
+        """Review of 768bc9a9 (1): ``collect --reattach`` publishes the original job's interrupted report; a retry then archives it and is
+        refused for capacity BEFORE the collection is recorded.  The collection is recorded from the report the attach received, so the next
+        retry still sees the interruption and submits the pilot once."""
+        original = self._interrupted_pilot()
+        report = json.dumps({"status": "error", "corners": [], "environment": {"remote": {"job_id": original, "state": "interrupted"}}})
+        real = rb.ledger_collected
+        raced = []
+
+        def collected_after_refused_retry(*a, **k):
+            if not raced:
+                raced.append(1)
+                self.mode = "cap"
+                self._retry()  # archives the published report, then the fleet turns the retry away
+            return real(*a, **k)
+        with mock.patch.object(rb.sim_common.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, report, "")), \
+                mock.patch.object(rb, "ledger_collected", side_effect=collected_after_refused_retry):
+            self._main(["collect", "--run-id", "r1", "--reattach", "--only-job", "control__tt_-40c"])
+        self.assertEqual(raced, [1])
+        latest = [e for e in rb.ledger_read("r1") if e["event"] == "collected" and ledger_key_of(e) == self.KEY][-1]
+        self.assertEqual((latest["fleet_job_id"], latest["state"]), (original, "interrupted"))
+        self.calls.clear()
+        self.mode = "ok"
+        self._retry()
+        self.assertEqual(len(self.calls), 1, "capacity is back: the interrupted pilot is submitted exactly once")
+
+    def test_adopting_an_older_upload_leaves_a_newer_collected_report_and_receipt_in_place(self):
+        """Review of 768bc9a9 (2): the replacement is collected and passing; an adopted upload that is OLDER than it is history, so the
+        replacement's report and receipt stay where ``collect`` reads them and the ledger still names the replacement as current."""
+        self._interrupted_pilot()
+        self.mode = "ok"
+        self._retry()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        new = json.loads((d / "job.json").read_text())["job_id"]
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": new, "state": "done"}}}))
+        rb.ledger_append("r1", {"event": "collected", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": new, "state": "done", "basis": rb.REPORT_BASIS})
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        j = next(x for x in rb.plan_jobs(MAN, r) if x["job"] == "control__tt_-40c")
+        inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
+        old = "klt-sim-older-upload"
+        (inputs / next(iter(index))).rename(inputs / old)
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-07T17:23:14Z"}}))
+        archived = sorted(x.name for x in d.glob("attempt*"))  # the original's interrupted report, archived by the retry
+        self._adopt(inputs)
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], new, "the active receipt still names the replacement")
+        self.assertTrue(rb.report_of_job(d / "report.json", new), "the passing report was not moved aside")
+        self.assertEqual(sorted(x.name for x in d.glob("attempt*")), archived, "nothing further was archived")
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], new)
+        self.assertTrue([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "the older job is still accounted for")
+
     def test_a_local_rejection_before_the_fleet_call_leaves_no_attempt_to_recover(self):
         real = rb.deck_of
         with mock.patch.object(rb, "deck_of", side_effect=SystemExit("predecessor digest mismatch")):
