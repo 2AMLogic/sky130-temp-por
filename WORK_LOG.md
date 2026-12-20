@@ -10,8 +10,18 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-20
+
+- **PR #694**: docs: disposition temp_core startup FAILs at the current PDK pin
+- **Issue #690** (closed): temp_core startup: 15 corners land non-physical in the f6eeac7 successor records; disposition the new FAIL sets
+
 ### 2026-12-19
 
+- **PR #689**: sim(iq-top): re-qualify Iq campaign and solver-sensitivity evidence under the pinned PDK
+- **PR #692**: test(sim): re-qualify temp-core startup records under open_pdks f6eeac7
+- **PR #685**: test(sim): re-qualify bias-core records under open_pdks f6eeac7
+- **Issue #674** (closed): Re-qualify temp-core startup grids under open_pdks f6eeac7
+- **Issue #673** (closed): Re-qualify bias-core operating point and startup under open_pdks f6eeac7
 - **PR #684**: test(sim): re-qualify native-device record under open_pdks f6eeac7
 - **Issue #676** (closed): Re-qualify native-device characterization and PNP mismatch under open_pdks f6eeac7
 - **Issue #376** (closed): Self-check: assert every spec/decision-records/DR-*.md is indexed in spec/README.md with its own status
@@ -460,15 +470,4 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **PR #222**: feat(sim): add --backend batch to corner-run for fleet-routed PVT grids
 - **Issue #219** (closed): corner-run.py: add a klt sim --backend batch path so the six local-grid experiments can be re-run on the fleet
 - **PR #221**: feat(sim): route new corner-run evidence through the fleet artifact store
-
-### 2026-10-20
-
-- **PR #212**: refactor(design): netlist via klt netlist instead of raw xschem
-- **Issue #193** (closed): Replace raw xschem call in design/netlist.py with klt netlist (drop hand-rolled PDK lookup, no timeout)
-- **PR #215**: fix: refresh item-10 attestation envelope for edited self-checks.yml
-- **Issue #214** (closed): signoff-manifest red on main: item-10 attestation envelope drifted after #192
-- **PR #192**: fix(pdk): re-pin open_pdks to f6eeac7 via ciel and refuse a mismatched tree
-- **Issue #188** (closed): Re-pin the sky130 PDK to open_pdks f6eeac7 (ciel 2.6.1) so testbenches name an installable revision (T1 item 9)
-- **PR #207**: refactor(sim): share trace decimation and gz writer across checkers
-- **Issue #206** (closed): Consolidate duplicated trace writer and decimation loop in sim checkers (6 copies)
 

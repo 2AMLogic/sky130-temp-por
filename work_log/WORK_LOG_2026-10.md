@@ -2,6 +2,17 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-20
+
+- **PR #212**: refactor(design): netlist via klt netlist instead of raw xschem
+- **Issue #193** (closed): Replace raw xschem call in design/netlist.py with klt netlist (drop hand-rolled PDK lookup, no timeout)
+- **PR #215**: fix: refresh item-10 attestation envelope for edited self-checks.yml
+- **Issue #214** (closed): signoff-manifest red on main: item-10 attestation envelope drifted after #192
+- **PR #192**: fix(pdk): re-pin open_pdks to f6eeac7 via ciel and refuse a mismatched tree
+- **Issue #188** (closed): Re-pin the sky130 PDK to open_pdks f6eeac7 (ciel 2.6.1) so testbenches name an installable revision (T1 item 9)
+- **PR #207**: refactor(sim): share trace decimation and gz writer across checkers
+- **Issue #206** (closed): Consolidate duplicated trace writer and decimation loop in sim checkers (6 copies)
+
 ### 2026-10-17
 
 - **PR #200**: refactor(sim): consolidate corner_id, fmt and batch-submit core into sim_common
