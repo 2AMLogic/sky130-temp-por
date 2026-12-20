@@ -2763,6 +2763,14 @@ class LostAttemptDisposition(RetryAfterInterruption):
 
     _fleet_inputs = LaunchLedger._fleet_inputs
 
+    def setUp(self):
+        super().setUp()
+        # recovery records a submit outside ``_main`` (``ledger_launch`` reads the client version); a runner without klt on PATH would
+        # raise FileNotFoundError there, which reconcile treats as a failed ledger write and leaves the attempt unrecorded
+        patcher = mock.patch.object(rb.sim_common, "klt_version", return_value="klt test")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _staged(self, **kw):
         r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
         j = next(x for x in rb.plan_jobs(MAN, r) if x["job"] == "control__tt_-40c")
