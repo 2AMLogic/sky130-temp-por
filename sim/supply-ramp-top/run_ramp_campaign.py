@@ -264,21 +264,7 @@ def analyze_variant(variant: str, run_dir: Path, man: dict, corners_dir: Path, w
                 res = rc.analyze(wave, vf, rate)
                 if "resetn" in res:
                     rows = rc.compress(wave)
-                    st = rc.transitions_from_stored(rows, vf)
-                    res["stored_trace"] = {
-                        "rows": len(rows),
-                        "full_samples": len(wave["time"]),
-                        "n_release": st["n_release"],
-                        "n_reassert": st["n_reassert"],
-                        "n_runt": st["n_runt"],
-                        "premature": st["premature"],
-                        "agrees_with_full_resolution": (
-                            st["n_release"] == res["resetn"]["n_release"]
-                            and st["n_reassert"] == res["resetn"]["n_reassert"]
-                            and st["n_runt"] == res["resetn"]["n_runt"]
-                            and st["premature"] == res["resetn"]["premature"]
-                        ),
-                    }
+                    res["stored_trace"] = rc.stored_trace_summary(rows, vf, res)
                     if write:
                         rc.write_trace(corners_dir / tag / f"{cid}.trace.csv.gz", rows)
             if res is None:
