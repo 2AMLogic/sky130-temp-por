@@ -2937,7 +2937,8 @@ class RetryReservationAndRecovery(unittest.TestCase):
         rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600,
                            {"job_id": "klt-sim-x", "exit": 0, "status": "ok"}, self.GI, True, None, rb._utc(), "attA")
         args = argparse.Namespace(run_id="r1", variant="reltol2e-4-klu")
-        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "restore_run", side_effect=lambda *a, **k: (rb.reconcile_unrecorded("r1", run_dir), {"events": 1, "created": [], "grades": [], "projections": []})[1]):
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "restore_run", side_effect=lambda *a, **k: (rb.reconcile_unrecorded("r1", run_dir), {"events": 1, "created": [], "grades": [], "projections": []})[1]), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"):  # reconcile_unrecorded builds the ledger row with `klt --version`; no klt on the self-checks runner (OSError is swallowed -> empty ledger)
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(rb.cmd_restore(args), 0)
         self.assertEqual([e["attempt_id"] for e in rb.ledger_read("r1")], ["attA"])
