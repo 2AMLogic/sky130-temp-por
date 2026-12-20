@@ -579,6 +579,52 @@ def _file_lock(path: Path):
         os.close(fd)  # closing releases the lock
 
 
+def finish_lock_path(run_dir: Path, key: str) -> Path:
+    """The lock under which one submit attempt is finished: recorded in the ledger and its marker removed.  The submitter and every recovery
+    path (``reconcile_unrecorded``) take it, so an attempt is recorded exactly once whichever of them gets there first."""
+    return run_dir / ".launch-locks" / (key.replace("/", "__") + ".finish.lock")
+
+
+def run_json_lock_path(run_dir: Path) -> Path:
+    return run_dir / ".launch-locks" / "run-json.lock"
+
+
+def write_run_json(run_dir: Path, meta: dict) -> None:
+    """Publish ``run.json`` atomically (a sibling file replaced in one step): a reader never sees a short write."""
+    tmp = run_dir / "run.json.tmp"
+    tmp.write_text(json.dumps(meta, indent=2) + "\n")
+    os.replace(tmp, run_dir / "run.json")
+
+
+def update_run_json(run_dir: Path, mutate) -> dict:
+    """Read-modify-write ``run.json`` under the run's metadata lock, so concurrent writers (retries of different jobs, collections) each keep
+    their own entry; ``mutate`` receives the current content and edits it in place."""
+    with _file_lock(run_json_lock_path(run_dir)):
+        meta = json.loads((run_dir / "run.json").read_text())
+        mutate(meta)
+        write_run_json(run_dir, meta)
+    return meta
+
+
+def finish_attempt(run_id: str, run_dir: Path, d: Path, key: str, record) -> bool:
+    """Record one marked attempt in the ledger and remove its marker, exactly once.  Under the attempt's finish lock the marker is read again:
+    gone (another process finished it) or already in the ledger by ``attempt_id`` means nothing is appended.  ``record(m)`` appends the event.
+    Returns whether this call recorded it."""
+    with _file_lock(finish_lock_path(run_dir, key)):
+        try:
+            m = json.loads((d / UNRECORDED_NAME).read_text())
+        except FileNotFoundError:
+            return False
+        except (OSError, json.JSONDecodeError):
+            raise OSError("unreadable marker")
+        recorded = False
+        if not _attempt_recorded(run_id, m):
+            record(m)
+            recorded = True
+        (d / UNRECORDED_NAME).unlink(missing_ok=True)
+        return recorded
+
+
 def reservation_lock_path(run_dir: Path, key: str) -> Path:
     """The lock a retry holds while it decides a job is still to be launched and marks the attempt in flight."""
     return run_dir / ".launch-locks" / (key.replace("/", "__") + ".lock")
@@ -590,7 +636,9 @@ def ledger_read(run_id: str) -> list[dict]:
     if not p.is_file():
         return []
     out = []
-    for i, ln in enumerate(p.read_text().splitlines(), 1):
+    with _ledger_lock, _file_lock(BUILD / ".ledger-locks" / f"{run_id}.lock"):  # never a half-written line: appends hold the same locks
+        text = p.read_text()
+    for i, ln in enumerate(text.splitlines(), 1):
         if not ln.strip():
             continue
         try:
@@ -855,14 +903,14 @@ def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
         began = m.get("attempt_started_utc")
         receipt = next((d / n for n in ("job.json", "report.json") if (d / n).is_file()), None)
         fresh = receipt is not None and (began is None or (_parse_utc(began) is None) or receipt.stat().st_mtime >= _parse_utc(began).timestamp() - 1)
+        key = ledger_key(m["tag"], m["job"])
         try:
             if m.get("in_flight") and not fresh:
                 if _mark_live(d, m):
                     continue  # still submitting: it holds the job until it answers
                 # the fleet's answer never reached the ledger and no receipt of this attempt exists: whether the fleet took the job is unknown.
                 # The event keeps the attempt's provenance (source commit, frozen deck source): adoption and a fresh-host restore read both.
-                # An attempt already in the ledger (an interruption between the append and the marker's removal) is not recorded twice.
-                if not _attempt_recorded(run_id, m):
+                def record(m):
                     ev = {"event": "refused", "tag": m["tag"], "job": m["job"], "fleet_job_id": None, "solver_variant": m.get("variant_key"),
                           "submit_mode": "submit-only" if m.get("submit_only") else "blocking", "capacity_wait_s": m.get("capacity_wait_s") or 0,
                           "source": {k: (m.get("gi") or {}).get(k) for k in ("sha", "sha_full", "branch", "dirty", "pushed_to_remote")},
@@ -876,15 +924,14 @@ def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
             else:
                 if m.get("in_flight") and _mark_live(d, m):
                     continue
-                if _attempt_recorded(run_id, m):
-                    (d / UNRECORDED_NAME).unlink()  # the ledger already holds this attempt: only the marker's removal was interrupted
-                    done.append(str(d.relative_to(run_dir)))
-                    continue
-                ledger_launch(run_id, {"tag": m["tag"]}, {"job": m["job"]}, run_dir, m.get("variant_key"), m.get("capacity_wait_s") or 0, m.get("res") or {},
-                              m.get("gi") or {}, bool(m.get("submit_only")), m.get("deck_source"), m.get("attempt_started_utc"), m.get("attempt_id"))
+                def record(m):
+                    ledger_launch(run_id, {"tag": m["tag"]}, {"job": m["job"]}, run_dir, m.get("variant_key"), m.get("capacity_wait_s") or 0, m.get("res") or {},
+                                  m.get("gi") or {}, bool(m.get("submit_only")), m.get("deck_source"), m.get("attempt_started_utc"), m.get("attempt_id"))
+            # one finish per attempt: under the attempt's finish lock the marker is read again, so a submitter that recorded it meanwhile
+            # (or a second recovery) leaves nothing to append twice
+            finish_attempt(run_id, run_dir, d, key, record)
         except OSError:
             continue
-        (d / UNRECORDED_NAME).unlink()
         done.append(str(d.relative_to(run_dir)))
     return done
 
@@ -1449,7 +1496,7 @@ def cmd_run(args) -> int:
                 "deferred_over_limit": deferred}
         if source is not None:
             meta["deck_source"] = source
-        (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+        write_run_json(run_dir, meta)
     elif snap and (meta.get("job_split") or {}).get("pilot_groups") != snap["pilot_groups"]:
         raise SystemExit(f"refusing to continue run {run_id}: tightened_rerun.job_split.pilot_groups differ from its first submit "
                          f"({(meta.get('job_split') or {}).get('pilot_groups')} -> {snap['pilot_groups']}); the pilot jobs already in the run would no longer be declared")
@@ -1469,6 +1516,12 @@ def cmd_run(args) -> int:
         reservation.enter_context(_file_lock(reservation_lock_path(run_dir, key)))
         try:
             if args.retry_failed:
+                # the marker is read BEFORE the ledger: a submitter appends its event and only then removes the marker, so a marker seen gone means
+                # the ledger read next already holds that attempt (a ledger read taken first could predate the event and miss the marker's removal)
+                if (d / UNRECORDED_NAME).is_file():
+                    say(f"[skip]   {job_label(u[1])}: another process has launched or reserved it since this retry selected it; nothing submitted")
+                    return {"tag": u[0]["tag"], "job": u[1]["job"], "exit": None, "status": "skipped", "job_id": None,
+                            "skipped": "launched or reserved by another process after selection"}
                 standing = ledger_jobs(run_id)
                 if job_held(run_id, run_dir, u[0], u[1], standing) or retry_decision(run_id, run_dir, u[0], u[1], standing)[0] != "retry":
                     say(f"[skip]   {job_label(u[1])}: another process has launched or reserved it since this retry selected it; nothing submitted")
@@ -1510,11 +1563,16 @@ def cmd_run(args) -> int:
             unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began, attempt)
         except OSError:
             pass  # the in-flight mark still holds the job and reconcile records the attempt from its receipt
-        ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began, attempt)
-        (d / UNRECORDED_NAME).unlink()  # recorded: the ledger accounts for this receipt now
+        # recorded exactly once with any concurrent recovery: whichever finishes the attempt first under its finish lock, the other finds it done
+        try:
+            finish_attempt(run_id, run_dir, d, ledger_key(u[0]["tag"], u[1]["job"]), lambda m: ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi,
+                                                                            args.submit_only, source, began, attempt))
+        except OSError:
+            ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began, attempt) \
+                if not _attempt_recorded(run_id, {"attempt_id": attempt}) else None
+            (d / UNRECORDED_NAME).unlink(missing_ok=True)
         return res
     results = sim_common.fan_out(launch, units, args.jobs, label=lambda u: job_label(u[1]))
-    old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
     if args.retry_failed:
         batch = {"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
                  "source": gi, "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
@@ -1523,10 +1581,11 @@ def cmd_run(args) -> int:
                  "submitted_jobs": [job_label(j) for _, j in units], "deferred_over_limit": deferred, "results": results}
         if source is not None:
             batch["deck_source"] = source
-        old.setdefault("retries", []).append(batch)
+        update_run_json(run_dir, lambda old: old.setdefault("retries", []).append(batch))
     else:
-        old["submit_results"] = results
-    (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
+        meta["submit_results"] = results
+        with _file_lock(run_json_lock_path(run_dir)):
+            write_run_json(run_dir, meta)
     print(f"raw outputs: {run_dir}")
     return 0
 
@@ -1677,9 +1736,7 @@ def cmd_collect(args) -> int:
         # what was kept of each job leaves this host: a step that ends here no longer takes the grades with it
         st = store_grades(args.run_id, graded, run_dir)
         say(f"[stored] {st['jobs']} graded job(s) in the fleet artifact store under {_rel(st['manifest'])}; each cited in the launch ledger ({STORE_EVENT})")
-    old = json.loads((run_dir / "run.json").read_text())
-    old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results})
-    (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
+    update_run_json(run_dir, lambda old: old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results}))
     print(f"raw outputs: {run_dir}")
     return 0
 

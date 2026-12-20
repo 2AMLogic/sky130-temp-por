@@ -2882,6 +2882,40 @@ class RetryReservationAndRecovery(unittest.TestCase):
         self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-retry-1")  # its receipt survives the second process
         self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.KEY])
 
+    # -- review of #691: one finish per attempt, a marker-first eligibility read, a locked run.json ---------------------------------------
+
+    def _marked(self, attempt):
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600,
+                           {"job_id": "klt-sim-x", "exit": 0, "status": "ok"}, self.GI, True, None, rb._utc(), attempt)
+        return d
+
+    def test_an_attempt_is_finished_exactly_once_by_submitter_and_recovery(self):
+        d = self._marked("att1")
+        calls = []
+        rec = lambda m: (calls.append(m["attempt_id"]), rb.ledger_append("r1", {"event": "launched", "tag": "control", "job": "control__tt_-40c",
+                                                                               "fleet_job_id": "klt-sim-x", "attempt_id": m["attempt_id"]}))
+        self.assertTrue(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, rec))  # recovery got there first
+        self.assertFalse(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, rec))  # the resuming submitter finds the marker gone: no error, no event
+        self.assertEqual(calls, ["att1"])
+        self.assertEqual(sum(1 for e in rb.ledger_read("r1") if e.get("attempt_id") == "att1"), 1)
+
+    def test_finish_skips_an_attempt_already_in_the_ledger(self):
+        d = self._marked("att2")
+        rb.ledger_append("r1", {"event": "launched", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-x", "attempt_id": "att2"})
+        self.assertFalse(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, lambda m: self.fail("recorded twice")))
+        self.assertFalse((d / rb.UNRECORDED_NAME).exists())
+
+    def test_concurrent_run_json_updates_keep_every_entry(self):
+        import threading
+        run_dir = self.td / "r1"
+        (run_dir).mkdir(parents=True, exist_ok=True)
+        rb.write_run_json(run_dir, {"run_id": "r1"})
+        ts = [threading.Thread(target=rb.update_run_json, args=(run_dir, lambda m, i=i: m.setdefault("retries", []).append({"n": i}))) for i in range(8)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(sorted(r["n"] for r in json.loads((run_dir / "run.json").read_text())["retries"]), list(range(8)))
+
     # -- 2. abandonment-only ledger of a frozen-deck run ----------------------------------------------------------------------------------
 
     def test_an_abandonment_only_ledger_restores_a_frozen_deck_run(self):
