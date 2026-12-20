@@ -675,7 +675,7 @@ def cmd_record(args) -> int:
         v = man["variants"][variant]
         replayed = None
         if replay:
-            rp = replay["decks"][variant]
+            rp = {tag: {k: v for k, v in d.items() if k != "text"} for tag, d in replay["decks"][variant].items()}
             replayed = {
                 "source_record": replay["source_record"], "snapshot_dir": replay["snapshot_dir"], "decks": rp,
                 "replayed_decks_match_snapshot": all(
