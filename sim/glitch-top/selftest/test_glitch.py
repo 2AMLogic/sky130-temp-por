@@ -656,6 +656,31 @@ class Accounting(unittest.TestCase):
                 self.assertEqual(rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False)), 0)
             self.assertEqual(attached, ["job-new"])
 
+    def test_collect_keeps_the_campaign_wording_when_the_receipt_vanishes_before_the_lock(self):
+        tag = rg.plan_requests(MAN, B)[0]["tag"]
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            run_dir = build / "run1"
+            (run_dir / tag).mkdir(parents=True)
+            receipt = run_dir / tag / "job.json"
+            receipt.write_text(json.dumps({"job_id": "job-old"}))
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            real = rg.request_lock
+
+            @contextlib.contextmanager
+            def lock_after_archive(rd, t):  # a retry archives the receipt between the collector's scan and its lock
+                receipt.unlink()
+                with real(rd, t) as held:
+                    yield held
+
+            out = io.StringIO()
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "request_lock", lock_after_archive), \
+                    mock.patch.object(rg.sim_common, "attach_submitted", side_effect=AssertionError("attach")), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                self.assertEqual(rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False)), 0)
+            self.assertIn(f"[skip]   {tag}: its launch receipt names no job id (the launch was refused)", out.getvalue())
+            self.assertNotIn("not launched", out.getvalue())
+
     def test_collect_refuses_a_blocking_run_an_undeclared_receipt_and_a_missing_run(self):
         with tempfile.TemporaryDirectory() as td:
             build = Path(td)
@@ -679,6 +704,25 @@ class Accounting(unittest.TestCase):
                 with self.assertRaises(SystemExit) as cm:
                     rg.cmd_collect(mock.Mock(run_id="missing", jobs=2, reattach=False))
                 self.assertIn("does not exist", str(cm.exception))
+
+    def test_collect_collects_through_the_shared_sequence_and_records_its_tag_key(self):
+        tag = rg.plan_requests(MAN, A)[0]["tag"]
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            run_dir = build / "run1"
+            (run_dir / tag).mkdir(parents=True)
+            (run_dir / tag / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            seen = []
+
+            def shared(rd, d, name, reattach, **wording):  # the one locked sequence both glitch runners collect through
+                seen.append((rd, d, name, reattach, wording))
+                return {"job_id": "klt-sim-1", "exit": 0, "status": "pass"}
+
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "collect_locked", side_effect=shared), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=True)), 0)
+            self.assertEqual(seen, [(run_dir, run_dir / tag, tag, True, {})])
+            self.assertEqual(json.loads((run_dir / "run.json").read_text())["collects"][0]["results"], [{"tag": tag, "job_id": "klt-sim-1", "exit": 0, "status": "pass"}])
 
 
 def _git(root: Path, *args: str) -> str:
