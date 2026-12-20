@@ -503,6 +503,7 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
             "archived_deck_sha256": u["deck_sha256"], "submitted_deck_sha256": q.get("netlist_sha256_submitted"),
             "client_reported_sha256": q.get("netlist_sha256_client_reported"),
             "runner_netlist_closure_sha256": closure, "netlist_closure_verified_by": q.get("netlist_closure_verified_by"),
+            "executed": q.get("runner_pdk") is not None,  # a report loaded: otherwise a refusal / failed submission, no job ran
             "runner_ran_archived_deck": ran_archived_deck(q, u["deck_sha256"]),
             "archived_request": u["request"], "job_id": q.get("job_id"), "outcome": q.get("outcome"),
             "request": request_equivalence(u["request_dict"], submitted.get(u["tag"]) or {}),
@@ -541,11 +542,23 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
 
     oe, ne = edge_map(old), edge_map(new)
     primary_rate = (nm.get("rates_v_per_s") or [None])[0]
-    if oe and ne:
-        rate_rows = [{"id": cid, "rate_v_per_s": rate, **{f"{k}_delta_v": _delta(oe[(cid, rate)][k], ne[(cid, rate)][k]) for k, _ in METRICS}}
-                     for (cid, rate) in sorted(ne, key=lambda t: (t[0], -t[1])) if (cid, rate) in oe]
+    if oe:
+        # every (corner, rate) the two matrices define, not only those both records happen to carry an edge for: a point a
+        # capacity refusal left without an extract is a comparison that could not be made, and is counted as such
+        none_edges = {k: None for k, _ in METRICS}
+        keys = sorted({(r["id"], rate) for r in rows for rate in nm.get("rates_v_per_s") or []} | set(ne) | set(oe),
+                      key=lambda t: (t[0], -t[1]))
+        rate_rows = [{"id": cid, "rate_v_per_s": rate,
+                      **{f"{k}_delta_v": _delta(oe.get((cid, rate), none_edges)[k], ne.get((cid, rate), none_edges)[k]) for k, _ in METRICS}}
+                     for (cid, rate) in keys]
     else:  # records that carry no per-point extracts: the primary-rate table is all there is to compare
         rate_rows = [{"id": r["id"], "rate_v_per_s": primary_rate, **{f"{k}_delta_v": r[f"{k}_delta_v"] for k, _ in METRICS}} for r in rows]
+
+    # How much of the tolerance comparison could be made: a point is compared only when all three metrics have an edge in
+    # both records.  Everything the conclusion says about the tolerance is scoped to these points.
+    unmeasured = [{"id": r["id"], "rate_v_per_s": r["rate_v_per_s"]} for r in rate_rows
+                  if any(r[f"{k}_delta_v"] is None for k, _ in METRICS)]
+    comparison_coverage = {"expected": len(rate_rows), "compared": len(rate_rows) - len(unmeasured), "not_compared": unmeasured}
 
     def widest(key: str) -> dict | None:
         vals = [(abs(r[f"{key}_delta_v"]), r["id"], r["rate_v_per_s"]) for r in rate_rows if r[f"{key}_delta_v"] is not None]
@@ -637,14 +650,15 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
         "decks_ran_other_bytes": any(d["runner_ran_archived_deck"] is False for d in decks),
         "decks_all_ran_as_archived": bool(decks) and all(d["runner_ran_archived_deck"] is True for d in decks),
         "decks_execution_verified": bool(decks) and all(d["runner_ran_archived_deck"] is not None for d in decks),
-        "decks_execution_unverified": sum(1 for d in decks if d["runner_ran_archived_deck"] is None),
+        "decks_execution_unverified": sum(1 for d in decks if d["executed"] and d["runner_ran_archived_deck"] is None),
+        "decks_not_executed": sum(1 for d in decks if not d["executed"]),
         "requests_all_equivalent": all(d["request"]["simulation_inputs_identical"] for d in decks),
         "matrix": matrix, "definitions": definitions,
         "rate_guard_tolerance_v": reference_tol, "guard_tolerance": guard_tolerance,
         "corners": rows, "rate_points": rate_rows, "corners_missing_from_successor": sorted(set(ot) - {r["id"] for r in rows}),
         "max_abs_delta": {k: widest(k) for k, _ in METRICS},
         "status_changes": status_changes, "guard_grade_changes": guard_changes,
-        "corners_beyond_rate_guard_tolerance": beyond,
+        "corners_beyond_rate_guard_tolerance": beyond, "comparison_coverage": comparison_coverage,
         "binding": binding, "margin": margin, "provenance": provenance,
         "predecessor_fleet": old_fleet,
     }
@@ -741,6 +755,10 @@ def replay_deck_source(p: dict) -> str:
         return base + "; NOT every job ran the archived bytes (worker-verified closure differs)"
     if p["decks_all_ran_as_archived"]:
         return "archived snapshot replayed byte-for-byte; the live testbench and DUT exports were not netlisted"
+    n_ne = p.get("decks_not_executed", 0)
+    if n_ne:
+        return (base + f"; {n_ne} of {len(p['decks'])} job(s) did NOT EXECUTE (no report came back) and execution identity is "
+                f"unverified for {p['decks_execution_unverified']} that did")
     return base + f"; execution identity is unverified for {p['decks_execution_unverified']} of {len(p['decks'])} job(s)"
 
 
@@ -771,10 +789,15 @@ def render_predecessor(rec: dict) -> list[str]:
         ran = ("every job's worker-verified netlist closure (`remote.runner_netlist_closure`, `netlist_closure_verified_by: worker`) "
                "equals the archived deck's sha256, and every request is the predecessor's own simulation inputs.")
     elif not p["decks_execution_verified"]:
-        n_un = p["decks_execution_unverified"]
-        ran = (f"EXECUTION IDENTITY UNVERIFIED for {n_un} of {len(p['decks'])} job(s): no worker-verified netlist closure came back, "
-               "so the submitted bytes equal the archived deck (client-side) but what the worker executed is not evidenced; "
-               "every request is the predecessor's own simulation inputs.")
+        n_un, n_ne = p["decks_execution_unverified"], p.get("decks_not_executed", 0)
+        parts = []
+        if n_ne:
+            parts.append(f"{n_ne} of {len(p['decks'])} job(s) did NOT EXECUTE (a capacity refusal or failed submission: no report, so no "
+                         "worker evidence of any kind exists for them; the submitted-deck column is the local digest of the staged file only)")
+        if n_un:
+            parts.append(f"EXECUTION IDENTITY UNVERIFIED for {n_un} of {len(p['decks'])} job(s): no worker-verified netlist closure came back, "
+                         "so the submitted bytes equal the archived deck (client-side) but what the worker executed is not evidenced")
+        ran = "; ".join(parts) + "; every request is the predecessor's own simulation inputs."
     else:
         ran = "NOT every job ran the archived bytes (worker-verified closure differs) -- see the table; the comparison below is not like-for-like where they differ."  # pragma: no cover - unreachable
     L.append("- **Decks the fleet ran**: " + ran)
@@ -787,9 +810,14 @@ def render_predecessor(rec: dict) -> list[str]:
         if rq["capacity_wait_s"][0] != rq["capacity_wait_s"][1]:
             note += (f" (only `batch.capacity_wait_s` {_s(rq['capacity_wait_s'][0])} -> {_s(rq['capacity_wait_s'][1])} s: "
                      "a queue wait, never a simulation input)")
+        sub = d["submitted_deck_sha256"]
+        submitted_cell = "unknown (no staged deck)" if sub is None else "yes" if sub == d["archived_deck_sha256"] else "NO"
+        if d.get("executed", True):
+            ran_cell = {True: 'yes (worker closure)', False: 'NO (worker closure differs)', None: 'unverified (no worker closure)'}[d['runner_ran_archived_deck']]
+        else:
+            ran_cell = "not executed (no report)"
         L.append(f"| {d['rate_v_per_s']:g} | `{d['archived_deck']}` (`{d['archived_deck_sha256'][:16]}...`) | "
-                 f"{'yes' if d['submitted_deck_sha256'] == d['archived_deck_sha256'] else 'NO'} | "
-                 f"{ {True: 'yes (worker closure)', False: 'NO (worker closure differs)', None: 'unverified (no worker closure)'}[d['runner_ran_archived_deck']] } | {d.get('job_id')} | {d.get('outcome')} | {note} |")
+                 f"{submitted_cell} | {ran_cell} | {d.get('job_id')} | {d.get('outcome')} | {note} |")
     L.append("")
     mx = p["matrix"]
     L.append("- **Corner matrix**: " + ("held -- axis, process list, temperatures, sweep peak, rates and point count equal the predecessor's."
@@ -870,6 +898,11 @@ def render_predecessor(rec: dict) -> list[str]:
         w = p["max_abs_delta"][key]
         widest.append(f"{METRIC_LABEL[key]} {w['max_abs_delta_v'] * 1e3:.2f} mV at {w['corner']} ({w['rate_v_per_s']:g} V/s)" if w else f"{METRIC_LABEL[key]} n/a")
     L.append("- **Largest absolute delta** (over the corner-and-rate points with a value in both records): " + ", ".join(widest) + ".")
+    cov0 = p.get("comparison_coverage")
+    if cov0:
+        L.append(f"- **Comparison coverage**: {cov0['compared']} of {cov0['expected']} (corner, rate) points had VPOR-up, VPOR-down and "
+                 "hysteresis edges in both records" + ("." if cov0["compared"] == cov0["expected"] else
+                 "; the rest (a missing or refused rate, or an edge the extractor did not find) are not compared and are listed in the `.json` twin."))
     sc = p["status_changes"]
     L.append("- **Status changes**: " + (
         "none -- every corner carries the predecessor's status." if not sc else
@@ -883,13 +916,23 @@ def render_predecessor(rec: dict) -> list[str]:
     beyond = p["corners_beyond_rate_guard_tolerance"]
     head = (f"- **Against the campaign's stated tolerance** ({tol * 1e3:g} mV, the half-rate guard's -- the one tolerance this "
             "campaign states, quoted here as the reference scale of the cross-PDK delta, not a ratified VPOR window): ")
-    if not beyond:
+    cov = p.get("comparison_coverage")  # a twin written before the coverage count existed renders as it was written
+    partial = bool(cov and cov["compared"] < cov["expected"])
+    scope = (f" Only {cov['compared']} of {cov['expected']} (corner, rate) points had an edge in both records; the other "
+             f"{cov['expected'] - cov['compared']} (listed in the `.json` twin) could not be compared." if partial else "")
+    if cov and cov["compared"] == 0:
+        L.append(head + f"**NOT ASSESSED** -- no (corner, rate) point has all three edges in both records (0 of {cov['expected']} compared), "
+                 "so no delta exists to hold against the tolerance, and nothing here supports a claim that it holds.")
+    elif not beyond and partial:
+        L.append(head + f"**none among the points compared** ({cov['compared']} of {cov['expected']}) -- the tolerance is NOT assessed for the rest."
+                 + scope)
+    elif not beyond:
         L.append(head + "**none** -- no (corner, rate) point's old-to-new delta of VPOR-up, VPOR-down or hysteresis, at either swept rate, exceeds it.")
     else:
         listed = ["`" + b["id"] + f"` @ {b['rate_v_per_s']:g} V/s " + ", ".join(f"{METRIC_LABEL[k]} {b[k] * 1e3:+.2f} mV" for k in METRIC_LABEL if k in b)
                   for b in beyond[:COMPARISON_CAP]]
         more = f" (and {len(beyond) - COMPARISON_CAP} more, in the `.json` twin)" if len(beyond) > COMPARISON_CAP else ""
-        L.append(head + "; ".join(listed) + more + " -- outside the stated tolerance; a follow-up is required and nothing here relaxes the grading.")
+        L.append(head + "; ".join(listed) + more + " -- outside the stated tolerance; a follow-up is required and nothing here relaxes the grading." + scope)
     ob, nb, bd = p["binding"]["old"], p["binding"]["new"], p["binding"]["delta"]
     L.append("")
     L.append("### Binding corners and low-rail margin, old / new")
@@ -1394,6 +1437,9 @@ def analyze_variant(variant: str, run_dir: Path, man: dict, corners_dir: Path) -
         attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
         if attempts:
             rq["failed_earlier_attempts"] = attempts
+        # the local digest of the deck this client staged is local evidence: it exists whether or not the fleet ever ran
+        # the job, so a capacity refusal keeps it (None only when no staged file exists)
+        rq["netlist_sha256_submitted"] = sim_common.file_sha256(d / "netlist.spice")
         rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
         if rep is None:
             rq["outcome"] = why
@@ -1403,7 +1449,6 @@ def analyze_variant(variant: str, run_dir: Path, man: dict, corners_dir: Path) -
         # per-job provenance (issue #678): the PDK install of the machine that RAN this job, the
         # deck it reports against the one submitted, and klt's own library comparison
         rq["runner_pdk"] = sim_common.runner_pdk(rep)
-        rq["netlist_sha256_submitted"] = sim_common.file_sha256(d / "netlist.spice")
         # `environment.netlist_sha256` is the SUBMITTING client's digest of what it staged (`netlist_sha256_scope: staged`);
         # it is not evidence of what the worker executed.  The worker's own evidence is `remote.runner_netlist_closure`,
         # and only when `remote.netlist_closure_verified_by == "worker"`: a collector accepts a worker report with no closure.
@@ -2144,7 +2189,9 @@ def cmd_record(args) -> int:
             replay_txt = (f"  [replay of {old['record_id']}: decks ran as archived {pc['decks_all_ran_as_archived']} "
                           f"(execution verified {pc['decks_execution_verified']}), "
                           f"fleet {pc['provenance']['open_pdks']['successor_fleet_verdict']}, "
-                          f"{len(pc['status_changes'])} status change(s), {len(pc['corners_beyond_rate_guard_tolerance'])} corner(s) beyond the {pc['rate_guard_tolerance_v'] * 1e3:g} mV reference]")
+                          f"{len(pc['status_changes'])} status change(s), {len(pc['corners_beyond_rate_guard_tolerance'])} point(s) beyond the {pc['rate_guard_tolerance_v'] * 1e3:g} mV reference "
+                          f"({pc['comparison_coverage']['compared']} of {pc['comparison_coverage']['expected']} points compared"
+                          + ("" if pc['comparison_coverage']['compared'] == pc['comparison_coverage']['expected'] else "; TOLERANCE NOT FULLY ASSESSED") + ")]")
         print(f"record {variant}: {record_id}  ({b['n_ok']}/{b['n_total']} corners with a clean result){replay_txt}")
     return 0
 

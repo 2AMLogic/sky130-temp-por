@@ -685,6 +685,102 @@ class DeterministicFleetPdkTest(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
+# a capacity refusal is a comparison that could not be made, never a held tolerance
+# --------------------------------------------------------------------------
+
+
+class RefusedRateTest(unittest.TestCase):
+    """Review of 5dcf9992: with a rate refused the record must not read as fully measured."""
+
+    def build(self, refused_tags):
+        """The faithful fixture with per-point extracts at both rates, the given rates left without a report."""
+        old, new_rows = old_record(), [dict(r) for r in FAITHFUL]
+        rates = (100.0, 50.0)
+        RenderTest.with_points(old, {(r["id"], rt): (r["vup"], r["vdn"]) for r in old["table"] for rt in rates})
+        new = record("20261220-000000-abcdef12-ideal-bias", new_rows, vup_max_corner="ss_-40c", installed_commit=COMMIT,
+                     tools=NEW_TOOLS, fleet={"fleet_pdk": f"open_pdks {COMMIT}", "fleet_pdk_jobs": 2, "fleet_pdk_reporting": 2,
+                                             "fleet_matches_pin": "match"})
+        tags = {100.0: "r100", 50.0: "r50"}
+        RenderTest.with_points(new, {(r["id"], rt): (r["vup"], r["vdn"]) for r in new_rows for rt in rates if tags[rt] not in refused_tags})
+        units = [unit("r100", "ideal-bias_r100.spice", OLD_REQ), unit("r50", "ideal-bias_r50.spice", OLD_REQ)]
+        new["requests"] = []
+        for u in units:
+            if u["tag"] in refused_tags:  # what analyze_variant keeps of a refusal: the staged deck's local digest and the reason
+                new["requests"].append({"rate_v_per_s": u["rate_v_per_s"], "tag": u["tag"], "outcome": "NOT SUBMITTED / no report",
+                                        "netlist_sha256_submitted": u["deck_sha256"]})
+            else:
+                new["requests"].append(new_request(u["tag"], u["deck_sha256"]))
+        submitted = {u["tag"]: m.replay_request(u["request_dict"], 600.0) for u in units}
+        return m.predecessor_comparison(old, new, units, submitted, [old_report()] * 2, PIN, TOL), new
+
+    def text(self, refused):
+        p, new = self.build(refused)
+        doc = RenderTest().doc()
+        doc["predecessor"] = p
+        for q in doc["requests"]:
+            if q["tag"] in refused:
+                for k in ("runner_pdk", "job_id"):
+                    q.pop(k, None)
+        return p, m.render_md(doc)
+
+    def test_a_fully_measured_replay_counts_every_point_and_keeps_the_plain_conclusion(self):
+        p, text = self.text(set())
+        self.assertEqual((p["comparison_coverage"]["compared"], p["comparison_coverage"]["expected"]), (8, 8))
+        self.assertIn("**none** -- no (corner, rate) point's old-to-new delta", text)
+        self.assertIn("- **Comparison coverage**: 8 of 8 (corner, rate) points", text)
+
+    def test_one_refused_rate_scopes_the_tolerance_conclusion_to_the_points_measured(self):
+        p, text = self.text({"r50"})
+        self.assertEqual((p["comparison_coverage"]["compared"], p["comparison_coverage"]["expected"]), (4, 8))
+        self.assertEqual({(x["id"], x["rate_v_per_s"]) for x in p["comparison_coverage"]["not_compared"]},
+                         {(r["id"], 50.0) for r in old_record()["table"]})
+        self.assertIn("**none among the points compared** (4 of 8)", text)
+        self.assertIn("the tolerance is NOT assessed for the rest", text)
+        self.assertNotIn("**none** -- no (corner, rate) point's old-to-new delta", text)
+        # the refused job's staged deck is local evidence: equal bytes read "yes", the job itself reads "not executed"
+        row = next(l for l in text.splitlines() if l.startswith("| 50 |") and "ideal-bias_r50.spice" in l)
+        self.assertIn("| yes | not executed (no report) |", row)
+        self.assertIn("1 of 2 job(s) did NOT EXECUTE", text)
+        self.assertNotIn("unverified (no worker closure)", text)
+
+    def test_both_rates_refused_is_not_assessed_not_a_held_tolerance(self):
+        p, text = self.text({"r100", "r50"})
+        self.assertEqual((p["comparison_coverage"]["compared"], p["comparison_coverage"]["expected"]), (0, 8))
+        self.assertIn("**NOT ASSESSED**", text)
+        self.assertIn("(0 of 8 compared)", text)
+        self.assertNotIn("**none**", text)
+        self.assertIn("2 of 2 job(s) did NOT EXECUTE", text)
+        self.assertNotIn("EXECUTION IDENTITY UNVERIFIED", text)
+        self.assertEqual(p["decks_not_executed"], 2)
+        self.assertEqual(p["decks_execution_unverified"], 0)
+
+    def test_a_deck_with_no_staged_file_is_unknown_not_a_mismatch(self):
+        p, new = self.build({"r50"})
+        new["requests"][1].pop("netlist_sha256_submitted")
+        units = [unit("r100", "ideal-bias_r100.spice", OLD_REQ), unit("r50", "ideal-bias_r50.spice", OLD_REQ)]
+        p = m.predecessor_comparison(old_record(), new, units, {u["tag"]: m.replay_request(u["request_dict"], 600.0) for u in units},
+                                     [old_report()] * 2, PIN, TOL)
+        doc = RenderTest().doc()
+        doc["predecessor"] = p
+        row = next(l for l in m.render_md(doc).splitlines() if l.startswith("| 50 |") and "ideal-bias_r50.spice" in l)
+        self.assertIn("| unknown (no staged deck) | not executed (no report) |", row)
+
+    def test_analyze_variant_keeps_the_staged_deck_digest_of_a_refused_job(self):
+        man = copy.deepcopy(sim_common.load_manifest(m.MANIFEST))
+        man["corners"] = {**man["corners"], "process": ["tt"], "temperature_c": [27]}
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            for rate, _ in m.all_rates(man):
+                d = run_dir / "ideal-bias" / sim_common.rate_tag(rate)
+                d.mkdir(parents=True)
+                (d / "netlist.spice").write_text("deck")  # staged, never reported
+            res = m.analyze_variant("ideal-bias", run_dir, man, run_dir / "stage")
+        for q in res["requests"]:
+            self.assertEqual(q["netlist_sha256_submitted"], hashlib.sha256(b"deck").hexdigest())
+            self.assertNotIn("runner_pdk", q)  # not executed: it is not a job the fleet-PDK counts include
+
+
+# --------------------------------------------------------------------------
 # the CLI surface
 # --------------------------------------------------------------------------
 
