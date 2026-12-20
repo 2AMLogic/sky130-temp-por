@@ -1552,6 +1552,55 @@ class AssembledRecovery(unittest.TestCase):
         self.assertNotIn("superseded", meta["assembled"])
         self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]), ("klt-sim-fresh", "2026-12-20T04:03:13Z"))
 
+    def test_sources_built_on_different_testbenches_are_not_one_campaign(self):
+        # one variant per run, same DUT and manifest, each matching its own deck -- but different schematic hashes, which
+        # `record` would publish as the first one's for every variant
+        req = lambda pr: json.dumps({"backend": "batch", "corners": {"process": [pr]}, "batch": {"capacity_wait_s": 600}}, indent=2, sort_keys=True)
+        a = self.sibling("sib-a", "baseline/split-fs", "* deck baseline load 1k\n", req("fs"), job="klt-sim-a")
+        b = self.sibling("sib-b2", "trtol7/split-fs", "* deck trtol7 load 10k\n", req("fs"), job="klt-sim-b")
+        for sib, tb in ((a, "tb-1k"), (b, "tb-10k")):
+            sm = json.loads((sib / "run.json").read_text())
+            sm["provenance"]["testbench_sha256"] = tb
+            (sib / "run.json").write_text(json.dumps(sm))
+        with self.assertRaisesRegex(SystemExit, "testbench sha256 differ"):  # combined import
+            rs.main(["assemble", "--run-id", "one", "--from-run", str(a), "--from-run", str(b)])
+        self.assertEqual(rs.main(["assemble", "--run-id", "two", "--from-run", str(a)]), 0)
+        self.attached.clear()
+        with self.assertRaisesRegex(SystemExit, "testbench sha256 differ"):  # a later --add
+            rs.main(["assemble", "--add", "--run-id", "two", "--from-run", str(b)])
+        self.assertEqual(self.attached, [])
+        self.assertEqual(self.meta("two")["testbench_sha256"], "tb-1k")  # unchanged by the refused add
+
+    def test_record_reconciles_an_interrupted_replacement_to_the_receipt_the_split_holds(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
+        sm = json.loads((sib / "run.json").read_text())
+        sm["started_utc"] = "2026-12-20T04:03:13Z"  # job B's own submission time
+        (sib / "run.json").write_text(json.dumps(sm))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        (d / "report.json").write_text("")  # job A's collection failed; its receipt stands
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        meta = self.meta()
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:00:00Z"  # job A's time
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        with patch.object(rs.sim_common, "fan_out", side_effect=KeyboardInterrupt):  # interrupted before any worker attaches
+            with self.assertRaises(KeyboardInterrupt):
+                rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)])
+        raw = self.meta()["assembled"]  # on disk: the map already names B beside A's receipt
+        self.assertEqual((raw["jobs"][key], raw["submitted_utc"][key]), ("klt-sim-fresh", "2026-12-20T04:03:13Z"))
+        # what `record` reads (it reconciles first): the map, the receipt and the time are one attempt's, A's
+        rec_meta = rs.reconcile_unfinished_retries(self.meta(), self.build / "rec")
+        self.assertEqual((rec_meta["assembled"]["jobs"][key], rec_meta["assembled"]["submitted_utc"][key]),
+                         ("klt-sim-trtol7-fs", "2026-12-19T18:00:00Z"))
+        replayed = {s["key"]: s for s in rs._splits_from_run(self.build / "rec")}[key]
+        self.assertEqual((replayed["job_id"], replayed["submitted_utc"]), ("klt-sim-trtol7-fs", "2026-12-19T18:00:00Z"))
+        # a completed replacement is left alone
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        done = rs.reconcile_unfinished_retries(self.meta(), self.build / "rec")
+        self.assertEqual(done["assembled"]["jobs"][key], "klt-sim-fresh")
+
     def test_a_refused_attempt_is_imported_as_the_splits_current_outcome_so_its_refusal_is_quoted(self):
         tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
         sib = self.root / "sib-refused"
@@ -2135,7 +2184,7 @@ class AssembledRecovery(unittest.TestCase):
         shutil.copytree(src, dest)
         meta = json.loads((dest / "run.json").read_text())
         meta["run_id"] = run_id
-        meta.setdefault("provenance", {})["testbench_sha256"] = "tb-sha"  # what a run-only assembly requires of its source
+        meta.setdefault("provenance", {})["testbench_sha256"] = "tb"  # what a run-only assembly requires of its source
         (dest / "run.json").write_text(json.dumps(meta))
         for path in dest.rglob("*"):
             if path.is_file() and path.name in ("report.json", "klt.stderr") and texts:

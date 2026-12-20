@@ -980,9 +980,25 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
     asm = meta.get("assembled")
     if not asm:
         return meta
-    if not any("results" not in r for r in meta.get("retries") or []):
-        return meta  # every retry finished its job-map update: nothing to derive
+    unfinished = any("results" not in r for r in meta.get("retries") or [])
+    if not unfinished and not asm.get("superseded"):
+        return meta  # every retry finished its job-map update and no replacement is pending: nothing to derive
     tag = sim_common.rate_tag(json.loads(submitted_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
+    # An `assemble --add` interrupted before its replacement's receipt was durable leaves the job map naming the
+    # replacement while the split still holds the superseded job's receipt.  The map follows the receipt, with that
+    # job's own submission time (the pair `superseded` kept), exactly as `_splits_from_run` replays it.
+    for key, old in sorted((asm.get("superseded") or {}).items()):
+        d = run_dir / key / STATE / tag
+        if not d.is_dir() or (asm.get("jobs") or {}).get(key) == old.get("job_id"):
+            continue
+        rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
+        held = ((((rep or {}).get("environment") or {}).get("remote") or {}).get("job_id")
+                or (sim_common.launch_receipt(d) or {}).get("job_id"))
+        if held and held == old.get("job_id"):
+            asm["jobs"][key] = held
+            asm.setdefault("submitted_utc", {})[key] = old.get("submitted_utc")
+    if not unfinished:
+        return meta
     latest: dict[str, dict] = {}
     for r in meta.get("retries") or []:
         for key in r.get("keys") or []:
@@ -2647,6 +2663,13 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
                 for m in ([e for e in (existing, pred) if e] + runs_meta)]
     if len(set(identity)) != 1:
         raise SystemExit(f"the sources are not one campaign (dut/manifest sha256 differ): {identity}")
+    # `record` publishes ONE testbench hash for the whole run, so every source that names one must name the same: a
+    # variant built on another schematic (a different load, say) is another campaign even when its DUT and manifest
+    # match and each split matches its own deck.  A source that records none (a legacy record) says nothing either way.
+    testbenches = sorted({t for m in ([e for e in (existing, pred) if e] + runs_meta)
+                          if (t := m.get("testbench_sha256") or (m.get("provenance") or {}).get("testbench_sha256"))})
+    if len(testbenches) > 1:
+        raise SystemExit(f"the sources are not one campaign (testbench sha256 differ): {[t[:12] for t in testbenches]}")
     # One variant is one deck (`record` writes a single deck per variant): the splits of a variant, whichever process
     # key and whichever source declares them, must share it -- a source built on a different testbench load would
     # otherwise be accepted per split and then fail to replay from the one deck the record keeps.
