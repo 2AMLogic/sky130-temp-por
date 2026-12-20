@@ -343,12 +343,22 @@ def request_differences(built: dict, ran: dict) -> list[str]:
 
     Two settings are left out of the refusal: how long a launch waits for fleet capacity and the
     per-unit time limit guard the transport, reach no simulator and are reported beside the comparison."""
-    return [k for k in changed_keys(built, ran) if k not in TRANSPORT_KEYS]
+    return simulation_keys(changed_keys(built, ran))
 
 
 def transport_differences(submitted: dict, ran: dict) -> dict:
     """The transport-guard settings (``TRANSPORT_KEYS``) that differ, as ``{key: [ran, submitted]}``."""
-    return {k: v for k, v in changed_keys(submitted, ran).items() if k in TRANSPORT_KEYS}
+    return transport_values(changed_keys(submitted, ran))
+
+
+def simulation_keys(changed: dict) -> list[str]:
+    """The keys of a ``changed_keys`` mapping that reach a simulator (everything but the transport guards)."""
+    return [k for k in changed if k not in TRANSPORT_KEYS]
+
+
+def transport_values(changed: dict) -> dict:
+    """The transport-guard entries of a ``changed_keys`` mapping, as ``{key: [ran, submitted]}``."""
+    return {k: v for k, v in changed.items() if k in TRANSPORT_KEYS}
 
 
 def archived_netlists(pred: str, only_class: str | None = None) -> dict:
@@ -430,12 +440,13 @@ def netlist_source(archived: dict, run_dir: Path, requests: list[dict], launch_c
             submitted = None
         if not isinstance(submitted, dict) or tag not in archived["requests"]:
             continue
-        diffs = request_differences(submitted, archived["requests"][tag])
+        changed = changed_keys(submitted, archived["requests"][tag])
+        diffs = simulation_keys(changed)
         if diffs:
             src["request_differences"][tag] = diffs
         else:
             src["n_request_identical"] += 1
-        td = transport_differences(submitted, archived["requests"][tag])
+        td = transport_values(changed)
         if td:
             src["transport_differences"][tag] = td
     return src

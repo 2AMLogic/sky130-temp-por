@@ -937,6 +937,19 @@ class LikeForLike(unittest.TestCase):
             self.assertEqual(src["transport_differences"], {reqs[0]["tag"]: {"batch.capacity_wait_s": [600.0, 1800.0], "options.timeout_s": [7200, 3480]}})
             self.assertEqual(src["request_differences"], {reqs[1]["tag"]: ["analysis.args"]})
 
+    def test_netlist_source_flattens_each_recorded_request_pair_once(self):
+        """One archived-request comparison per recorded request: the simulation keys and the transport values are both read off it."""
+        archived = {"record": "pred", "class": B, "commit": "c" * 40, "sha256": {}, "requests": {"t0": {"options": {"timeout_s": 7200, "save_mode": None}}}}
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            (run_dir / "t0").mkdir()
+            (run_dir / "t0" / "request.json").write_text(json.dumps({"options": {"timeout_s": 3480, "save_mode": "netlist"}}))
+            with mock.patch.object(rg, "changed_keys", wraps=rg.changed_keys) as spy:
+                src = rg.netlist_source(archived, run_dir, [{"tag": "t0"}])
+            self.assertEqual(spy.call_count, 1)
+            self.assertEqual(src["request_differences"], {"t0": ["options.save_mode"]})
+            self.assertEqual(src["transport_differences"], {"t0": {"options.timeout_s": [7200, 3480]}})
+
     def test_netlist_source_carries_the_launch_commit_and_names_the_verification_commit_apart(self):
         archived = {"record": "pred", "class": B, "commit": "verify" + "0" * 34, "sha256": {}, "requests": {}}
         with tempfile.TemporaryDirectory() as td:
