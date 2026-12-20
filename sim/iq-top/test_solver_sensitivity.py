@@ -1728,6 +1728,22 @@ class AssembledRecovery(unittest.TestCase):
             add(*frm)
             add("--from-record", str(record))
 
+    def test_replaying_a_partial_assembled_run_keeps_the_record_to_run_mapping(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        self.assertEqual(rs.main(["assemble", "--run-id", "rp-direct", "--from-record", str(self.pred_path), "--from-run", str(moved), *self.SEL]), 0)
+        # the record alone, then that partial directory replayed into a fresh run, then the run the record names
+        self.assertEqual(rs.main(["assemble", "--run-id", "rp-first", "--from-record", str(self.pred_path), *self.SEL]), 0)
+        self.assertEqual(rs.main(["assemble", "--run-id", "rp-replay", "--from-run", str(self.build / "rp-first"), *self.SEL]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rp-replay", "--from-run", str(moved), *self.SEL]), 0)
+        for run in ("rp-direct", "rp-replay"):
+            req, _, history, _ = self.fs_state(run)
+            self.assertEqual(history, ["refusal A"], run)
+            self.assertIn("refusal B", req["outcome"])
+        a, b = (json.loads((self.build / r / "run.json").read_text())["assembled"]["legacy_runs"] for r in ("rp-direct", "rp-replay"))
+        self.assertEqual(a, b)
+
     def test_an_older_record_and_its_run_replay_once_in_every_import_order(self):
         pair, _ = self.refused_pair("klt.stderr")
         self.legacy_record("pair")

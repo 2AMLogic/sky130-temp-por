@@ -37,6 +37,28 @@ def _attempt(d: Path, n: int, report: str | None = None, stderr: str | None = No
     return ad
 
 
+class RetryKeepsArchivedRefusalIdentityTest(unittest.TestCase):
+    """A retry archives a replayed refusal with the code and occurrence mark it carries (issue #679)."""
+
+    def test_a_retry_that_fails_in_transport_does_not_inherit_the_archived_capacity_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "report.json").write_text("")
+            (d / "klt.stderr").write_text("x" * 5000)  # a long wording that cannot hold the envelope
+            (d / sc.ERROR_CODE_NAME).write_text(json.dumps({"code": "batch_no_capacity"}))
+            (d / sc.CURRENT_MARK).write_text("k|occ:run/k#attempt1|")
+            self.assertEqual(sc._error_code(d), "batch_no_capacity")
+            done = subprocess.CompletedProcess([], 1, stdout="", stderr="transport disconnected")
+            with mock.patch.object(sc.subprocess, "run", return_value=done):
+                sc.submit_prepared(d, "* deck\n", {"a": 1}, "s", "done")
+            old = d / "attempt1"
+            self.assertEqual(sc._error_code(old), "batch_no_capacity")  # the archived refusal keeps its identity and code
+            self.assertEqual((old / sc.IMPORT_MARK).read_text(), "k|occ:run/k#attempt1|")  # its occurrence marker moved with it
+            self.assertFalse((d / sc.CURRENT_MARK).exists())
+            self.assertIsNone(sc._error_code(d))  # the new attempt is a transport error: unknown, not a confirmed refusal
+            self.assertEqual(sc.refused_attempt_count(d), 1)
+
+
 class AttemptMessagesTest(unittest.TestCase):
     def test_envelope_only_in_stderr_is_read(self):
         """The drift this consolidation fixes: a cap refusal's envelope goes to stderr."""

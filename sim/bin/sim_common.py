@@ -1109,6 +1109,9 @@ NOT_SUBMITTED = "NOT SUBMITTED / no report"
 SUBMISSION_NAME = "submission.json"
 #: A replayed outcome's structured ``error.code`` where its reconstructed report/stderr cannot carry it verbatim (``assemble``).
 ERROR_CODE_NAME = "error-code.json"
+# an `assemble`d outcome's source identity: beside the current report, and (renamed) inside the attemptN/ it is archived to
+CURRENT_MARK = "current-imported-from.txt"
+IMPORT_MARK = "imported-from.txt"
 CLIENT_TIMEOUT = "CLIENT TIMEOUT"
 #: `{"outcome": "submitting"}` is written BEFORE klt is invoked and replaced when klt returns or times out.  Finding it
 #: with no report means the client was interrupted (or is still waiting) inside the call: a worker may have run.
@@ -1483,13 +1486,16 @@ def _archive_attempt(d: Path, keep_receipt: bool = False) -> Path | None:
     reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.  Returns the attempt
     directory, or None when there was nothing to archive.
     """
-    names = [n for n in ("report.json", "klt.stderr", "job.json", SUBMISSION_NAME) if (d / n).is_file() and not (keep_receipt and n == "job.json")]
+    names = [n for n in ("report.json", "klt.stderr", "job.json", SUBMISSION_NAME, ERROR_CODE_NAME)
+             if (d / n).is_file() and not (keep_receipt and n == "job.json")]
     if not names:
         return None
     ad = _next_attempt(d)
     ad.mkdir()
-    for name in names:
+    for name in names:  # the replayed code and the occurrence mark are the archived outcome's own: the next attempt must not read them
         shutil.move(str(d / name), str(ad / name))
+    if (d / CURRENT_MARK).is_file():
+        shutil.move(str(d / CURRENT_MARK), str(ad / IMPORT_MARK))
     return ad
 
 

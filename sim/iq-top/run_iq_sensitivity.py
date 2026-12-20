@@ -1889,8 +1889,8 @@ def _check_split_bytes(key: str, deck: str, request_text: str, hashes: dict, who
         raise SystemExit(f"{key}: the split's saved deck/request does not reproduce its recorded hashes ({whose}); refusing to assemble")
 
 
-CURRENT_MARK = "current-imported-from.txt"  # beside a split's current report/stderr that `assemble` wrote from a source: that outcome's identity
-IMPORT_MARK = "imported-from.txt"  # inside an attemptN/ that `assemble` archived: the source identity it imported
+CURRENT_MARK = sim_common.CURRENT_MARK  # beside a split's current report/stderr that `assemble` wrote from a source: that outcome's identity
+IMPORT_MARK = sim_common.IMPORT_MARK  # inside an attemptN/ that `assemble` archived: the source identity it imported
 ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.SUBMISSION_NAME, sim_common.FLEET_STATUS_NAME, sim_common.ERROR_CODE_NAME)
 OUTCOME_FILES = ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME, sim_common.ERROR_CODE_NAME)  # what makes a split's current outcome
 OCC = "occ:"  # an occurrence identity: names the one attempt that happened (run, split, attempt number), whatever copy of it is read
@@ -2484,6 +2484,12 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
     # which run an older record's events came from, so a run directory added later is matched to what was already imported
     legacy_runs = assembled.setdefault("legacy_runs", {})  # split key -> {record id: the run that record names}
+    # a run directory replayed from an assembled run brings the record-to-run mapping of the records it imported: its
+    # attempt marks name those records, so the mapping must follow them or a later import of the named run counts again
+    for rm in runs_meta:
+        for k, recs in ((rm.get("assembled") or {}).get("legacy_runs") or {}).items():
+            for rid, run in (recs or {}).items():
+                legacy_runs.setdefault(k, {}).setdefault(rid, run)
     for x in sources_all:
         if x.get("legacy_run"):
             legacy_runs.setdefault(x["key"], {})[x["record_id"]] = x["legacy_run"]
