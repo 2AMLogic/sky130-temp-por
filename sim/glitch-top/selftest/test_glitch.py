@@ -853,6 +853,27 @@ class LaunchReceipts(unittest.TestCase):
             self.assertIn("--retry-failed", out.getvalue())
             self.assertNotIn("already collected", out.getvalue())
 
+    def test_collect_attaches_again_to_a_job_whose_attach_timed_out_polling_and_a_retry_launches_nothing(self):
+        """A report whose every corner carries ``batch_poll_timeout`` (state ``running`` or ``interrupted``) holds no result: ordinary
+        collect attaches to the same job id, it is not "already collected", and it stays pending so a retry never launches a replacement."""
+        tag = rg.plan_requests(MAN, A)[0]["tag"]
+        for state in ("running", "interrupted"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as td:
+                build = Path(td)
+                d = build / "run1" / tag
+                d.mkdir(parents=True)
+                (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
+                (d / "report.json").write_text(json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": state}}, "corners": [
+                    {"diagnostics": [{"code": "batch_poll_timeout"}]}]}))
+                (build / "run1" / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+                self.assertEqual(rg.pending_launches(build / "run1", [{"tag": tag}]), [tag])
+                out = io.StringIO()
+                with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg.sim_common, "attach_submitted", return_value={"job_id": "klt-sim-1", "exit": 0}) as att, \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False))
+                att.assert_called_once_with(d, "klt-sim-1")
+                self.assertNotIn("already collected", out.getvalue())
+
 
 class LikeForLike(unittest.TestCase):
     """``--netlist-snapshot``: a superseded record's own committed decks are what a like-for-like run submits, and nothing else is."""

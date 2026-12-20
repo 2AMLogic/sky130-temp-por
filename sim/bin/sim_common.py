@@ -1432,6 +1432,10 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
         remote = (rep.get("environment") or {}).get("remote") or {}
         rep, why = None, (f"fleet job {remote.get('job_id')} still outstanding: batch_poll_timeout polling "
                           f"(last observed state {remote.get('state')}); no result yet")
+        # the accepted job stays identifiable: its id and last observed state ride the job row (so the points' `job_id` and the mapping's
+        # successor id carry it, and it is not a submit failure); the grades stay NOT_COVERED
+        info["job_id"], info["state"] = remote.get("job_id"), remote.get("state")
+        info["runner_pdk"], info["client_pdk_report"] = {}, {}  # no result, so no stamp yet (the keys a job that ran always carries)
     pts = []
     if rep is None:
         info["outcome"] = why

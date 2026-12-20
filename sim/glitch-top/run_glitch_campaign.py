@@ -262,7 +262,7 @@ def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
     out = []
     for r in reqs:
         d = run_dir / r["tag"]
-        if sim_common.report_usable(d / "report.json") or not (d / "job.json").is_file():
+        if (sim_common.report_usable(d / "report.json") and not sim_common.report_poll_timeout(d / "report.json")) or not (d / "job.json").is_file():
             continue
         rc = sim_common.launch_receipt(d)
         job_id = rc["job_id"] if rc else None
@@ -337,7 +337,8 @@ def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool, *, noun: s
             say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
         elif sim_common.report_interrupted(d / "report.json"):
             say(f"[skip]   {name}: the fleet reclaimed this job{reclaimed_note}; `run --retry-failed` submits it again")
-        elif sim_common.report_usable(d / "report.json") and not reattach:
+        elif sim_common.report_usable(d / "report.json") and not reattach and not sim_common.report_poll_timeout(d / "report.json"):
+            # (a report whose attach ran out of poll budget holds no result: the job is outstanding, so it is attached to again)
             say(f"[skip]   {name}: already collected (--reattach attaches again)")
         else:
             return sim_common.attach_submitted(d, job_id)

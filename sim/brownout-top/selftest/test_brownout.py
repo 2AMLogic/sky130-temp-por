@@ -3938,6 +3938,10 @@ class LostAttemptDisposition(RetryAfterInterruption):
         for p in mine:
             self.assertIn("batch_poll_timeout", p["reason"])
             self.assertIn(fid, p["reason"])
+            self.assertEqual(p["job_id"], fid, "the accepted job stays identifiable on the point")
+        mapped = [r for r in rec["requalification"]["rows"] if r["tag"] == "control" and r["id"] in pilot]
+        self.assertEqual([r["successor_job_id"] for r in mapped], [fid] * 3, "the accepted job id survives through the mapping")
+        self.assertEqual([f for f in rec.get("submit_failures") or [] if f["job"] == "control__tt_-40c"], [], "an accepted, still-outstanding job is not a submit failure")
         self.assertEqual(rec["summary"]["n_points_graded"] if "n_points_graded" in rec["summary"] else sum(1 for p in rec["points"] if p["outcome"] != "NOT_COVERED"), 0)
         self.assertEqual(rec["requalification"]["n_graded_both"], 0)
         self.assertEqual(rec["requalification"]["transition_matrix"], {"PASS": {"NOT_COVERED": len(rec["points"])}})

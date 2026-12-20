@@ -301,7 +301,7 @@ def prepared_units(plan: dict, archives: dict, capacity_wait_s: float, timeout_s
 def pending(run_dir: Path, u: dict) -> bool:
     """A unit launched with `--submit-only` whose receipt names a job and that holds no usable report yet."""
     d = run_dir / u["dir"]
-    if sim_common.report_usable(d / "report.json") or not (d / "job.json").is_file():
+    if (sim_common.report_usable(d / "report.json") and not sim_common.report_poll_timeout(d / "report.json")) or not (d / "job.json").is_file():
         return False
     rc = sim_common.launch_receipt(d)
     return bool(rc and rc["job_id"])
