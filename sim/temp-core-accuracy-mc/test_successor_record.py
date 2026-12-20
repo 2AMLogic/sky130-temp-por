@@ -124,6 +124,11 @@ def twin(bench: Path, record_id: str, **fields) -> None:
     write(bench / "sim" / ram.SLUG / "records" / f"{record_id}.json", json.dumps(rec) + "\n")
 
 
+def fleet_jobs(prefix: str, n: int = 2) -> dict:
+    """A twin's `fleet` block holding `n` jobs under the `nominal` unit, ids `<prefix>-<i>`."""
+    return {"nominal": {"engine_version": "46", "jobs": {f"u{i}": {"job_id": f"{prefix}-{i}"} for i in range(n)}}}
+
+
 def report(proc: str, supply: float, samples, stamp: str = ON_PIN, job: str = "klt-sim-1", engine: str = "47") -> dict:
     """One fleet job's `report.json`: every sample a guard-passing curve, the runner's own PDK stamp under `remote`."""
     corners = []
@@ -404,32 +409,32 @@ class RecordDeckSourceTest(_Bench):
 class SuccessorParagraphTest(_Bench):
     """The `Supersedes` paragraph is read off the two records' twins, never stated by a literal."""
 
-    def record(self, old: dict | None, **over):
+    def record(self, old: dict | None, fleet: dict | None = None, **over):
         rec = {"record_id": RID, "run_id": "run1", "supersedes": OLD if old is not None else None,
-               "superseded": ram.successor_summary(Path("."), old, "run1") if old is not None else None,
+               "superseded": ram.successor_summary(Path("."), old, "run1", fleet or fleet_jobs("new")) if old is not None else None,
                "n_per_corner": 30, "seed": 20261010, "guards": {k: list(v) for k, v in ram.GUARDS.items()},
                "groups": ram.GROUPS, "graded_at_git": {"sha": SHA}, "pdk": {"fleet_engine": "ngspice-47"},
                "per_corner": {t: {f"{p}_3.30V": {"n_valid": 1} for p in PROC} for t in ["none", *ram.TERMS, "all"]}, **over}
         return ram.render_successor_paragraph(rec, ram.record_inputs(rec), 36)
 
-    def old(self, run_id="old-run", **fields):
+    def old(self, run_id="old-run", jobs="old", **fields):
         base = {"record_id": OLD, "run_id": run_id, "n_per_corner": 30, "seed": 20261010, "supersedes": None,
                 "guards": {k: list(v) for k, v in ram.GUARDS.items() if k != ram.BRANCH_GUARD}, "groups": ram.GROUPS,
                 "per_corner": {t: {f"{p}_3.30V": {} for p in PROC} for t in ["none", *ram.TERMS, "all"]},
-                "fleet": {"nominal": {"engine_version": "46"}}}
+                "fleet": fleet_jobs(jobs)}
         return {**base, **fields}
 
     def test_no_predecessor_renders_no_paragraph(self):
         self.assertEqual(self.record(None), "")
 
     def test_the_same_run_id_is_a_regrade_and_says_nothing_was_simulated(self):
-        text = self.record(self.old("run1"))
+        text = self.record(self.old("run1", jobs="new"))
         self.assertIn("**Supersedes `" + OLD + "`** (that record is left untouched; records are append-only). This is a **re-grade of the same fleet outputs**", text)
         self.assertIn("**no new simulation was run**", text)
         self.assertNotIn("new fleet run", text)
 
     def test_a_regrade_of_a_record_that_already_had_the_branch_guard_blames_the_analysis_code(self):
-        text = self.record(self.old("run1", guards={k: list(v) for k, v in ram.GUARDS.items()}))
+        text = self.record(self.old("run1", jobs="new", guards={k: list(v) for k, v in ram.GUARDS.items()}))
         self.assertIn("re-grade of the same fleet outputs", text)
         self.assertNotIn("branch-consistency guard above was added", text)
         self.assertIn("The only change is the analysis code", text)
@@ -439,6 +444,35 @@ class SuccessorParagraphTest(_Bench):
         self.assertIn("**new fleet run**, not a re-grade: run id `run1` against the superseded record's `old-run`, 36 fleet job ids", text)
         self.assertNotIn("no new simulation was run", text)
         self.assertNotIn("re-grade of the same fleet outputs", text)
+
+    def test_a_resume_that_added_a_job_under_the_same_run_id_is_not_a_regrade(self):
+        # same run id, one more fleet job in the successor: the id alone said "the same 22 fleet job ids, no new simulation"
+        o = self.old("run1", jobs="old")
+        text = self.record(o, fleet=fleet_jobs("old", 3))
+        self.assertNotIn("no new simulation was run", text)
+        self.assertNotIn("re-grade of the same fleet outputs", text)
+        self.assertIn("not established to be a re-grade", text)
+        self.assertIn("2 of them also the superseded record's and 1 not", text)
+
+    def test_a_predecessor_twin_without_job_ids_reports_incomplete_identity_evidence(self):
+        o = self.old("run1")
+        o["fleet"] = {"nominal": {"engine_version": "46"}}
+        text = self.record(o)
+        self.assertNotIn("no new simulation was run", text)
+        self.assertIn("job-id evidence is incomplete", text)
+
+    def test_the_same_job_id_under_another_unit_is_a_different_job(self):
+        a = {"nominal": {"jobs": {"all": {"job_id": "j1"}}}}
+        b = {"none": {"jobs": {"all": {"job_id": "j1"}}}}
+        self.assertEqual(ram.job_relation(a, b)["relation"], "disjoint")
+        self.assertEqual(ram.job_relation(a, a)["relation"], "same")
+
+    def test_the_guard_history_wording_is_the_two_calculations_not_a_predecessor_claim(self):
+        src = Path(ram.__file__).read_text()
+        self.assertNotIn("superseded guard set", src)
+        self.assertNotIn("passed every guard of the superseded record", src)
+        self.assertIn("branch-consistency guard disabled", src)
+        self.assertIn("branch-consistency guard enabled", src)
 
     def test_every_input_is_compared_with_the_predecessor_s_own(self):
         text = self.record(self.old())
@@ -459,13 +493,14 @@ class SuccessorParagraphTest(_Bench):
 
     def test_a_regrade_chain_is_mapped_through_both_earlier_records(self):
         b = self.bench()
-        twin(b, GRAND, run_id="old-run")
-        twin(b, OLD, run_id="old-run", supersedes=GRAND)
+        twin(b, GRAND, run_id="old-run", fleet=fleet_jobs("old"))
+        twin(b, OLD, run_id="old-run", supersedes=GRAND, fleet=fleet_jobs("old"))
         commit(b)
         old = ram.read_record_twin(b / "sim" / ram.SLUG, OLD)
-        self.assertEqual(ram.successor_summary(b / "sim" / ram.SLUG, old, "run1")["chain"],
-                         {"record_id": GRAND, "run_id": "old-run", "same_fleet_outputs": True})
-        rec = {"record_id": RID, "run_id": "run1", "supersedes": OLD, "superseded": ram.successor_summary(b / "sim" / ram.SLUG, old, "run1")}
+        self.assertEqual(ram.successor_summary(b / "sim" / ram.SLUG, old, "run1", fleet_jobs("new"))["chain"],
+                         {"record_id": GRAND, "run_id": "old-run", "same_fleet_outputs": True,
+                          "job_relation": {"relation": "same", "shared": 2, "new_only": 0, "old_only": 0}})
+        rec = {"record_id": RID, "run_id": "run1", "supersedes": OLD, "superseded": ram.successor_summary(b / "sim" / ram.SLUG, old, "run1", fleet_jobs("new"))}
         text = ram.render_successor_paragraph(rec, [], 36)
         self.assertIn(f"the superseded record is itself a re-grade of `{GRAND}` (both run id `old-run`), so this run is the successor of both", text)
         self.assertIn(f"`{GRAND}` -> `{OLD}` -> `{RID}`", text)
@@ -476,7 +511,7 @@ class SuccessorParagraphTest(_Bench):
         twin(b, OLD, supersedes=GRAND)
         commit(b)
         old = ram.read_record_twin(b / "sim" / ram.SLUG, OLD)
-        rec = {"record_id": RID, "run_id": "run1", "supersedes": OLD, "superseded": ram.successor_summary(b / "sim" / ram.SLUG, old, "run1")}
+        rec = {"record_id": RID, "run_id": "run1", "supersedes": OLD, "superseded": ram.successor_summary(b / "sim" / ram.SLUG, old, "run1", fleet_jobs("new"))}
         text = ram.render_successor_paragraph(rec, [], 36)
         self.assertIn(f"The superseded record supersedes `{GRAND}` in turn (run id `run-of-grand`), a different run; this record stands behind `{OLD}` only.", text)
         self.assertNotIn("successor of both", text)
@@ -486,7 +521,7 @@ class SuccessorParagraphTest(_Bench):
         twin(b, OLD, supersedes="(none)")
         commit(b)
         old = ram.read_record_twin(b / "sim" / ram.SLUG, OLD)
-        summ = ram.successor_summary(b / "sim" / ram.SLUG, old, "run1")
+        summ = ram.successor_summary(b / "sim" / ram.SLUG, old, "run1", fleet_jobs("new"))
         self.assertIsNone(summ["supersedes"])
         self.assertIsNone(summ["chain"])
 
@@ -670,6 +705,40 @@ class CompareSuccessorTest(_Bench):
         self.assertEqual(self.compare(supersedes=OLD)[0], 0)
         self.assertEqual(json.loads(self.twins()[0].read_text())["archived_netlist"]["decks_verified"], {"baseline": 11, "mirror-degen": 10})
 
+    def test_a_variant_run_with_another_seed_refuses_instead_of_reporting_the_baseline_seed(self):
+        v = self.b / "build" / "run1" / "mirror-degen"
+        meta = json.loads((v / "run.json").read_text())
+        meta["seed"] = 20262000
+        (v / "run.json").write_text(json.dumps(meta) + "\n")
+        refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "seed=20262000", "seed=20261010")
+        self.assertFalse(self.twins()[0].exists())
+
+    def test_a_unit_request_with_another_n_refuses(self):
+        u = self.b / "build" / "run1" / "mirror" / "tt" / "request.json"
+        u.write_text(json.dumps({"monte_carlo": {"n": 99, "seed": 20261010}}) + "\n")
+        refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "N=99")
+
+    def test_each_report_is_staged_under_its_own_unit_tag_when_a_sibling_deck_is_absent(self):
+        # an unrun baseline `none/ss` deck absent while its report is kept must not stage under the previous unit's tag
+        # (or raise UnboundLocalError when the very first unit has no deck)
+        base = self.b / "build" / "run1"
+        (base / "nominal" / "netlist.spice").unlink()
+        (base / "nominal" / "report.json").unlink()
+        self.assertEqual(self.compare(supersedes=OLD)[0], 0)
+        staged = sorted(f.name for f in (self.b / "store" / "stage" / ram.SLUG / RID / "baseline" / "fleet-reports").iterdir())
+        self.assertEqual(len(staged), len(set(staged)))
+        self.assertFalse(any(n.startswith("nominal") for n in staged))
+
+    def test_a_crlf_deck_is_committed_as_the_verified_bytes(self):
+        crlf = deck("mirror", "ff").replace("\n", "\r\n")
+        got = ram.scrubbed_bytes(self._write_crlf(crlf), self.b / "build")
+        self.assertEqual(got, crlf.encode())
+
+    def _write_crlf(self, text):
+        p = self.b / "crlf.spice"
+        p.write_bytes(text.encode())
+        return p
+
     def test_a_line_ending_change_is_not_byte_identical(self):
         p = self.b / "build" / "run1" / "mirror-degen" / "mirror" / "ff" / "netlist.spice"
         p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))
@@ -682,7 +751,7 @@ class CompareSuccessorTest(_Bench):
         self.assertIn("carries no guard set", text)
 
     def old_no_guards(self):
-        o = SuccessorParagraphTest.old(self, "run1")
+        o = SuccessorParagraphTest.old(self, "run1", jobs="new")
         o.pop("guards")
         return o
 

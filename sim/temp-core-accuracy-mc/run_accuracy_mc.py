@@ -339,6 +339,41 @@ def archived_deck(record_id, term, proc, variant="baseline"):
     return text
 
 
+def scrubbed_bytes(path: Path, run_dir: Path) -> bytes:
+    """`path`'s bytes with the scrub applied, read and written without newline translation.
+
+    `read_text()` turns CRLF into LF, so a deck verified byte for byte against the committed predecessor would
+    be committed as different bytes.  Decoding with surrogateescape and encoding back keeps every byte the
+    scrub does not itself replace.
+    """
+    return sim_common.scrub(path.read_bytes().decode(errors="surrogateescape"), run_dir, REPO_ROOT).encode(errors="surrogateescape")
+
+
+def require_one_mc_setting(metas, run_dirs, terms):
+    """Refuse a record whose submissions did not all use one (N, seed): the record states a single N and seed.
+
+    `metas` maps a deck name to its run.json, `run_dirs` the same names to their directories.  Every
+    submission is read -- the first one and each resume in the metadata, and the `monte_carlo` block of every
+    unit request actually on disk -- so a variant or a resume run with another seed cannot be reported under
+    the baseline's.
+    """
+    seen = {}
+    for name, meta in metas.items():
+        for sub in [meta, *meta.get("resumes", [])]:
+            if sub.get("n") is not None or sub.get("seed") is not None:
+                seen.setdefault((sub.get("n"), sub.get("seed")), []).append(f"{name} run.json")
+        for term, proc in run_units(terms):
+            rq = unit_dir(run_dirs[name], term, proc) / "request.json"
+            if not rq.is_file():
+                continue
+            mc = (json.loads(rq.read_text()).get("monte_carlo") or {})
+            if mc:
+                seen.setdefault((mc.get("n"), mc.get("seed")), []).append(f"{name}/{snapshot_tag(term, proc)} request")
+    if len(seen) > 1:
+        sys.exit("the submissions used different Monte Carlo settings, so one N and seed cannot describe this record: "
+                 + "; ".join(f"N={n} seed={sd} in {', '.join(w[:3])}{' ...' if len(w) > 3 else ''}" for (n, sd), w in seen.items()))
+
+
 def stage_fleet_report(d: Path, cdir: Path, tag: str) -> None:
     """Copy a unit's klt `report.json` -- the runner's own account of what it executed -- verbatim into the
     staged evidence, when it has one (a refused submit leaves an empty file, which is nothing to store)."""
@@ -923,19 +958,56 @@ def record_inputs(rec):
     return items
 
 
-def successor_summary(rec_dir, old, run_id):
-    """What the new record's twin carries about the record it replaces: its run id, whether that is this run's,
-    its own inputs, and one step further back along the chain (None when nothing is superseded)."""
+def fleet_job_ids(fleet):
+    """(set of (unit, job id) pairs a twin's `fleet` block records, whether any job lacks an id).
+
+    A single-record twin keeps `fleet[term]["jobs"]`; a compare twin keeps `fleet[deck][term]["jobs"]`.  The
+    unit is part of the identity: the same id under another unit is a different job.
+    """
+    ids, incomplete = set(), False
+    for key, v in (fleet or {}).items():
+        units = [(key, v)] if "jobs" in (v or {}) else [(f"{key}/{t}", f) for t, f in (v or {}).items() if isinstance(f, dict)]
+        for unit, f in units:
+            for k, j in ((f or {}).get("jobs") or {}).items():
+                jid = (j or {}).get("job_id")
+                if jid:
+                    ids.add((f"{unit}/{k}", jid))
+                else:
+                    incomplete = True
+    return ids, incomplete
+
+
+def job_relation(new_fleet, old_fleet):
+    """How the fleet jobs of two twins relate, per unit: same | disjoint | partial | unknown (a side has no/incomplete ids)."""
+    new, new_inc = fleet_job_ids(new_fleet)
+    old, old_inc = fleet_job_ids(old_fleet)
+    if not new or not old or new_inc or old_inc:
+        return {"relation": "unknown", "shared": len(new & old), "new_only": len(new - old), "old_only": len(old - new)}
+    rel = "same" if new == old else "disjoint" if not new & old else "partial"
+    return {"relation": rel, "shared": len(new & old), "new_only": len(new - old), "old_only": len(old - new)}
+
+
+def successor_summary(rec_dir, old, run_id, fleet):
+    """What the new record's twin carries about the record it replaces: its run id, whether its fleet jobs are this
+    run's, its own inputs, and one step further back along the chain (None when nothing is superseded).
+
+    A run id is not an identity for the outputs: a resume keeps its run id and can add jobs.  The recorded job
+    ids, per unit, decide whether this is a re-grade of the same outputs.
+    """
     if old is None:
         return None
     old_run = old.get("run_id")
+    jobs = job_relation(fleet, old.get("fleet"))
     chain = None
     if _predecessor_of(old):
         grand = read_record_twin(rec_dir, _predecessor_of(old))
+        gjobs = job_relation(old.get("fleet"), (grand or {}).get("fleet")) if grand else None
         chain = {"record_id": _predecessor_of(old), "run_id": (grand or {}).get("run_id"),
-                 "same_fleet_outputs": bool(grand) and bool(old_run) and grand.get("run_id") == old_run}
+                 "same_fleet_outputs": bool(grand) and bool(old_run) and grand.get("run_id") == old_run and gjobs["relation"] == "same",
+                 "job_relation": gjobs}
     return {"record_id": old.get("record_id"), "run_id": old_run,
-            "same_fleet_outputs": bool(old_run) and old_run == run_id,
+            "same_fleet_outputs": bool(old_run) and old_run == run_id and jobs["relation"] == "same",
+            "job_relation": jobs,
             "supersedes": _predecessor_of(old), "n_per_corner": old.get("n_per_corner"), "seed": old.get("seed"),
             "git": old.get("git"), "graded_at_git": old.get("graded_at_git"), "klt": old.get("klt"),
             "guards": old.get("guards"), "groups": old.get("groups"), "variant": old.get("variant"),
@@ -972,8 +1044,19 @@ def render_successor_paragraph(rec, inputs, n_jobs):
                                   f"(`{was}` then, `{rec['graded_at_git']['sha']}` now).")
         return head + text + (f"The only change is the analysis code (`{was}` then, `{rec['graded_at_git']['sha']}` now); "
                               "the headline is reported below with and without the branch-consistency guard.")
-    text = (f" This is a **new fleet run**, not a re-grade: run id `{rec['run_id']}` against the superseded record's "
-            f"`{old.get('run_id')}`, {n_jobs} fleet job ids listed above and none of them the superseded record's. "
+    jr = old.get("job_relation") or {"relation": "unknown"}
+    same_run = bool(old.get("run_id")) and old.get("run_id") == rec["run_id"]
+    if jr["relation"] == "disjoint":
+        ids = f"{n_jobs} fleet job ids listed above and none of them the superseded record's"
+    elif jr["relation"] == "partial":
+        ids = (f"{n_jobs} fleet job ids listed above, {jr['shared']} of them also the superseded record's and {jr['new_only']} not "
+               f"(the superseded record has {jr['old_only']} that this one does not)")
+    else:
+        ids = (f"{n_jobs} fleet job ids listed above; **the job-id evidence is incomplete** (the superseded record's twin or this one lacks "
+               "recorded job ids for some unit), so whether any of them are the superseded record's is not established")
+    lead = " This is **not established to be a re-grade**: " if same_run and jr["relation"] != "disjoint" else " This is a **new fleet run**, not a re-grade: "
+    same_note = ", the same run id (a resume keeps its run id and can add jobs, so the id alone proves nothing)" if same_run else ""
+    text = (lead + f"run id `{rec['run_id']}` against the superseded record's `{old.get('run_id')}`{same_note}, {ids}. "
             "Its inputs are the superseded record's, each set beside this record's own rather than assumed kept: "
             + "; ".join(inputs) + ". "
             "It was minted so that the superseded measurement stands on the `sim/pdk.json` pin in force at run time, on runners whose own "
@@ -992,6 +1075,7 @@ def cmd_record(args):
     evidence_store.preflight_or_exit()
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
+    require_one_mc_setting({"run": meta}, {"run": run_dir}, ["nominal", *RUN_TERMS])
     last = meta.get("resumes", [None])[-1] or meta
     git = last["git"]
     klt_client = last.get("klt_client", meta["klt_client"])
@@ -1038,8 +1122,8 @@ def cmd_record(args):
             nl = d / "netlist.spice"
             if nl.is_file():
                 tag = t if pr is None else f"{t}.{pr}"
-                (snap / f"{tag}.spice").write_text(sim_common.scrub(nl.read_text(), run_dir, REPO_ROOT))
-                (snap / f"{tag}.request.json").write_text(sim_common.scrub((d / "request.json").read_text(), run_dir, REPO_ROOT))
+                (snap / f"{tag}.spice").write_bytes(scrubbed_bytes(nl, run_dir))
+                (snap / f"{tag}.request.json").write_bytes(scrubbed_bytes(d / "request.json", run_dir))
             stage_fleet_report(d, cdir, snapshot_tag(t, pr))
         if ent["report"] is None:
             continue
@@ -1056,7 +1140,7 @@ def cmd_record(args):
             write_samples_csv(cdir / f"samples-{t}.csv", t, ent, anal[t])
             summ[t] = term_summary(anal[t], "ptat")
             summ_ctat[t] = term_summary(anal[t], "ctat")
-            # with/without: the same data graded WITHOUT the branch-consistency guard (= the superseded guard set)
+            # with/without: the same data graded WITHOUT the branch-consistency guard (the guard-disabled calculation)
             legacy = analyse_term(ent, nominal, branch_guard=False)
             summ_legacy[t] = term_summary(legacy, "ptat")
             sus = []
@@ -1119,7 +1203,7 @@ def cmd_record(args):
                                                        "stats": {f"{a}|{b}|{c}": s for (a, b, c), s in v["stats"].items()}}
                               for k, v in a.items()} for t, a in anal.items() if a},
            "supersedes": args.supersedes, "author": cr.default_author(),
-            "pdk": pdk_block(pdk, prov), "superseded": successor_summary(rec_dir, superseded, args.run_id),
+            "pdk": pdk_block(pdk, prov), "superseded": successor_summary(rec_dir, superseded, args.run_id, fleet),
             "archived_netlist": archived_block(archived, decks_verified)}
     if rec["archived_netlist"]:
         rec["links"]["archived_netlist"] = rec["archived_netlist"]["snapshot"]
@@ -1259,7 +1343,7 @@ def render_md(rec, anal, pdk, prov):
         L += ["", "DR-003 row-2 targets for reference: untrimmed +/-3 C, 1-point trim +/-1.5 C (a comparison of figures only; this record ratifies nothing).", ""]
         leg = rec["summary_ptat_without_branch_guard"]
         L += ["### Headline with and without the branch-consistency guard (same data)", "",
-              "| term | mode | WITH suspected branch jumps (superseded guard set): worst corner / tt 3.30 / pooled | branch-jump samples EXCLUDED (this record): worst corner / tt 3.30 / pooled | valid / total (with -> excluded) |",
+              "| term | mode | WITH suspected branch jumps (branch-consistency guard disabled): worst corner / tt 3.30 / pooled | branch-jump samples EXCLUDED (branch-consistency guard enabled, this record): worst corner / tt 3.30 / pooled | valid / total (with -> excluded) |",
               "|---|---|---|---|---|"]
 
         def trio(m):
@@ -1328,7 +1412,7 @@ def render_md(rec, anal, pdk, prov):
     sus = rec["branch_guard_suspects"]
     n_sus = sum(len(v) for v in sus.values())
     L += ["", "## Branch-consistency scan (suspected DC branch jumps; excluded)", "",
-          f"Every sample of every term and all 15 corners was scanned for the branch-jump signature. Samples that passed every guard of the superseded record but fail the branch-consistency guard: **{n_sus}** in total ("
+          f"Every sample of every term and all 15 corners was scanned for the branch-jump signature. Samples that pass every other guard but fail the branch-consistency guard (whether the superseded record already applied that guard is stated in its own paragraph above): **{n_sus}** in total ("
           + ", ".join(f"{t}: {len(sus.get(t, []))}" for t in RUN_TERMS if t in sus) + "). They are excluded from every statistic in this record and listed here:", ""]
     if n_sus:
         L += ["| term | corner | sample | V(NA)-V(NB) mV at -40 / 27 / 125 C | PTAT - nominal mV at -40 / 27 / 125 C | 27 C off-chord (degC) |", "|---|---|---|---|---|---|"]
@@ -1439,6 +1523,7 @@ def cmd_compare(args):
             metas[name] = json.loads((d / "run.json").read_text())
         except (OSError, json.JSONDecodeError):
             sys.exit(f"no run.json under {d}: run `run --run-id {args.run_id}` for both variants first")
+    require_one_mc_setting(metas, {"baseline": base_dir, variant: var_dir}, CMP_TERMS)
     gits = {k: (m.get("resumes", [None])[-1] or m)["git"] for k, m in metas.items()}
     for k, g in gits.items():
         if g["dirty"] and not args.allow_dirty:
@@ -1482,10 +1567,10 @@ def cmd_compare(args):
         for t in CMP_TERMS:
             subs = [(None, d / t)] if t == "nominal" else [(pr, d / t / pr) for pr in PROCS]
             for pr, dd in subs:
+                tag = t if pr is None else f"{t}.{pr}"  # per unit, before the deck check: a unit with no deck still stages its report
                 if (dd / "netlist.spice").is_file():
-                    tag = t if pr is None else f"{t}.{pr}"
-                    (snap / name / f"{tag}.spice").write_text(sim_common.scrub((dd / "netlist.spice").read_text(), d, REPO_ROOT))
-                    (snap / name / f"{tag}.request.json").write_text(sim_common.scrub((dd / "request.json").read_text(), d, REPO_ROOT))
+                    (snap / name / f"{tag}.spice").write_bytes(scrubbed_bytes(dd / "netlist.spice", d))
+                    (snap / name / f"{tag}.request.json").write_bytes(scrubbed_bytes(dd / "request.json", d))
                 stage_fleet_report(dd, cdir / name, tag)
             ent = ents[t]
             if ent["report"] is not None:
@@ -1555,7 +1640,7 @@ def cmd_compare(args):
            "nominal_invalid_corners": nom_bad, "none_control": ctrl, "fleet": fleet,
            "dimensions": {"degen_W": DEGEN_W, "degen_L": DEGEN_L, "mirror_W_new": MIRROR_W_NEW}, "supersedes": args.supersedes,
            "author": cr.default_author(), "pdk": pdk_block(pdk, prov),
-           "superseded": successor_summary(rec_dir, superseded, args.run_id), "archived_netlist": archived_rec}
+           "superseded": successor_summary(rec_dir, superseded, args.run_id, fleet), "archived_netlist": archived_rec}
     if rec["archived_netlist"]:
         rec["links"]["archived_netlist"] = rec["archived_netlist"]["snapshot"]
     (rec_dir / "records" / f"{rid}.json").write_text(dump_twin(rec))
