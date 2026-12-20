@@ -1337,6 +1337,27 @@ class JudgeReview703Round4Test(unittest.TestCase):
             got = m.submit_git_by_key(rd, lambda s: s["tag"] if s.get("variant") == "ideal-bias" else None)
         self.assertEqual(got, {"r100": "11111111 (clean)", "r50": "22222222 (clean)"})
 
+    def test_a_stderr_only_refusal_retry_is_attributed_to_its_own_commit(self):
+        nj = {"variant": "ideal-bias", "tag": "r50", "status": "NO-JSON"}
+        with tempfile.TemporaryDirectory() as t:
+            rd = Path(t)
+            self._run_file(rd, "run.json", "11111111", [{**nj, "status": "ok"}], 1000)
+            self._run_file(rd, "run.retry.json", "22222222", [nj], 2000)
+            got = m.submit_git_by_key(rd, lambda s: s["tag"] if s.get("variant") == "ideal-bias" else None)
+        self.assertEqual(got, {"r50": "22222222 (clean)"})
+
+    def test_record_refuses_a_run_another_command_holds(self):
+        import argparse
+        with tempfile.TemporaryDirectory() as t:
+            rd = Path(t) / "run1"
+            rd.mkdir()
+            (rd / "run.json").write_text("{}")
+            with mock.patch.object(m, "BUILD", Path(t)), mock.patch.object(m.evidence_store, "preflight_or_exit"), \
+                    m.sim_common.run_lock(rd):
+                with self.assertRaises(SystemExit) as cm:
+                    m.cmd_record(argparse.Namespace(run_id="run1"))
+        self.assertIn("another command", str(cm.exception))
+
     def test_a_resubmitted_request_supersedes_its_earlier_retry_result(self):
         r = lambda sha: {"variant": "v", "tag": "r50", "status": "ok"}  # noqa: E731
         with tempfile.TemporaryDirectory() as t:

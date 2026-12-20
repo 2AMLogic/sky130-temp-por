@@ -1065,7 +1065,7 @@ def submit_git_by_key(run_dir: Path, key_of) -> dict[str, str]:
         m = json.loads(mf.read_text())
         for s in m.get("submit_results", []):
             key = key_of(s)
-            if key is not None and s.get("status") not in (None, "NO-JSON"):
+            if key is not None and s.get("status") is not None:  # NO-JSON (stderr-only refusal) was still a submit attempt
                 g = s.get("git") or m["git"]
                 out[key] = g["sha"] + (" (DIRTY)" if g.get("dirty") else " (clean)")
     return out
@@ -1472,16 +1472,28 @@ def mc_reproduction(old: dict, new: dict) -> dict:
                     diff[f] = {"old": a, "new": b}
             if diff:
                 mismatches.append({"corner": f"{nc['process']}/{nc['temperature_c']}C", "sample": ns["sample"], "fields": diff})
+    # Coverage: the loop above only visits samples the successor HAS, so a successor with no samples (every request timed
+    # out) or a missing corner would otherwise compare nothing and still look reproduced.  Every predecessor sample must
+    # be present in the successor for the pattern to count as reproduced.
+    new_keys = {(c["process"], c["temperature_c"], s["sample"]) for c in new["corners"] for s in c["samples"]}
+    old_keys = [(k[0], k[1], i) for k, smp in old_c.items() for i in smp]
+    missing = [k for k in old_keys if k not in new_keys]
+    new_corner_keys = {(c["process"], c["temperature_c"]) for c in new["corners"] if c["samples"]}
+    corners_missing = sorted(f"{p}/{t}C" for (p, t) in old_c if (p, t) not in new_corner_keys)
+    covered = bool(old_keys) and not missing
     out = {
         "against": old["record_id"],
         "tol_v": REPRO_TOL_V,
         "corners_compared": sum(1 for c in new["corners"] if (c["process"], c["temperature_c"]) in old_c),
+        "samples_expected": len(old_keys),
+        "samples_missing": len(missing),
+        "corners_missing": corners_missing,
         "samples_compared": n_cmp,
         "seeds_all_match": seeds_ok,
         "pattern_all_match": pattern_ok,
         "values_all_within_tol": values_ok,
         "max_abs_delta_v": max_delta,
-        "pattern_reproduced": seeds_ok and pattern_ok,
+        "pattern_reproduced": seeds_ok and pattern_ok and covered,
         "mismatch_count": len(mismatches),
         "mismatches": mismatches[:REPRO_MISMATCH_CAP],
     }
@@ -2038,6 +2050,11 @@ def render_mc_md(rec: dict) -> str:
                  f"{r['tol_v'] * 1e3:.1f} mV tolerance"
                  + (f" (max absolute delta {r['max_abs_delta_v'] * 1e3:.3f} mV)" if r["max_abs_delta_v"] is not None else "")
                  + ". A non-reproduction is stated here, never quietly re-baselined: the predecessor record stands as committed evidence.")
+        if r.get("samples_missing"):
+            L.append("")
+            L.append(f"Incomplete coverage: {r['samples_missing']} of the predecessor's {r['samples_expected']} samples are absent from "
+                     "this record, so the predecessor is not reproduced"
+                     + (f" (corners with no samples: {', '.join(r['corners_missing'])})" if r.get("corners_missing") else "") + ".")
         if r["mismatch_count"]:
             L.append("")
             L.append(f"Mismatching samples ({r['mismatch_count']}"
@@ -2241,8 +2258,21 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
 
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
-    man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
+    if not (run_dir / "run.json").is_file():
+        raise SystemExit(f"record: run {args.run_id} has no run.json (nothing to record)")
+    # One stable run state from analysis through provenance and staging: a replay or retry still submitting this run
+    # rewrites run.json and the request directories, so a record read while it works could contradict the reports it
+    # archives.  Take the run lock (the writers' own) for the whole record -- deterministic and MC -- and refuse if held.
+    try:
+        with sim_common.run_lock(run_dir):
+            return _cmd_record_locked(args, run_dir)
+    except sim_common.SubmitInFlight as exc:
+        raise SystemExit(f"record: run {args.run_id} is being submitted or retried by another command: {exc}")
+
+
+def _cmd_record_locked(args, run_dir: Path) -> int:
+    man = sim_common.load_manifest(MANIFEST)
     meta = json.loads((run_dir / "run.json").read_text())
     if meta.get("axis") == "mc":
         return cmd_record_mc(args, man, run_dir, meta)
