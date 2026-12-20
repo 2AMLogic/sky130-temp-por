@@ -357,6 +357,13 @@ def load_results(run_dir):
                     g["log"] = art.get("log")
                     g["deck"] = art.get("deck")
                     ent["points"][cid] = g
+                # reconcile the returned rows with the declared grid: a requested corner the report omits is
+                # ungraded coverage (kept visible with its reason), never silently absent
+                for p_, t_, v_ in grid():
+                    cid = corner_id(p_, t_, v_)
+                    if cid not in ent["points"]:
+                        ent["points"][cid] = {"status": "missing", "reason": "corner requested but absent from the returned report",
+                                              "klt_status": None, "log": None, "deck": None}
             else:
                 try:
                     ent["refusal"] = json.loads((run_dir / combo / "klt.stderr").read_text() or "{}").get("error", {})

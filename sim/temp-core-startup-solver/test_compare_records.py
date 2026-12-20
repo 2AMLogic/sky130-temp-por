@@ -31,7 +31,8 @@ LOG = "corner c2  combo en-high__base  verdict-input status=pass\ngraded: ptat=1
 def record(status, n_pass=0, failing=None, points=None, six_verdict="NOT-REPRODUCED", windows=None):
     summary = {f"{s}__{v}": {"status": "NOT-RUN", "refusal": {"code": "batch_no_capacity"}} for s in rss.SCENARIOS for v in rss.VARIANTS}
     if status == "ran":
-        summary[COMBO] = {"status": "ran", "n_pass": n_pass, "failing": failing or {}, "points": points or {}}
+        summary[COMBO] = {"status": "ran", "n_pass": n_pass, "failing": failing or {},
+                         **({"points": points} if points is not None else {})}  # no `points` key = October-shape record
     six = {f"{s}:{c}": {"verdict": six_verdict} for s, cids in rss.SIX.items() for c in cids}
     six["en-high:c1"] = {"verdict": six_verdict, "variants": {"base": {"status": "pass", "m": {"ptat": 1.0, "ctat": 0.5, "isup": 4e-06}}}}
     return {"id": "r", "pins": ["c" * 40], "supersedes": None,
@@ -119,6 +120,25 @@ class GradeChangeKindsTest(unittest.TestCase):
         row = cr.combo_row(NEW["json"], gone, COMBO, logs)
         self.assertEqual(cr.outcome(row, "old"), "3/3 PASS")
         self.assertEqual(cr.outcome(row, "new"), "NOT-RUN")
+
+    def test_an_explicitly_empty_point_map_is_missing_coverage_not_passes(self):
+        # October-shape predecessor: every grid corner not in `failing` passed; successor returned nothing at all
+        old = record("ran", n_pass=44, failing={"tt_27c_3.30v": {"status": "fail", "ptat": 9.0, "ctat": 0.7, "isup": -1e-03}})
+        empty = record("ran", n_pass=0, failing={}, points={})
+        row = cr.combo_row(old["json"], empty["json"], COMBO, lambda c, k: None)
+        self.assertEqual([c for c in row["changes"] if c["kind"] == "recovery"], [])
+        self.assertEqual(len(row["missing"]["new"]), len(rss.grid()))
+        self.assertEqual(row["missing"]["old"], [])
+        self.assertEqual(row["n_points_new"], 0)
+
+    def test_a_single_omitted_corner_is_named_not_dropped(self):
+        ids = [rss.corner_id(p, t, v) for p, t, v in rss.grid()]
+        pts = {c: {"status": "pass", "graded": ptat(1.25)} for c in ids[1:]}  # first corner omitted
+        old = record("ran", n_pass=44, failing={ids[0]: {"status": "fail", "ptat": 9.0, "ctat": 0.7, "isup": -1e-03}})
+        new = record("ran", n_pass=len(pts), points=pts)
+        row = cr.combo_row(old["json"], new["json"], COMBO, lambda c, k: None)
+        self.assertEqual(row["missing"]["new"], [ids[0]])
+        self.assertEqual(row["changes"], [])
 
     def test_a_record_with_no_per_point_list_is_compared_by_its_own_schema(self):
         row = cr.combo_row(OLD["json"], OLD["json"], COMBO, logs)  # neither side lists points

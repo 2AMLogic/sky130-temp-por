@@ -51,10 +51,20 @@ class UngradablePointTest(unittest.TestCase):
 
     def test_a_corner_without_a_waveform_is_graded_not_crashed(self):
         pts = rss.load_results(self.build / "run")[COMBO]["points"]
-        self.assertEqual({c: g["status"] for c, g in pts.items()}, {f"{p}_27c_3.30v": "nonconverged" for p in ("tt", "ss", "ff")})
+        self.assertEqual({c: g["status"] for c, g in pts.items() if g["status"] != "missing"},
+                         {f"{p}_27c_3.30v": "nonconverged" for p in ("tt", "ss", "ff")})
+        self.assertEqual(len(pts), len(rss.grid()))  # every omitted corner of the declared grid is kept, as `missing`
         self.assertIn("no waveform artifact (klt status pass, raw 3175479697 bytes)", pts[POINT]["reason"])
         self.assertIn("klt status error", pts["ss_27c_3.30v"]["reason"])
         self.assertEqual(rss.graded_point(pts[POINT]), {"status": "nonconverged", "reason": pts[POINT]["reason"]})
+
+    def test_an_omitted_corner_is_ungraded_not_absent(self):
+        pts = rss.load_results(self.build / "run")[COMBO]["points"]
+        gone = "fs_125c_3.63v"
+        self.assertEqual(pts[gone]["status"], "missing")
+        self.assertIn("absent from the returned report", pts[gone]["reason"])
+        # one omitted corner among otherwise passing ones: 449 of 450-style coverage must not be `complete`
+        self.assertEqual(rss.acceptance([], sum(g["status"] not in ("pass", "fail") for g in pts.values())), "partial")
 
     def test_the_point_verdict_names_the_ungradable_variants(self):
         res = {f"{s}__{v}": {"report": None, "points": {}} for s in rss.SCENARIOS for v in rss.VARIANTS}

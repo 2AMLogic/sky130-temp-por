@@ -57,7 +57,7 @@ def point_status(summ, corner):
     """One side's grade of a point: `pass`, `fail`, `nonconverged` (ungraded) or None (the side holds no grade for it)."""
     if corner in summ.get("failing", {}):
         return summ["failing"][corner]["status"]
-    if summ.get("points"):  # a record that lists every point states each one's own grade
+    if "points" in summ:  # a record that lists its points states each one's own grade, even when the list is empty
         return summ["points"][corner]["status"] if corner in summ["points"] else None
     return "pass"  # October-shape record: no per-point list, so a point not in `failing` passed
 
@@ -66,13 +66,13 @@ def corners_of(summ):
     """Every corner a side holds a grade for.  A record with no per-point list ran the whole grid (a point not in `failing`
     passed), so its corners are the grid's; a record with the list states its own."""
     listed = set(summ.get("points", {}))
-    if not listed and summ.get("status") == "ran":
+    if "points" not in summ and summ.get("status") == "ran":
         listed = {rss.corner_id(p, t, v) for p, t, v in rss.grid()}
     return sorted(listed | set(summ.get("failing", {})))
 
 
 def n_points(summ):
-    return len(summ["points"]) if summ.get("points") else summ.get("n_points")
+    return len(summ["points"]) if "points" in summ else summ.get("n_points")
 
 
 def predecessor_value(old, combo, corner, log_text):
@@ -127,6 +127,9 @@ def combo_row(old, new, combo, log_text, new_log_text=None):
             ov, src = predecessor_value(old, combo, corner, log_text(combo, corner))
             row["changes"].append({"corner": corner, "kind": kind, "from": was, "to": now, "old": ov, "old_source": src,
                                    "new": (predecessor_value(new, combo, corner, new_log_text(combo, corner))[0] or {})})
+    # coverage the declared grid expects but a side holds no grade for (an omitted corner is not a pass)
+    grid_ids = [rss.corner_id(p, t, v) for p, t, v in rss.grid()]
+    row["missing"] = {side: [c for c in grid_ids if point_status(summ, c) is None] for side, summ in (("old", o), ("new", n))}
     worst = {k: [None, None, None] for k in DELTA_KEYS}
     sources = dict.fromkeys(SOURCES, 0)
     for corner in sorted(set(corners_of(o)) | set(corners_of(n))):
@@ -216,10 +219,14 @@ def render(c):
         f2p = ", ".join(f"`{ch['corner']}`" for ch in r["changes"] if ch["kind"] == "recovery") or "none"
         L.append(f"| {combo} | {outcome(r, 'old')} | {outcome(r, 'new')} | {p2f} | {f2p} | "
                  + " / ".join("n/a" if r['delta'][k]['abs'] is None else f"{r['delta'][k]['abs']:.3g}" for k in DELTA_KEYS) + " |")
+    gaps = [f"- `{combo}`: {side} holds no grade for {len(r['missing'][side])} of the grid's corners ({', '.join(r['missing'][side][:6])}"
+            + (", ..." if len(r['missing'][side]) > 6 else "") + ")"
+            for combo, r in c["rows"].items() for side in ("old", "new") if r.get("missing", {}).get(side)]
     changes = ["- none"] if not c["changes"] else [
         f"- `{ch['combo']}` `{ch['corner']}` ({ch['kind']}): {ch['from']} -> {ch['to']}; old {fmt(ch['old'])} ({ch['old_source']}); new {fmt(ch['new'])}"
         for ch in c["changes"]]
-    L += ["", "Verdict changes (pass <-> non-pass), old -> new values:", *changes, "",
+    L += ["", "Missing coverage (corners with no grade on a side; never counted as a pass or a recovery):", *(gaps or ["- none"]),
+          "", "Verdict changes (pass <-> non-pass), old -> new values:", *changes, "",
           (f"Largest |old - new| over all points passing in both: {largest}.  Predecessor values compared from: {srcs[JSON_SIX]} at full "
            f"precision (six issue points), {srcs[JSON_FAILING]} failing-point entries, {srcs[JSON_POINTS]} per-point list entries, {srcs[LOG]} corner logs at 6 significant digits; "
            f"{srcs[NONE]} points have no predecessor value."),
