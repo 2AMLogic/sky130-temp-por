@@ -1660,6 +1660,7 @@ class LaunchLedger(unittest.TestCase):
                 self.assertEqual(rb._sha((d / "netlist.spice").read_text()), hashlib.sha256(uploaded.read_bytes()).hexdigest())  # ... and it is the uploaded one's digest
                 self.assertEqual((d / "fleet-inputs" / "netlist.cir").read_bytes(), uploaded.read_bytes())
                 self.assertEqual(e["netlist_sha256"], e["fleet_inputs"]["netlist_sha256"])  # the ledger entry names that same deck
+                self.assertEqual(e["netlist_sha256"], hashlib.sha256(uploaded.read_bytes()).hexdigest())  # ... and that deck is the uploaded one, not merely self-consistent
                 self.assertEqual(json.loads((d / "request.json").read_text())["options"]["waveform_max_bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
                 self.assertTrue((d / "fleet-inputs" / "request.json").is_file())
                 self.assertEqual(e["waveform_max_bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
