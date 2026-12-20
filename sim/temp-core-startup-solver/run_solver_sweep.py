@@ -16,6 +16,8 @@ Stages:  run | probe | record
 from __future__ import annotations
 
 import argparse
+import difflib
+import hashlib
 import json
 import os
 import sys
@@ -57,6 +59,7 @@ VARIANTS = {
     "ramp2m": ("method=gear trtol=50", 2e-3),
 }
 SCENARIOS = ["en-high", "en-delayed"]
+DUTS = ("bias_core", "temp_core")
 
 # Measurement windows: copied from the existing experiment.json files (NOT relaxed).
 WINDOWS = {
@@ -74,16 +77,109 @@ def subckt_text(name):
     return sim_common.drop_end(txt)
 
 
-def build_netlist(scenario, variant):
+def embedded_subckt(text, name):
+    """One DUT's text as `subckt_text()` embeds it in a deck: its comment header through `.ends` (None if absent)."""
+    lines = text.splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.startswith(f".subckt {name}")), None)
+    if start is None:
+        return None
+    while start > 0 and lines[start - 1].startswith("*"):
+        start -= 1
+    end = next((i for i in range(start, len(lines)) if lines[i].strip() == ".ends"), None)
+    return None if end is None else "\n".join(lines[start:end + 1]) + "\n"
+
+
+def sha256(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def dut_from_snapshot(snapshot_id):
+    """`(texts, info)`: every DUT's text byte-for-byte out of a prior record's frozen netlist snapshot."""
+    snap = SIM_DIR / SLUG / "netlist-snapshots" / snapshot_id
+    files = sorted(snap.glob("*.spice"))
+    if not files:
+        raise SystemExit(f"{snap} holds no netlist snapshot")
+    texts = None
+    for f in files:
+        got = {n: embedded_subckt(f.read_text(), n) for n in DUTS}
+        if None in got.values():
+            raise SystemExit(f"{f.name} in {snap} carries no .subckt block for every DUT")
+        if texts is not None and got != texts:
+            raise SystemExit(f"{snap}: the snapshot files disagree on the DUT subcircuits")
+        texts = got
+    return texts, {"snapshot": snapshot_id, "source": f"sim/{SLUG}/netlist-snapshots/{snapshot_id}",
+                   "files": len(files), "sha256": {n: sha256(t) for n, t in texts.items()}}
+
+
+def submitted_duts(run_dir):
+    """The DUT subcircuits the run's own decks carry, or None when it submitted none / the decks disagree."""
+    got = None
+    for f in sorted(Path(run_dir).glob("*__*/netlist.spice")):
+        cur = {n: embedded_subckt(f.read_text(), n) for n in DUTS}
+        if None in cur.values() or (got is not None and cur != got):
+            raise SystemExit(f"{f}: the run's submitted decks carry no single consistent DUT")
+        got = cur
+    return got
+
+
+def dut_block(info, run_dir=None):
+    """The record's `dut` block: the run's DUT source, and how each DUT compares with the committed netlist.
+
+    With no snapshot the DUT is read off the run's own submitted decks when they exist, never off the
+    recording checkout, so a netlist change between submit and record cannot re-attribute the run."""
+    current = {n: embedded_subckt(subckt_text(n), n) for n in DUTS}
+    if info is None:
+        used = submitted_duts(run_dir) if run_dir else None
+        used = used or current
+        return {"snapshot": None, "source": "design/netlist/{bias_core,temp_core}.spice (as submitted in the run's decks)",
+                "sha256": {n: sha256(t) for n, t in used.items()},
+                "vs_current_committed": {n: {"identical": used[n] == current[n]} for n in DUTS}}
+    texts, again = dut_from_snapshot(info["snapshot"])
+    if again != info:
+        raise SystemExit(f"snapshot {info['snapshot']} no longer hashes to the DUT this run submitted")
+    vs = {}
+    for n in DUTS:
+        changed = [] if texts[n] == current[n] else [
+            ln for ln in difflib.unified_diff(current[n].splitlines(), texts[n].splitlines(), lineterm="", n=0)
+            if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
+        vs[n] = {"identical": texts[n] == current[n], "changed_lines": changed}
+    return {**info, "vs_current_committed": vs}
+
+
+def netlist_provenance_line(rid, dut):
+    base = f"in a generated testbench (see `netlist-snapshots/{rid}/`); per-DUT sha256 in the `.json` twin"
+    if dut["snapshot"] is None:
+        return f"- **Netlist provenance**: schematic-derived committed `design/netlist/{{bias_core,temp_core}}.spice` {base}"
+    parts = [f"`{n}` " + ("is byte-identical to the current committed netlist" if vs["identical"] else
+             f"differs from the current committed `design/netlist/{n}.spice` ({len(vs['changed_lines'])} changed lines, listed in the `.json` twin)")
+             for n, vs in dut["vs_current_committed"].items()]
+    return (f"- **Netlist provenance**: DUT subcircuits taken byte-for-byte from the frozen netlist snapshot "
+            f"`netlist-snapshots/{dut['snapshot']}/` (the historical circuit revision, held fixed across the PDK re-pin) {base}; "
+            + "; ".join(parts) + "; the historical revision is what ran")
+
+
+def supersedes_dut_note(dut):
+    """The clause a superseding record's `Supersedes` line adds when the run kept the historical DUT."""
+    if dut["snapshot"] is None:
+        return ""
+    return (f", under the current `sim/pdk.json` pin and with the DUT subcircuits of frozen snapshot "
+            f"`{dut['snapshot']}` (so the circuit is the predecessor's, not the current committed one)")
+
+
+def build_netlist(scenario, variant, dut=None):
     opts, tramp = VARIANTS[variant]
     ten_start = tramp + 200e-6
     ten_end = ten_start + 50e-6
     en_node = "VDD" if scenario == "en-high" else "EN"
+    texts, info = dut if dut else ({n: subckt_text(n) for n in DUTS}, None)
+    src = ("committed design/netlist/{bias,temp}_core.spice" if info is None
+           else "the {bias,temp}_core subcircuits frozen in " + info["source"] + " (historical circuit revision)" if info.get("snapshot")
+           else "the {bias,temp}_core subcircuits as submitted in " + info["source"])
     lines = [
         f"* {SLUG} ({scenario}, {variant}): generated by sim/{SLUG}/run_solver_sweep.py -- do not edit",
         "* Same circuit/topology as sim/temp-core-startup{,-en-delayed}/testbench (V1 PWL ramp 0->vsup over tramp;",
         "* XBIAS + XDUT; EN tied to VDD or released after the supply is up). VDD is a behavioural source equal",
-        "* to that PWL ramp, driven from klt's swept VSET source. DUT = committed design/netlist/{bias,temp}_core.spice.",
+        "* to that PWL ramp, driven from klt's swept VSET source. DUT = " + src + ".",
         f".param tramp={tramp:.9g}",
         f".param ten_start={ten_start:.9g}",
         f".param ten_end={ten_end:.9g}",
@@ -102,8 +198,8 @@ def build_netlist(scenario, variant):
         "XBIAS VDD 0 IBIAS VREF BIAS_OK bias_core",
         f"XDUT VDD 0 IBIAS {en_node} PTAT CTAT temp_core",
         "",
-        subckt_text("bias_core"),
-        subckt_text("temp_core"),
+        texts["bias_core"],
+        texts["temp_core"],
         ".end",
     ]
     return "\n".join(lines) + "\n"
@@ -124,14 +220,23 @@ def cmd_run(args):
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     git = cr.git_state()
     sim_common.refuse_unsubmittable(git, args.allow_dirty)
+    dut = dut_from_snapshot(args.dut_snapshot) if args.dut_snapshot else None
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git["sha"], reuse="allow" if args.resume else None)
+    if args.resume and not dut:  # checked on the resolved run directory: --run-id is optional
+        prior = submitted_duts(run_dir)
+        if prior and prior != {n: embedded_subckt(subckt_text(n), n) for n in DUTS}:
+            raise SystemExit("a resume keeps the run's DUT: the committed netlist changed since this run was submitted; "
+                             "pass --dut-snapshot for the original, or start a new run")
     combos = [(s, v) for s in (args.scenario or SCENARIOS) for v in (args.variant or list(VARIANTS))]
     this = {"started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "klt_client": sim_common.klt_version(),
-            "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git, "combos": combos}
+            "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git, "combos": combos,
+            "dut": dut[1] if dut else None}
     if args.resume and (run_dir / "run.json").is_file():
         # keep the original run's provenance; a resume is appended, never overwrites it
         meta = json.loads((run_dir / "run.json").read_text())
+        if meta.get("dut") != this["dut"]:
+            raise SystemExit("a resume keeps the run's DUT source: pass the same --dut-snapshot, or none")
         meta.setdefault("resumes", []).append(this)
         cur = this
     else:
@@ -148,7 +253,7 @@ def cmd_run(args):
         # submit_prepared archives an unusable earlier report as attemptN/ instead of
         # overwriting it, so a --resume keeps the refusal that made the resume necessary
         res = sim_common.submit_prepared(
-            d, build_netlist(s, v), build_request("batch", capacity_wait_s=args.wait_for_capacity),
+            d, build_netlist(s, v, dut), build_request("batch", capacity_wait_s=args.wait_for_capacity),
             f"{name}: 45 points -> batch fleet", name)
         return {"combo": name, **res}
 
@@ -164,15 +269,30 @@ def parse_cid(cid):
     return p, int(t[:-1]), float(v[:-1])
 
 
+def run_dut(run_dir):
+    """The DUT a saved run submitted: `(texts, info)` from its `run.json` snapshot id, or None for the committed netlist."""
+    meta = json.loads((run_dir / "run.json").read_text())
+    info = meta.get("dut")
+    if not info:
+        # a legacy / default run: its DUT is whatever its own submitted decks carry (as the record path reads it), never the checkout
+        used = submitted_duts(run_dir)
+        return None if used is None else (used, {"snapshot": None, "source": "the run's own submitted decks"})
+    texts, again = dut_from_snapshot(info["snapshot"])
+    if again != info:
+        raise SystemExit(f"snapshot {info['snapshot']} no longer hashes to the DUT run {run_dir.name} submitted")
+    return texts, again
+
+
 def cmd_probe(args):
     """Single-corner LOCAL probes (never a grid)."""
     run_dir = BUILD / args.run_id
+    dut = run_dut(run_dir)  # a probe of a run decks the DUT that run submitted
     for item in args.point:
         scen, variant, cid = item.split(":")
         p, t, v = parse_cid(cid)
         d = run_dir / "probe" / f"{scen}__{variant}__{cid}"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "netlist.spice").write_text(build_netlist(scen, variant))
+        (d / "netlist.spice").write_text(build_netlist(scen, variant, dut))
         req = build_request("local", ([p], [t], [v]))
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
         say(f"[probe] local single corner {scen} {variant} {cid}")
@@ -224,15 +344,26 @@ def load_results(run_dir):
                 ent["report"] = rep
                 for c in rep["corners"]:
                     cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+                    art = c.get("artifacts") or {}
+                    wave = art.get("waveform")
                     try:
-                        w = sim_common.load_wave(c["artifacts"]["waveform"])
+                        if not wave or not Path(wave).is_file():
+                            raise OSError(f"no waveform artifact (klt status {c.get('status')}, raw {art.get('raw_bytes')} bytes)")
+                        w = sim_common.load_wave(wave)
                         g = grade_wave(w, scen, var)
-                    except (ValueError, OSError, KeyError) as err:
+                    except (ValueError, OSError, KeyError, TypeError) as err:
                         g = {"status": "nonconverged", "reason": f"waveform unreadable: {err}"}
                     g["klt_status"] = c.get("status")
-                    g["log"] = c["artifacts"].get("log")
-                    g["deck"] = c["artifacts"].get("deck")
+                    g["log"] = art.get("log")
+                    g["deck"] = art.get("deck")
                     ent["points"][cid] = g
+                # reconcile the returned rows with the declared grid: a requested corner the report omits is
+                # ungraded coverage (kept visible with its reason), never silently absent
+                for p_, t_, v_ in grid():
+                    cid = corner_id(p_, t_, v_)
+                    if cid not in ent["points"]:
+                        ent["points"][cid] = {"status": "missing", "reason": "corner requested but absent from the returned report",
+                                              "klt_status": None, "log": None, "deck": None}
             else:
                 try:
                     ent["refusal"] = json.loads((run_dir / combo / "klt.stderr").read_text() or "{}").get("error", {})
@@ -248,6 +379,13 @@ def load_results(run_dir):
     return out
 
 
+def graded_point(g):
+    """A point's status and graded values on one line, in the grammar of the staged log's `graded:` line."""
+    if "m" not in g:
+        return {"status": g["status"], "reason": g.get("reason")}
+    return {"status": g["status"], "graded": "; ".join(f"{k}={v!r}" for k, v in g["m"].items())}
+
+
 def nonphysical(m):
     """The README rule-4 signature: negative supply current or a loop node outside the rails (+1 V)."""
     if not m:
@@ -261,7 +399,9 @@ def matrix_context(res):
     ctx = {}
     for scen in SCENARIOS:
         ran = [v for v in VARIANTS if res[f"{scen}__{v}"]["report"] is not None]
-        failsets = {v: sorted(c for c, g in res[f"{scen}__{v}"]["points"].items() if g["status"] != "pass") for v in ran}
+        # a failure is a GRADED failure; a corner with no usable waveform is ungraded coverage, kept visible but never a failure
+        failsets = {v: sorted(c for c, g in res[f"{scen}__{v}"]["points"].items() if g["status"] == "fail") for v in ran}
+        ungraded = {v: sorted(c for c, g in res[f"{scen}__{v}"]["points"].items() if g["status"] not in ("pass", "fail")) for v in ran}
         count = {}
         for v, cs in failsets.items():
             for c in cs:
@@ -269,12 +409,13 @@ def matrix_context(res):
         ctx[scen] = {
             "variants_run": ran,
             "failing_sets": failsets,
+            "ungraded_sets": ungraded,
             # only meaningful with >= 2 variants run
             "failing_sets_pairwise_disjoint": (all(len(vs) == 1 for vs in count.values()) if len(ran) >= 2 else None),
             "repeats_within_scenario": {c: vs for c, vs in sorted(count.items()) if len(vs) > 1},
+            # over the graded failures only; ungraded corners are reported in `ungraded_sets`, not folded in here
             "all_failures_nonphysical": all(nonphysical(g.get("m")) for v in ran for g in res[f"{scen}__{v}"]["points"].values()
-                                            if g["status"] == "fail") and not any(
-                g["status"] == "nonconverged" for v in ran for g in res[f"{scen}__{v}"]["points"].values()),
+                                            if g["status"] == "fail"),
         }
     return ctx
 
@@ -284,13 +425,13 @@ def repeats_across_combos(res):
     seen = {}
     for combo, ent in res.items():
         for cid, g in ent["points"].items():
-            if g["status"] != "pass":
+            if g["status"] == "fail":  # a nonconverged (ungraded) point is not a failure
                 seen.setdefault(cid, []).append(combo)
     return {c: cs for c, cs in sorted(seen.items()) if len(cs) > 1}
 
 
 def base_caveat(res):
-    st = "ran" if res["en-high__base"]["report"] is not None else "was NOT run (fleet refusal)"
+    st = "ran" if res["en-high__base"]["report"] is not None else "was NOT run (no collected result)"
     return ("`base`, and with it every variant in this sweep, re-expresses the original deck's supply source (behavioural "
             "`BVDD` = swept `VSET` x unit PWL ramp instead of the original `V1` PWL source), so the six points not recurring here "
             "is also consistent with a deck/supply-source difference and is not by itself proof of a solver artifact; the control "
@@ -307,19 +448,33 @@ def verdict_for_point(cid, scen, res, ctx=None):
     ran = {v: g for v, g in rows.items() if g is not None}
     passes = {v: g for v, g in ran.items() if g["status"] == "pass"}
     fails = {v: g for v, g in ran.items() if g["status"] != "pass"}
-    np_fails = {v: g for v, g in fails.items() if g["status"] == "fail" and nonphysical(g["m"])}
+    graded = {v: g for v, g in fails.items() if g["status"] == "fail"}  # measured failures; the rest of `fails` is ungraded
+    np_fails = {v: g for v, g in graded.items() if nonphysical(g["m"])}
+    ungraded_note = ("; no usable waveform in " + ",".join(x for x in fails if x not in graded) + " (ungraded, not counted as a failure)"
+                     ) if len(graded) != len(fails) else ""
     # physical-branch agreement: all passing variants must agree on PTAT/CTAT (a single stable branch)
     ptats = [g["m"]["ptat"] for g in passes.values()]
     spread = (max(ptats) - min(ptats)) if len(ptats) >= 2 else None  # None = not assessed (< 2 physical landings)
     if not ran:
-        v, why = "NOT-RUN", "no variant produced a result for this point (fleet refusal)"
+        v, why = "NOT-RUN", "no variant produced a collected result for this point"
+    elif not passes and not any(g["status"] == "fail" for g in fails.values()):
+        v, why = "UNGRADED", "no variant that ran produced a usable waveform at this point; nothing is concluded about it"
+    elif not passes and any(g["status"] != "fail" for g in fails.values()):
+        v, why = "UNGRADED-PARTIAL", ("graded failures in " + ",".join(x for x, g in fails.items() if g["status"] == "fail")
+                                      + " but no usable waveform in " + ",".join(x for x, g in fails.items() if g["status"] != "fail")
+                                      + "; not concluded to be a real failure")
     elif not passes:
         v, why = "REAL-FAILURE", "fails in every variant that ran; operating point recorded below"
-    elif fails and np_fails and len(np_fails) == len(fails):
+    elif graded and len(np_fails) == len(graded):
         v, why = "SOLVER-ARTIFACT", ("fails (non-physical signature) in "
-                                     + ",".join(np_fails) + " and lands on the physical branch in " + ",".join(passes))
-    elif fails:
-        v, why = "MIXED", "fails in " + ",".join(fails) + " without the non-physical signature; needs a look"
+                                     + ",".join(np_fails) + " and lands on the physical branch in " + ",".join(passes) + ungraded_note)
+    elif graded:
+        v = "MIXED"
+        why = (f"fails in {','.join(x for x in graded if x not in np_fails)} without the non-physical signature" + ungraded_note
+               + "; needs a look")
+    elif fails:  # passes plus only ungraded corners: nothing failed, but coverage is incomplete
+        v = "MIXED"
+        why = f"produced no usable waveform in {','.join(fails)}; needs a look"
     else:
         v = "NOT-REPRODUCED"
         sc = ctx[scen]
@@ -340,7 +495,7 @@ def verdict_for_point(cid, scen, res, ctx=None):
                    + f" in the {nrun} {scen} variant run ({', '.join(sc['variants_run'])}) is non-physical; cross-variant checks "
                    f"(whether the failing set moves with the setting, physical-branch agreement) are not assessed ({nrun} variant)")
         why = (f"passes on the physical branch in all {len(ran)} variant(s) run ({', '.join(ran)}); the `base` deck "
-               + ("was among them" if "base" in ran else "was NOT run for this scenario (fleet refusal)")
+               + ("was among them" if "base" in ran else "was NOT run for this scenario (no collected result)")
                + ". The original non-physical landing did not recur at this point, so the artifact explanation is NOT demonstrated at this point itself. "
                "What supports it is limited to " + mtx + ". Caveat: " + base_caveat(res) + ". No real failure was observed here")
     return {"verdict": v, "why": why, "n_variants_run": len(ran), "n_pass": len(passes), "ptat_spread_across_passing_V": spread,
@@ -418,6 +573,11 @@ def render_provenance_lines(prov, pdk, klt_client, backend):
     ]
 
 
+def acceptance(not_run, n_ungraded):
+    """`complete` only when every combo returned AND every corner of every returned combo was graded."""
+    return "partial" if (not_run or n_ungraded) else "complete"
+
+
 def cmd_record(args):
     evidence_store.preflight_or_exit()
     run_dir = BUILD / args.run_id
@@ -432,6 +592,7 @@ def cmd_record(args):
     last = meta.get("resumes", [None])[-1] or meta
     git = last["git"]
     klt_client = last.get("klt_client", meta["klt_client"])
+    dut = dut_block(meta.get("dut"), run_dir)  # the run's identity is fixed by its first submit; a resume must match it
     res = load_results(run_dir)
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d-%H%M%S}-{git['sha']}"
@@ -470,13 +631,18 @@ def cmd_record(args):
             summary[combo] = {"status": "NOT-RUN", "refusal": ent["refusal"]}
             continue
         pts = ent["points"]
-        bad = {c: g for c, g in pts.items() if g["status"] != "pass"}
+        # `failing` holds measured (graded) failures only; a corner with no usable waveform is ungraded coverage and
+        # is listed apart under `ungraded`, with its reason, so a failure count never includes it
+        bad = {c: g for c, g in pts.items() if g["status"] == "fail"}
+        unbad = {c: g for c, g in pts.items() if g["status"] not in ("pass", "fail")}
         remote = ent["report"]["environment"].get("remote", {})
         summary[combo] = {
-            "status": "ran", "n_points": len(pts), "n_pass": len(pts) - len(bad),
+            "status": "ran", "n_points": len(pts), "n_pass": sum(g["status"] == "pass" for g in pts.values()),
             "failing": {c: {"status": g["status"], "nonphysical": nonphysical(g.get("m")), "fails": g.get("fails"),
                             **({k: g["m"][k] for k in ("ptat", "ctat", "na", "nb", "isup")} if "m" in g else {"reason": g.get("reason")})}
                         for c, g in sorted(bad.items())},
+            "ungraded": {c: {"status": g["status"], "reason": g.get("reason")} for c, g in sorted(unbad.items())},
+            "points": {c: graded_point(g) for c, g in sorted(pts.items())},
             "fleet": {k: remote.get(k) for k in ("job_id", "instance_type", "lifecycle", "runner_klt_version", "client_klt_version", "elapsed_seconds")},
             "ngspice_engine_version": ent["report"]["environment"].get("engine_version"),
         }
@@ -511,14 +677,18 @@ def cmd_record(args):
             six[f"{scen}:{cid}"] = vd
 
     # ---- every failure anywhere has the non-physical signature, and passes somewhere else?
-    all_fail = []
+    all_fail, ungraded_corners = [], []
     for combo, ent in res.items():
         for cid, g in ent["points"].items():
-            if g["status"] != "pass":
+            if g["status"] not in ("pass", "fail"):
+                ungraded_corners.append({"combo": combo, "corner": cid, "status": g["status"], "reason": g.get("reason")})
+            elif g["status"] == "fail":
                 other = [v for v in VARIANTS if f"{ent['scenario']}__{v}" != combo
                          and res[f"{ent['scenario']}__{v}"]["points"].get(cid, {}).get("status") == "pass"]
                 all_fail.append({"combo": combo, "corner": cid, "status": g["status"], "nonphysical": nonphysical(g.get("m")), "passes_in": other})
     sig_all = all(f["nonphysical"] for f in all_fail if f["status"] == "fail")
+    n_graded_fail = len(all_fail)
+    n_ungraded = len(ungraded_corners)
     # A run whose every unit was refused stages no bytes: record it with null artifact
     # links rather than tripping the store's fail-closed empty-manifest refusal (the
     # convention run_glitch_campaign.py uses for a class with nothing graded).
@@ -529,34 +699,43 @@ def cmd_record(args):
         "git": git, "klt": klt_client, "backend": meta["klt_sim_backend_env"], "run_id": args.run_id,
         "windows": WINDOWS, "variants": {k: {"options": v[0], "tramp_s": v[1]} for k, v in VARIANTS.items()},
         "summary": summary, "stability": stab, "six_points": six, "all_failures": all_fail,
-        "all_failures_nonphysical_signature": sig_all,
+        "ungraded_corners": ungraded_corners,
+        "all_failures_nonphysical_signature": sig_all, "n_graded_failures": n_graded_fail, "n_ungraded_corners": n_ungraded,
         "matrix_context": ctx, "repeats_across_combos": repeats,
         "repeats_cross_scenario": {c: cs for c, cs in repeats.items() if len({x.split("__")[0] for x in cs}) > 1},
-        "not_run_combos": not_run, "acceptance": "partial" if not_run else "complete",
+        "not_run_combos": not_run, "acceptance": acceptance(not_run, n_ungraded),
         "caveats": [base_caveat(res)], "resumes": meta.get("resumes", []),
         "supersedes": args.supersedes,
         "author": cr.default_author(),
+        "dut": dut,
         "links": {"record": f"sim/{SLUG}/records/{rid}.md", "json": f"sim/{SLUG}/records/{rid}.json",
                   "driver": f"sim/{SLUG}/run_solver_sweep.py",
                   "netlist_snapshots": f"sim/{SLUG}/netlist-snapshots/{rid}/",
                   "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
                   "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None},
     }
+    prov = observed_provenance(summary, res, pdk.pin)
+    # the runner PDK verdict is computed once and feeds both outputs (the twin's `pdk` block and the `PDK` line)
+    rec["pdk"] = {"installed_commit": pdk.installed_commit, "matches_pin": pdk.matches_pin,
+                  "pin": pdk.pin,
+                  **{k: prov[k] for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")},
+                  "fleet_ngspice": prov["fleet_ngspice"], "fleet_runner_klt": prov["fleet_runner_klt"],
+                  "fleet_instance_type": prov["fleet_instance_type"]}
     (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
 
-    prov_lines = render_provenance_lines(
-        observed_provenance(summary, res, pdk.pin), pdk, klt_client, meta["klt_sim_backend_env"])
+    prov_lines = render_provenance_lines(prov, pdk, klt_client, meta["klt_sim_backend_env"])
 
     L = [f"# Record {rid}", "",
          f"- **Record ID**: {rid}",
          f"- **Experiment**: `{SLUG}` -- solver / ramp-rate discrimination of the six temp_core cold-start FAILs (issue #86)",
          "- **Claim**: NOT a spec claim. Decides, per point, whether each of the six Overall-FAIL points of `sim/temp-core-startup/` and `sim/temp-core-startup-en-delayed/` (record `ee63b45`, dirty tree) is a solver artifact (non-physical branch landing that moves with integration settings) or a real failure, by re-running the FULL 45-point PVT matrix under five solver/ramp variants for each of the two EN scenarios and checking the physicality guards (isup > 0, loop nodes inside the rails +1 V) and the unchanged `experiment.json` windows.",
-         "- **Netlist provenance**: schematic-derived committed `design/netlist/{bias_core,temp_core}.spice` (unchanged since the `ee63b45` records; `git diff ee63b45 HEAD -- design/netlist/` is empty) in a generated testbench (see `netlist-snapshots/%s/`)" % rid,
+         netlist_provenance_line(rid, dut),
          *prov_lines,
          f"- **Repo state**: `{git['sha']}` on `{git['branch']}` (working tree {'DIRTY' if git['dirty'] else 'clean'} at run time)"
          + "".join(f"; resumed {r['started_utc']} at `{r['git']['sha']}` (working tree {'DIRTY' if r['git']['dirty'] else 'clean'})" for r in meta.get("resumes", [])),
-         f"- **Coverage**: {10 - len(not_run)} of 10 (scenario, variant) combos ran" + (f"; NOT-RUN (fleet refusal): {', '.join(not_run)}. This record is PARTIAL and does not by itself complete issue #86" if not_run else ""),
-         "- **Corner matrix run**: process tt, ss, ff, sf, fs x -40/27/125 C x 2.97/3.30/3.63 V = 45 points per (scenario, variant); a combo that the fleet refused is listed as NOT-RUN below, never substituted locally",
+         f"- **Coverage**: {10 - len(not_run)} of 10 (scenario, variant) combos ran" + (f"; NOT-RUN (no collected result: refused, or launched and not collected): {', '.join(not_run)}. This record is PARTIAL and does not by itself complete issue #86" if not_run else "")
+         + (f"; {n_ungraded} corner(s) have no usable waveform (ungraded), so the measurements are incomplete and this record is PARTIAL" if n_ungraded else ""),
+         "- **Corner matrix run**: process tt, ss, ff, sf, fs x -40/27/125 C x 2.97/3.30/3.63 V = 45 points per (scenario, variant); a combo with no collected result is listed as NOT-RUN below, never substituted locally",
          "- **Statistical convention**: N/A (corner-matrix check)",
          "", "## Variants", "",
          "| variant | `.options` | supply ramp time |", "|---|---|---|"]
@@ -564,12 +743,17 @@ def cmd_record(args):
         L.append(f"| `{k}` | `{v[0]}` | {v[1]*1e6:g} us |")
     L += ["", "`base` is the deck of the `ee63b45` records re-expressed for `klt sim` (the supply is a behavioural source equal to the original PWL ramp scaled by klt's swept `VSET`; this is a different realisation of the same circuit, so a changed failing set under `base` is itself a solver-sensitivity datum, not a reproduction).", "",
           "Caveat: " + base_caveat(res) + ".", "",
-          "## Full-matrix outcome per (scenario, variant)", "", "| combo | result | failing points (PVT corner: ptat / isup / signature) |", "|---|---|---|"]
+          "## Full-matrix outcome per (scenario, variant)", "", "| combo | result | graded failing points (PVT corner: ptat / isup / signature); ungraded corners (no usable waveform) listed after `ungraded:` |", "|---|---|---|"]
     for combo, s in summary.items():
         if s["status"] == "NOT-RUN":
-            L.append(f"| {combo} | NOT-RUN: fleet refused ({s['refusal'].get('code')}) | - |")
+            why = s["refusal"].get("code") or str(s["refusal"].get("message", "no report")).replace("|", "/")[:200]
+            L.append(f"| {combo} | NOT-RUN: no collected result ({why}; a launched job whose result was not collected also lands here) | - |")
         else:
-            f = "; ".join(f"`{c}`: {d.get('ptat', float('nan')):.3g} V / {d.get('isup', float('nan')):.3g} A / {'non-physical' if d['nonphysical'] else 'physical-but-out-of-window'}" for c, d in s["failing"].items()) or "none"
+            f = "; ".join((f"`{c}`: {d.get('ptat', float('nan')):.3g} V / {d.get('isup', float('nan')):.3g} A / "
+                           f"{'non-physical' if d['nonphysical'] else 'physical-but-out-of-window'}")
+                          if "ptat" in d else f"`{c}`: {d['status']} -- {d.get('reason')}" for c, d in s["failing"].items()) or "none"
+            if s["ungraded"]:
+                f += "; ungraded: " + ", ".join(f"`{c}`" for c in s["ungraded"])
             L.append(f"| {combo} | {s['n_pass']}/{s['n_points']} PASS | {f} |")
     L += ["", "Fleet jobs (`environment.remote`): " + ", ".join(f"{c}={s['fleet']['job_id']}" for c, s in summary.items() if s["status"] == "ran"), "",
           "## Physical-branch stability (all 45 points, passing variants only)", ""]
@@ -578,7 +762,7 @@ def cmd_record(args):
             L.append(f"- {scen}: not assessed ({len(ctx[scen]['variants_run'])} variant run; no point has two physical-branch landings to compare)")
         else:
             L.append(f"- {scen}: largest PTAT spread between variants that landed on the physical branch = {d['max_ptat_spread_between_passing_variants_V']:.3g} V (at `{d['at']}`, over {d['n_points_compared']} points with >= 2 landings)")
-    L += ["", f"Every FAIL anywhere in the sweep has the non-physical signature (isup <= 0 or a node outside the rails +1 V): **{sig_all}**.", "",
+    L += ["", f"Every FAIL anywhere in the sweep has the non-physical signature (isup <= 0 or a node outside the rails +1 V): **{sig_all}** (over the {n_graded_fail} graded failures; the {n_ungraded} ungraded corners, which produced no usable waveform, are excluded from this and from every circuit-failure conclusion).", "",
           "## Does the failing set move with the setting?", ""]
     for scen in SCENARIOS:
         sc = ctx[scen]
@@ -593,7 +777,7 @@ def cmd_record(args):
         for c, cs in repeats.items():
             scens = sorted({x.split("__")[0] for x in cs})
             L.append(f"- `{c}`: fails in {', '.join(cs)} ({'cross-scenario' if len(scens) > 1 else 'within ' + scens[0]})")
-        rep_np = all(nonphysical(res[x]["points"][c].get("m")) for c, cs in repeats.items() for x in cs)
+        rep_np = all(nonphysical(res[x]["points"][c].get("m")) for c, cs in repeats.items() for x in cs)  # repeats hold graded failures only
         L.append("- Recorded as observed. " + ("Every repeated failure carries the non-physical signature, so the repeats do not "
                  "by themselves indicate a real failure; they do mean the failures are not fully scattered at random across the matrix "
                  "and should be rechecked when the NOT-RUN combos run." if rep_np else
@@ -625,7 +809,7 @@ def cmd_record(args):
           "- windows are copied unchanged from the two `experiment.json` files (no relaxation)", "",
           f"- **Timestamp**: {rec['timestamp']}", f"- **Author**: {rec['author']}",
           f"- **Supersedes**: {rec['supersedes'] or '(none)'}"
-          + (f" -- re-runs that record's coverage on this host at {10 - len(not_run)} of 10 combos ({'including' if not 'en-high__base' in not_run else 'without'} the EN-high `base` control); the superseded record is untouched and remains the evidence for its own run" if args.supersedes else " -- adds evidence next to `ee63b45`; those records are untouched")]
+          + (f" -- re-runs that record's coverage on this host at {10 - len(not_run)} of 10 combos ({'including' if not 'en-high__base' in not_run else 'without'} the EN-high `base` control){supersedes_dut_note(dut)}; the superseded record is untouched and remains the evidence for its own run" if args.supersedes else " -- adds evidence next to `ee63b45`; those records are untouched")]
     (rec_dir / "records" / f"{rid}.md").write_text("\n".join(L) + "\n")
     print(rid)
     return 0
@@ -641,6 +825,8 @@ def main():
     r.add_argument("--variant", action="append", choices=list(VARIANTS))
     r.add_argument("--jobs", type=int, default=2)
     r.add_argument("--allow-dirty", action="store_true", help="submit from a dirty tree (debugging only; such a run's source revision does not resolve)")
+    r.add_argument("--dut-snapshot", default=None, metavar="RECORD-ID",
+                   help="take every DUT subcircuit byte-for-byte from this prior record's frozen netlist snapshot (the historical circuit revision) instead of the committed design/netlist/ export")
     sim_common.add_capacity_wait_arg(r)
     r.set_defaults(fn=cmd_run)
     p = sub.add_parser("probe")
