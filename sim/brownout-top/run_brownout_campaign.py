@@ -618,13 +618,18 @@ def interrupted_past_grace(status: dict, request: dict) -> bool:
 report_interrupted = sim_common.report_interrupted  # shared with the glitch driver
 
 
-def declared_units(man: dict, variant_key: str | None) -> dict:
-    """``(tag, job id) -> (request, job)`` for every declared job the variant may run."""
+def declared_requests(man: dict, variant_key: str | None) -> list[dict]:
+    """Every declared request the variant may run: the whole matrix, or the predeclared rerun set for the rerun variant."""
     reqs = plan_requests(man)
     if variant_key != "default" and (man.get("tightened_rerun") or {}).get("variant") == variant_key:
         allowed = set(selected_rerun_tags(man))
         reqs = [r for r in reqs if r["tag"] in allowed]
-    return {(r["tag"], j["job"]): (r, j) for r in reqs for j in plan_jobs(man, r)}
+    return reqs
+
+
+def declared_units(man: dict, variant_key: str | None) -> dict:
+    """``(tag, job id) -> (request, job)`` for every declared job the variant may run."""
+    return {(r["tag"], j["job"]): (r, j) for r in declared_requests(man, variant_key) for j in plan_jobs(man, r)}
 
 
 def restore_needed(run_id: str, run_dir: Path, man: dict, variant_key: str | None) -> list[tuple]:
@@ -1276,7 +1281,10 @@ def cmd_adopt(args) -> int:
     ``DIR/<fleet job id>/request.json``, read from the job's S3 prefix ``inputs/`` -- and optionally ``DIR/index.json``
     (``{fleet job id: {...}}``, e.g. the prefix's upload time and ``status.json`` as read; kept as evidence).  Each job is
     matched to the ONE declared job whose regenerated deck hashes to its uploaded deck and whose corner matrix is its
-    uploaded request's; every other key of the uploaded request must equal the regenerated one.  A fleet job named with
+    uploaded request's; every other key of the uploaded request must equal the regenerated one.  Every declared request's
+    deck is built once per invocation (all of a request's jobs run the same deck) and indexed by digest under each of its
+    jobs; the deck that matched is the one written and the one whose digest the ledger entry names, so the local deck is
+    never a later read of the DUT export than the deck the fleet ran.  A fleet job named with
     ``--abandon`` is recorded as abandoned (``--abandon-reason``) and nothing is written for it.  Every adopted job is
     appended to the run's launch ledger as an ``adopted`` event and its job directory is rebuilt (deck, request, a receipt
     naming the fleet job id), so ``collect`` attaches to it.  Launches nothing; an existing job directory is never touched.
@@ -1302,8 +1310,11 @@ def cmd_adopt(args) -> int:
     source = adopted_source(args)
     head = tb_netlist_head(run_dir / "adopt", cr.resolve_pdk(cr.load_pin()))
     decks: dict = {}
-    for r, j in declared_units(man, variant_key).values():
-        decks.setdefault(_sha(build_netlist(head, r, man, variant_key)), []).append((r, j))
+    for r in declared_requests(man, variant_key):
+        deck = build_netlist(head, r, man, variant_key)
+        deck_sha = _sha(deck)
+        for j in plan_jobs(man, r):
+            decks.setdefault(deck_sha, []).append((r, j, deck))
     known = ledger_jobs(args.run_id)
     adopted, abandoned, kept = [], [], []
     for fid in ids:
@@ -1313,10 +1324,10 @@ def cmd_adopt(args) -> int:
             raise SystemExit(f"{fid}: {d} lacks netlist.cir or request.json (the job's uploaded inputs)")
         fleet_req = json.loads(rq.read_text())
         sha = sim_common.file_sha256(nl)
-        cands = [(r, j) for r, j in decks.get(sha, []) if fleet_req.get("corners") == job_matrix(man, j)]
+        cands = [(r, j, deck) for r, j, deck in decks.get(sha, []) if fleet_req.get("corners") == job_matrix(man, j)]
         if len(cands) != 1:
             raise SystemExit(f"{fid}: its uploaded deck and corner matrix match {len(cands)} declared job(s) of the manifest, need exactly one -- refusing to guess")
-        req, job = cands[0]
+        req, job, deck = cands[0]
         key = ledger_key(req["tag"], job["job"])
         info = index.get(fid) or {}
         base = {"tag": req["tag"], "job": job["job"], "fleet_job_id": fid, "solver_variant": variant_key, "source": source,
@@ -1341,13 +1352,12 @@ def cmd_adopt(args) -> int:
         bad = [k for k in FLEET_REQUEST_KEYS if json.loads(json.dumps(request.get(k))) != fleet_req.get(k)]
         if bad:
             raise SystemExit(f"{fid}: its uploaded request differs from the regenerated one in {bad} -- refusing to adopt it as {key}")
-        netlist = build_netlist(head, req, man, variant_key)
         jd = job_dir(run_dir, req, job)
         if (jd / "job.json").is_file() or (jd / "report.json").is_file():
             kept.append(f"{key}: {jd.name} already has a receipt or a report here")
             continue
         jd.mkdir(parents=True, exist_ok=True)
-        (jd / "netlist.spice").write_text(netlist)
+        (jd / "netlist.spice").write_text(deck)
         (jd / "request.json").write_text(_json_text(request))
         (jd / "fleet-inputs").mkdir(exist_ok=True)
         shutil.copyfile(nl, jd / "fleet-inputs" / "netlist.cir")
@@ -1356,7 +1366,7 @@ def cmd_adopt(args) -> int:
                    "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
         (jd / "job.json").write_text(_json_text(receipt))
         ledger_append(args.run_id, {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
-                                    "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": receipt})
+                                    "netlist_sha256": sha, "request_sha256": _sha(_json_text(request)), "receipt": receipt})
         adopted.append(f"{key}: {fid}")
     run_json = _run_json_from_ledger(args.run_id, run_dir, man, variant_key)
     print(f"run {args.run_id}: adopted {len(adopted)} fleet job(s), {len(abandoned)} abandoned, {len(kept)} left as they are; ledger {_rel(ledger_path(args.run_id))}")
