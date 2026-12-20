@@ -1812,11 +1812,18 @@ def recovery_lines(rec: dict) -> list[str]:
     asm, raw, eq, sup = rec.get("assembled"), rec.get("raw_graded") or [], rec.get("raw_equivalence"), rec.get("supersession")
     L = ["", "## Re-covered evidence (issue #679)"]
     if asm:
-        jobs = ", ".join(f"`{k}` -> {'`' + j + '`' if j else 'no job (refused before launch)'}" for k, j in sorted((asm.get("jobs") or {}).items()))
+        # the latest recorded outcome of each split; "refused" language only for an established refusal, else the outcome itself
+        standing = {r["split"]: r for r in asm.get("results", []) if r.get("split")}
+        def no_job(k: str) -> str:
+            r = standing.get(k) or {}
+            if r.get("refused"):
+                return "no job (refused before launch)"
+            return f"no job id recorded; outcome: {str(r.get('status') or 'not recorded')[:160]}; whether any corner ran is unknown"
+        jobs = ", ".join(f"`{k}` -> {'`' + j + '`' if j else no_job(k)}" for k, j in sorted((asm.get("jobs") or {}).items()))
         runs = f" and run directories {', '.join(f'`{Path(r).name}`' for r in asm.get('from_runs', []))}" if asm.get("from_runs") else ""
         L += [f"- **Run directory assembled; nothing re-submitted for its re-collected splits**: `{asm.get('at_utc')}`, from record "
               f"`{asm.get('from_record')}`{runs}. Each split's saved deck and request were checked against the campaign's recorded "
-              f"sha256 values before its fleet job was re-collected with `klt sim --attach`. Jobs: {jobs}.",
+              f"sha256 values before any fleet job was re-collected with `klt sim --attach` (a split with no job id re-collected nothing). Jobs: {jobs}.",
               "- Collect history of the run directory (in order; a killed attach is kept as that split's `attemptN/`, its refusal as its `klt.stderr`):"]
         L += [f"  - `{r.get('split')}`: job {('`' + r['job_id'] + '`') if r.get('job_id') else 'none'}, exit {r.get('exit')}, {r.get('status')}"
               for r in asm.get("results", [])]
@@ -2073,9 +2080,13 @@ def cmd_assemble(args) -> int:
     # With no --variant the splits replayed are the variants the record itself recorded: a `record --variant X` writes
     # snapshots for X only, though its provenance.hashes keep every split's inputs.  Those omitted splits are never
     # opened here, yet their hashes still bind later imports through `expected` below.
-    replay_variants = list(args.variant) if args.variant else list((pred or {}).get("variants") or [])
+    # A --variant selector narrows what is replayed from EACH source, never what the record is asked for beyond what it
+    # recorded: it may name a split only a sibling run holds, and the record has no snapshot for that one.
+    recorded_variants = list((pred or {}).get("variants") or [])
     def wanted(variant: str, process: str) -> bool:
-        return (not replay_variants or variant in replay_variants) and (not args.process or process in args.process)
+        return ((not recorded_variants or variant in recorded_variants)
+                and (not args.variant or variant in args.variant)
+                and (not args.process or process in args.process))
     sources = (_splits_from_record(pred, snap_dir, wanted) if pred else []) + \
               [s for r in args.from_run for s in _splits_from_run(Path(r).resolve())]
     # The hashes a split MUST reproduce: what the run being continued already holds, else the predecessor record's,
@@ -2278,7 +2289,8 @@ def cmd_assemble(args) -> int:
                 sim_common.say(f"[error] attach {s['key']} (job {s['job_id']}) raised: {err!r}")
                 return {"job_id": s["job_id"], "exit": None, "status": f"collection failed: {err!r}"}
         _, saved = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)  # the refusal this split now stands on
-        return {"job_id": None, "exit": None, "status": saved or sim_common.NOT_SUBMITTED}
+        return {"job_id": None, "exit": None, "status": saved or sim_common.NOT_SUBMITTED,
+                "refused": sim_common._error_code(d) == "batch_no_capacity"}  # only the fleet's own structured refusal is one
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")
     meta = json.loads((run_dir / "run.json").read_text())

@@ -1513,6 +1513,41 @@ class AssembledRecovery(unittest.TestCase):
             self.assertNotIn("before any corner ran", r)
             self.assertIn("whether any corner ran is unknown", r)
 
+    def test_a_selector_naming_a_split_only_a_sibling_run_holds_leaves_the_records_other_splits_alone(self):
+        key, tag, deck, request = self.order_fixture()
+        sib = self.sibling("sib-sel", key, deck, request, job="klt-sim-replacement")
+        pred = json.loads(self.pred_path.read_text())
+        pred["variants"] = ["baseline"]  # `record --variant baseline`: snapshots for baseline only, every split's hashes kept
+        self.pred_path.write_text(json.dumps(pred))
+        for pr in ("ff", "fs"):
+            (self.root / f"snap/trtol7.split-{pr}.request.json").unlink()
+        (self.root / "snap/trtol7.netlist.spice").unlink()
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "sel", "--from-record", str(self.pred_path), "--from-run", str(sib),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertEqual(self.attached, ["klt-sim-replacement"])  # the selected split, once, from the sibling
+        self.assertEqual(sorted(self.meta("sel")["expected_hashes"]), sorted(self.hashes))  # the record's omitted hashes still bind it
+
+    def test_the_summary_says_refused_only_for_an_established_refusal(self):
+        text = lambda run: "\n".join(rs.recovery_lines({"assembled": self.meta(run)["assembled"]}))
+        interrupted = ("NO JSON (klt failed before a report existed): klt sim: client terminated by SIGTERM while waiting on job "
+                       "klt-sim-10303e1dc0b4 (region us-east-1); the remote job is left running -- the fleet has no cancel")
+        pred = copy.deepcopy(self.pred)
+        del pred["requests"]["trtol7"]["job_id"]["fs"]
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"outcome": interrupted}}
+        self.pred_path.write_text(json.dumps(pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "intr", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"]), 0)
+        md = text("intr")
+        self.assertNotIn("refused before launch", md)
+        self.assertNotIn("its fleet job was re-collected", md)
+        self.assertIn("SIGTERM", md)
+        self.assertIn("whether any corner ran is unknown", md)
+        key, tag, deck, request = self.order_fixture()
+        sib = self.sibling("sib-ref", key, deck, request, refusal=self.refusal_text("fleet full"))
+        self.assertEqual(rs.main(["assemble", "--run-id", "ref", "--from-record", str(self.pred_path), "--from-run", str(sib),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertIn("`trtol7/split-fs` -> no job (refused before launch)", text("ref"))
+
     def test_replaying_an_older_source_keeps_the_latest_refusal_standing(self):
         key, tag, deck, request = self.order_fixture()
         sib = self.sibling("sib-d", key, deck, request, refusal=self.refusal_text("refusal D"))
