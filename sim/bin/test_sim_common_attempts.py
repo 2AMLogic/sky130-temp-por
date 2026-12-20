@@ -37,6 +37,85 @@ def _attempt(d: Path, n: int, report: str | None = None, stderr: str | None = No
     return ad
 
 
+class OnLockedRunsOnlyOncePreparedTest(unittest.TestCase):
+    """`on_locked` publishes "this request was submitted" only after the request is in place (issue #679)."""
+
+    def test_a_preparation_failure_never_publishes_the_request_and_never_launches_klt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "request.json").write_text('{"old": true}')
+            (d / "report.json").write_text("{}")
+            published = []
+            with mock.patch.object(sc, "_archive_attempt", side_effect=PermissionError("read-only")), \
+                    mock.patch.object(sc.subprocess, "run") as run:
+                with self.assertRaises(PermissionError):
+                    sc.submit_prepared(d, "* deck\n", {"new": True}, "s", "done", on_locked=lambda: published.append(1))
+            self.assertEqual(published, [])  # the previous job's recorded hash is never replaced by a request that was not placed
+            run.assert_not_called()
+            self.assertEqual(json.loads((d / "request.json").read_text()), {"old": True})
+
+    def test_a_failure_after_the_archive_restores_the_previous_attempt_as_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "request.json").write_text('{"old": true}')
+            (d / "netlist.spice").write_text("* old\n")
+            (d / "report.json").write_text('{"status": "fail"}')
+            (d / "job.json").write_text('{"job_id": "A"}')
+            published = []
+            with mock.patch.object(sc, "_write_atomic", side_effect=PermissionError("read-only")), \
+                    mock.patch.object(sc.subprocess, "run") as run:
+                with self.assertRaises(PermissionError):
+                    sc.submit_prepared(d, "* new\n", {"new": True}, "s", "done", on_locked=lambda: published.append(1))
+            run.assert_not_called()
+            self.assertEqual(published, [])
+            self.assertEqual(json.loads((d / "job.json").read_text()), {"job_id": "A"})  # A's receipt and outcome stay current
+            self.assertEqual(json.loads((d / "report.json").read_text()), {"status": "fail"})
+            self.assertEqual((d / "netlist.spice").read_text(), "* old\n")  # the deck A ran is not replaced
+            self.assertEqual(json.loads((d / "request.json").read_text()), {"old": True})
+            self.assertFalse((d / "attempt1").exists())
+
+    def test_the_callback_runs_with_the_new_request_in_place_before_klt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            seen = []
+            done = subprocess.CompletedProcess([], 0, stdout='{"status": "pass"}', stderr="")
+            def on_locked():
+                seen.append((json.loads((d / "request.json").read_text()), sc.subprocess.run.call_count))
+            with mock.patch.object(sc.subprocess, "run", return_value=done):
+                sc.submit_prepared(d, "* deck\n", {"new": True}, "s", "done", on_locked=on_locked)
+            self.assertEqual(seen, [({"new": True}, 0)])
+
+    def test_a_raising_callback_stops_the_submit_before_klt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            with mock.patch.object(sc.subprocess, "run") as run:
+                with self.assertRaises(OSError):
+                    sc.submit_prepared(d, "* deck\n", {"new": True}, "s", "done", on_locked=mock.Mock(side_effect=OSError("meta")))
+            run.assert_not_called()
+
+
+class RetryKeepsArchivedRefusalIdentityTest(unittest.TestCase):
+    """A retry archives a replayed refusal with the code and occurrence mark it carries (issue #679)."""
+
+    def test_a_retry_that_fails_in_transport_does_not_inherit_the_archived_capacity_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "report.json").write_text("")
+            (d / "klt.stderr").write_text("x" * 5000)  # a long wording that cannot hold the envelope
+            (d / sc.ERROR_CODE_NAME).write_text(json.dumps({"code": "batch_no_capacity"}))
+            (d / sc.CURRENT_MARK).write_text("k|occ:run/k#attempt1|")
+            self.assertEqual(sc._error_code(d), "batch_no_capacity")
+            done = subprocess.CompletedProcess([], 1, stdout="", stderr="transport disconnected")
+            with mock.patch.object(sc.subprocess, "run", return_value=done):
+                sc.submit_prepared(d, "* deck\n", {"a": 1}, "s", "done")
+            old = d / "attempt1"
+            self.assertEqual(sc._error_code(old), "batch_no_capacity")  # the archived refusal keeps its identity and code
+            self.assertEqual((old / sc.IMPORT_MARK).read_text(), "k|occ:run/k#attempt1|")  # its occurrence marker moved with it
+            self.assertFalse((d / sc.CURRENT_MARK).exists())
+            self.assertIsNone(sc._error_code(d))  # the new attempt is a transport error: unknown, not a confirmed refusal
+            self.assertEqual(sc.refused_attempt_count(d), 1)
+
+
 class AttemptMessagesTest(unittest.TestCase):
     def test_envelope_only_in_stderr_is_read(self):
         """The drift this consolidation fixes: a cap refusal's envelope goes to stderr."""

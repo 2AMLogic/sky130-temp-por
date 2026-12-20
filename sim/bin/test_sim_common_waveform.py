@@ -9,6 +9,7 @@ Run: python3 -I sim/bin/test_sim_common_waveform.py
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import random
 import sys
@@ -289,6 +290,189 @@ class WriteWaveFixtureTest(unittest.TestCase):
                 p = Path(d) / f"x{suffix}"
                 sc.write_wave_fixture(p, DOC)
                 self.assertEqual(sc.load_wave(p), {"time": [0.0, 1e-06, 2e-06], "v(vdd)": [0.0, 1.5, 3.3]}, suffix)
+
+
+def _raw_cols(seed=7, n=1500, nv=5):
+    """A non-uniform transient: time steps alternate short/long, the vectors are mixed-case names."""
+    rng = random.Random(seed)
+    names = ["time", "i(BVDD)", "v(vdd)", "v(xdut.por_raw)", "i(v.xdut.vstemp)"]
+    cols = {nm: [] for nm in names}
+    t = 0.0
+    for k in range(n):
+        cols["time"].append(t)
+        cols["i(BVDD)"].append(-2e-5 * (1 + 1e-3 * rng.random()))
+        cols["v(vdd)"].append(min(3.3, 1e4 * t))
+        cols["v(xdut.por_raw)"].append(3.3 if t > 1e-3 else 0.0)
+        cols["i(v.xdut.vstemp)"].append(-9e-6 * (1 + 1e-9 * k))
+        t += 1e-7 if k % 3 else 2.5e-6
+    return cols
+
+
+def _doc(cols):
+    names = list(cols)
+    return {"plotname": "Transient Analysis", "variables": [{"index": i, "name": nm, "type": "time" if i == 0 else "x"} for i, nm in enumerate(names)],
+            "points": [[cols[nm][k] for nm in names] for k in range(len(cols["time"]))]}
+
+
+class RawReaderTest(unittest.TestCase):
+    """raw_header() / iter_raw_batches() are the streaming twin of load_wave() over an ASCII rawfile."""
+
+    def _stream(self, path, **kw):
+        cols = None
+        got = []
+        for n, vals in sc.iter_raw_batches(path, **kw):
+            self.assertGreaterEqual(n, 1)
+            got.append((n, vals))
+        return got
+
+    def test_header(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "w.raw"
+            cols = _raw_cols(n=1500)
+            sc.write_raw_fixture(p, cols)
+            names, npts = sc.raw_header(p)
+            self.assertEqual(names, [nm.lower() for nm in cols])
+            self.assertEqual(npts, 1500)
+
+    def test_batches_reassemble_to_exactly_load_wave_of_the_json_twin(self):
+        # whatever the batch size, the streamed values are the JSON's doubles, in order
+        with tempfile.TemporaryDirectory() as d:
+            p, j = Path(d) / "w.raw", Path(d) / "w.json"
+            cols = _raw_cols()
+            sc.write_raw_fixture(p, cols)
+            sc.write_wave_fixture(j, _doc(cols))
+            want = sc.load_wave(j)
+            names = [nm.lower() for nm in cols]
+            for bp in (1, 7, 250, 2048, 5000):
+                flat = []
+                for n, vals in self._stream(p, batch_points=bp):
+                    self.assertEqual(len(vals), n * len(names))
+                    flat.extend(vals)
+                got = {nm: flat[i::len(names)] for i, nm in enumerate(names)}
+                self.assertEqual(got, want, bp)
+
+    def test_hasher_sees_every_byte_of_the_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "w.raw"
+            sc.write_raw_fixture(p, _raw_cols())
+            h = hashlib.sha256()
+            list(self._stream(p, batch_points=13, hasher=h))
+            self.assertEqual(h.hexdigest(), hashlib.sha256(p.read_bytes()).hexdigest())
+
+    def test_columns_keep_the_scale_and_only_the_named_vectors(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "w.raw"
+            cols = _raw_cols()
+            sc.write_raw_fixture(p, cols)
+            flat = []
+            for n, vals in self._stream(p, batch_points=64, columns=[4, 2, 999, 0]):
+                flat.extend(vals)
+            got = {"time": flat[0::3], "v(vdd)": flat[1::3], "i(v.xdut.vstemp)": flat[2::3]}
+            want = {nm.lower(): v for nm, v in cols.items() if nm.lower() in got}
+            self.assertEqual(got, want)
+
+    def test_non_numeric_token_is_a_value_error_naming_the_vector(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "w.raw"
+            sc.write_raw_fixture(p, _raw_cols(n=12))
+            lines = p.read_text().split("\n")
+            lines[lines.index("Values:") + 4] = "\tabc"  # the first point's v(xdut.por_raw) value line
+            p.write_text("\n".join(lines))
+            with self.assertRaisesRegex(ValueError, r"malformed waveform row 0: non-numeric value b'abc' for v\(xdut\.por_raw\)"):
+                list(self._stream(p))
+
+    def test_non_finite_sample_is_an_invalid_input_value_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            for tok in ("nan", "inf", "-inf", "NaN"):
+                p = Path(d) / f"w-{tok}.raw"
+                cols = _raw_cols(n=12)
+                sc.write_raw_fixture(p, cols)
+                lines = p.read_text().split("\n")
+                lines[lines.index("Values:") + 3] = f"\t{tok}"  # the first point's v(vdd) value line
+                p.write_text("\n".join(lines))
+                with self.assertRaisesRegex(ValueError, "invalid input: non-finite or non-numeric sample"):
+                    list(self._stream(p))
+
+    def test_non_finite_spellings_and_an_overflowing_exponent_are_invalid_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            for tok in ("nan", "inf", "-inf", "NaN", "Infinity", "1e999"):  # the last parses to inf, no "inf" in the text
+                p = Path(d) / "w.raw"
+                sc.write_raw_fixture(p, _raw_cols(n=12))
+                lines = p.read_text().split("\n")
+                lines[lines.index("Values:") + 3] = f"\t{tok}"  # the first point's v(vdd) value line
+                p.write_text("\n".join(lines))
+                with self.assertRaisesRegex(ValueError, "invalid input: non-finite or non-numeric sample"):
+                    list(self._stream(p))
+
+    @staticmethod
+    def _cut(p, point, col):
+        """Remove the ``col`` value line of ``point`` (the fixture ends every point with a blank line)."""
+        lines = p.read_text().split("\n")
+        del lines[lines.index("Values:") + 1 + point * 6 + col]
+        p.write_text("\n".join(lines))
+
+    def test_short_point_is_refused_wherever_it_sits(self):
+        with tempfile.TemporaryDirectory() as d:
+            for bp in (2, 2048):  # inside a batch that two later points would otherwise complete, or the first
+                p = Path(d) / f"w-{bp}.raw"
+                sc.write_raw_fixture(p, _raw_cols(n=60))
+                self._cut(p, point=2, col=1)
+                with self.assertRaisesRegex(ValueError, r"malformed waveform row 2: 4 value\(s\) for 5 variables"):
+                    list(self._stream(p, batch_points=bp))
+
+    def test_point_without_its_scale_line_is_a_value_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "w.raw"
+            sc.write_raw_fixture(p, _raw_cols(n=12))
+            self._cut(p, point=3, col=0)  # the fourth point's first line
+            with self.assertRaisesRegex(ValueError, "malformed waveform row 3: a point does not start with the scale time"):
+                list(self._stream(p))
+
+    def test_truncated_point_is_a_value_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "w.raw"
+            sc.write_raw_fixture(p, _raw_cols(n=12))
+            lines = p.read_text().split("\n")
+            del lines[lines.index("Values:") + 8]  # drop one value line of the first point
+            p.write_text("\n".join(lines))
+            with self.assertRaisesRegex(ValueError, "malformed waveform"):
+                list(self._stream(p))
+
+    def test_header_without_values_or_with_too_few_names_is_a_value_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "w.raw"
+            p.write_text("Title: x\nNo. Variables: 2\nNo. Points: 1\nVariables:\n\t0\ttime\ttime\n")
+            with self.assertRaisesRegex(ValueError, "malformed rawfile header"):  # fewer names than No. Variables
+                sc.raw_header(p)
+            p.write_text("Title: x\nNo. Variables: 1\nNo. Points: 1\nVariables:\n\t0\ttime\ttime\n")
+            self.assertEqual(sc.raw_header(p), (["time"], 1))
+            with self.assertRaisesRegex(ValueError, "malformed rawfile: no Values section"):
+                list(sc.iter_raw_batches(p))
+
+
+    def test_crlf_rawfile_streams_with_bounded_memory_and_matches_lf(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as d:
+            lf, crlf = Path(d) / "lf.raw", Path(d) / "crlf.raw"
+            sc.write_raw_fixture(lf, _raw_cols(n=1500))
+            crlf.write_bytes(lf.read_bytes().replace(b"\n", b"\r\n"))
+            self.assertEqual(sc.raw_header(crlf), sc.raw_header(lf))
+            h = hashlib.sha256()
+            self.assertEqual(self._stream(crlf, hasher=h, batch_points=64), self._stream(lf, batch_points=64))
+            self.assertEqual(h.hexdigest(), hashlib.sha256(crlf.read_bytes()).hexdigest())
+            # the body offset the one header parser reports is just past the CRLF `Values:` line
+            raw = crlf.read_bytes()
+            with open(crlf, "rb") as fh:
+                _, _, body = sc._scan_raw_header(fh)
+            self.assertEqual(body, raw.index(b"Values:\r\n") + len(b"Values:\r\n"))
+
+    def test_rawfile_without_values_line_is_refused_for_both_endings(self):
+        with tempfile.TemporaryDirectory() as d:
+            for eol in ("\n", "\r\n"):
+                p = Path(d) / "w.raw"
+                p.write_bytes(eol.join(["Title: x", "No. Variables: 1", "No. Points: 1", "Variables:", "\t0\ttime\ttime", ""]).encode())
+                with self.assertRaisesRegex(ValueError, "no Values section"):
+                    list(sc.iter_raw_batches(p))
 
 
 if __name__ == "__main__":
