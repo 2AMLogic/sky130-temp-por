@@ -199,7 +199,7 @@ def prepared_mismatch(d: Path, deck: str, req: dict) -> str | None:
     whole inputs of the first attempt, so a retry or a record must agree with them.
     """
     nl, rq = d / "netlist.spice", d / "request.json"
-    if nl.is_file() and nl.read_text() != deck:
+    if deck is not None and nl.is_file() and nl.read_text() != deck:
         return "the prepared deck differs from the deck assembled now"
     if rq.is_file():
         try:
@@ -226,6 +226,20 @@ def saved_inputs_mismatch(saved: dict, case_id: str, deck: str, req: dict) -> st
     if hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest() != want["request_sha256"]:
         return "the request built now differs from the request frozen at submission"
     return None
+
+
+def declared_ids(saved: dict) -> list[str] | None:
+    """Every case id a saved run declared: its initial ``cases`` plus any ids a retry recorded.
+
+    ``None`` only for legacy metadata with no ``cases`` key at all; an explicit empty list is a
+    run that declared nothing and stays ``[]``.
+    """
+    if saved.get("cases") is None:
+        return None
+    ids = list(saved["cases"])
+    for r in saved.get("retries") or []:
+        ids += [i for i in r.get("cases") or [] if i not in ids]
+    return ids
 
 
 def undeclared_cases(ids: list[str], man: dict) -> list[str]:
@@ -276,7 +290,9 @@ def retry_selection(saved: dict, snapshot_arg: str | None, only: list[str] | Non
     saved_snap = (saved.get("netlist_snapshot") or {}).get("snapshot_record")
     if snapshot_arg and snapshot_arg != saved_snap:
         raise SystemExit(f"--retry-failed: the saved run {'replayed record ' + saved_snap if saved_snap else 'was a live build'}; --netlist-snapshot {snapshot_arg} would switch circuits")
-    ids = list(saved["cases"])
+    ids = declared_ids(saved)
+    if ids is None:
+        raise SystemExit("--retry-failed: the saved run.json declares no case list; re-run it rather than resume")
     stray = [o for o in (only or []) if o not in ids]
     if stray:
         raise SystemExit(f"--retry-failed: --only names case(s) the saved run never declared: {stray}")
@@ -314,10 +330,15 @@ def cmd_run(args) -> int:
         raise SystemExit(f"--retry-failed: the saved run declared case(s) the manifest no longer builds: {undeclared_cases(saved_ids, man)}; refusing to resume a reduced experiment")
     head = None if snap else camp.tb_netlist_head(run_dir / ("retry" if retry else "."), pdk)
     cases = build_matrix(man)
+    unknown = [o for o in (args.only or []) if o not in {c["id"] for c in cases}]
+    if unknown:
+        raise SystemExit(f"--only names case(s) the manifest does not build: {unknown} (see the `matrix` command)")
     if saved_ids is not None:
         cases = [c for c in cases if c["id"] in saved_ids]
     if args.only:
         cases = [c for c in cases if c["id"] in args.only]
+    if not cases and not retry:
+        raise SystemExit("the selection leaves no case to submit; refusing to save an empty run")
     if retry:
         cases = [c for c in cases if not sim_common.report_usable(run_dir / c["id"] / "report.json")]
         say(f"retrying {len(cases)} case(s) without a usable report")
@@ -708,12 +729,15 @@ def cmd_record(args) -> int:
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir,
                                 evidence_store.manifest_path(SLUG, record_id)))
     planned = build_matrix(man)
-    declared_gone = undeclared_cases(meta.get("cases", []), man)
+    ids_declared = declared_ids(meta)
+    if ids_declared is not None and not ids_declared:
+        raise SystemExit("refusing to record: the run declared no cases (an empty saved selection is not the whole matrix)")
+    declared_gone = undeclared_cases(ids_declared or [], man)
     if declared_gone:
         raise SystemExit(f"refusing to record: the run declared case(s) the manifest no longer builds: {declared_gone}; restore the manifest this run was submitted under")
     # The cases this run saved at submission are the experiment: a case added to the manifest
     # since, or left out by --only, is planned coverage, not part of this run's grading.
-    saved_ids = set(meta["cases"]) if meta.get("cases") else None
+    saved_ids = set(ids_declared) if ids_declared is not None else None
     matrix = [c for c in planned if saved_ids is None or c["id"] in saved_ids]
     # Every case that left evidence (a report, a deck or a request) needs the complete verified
     # deck/request pair before anything is graded or written; only a case with none of them is
@@ -721,6 +745,19 @@ def cmd_record(args) -> int:
     incomplete = incomplete_cases(matrix, run_dir)
     if incomplete:
         raise SystemExit(f"refusing to record: case(s) with a report or a prepared input but no complete deck/request pair, nothing published: {incomplete}")
+    # The request names the corner the fleet ran; grading takes its supply from today's manifest,
+    # so a prepared request that disagrees (either mode) must refuse rather than publish at the
+    # wrong voltage. The request does not depend on the deck source, so this holds live-build too.
+    bad_req = {}
+    for c in matrix:
+        if (run_dir / c["id"] / "request.json").is_file():
+            req_now = request_for(man, c)
+            req_now.get("batch", {}).pop("capacity_wait_s", None)
+            why = prepared_mismatch(run_dir / c["id"], None, req_now)
+            if why:
+                bad_req[c["id"]] = why
+    if bad_req:
+        raise SystemExit(f"refusing to record: prepared requests disagree with the manifest's corner and settings, nothing published: {bad_req}")
     if snap:
         pts0 = man["reassert_diagnosis"]["points"]
         bad = {}

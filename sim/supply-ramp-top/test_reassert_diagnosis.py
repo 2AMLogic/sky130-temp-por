@@ -45,6 +45,39 @@ class MatrixTest(unittest.TestCase):
         self.assertIn(rd.camp.DUT_NETLIST.read_text().split("\n", 1)[1].split(".end")[0][:200], text)
 
 
+class SelectionTest(unittest.TestCase):
+    """Review findings on PR #705: declared ids, prepared-request corner, empty selection."""
+
+    def test_declared_ids_is_union_of_initial_and_retry_cases(self):
+        saved = {"cases": ["a", "b"], "retries": [{"cases": ["b", "c"]}, {"cases": ["d"]}]}
+        self.assertEqual(rd.declared_ids(saved), ["a", "b", "c", "d"])
+
+    def test_declared_ids_empty_list_is_not_legacy(self):
+        self.assertEqual(rd.declared_ids({"cases": []}), [])
+        self.assertIsNone(rd.declared_ids({}))
+
+    def test_retry_accepts_an_extension_case_in_only(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        ids = [c["id"] for c in rd.build_matrix(man)]
+        saved = {"cases": ids[:1], "retries": [{"cases": ids[1:2]}], "source_record": "src"}
+        snap, got = rd.retry_selection(saved, None, [ids[1]], "src")
+        self.assertEqual(got, ids[:2])
+
+    def test_prepared_request_with_other_supply_is_refused(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        case = rd.build_matrix(man)[0]
+        req = rd.request_for(man, case)
+        req.get("batch", {}).pop("capacity_wait_s", None)
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            other = json.loads(json.dumps(req))
+            other["corners"]["supply_v"]["vset"] = [req["corners"]["supply_v"]["vset"][0] + 0.66]
+            (d / "request.json").write_text(json.dumps(other))
+            self.assertIsNotNone(rd.prepared_mismatch(d, None, req))
+            (d / "request.json").write_text(json.dumps(req))
+            self.assertIsNone(rd.prepared_mismatch(d, None, req))
+
+
 class VerdictTest(unittest.TestCase):
     def test_artifact(self):
         runs = [run("b", "exact", physical=False, n_re=1), run("t7", "solver", t_rel=3.0e-3), run("rt", "solver", t_rel=3.05e-3),
