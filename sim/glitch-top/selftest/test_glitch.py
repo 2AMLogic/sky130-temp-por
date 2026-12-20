@@ -833,7 +833,7 @@ class LikeForLike(unittest.TestCase):
                           mock.patch.object(rg, "source_state", return_value=self.GI), mock.patch.object(rg, "analyze_request", side_effect=an),
                           mock.patch.object(rg, "archived_netlists", return_value=archived),
                           mock.patch.object(rg.evidence_store, "stage_dir_for", side_effect=lambda bench, rid: td / "stage" / rid),
-                          mock.patch.object(rg.evidence_store, "preflight_or_exit"),
+                          mock.patch.object(rg.evidence_store, "preflight_or_exit"), _no_host_pdk(),
                           contextlib.redirect_stdout(io.StringIO())]:
                     stack.enter_context(p)
                 return rg.cmd_record(ns)
