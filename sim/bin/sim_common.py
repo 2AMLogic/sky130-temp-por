@@ -147,6 +147,7 @@ import gzip
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -1080,7 +1081,11 @@ def report_interrupted(rp: Path) -> bool:
     wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried."""
     if not report_usable(rp):
         return False
-    rep = json.loads(rp.read_text())
+    return report_dict_interrupted(json.loads(rp.read_text()))
+
+
+def report_dict_interrupted(rep: dict) -> bool:
+    """`report_interrupted`'s criteria applied to an already-parsed, usable klt report."""
     if body_poll_timeout(rep):
         return False  # an exhausted poll budget is not klt's word that the grace elapsed: the job is still outstanding
     if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
@@ -1126,6 +1131,11 @@ NOT_SUBMITTED = "NOT SUBMITTED / no report"
 #: when klt returned, `{"outcome": "client_timeout", "timeout_s": N}` when the client gave up waiting.  A timeout leaves
 #: no `report.json`, which on its own reads as "never submitted"; this record is what tells the two apart.
 SUBMISSION_NAME = "submission.json"
+#: A replayed outcome's structured ``error.code`` where its reconstructed report/stderr cannot carry it verbatim (``assemble``).
+ERROR_CODE_NAME = "error-code.json"
+# an `assemble`d outcome's source identity: beside the current report, and (renamed) inside the attemptN/ it is archived to
+CURRENT_MARK = "current-imported-from.txt"
+IMPORT_MARK = "imported-from.txt"
 CLIENT_TIMEOUT = "CLIENT TIMEOUT"
 #: `{"outcome": "submitting"}` is written BEFORE klt is invoked and replaced when klt returns or times out.  Finding it
 #: with no report means the client was interrupted (or is still waiting) inside the call: a worker may have run.
@@ -1211,7 +1221,12 @@ def _error_code(d: Path) -> str | None:
         err = body.get("error") if isinstance(body, dict) else None
         if isinstance(err, dict) and isinstance(err.get("code"), str):
             return err["code"]
-    return None
+    f = d / ERROR_CODE_NAME  # a replayed outcome's recorded code, when the reconstructed files cannot hold the envelope
+    try:
+        body = json.loads(f.read_text()) if f.is_file() else None
+    except json.JSONDecodeError:
+        body = None
+    return body["code"] if isinstance(body, dict) and isinstance(body.get("code"), str) else None
 
 
 def _submission_record(d: Path) -> dict | None:
@@ -1276,6 +1291,12 @@ def attempt_message(ad: Path) -> str:
                 "whether a worker ran is not established")
     if sub and sub.get("outcome") == "submitting" and not (ad / "report.json").is_file():
         return f"{SUBMIT_UNRESOLVED}: klt was launched and never recorded a result; whether a worker ran is not established"
+    if (sub and sub.get("outcome") == "returned" and not (ad / "report.json").is_file()
+            and not (ad / "job.json").is_file() and _error_code(ad) != "batch_no_capacity"):
+        # the same attempted-but-unpublished wording `request_failure` gives the live request, so archiving it (or
+        # replaying a record that quotes it) keeps the exit code and the unknown execution status
+        return (f"{SUBMIT_UNRESOLVED}: klt returned exit {sub.get('exit')} but no result was published; "
+                "whether a worker ran is not established")
     for name in ("report.json", "klt.stderr"):
         f = ad / name
         if not f.is_file():
@@ -1301,6 +1322,15 @@ def attempt_messages(d: Path, run_dir: Path, repo_root: Path, cap: int = 400) ->
         return (int(n) if n.isdigit() else 0, p.name)
 
     return [scrub(attempt_message(ad), run_dir, repo_root)[:cap] for ad in sorted(d.glob("attempt*"), key=order)]
+
+
+def attempt_error_codes(d: Path) -> list[str | None]:
+    """The structured ``error.code`` of each ``attemptN/`` under ``d``, in `attempt_messages` order (None: klt printed none)."""
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    return [_error_code(ad) for ad in sorted(d.glob("attempt*"), key=order)]
 
 
 def refused_attempt_count(d: Path) -> int:
@@ -1486,14 +1516,40 @@ def _archive_attempt(d: Path, keep_receipt: bool = False) -> Path | None:
     reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.  Returns the attempt
     directory, or None when there was nothing to archive.
     """
-    names = [n for n in ("report.json", "klt.stderr", "job.json", SUBMISSION_NAME) if (d / n).is_file() and not (keep_receipt and n == "job.json")]
+    names = [n for n in ("report.json", "klt.stderr", "job.json", SUBMISSION_NAME, ERROR_CODE_NAME)
+             if (d / n).is_file() and not (keep_receipt and n == "job.json")]
     if not names:
         return None
     ad = _next_attempt(d)
     ad.mkdir()
-    for name in names:
-        shutil.move(str(d / name), str(ad / name))
+    try:
+        for name in names:  # the replayed code and the occurrence mark are the archived outcome's own: the next attempt must not read them
+            shutil.move(str(d / name), str(ad / name))
+        if (d / CURRENT_MARK).is_file():
+            shutil.move(str(d / CURRENT_MARK), str(ad / IMPORT_MARK))
+    except BaseException:
+        _unarchive_attempt(d, ad)  # a half-done archive leaves the previous outcome exactly where it was
+        raise
     return ad
+
+
+def _unarchive_attempt(d: Path, ad: Path) -> None:
+    """Undo `_archive_attempt`: put every file of `ad` back as d's current outcome and drop the empty attempt directory.
+
+    Best effort per file (a failure here must not mask the error being handled); an item that cannot be moved back
+    stays in `ad`, still reachable as the attempt it was archived into.
+    """
+    for src in sorted(ad.iterdir()):
+        dst = d / (CURRENT_MARK if src.name == IMPORT_MARK else src.name)
+        try:
+            if not dst.exists():
+                shutil.move(str(src), str(dst))
+        except OSError:
+            pass
+    try:
+        ad.rmdir()
+    except OSError:
+        pass
 
 
 def archive_interrupted(d: Path, status: dict) -> Path:
@@ -1602,7 +1658,8 @@ def _write_atomic(path: Path, text: str) -> None:
 
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                    files: dict[str, str] | None = None, submit_only: bool = False, return_client_timeout: bool = False, *,
+                    files: dict[str, str] | None = None, submit_only: bool = False,
+                    return_client_timeout: bool = False, on_locked=None, *,
                     before_launch=None, on_not_started=None, keep_answer_on_write_error: bool = False) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
@@ -1644,23 +1701,50 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     A receipt file (`klt.stderr`, `job.json`, `report.json`) that cannot be written raises its `OSError`, as it always has, so the
     caller sees the failure.  With `keep_answer_on_write_error` the error is instead returned as `res["write_errors"]` together with
     the fleet's answer, for a caller that records the attempt from that answer itself (the brownout ledger).
+
+    `on_locked()`, when given, runs once the submit lock is held AND the request has been durably prepared (the previous
+    attempt archived, `request.json` written), immediately before klt is invoked: a caller that records "this request was
+    submitted" in its own metadata does it there.  A refused lock (`SubmitInFlight`) or a preparation failure (an archive
+    or write that raises) therefore leaves that metadata describing the attempt that actually holds the directory, never a
+    request that was not put in place.  A raising callback stops the submit before klt runs.
     """
     with submit_lock(d):
         return _submit_prepared_locked(d, netlist, request, submit_msg, done_label, files, submit_only, before_launch, on_not_started,
-                                       keep_answer_on_write_error, return_client_timeout)
+                                       keep_answer_on_write_error, return_client_timeout, on_locked)
 
 
 def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
                             files: dict[str, str] | None, submit_only: bool, before_launch, on_not_started,
-                            keep_answer_on_write_error: bool, return_client_timeout: bool) -> dict:
-    _archive_attempt(d)
-    if netlist is not None:
-        (d / "netlist.spice").write_text(netlist)
-    for rel, text in (files or {}).items():
-        unit_file = d / rel
-        unit_file.parent.mkdir(parents=True, exist_ok=True)
-        unit_file.write_text(text)
-    (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+                            keep_answer_on_write_error: bool, return_client_timeout: bool, on_locked=None) -> dict:
+    # the files this preparation replaces, so a failure part-way leaves the previous attempt as it was: its report, receipt
+    # AND the deck/request it ran, never a new deck beside the old job's request.  They are read BEFORE anything is
+    # archived: an unreadable deck then fails with the previous attempt (receipt included) still in place.
+    targets = ([d / "netlist.spice"] if netlist is not None else []) + [d / rel for rel in (files or {})] + [d / "request.json"]
+    before = {t: (t.read_bytes() if t.is_file() else None) for t in targets}
+    ad = None
+    try:
+        ad = _archive_attempt(d)
+        if netlist is not None:
+            (d / "netlist.spice").write_text(netlist)
+        for rel, text in (files or {}).items():
+            unit_file = d / rel
+            unit_file.parent.mkdir(parents=True, exist_ok=True)
+            unit_file.write_text(text)
+        _write_atomic(d / "request.json", json.dumps(request, indent=2) + "\n")
+        if on_locked is not None:
+            on_locked()
+    except BaseException:
+        for t, data in before.items():
+            try:
+                if data is None:
+                    t.unlink(missing_ok=True)
+                else:
+                    _write_atomic(t, data.decode()) if t.name == "request.json" else t.write_bytes(data)
+            except OSError:
+                pass  # e.g. the read-only file that made the preparation fail: its content was never changed
+        if ad is not None:
+            _unarchive_attempt(d, ad)
+        raise
     (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "submitting"}, indent=2) + "\n")
     cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "-o", str(d / "out"), "--format", "json"]
     if submit_only:
@@ -1749,7 +1833,7 @@ def _late_report_dir(d: Path, job_id: str) -> Path:
     return ad
 
 
-def attach_submitted(d: Path, job_id: str, guard=None, keep_report: bool = False) -> dict:
+def attach_submitted(d: Path, job_id: str, guard=None, keep_report: bool = False, *, locked: bool = False) -> dict:
     """Collect a `--submit-only` job of `d/request.json`: `klt sim --attach JOB_ID`, which never re-launches.
 
     Waits for the job (bounded by the request's own `batch.poll_timeout_s`) and writes its report as
@@ -1763,9 +1847,13 @@ def attach_submitted(d: Path, job_id: str, guard=None, keep_report: bool = False
     (`report_text`; never part of the default result): a caller records the attach from that body, never from a re-read of `d/report.json`, which a retry may archive once the guard is
     released.  `guard`, when given, returns a context
     manager that serialises the check and the write with the other writers of the job directory (the campaign passes the job's reservation).
+
+    `locked=True` means the caller already holds `submit_lock(d)` (an `flock` is not re-entrant across file
+    descriptors, so taking it again would refuse the caller's own lock): the caller took ownership before it
+    changed anything in `d`, and the attach runs under that ownership.  The receipt check above still applies.
     """
     guard = guard or contextlib.nullcontext
-    with submit_lock(d):
+    with (contextlib.nullcontext() if locked else submit_lock(d)):
         with guard():
             if not holds_receipt_of(d, job_id):
                 say(f"[attach] {d.name}: fleet job {job_id} is no longer this directory's attempt; not attached")
@@ -1811,16 +1899,19 @@ def submit_request(
     request: dict,
     label: str,
     points: int,
+    on_locked=None,
 ) -> dict:
     """Write netlist.spice + request.json under run_dir/variant/rate_tag and run `klt sim --backend batch`.
 
     `label` is the text after the rate tag in the [submit] log line (e.g. ""
-    or " (axis)"); `points` is the caller's own point count.
+    or " (axis)"); `points` is the caller's own point count.  `on_locked` is
+    `submit_prepared`'s hook, called once the request directory's lock is held.
     """
     tag = rate_tag(rate)
     res = submit_prepared(
         run_dir / variant_name / tag, netlist, request,
         f"{variant_name} {tag}{label}: {points} points -> batch fleet", f"{variant_name} {tag}",
+        on_locked=on_locked,
     )
     return {"variant": variant_name, "rate": rate, "tag": tag, **res}
 
@@ -2383,6 +2474,170 @@ def load_wave(path: Path) -> dict[str, list[float]]:
             except (TypeError, ValueError) as e:
                 raise ValueError(f"malformed waveform row {i}: non-numeric value {x!r} for {n}") from e
     return cols
+
+
+def write_raw_fixture(path: Path, cols: dict) -> None:
+    """Write a synthetic waveform as an ngspice ASCII rawfile (``set filetype=ascii`` + ``write``).
+
+    The twin of ``write_wave_fixture`` for the streaming reader: ``cols`` is ``{name: samples}``
+    with the scale (``time``) first; every value is written with ``repr`` so the reader recovers
+    the exact double.  Point indices are right-aligned as ngspice prints them.
+    """
+    names = list(cols)
+    n = len(cols[names[0]])
+    width = max(2, len(str(max(n - 1, 0))))
+    lines = ["Title: synthetic rawfile", "Plotname: Transient Analysis", "Flags: real",
+             f"No. Variables: {len(names)}", f"No. Points: {n}", "Variables:"]
+    lines += [f"\t{i}\t{nm}\t{'time' if i == 0 else 'voltage'}" for i, nm in enumerate(names)]
+    lines.append("Values:")
+    for k in range(n):
+        lines.append(f"{k:>{width}}\t{cols[names[0]][k]!r}")
+        lines += [f"\t{cols[nm][k]!r}" for nm in names[1:]]
+        lines.append("")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+
+
+_RAW_HEADER_LINE_MAX = 1 << 20  # a header line longer than this is not an ngspice header
+
+
+def _scan_raw_header(fh, hasher=None) -> tuple[list[str], int, int | None]:
+    """Parse an open rawfile's header once: ``(names, npts, body offset)``; the offset is None when the file has no ``Values:`` line.
+
+    Reads line by line (each bounded), so a file with no ``Values:`` line stops at EOF having
+    buffered one line at a time, and returns the byte offset just past the ``Values:`` line
+    (LF or CRLF) -- where the body starts.  ``hasher`` is fed every byte consumed.
+    """
+    nvars = npts = None
+    names: list[str] = []
+    in_vars = False
+    offset = 0
+    found = False
+    while True:
+        raw = fh.readline(_RAW_HEADER_LINE_MAX)
+        if not raw:
+            break
+        offset += len(raw)
+        if hasher is not None:
+            hasher.update(raw)
+        line = raw.decode("ascii", "replace").strip()
+        if in_vars:
+            if not line:
+                continue
+            fields = line.split("\t")
+            if len(fields) < 3:
+                in_vars = False
+            else:
+                names.append(fields[1].lower())
+                continue
+        if line.startswith("No. Variables:"):
+            nvars = int(line.split(":", 1)[1])
+        elif line.startswith("No. Points:"):
+            npts = int(line.split(":", 1)[1])
+        elif line == "Variables:":
+            in_vars = True
+        elif line == "Values:":
+            found = True
+            break
+    if not nvars or npts is None or len(names) != nvars:
+        raise ValueError(f"malformed rawfile header: {len(names)} variable names for No. Variables {nvars}, No. Points {npts}")
+    return names, npts, (offset if found else None)
+
+
+def raw_header(path: Path) -> tuple[list[str], int]:
+    """Header of an ngspice ASCII rawfile: ``(lowercased variable names, declared point count)``.
+
+    The first variable is the scale (``time`` for a transient).  Raises ValueError when the
+    header carries no ``No. Variables``, ``No. Points``, ``Variables`` or ``Values`` card, or
+    declares no variables.  LF and CRLF line endings are both accepted.
+    """
+    with open(path, "rb") as fh:
+        names, npts, _ = _scan_raw_header(fh)
+    return names, npts
+
+
+def iter_raw_batches(path: Path, batch_points: int = 2048, hasher=None, columns=None):
+    """Stream an ngspice ASCII rawfile's ``Values:`` section as flat row-major batches.
+
+    Yields ``(n_points, values)`` with ``len(values) == n_points * n_columns``; memory is
+    bounded by one batch however large the file (a multi-gigabyte rawfile klt refused to
+    convert).  Without ``columns`` every value line is parsed with ``float``, so a
+    non-numeric token raises ValueError with the wording ``load_wave`` uses and a non-finite
+    sample raises ValueError with the wording ``validate_wave`` uses -- the two things that
+    make a JSON waveform ungradeable; a point with fewer than ``No. Variables`` values is
+    refused wherever it sits, inside a batch already yielded or not.  ``columns`` (variable
+    indices; the scale is always kept) restricts what is parsed and returned, for a reader
+    that no longer needs to validate.  ``hasher`` (a ``hashlib`` object) is fed the file's
+    bytes as they are read.
+    """
+    with open(path, "rb") as fh:
+        names, _, body = _scan_raw_header(fh, hasher)  # one bounded header parse; the body streams from its offset
+        if body is None:
+            raise ValueError("malformed rawfile: no Values section")
+        nv = len(names)
+        keep = list(range(nv)) if columns is None else [0, *sorted({int(c) for c in columns if 0 < int(c) < nv})]
+        keepset = set(keep)
+        full = columns is None
+        pending = b""
+        batch: list[float] = []
+        n = 0            # complete points in `batch`
+        pos = 0          # the column the next value line belongs to (0: a point's first line)
+        counted = 0      # points yielded so far (for the error wording)
+        while True:
+            chunk = fh.read(64 << 20)
+            if hasher is not None:
+                hasher.update(chunk)
+            data = pending + chunk if chunk else pending
+            if chunk:
+                cut = data.rfind(b"\n")
+                if cut < 0:
+                    pending = data
+                    continue
+                pending = data[cut + 1:]
+                lines = data[:cut].split(b"\n")
+            else:
+                lines = data.split(b"\n") if data else []
+            for ln in lines:
+                if ln.endswith(b"\r"):  # CRLF rawfile
+                    ln = ln[:-1]
+                if not ln:
+                    continue
+                if ln[0:1] == b"\t":
+                    col = pos
+                    pos += 1
+                    if col >= nv:
+                        raise ValueError(f"malformed waveform row {counted + n}: more than {nv} values")
+                    if col == 0:
+                        raise ValueError(f"malformed waveform row {counted + n}: a point does not start with the scale {names[0]}")
+                else:
+                    if pos:  # the previous point ended short: a row of the wrong length, wherever it sits in a batch
+                        raise ValueError(f"malformed waveform row {counted + n}: {pos} value(s) for {nv} variables")
+                    _, sep, val = ln.rpartition(b"\t")
+                    if not sep:
+                        raise ValueError(f"malformed waveform row {counted + n}: non-numeric value {ln!r} for {names[0]}")
+                    ln = val
+                    col, pos = 0, 1  # the first line holds the scale; the next value line is column 1
+                if col in keepset:
+                    try:
+                        x = float(ln)
+                    except ValueError:
+                        raise ValueError(f"malformed waveform row {counted + n}: non-numeric value {ln.strip()!r} for {names[col]}") from None
+                    if full and not math.isfinite(x):  # every spelling, and an overflowing exponent too (`1e999`)
+                        raise ValueError(f"invalid input: non-finite or non-numeric sample {x!r} in {names[col]} at index {counted + n}")
+                    batch.append(x)
+                if pos == nv:
+                    n += 1
+                    pos = 0
+                    if n == batch_points:
+                        yield n, batch
+                        counted += n
+                        batch, n = [], 0
+            if not chunk:
+                break
+    if n or pos:
+        if pos or len(batch) != n * len(keep):
+            raise ValueError(f"malformed waveform: {len(batch)} values for {n} points of {nv} variables")
+        yield n, batch
 
 
 # --------------------------------------------------------------------------

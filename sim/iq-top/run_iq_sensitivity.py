@@ -20,14 +20,19 @@ Stages:  run | record | selftest-free unit tests live in test_solver_sensitivity
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import gzip
 import hashlib
 import json
 import math
 import os
+import re
+import shutil
+import tempfile
 import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -570,31 +575,52 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict, *, corner
         if rep is None:
             continue
         for c in rep["corners"]:
-            wp_str = (c.get("artifacts") or {}).get("waveform")
-            if not wp_str:
-                continue
-            wp = Path(wp_str)
-            if not wp.is_file():
-                continue
+            art = c.get("artifacts") or {}
+            wp = Path(art["waveform"]) if art.get("waveform") else None
+            is_raw = False
+            if wp is None or not wp.is_file():
+                # a rawfile klt refused to convert (waveform_max_bytes) is the only waveform such a corner has: it is
+                # checked from the rawfile itself, never skipped (a maximum graded from it needs its own check)
+                wp = Path(art["raw"]) if art.get("raw") else None
+                if wp is None or not wp.is_file():
+                    continue
+                is_raw = True
             cid = rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
             if corner_id is not None and cid != corner_id:
                 continue
             vf = c["supply_v"]["vset"]
             iq_meas = next((m.get("value") for m in c.get("measurements", []) if m.get("name") == "iq_trail_neg"), None)
-            prio = 0 if cid == NOMINAL_CID else 1
-            candidates.append((prio, cid, vf, wp, iq_meas))
+            prio = (0 if cid == NOMINAL_CID else 1) + (2 if is_raw else 0)  # a streamed rawfile is the slower read: after waveforms
+            candidates.append((prio, cid, vf, wp, iq_meas, is_raw, d))
     best_non_ok = None
-    for _, cid, vf, wp, iq_meas in sorted(candidates, key=lambda x: (x[0], x[1])):
-        try:
-            wave = qc.load_wave(wp)
-        except (ValueError, OSError, EOFError):
-            continue
-        g = qc.grade(wave, STATE, vf, man)
-        if g.get("status") == "nonconverged" or g.get("invalid_input"):
-            continue
-        t = wave["time"]
-        ibvdd = wave[qc.TOTAL_VEC]
-        pairs = [(ti, -ii) for ti, ii in zip(t, ibvdd) if tw[0] <= ti <= tw[1]]
+    for _, cid, vf, wp, iq_meas, is_raw, d in sorted(candidates, key=lambda x: (x[0], x[1])):
+        if is_raw:
+            try:
+                g = rc.grade_raw_cached(wp, d.parent / "grade-cache", cid, STATE, vf, man)
+                g.pop("_reduced", None)
+            except (ValueError, OSError, EOFError):
+                continue
+            if g.get("status") == "nonconverged" or g.get("invalid_input"):
+                continue
+            # independent of the grader's accumulators: a plain trapezoid of -i(BVDD) over the trailing window
+            try:
+                names, _ = sim_common.raw_header(wp)
+                if qc.TOTAL_VEC not in names:
+                    continue
+                col = names.index(qc.TOTAL_VEC)
+                pairs = [(row[0], -row[1]) for n, vals in sim_common.iter_raw_batches(wp, columns=[col])
+                         for row in (vals[k * 2:k * 2 + 2] for k in range(n)) if tw[0] <= row[0] <= tw[1]]
+            except (ValueError, OSError, EOFError):
+                continue
+        else:
+            try:
+                wave = qc.load_wave(wp)
+            except (ValueError, OSError, EOFError):
+                continue
+            g = qc.grade(wave, STATE, vf, man)
+            if g.get("status") == "nonconverged" or g.get("invalid_input"):
+                continue
+            pairs = [(ti, -ii) for ti, ii in zip(wave["time"], wave[qc.TOTAL_VEC]) if tw[0] <= ti <= tw[1]]
         if len(pairs) < 2:
             continue
         area = sum((pairs[i + 1][0] - pairs[i][0]) * (pairs[i + 1][1] + pairs[i][1]) / 2.0 for i in range(len(pairs) - 1))
@@ -603,6 +629,7 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict, *, corner
         rec_out = {
             "variant": variant,
             "corner_id": cid,
+            "source": "rawfile" if is_raw else "waveform",
             "status": g["status"],
             "window_s": list(tw),
             "samples": len(pairs),
@@ -651,22 +678,55 @@ def submitted_manifest(run_dir: Path, meta: dict) -> str:
     raise SystemExit(f"Cannot grade this run: restore the submitted experiment.json (sha256 {expected}) to {snapshot}")
 
 
-def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict) -> None:
+def retained_hashes(meta: dict, variant: str) -> dict:
+    """The deck/request hashes a run holds for ``variant``: those of the splits it collected (`hashes`) and the inputs
+    of the splits it only expects (`expected_hashes`, e.g. a partial assembled run's uncollected splits)."""
+    held = {**(meta.get("expected_hashes") or {}), **(meta.get("hashes") or {})}
+    return {k: v for k, v in held.items() if k == variant or k.startswith(variant + "/")}
+
+
+def selected_keys(meta: dict) -> set[str]:
+    """The requests a run was submitted or assembled FOR (its original selection), independent of the inputs it retains.
+
+    A partial assembly retains the hashes of the splits it left out (to validate a later import), so `retained_hashes`
+    cannot say which splits a retry may submit.  Runs predating `submission_keys` fall back to what they held: an
+    assembled run's collected splits, any other run's collected and planned ones."""
+    if meta.get("submission_keys") is not None:
+        return set(meta["submission_keys"])
+    held = meta.get("hashes") or {}
+    return set(held) if meta.get("assembled") else {*held, *(meta.get("expected_hashes") or {})}
+
+
+def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict, wait_now: int | None = None,
+                       keys: set[str] | None = None) -> None:
     """Check all original inputs before changing any hash or submitting any retry.
 
     A retry may split a whole grid or change the fleet wait. Recreate each saved request
     with its original process axis and a recorded wait to compare the simulation inputs.
+    ``keys`` names the requests being retried: an assembled run is checked per selected split against that split's own
+    retained hashes (including one only in `expected_hashes`), whatever wait the run's other splits were made with.
     """
     if sha256(rc.dut_source_text()) != meta["dut_sha256"]:
         raise SystemExit("retry DUT differs from the original campaign")
     waits = {meta.get("capacity_wait_s", 0)}
     waits.update(r["capacity_wait_s"] for r in meta.get("retries", []))
+    assembled = bool(meta.get("assembled"))
     for n, deck in decks.items():
-        saved = variant_hashes(meta, n)
+        saved = retained_hashes(meta, n)
         if {h["deck_sha256"] for h in saved.values()} != {sha256(deck)}:
             raise SystemExit(f"{n}: regenerated deck does not match the original campaign")
         for key, h in saved.items():
+            if assembled and keys is not None and key not in keys:
+                continue  # an assembled run's unselected splits are not submitted
             proc = None if key == n else key.removeprefix(f"{n}/split-")
+            if assembled:
+                # replayed against its recorded request hashes (`expected_hashes`): the selected split is retried with
+                # exactly the request it recorded -- a retry at another wait would store a job under a request the
+                # replay cannot validate, and a split whose recorded wait is not the run's campaign-wide one must work
+                if request_hash(build_variant_request(man, wait_now, proc, n)) != h["request_sha256"]:
+                    raise SystemExit(f"{key}: --wait-for-capacity {wait_now} (or the regenerated request) differs from the request "
+                                     "this assembled split recorded; retry with the recorded wait")
+                continue
             if not any(request_hash(build_variant_request(man, wait, proc, n)) == h["request_sha256"] for wait in waits):
                 raise SystemExit(f"{key}: regenerated request does not match the original campaign")
 
@@ -748,6 +808,16 @@ def record_input_errors(run_dir: Path, meta: dict, man: dict, per_fresh: dict) -
 
 
 def cmd_run(args) -> int:
+    """Submit (or, with ``--retry-failed``, re-submit) a campaign's requests.
+
+    The campaign's run directory is owned (``sim_common.run_lock``) from work selection through the publication of
+    ``run.json``: an overlapping `run --retry-failed` on the same run ID would otherwise read the same metadata and the
+    later write would drop what the earlier one recorded.  The lock is an OS `flock`, so it dies with its holder."""
+    with contextlib.ExitStack() as locks:
+        return _run(args, locks)
+
+
+def _run(args, locks: contextlib.ExitStack) -> int:
     if args.retry_failed and not args.run_id:
         raise SystemExit("--retry-failed continues an existing run: pass --run-id <the run to retry>")
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
@@ -771,6 +841,10 @@ def cmd_run(args) -> int:
     pick_dut()  # validate before the run ID is reserved
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, gi["sha"], reuse="require" if args.retry_failed else None)
+    try:
+        locks.enter_context(sim_common.run_lock(run_dir))  # before run.json is read for the retry selection
+    except sim_common.SubmitInFlight as err:
+        raise SystemExit(f"{run_dir.name}: {err}; nothing was changed") from None
     dut_source = pick_dut()
     meta_path = run_dir / "run.json"
     previous = json.loads(meta_path.read_text()) if args.retry_failed else {}
@@ -787,10 +861,22 @@ def cmd_run(args) -> int:
     tag = sim_common.rate_tag(rate)
     work: dict[tuple[str, str | None], dict] = {}
     for n in names:
+        if args.retry_failed \
+                and (previous.get("submission_keys") is not None or previous.get("assembled")) \
+                and not any(k == n or k.startswith(f"{n}/") for k in selected_keys(previous)):
+            continue  # a variant the run was never submitted or assembled for (a partial assembly lists every variant);
+            # an explicit --variant narrows the saved selection, it does not extend it
         # A whole-grid campaign can have been converted to splits for just this variant.
-        saved_processes = [key.removeprefix(f"{n}/split-") for key in variant_hashes(previous, n) if key != n]
-        if args.split_process:
-            processes = args.process or man["corners"]["process"]
+        saved_processes = [key.removeprefix(f"{n}/split-") for key in selected_keys(previous)
+                           if key != n and key.startswith(f"{n}/split-")]
+        # The original whole-grid key stays in the saved selection after a first conversion, so an explicit
+        # --split-process may keep converting the remaining requested processes in stages.
+        whole_grid_saved = args.retry_failed and n in selected_keys(previous)
+        if args.split_process and (whole_grid_saved or not (args.retry_failed and saved_processes)):
+            processes = args.process or man["corners"]["process"]  # intentional whole-grid conversion
+        elif args.retry_failed and saved_processes:
+            # --process narrows the saved (variant, process) pairs; it never adds a split the run was not made for
+            processes = [p for p in saved_processes if not args.process or p in args.process]
         elif saved_processes or previous.get("split_process"):
             processes = args.process or saved_processes or man["corners"]["process"]
         elif args.process:
@@ -815,7 +901,7 @@ def cmd_run(args) -> int:
         for (_, pr), request in work.items():
             verify_physical_start_inputs(decks[PHYSICAL_START], request, pr, man, control)
     if args.retry_failed:
-        check_retry_inputs(previous, decks, man)
+        check_retry_inputs(previous, decks, man, args.wait_for_capacity, {request_key(n, pr) for n, pr in work})
     meta = previous if args.retry_failed else {
         "run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "variants": names, "capacity_wait_s": args.wait_for_capacity,
         "split_process": args.split_process, "klt_client": sim_common.klt_version(),
@@ -823,18 +909,53 @@ def cmd_run(args) -> int:
         "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(manifest)}
     if not args.retry_failed:
         (run_dir / "experiment.json").write_text(manifest)
-    meta.setdefault("hashes", {}).update({
-        request_key(n, pr): {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
-        for (n, pr), req in work.items()
-    })
+    # A request is recorded as submitted only once its split's submit lock is held (`on_locked`): a retry that cannot get
+    # the lock changes nothing in that split, so neither its planned hashes nor its submission time may describe it.
+    # The retry entry itself is written up front (history, and the marker an interrupted retry leaves), naming only the
+    # requests that acquired their lock; a refused one is listed under `refused`.
+    meta_lock = threading.Lock()
+    retry = None
     if args.retry_failed:
-        processes = list(dict.fromkeys(pr for _, pr in work))
         retry = {"at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
-                 "split_process": any(pr is not None for pr in processes), "processes": processes}
+                 "split_process": any(pr is not None for _, pr in work), "processes": [], "keys": []}
         retries = meta.setdefault("retries", [])
         retry_index = len(retries)
         retries.append(retry)
+    # The inputs every selected request is expected to carry are persisted BEFORE fan-out (`expected_hashes`, beside the
+    # `hashes` of the requests that actually ran): an interrupted run leaves its never-submitted splits -- explicit
+    # process subsets included -- recoverable by `--retry-failed`, which reads its selection and deck check from them.
+    # A key already held (collected, or expected by an earlier run) keeps its entry, so a retry that cannot get its split
+    # lock changes nothing for that split.
+    held = {**(meta.get("expected_hashes") or {}), **(meta.get("hashes") or {})}
+    planned = {request_key(n, pr): {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
+               for (n, pr), req in work.items() if request_key(n, pr) not in held}
+    if planned:
+        meta["expected_hashes"] = {**(meta.get("expected_hashes") or {}), **planned}
+    meta["submission_keys"] = sorted(selected_keys(meta) | {request_key(n, pr) for n, pr in work})
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+
+    def record_submit(n, pr, key, req) -> None:
+        # Staged: the change is applied to a copy, published atomically, and only then committed to the shared in-memory
+        # `meta`.  A publication that fails (ENOSPC) makes this split's preparation roll back, so a sibling's later write must
+        # never carry this split's hash, submission time or retry key (review of #711).
+        def apply(m: dict, r: dict | None) -> None:
+            m.setdefault("hashes", {})[key] = {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
+            # the request that actually ran is the split's one authoritative declaration: the plan keeps only work that
+            # never started, or a replay would find a retry at another wait contradicting its own planned hash
+            m.setdefault("expected_hashes", {})[key] = m["hashes"][key]
+            # this split's own submission time (its lock is held, the klt launch follows): never the campaign's or the
+            # retry's shared start, which predates every later submit (review of #711)
+            m.setdefault("submit_times", {})[key] = stamp
+            if r is not None:
+                r["keys"] = sorted({*r["keys"], key})
+                r["processes"] = list(dict.fromkeys([*r["processes"], pr]))
+
+        with meta_lock:
+            stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            staged = copy.deepcopy(meta)
+            apply(staged, staged["retries"][retry_index] if retry is not None else None)
+            sim_common._write_atomic(meta_path, json.dumps(staged, indent=2) + "\n")
+            apply(meta, retry)
 
     def one(item):
         n, pr = item
@@ -842,12 +963,27 @@ def cmd_run(args) -> int:
         req = work[item]
         corners = req["corners"]
         npts = len(corners["process"]) * len(corners["temperature_c"]) * len(corners["supply_v"]["vset"])
-        return sim_common.submit_request(f"{key}/{STATE}", rate, run_dir, decks[n], req, f" [{key}]", npts)
+        return sim_common.submit_request(f"{key}/{STATE}", rate, run_dir, decks[n], req, f" [{key}]", npts,
+                                         on_locked=lambda: record_submit(n, pr, key, req))
 
     results = sim_common.fan_out(one, work, args.jobs, label=lambda item: request_key(*item), tag="variant")
     meta = json.loads(meta_path.read_text())
     if args.retry_failed:
         meta["retries"][retry_index]["results"] = results
+        refused = sorted(request_key(n, pr) for n, pr in work if request_key(n, pr) not in retry["keys"])
+        if refused:
+            meta["retries"][retry_index]["refused"] = refused
+        asm = meta.get("assembled")
+        if asm:
+            # An assembled run's job map names the job each split was assembled from.  A retry replaced that split's current
+            # outcome (the assembled job stays in its archived attempt), so the map follows what the split's directory now
+            # holds: the job the retry got (its report's, else its launch receipt's), or none after a refusal -- never the
+            # superseded job, and never its submission time.
+            for (n, pr) in work:
+                if request_key(n, pr) not in retry["keys"]:
+                    continue  # its submit lock was refused: nothing in that split changed, the job map stays as it was
+                _follow_retry_in_job_map(asm, run_dir, run_dir / request_key(n, pr) / STATE / sim_common.rate_tag(rate),
+                                         request_key(n, pr), (meta.get("submit_times") or {}).get(request_key(n, pr)))
     else:
         meta["submit_results"] = results
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
@@ -855,7 +991,75 @@ def cmd_run(args) -> int:
     return 0
 
 
-def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict) -> dict:
+def _follow_retry_in_job_map(asm: dict, run_dir: Path, d: Path, key: str, retry_at: str | None) -> None:
+    """Make an assembled run's job map name what split ``key``'s directory holds after a retry: the job the retry got
+    (its report's, else its launch receipt's) with the retry's own submission time, or none after a refusal or a client
+    timeout -- never the superseded job and never its submission time.  A job the directory still holds is the one
+    already mapped (no submission happened, e.g. the submit lock was held) and keeps its time."""
+    rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
+    job = (((rep or {}).get("environment") or {}).get("remote") or {}).get("job_id") if rep else None
+    job = job or (sim_common.launch_receipt(d) or {}).get("job_id")
+    kept = job is not None and job == (asm.get("jobs") or {}).get(key)
+    asm.setdefault("jobs", {})[key] = job
+    asm.setdefault("submitted_utc", {})[key] = (asm.get("submitted_utc") or {}).get(key) if kept else (retry_at if job else None)
+    if not kept:  # the job's source record cites the job it imported: a retry's job (or none) is in no committed record
+        (asm.get("job_records") or {}).pop(key, None)
+
+
+def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
+    """Finish, in memory, the job-map update of a retry whose driver stopped after the split's directory changed.
+
+    A retry is written to `retries` before it submits and gets its `results` only after the batch, so one without
+    `results` may have left the split holding a newer attempt than the job map names.  The map is then derived from the
+    directory exactly as the batch would have, so the job and its submission time always come from the same attempt in
+    the record and in every replay of the run directory."""
+    asm = meta.get("assembled")
+    if not asm:
+        return meta
+    unfinished = any("results" not in r for r in meta.get("retries") or [])
+    if not unfinished and not asm.get("superseded"):
+        return meta  # every retry finished its job-map update and no replacement is pending: nothing to derive
+    tag = sim_common.rate_tag(json.loads(submitted_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
+    # An `assemble --add` interrupted before its replacement's receipt was durable leaves the job map naming the
+    # replacement while the split still holds the superseded job's receipt.  The map follows the receipt, with that
+    # job's own submission time (the pair `superseded` kept), exactly as `_splits_from_run` replays it.
+    for key, old in sorted((asm.get("superseded") or {}).items()):
+        d = run_dir / key / STATE / tag
+        if not d.is_dir():
+            continue
+        rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
+        held = ((((rep or {}).get("environment") or {}).get("remote") or {}).get("job_id")
+                or (sim_common.launch_receipt(d) or {}).get("job_id"))
+        if held and held == old.get("job_id"):
+            if (asm.get("jobs") or {}).get(key) != held:
+                asm["jobs"][key] = held
+                asm.setdefault("submitted_utc", {})[key] = old.get("submitted_utc")
+                jr = asm.setdefault("job_records", {})  # the superseded job's own source record goes back with it
+                if old.get("record_id"):
+                    jr[key] = old["record_id"]
+                else:
+                    jr.pop(key, None)
+        elif (not held and (asm.get("jobs") or {}).get(key) == old.get("job_id")
+              and any((d / n).is_file() for n in OUTCOME_FILES)):
+            # A source with no job (a client timeout, a capacity refusal) replaced the job this split held: its worker
+            # archived the job's receipt (history) and left the no-receipt outcome as the split's current one before the
+            # parent saved its results.  The map follows the directory: no job, and no submission time.
+            asm["jobs"][key] = None
+            asm.setdefault("submitted_utc", {})[key] = None
+            (asm.get("job_records") or {}).pop(key, None)
+    if not unfinished:
+        return meta
+    latest: dict[str, dict] = {}
+    for r in meta.get("retries") or []:
+        for key in r.get("keys") or []:
+            latest[key] = r
+    for key, r in sorted(latest.items()):
+        if "results" not in r and (run_dir / key / STATE / tag).is_dir():
+            _follow_retry_in_job_map(asm, run_dir, run_dir / key / STATE / tag, key, (meta.get("submit_times") or {}).get(key))
+    return meta
+
+
+def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=None) -> dict:
     """Same grading as the original campaign: run_iq_campaign.analyze_state over this variant's subtree.
 
     If the variant was resubmitted split by MOS corner (``<variant>/split-<proc>/``), each split is
@@ -866,7 +1070,7 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict) -> dict:
     splits = {pr: run_dir / n / f"split-{pr}" for pr in man["corners"]["process"] if (run_dir / n / f"split-{pr}").is_dir()}
     tr = traces.setdefault(n, {})
     if not splits and n != PHYSICAL_START:
-        res = rc.analyze_state(STATE, run_dir / n, man, tr)
+        res = rc.analyze_state(STATE, run_dir / n, man, tr, raw_check=raw_check)
         cw = _read_request_capacity_wait(run_dir / n / STATE / rate_tag)
         if cw is not None:
             res["requests"]["capacity_wait_s"] = cw
@@ -887,12 +1091,19 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict) -> dict:
             sub["corners"]["temperature_c"] = spec["temperature_c_by_process"][pr]
             initial_nodes = [term.split("=")[0] for term in spec["initial_conditions"].split()[1:]]
         split_dir = run_dir / n / f"split-{pr}"
-        res = rc.analyze_state(STATE, split_dir, sub, tr, initial_nodes=initial_nodes)
+        res = rc.analyze_state(STATE, split_dir, sub, tr, initial_nodes=initial_nodes, raw_check=raw_check)
         cw = _read_request_capacity_wait(split_dir / STATE / rate_tag)
         if cw is not None:
             res["requests"]["capacity_wait_s"] = cw
         pts.update(res["points"])
         reqs[pr] = res["requests"]
+        # which occurrence each refusal is (this run, this split, its attempt number), so a replay of the record and a
+        # replay of this run directory count one refusal once
+        ids, cur = _occurrence_ids(split_dir / STATE / rate_tag, f"{_run_identity(run_dir)}/{n}/split-{pr}")
+        if reqs[pr].get("failed_earlier_attempts"):
+            reqs[pr]["failed_earlier_attempt_ids"] = ids
+        if "outcome" in reqs[pr] or reqs[pr].get("state") == "interrupted":
+            reqs[pr]["outcome_id"] = cur
     full = {}
     for p, t, v in rc.grid(man):
         cid = rc.corner_id(p, t, v)
@@ -1002,6 +1213,10 @@ def _variant_source_label(n: str, rec: dict) -> str:
     cw = src.get("capacity_wait_s")
     cw_txt = f", wait={cw:g}s" if cw is not None else ""
     rt = src.get("retries") or []
+    if src.get("assembled_utc"):
+        subs = ", ".join(f"{p}={t or 'submission time not recorded'}" for p, t in (src.get("split_submitted_utc") or {}).items())
+        return (f"fleet run directory `{src.get('run_id', '-')}`{cw_txt}, assembled at {src['assembled_utc']} from jobs submitted earlier "
+                f"(nothing was submitted by the assembly); split submissions: {subs or 'none recorded'}")
     rt_txt = (f", started {src.get('started_utc')}, then {len(rt)} later submit(s) into the same run directory at "
               + ", ".join(f"{r.get('at_utc')} (wait={r.get('capacity_wait_s')}, processes={r.get('processes')})" for r in rt)) if rt else ""
     return f"fleet run directory `{src.get('run_id', '-')}`{cw_txt}{rt_txt}"
@@ -1068,6 +1283,9 @@ def dut_phrase(dut_source: dict | None, supersedes: str | None = None) -> str:
     if src.get("kind") == "committed-revision":
         cmp_txt = "; whether it equals the superseded record's circuit is established by the deck comparison, not assumed" if supersedes else ""
         return f"the DUT as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`, the revision selected with `--dut-revision`{cmp_txt})"
+    if src.get("kind") == "unrecorded-revision":
+        return (f"the DUT with sha256 `{src.get('sha256')}`, whose source revision was not recorded by the record it was recovered from "
+                "(the bytes are identified by that digest alone)")
     return "the current as-drawn DUT"
 
 
@@ -1112,7 +1330,9 @@ def render_md(rec: dict) -> str:
             f"DUT sha256 `{ctrl.get('dut_sha256')}`; host PDK pin `{ctrl_pdk}`; fleet ngspice `{ctrl_ng}`; "
             f"loaded variants {ctrl.get('loaded_variants')})"
         )
-    L += ["- **Statistical convention**: N/A (corner-matrix measurement)", ""]
+    L += ["- **Statistical convention**: N/A (corner-matrix measurement)"]
+    L += citation_lineage_lines(rec)  # the body, not the trailer: the footer's field set is fixed
+    L.append("")
     if has_sources:
         L += ["## Variants (only the testbench `.options` line differs within a campaign)",
               "| variant | source | `.options` | deck sha256 | request sha256 | outcome | job id |",
@@ -1306,6 +1526,8 @@ def render_md(rec: dict) -> str:
         cells += [f"{r.get('vs_baseline_rel', {}).get(n, float('nan')):.2e}" if n in r.get("vs_baseline_rel", {}) else "-" for n in names if n != base_name]
         L.append("| " + " | ".join(cells) + " |")
     L += ["", "## Baseline replicate vs original record", f"- {rec['baseline_vs_original_text']}"]
+    if rec.get("recovery"):
+        L += recovery_lines(rec["recovery"], rec.get("requests"))
     sign_check = rec.get("sign_units_check")
     if sign_check:
         L += ["", "## Current sign and units check (independent `-i(BVDD)` integration over 25-30 ms)"]
@@ -1323,6 +1545,18 @@ def render_md(rec: dict) -> str:
     L += [f"- {a}" for a in rec["limitations"]]
     L += [""] + sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_sensitivity.py record")
     return "\n".join(L)
+
+
+def citation_lineage_lines(rec: dict) -> list[str]:
+    """The citation-lineage bullet of the record body: the append-only corrections a citation must carry too."""
+    lin = rec.get("citation_lineage")
+    if not lin:
+        return []
+    others = ", ".join(f"`{r}`" for r in lin["family"] if r != lin["superseded"]) or "none"
+    corrections = ", ".join(f"`{c}`" for c in lin["corrections"]) or "none"
+    return [f"- **Citation lineage**: cite this record together with the append-only corrections that stand for "
+            f"`{lin['superseded']}` and for the original record's other successor(s) ({others}): {corrections}; "
+            "their text corrections carry over."]
 
 
 def nonempty(path: Path) -> bool:
@@ -1492,8 +1726,24 @@ def render_physical_start(rec: dict) -> str:
     lines += ["", "The recovered groups identify where changing the initial operating point recovered the settled landing. "
               "A physical start followed by failure leaves the later startup trajectory to explain. "
               "Other unresolved pairs require a measured physical start and comparable waveforms."]
+    lines += citation_lineage_lines(rec)
+    if rec.get("recovery"):
+        lines += recovery_lines(rec["recovery"], rec.get("requests"))
+    if rec.get("limitations"):
+        lines += ["", "## Limitations (stated, not hidden)", *[f"- {a}" for a in rec["limitations"]]]
     lines += sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_sensitivity.py record")
     return "\n".join(lines)
+
+
+def _assembly_source_fields(meta: dict, variant: str) -> dict:
+    """An assembled run submitted nothing: its source entry dates the assembly and each split's own submission (null =
+    the source does not say), instead of a start time borrowed from the record it was assembled from."""
+    asm = meta.get("assembled")
+    if not asm:
+        return {}
+    sub = asm.get("submitted_utc") or {}
+    return {"assembled_utc": asm.get("at_utc"),
+            "split_submitted_utc": {k.partition("/split-")[2]: v for k, v in sorted(sub.items()) if k.partition("/split-")[0] == variant}}
 
 
 def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
@@ -1530,8 +1780,11 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
             "run_id": args.run_id,
             "capacity_wait_s": meta.get("capacity_wait_s"),
             "started_utc": meta.get("started_utc"),
+            "split_submitted_utc": {k.partition("/split-")[2] if "/split-" in k else k: v for k, v in sorted((meta.get("submit_times") or {}).items())
+                                    if k.partition("/split-")[0] == n},
+            **_assembly_source_fields(meta, n),
             # every later submit into this run directory (a retry or a split), so the assembly is reproducible
-            "retries": [{"at_utc": r.get("at_utc"), "capacity_wait_s": r.get("capacity_wait_s"), "processes": r.get("processes")}
+            "retries": [{"at_utc": r.get("at_utc"), "capacity_wait_s": r.get("capacity_wait_s"), "processes": r.get("processes"), "keys": r.get("keys")}
                         for r in meta.get("retries", [])],
             "hashes": variant_hashes(meta, n),
         }
@@ -1567,11 +1820,14 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
     n_fresh_res = sum(1 for n in fresh_names for p in per_fresh[n]["points"].values() if p.get("i_total_a") is not None)
     maximum = cmp_["summary"].get("fresh_maximum")
     sign_checks = []
+    unverified_maximum = None
     for n in fresh_names:
         binding_id = maximum["corner_id"] if maximum and maximum["variant"] == n else None
         check = verify_waveform_sign_units(run_dir, n, man, corner_id=binding_id)
         if check is not None:
             sign_checks.append(check)
+        elif binding_id is not None:
+            unverified_maximum = (n, binding_id)
     limits = [
         "Natural-release iq-total only; forced-low por-iq contention and the definition of incremental temp-iq (DR-006 blockers) are not addressed.",
         f"{len(names)} compared solver runs ({len(fresh_names)} fresh in this campaign) are a bounded sample, not an exhaustive sweep; a point that is non-physical in all runs is `reproduced-non-physical` for THESE settings only.",
@@ -1582,6 +1838,9 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         "Constant-VDD settled current only (supply-ramp behavior is out of scope); no mismatch Monte Carlo; no ll/hh axis; no ceiling is proposed.",
         f"{n_fresh_total - n_fresh_res} of {n_fresh_total} fresh point-runs ({n_total - n_res} of {n_total} including joined controls) produced no settled-window value (see the table; these are explicit unknowns).",
     ]
+    if unverified_maximum:
+        limits.append(f"The measured maximum (`{unverified_maximum[1]}` under `{unverified_maximum[0]}`) is NOT qualified: its binding corner has no "
+                      "independent `-i(BVDD)` sign and units check (no readable waveform or rawfile), so it must not be cited as a verified maximum.")
     if "fresh_onset" in cmp_["summary"]:
         limits.append(
             "The failure-onset split says where a non-physical state is first visible in the saved waveform. A first stored sample "
@@ -1636,10 +1895,1167 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
     }
 
 
-def cmd_record(args) -> int:
+def citation_lineage(supersedes: str | None, original: str) -> dict | None:
+    """The records a citation of this one has to carry (issue #679): the record it supersedes, and the
+    append-only corrections of that record and of the original E10 record's other successors.
+
+    A correction is a record whose ``kind`` says so and whose ``supersedes`` names the record it
+    corrects; nothing here edits or re-reads their text, the ids are only listed.
+    """
+    if not supersedes:
+        return None
+    recs: dict[str, dict] = {}
+    for p in (HERE / "records").glob("*.json"):
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(d, dict) and d.get("record_id"):
+            recs[d["record_id"]] = d
+    chain, cur = [], supersedes  # the whole predecessor chain, so corrections of every earlier link are carried too
+    while cur and cur not in chain and (cur == supersedes or cur in recs):
+        chain.append(cur)
+        cur = (recs.get(cur) or {}).get("supersedes")
+    family = set(chain) | {rid for rid, d in recs.items() if d.get("supersedes") == original and rid != supersedes}
+    corrections = sorted(rid for rid, d in recs.items()
+                         if "correction" in str(d.get("kind", "")).lower() and d.get("supersedes") in family)
+    return {"superseded": supersedes, "family": sorted(family), "corrections": corrections}
+
+
+def supersession_fields(pred_id: str | None, per_fresh: dict, fresh_names: list[str], tol: float) -> dict | None:
+    """What this record changes against the fresh points of the record it supersedes (issue #679).
+
+    Per fresh variant and corner: whether the superseded record had a settled-window value, whether this
+    one does, and the relative current difference where both have one.  A point without a value is an
+    unknown (a refused request, or a waveform that could not be graded), never a measured landing, so a
+    verdict is compared only where both records graded the point.
+    """
+    if not pred_id:
+        return None
+    path = HERE / "records" / f"{pred_id}.json"
+    if not path.is_file():
+        return None
+    pred = json.loads(path.read_text())
+    out = {"record": pred_id, "tolerance_rel": tol, "per_variant": {}, "verdict_changes": [], "recovered": [],
+           "still_unknown": [], "no_longer_graded": [], "beyond_tolerance": []}
+    # A record that predates `fresh_variants` lists the runs it executed under `variants`: the same legacy selection
+    # `assemble` uses (`recorded_variants`), so such a predecessor (the original E12 record) is compared, not skipped.
+    pred_variants = (pred.get("fresh_variants") if "fresh_variants" in pred else pred.get("variants")) or []
+    for n in fresh_names:
+        if n not in pred_variants:
+            continue
+        if n in (pred.get("points") or {}):
+            old = pred["points"][n]
+        elif n == PHYSICAL_START and pred.get("pairs"):  # a physical-start record keeps its measurements per corner pair
+            old = {cid: pair.get("fresh") or {} for cid, pair in pred["pairs"].items()}
+        else:
+            continue
+        new = per_fresh[n]["points"]
+        both, worst = 0, None  # None = no pair of physical `ok` currents was compared: unavailable, not a measured zero
+        for cid in sorted(new):
+            p0, p1 = old.get(cid) or {}, new[cid]
+            had, has = p0.get("i_total_a") is not None, p1.get("i_total_a") is not None
+            if had and has:
+                both += 1
+                # The predeclared agreement rule (experiment.json comparison_criterion) is defined on two physical
+                # `ok` currents with the smaller one as the denominator; any other pair has no agreement verdict.
+                if usable(p0) and usable(p1):
+                    rel = rel_diff(p0["i_total_a"], p1["i_total_a"])
+                    worst = rel if worst is None else max(worst, rel)
+                    if rel > tol:
+                        out["beyond_tolerance"].append({"id": cid, "variant": n, "rel": rel})
+                if p0["status"] != p1["status"]:
+                    out["verdict_changes"].append({"id": cid, "variant": n, "from": p0["status"], "to": p1["status"]})
+            elif has:
+                out["recovered"].append({"id": cid, "variant": n, "status": p1["status"], "i_total_a": p1["i_total_a"],
+                                         "graded_from": p1.get("graded_from", "waveform json"), "previous_reason": p0.get("reason", "")})
+            elif had:
+                out["no_longer_graded"].append({"id": cid, "variant": n, "previous_status": p0["status"], "reason": p1.get("reason", "")})
+            else:
+                out["still_unknown"].append({"id": cid, "variant": n, "reason": p1.get("reason", ""), "klt_status": p1.get("klt_status")})
+        out["per_variant"][n] = {"points": len(new), "graded_before": sum(p.get("i_total_a") is not None for p in old.values()),
+                                 "graded_now": sum(p.get("i_total_a") is not None for p in new.values()), "graded_in_both": both, "max_rel_diff": worst}
+    if not out["per_variant"]:  # nothing was compared: no numerical conclusion (not "0 currents beyond tolerance") may be published
+        return {"record": pred_id, "tolerance_rel": tol, "unavailable": "the predecessor shares no fresh variant with this record"}
+    return out
+
+
+def recovery_fields(meta: dict, per_fresh: dict, fresh_names: list[str], raw_check: list | None, supersedes: str | None,
+                    tol: float) -> dict | None:
+    """How this run re-collected and graded evidence a predecessor lost (issue #679); None for an ordinary campaign."""
+    raw_points = [{"variant": n, "id": cid, "status": p["status"], "i_total_a": p.get("i_total_a"), "raw_bytes": p.get("raw_bytes"),
+                   "raw_points": p.get("raw_points"), "raw_sha256": p.get("raw_sha256"), "reason": p.get("reason", ""),
+                   "diagnostics": p.get("diagnostics", [])}
+                  for n in fresh_names for cid, p in sorted(per_fresh[n]["points"].items()) if p.get("graded_from") == "rawfile-stream"]
+    # A rawfile the stream refused (non-finite sample, bad header, ...) yields no settled current and no hash: it is an
+    # unknown with its reason, never a grade (review of #711), so the two are kept in separate lists.
+    raw_graded = [x for x in raw_points if x["i_total_a"] is not None and x["raw_sha256"]]
+    raw_rejected = [x for x in raw_points if x not in raw_graded]
+    assembled = meta.get("assembled")
+    # A named, comparable predecessor is always compared: a fresh JSON-only run re-collected by an equivalent fleet job
+    # supersedes it just as an assembled or rawfile-graded one does (review of #711).
+    supersession = supersession_fields(supersedes, per_fresh, fresh_names, tol)
+    if not assembled and not raw_points and not supersession:
+        return None
+    eq = None
+    if raw_check:
+        bad = [e for e in raw_check if not e["equal"]]
+        rels = [e["rel"] for e in raw_check if e.get("rel") is not None]
+        eq = {"corners": len(raw_check), "equal": len(raw_check) - len(bad), "worst_rel": max(rels) if rels else None, "mismatches": bad}
+    # what klt itself reported about the missing conversion, per rawfile point: claimed only where a diagnostic says so
+    too_large = sum(any("waveform_too_large" in str(dg) for dg in x["diagnostics"]) for x in raw_points)
+    return {"assembled": assembled, "raw_graded": raw_graded, "raw_rejected": raw_rejected, "raw_equivalence": eq,
+            "raw_equivalence_checked": raw_check is not None,
+            "raw_conversion": {"rawfile_points": len(raw_points), "waveform_too_large": too_large},
+            "supersession": supersession}
+
+
+def raw_equivalence_statement(rec: dict) -> str:
+    """What the live check of `grade_raw` against klt's converted corners actually showed, from the measured counts only."""
+    eq = rec.get("raw_equivalence")
+    if not eq and rec.get("raw_equivalence_checked") is False:
+        return ("no live equivalence check of `grade_raw` was run on this record (the comparison against klt's converted "
+                "waveform is enabled only for assembled runs), so the rawfile grade is not shown equal to the JSON-waveform grade here")
+    if not eq:
+        return ("no live equivalence check of `grade_raw` was obtained on this run (no corner had both a klt-converted waveform "
+                "and a kept rawfile), so the rawfile grade is not shown equal to the JSON-waveform grade here")
+    if eq["equal"] == eq["corners"]:
+        return (f"`grade_raw` gave the identical grade as the JSON waveform at {eq['equal']} of {eq['corners']} corner(s) that "
+                "had both (live equivalence above); that is the whole evidence of equivalence")
+    return (f"`grade_raw` gave the identical grade as the JSON waveform at only {eq['equal']} of {eq['corners']} corner(s) that "
+            "had both (live equivalence above, mismatches listed): the rawfile grade is NOT shown equivalent")
+
+
+def raw_conversion_statement(rec: dict) -> str:
+    """Why these points have no JSON waveform, from klt's recorded diagnostics only."""
+    conv = rec.get("raw_conversion") or {}
+    n, big = conv.get("rawfile_points", 0), conv.get("waveform_too_large", 0)
+    if n and big == n:
+        return "klt reported `waveform_too_large` (a rawfile over `options.waveform_max_bytes`, 1 GiB) for each, and delivered no JSON conversion"
+    if big:
+        return (f"klt reported `waveform_too_large` (a rawfile over `options.waveform_max_bytes`, 1 GiB) for {big} of {n}; "
+                f"for the other {n - big} it delivered no JSON waveform and recorded no size-limit diagnostic")
+    return "klt delivered no JSON waveform for them and recorded no size-limit (`waveform_too_large`) diagnostic, so the cause is not established"
+
+
+def recovery_lines(rec: dict, requests: dict | None = None) -> list[str]:
+    """The record's re-covered evidence: assembled jobs, rawfile-graded points, their live equivalence, the delta.
+
+    ``requests`` is the record's own ``requests`` block: the CURRENT outcome of a split that holds no job is read from it
+    (what the request directory holds now, after any retry), and only a split it does not describe falls back to the
+    assembly's collect history, which is the earlier outcome a later retry may have replaced."""
+    asm, raw, eq, sup = rec.get("assembled"), rec.get("raw_graded") or [], rec.get("raw_equivalence"), rec.get("supersession")
+    L = ["", "## Re-covered evidence (issue #679)"]
+    if asm:
+        # the latest recorded outcome of each split; "refused" language only for an established refusal, else the outcome itself
+        standing = {r["split"]: r for r in asm.get("results", []) if r.get("split")}
+        def current(k: str) -> dict | None:
+            split = _split_key(k)
+            req = (((requests or {}).get(split[0]) or {}).get("split_by_process") or {}).get(split[1]) if split else None
+            return req if req and req.get("outcome") and req["outcome"] != sim_common.NOT_SUBMITTED else None
+
+        def no_job(k: str) -> str:
+            r = standing.get(k) or {}
+            if (cur := current(k)) is not None:  # the split's present state: a retry may have replaced the assembled outcome
+                r = {"status": cur["outcome"], "refused": cur.get("outcome_error_code") == "batch_no_capacity"}
+            if r.get("refused"):
+                return "no job (refused before launch)"
+            return f"no job id recorded; outcome: {str(r.get('status') or 'not recorded')[:160]}; whether any corner ran is unknown"
+        jrec = asm.get("job_records") or {}
+        jobs = ", ".join(f"`{k}` -> {'`' + j + '`' if j else no_job(k)}"
+                         + (f" (from record `{jrec[k]}`)" if j and jrec.get(k) else "")
+                         for k, j in sorted((asm.get("jobs") or {}).items()))
+        frs = asm.get("from_records") or ([asm["from_record"]] if asm.get("from_record") else [])
+        from_txt = ", ".join(f"`{r}`" for r in frs) if frs else f"`{asm.get('from_record')}`"
+        runs = f" and run directories {', '.join(f'`{Path(r).name}`' for r in asm.get('from_runs', []))}" if asm.get("from_runs") else ""
+        L += [f"- **Run directory assembled; nothing re-submitted for its re-collected splits**: `{asm.get('at_utc')}`, from record(s) "
+              f"{from_txt}{runs}. Each split's saved deck and request were checked against the campaign's recorded "
+              f"sha256 values before any fleet job was re-collected with `klt sim --attach` (a split with no job id re-collected nothing). Jobs: {jobs}.",
+              "- Collect history of the run directory (in order; a killed attach is kept as that split's `attemptN/`, its refusal as its `klt.stderr`):"]
+        L += [f"  - `{r.get('split')}`: job {('`' + r['job_id'] + '`') if r.get('job_id') else 'none'}, exit {r.get('exit')}, {r.get('status')}"
+              for r in asm.get("results", [])]
+    rej = rec.get("raw_rejected") or []
+    if raw or rej:
+        L += [f"- **{len(raw)} point(s) graded from the runner's ASCII rawfile** (`graded_from: rawfile-stream`)"
+              + (f"; {len(rej)} more rawfile(s) were refused and stay unknown" if rej else "")
+              + f": {raw_conversion_statement(rec)}, so the rawfile the "
+              "job kept was streamed once with bounded memory, every sample validated as `load_wave` + `validate_wave` would, and "
+              "`grade` run on the first points, the settling windows and the last point; each graded point carries the rawfile's sha256, "
+              "size and point count."]
+    if raw:
+        L += ["| variant | point | status | settled I (uA) | raw bytes | raw points | raw sha256 |", "|---|---|---|---|---|---|---|"]
+        L += [f"| {p['variant']} | {p['id']} | {p['status']} | {f_ua(p['i_total_a'])} | {p['raw_bytes']} | {p['raw_points']} | `{p['raw_sha256']}` |" for p in raw]
+    if rej:
+        L += [f"- **Rawfile(s) refused, no grade (unknown, not a measured landing)**: {len(rej)}.",
+              "| variant | point | status | reason |", "|---|---|---|---|"]
+        L += [f"| {p['variant']} | {p['id']} | {p['status']} | {str(p.get('reason') or 'no reason recorded')[:200]} |" for p in rej]
+    if raw or rej:
+        L += [f"- **Equivalence of the rawfile-stream grade**: {raw_equivalence_statement(rec)}."]
+    if eq:
+        worst = f"; worst relative settled-current difference {eq['worst_rel']:.2e}" if eq.get("worst_rel") is not None else ""
+        bad = f"; MISMATCHES: {eq['mismatches']}" if eq.get("mismatches") else ""
+        L += [f"- **Equivalence of the rawfile-stream grade, live on this run**: {eq['equal']} of {eq['corners']} corner(s) that klt "
+              f"converted and also kept the rawfile for give the identical grade dict (`onset` included){worst}{bad}."]
+    if sup and sup.get("unavailable"):
+        L += [f"- **Delta against the superseded record `{sup['record']}`**: unavailable ({sup['unavailable']}); no agreement-rule conclusion is drawn."]
+    elif sup:
+        L += [f"- **Delta against the superseded record `{sup['record']}`** (its fresh points; agreement rule {sup['tolerance_rel']:.0%}):",
+              "| variant | points | graded before | graded now | graded in both | max rel diff |", "|---|---|---|---|---|---|"]
+        L += [f"| {n} | {v['points']} | {v['graded_before']} | {v['graded_now']} | {v['graded_in_both']} | {'N/A' if v['max_rel_diff'] is None else format(v['max_rel_diff'], '.2e')} |"
+              for n, v in sup["per_variant"].items()]
+        L += [f"- Graded now, no value before (recovered): {len(sup['recovered'])}"
+              + (": " + "; ".join(f"`{x['id']}` `{x['variant']}` -> {x['status']} {f_ua(x['i_total_a'])} uA" for x in sup["recovered"]) if sup["recovered"] else "") + ".",
+              f"- Verdict changes where both records graded the point: {len(sup['verdict_changes'])}"
+              + (": " + "; ".join(f"`{x['id']}` `{x['variant']}` {x['from']} -> {x['to']}" for x in sup["verdict_changes"]) if sup["verdict_changes"] else "") + ".",
+              f"- Still without a value (unknown, not a measured landing): {len(sup['still_unknown'])}"
+              + (": " + "; ".join(f"`{x['id']}` `{x['variant']}` ({x['klt_status'] or 'no report'}): {x['reason'][:160]}" for x in sup["still_unknown"]) if sup["still_unknown"] else "") + ".",
+              f"- Graded before, no value now: {len(sup['no_longer_graded'])}"
+              + (": " + "; ".join(f"`{x['id']}` `{x['variant']}` ({x['previous_status']}): {x['reason'][:160]}" for x in sup["no_longer_graded"]) if sup["no_longer_graded"] else "") + ".",
+              f"- Settled currents beyond the agreement rule: {len(sup['beyond_tolerance'])}"
+              + (": " + "; ".join(f"`{x['id']}` `{x['variant']}` {x['rel']:.2e}" for x in sup["beyond_tolerance"]) if sup["beyond_tolerance"] else "") + "."]
+    return L
+
+
+def _split_key(key: str) -> tuple[str, str] | None:
+    """`(variant, process)` of a split request key, or None for a whole-grid key (not a split)."""
+    variant, sep, process = key.partition("/split-")
+    return (variant, process) if sep and process else None
+
+
+def _check_split_bytes(key: str, deck: str, request_text: str, hashes: dict, whose: str = "recorded") -> None:
+    """The saved deck and request must reproduce the hashes the campaign recorded for this split."""
+    if sha256(deck) != hashes.get("deck_sha256") or request_hash(json.loads(request_text)) != hashes.get("request_sha256"):
+        raise SystemExit(f"{key}: the split's saved deck/request does not reproduce its recorded hashes ({whose}); refusing to assemble")
+
+
+CURRENT_MARK = sim_common.CURRENT_MARK  # beside a split's current report/stderr that `assemble` wrote from a source: that outcome's identity
+IMPORT_MARK = sim_common.IMPORT_MARK  # inside an attemptN/ that `assemble` archived: the source identity it imported
+ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.SUBMISSION_NAME, sim_common.FLEET_STATUS_NAME, sim_common.ERROR_CODE_NAME)
+OUTCOME_FILES = ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME, sim_common.ERROR_CODE_NAME)  # what makes a split's current outcome
+OCC = "occ:"  # an occurrence identity: names the one attempt that happened (run, split, attempt number), whatever copy of it is read
+
+
+def _run_identity(run_dir: Path, meta: dict | None = None) -> str:
+    """The run a directory holds, as its ``run.json`` names it (the directory's own name only when that names none).
+
+    A run directory can be renamed or downloaded under any name, and two unrelated downloads can share one; the persisted
+    ``run_id`` is what a record kept, so it alone names the run an occurrence belongs to."""
+    if meta is None:
+        try:
+            meta = json.loads((run_dir / "run.json").read_text())
+        except (OSError, ValueError):
+            meta = {}
+    rid = meta.get("run_id") if isinstance(meta, dict) else None
+    return rid if isinstance(rid, str) and rid else run_dir.name
+
+
+def _event_text(files: dict[str, str]) -> tuple[str, str | None]:
+    """An imported event's recorded wording and structured code: what a record keeps of an attempt."""
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        for name, text in files.items():
+            (t / name).write_text(text)
+        return sim_common.scrub(sim_common.attempt_message(t), t, rc.REPO_ROOT)[:400], sim_common._error_code(t)
+
+
+def _reconcile_legacy_events(sources: list[dict]) -> None:
+    """Give an older record's refusals the occurrence identity of the run they were recorded from.
+
+    An older record names no occurrences (its events carry the record's id and are told apart by content), so replayed
+    beside the run directory that produced it, every refusal would count twice.  When the record names the run it came
+    from (``legacy_map``) and a source is that run (same persisted ``run_id``), each legacy event takes the identity of the
+    run event with the same wording.  Where the two disagree about how many times a wording occurred, which occurrence is
+    which cannot be told: that is refused rather than published as a count."""
+    for leg in (s for s in sources if s.get("legacy_map")):
+        for run_id in dict.fromkeys(leg["legacy_map"].values()):
+            rids = {rid for rid, r in leg["legacy_map"].items() if r == run_id}
+            # a source holds that run's occurrences by what each names as its origin, not by the directory's own run id: a
+            # copy assembled from the run (its own run id) still carries the run's occurrences under the run's identity
+            for run in (r for r in sources if r["key"] == leg["key"] and r is not leg
+                        and any(str(e["src"]).startswith(f"{OCC}{run_id}/") for e in r.get("events") or [])):
+                legacy = [e for e in leg["events"] if str(e["src"]) in rids]
+                theirs = [e for e in run["events"] if str(e["src"]).startswith(f"{OCC}{run_id}/")]
+                lt = [(e, _event_text(_final_files(e, current=False))) for e in legacy]
+                rt = [(e, _event_text(_final_files(e, current=False))) for e in theirs]
+                for text in {t[0] for _, t in lt} & {t[0] for _, t in rt}:
+                    a = [e for e, t in lt if t[0] == text]
+                    b = [e for e, t in rt if t[0] == text]
+                    if len(a) != len(b):
+                        raise SystemExit(
+                            f"split {leg['key']}: the record names {len(a)} attempt(s) with the wording {text[:80]!r} and run "
+                            f"{run_id} holds {len(b)}; which occurrences are the same cannot be told, so the overlap is not "
+                            f"counted -- import the run's own history only, or the record only")
+                    for x, y in zip(a, b):
+                        # the same occurrence: the run kept the attempt's own files (its structured error.code among them), the
+                        # record only the wording, so what the run holds is the evidence and the record's copy is dropped
+                        x.clear()
+                        x.update(y)
+
+
+def _imported_events(d: Path) -> list[dict]:
+    """Every event a split directory imported (its ``attemptN/`` and its standing outcome), oldest first, with its identity.
+
+    Each is ``{"mark", "src", "dir", "names", "files"}``: the identity mark, the source it names, the directory holding the
+    files, which file names that directory may carry for the event, and their text."""
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    held = []
+    for ad in sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order):
+        mark = ad / IMPORT_MARK
+        if mark.is_file():
+            held.append({"mark": mark, "src": _mark_src(mark, ""), "dir": ad, "names": ATTEMPT_FILES,
+                         "files": {n: (ad / n).read_text() for n in ATTEMPT_FILES if (ad / n).is_file()}})
+    cur = d / CURRENT_MARK
+    if cur.is_file() and any((d / n).is_file() for n in OUTCOME_FILES):
+        held.append({"mark": cur, "src": _mark_src(cur, ""), "dir": d, "names": OUTCOME_FILES,
+                     "files": {n: (d / n).read_text() for n in OUTCOME_FILES if (d / n).is_file()}})
+    return held
+
+
+def _adopt_run_identity(d: Path, s: dict, legacy_runs: dict[str, str], *, check_only: bool = False) -> None:
+    """Reconcile what split directory ``d`` already imported with the run an older record named, whichever came first.
+
+    ``legacy_runs`` maps each older record's id to the run it was recorded from (this split's entry of
+    ``assembled.legacy_runs``): an occurrence is only ever matched to the record and the run that share provenance.  An older
+    record's events carry the record's id and are told apart by content, so the same occurrence read from the run is
+    otherwise counted again.
+
+    * The directory imported a record (identities by record id) before the run arrived: the run's own events
+      (``s["events"]``, identified by run, split and attempt) are the same occurrences when their wording matches; their marks
+      are rewritten to the run's identity and their files replaced by the run's own (the record kept only the wording).
+    * The directory already holds the run's occurrences and the record is replayed: its events (``s["events"]``) take the
+      identity the directory holds them under.
+
+    A wording the two count differently is refused, as in `_reconcile_legacy_events`.  With ``check_only`` nothing is written
+    and ``s`` is left as it was: the matches are only validated, so a refusal leaves no trace anywhere."""
+    if not legacy_runs:
+        return
+    events = s.get("events") or []
+    held = _imported_events(d)
+
+    def refuse(side: str, text: str, n: int, m: int, run: str) -> None:
+        raise SystemExit(
+            f"split {s['key']}: {side} holds {n} attempt(s) with the wording {text[:80]!r} and run {run} holds {m}; "
+            f"which occurrences are the same cannot be told, so the overlap is not counted -- "
+            f"import the run's own history only, or the record only")
+
+    for run in dict.fromkeys(legacy_runs.values()):
+        rids = {rid for rid, r in legacy_runs.items() if r == run}
+        # (1) the directory's events under these records' identities, against the run's events being imported
+        mine = [ev for ev in events if str(ev["src"]).startswith(f"{OCC}{run}/")]
+        old = [h for h in held if h["src"] in rids]
+        if mine and old:
+            ours = [(ev, _event_text(_final_files(ev, current=False))[0]) for ev in mine]
+            theirs = [(h, _event_text(h["files"])[0]) for h in old]
+            for text in {t for _, t in theirs} & {t for _, t in ours}:
+                a = [h for h, t in theirs if t == text]
+                b = [ev for ev, t in ours if t == text]
+                if len(a) != len(b):
+                    refuse("the run directory already", text, len(a), len(b), run)
+                for h, ev in zip(a, b):
+                    files = {n: t for n, t in _final_files(ev, current=False).items() if n in h["names"]}
+                    if not check_only:
+                        for n in h["names"]:
+                            if n != "job.json" and n not in files:
+                                (h["dir"] / n).unlink(missing_ok=True)
+                        for n, t in files.items():
+                            (h["dir"] / n).write_text(t)
+                        h["mark"].write_text(_import_ident(s["key"], ev["src"], {}))
+                    h["src"], h["files"] = ev["src"], files
+        # (2) the records being replayed, against the run's occurrences the directory already holds
+        prefix = f"{OCC}{run}/{s['key']}#"
+        have = [h for h in held if h["src"].startswith(prefix)]
+        legacy = [ev for ev in events if ev["src"] in rids]
+        if have and legacy:
+            ours = [(ev, _event_text(_final_files(ev, current=False))[0]) for ev in legacy]
+            theirs = [(h, _event_text(h["files"])[0]) for h in have]
+            for text in {t for _, t in theirs} & {t for _, t in ours}:
+                a = [h for h, t in theirs if t == text]
+                b = [ev for ev, t in ours if t == text]
+                if len(a) != len(b):
+                    refuse("the record names", text, len(b), len(a), run)
+                for h, ev in zip(a, b):
+                    if not check_only:
+                        ev["src"] = h["src"]
+
+
+def _occurrence_ids(d: Path, origin: str) -> tuple[list[str], str]:
+    """The occurrence identity of each ``attemptN/`` under ``d`` (oldest first) and of the outcome that would be archived next.
+
+    An attempt `assemble` imported keeps the identity it was imported with (its mark); one a submitting run made itself is
+    named by ``origin`` (that run and split) and its attempt number.  The standing outcome is named by the number it takes
+    when archived, so it is the same occurrence before and after it becomes history.  A record carries these, so a record
+    and the run it was recorded from name every refusal alike."""
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    dirs = sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order)
+    return ([_mark_src(ad / IMPORT_MARK, f"{OCC}{origin}#{ad.name}") for ad in dirs],
+            _mark_src(d / CURRENT_MARK, f"{OCC}{origin}#{sim_common._next_attempt(d).name}"))
+
+
+def _mark_src(mark: Path, default: str) -> str:
+    """The original source an imported outcome names in its identity mark (``key|src|hash``), else ``default``.
+
+    A directory `assemble` wrote carries the identity each of its outcomes was imported with: reading it again as a
+    source must keep that identity, or one original occurrence would be counted again under the directory's name."""
+    if mark.is_file():
+        parts = mark.read_text().split("|", 2)
+        if len(parts) == 3 and parts[1]:
+            return parts[1]
+    return default
+
+
+def _source_attempts(d: Path, default_src: str | None = None) -> tuple[list[dict], list[str]]:
+    """The earlier attempts a sibling run kept for one split (`attemptN/`, oldest first): each a {file name: text} map,
+    with the source identity each carries (its import mark's, else ``default_src``)."""
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    dirs = sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order)
+    return ([{n: (ad / n).read_text() for n in ATTEMPT_FILES if (ad / n).is_file()} for ad in dirs],
+            [_mark_src(ad / IMPORT_MARK, f"{OCC}{default_src}#{ad.name}" if default_src else str(d)) for ad in dirs])
+
+
+def _split_submitted_utc(source: dict | None, key: str, process: str) -> str | None:
+    """When a split's fleet job was submitted, from the source that submitted it; None when that source does not say.
+
+    `source` is a fresh-variant `variant_sources` entry or a run.json: an assembled one carries each split's own
+    submission time; a submitting run carries the time each split's lock was taken (`submit_times`)."""
+    src = source or {}
+    asm = src.get("assembled") or {}
+    given = (asm.get("submitted_utc") or src.get("split_submitted_utc") or src.get("submit_times") or {})
+    if key in given or process in given:
+        return given.get(key, given.get(process))
+    # No per-split receipt: the campaign's or a retry's shared start would date a queued split before its own submit
+    # call began, so an older job that has neither is unknown.
+    return None
+
+
+def _record_legacy_map(rec: dict, key: str, variant: str, legacy: bool) -> dict[str, str]:
+    """Which run each older record's events of split ``key`` came from, as this record knows it: its own id for the run it
+    names (an older record), and the mapping an assembled run carried into a record made from it (``recovery.assembled``)."""
+    out = {str(r): str(run) for r, run in (((rec.get("recovery") or {}).get("assembled") or {}).get("legacy_runs") or {}).get(key, {}).items()}
+    run = ((rec.get("variant_sources") or {}).get(variant) or {}).get("run_id") if legacy else None
+    if run:
+        out[rec["record_id"]] = run
+    return out
+
+
+def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
+    """The splits of a committed solver-sensitivity record: each one's snapshot request and deck, and the job that ran them.
+
+    ``selected(variant, process)`` limits which splits are opened.  A record made with ``record --variant`` snapshots only
+    the variants it recorded, yet its ``provenance.hashes`` keep every split's expected inputs for validating later imports,
+    so an unselected split's snapshot files are never read (they may not exist)."""
+    jobs = rec.get("requests") or {}
+    # a recovery record carries its own assembly provenance (per-job times where known); its variant_sources
+    # entries only describe the run the jobs were first submitted from, so they must not date a replayed job
+    rec_asm = (rec.get("recovery") or {}).get("assembled")
+    out = []
+    for key, hashes in sorted((rec.get("provenance") or {}).get("hashes", {}).items()):
+        split = _split_key(key)
+        if not split:
+            continue  # a whole-grid attempt, superseded inside its own campaign by the splits
+        variant, process = split
+        if selected is not None and not selected(variant, process):
+            continue
+        job = ((jobs.get(variant) or {}).get("job_id") or {}).get(process)
+        # the split's recorded history: its earlier attempts, then (a split that never got a job) its final outcome, which
+        # is the refusal that ended it; each is archived as an attemptN/ naming this record as its source
+        req = ((jobs.get(variant) or {}).get("split_by_process") or {}).get(process) or {}
+        messages = [str(m) for m in req.get("failed_earlier_attempts") or []]
+        codes = list(req.get("failed_earlier_attempt_codes") or [None] * len(messages))
+        ids = list(req.get("failed_earlier_attempt_ids") or [])
+        if len(ids) != len(messages) or len(codes) != len(messages):
+            ids = [rec["record_id"]] * len(messages)  # an older record names no occurrences: told apart by content
+            codes = codes if len(codes) == len(messages) else [None] * len(messages)
+        outcome = req.get("outcome")
+        out_id = req.get("outcome_id") or rec["record_id"]
+        out_code = req.get("outcome_error_code")
+        # the final outcome of a split that never got a job is its CURRENT state (what the recorder reads), not an archived attempt
+        final = str(outcome) if not job and outcome and outcome != sim_common.NOT_SUBMITTED else None
+        attempts = [_message_files(m, c) for m, c in zip(messages, codes)]
+        if job and outcome and str(outcome).startswith(_UNGRADEABLE_PREFIXES):
+            # a split that HAS a job but whose recorded outcome is a triage line (not a report status): that is the failed
+            # collection of this job.  The job is collected again, so the failure is history -- archived once, as the
+            # run-directory import archives it -- and never lost because the job id was present
+            attempts.append(_outcome_files(str(outcome), out_code))
+        if job and req.get("state") == "interrupted":
+            # the job's report says the fleet reclaimed it: a later failed collection must not leave this unrecorded
+            attempts.append(_interrupted_files(job))
+        legacy = not (req.get("failed_earlier_attempt_ids") and req.get("outcome_id"))
+        out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "record_id": rec["record_id"],
+                    "legacy_map": _record_legacy_map(rec, key, variant, legacy),
+                    "finals": [{"outcome": final, "src": out_id, "code": out_code}] if final else [], "attempts": attempts, "attempt_src": ids + ([out_id] if len(attempts) > len(ids) else []),
+                    "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
+                    "request": _snapshot_split_request(snap_dir, key, variant, process, hashes),
+                    "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
+    return out
+
+
+def _snapshot_split_request(snap_dir: Path, key: str, variant: str, process: str, hashes: dict) -> str:
+    """A split's request as the record's snapshot kept it.
+
+    A record made with split snapshots has ``{variant}.split-{process}.request.json``.  A legacy record saved one
+    whole-grid ``{variant}.request.json`` per variant: the split is that request narrowed to its process axis -- exactly how
+    the runner built it (`build_variant_request`) -- and is accepted only when it reproduces the split's recorded request
+    hash, so the reconstruction is verified, never assumed."""
+    split_file = snap_dir / f"{variant}.split-{process}.request.json"
+    if split_file.is_file():
+        return split_file.read_text()
+    whole = snap_dir / f"{variant}.request.json"
+    if not whole.is_file():
+        return split_file.read_text()  # neither snapshot exists: the missing split file is the error (FileNotFoundError)
+    req = json.loads(whole.read_text())
+    if process not in (req.get("corners") or {}).get("process", []):
+        raise SystemExit(f"{key}: the whole-grid snapshot {whole.name} has no process corner {process!r}")
+    req["corners"]["process"] = [process]
+    if request_hash(req) != hashes.get("request_sha256"):
+        raise SystemExit(f"{key}: {whole.name} narrowed to process {process!r} does not reproduce the split's recorded request hash; refusing to assemble")
+    return json.dumps(req, indent=2) + "\n"
+
+
+_NO_JSON, _KLT_ERROR = "NO JSON (klt failed before a report existed): ", "klt error (no corners reported): "
+# how `sim_common.load_request_report` words a report it cannot grade, and how `sim_common.request_failure` words a
+# submission the client could not see through (a timeout, an interrupted call): none of them is a report status
+_UNGRADEABLE_PREFIXES = (_NO_JSON, _KLT_ERROR, sim_common.CLIENT_TIMEOUT, sim_common.SUBMIT_UNRESOLVED)
+
+
+def _submission_from_text(text: str) -> dict | None:
+    """The client's submission record (``submission.json``) whose `sim_common.request_failure` / `attempt_message`
+    wording is ``text``, or None when ``text`` is not one of those wordings."""
+    if text.startswith(sim_common.CLIENT_TIMEOUT):
+        m = re.search(r"within (\d+) s", text)
+        return {"outcome": "client_timeout", "timeout_s": int(m.group(1))} if m else None
+    if text.startswith(sim_common.SUBMIT_UNRESOLVED):
+        m = re.search(r"klt returned exit (-?\d+)", text)
+        return {"outcome": "returned", "exit": int(m.group(1))} if m else {"outcome": "submitting"}
+    return None
+
+
+def _message_files(message: str, code: str | None = None) -> dict[str, str]:
+    """An archived attempt's files, rebuilt from the message a record kept for it (`sim_common.attempt_message`) and the
+    structured ``error.code`` it recorded (None: klt printed none)."""
+    sub = _submission_from_text(message)
+    if sub is not None:  # the client's own record cannot hold klt's structured code: it rides in the sidecar
+        return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n",
+                **({sim_common.ERROR_CODE_NAME: json.dumps({"code": code})} if code else {})}
+    return {"klt.stderr": json.dumps({"error": {"message": message, **({"code": code} if code else {})}})}
+
+
+def _outcome_files(outcome: str, code: str | None = None) -> dict[str, str]:
+    """The files whose triage (``sim_common.load_request_report``) yields exactly ``outcome``, and whose
+    ``sim_common._error_code`` is ``code``: the envelope carries it where the outcome's wording leaves room, else a sidecar."""
+    nj, ke = _NO_JSON, _KLT_ERROR
+    sub = _submission_from_text(outcome)
+    if sub is not None:  # the client's own record of the call is what yields this outcome (`sim_common.request_failure`)
+        return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n",
+                **({sim_common.ERROR_CODE_NAME: json.dumps({"code": code})} if code else {})}
+    if outcome.startswith(nj):  # the stderr tail is the outcome's text verbatim, so the code cannot ride in it
+        return {"report.json": "", "klt.stderr": outcome[len(nj):],
+                **({sim_common.ERROR_CODE_NAME: json.dumps({"code": code})} if code else {})}
+    if outcome.startswith(ke):
+        return {"report.json": json.dumps({"error": {"message": outcome[len(ke):], **({"code": code} if code else {})}})}
+    raise SystemExit(f"cannot replay the recorded outcome {outcome[:80]!r}")
+
+
+def _interrupted_files(job_id: str) -> dict[str, str]:
+    """The archived attempt that keeps a fleet interruption (``environment.remote.state`` ``interrupted``) of ``job_id``.
+
+    Both import routes (a run directory's report, a record's request state) build the attempt from this one function, so
+    the interruption is archived as the same content, once, however the split reaches the destination."""
+    return {"report.json": json.dumps({"status": "error", "error": {"message": f"fleet job {job_id} interrupted: no corner was observed"},
+                                       "environment": {"remote": {"job_id": job_id, "state": "interrupted"}}, "corners": []}, indent=2) + "\n"}
+
+
+def _final_files(final: dict, *, current: bool) -> dict[str, str]:
+    """A final outcome's files: a sibling run's own, or a record's recorded outcome replayed.
+
+    A recorded outcome that cannot be replayed is refused while it would be the split's current one; as history
+    (a job replaced it) it is kept as the message it recorded."""
+    if final.get("files") is not None:
+        return final["files"]
+    try:
+        return _outcome_files(final["outcome"], final.get("code"))
+    except SystemExit:
+        if current:
+            raise
+        return _message_files(final["outcome"], final.get("code"))
+
+
+def _import_ident(key: str, src: str, files: dict[str, str]) -> str:
+    """One imported refusal's identity: its split, its source and its content.
+
+    A source that names the occurrence itself (``OCC``: the run and attempt that made it) identifies it alone: the same
+    refusal read from a record and from the run it was recorded from is then one event, though the record kept only its
+    message.  Any other source (an older record) is told apart by its content."""
+    if src.startswith(OCC):
+        return f"{key}|{src}|"
+    # the submission record joins the identity only when there is one: an outcome without it keeps the identity it had
+    sub = files.get(sim_common.SUBMISSION_NAME)
+    return f"{key}|{src}|{sha256(files.get('klt.stderr', '') + chr(0) + files.get('report.json', '') + (chr(0) + sub if sub else ''))}"
+
+
+def _archive_current(d: Path, job_id: str | None) -> None:
+    """Archive the split's current report/stderr as the next ``attemptN/``, carrying the import identity it was written with.
+
+    ``job_id`` is the job the split holds once this import is done (None: it never got one).  A launch receipt
+    (``job.json``) naming any OTHER job -- or any job when the split has none -- is the superseded attempt's own: it
+    moves into that attempt with its report, so the replacement (a refusal or another job) never inherits it."""
+    mark = d / CURRENT_MARK
+    names = [n for n in OUTCOME_FILES if (d / n).is_file()]
+    old_receipt = sim_common.launch_receipt(d)
+    if old_receipt and old_receipt["job_id"] and old_receipt["job_id"] != job_id:
+        names.append("job.json")
+    if names:
+        ad = sim_common._next_attempt(d)
+        tmp = d / f".import-{ad.name}"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir()
+        for n in names:
+            (tmp / n).write_text((d / n).read_text())
+        if mark.is_file():
+            (tmp / IMPORT_MARK).write_text(mark.read_text())
+        tmp.rename(ad)
+        for n in names:
+            (d / n).unlink()
+    mark.unlink(missing_ok=True)
+
+
+def _run_manifest(run_dir: Path, meta: dict) -> str:
+    """A sibling run's grading manifest: hash-verified (and recovered from its submission revision) when the run
+    recorded the hash and revision; a run that recorded neither is read from its own snapshot."""
+    if meta.get("manifest_sha256") and (meta.get("git") or {}).get("sha"):
+        return submitted_manifest(run_dir, meta)
+    return (run_dir / "experiment.json").read_text()
+
+
+def _record_manifest(rec: dict, prov: dict) -> str:
+    """The grading manifest a committed record names: the linked working-tree file when it still hashes to the record's
+    ``manifest_sha256``, else the one recovered from the record's run revision by the same hash-verified fallback a run
+    uses (`submitted_manifest`) -- a legacy record's link may have moved on since it was made."""
+    linked = rc.REPO_ROOT / rec["links"]["manifest"]
+    expected = prov.get("manifest_sha256")
+    if linked.is_file() and (not expected or sha256(linked.read_text()) == expected):
+        return linked.read_text()
+    rev = ((rec.get("run_git") or rec.get("git") or {}).get("sha"))
+    if expected and rev:
+        return submitted_manifest(rc.REPO_ROOT / "build-absent", {"manifest_sha256": expected, "git": {"sha": rev}})
+    return linked.read_text()
+
+
+def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
+    """Every selected split of a sibling run directory of the same campaign (``run --split-process``), with its own job id.
+
+    ``selected(variant, process)`` limits which splits are opened.  The run's ``hashes`` keep every split's expected
+    inputs for validating later imports, so an unselected split's files are never read (one may be missing: a split
+    whose preparation failed has no request or deck)."""
+    meta = reconcile_unfinished_retries(json.loads((run_dir / "run.json").read_text()), run_dir)
+    # the hash-verified manifest: a run that predates the per-run snapshot is recovered from its submission revision
+    tag = sim_common.rate_tag(json.loads(_run_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
+    out = []
+    for key, hashes in sorted((meta.get("hashes") or {}).items()):
+        split = _split_key(key)
+        if not split:
+            continue
+        variant, process = split
+        if selected is not None and not selected(variant, process):
+            continue
+        d = run_dir / key / STATE / tag
+        rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
+        remote = ((rep or {}).get("environment") or {}).get("remote") or {}
+        err = d / "klt.stderr"
+        # its archived attempts are history; (a split that never got a job) its current report/stderr is its CURRENT
+        # outcome, kept as such until a replacement arrives
+        run_id = _run_identity(run_dir, meta)
+        origin = f"{run_id}/{key}"
+        attempts, attempt_srcs = _source_attempts(d, origin)
+        files = {n: (d / n).read_text() for n in OUTCOME_FILES if (d / n).is_file()}
+        collected = bool(rep and remote.get("job_id"))  # a collected job's report is its log, not an outcome of this split
+        # The job a split was given outlives a failed collection: a collected report names it, else the launch receipt
+        # the run kept, else the job map of an assembled run.  A split with none never got a job.
+        job_id = remote.get("job_id") if rep else None
+        if not job_id:
+            job_id = (sim_common.launch_receipt(d) or {}).get("job_id")
+        if not job_id and sim_common._error_code(d) != "batch_no_capacity":
+            # an affirmative refusal is the split's newer outcome: a job map left stale by an interrupted retry must not
+            # outvote it (the record route already reports no job)
+            job_id = ((meta.get("assembled") or {}).get("jobs") or {}).get(key)
+        # a refusal is the output of a split that never got a job; a failed collection of a known job is kept as history
+        # (its diagnostic), and the job is collected again -- the corners stay unknown until a gradeable artifact arrives
+        keep_final = bool(files) and not collected
+        if collected and sim_common.report_dict_interrupted(rep):  # the interruption is history behind the job's next collection
+            attempts.append(_interrupted_files(remote["job_id"]))
+            attempt_srcs.append(_occurrence_ids(d, origin)[1])
+        submitted = _split_submitted_utc(meta, key, process) if job_id else None
+        old_pair = ((meta.get("assembled") or {}).get("superseded") or {}).get(key)
+        if job_id and old_pair and old_pair.get("job_id") == job_id \
+                and ((meta.get("assembled") or {}).get("jobs") or {}).get(key) != job_id:
+            submitted = old_pair.get("submitted_utc")  # the receipt of an interrupted replacement: its own job's time
+        # an assembled source run carries each job's verified source record: it follows the job it names, and only that job
+        asm_src = meta.get("assembled") or {}
+        job_record = (asm_src.get("job_records") or {}).get(key) if job_id and (asm_src.get("jobs") or {}).get(key) == job_id else None
+        out.append({"key": key, "variant": variant, "process": process, "hashes": hashes, "run_id": run_id,
+                    "job_id": job_id, "record_id": job_record,
+                    "submitted_utc": submitted,
+                    "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
+                    "finals": [{"files": files, "src": _occurrence_ids(d, origin)[1]}] if keep_final else [],
+                    "legacy_map": dict(((meta.get("assembled") or {}).get("legacy_runs") or {}).get(key) or {}),
+                    "attempts": attempts, "attempt_src": attempt_srcs})
+    return out
+
+
+def cmd_assemble(args) -> int:
+    """Re-collect a finished split campaign's fleet jobs into ONE run directory; see `_assemble`.
+
+    The split directories this command changes are owned (``sim_common.submit_lock``) before anything in the run
+    directory is written, and stay owned until it returns."""
+    with contextlib.ExitStack() as locks:
+        return _assemble(args, locks)
+
+
+def _assemble(args, locks: contextlib.ExitStack) -> int:
+    """Re-collect a finished split campaign's fleet jobs into ONE run directory (issue #679).
+
+    Nothing is submitted.  Each split is ``klt sim --attach JOB_ID`` (``sim_common.attach_submitted``),
+    which re-downloads the job's kept artifacts -- the rawfile klt left unconverted included -- so
+    ``record`` grades every corner from the artifact the recorded job produced.  ``--from-record``
+    takes the committed split requests and decks of a solver-sensitivity record; ``--from-run`` a
+    sibling run directory of the same campaign; ``--variant`` / ``--process`` select splits.  Every
+    deck and request is checked against the hashes the source recorded before anything is reserved
+    or downloaded.  A split that never got a job (a refused attempt) keeps its source's
+    latest outcome -- klt's stdout and the ``klt.stderr`` carrying the refusal envelope -- as its
+    CURRENT report, so the record quotes the refusal as that split's outcome, exactly as the
+    submitting run would have; earlier refusals are its ``attemptN/``.  When a replacement job
+    arrives, the standing outcome is archived as an ``attemptN/`` exactly once, whichever order
+    the sources were imported in.  A split already in the run directory with a usable report is refused; one whose attach
+    died (no usable report) is re-collected, its dead attempt archived.
+    """
     evidence_store.preflight_or_exit()
-    run_dir = BUILD / args.run_id
+    if not args.from_record and not args.from_run:
+        raise SystemExit("assemble needs --from-record and/or --from-run")
+    existing = None
+    if args.add:
+        saved = BUILD / args.run_id / "run.json" if args.run_id else None
+        if saved is None or not saved.is_file():
+            raise SystemExit("--add continues an assembled run directory: pass its --run-id")
+        if not isinstance((json.loads(saved.read_text()).get("assembled") or {}).get("jobs"), dict):
+            raise SystemExit(f"--add continues an ASSEMBLED run directory: {args.run_id} holds no assembly metadata; nothing was changed")
+        # the run record is read, extended and published under one owner: a second `--add` would otherwise start from the
+        # same record and the later write would drop the split the earlier one added
+        try:
+            locks.enter_context(sim_common.run_lock(BUILD / args.run_id))
+        except sim_common.SubmitInFlight as err:
+            raise SystemExit(f"{args.run_id}: {err}; nothing was changed") from None
+        existing = reconcile_unfinished_retries(json.loads(saved.read_text()), saved.parent)
+    pred = json.loads(Path(args.from_record).read_text()) if args.from_record else None
+    snap_dir = rc.REPO_ROOT / pred["links"]["netlist_snapshots"] if pred else None
+    # With no --variant the splits replayed are the variants the record itself recorded: a `record --variant X` writes
+    # snapshots for X only, though its provenance.hashes keep every split's inputs.  Those omitted splits are never
+    # opened here, yet their hashes still bind later imports through `expected` below.
+    # A --variant selector narrows what is replayed from EACH source, never what the record is asked for beyond what it
+    # recorded: it may name a split only a sibling run holds, and the record has no snapshot for that one.
+    # `variants` of a committed record also lists its joined historical control columns, whose whole-grid job ids are not
+    # per-process splits: only `fresh_variants` (when the record has it) names variants whose splits this record ran.
+    recorded_variants = list(((pred or {}).get("fresh_variants") if "fresh_variants" in (pred or {}) else (pred or {}).get("variants")) or [])
+    def cli_selected(variant: str, process: str) -> bool:  # the selection is applied before a source's split files are opened
+        return (not args.variant or variant in args.variant) and (not args.process or process in args.process)
+
+    def wanted(variant: str, process: str) -> bool:
+        return (not recorded_variants or variant in recorded_variants) and cli_selected(variant, process)
+    # Each source run directory is read (run.json, split reports, receipts, inputs) under its own run lock, held until
+    # this command returns: an overlapping `run --retry-failed` on the source cannot change a split's job between the
+    # job read and the later reads of its time or the validation.  The run being continued is already owned above.
+    held = {(BUILD / args.run_id).resolve()} if existing is not None else set()
+    for r in args.from_run:
+        src_dir = Path(r).resolve()
+        if not (src_dir / "run.json").is_file():
+            raise SystemExit(f"--from-run {r}: no run.json there; nothing was changed")
+        if src_dir in held:
+            continue
+        try:
+            locks.enter_context(sim_common.run_lock(src_dir))
+        except sim_common.SubmitInFlight as err:
+            raise SystemExit(f"{src_dir.name}: {err}; nothing was changed") from None
+        held.add(src_dir)
+    sources = (_splits_from_record(pred, snap_dir, wanted) if pred else []) + \
+              [s for r in args.from_run for s in _splits_from_run(Path(r).resolve(), cli_selected)]
+    # The hashes a split MUST reproduce: what the run being continued already holds, else the predecessor record's,
+    # else (a split no earlier source knew) the source's own.  A replacement is bound to these, never only to
+    # hashes it carries itself, so a changed deck or request cannot be attached under the original split key.
+    expected: dict[str, dict] = {}
+    for k, h in {**((existing or {}).get("hashes") or {}), **((existing or {}).get("expected_hashes") or {})}.items():
+        expected[k] = h
+    for s in (x for x in sources if pred and x["key"] in ((pred.get("provenance") or {}).get("hashes") or {})):
+        expected.setdefault(s["key"], s["hashes"])
+    # A partial campaign still holds the inputs of the splits it has not collected (`expected_hashes`, beside the
+    # `hashes` of those it has): a record's provenance and a run directory's run.json both carry them, and an
+    # incoming split is checked against them whichever way the partial campaign is replayed.
+    runs_meta = [json.loads((Path(r).resolve() / "run.json").read_text()) for r in args.from_run]
+    for carried in ((pred.get("provenance") or {}) if pred else {}, *runs_meta):
+        for k, h in {**(carried.get("hashes") or {}), **(carried.get("expected_hashes") or {})}.items():
+            if _split_key(k):
+                expected.setdefault(k, h)
+    for s in sources:
+        expected.setdefault(s["key"], s["hashes"])
+    if args.variant or args.process:  # re-collect a selection: one re-submitted split, or the dead splits of an assembled run
+        def selected(s: dict) -> bool:
+            return (not args.variant or s["variant"] in args.variant) and (not args.process or s["process"] in args.process)
+        # applied while loading, before merging: an unselected split's two jobs must not block recovering a selected one
+        sources = [s for s in sources if selected(s)]
+    for s in sources:  # one ordered event list per source: its archived attempts oldest first, then its latest outcome
+        s["events"] = [*({"files": a, "src": src} for a, src in zip(s["attempts"], s["attempt_src"])), *s.get("finals", [])]
+    _reconcile_legacy_events(sources)
+    merged: dict[str, dict] = {}
+    for s in sources:  # a sibling run's split fills the record's own gap (job id); two jobs for one split is an error
+        old = merged.get(s["key"])
+        if old is None:
+            merged[s["key"]] = dict(s)
+            continue
+        if s["job_id"] and old["job_id"] and s["job_id"] != old["job_id"]:
+            raise SystemExit(f"split {s['key']} appears in two sources, both with a job")
+        base, other = (s, old) if (s["job_id"] and not old["job_id"]) else (old, s)
+        out = dict(base)
+        if out["job_id"] and not out.get("submitted_utc") and other["job_id"] == out["job_id"]:
+            out["submitted_utc"] = other.get("submitted_utc")  # one job named by two sources: whichever knows its time supplies it
+        if out["job_id"] and not out.get("record_id") and other["job_id"] == out["job_id"]:
+            out["record_id"] = other.get("record_id")  # likewise its citation: whichever source knows the record naming the job
+        # every refusal is history of the split, whichever source supplies the job: all kept, each source's events in
+        # their own order, sources in the order given (a source's standing outcome stays ahead of the next source's events)
+        # an occurrence both sources carry (a record, and the assembled directory that imported it) is one event: per
+        # identity the merged list holds as many as the source with the most; identical outcomes of distinct attempts
+        # within one source still count separately
+        held = {}
+        for ev in old["events"]:
+            ident = _import_ident(s["key"], ev["src"], _final_files(ev, current=False))
+            held[ident] = held.get(ident, 0) + 1
+        local: dict[str, int] = {}
+        extra = []
+        for ev in s["events"]:
+            ident = _import_ident(s["key"], ev["src"], _final_files(ev, current=False))
+            local[ident] = local.get(ident, 0) + 1
+            if local[ident] > held.get(ident, 0):
+                extra.append(ev)
+        out["events"] = [*old["events"], *extra]
+        merged[s["key"]] = out
+    sources_all = sources
+    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["events"]]
+    if not sources:
+        raise SystemExit("no split request found in the given sources")
+    for s in sources_all:  # every contributing source, merged or not: its saved inputs, its own recorded hashes and the split's expected ones agree
+        _check_split_bytes(s["key"], s["deck"], s["request"], s["hashes"], "the source's own record")
+        _check_split_bytes(s["key"], s["deck"], s["request"], expected[s["key"]], "the split's expected inputs")
+    # Every declaration of a split's inputs must agree with every other, in whatever order the sources were given: the
+    # first-seen hash above only picks the one to bind to, so a replacement imported ahead of a partial campaign (or
+    # added to it later) must not displace that campaign's conflicting declaration.
+    declared: dict[str, list[tuple[str, dict]]] = {}
+    def declare(key: str, hashes: dict, whose: str) -> None:
+        if _split_key(key) and hashes:
+            declared.setdefault(key, []).append((whose, hashes))
+    for whose, m in (("the run being continued", existing), ("the predecessor record", (pred.get("provenance") or {}) if pred else None),
+                     *((f"--from-run {r}", rm) for r, rm in zip(args.from_run, runs_meta))):
+        for field in ("hashes", "expected_hashes"):
+            for k, h in ((m or {}).get(field) or {}).items():
+                declare(k, h, f"{whose} ({field})")
+    for s in sources_all:
+        declare(s["key"], s["hashes"], "a source's own record")
+    for k, decls in sorted(declared.items()):
+        clash = [w for w, h in decls[1:] if h != decls[0][1]]
+        if clash:
+            raise SystemExit(f"split {k}: the sources declare different inputs (deck/request hashes): "
+                             f"{decls[0][0]} disagrees with {', '.join(clash)}; a replacement cannot rebind a split's inputs")
+    identity = [(m.get("dut_sha256") or (m.get("provenance") or {}).get("dut_sha256"), m.get("manifest_sha256") or (m.get("provenance") or {}).get("manifest_sha256"))
+                for m in ([e for e in (existing, pred) if e] + runs_meta)]
+    if len(set(identity)) != 1:
+        raise SystemExit(f"the sources are not one campaign (dut/manifest sha256 differ): {identity}")
+    # `record` publishes ONE testbench hash for the whole run, so every source that names one must name the same: a
+    # variant built on another schematic (a different load, say) is another campaign even when its DUT and manifest
+    # match and each split matches its own deck.  A source that records none (a legacy record) says nothing either way.
+    testbenches = sorted({t for m in ([e for e in (existing, pred) if e] + runs_meta)
+                          if (t := m.get("testbench_sha256") or (m.get("provenance") or {}).get("testbench_sha256"))})
+    if len(testbenches) > 1:
+        raise SystemExit(f"the sources are not one campaign (testbench sha256 differ): {[t[:12] for t in testbenches]}")
+    # One variant is one deck (`record` writes a single deck per variant): the splits of a variant, whichever process
+    # key and whichever source declares them, must share it -- a source built on a different testbench load would
+    # otherwise be accepted per split and then fail to replay from the one deck the record keeps.
+    decks_by_variant: dict[str, dict[str, list[str]]] = {}
+    for k, decls in declared.items():
+        for whose, h in decls:
+            if h.get("deck_sha256"):
+                decks_by_variant.setdefault(_split_key(k)[0], {}).setdefault(h["deck_sha256"], []).append(f"{k} ({whose})")
+    for variant, by_deck in sorted(decks_by_variant.items()):
+        if len(by_deck) > 1:
+            seen_decks = "; ".join("%s: %s" % (d[:12], ", ".join(w[:2])) for d, w in sorted(by_deck.items()))
+            raise SystemExit(f"variant {variant}: the sources' splits were built from different decks ({seen_decks}); "
+                             "one variant has one deck")
+    base = existing or pred or runs_meta[0]
+    prov = base.get("provenance") or base
+    manifest_text = _record_manifest(pred, prov) if pred else _run_manifest(Path(args.from_run[0]).resolve(), runs_meta[0])
+    if sha256(manifest_text) != prov["manifest_sha256"]:
+        raise SystemExit("the submitted experiment.json does not reproduce the campaign's recorded manifest hash")
+    gi = cr.git_state()
+    rate = json.loads(manifest_text)["measurement"]["rate_v_per_s"]
+    tag = sim_common.rate_tag(rate)
+
+    def collected(s: dict) -> bool:  # a split with a usable report is in the run; a dead attach (killed, empty report) is re-collected
+        # the IQ campaign's own retry test: a report whose every corner errored (a reclaimed job) holds no result
+        return sim_common.report_usable(BUILD / args.run_id / s["key"] / STATE / tag / "report.json", require_corner_result=True)
+
+    def own_splits(run_dir: Path) -> None:
+        """Own every split directory this command will change, or refuse without having changed anything.
+
+        An overlapping `assemble` (or a `run`/attach) on the same split holds its lock: this command must not update the
+        job map, archive the receipt or write a report under it -- the active collection stays intact."""
+        for s in sources:
+            try:
+                locks.enter_context(sim_common.submit_lock(run_dir / s["key"] / STATE / tag))
+            except sim_common.SubmitInFlight as err:
+                raise SystemExit(f"{s['key']}: {err}; nothing was changed") from None
+
+    if existing:
+        own_splits(BUILD / args.run_id)  # the run directory exists: owned before the taken check and every write
+    taken = [s["key"] for s in sources if args.run_id and collected(s)]
+    if taken:
+        raise SystemExit(f"splits already in {BUILD / args.run_id}: {taken}")
+    # Everything the new run.json needs is read here, before the run ID is reserved: a source missing one of these
+    # must not leave a run directory that refuses the same ID on retry.
+    absent = [k for k in ("dut_sha256", "testbench_sha256", "manifest_sha256") if not prov.get(k)]
+    if absent and not existing:
+        raise SystemExit(f"the source records no {', '.join(absent)}; cannot assemble a run from it")
+    dut_source = base.get("dut_source") or (  # a record from before `dut_source` existed: keep its known hash, say the revision is not known
+        {"kind": "unrecorded-revision", "sha256": prov["dut_sha256"], "revision": None,
+         "note": "the source record predates dut_source and names no committed revision; the DUT is identified by its sha256 only"}
+        if not existing else None)
+    run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse="allow" if existing else None)
+    if not existing:
+        locks.enter_context(sim_common.run_lock(run_dir))  # just reserved: nothing else holds it yet
+        own_splits(run_dir)
+    def fresh_of(m: dict) -> list:  # a committed record's `variants` lists its joined control columns too; a run.json's are fresh
+        return list(m.get("fresh_variants") or []) if "fresh_variants" in m else list(m.get("variants") or [])
+
+    variants = list(dict.fromkeys([*fresh_of(existing or {}), *fresh_of(base), *(s["variant"] for s in sources)]))
+    assembled = (existing or {}).get("assembled") or {
+        "at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "from_record": pred["record_id"] if pred else None, "from_runs": [], "jobs": {}, "results": []}
+    # A source with no job (a replayed refusal) never takes a split's job away: a job, once held, is the split's current
+    # outcome and an older source's refusal is only history behind it.
+    if pred:  # every record a job is imported from stays cited: an added split's job is found in ITS source record
+        from_records = assembled.setdefault("from_records", [assembled["from_record"]] if assembled.get("from_record") else [])
+        if pred["record_id"] not in from_records:
+            from_records.append(pred["record_id"])
+        assembled["from_record"] = assembled.get("from_record") or pred["record_id"]
+    held = {k for k, j in assembled["jobs"].items() if j}
+    prior_jobs = dict(assembled["jobs"])
+    prior_times = dict(assembled.get("submitted_utc") or {})
+    prior_records = dict(assembled.get("job_records") or {})
+    assembled["jobs"].update({s["key"]: s["job_id"] for s in sources if s["job_id"] or s["key"] not in held})
+    job_records = assembled.setdefault("job_records", {})  # split key -> the committed record its job was imported from
+    for s in sources:
+        if s["job_id"]:
+            if s.get("record_id"):
+                job_records[s["key"]] = s["record_id"]
+            elif prior_jobs.get(s["key"]) != s["job_id"]:
+                job_records.pop(s["key"], None)  # a run directory's job: no record names it
+            # (the same job recollected from a run directory keeps the record already known to name it)
+    # when each split's job was submitted, as its source says (None = the source does not say, or the split holds no job
+    # now: a superseded job's time never stays on its refusal); never the assembly time
+    assembled.setdefault("submitted_utc", {}).update(
+        {s["key"]: (s.get("submitted_utc") or (prior_times.get(s["key"]) if prior_jobs.get(s["key"]) == s["job_id"] else None))
+         if s["job_id"] else None for s in sources if s["job_id"] or s["key"] not in held})
+    # (the same job re-imported keeps a time already known; a replacement job gets only its own source's time)
+    # The replacement map is on disk before any worker attaches: a job a replacement is about to supersede keeps its
+    # (job, time) pair until the replacement's receipt is durable, so an interruption in between replays the receipt
+    # that is actually on disk under its own submission time (`_splits_from_run`); cleared once this command completes.
+    # (a source with no job over a split that holds one is pending too: its worker may archive the held job's receipt and
+    # leave a no-receipt outcome before the map is saved, which `reconcile_unfinished_retries` then follows)
+    superseded = {k: {"job_id": j, "submitted_utc": prior_times.get(k), "record_id": prior_records.get(k)} for k, j in prior_jobs.items()
+                  if j and (assembled["jobs"].get(k) != j or any(s["key"] == k and not s["job_id"] for s in sources))}
+    if superseded:
+        assembled["superseded"] = {**(assembled.get("superseded") or {}), **superseded}
+    assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
+    # which run an older record's events came from, so a run directory added later is matched to what was already imported
+    legacy_runs = assembled.setdefault("legacy_runs", {})  # split key -> {record id: the run that record names}
+    # a run directory replayed from an assembled run brings the record-to-run mapping of the records it imported: its
+    # attempt marks name those records, so the mapping must follow them or a later import of the named run counts again
+    for rm in runs_meta:
+        for k, recs in ((rm.get("assembled") or {}).get("legacy_runs") or {}).items():
+            for rid, run in (recs or {}).items():
+                legacy_runs.setdefault(k, {}).setdefault(rid, run)
+    for x in sources_all:
+        for rid, run in (x.get("legacy_map") or {}).items():
+            legacy_runs.setdefault(x["key"], {}).setdefault(rid, run)
+    prior_selection = selected_keys(existing) if existing else set()
+    meta = existing or {
+        "run_id": run_id, "started_utc": None,  # an assembled run submitted nothing: its dates are `assembled.at_utc` and the per-split `assembled.submitted_utc`
+        "capacity_wait_s": prov.get("capacity_wait_s"), "split_process": True, "retries": [],
+        "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": base.get("run_git") or base.get("git"),
+        "dut_sha256": prov["dut_sha256"], "dut_source": dut_source, "testbench_sha256": prov["testbench_sha256"],
+        "manifest_sha256": prov["manifest_sha256"],
+    }
+    meta.update({"variants": variants, "klt_client": sim_common.klt_version(), "assembled": assembled})
+    meta["submission_keys"] = sorted(prior_selection | {s["key"] for s in sources})  # what this assembly selected, not what it retains
+    meta.setdefault("hashes", {}).update({s["key"]: expected[s["key"]] for s in sources})
+    meta["expected_hashes"] = {**(meta.get("expected_hashes") or {}), **expected}  # also the splits no job came back for yet
+    # every split's match against what its directory already holds is validated before anything is published: a refused
+    # import must leave the job map, the run's metadata and the split files as they were, or a later replay attaches to it
+    for s in sources:
+        _adopt_run_identity(run_dir / s["key"] / STATE / tag, s, legacy_runs.get(s["key"]) or {}, check_only=True)
+    (run_dir / "experiment.json").write_text(manifest_text)
+    sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
+
+    def one(s: dict) -> dict:  # attach_submitted archives a dead attempt's report and stderr as attemptN/ before re-collecting
+        d = run_dir / s["key"] / STATE / tag
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(s["deck"])
+        (d / "request.json").write_text(s["request"])
+        # A refusal is one event however often its source is re-read: the same run directory is imported again after the
+        # refused split was retried there (the refusal moved from its current stderr to `attempt1/`).  What this split's
+        # directory already imported is read from the attempts themselves -- each carries its source identity
+        # (`IMPORT_MARK`) and appears only once complete (written aside, then renamed) -- so an interrupted import
+        # leaves nothing counted and a retry archives it; a refusal beyond the imported count is a genuinely separate one.
+        _adopt_run_identity(d, s, (assembled.get("legacy_runs") or {}).get(s["key"]) or {})
+        imported: dict[str, int] = {}
+        for mark in d.glob(f"attempt*/{IMPORT_MARK}"):
+            ident = mark.read_text()
+            imported[ident] = imported.get(ident, 0) + 1
+        cur_ident = None  # the outcome this import left as the split's current one: it stands at its own place in the order
+        cur_mark = d / CURRENT_MARK
+        if cur_mark.is_file():
+            if any((d / n).is_file() for n in OUTCOME_FILES):  # a receipt alone is an outcome
+                cur_ident = cur_mark.read_text()
+            else:
+                cur_mark.unlink()
+        events = s.get("events") or []
+        idents = [_import_ident(s["key"], ev["src"], _final_files(ev, current=not s["job_id"] and k == len(events) - 1))
+                  for k, ev in enumerate(events)]
+        tally: dict[str, int] = {}
+        adds_new = False  # does this input carry any event the run directory has not already imported (or stands as current)?
+        for ident in idents:
+            tally[ident] = tally.get(ident, 0) + 1
+            if tally[ident] > imported.get(ident, 0) + (1 if ident == cur_ident else 0):
+                adds_new = True
+        if cur_ident is not None and cur_ident not in idents and adds_new:
+            # This input does not carry the outcome standing from an earlier import (the predecessor was imported by a
+            # separate command) and adds something newer: the standing outcome is older than everything this input adds,
+            # so it is archived first and keeps its place ahead of the new input's refusals.  An input of only
+            # already-recorded events (a replayed older source) leaves the standing outcome where it is.
+            _archive_current(d, s["job_id"])
+            cur_ident = None
+        seen: dict[str, int] = {}
+        for k, ev in enumerate(events):
+            is_current = not s["job_id"] and k == len(events) - 1  # with no job the latest outcome is the split's current one
+            files = _final_files(ev, current=is_current)
+            ident = _import_ident(s["key"], ev["src"], files)
+            seen[ident] = seen.get(ident, 0) + 1
+            if cur_ident == ident and seen[ident] == imported.get(ident, 0) + 1:
+                # this event is the outcome already standing: it is history once a later event follows, archived in its own place
+                if not is_current:
+                    _archive_current(d, s["job_id"])
+                    cur_ident = None
+                continue
+            if seen[ident] <= imported.get(ident, 0):
+                continue
+            if is_current:
+                # the newer outcome supersedes the one standing: that one is history now
+                _archive_current(d, s["job_id"])
+                cur_ident = None
+                for name, text in files.items():
+                    (d / name).write_text(text)
+                cur_mark.write_text(ident)
+                continue
+            # each refusal archived as its own attemptN/, the shape `attempt_messages` reads (before any attach)
+            ad = sim_common._next_attempt(d)
+            tmp = d / f".import-{ad.name}"
+            shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir()
+            for name, text in files.items():
+                (tmp / name).write_text(text)
+            (tmp / IMPORT_MARK).write_text(ident)
+            tmp.rename(ad)
+        if s["job_id"]:
+            _archive_current(d, s["job_id"])  # an outcome this import left standing is replaced by the job: history, once (attach archives any other)
+            if not (sim_common.launch_receipt(d) or {}).get("job_id"):
+                (d / "job.json").write_text(json.dumps({"job_id": s["job_id"]}))  # the current job's receipt, before any collection can fail
+            try:
+                return sim_common.attach_submitted(d, s["job_id"], locked=True)  # owned since `own_splits`
+            except Exception as err:  # noqa: BLE001 -- the job is known: keep its id and the collection error as the split's outcome
+                (d / "job.json").write_text(json.dumps({"job_id": s["job_id"]}))  # the launch receipt: a job that may still be running
+                (d / "report.json").write_text("")  # no report: the corners stay unknown, and a re-run re-collects the split
+                (d / "klt.stderr").write_text(f"collecting fleet job {s['job_id']} failed: {err!r}")
+                sim_common.say(f"[error] attach {s['key']} (job {s['job_id']}) raised: {err!r}")
+                return {"job_id": s["job_id"], "exit": None, "status": f"collection failed: {err!r}"}
+        held_job = (sim_common.launch_receipt(d) or {}).get("job_id")
+        if held_job:  # an older source replayed over a split that already holds a job: the job stays its current outcome
+            return {"job_id": held_job, "exit": None, "status": "collection failed: the job's report is not collected"}
+        _, saved = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)  # the refusal this split now stands on
+        # the same receipt-aware wording `analyze_state` gives the request: an attempted submission is never "not submitted"
+        status = sim_common.request_failure(d, saved)["outcome"] if saved else sim_common.NOT_SUBMITTED
+        return {"job_id": None, "exit": None, "status": status,
+                "refused": sim_common._error_code(d) == "batch_no_capacity"}  # only the fleet's own structured refusal is one
+
+    results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")
     meta = json.loads((run_dir / "run.json").read_text())
+    for s, r in zip(sources, results):
+        if not s["job_id"] and s["key"] in held and "error" not in r:
+            # a source with no job over a split that held one: the job map follows what the split's directory ends up
+            # holding -- the job still, after an older source was replayed; none, once a newer refusal replaced it
+            meta["assembled"]["jobs"][s["key"]] = r.get("job_id")
+            if not r.get("job_id"):
+                meta["assembled"].setdefault("submitted_utc", {})[s["key"]] = None
+                meta["assembled"].setdefault("job_records", {}).pop(s["key"], None)
+    for s, r in zip(sources, results):
+        if "error" in r:
+            # the split's preparation raised: its directory still holds whatever receipt it held, so the job map and the
+            # job's submission time follow that receipt -- never a replacement job beside the old job's receipt, which a
+            # replay would attach under the replacement's time
+            k = s["key"]
+            cur = (sim_common.launch_receipt(run_dir / k / STATE / tag) or {}).get("job_id")
+            if s["job_id"] and cur == s["job_id"]:
+                continue
+            job = cur or prior_jobs.get(k)
+            meta["assembled"]["jobs"][k] = job
+            times = meta["assembled"].setdefault("submitted_utc", {})
+            records = meta["assembled"].setdefault("job_records", {})
+            if job and job == prior_jobs.get(k):
+                times[k] = prior_times.get(k)
+                if prior_records.get(k):  # the job and its source record come back together
+                    records[k] = prior_records[k]
+                else:
+                    records.pop(k, None)
+            else:
+                times[k] = None
+                records.pop(k, None)
+    meta["assembled"]["results"].extend(results)
+    for s in sources:  # the job map now follows each split's receipt: no superseded pair is needed any more
+        (meta["assembled"].get("superseded") or {}).pop(s["key"], None)
+    if not meta["assembled"].get("superseded"):
+        meta["assembled"].pop("superseded", None)
+    sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
+    print(f"assembled run: {run_dir}")
+    return 0
+
+
+def cmd_record(args) -> int:
+    """Record a run.  The run directory is owned (``sim_common.run_lock``) from the read of run.json through the
+    snapshot of the split outputs, so an overlapping retry cannot change a job or its measurements between them."""
+    evidence_store.preflight_or_exit()
+    if not (BUILD / args.run_id / "run.json").is_file():  # before the lock: taking it would create the missing directory
+        raise SystemExit(f"{args.run_id}: no such run (no run.json); nothing was recorded")
+    with contextlib.ExitStack() as locks:
+        try:
+            locks.enter_context(sim_common.run_lock(BUILD / args.run_id))
+        except sim_common.SubmitInFlight as err:
+            raise SystemExit(f"{args.run_id}: {err}; nothing was recorded") from None
+        return _record(args)
+
+
+def _record(args) -> int:
+    run_dir = BUILD / args.run_id
+    meta = reconcile_unfinished_retries(json.loads((run_dir / "run.json").read_text()), run_dir)
     manifest = submitted_manifest(run_dir, meta)
     man = json.loads(manifest)
     pin = cr.load_pin()
@@ -1658,7 +3074,8 @@ def cmd_record(args) -> int:
         if args.control_record or args.control_variant or args.control_prefix:
             raise SystemExit("physical-start uses its predeclared E12c Gear control")
     traces: dict = {}
-    per_fresh = {n: analyze_variant(n, run_dir, man, traces) for n in fresh_names}
+    raw_check = [] if meta.get("assembled") else None  # an assembled run also proves grade_raw against its converted corners
+    per_fresh = {n: analyze_variant(n, run_dir, man, traces, raw_check=raw_check) for n in fresh_names}
     fresh_allp = [p for n in fresh_names for p in per_fresh[n]["points"].values()]
     pdk_d, tools_d = sim_common.record_pdk_tools(
         pdk, pin, meta, fresh_allp, [per_fresh[n]["requests"] for n in fresh_names],
@@ -1721,12 +3138,37 @@ def cmd_record(args) -> int:
             "capacity_wait_s": meta.get("capacity_wait_s"),
             "retries": meta.get("retries", []),
             "hashes": meta.get("hashes", {}),
+            # inputs of the splits of a partial campaign that no job came back for yet: a replay is bound to them too
+            **({"expected_hashes": uncollected} if (uncollected := {k: h for k, h in (meta.get("expected_hashes") or {}).items()
+                                                                    if k not in (meta.get("hashes") or {})}) else {}),
         },
         "fleet_pdk_note": sim_common.fleet_pdk_sentence(
             pdk_d, "the host pin is " + pin["open_pdks_commit"]),
         "fleet_note": f"fresh jobs {fresh_jobs}; runner klt {tools_d['fleet_runner_klt']}; fleet ngspice {tools_d['fleet_ngspice']}; client {meta['klt_client']}; capacity_wait_s={meta.get('capacity_wait_s')}; batch.runner_version_check=warn",
         "links": links,
     }
+    if args.supersedes:
+        # every record kind carries links["original_record"]; only the full-grid schema repeats it at the top level
+        lineage = citation_lineage(args.supersedes, Path(record.get("original_record") or links["original_record"]).stem)
+        if lineage:
+            record["citation_lineage"] = lineage
+            for rid in sorted(set(lineage["family"]) | set(lineage["corrections"])):
+                links[f"lineage_{rid}"] = f"sim/iq-top/records/{rid}.md"
+    tol = fields["comparison"]["tolerance"] if "comparison" in fields else sens(man)["comparison_criterion"]["agreement_rel_tol"]
+    recovery = recovery_fields(meta, per_fresh, fresh_names, raw_check, args.supersedes, tol)
+    if recovery:
+        record["recovery"] = recovery
+        raw_n, rej_n = len(recovery["raw_graded"]), len(recovery["raw_rejected"])
+        if raw_n or rej_n:
+            gb = sum(p["raw_bytes"] or 0 for p in recovery["raw_graded"]) / 1e9
+            # the physical-start schema has no limitations list of its own; its record gets one for this text
+            record.setdefault("limitations", []).append(
+                f"{raw_n} point(s) are graded from the runner's ASCII rawfile, not from klt's JSON waveform "
+                f"({raw_conversion_statement(recovery)})"
+                + (f"; {rej_n} more rawfile(s) were refused and stay unknown, not graded" if rej_n else "")
+                + f": {raw_equivalence_statement(recovery)}. No JSON waveform exists for the graded points in the evidence "
+                f"envelope, and the rawfiles themselves ({gb:.1f} GB) are not stored -- each graded point's `raw_sha256` "
+                "identifies the bytes in its fleet job's kept artifacts.")
     rec_dir.mkdir(parents=True, exist_ok=True)
     (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
     (rec_dir / f"{record_id}.md").write_text(render_md(record))
@@ -1751,6 +3193,14 @@ def main(argv: list[str]) -> int:
     r.add_argument("--process", action="append", help="restrict a process-split run or retry to these MOS corners")
     r.add_argument("--split-process", action="store_true", help="one fleet request per MOS corner (9 points each) for a variant whose single 45-corner job exceeds the fleet wall-clock ceiling")
     rc.dut_args(r)
+    a = sub.add_parser("assemble", help="re-collect a finished split campaign's fleet jobs (--attach, nothing submitted) into one run directory")
+    a.add_argument("--run-id")
+    a.add_argument("--jobs", type=int, default=2)
+    a.add_argument("--from-record", help="committed solver-sensitivity record JSON: its split requests, decks and job ids are re-collected")
+    a.add_argument("--from-run", action="append", default=[], help="sibling run directory of the same campaign; its splits are re-collected by their own job ids")
+    a.add_argument("--add", action="store_true", help="add these splits to an existing assembled run directory (a split already in it is refused)")
+    a.add_argument("--variant", action="append", help="re-collect only these variants")
+    a.add_argument("--process", action="append", help="re-collect only these MOS corners")
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
     c.add_argument("--variant", action="append", help="fresh variants to read from run_dir (default: meta['variants'] in run.json)")
@@ -1760,7 +3210,7 @@ def main(argv: list[str]) -> int:
     c.add_argument("--issue", type=int, help="issue number to cite in the record metadata")
     sim_common.add_record_args(c)
     args = ap.parse_args(argv)
-    return {"run": cmd_run, "record": cmd_record}[args.cmd](args)
+    return {"run": cmd_run, "assemble": cmd_assemble, "record": cmd_record}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -3321,7 +3321,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         write_text = Path.write_text
 
         def flaky(self_, text, *a, **k):
-            if full[0] and self_.name == "request.json":
+            if full[0] and self_.name in ("request.json", "request.json.tmp"):  # the request is written atomically, via its .tmp
                 raise OSError(28, "No space left on device")
             return write_text(self_, text, *a, **k)
         argv = ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"]

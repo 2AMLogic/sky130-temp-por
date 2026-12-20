@@ -1,0 +1,17 @@
+{
+ "record_id": "20261220-075729-5ef33d12-correction",
+ "timestamp": "2026-12-20T07:57:29Z",
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "supersedes": "20261220-051920-5ef33d12-solver-sensitivity",
+ "kind": "evidence-citation correction",
+ "corrections": [
+  "The superseded record's three fresh `variant_sources` entries (`baseline`, `reltol2e-4`, `trtol7`) give `started_utc` `2026-12-19T21:24:41Z`. That is the write time of the predecessor record `20261219-212441-5ef33d12-solver-sensitivity`, not a submission time, and the recovery run submitted nothing for its re-collected splits. Read it as: **no recovery-run start time is recorded**.",
+  "Assembly (nothing submitted) happened at `2026-12-20T03:17:10Z` (`recovery.assembled.at_utc` of the superseded record).",
+  "Submission times of the fleet jobs, where the evidence names one: the original whole-campaign run directory is `iq-e12-679-20261219-185543` and its ID encodes 2026-12-19 18:55:43 UTC (taken from the run ID, not from a recorded field). Replacement jobs came from run directories `iq-e12-trtol7-fs-679-20261220-030445` (2026-12-20 03:04:45 UTC by ID), `iq-e12-trtol7-fs-679-20261220-040313` and `iq-e12-reltol-ff-679-20261220-040313` (2026-12-20 04:03:13 UTC by ID). For the run directory `iq-e12-reltol-ff-679-` the ID carries no time, so that split's submission time is **unknown**. These IDs date when each run directory was opened, which is when its submit began.",
+  "`run_iq_sensitivity.py assemble` now records `started_utc: null`, the assembly time, and each split's submission time (`null` = the source does not say) as a separate field, so a record made after this correction cannot repeat the error."
+ ],
+ "links": {
+  "record": "sim/iq-top/records/20261220-075729-5ef33d12-correction.md",
+  "json": "sim/iq-top/records/20261220-075729-5ef33d12-correction.json"
+ }
+}
