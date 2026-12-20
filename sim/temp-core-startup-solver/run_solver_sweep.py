@@ -297,7 +297,7 @@ def cmd_run(args):
             f"{name}: 45 points -> batch fleet", name)
         return {"combo": name, **res, "waveform_vectors": wavevec}
 
-    results = sim_common.fan_out(one, combos, args.jobs)
+    results = sim_common.fan_out(one, combos, args.jobs, label=lambda sv: f"{sv[0]}__{sv[1]}", tag="combo")
     cur["submit_results"] = results
     (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
     print(f"raw outputs: {run_dir}")
@@ -753,8 +753,10 @@ def submitted_waveform_vectors(meta, run_dir=None):
     out = {}
     for inv in [meta, *meta.get("resumes", [])]:
         for r in inv.get("submit_results") or []:
-            if "skipped" in r:
-                continue  # not submitted by that invocation: the earlier attempt's claim stands
+            if "skipped" in r or "combo" not in r or "error" in r:
+                # not submitted by that invocation (or the submit raised, and run histories saved before the
+                # pool tagged errors carry an error-only entry with no combo): the earlier claim stands
+                continue
             if r.get("waveform_vectors"):
                 out[r["combo"]] = r["waveform_vectors"]
             else:
@@ -861,9 +863,13 @@ def cmd_record(args):
     cdir = evidence_store.stage_dir_for(SLUG, rid)
     sim_common.refuse_existing((rec_dir / "records" / f"{rid}.md", rec_dir / "records" / f"{rid}.json",
                                 snap, cdir, evidence_store.manifest_path(SLUG, rid)))
+    texts = run_dut(run_dir)  # the DUT this run submitted, for the decks the reused combos are compared with
+    # every reused deck is checked before any snapshot file is published: a refusal must leave no orphan
+    # `netlist-snapshots/<rid>/` behind (append-only evidence path)
+    reused_decks = {combo: reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts))
+                    for combo, ent in res.items() if ent.get("reused_from")}
     snap.mkdir()
     cdir.mkdir(parents=True)
-    texts = run_dut(run_dir)  # the DUT this run submitted, for the decks the reused combos are compared with
     reused_combos, decks_identical = [], {}
     for combo, ent in res.items():
         nl = run_dir / combo / "netlist.spice"
@@ -872,7 +878,7 @@ def cmd_record(args):
         if ent.get("reused_from"):
             # its grades, decks and per-point logs are that record's committed evidence: copied forward, never re-staged
             reused_combos.append(combo)
-            text, decks_identical[combo] = reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts))
+            text, decks_identical[combo] = reused_decks[combo]
             (snap / f"{combo}.spice").write_text(text)
             continue
         (cdir / combo).mkdir()

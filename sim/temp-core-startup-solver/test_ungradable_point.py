@@ -208,7 +208,7 @@ class BoundedWaveformVectorsTest(unittest.TestCase):
             for call in sub.call_args_list:
                 self.assertEqual(call.args[2]["options"]["waveform_vectors"], rss.DEFAULT_WAVEFORM_VECTORS)
             # a resumed invocation that skips a combo (usable report) claims nothing for it
-            meta["resumes"] = [{"submit_results": [{"combo": "en-delayed__trtol7", "skipped": "usable report exists"},
+            meta["resumes"] = [{"started_utc": "2026-12-20T07:00:00Z", "git": meta["git"], "klt_client": "klt 0.10.8", "submit_results": [{"combo": "en-delayed__trtol7", "skipped": "usable report exists"},
                                                     {"combo": "en-delayed__reltol2e-4", "exit": 0, "waveform_vectors": ["v(vdd)", *rss.WAVE_SIGNALS]}]}]
             self.assertEqual(rss.submitted_waveform_vectors(meta)["en-delayed__trtol7"], rss.DEFAULT_WAVEFORM_VECTORS)
             self.assertEqual(rss.submitted_waveform_vectors(meta)["en-delayed__reltol2e-4"], ["v(vdd)", *rss.WAVE_SIGNALS])
@@ -583,6 +583,39 @@ class RecordWithReuseTest(unittest.TestCase):
         self.assertIn(f"`{first}`: `en-delayed__reltol2e-4` bounded to", md)
         self.assertNotIn("their waveforms were exported in full", md)
         self.assertEqual(rec["pdk"]["reused_fleet_pdk"]["by_origin"][REUSE]["fleet_pdk_reporting"], 9)
+
+    def test_a_retried_timed_out_submission_still_records_and_keeps_the_bounded_combo(self):
+        vec = list(rss.DEFAULT_WAVEFORM_VECTORS)
+        run = self._run(vec)
+        for combo in GAP_COMBOS:  # each combo's own request is written before its submit
+            (run / combo / "request.json").write_text(json.dumps({"options": {"waveform_vectors": vec}}))
+        meta = json.loads((run / "run.json").read_text())
+        # the first invocation's pool saved the second combo's TimeoutExpired as an error-only entry (no `combo`);
+        # the resume skipped the finished combo and collected the other
+        meta["submit_results"] = [{"combo": GAP_COMBOS[0], "exit": 0, "status": "pass", "waveform_vectors": vec},
+                                  {"error": "TimeoutExpired(['klt', 'sim'], 600)"}]
+        meta["resumes"] = [{"started_utc": "2026-12-20T07:00:00Z", "git": meta["git"], "klt_client": "klt 0.10.8", "submit_results": [{"combo": GAP_COMBOS[0], "skipped": "usable report exists"},
+                                               {"combo": GAP_COMBOS[1], "exit": 0, "status": "pass", "waveform_vectors": vec}]}]
+        (run / "run.json").write_text(json.dumps(meta))
+        self.assertEqual(rss.submitted_waveform_vectors(meta), {c: vec for c in GAP_COMBOS})
+        rid = self._record(run)
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        self.assertEqual(sorted(rec["bounded_waveforms"]["combos"]), sorted(GAP_COMBOS))
+
+    def test_a_later_reused_deck_that_refuses_leaves_no_successor_snapshot(self):
+        run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
+        snaps = self.exp / "netlist-snapshots"
+        before = sorted(p.name for p in snaps.iterdir())
+        reused = [f"{s}__{v}" for s in rss.SCENARIOS for v in rss.VARIANTS if f"{s}__{v}" not in GAP_COMBOS]
+        last_s, last_v = reused[-1].split("__")
+        real = rss.build_netlist
+
+        def drifted(scen, var, dut):
+            text = real(scen, var, dut)
+            return text + "\n.options reltol=1e-9\n" if (scen, var) == (last_s, last_v) else text
+        with mock.patch.object(rss, "build_netlist", side_effect=drifted), self.assertRaises(SystemExit):
+            self._record(run)
+        self.assertEqual(sorted(p.name for p in snaps.iterdir()), before)
 
     def test_a_source_on_another_pin_is_refused_before_anything_is_written(self):
         run = self._run([])
