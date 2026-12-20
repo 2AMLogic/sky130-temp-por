@@ -615,6 +615,7 @@ class RenderTest(unittest.TestCase):
     def test_derived_provenance_counts_what_ran_and_scopes_the_model_hash(self):
         rec = self.record()
         rec["derived_provenance"] = True
+        rec["links"]["netlist_snapshots"] = "sim/supply-ramp-top/netlist-snapshots/prior/"
         for i, c in enumerate(rec["cases"]):
             fleet = "__new__ng47__" in c["id"]
             c["pdk_observed"]["backend"] = "batch" if fleet else None
