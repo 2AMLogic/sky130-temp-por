@@ -241,7 +241,7 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:baafad0ae80ff22c76c81c2c304928ea8041bee9eb6c83510b37267945ce3290"
+        "content_hash": "sha256:1463411b8f7b4f5b0b8ffb8a3df155ac1ffaf4addd313878200b2662b234cd33"
       },
       {
         "check": "present",
