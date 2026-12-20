@@ -979,6 +979,44 @@ class RenderTest(unittest.TestCase):
                 "branch": {"verdict": bv, "basis": bl}, "record_context": rd.context_points(man), "absent_coverage": d["absent_coverage"],
                 "disclosure": d["disclosure"], "links": {"json": "j", "record": "m"}, "timestamp": "t", "author": "a", "supersedes": None}
 
+    def test_a_repeat_or_solver_pair_across_builds_is_disclosed_not_presented_as_controlled(self):
+        rec = self.record()
+        same = rd.render_md(rec)
+        self.assertNotIn("CROSS-BUILD", same)  # one executable per engine: a controlled repeat and solver sweep
+        for v in rec["comparison"]["repeat"].values():
+            self.assertTrue(v["same_build"])
+        by = {c["id"]: c for c in rec["cases"]}
+        by["repeat__new__ng47__base"]["engine_observed"]["binary_sha256"] = "12" * 32
+        by["solver__new__ng47__trtol7"]["engine_observed"]["binary_sha256"] = "34" * 32
+        rec["comparison"] = rd.compare(rd.sim_common.load_manifest(rd.MANIFEST), rec["cases"], rec["records"]["predecessor"], rec["records"]["successor"])
+        cmp = rec["comparison"]
+        self.assertIs(cmp["repeat"]["new__ng47"]["same_build"], False)
+        self.assertIs(cmp["solver"]["ng47"]["same_build"], False)
+        self.assertTrue(cmp["solver"]["ng46"]["same_build"])
+        self.assertIsNotNone(cmp["repeat"]["new__ng47"]["release_delay_s"])  # the raw measurement is kept
+        md = rd.render_md(rec)
+        self.assertIn("CROSS-BUILD", md)
+        self.assertEqual(md.count("CROSS-BUILD: the two runs"), 1)
+        self.assertIn("CROSS-BUILD solver comparison", md)
+
+    def test_an_unreadable_waveform_loses_only_its_own_case(self):
+        import tempfile
+        from unittest import mock
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            wf = tmp / "wave.csv"
+            wf.write_text("garbage\n")
+            report = {"status": "pass", "environment": {}, "corners": [{"status": "pass", "artifacts": {"waveform": str(wf)}, "measurements": []}]}
+            case = {"id": "repeat__new__ng47__base"}
+            with mock.patch.object(rd.sim_common, "load_request_report", return_value=(report, None)), \
+                    mock.patch.object(rd.rc, "load_wave", side_effect=ValueError("malformed waveform row 3022: expected 17 values, got 16")):
+                rec = rd.load_case(case, tmp, man, tmp, False)
+        self.assertIsNone(rec["check"])
+        self.assertIn("waveform unreadable", rec["outcome"])
+        self.assertTrue(rec["report_loaded"])
+        self.assertIn("waveform_unreadable", [g["code"] for g in rec["diagnostics"]])
+
     def test_mixed_backends_render_from_the_recorded_cases_and_name_a_case_without_an_engine_hash(self):
         rec = self.record()
         man = rd.sim_common.load_manifest(rd.MANIFEST)

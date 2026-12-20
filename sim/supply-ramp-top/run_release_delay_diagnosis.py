@@ -658,7 +658,13 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         rec["check"] = None
         return rec
     pt = block(man)["point"]
-    w = rc.load_wave(wp)
+    try:
+        w = rc.load_wave(wp)
+    except Exception as err:  # noqa: BLE001 - one unreadable waveform must not abort the other cases (the campaign reader does the same)
+        rec["outcome"] = f"ERROR (waveform unreadable: {err!r}; .meas cards above are all it returned)"
+        rec["check"] = None
+        rec["diagnostics"].append({"severity": "error", "code": "waveform_unreadable", "message": s(f"waveform unreadable: {err!r}"[:300])})
+        return rec
     res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
     if "ramp_ok" in res:  # the checker's flag stands only with a sample on the rising edge to establish the slope; its own value is kept
         res["ramp_ok_checker"] = res["ramp_ok"]
@@ -942,6 +948,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                                              "identity_problems": bad, "raw_release_delay_s": raw_delay(r),
                                              "release_delay_s": dr, "rel_vs_first_run": rel(dr, do), "ratio_vs_first_run": mult(dr, do),
                                              "waveform": waveform_identity(wave(r), wave(o)) if (wave(r) and wave(o)) else None,
+                                             "engine_build_sha256": [build_sha(r), build_sha(o)],
+                                             "same_build": same_build(r, o),  # True = one executable ran both (a controlled repeat); False = the executable changed; None = not established
                                              "waveform_order": [cid, o["id"]]}
     sol = {}
     for eng in d["matrix"]["solver_engines"]:
@@ -973,7 +981,12 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                        "violations": sorted((ck.get("physical") or {}).get("violations_after_t0") or {}),
                        "runtime_s": (c or {}).get("runtime_s"), "outcome": (c or {}).get("outcome")}
         xs = [r["release_delay_s"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None]
-        sol[eng] = {"variants": rows, "n_graded": sum(1 for r in rows.values() if r["measured"]),
+        for r in rows.values():
+            r["engine_build_sha256"] = build_sha(by.get(r["case"]))
+        shas = [r["engine_build_sha256"] for r in rows.values() if r["measured"]]
+        sol[eng] = {"engine_build_sha256": sorted({h for h in shas if h}),
+                    "same_build": None if not shas or not all(shas) else len(set(shas)) == 1,  # True = one executable ran every graded variant; False = the executable also changed across variants; None = not established
+                    "variants": rows, "n_graded": sum(1 for r in rows.values() if r["measured"]),
                     "n_no_release": sum(1 for r in rows.values() if r["measured"] and r["released"] is False),
                     "n_release_unknown": sum(1 for r in rows.values() if r["measured"] and r["released"] is None),
                     "n_ungraded": sum(1 for r in rows.values() if not r["measured"]),
@@ -1104,7 +1117,9 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
         if nunk:
             bits.append(f"{nunk} run(s) of unknown physicality (partial coverage)")
         if s["spread_ms"]:
-            bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s.get('n_with_delay', s['n_released'])} released run(s){' with a delay' if s.get('n_with_delay', s['n_released']) != s['n_released'] else ''} (max/min x{und(s['max_over_min'], '.4f')})")
+            bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s.get('n_with_delay', s['n_released'])} released run(s){' with a delay' if s.get('n_with_delay', s['n_released']) != s['n_released'] else ''} (max/min x{und(s['max_over_min'], '.4f')})"
+                        + (f" [CROSS-BUILD: the graded variants did not all record one ngspice executable ({', '.join(h[:12] for h in s['engine_build_sha256']) or 'unrecorded'}); "
+                           "the spread mixes the solver setting with the build]" if "same_build" in s and s["same_build"] is not True else ""))
         lines.append(f"under ngspice {eng[2:]}: " + ", ".join(bits))
     if pb["n"] == 0:
         ph = cmp["physicality"]
@@ -1439,7 +1454,11 @@ def render_md(rec):
             L.append(f"- {k.replace('__', ' / ')}: UNVERIFIED (identity: {'; '.join(v['identity_problems'])}); raw second run {ms(v.get('raw_release_delay_s'), '.6f')} ms is kept as evidence but is not compared with the first run")
             continue
         how = "BIT-IDENTICAL" if wi.get("identical") else "differ" if wi else "not compared (no graded waveform pair)"
-        L.append(f"- {k.replace('__', ' / ')}: second run {ms(v['release_delay_s'], '.6f')} ms, {xr(v['ratio_vs_first_run'], '.9f')} the first run ({pct(v['rel_vs_first_run'])} relative difference); waveforms {how}")
+        xb = ""
+        if "same_build" in v and v["same_build"] is not True:  # archived records predate the field and keep their committed wording
+            xb = (" [CROSS-BUILD: the two runs did not both record the same ngspice executable (" + " / ".join(str(h)[:12] if h else "unrecorded" for h in v["engine_build_sha256"])
+                  + "); this is not a repeat of the same inputs on one build]")
+        L.append(f"- {k.replace('__', ' / ')}: second run {ms(v['release_delay_s'], '.6f')} ms, {xr(v['ratio_vs_first_run'], '.9f')} the first run ({pct(v['rel_vs_first_run'])} relative difference); waveforms {how}{xb}")
     L += ["", "## Solver sensitivity (new pin)", "",
           "| variant | ng46 delay (ms) | ng46 physical | ng47 delay (ms) | ng47 physical | ng47 / ng46 |", "|---|---:|---|---:|---|---:|"]
     for v in sorted(rec["variants"]):
@@ -1465,6 +1484,10 @@ def render_md(rec):
             tag = {True: "ok", False: "NONPHYSICAL", None: "unknown (partial coverage)"}[r["physical"]]
             return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if rel(r) is False else " (release unconfirmed)" if rel(r) is None else "")
         L.append(f"| {v} | {cell(a)} | {ph(a)} | {cell(b)} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
+    for e, sv in sorted(cmp["solver"].items()):
+        if "same_build" in sv and sv["same_build"] is not True:  # archived records predate the field and keep their committed wording
+            L.append(f"- ngspice {e[2:]}: CROSS-BUILD solver comparison: the graded variants did not all record one ngspice executable "
+                     f"({', '.join(h[:12] for h in sv['engine_build_sha256']) or 'unrecorded'}), so differences between variants mix the solver setting with the build")
     div = cmp.get("engine_divergence")
     if div:
         tg, fd, (la, lb) = div["time_grid"], div["first_node_divergence"], div["labels"]
