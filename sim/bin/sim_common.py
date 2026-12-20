@@ -1442,7 +1442,7 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     Returns `{"exit", "status"}`: klt's own exit code, and the report's `status` --
     `?` when the object carries none, `NO-JSON` when stdout is not a JSON object
     (klt failed ahead of its report; the diagnostic is the saved `klt.stderr`).
-    A `--submit-only` run adds `"job_id"` (None when the launch was refused).
+    A `--submit-only` run adds `"job_id"` (None when the launch was refused); a blocking run adds it when its report names the fleet job.
 
     `before_launch`, when given, is called once everything is on disk and immediately before klt runs: a caller that must record
     "the fleet may now hold a job" does so there, so a local failure while preparing (full disk, bad input) proves nothing reached
@@ -1498,6 +1498,12 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
         except json.JSONDecodeError:
             strict = None
         res["job_id"] = strict.get("job_id") if isinstance(strict, dict) else None
+    elif isinstance(body, dict):
+        # a blocking run that the fleet accepted names its job in the report (``environment.remote.job_id``): carried in ``res`` so the
+        # caller records it even when ``report.json`` could not be written
+        jid = ((body.get("environment") or {}).get("remote") or {}).get("job_id")
+        if jid:
+            res["job_id"] = jid
     if write_errors:
         res["write_errors"] = write_errors
     say(f"[done]   {done_label}: exit {p.returncode}, report status {res['status']}")

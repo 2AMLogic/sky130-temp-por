@@ -3645,6 +3645,66 @@ class LostAttemptDisposition(RetryAfterInterruption):
                     self.assertTrue(jobs)
                     self.assertEqual({j["uncertain"] for j in jobs.values()}, {uncertain})
 
+    # ---- Judge findings on #691 (seventh review) ----
+
+    def test_a_partial_receipt_write_cannot_make_an_ambiguous_answer_definitive(self):
+        """klt answered ``batch_submit_failed`` on stdout and ``batch_no_capacity`` on stderr; only stderr could be written (ENOSPC on the
+        receipt).  The full answer is ambiguous, so the attempt stays uncertain and a retry makes no second fleet call, in both modes."""
+        ambiguous = json.dumps({"error": {"code": "batch_submit_failed", "message": "x"}})
+        capacity = json.dumps({"error": {"code": "batch_no_capacity", "message": "no capacity"}})
+        for submit_only, receipt in ((True, "job.json"), (False, "report.json")):
+            with self.subTest(submit_only=submit_only):
+                run_id = f"r-part-{receipt[:3]}"
+                calls = []
+                real_write = Path.write_text
+
+                def write(p, text, *a, **k):
+                    if p.name == receipt:
+                        raise OSError(28, "No space left on device")
+                    return real_write(p, text, *a, **k)
+
+                def klt(cmd):
+                    calls.append(cmd)
+                    return subprocess.CompletedProcess(cmd, 1, ambiguous, capacity)
+                flags = ["--pilot", "--wait-for-capacity", "600", *(["--submit-only"] if submit_only else [])]
+                with self._real_submit(klt):
+                    with mock.patch.object(Path, "write_text", write):
+                        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, *flags])
+                    rb.reconcile_unrecorded(run_id, self.td / run_id)
+                    n = len(calls)
+                    self.assertTrue(all(j["uncertain"] for j in rb.ledger_jobs(run_id).values()))
+                    with self.assertRaises(SystemExit):
+                        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, "--retry-failed", *flags])
+                    self.assertEqual(len(calls), n, "the retry submitted a job the fleet may hold")
+
+    def test_a_blocking_job_id_survives_a_report_write_that_fails(self):
+        """The fleet accepted a blocking submit (exit 0, report naming ``environment.remote.job_id``); ``report.json`` then could not be
+        written.  The ledger keeps the fleet job id, so collect attaches to it and nothing is submitted twice."""
+        report = json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "job-accepted", "state": "done"}}})
+        calls = []
+        real_write = Path.write_text
+
+        def write(p, text, *a, **k):
+            if p.name == "report.json":
+                raise OSError(28, "No space left on device")
+            return real_write(p, text, *a, **k)
+
+        def klt(cmd):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, report, "")
+        with self._real_submit(klt):
+            with mock.patch.object(Path, "write_text", write):
+                self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r-jid", "--pilot", "--wait-for-capacity", "600"])
+            rb.reconcile_unrecorded("r-jid", self.td / "r-jid")
+            ctl = [e for e in rb.ledger_read("r-jid") if e["tag"] == "control" and e["event"] in ("launched", "refused")]
+            self.assertTrue(ctl)
+            self.assertEqual({e["event"] for e in ctl}, {"launched"})
+            self.assertEqual({e["fleet_job_id"] for e in ctl}, {"job-accepted"})
+            n = len(calls)
+            with self.assertRaises(SystemExit):
+                self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r-jid", "--retry-failed", "--pilot", "--wait-for-capacity", "600"])
+            self.assertEqual(len(calls), n)
+
     def test_a_restore_planned_before_a_retry_never_replaces_the_retrys_receipt(self):
         """A restore drew its plan (an old refusal), then another process's retry was accepted and wrote its receipt.  Applying the old plan
         must leave the accepted receipt (and the marker) alone."""

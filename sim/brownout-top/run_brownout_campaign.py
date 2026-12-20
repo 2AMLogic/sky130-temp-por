@@ -834,7 +834,7 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
           # either submit mode.  A refusal that is not definitive leaves acceptance unknown and keeps its job pending across hosts
           # (ledger_jobs' `uncertain`), so a restore cannot retry it.
           "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300],
-                                         "definitive": refused_launch(d, "job.json" if submit_only else "report.json") or refused_in_answer(res)},
+                                         "definitive": refusal_from_answer(d, res, submit_only)},
           "collect": None if submit_only else {"state": report_state(d / "report.json", remote), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
     if deck_source is not None:  # a run netlisted from this tree keeps the event shape every earlier ledger carries
         ev["deck_source"] = deck_source
@@ -1274,6 +1274,16 @@ def refused_launch(d: Path, receipt: str = "job.json") -> bool:
     # Only a definitive pre-launch refusal clears the guard; any other envelope (a failure reading the launch
     # response, a generic submit failure) leaves acceptance unknown, and a retry could launch a second paid job.
     return bool(envs) and all(_refusal_code(e) in REFUSED_BEFORE_LAUNCH for e in envs)
+
+
+def refusal_from_answer(d: Path, res: dict, submit_only: bool) -> bool:
+    """Whether this attempt was turned away before any job existed.  When klt's whole answer is in hand (``res`` carries the ``error_envelopes`` of both streams, or the
+    ``write_errors`` that left the receipt partial) it alone decides -- a receipt file left half-written on disk (stderr kept,
+    stdout lost) carries only part of the answer and must not clear the guard when the full answer holds an ambiguous error.  Without
+    an answer (a replayed mark) the receipt files on disk are the evidence."""
+    if res.get("write_errors") or res.get("error_envelopes"):
+        return refused_in_answer(res)
+    return refused_launch(d, "job.json" if submit_only else "report.json")
 
 
 def refused_in_answer(res: dict) -> bool:
