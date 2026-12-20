@@ -73,7 +73,7 @@
         "role": "testbench",
         "path": "sim/brownout-top/run_brownout_campaign.py",
         "passed": true,
-        "content_hash": "sha256:60f68ad11ec29d06a42b023d2abf8d190eaa150ff4e670e31a0afe4629afd08b"
+        "content_hash": "sha256:6d6dcefbeb75fb9ca303171da8881504cb8e6c44ca6f6e154891b8411015b9a5"
       },
       {
         "check": "present",
