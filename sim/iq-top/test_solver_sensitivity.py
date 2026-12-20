@@ -1777,6 +1777,53 @@ class AssembledRecovery(unittest.TestCase):
                 self.assertEqual(history, ["refusal A"], name)  # one archived occurrence, however the run was replayed
                 self.assertIn("refusal B", req["outcome"])
 
+    def test_an_older_record_and_an_assembled_copy_of_its_source_count_each_refusal_once(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        # a copy assembled from the source has a run id of its own, yet its attempt marks still name the source
+        self.assertEqual(rs.main(["assemble", "--run-id", "copy", "--from-run", str(moved), *self.SEL]), 0)
+        copy_dir = self.build / "copy"
+        frm = lambda *runs: [x for r in runs for x in ("--from-run", str(r))]
+        routes = {
+            "record-and-source": [["assemble", "--run-id", "oc-source", "--from-record", str(self.pred_path), *frm(moved), *self.SEL]],
+            "record-and-copy": [["assemble", "--run-id", "oc-copy", "--from-record", str(self.pred_path), *frm(copy_dir), *self.SEL]],
+            "record-then-add-copy": [["assemble", "--run-id", "oc-add", "--from-record", str(self.pred_path), *self.SEL],
+                                     ["assemble", "--add", "--run-id", "oc-add", *frm(copy_dir), *self.SEL]],
+        }
+        for name, argvs in routes.items():
+            with self.subTest(route=name):
+                for argv in argvs:
+                    self.assertEqual(rs.main(argv), 0)
+                run = argvs[0][argvs[0].index("--run-id") + 1]
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"], name)
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_a_refused_add_publishes_no_job_and_a_later_replay_attaches_nothing(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        amb = self.renamed_copy(pair, self.root / "ambiguous-run", "pair")
+        key, tag = "trtol7/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = amb / key / "iq-total" / tag
+        (d / "attempt2").mkdir()
+        for n in ("report.json", "klt.stderr"):
+            if (d / "attempt1" / n).is_file():
+                (d / "attempt2" / n).write_text((d / "attempt1" / n).read_text())  # the run holds A twice; the record once
+        (d / "job.json").write_text(json.dumps({"job_id": "replacement-job"}))
+        self.assertEqual(rs.main(["assemble", "--run-id", "refused-add", "--from-record", str(self.pred_path), *self.SEL]), 0)
+        before = (self.build / "refused-add/run.json").read_text()
+        state = self.fs_state("refused-add")
+        with self.assertRaises(SystemExit) as ctx:
+            rs.main(["assemble", "--add", "--run-id", "refused-add", "--from-run", str(amb), *self.SEL])
+        self.assertIn("cannot be told", str(ctx.exception))
+        self.assertEqual((self.build / "refused-add/run.json").read_text(), before)  # the job map is as it was
+        self.assertFalse(self.meta("refused-add")["assembled"]["jobs"].get(key))
+        self.assertEqual(self.fs_state("refused-add"), state)
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "refused-add"), *self.SEL]), 0)
+        self.assertEqual(self.attached, [])
+
     def test_a_client_timeout_keeps_the_fleets_error_code_through_record_and_replay(self):
         pair, d = self.refused_pair("klt.stderr")
         timeout = {"outcome": "client_timeout", "timeout_s": 14400}

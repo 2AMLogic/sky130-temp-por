@@ -1927,13 +1927,15 @@ def _reconcile_legacy_events(sources: list[dict]) -> None:
     from (``legacy_map``) and a source is that run (same persisted ``run_id``), each legacy event takes the identity of the
     run event with the same wording.  Where the two disagree about how many times a wording occurred, which occurrence is
     which cannot be told: that is refused rather than published as a count."""
-    runs = [s for s in sources if s.get("run_id")]
     for leg in (s for s in sources if s.get("legacy_map")):
         for run_id in dict.fromkeys(leg["legacy_map"].values()):
             rids = {rid for rid, r in leg["legacy_map"].items() if r == run_id}
-            for run in (r for r in runs if r["run_id"] == run_id and r["key"] == leg["key"] and r is not leg):
+            # a source holds that run's occurrences by what each names as its origin, not by the directory's own run id: a
+            # copy assembled from the run (its own run id) still carries the run's occurrences under the run's identity
+            for run in (r for r in sources if r["key"] == leg["key"] and r is not leg
+                        and any(str(e["src"]).startswith(f"{OCC}{run_id}/") for e in r.get("events") or [])):
                 legacy = [e for e in leg["events"] if str(e["src"]) in rids]
-                theirs = [e for e in run["events"] if str(e["src"]).startswith(OCC)]
+                theirs = [e for e in run["events"] if str(e["src"]).startswith(f"{OCC}{run_id}/")]
                 lt = [(e, _event_text(_final_files(e, current=False))) for e in legacy]
                 rt = [(e, _event_text(_final_files(e, current=False))) for e in theirs]
                 for text in {t[0] for _, t in lt} & {t[0] for _, t in rt}:
@@ -1942,7 +1944,7 @@ def _reconcile_legacy_events(sources: list[dict]) -> None:
                     if len(a) != len(b):
                         raise SystemExit(
                             f"split {leg['key']}: the record names {len(a)} attempt(s) with the wording {text[:80]!r} and run "
-                            f"{run['run_id']} holds {len(b)}; which occurrences are the same cannot be told, so the overlap is not "
+                            f"{run_id} holds {len(b)}; which occurrences are the same cannot be told, so the overlap is not "
                             f"counted -- import the run's own history only, or the record only")
                     for x, y in zip(a, b):
                         # the same occurrence: the run kept the attempt's own files (its structured error.code among them), the
@@ -1973,7 +1975,7 @@ def _imported_events(d: Path) -> list[dict]:
     return held
 
 
-def _adopt_run_identity(d: Path, s: dict, legacy_runs: dict[str, str]) -> None:
+def _adopt_run_identity(d: Path, s: dict, legacy_runs: dict[str, str], *, check_only: bool = False) -> None:
     """Reconcile what split directory ``d`` already imported with the run an older record named, whichever came first.
 
     ``legacy_runs`` maps each older record's id to the run it was recorded from (this split's entry of
@@ -1987,7 +1989,8 @@ def _adopt_run_identity(d: Path, s: dict, legacy_runs: dict[str, str]) -> None:
     * The directory already holds the run's occurrences and the record is replayed: its events (``s["events"]``) take the
       identity the directory holds them under.
 
-    A wording the two count differently is refused, as in `_reconcile_legacy_events`."""
+    A wording the two count differently is refused, as in `_reconcile_legacy_events`.  With ``check_only`` nothing is written
+    and ``s`` is left as it was: the matches are only validated, so a refusal leaves no trace anywhere."""
     if not legacy_runs:
         return
     events = s.get("events") or []
@@ -2014,12 +2017,13 @@ def _adopt_run_identity(d: Path, s: dict, legacy_runs: dict[str, str]) -> None:
                     refuse("the run directory already", text, len(a), len(b), run)
                 for h, ev in zip(a, b):
                     files = {n: t for n, t in _final_files(ev, current=False).items() if n in h["names"]}
-                    for n in h["names"]:
-                        if n != "job.json" and n not in files:
-                            (h["dir"] / n).unlink(missing_ok=True)
-                    for n, t in files.items():
-                        (h["dir"] / n).write_text(t)
-                    h["mark"].write_text(_import_ident(s["key"], ev["src"], {}))
+                    if not check_only:
+                        for n in h["names"]:
+                            if n != "job.json" and n not in files:
+                                (h["dir"] / n).unlink(missing_ok=True)
+                        for n, t in files.items():
+                            (h["dir"] / n).write_text(t)
+                        h["mark"].write_text(_import_ident(s["key"], ev["src"], {}))
                     h["src"], h["files"] = ev["src"], files
         # (2) the records being replayed, against the run's occurrences the directory already holds
         prefix = f"{OCC}{run}/{s['key']}#"
@@ -2034,7 +2038,8 @@ def _adopt_run_identity(d: Path, s: dict, legacy_runs: dict[str, str]) -> None:
                 if len(a) != len(b):
                     refuse("the record names", text, len(b), len(a), run)
                 for h, ev in zip(a, b):
-                    ev["src"] = h["src"]
+                    if not check_only:
+                        ev["src"] = h["src"]
 
 
 def _occurrence_ids(d: Path, origin: str) -> tuple[list[str], str]:
@@ -2518,6 +2523,10 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     meta.update({"variants": variants, "klt_client": sim_common.klt_version(), "assembled": assembled})
     meta.setdefault("hashes", {}).update({s["key"]: expected[s["key"]] for s in sources})
     meta["expected_hashes"] = {**(meta.get("expected_hashes") or {}), **expected}  # also the splits no job came back for yet
+    # every split's match against what its directory already holds is validated before anything is published: a refused
+    # import must leave the job map, the run's metadata and the split files as they were, or a later replay attaches to it
+    for s in sources:
+        _adopt_run_identity(run_dir / s["key"] / STATE / tag, s, legacy_runs.get(s["key"]) or {}, check_only=True)
     (run_dir / "experiment.json").write_text(manifest_text)
     sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
 
