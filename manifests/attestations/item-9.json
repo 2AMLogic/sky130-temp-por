@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:ac15f3e55fc63a23a3bd985fbf31bb70e0e57e06627daa60a0f67168cd2a4fa1"
+        "content_hash": "sha256:de6e4bc051c4ccebd5141b58e03c73272a5ef4aca4c4b4a6c1954ea649722592"
       },
       {
         "check": "present",
@@ -73,7 +73,7 @@
         "role": "testbench",
         "path": "sim/brownout-top/run_brownout_campaign.py",
         "passed": true,
-        "content_hash": "sha256:810bde8fb2e11ffbb78db6d0f69649d8b87421b647b10d7a057628b4eba94746"
+        "content_hash": "sha256:b46110d2f1690563b7483e9b0e35cb35fa2a38f3ddef87c1bb99254d23ae1ede"
       },
       {
         "check": "present",
@@ -101,7 +101,7 @@
         "role": "testbench",
         "path": "sim/glitch-top/run_glitch_campaign.py",
         "passed": true,
-        "content_hash": "sha256:0149707cc40d6ee5bd43161730d3b60213f5066a9045f286963cec5f17990524"
+        "content_hash": "sha256:8ee0eebf983240b6883835f6e91b629e69281a7cde03e93c90bea56631c173d7"
       },
       {
         "check": "present",
@@ -248,14 +248,14 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_ramp_campaign.py",
         "passed": true,
-        "content_hash": "sha256:b59abeb0d116db4832ac51edb724f1e8a054b40848bbccde4c4462ab1774c8a4"
+        "content_hash": "sha256:e0c2fc8d4ef783aa2471d799752d549e04b2523ae1e871b6c5049da976c1edb4"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:0701f670e90d0798fcbcde12cebd8c68c4b53c686d0d11a5875e70f4e73ad2ca"
+        "content_hash": "sha256:e0723816fbe15ebc533f328ee98ded58a5d836d26f2194e0e785f515ed6dbdbf"
       },
       {
         "check": "present",
@@ -276,7 +276,7 @@
         "role": "testbench",
         "path": "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
         "passed": true,
-        "content_hash": "sha256:725875a8147faaab3836cbf3beae5973c561639644c84b43117bcdcb08d1c766"
+        "content_hash": "sha256:024b8e5985717ab37c07b52de2456fdd801bd9d1d382541e24817239653329c5"
       },
       {
         "check": "present",

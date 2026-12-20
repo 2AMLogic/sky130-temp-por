@@ -351,6 +351,28 @@ def transitions_from_stored(rows: list[list[float]], vf: float) -> dict:
     }
 
 
+STORED_TRACE_FIELDS = ("n_release", "n_reassert", "n_runt", "premature")
+
+
+def stored_trace_summary(rows: list[list[float]], vf: float, full: dict) -> dict:
+    """``stored_trace``: the transitions re-derived from ``rows`` (the standard compressed
+    trace) set against ``full``, the full-resolution ``analyze()`` result of the same
+    waveform.
+
+    Both supply-ramp recorders report this block, so its keys and the agreement
+    predicate live here alone.  ``full`` must carry its ``resetn`` block: a result
+    without one (an ERROR grade) gets no block, which the recorders guard before
+    calling.
+    """
+    st = transitions_from_stored(rows, vf)
+    return {
+        "rows": len(rows),
+        "full_samples": full["n_samples"],
+        **{k: st[k] for k in STORED_TRACE_FIELDS},
+        "agrees_with_full_resolution": all(st[k] == full["resetn"][k] for k in STORED_TRACE_FIELDS),
+    }
+
+
 def write_trace(path: Path, rows: list[list[float]]) -> None:
     write_gz_rows(path, "# t_s,vdd_v,resetn_v,por_raw_v,ibias_v  (change-triggered, dV>=2mV or dt>=1ms)", rows)
 
