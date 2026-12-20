@@ -797,6 +797,74 @@ def observed_vectors(ent, requested):
     return [n for n in requested if n in seen]
 
 
+def missing_waveforms(ent):
+    """The corners of a combo whose klt report carried no usable waveform artifact (graded `nonconverged`, reason
+    `waveform unreadable: ...`): export evidence that is absent, which is not the same as an export that was full."""
+    return sorted(cid for cid, g in ((ent or {}).get("points") or {}).items()
+                  if str((g or {}).get("reason") or "").startswith("waveform unreadable"))
+
+
+def trace_columns_of(ent, vectors):
+    """`{corner: [columns]}` each graded corner's own trace carries (request order): `observed_vectors()` is the union
+    over corners, and corners may differ (EN-high decks have no `v(en)`), so the per-corner list is what a reader of one
+    trace checks its header against."""
+    pts = (ent or {}).get("points") or {}
+    return {cid: [n for n in vectors if n in set(cols)]
+            for cid, cols in sorted(((ent or {}).get("wave_columns") or {}).items()) if "m" in (pts.get(cid) or {})}
+
+
+def reused_export(od, combo):
+    """How the record `od` that collected a reused combo exported its waveforms: `"full"` when nothing was asked for and
+    every corner returned one, else a dict that keeps the request (`requested`), the bounded export observed (`bounded`)
+    and the corners that returned no waveform at all (`missing_waveforms`) apart.  Older records carry no
+    `bounded_waveforms` block, so their missing corners are read from the combo's own graded points."""
+    bw = od.get("bounded_waveforms") or {}
+    vec = (bw.get("combos") or {}).get(combo)
+    asked = (bw.get("requested") or {}).get(combo)
+    miss = missing_waveforms((od.get("summary") or {}).get(combo))
+    if not (vec or asked or miss):
+        return "full"
+    out = {"bounded": vec} if vec else {}
+    if asked and not vec:
+        out["requested"] = asked
+    if miss:
+        out["missing_waveforms"] = miss
+    return out
+
+
+def export_phrase(e):
+    """The Markdown sentence for one reused combo's `reused_export()`."""
+    if e == "full":
+        return "exported in full"
+    parts = []
+    if e.get("bounded"):
+        parts.append("bounded to " + ", ".join(f"`{v}`" for v in e["bounded"]))
+    elif e.get("requested"):
+        parts.append("asked to bound to " + ", ".join(f"`{v}`" for v in e["requested"]) + " but not recorded as bounded")
+    else:
+        parts.append("no bounded export was recorded for the corners that returned a waveform")
+    if e.get("missing_waveforms"):
+        n = len(e["missing_waveforms"])
+        parts.append(f"{n} corner(s) returned no waveform artifact (ungraded): " + ", ".join(f"`{c}`" for c in e["missing_waveforms"]))
+    return "; ".join(parts)
+
+
+def unbounded_notes(bounded):
+    """Sentences for every combo that asked for a bounded export and did not get a bounded one, or lost corners."""
+    notes = []
+    full = bounded.get("full_despite_request") or {}
+    if full:
+        notes.append("the runner returned every column (the full export) for "
+                     + ", ".join(f"`{c}` ({n} columns)" for c, n in sorted(full.items())) + ", so they are not recorded as bounded")
+    none = bounded.get("no_waveform_returned") or {}
+    if none:
+        notes.append("the runner returned no waveform for any corner of " + ", ".join(f"`{c}` ({n} corners)" for c, n in sorted(none.items())))
+    part = {c: m for c, m in (bounded.get("missing_waveforms") or {}).items() if c not in none}
+    if part:
+        notes.append("some corners returned no waveform (ungraded, no trace) in " + "; ".join(f"`{c}`: " + ", ".join(f"`{x}`" for x in m) for c, m in sorted(part.items())))
+    return notes
+
+
 def reused_deck(reuse, combo, deck):
     """The deck a reused combo ran: the reused record's own committed snapshot deck, copied forward unchanged.
 
@@ -1018,8 +1086,7 @@ def cmd_record(args):
                 "fleet_pdk_reporting": rp.get("fleet_pdk_reporting"), "fleet_matches_pin": rp.get("fleet_matches_pin"),
                 "waveform_export": {}})
             o["combos"].append(combo)
-            vec = ((od.get("bounded_waveforms") or {}).get("combos") or {}).get(combo)
-            o["waveform_export"][combo] = {"bounded": vec} if vec else "full"
+            o["waveform_export"][combo] = reused_export(od, combo)
         reuse_block = {
             "record": reuse["record"], "combos": reused_combos, "n_points": n_reused_pts,
             "source": f"sim/{SLUG}/records/{reuse['record']}.json",
@@ -1050,6 +1117,14 @@ def cmd_record(args):
                               "full_despite_request": {c: max(len(x) for x in (res[c].get("wave_columns") or {}).values())
                                                       for c in requested if c in summary and summary[c]["status"] == "ran"
                                                       and c not in wavevec and res.get(c, {}).get("wave_columns")},
+                              # the corners of a requested combo that returned no waveform (ungraded, no trace), and the combos
+                              # that returned none anywhere: absent evidence, kept apart from a full or a bounded export
+                              "missing_waveforms": {c: m for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                    and (m := missing_waveforms(res[c]))},
+                              "no_waveform_returned": {c: len(res[c]["points"]) for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                       and not res[c].get("wave_columns") and missing_waveforms(res[c])},
+                              # each trace's own columns (`combos` is their union over the corners)
+                              "trace_columns": {c: trace_columns_of(res[c], v) for c, v in wavevec.items() if c in summary and summary[c]["status"] == "ran"},
                               "sampling": sampling},
         "author": cr.default_author(),
         "dut": dut,
@@ -1178,14 +1253,15 @@ def cmd_record(args):
     L += ["## Links", "", f"- driver: `sim/{SLUG}/run_solver_sweep.py`; json twin `records/{rid}.json`; netlists `netlist-snapshots/{rid}/`",
           (f"- per-point logs are in the fleet artifact store as `<scenario>__<variant>/<corner>.log`: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-point logs were produced (every combo was refused), so this record has no artifact manifest"),
-          (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`; columns per combo: "
+          (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`; columns per combo, the union over its corners -- "
+           f"`bounded_waveforms.trace_columns` in the `.json` twin and the sampling section give each corner's own: "
            + "; ".join(f"`{c}`: time, {', '.join(v)}" for c, v in sorted(rec["bounded_waveforms"]["combos"].items()))
            + f"; every row where a loop node moved "
            f">= 1 mV or the supply current >= 1 uA, else every 1 us, thinned to at most {TRACE_MAX_ROWS:,} rows) are in the same store, under the same manifest"
+           + ("".join(f"; {n}" for n in unbounded_notes(rec["bounded_waveforms"])))
            if bounded else
-           ("- a bounded waveform artifact was requested but the runner returned every column for "
-            + ", ".join(f"`{c}` ({n} columns)" for c, n in sorted(rec["bounded_waveforms"]["full_despite_request"].items()))
-            + "; no trace was staged for them" if rec["bounded_waveforms"]["full_despite_request"]
+           ("- a bounded waveform artifact was requested but " + "; ".join(unbounded_notes(rec["bounded_waveforms"])) + "; no trace was staged for them"
+            if unbounded_notes(rec["bounded_waveforms"])
             else "- no bounded waveform artifact was requested for this record's own jobs")),
           (f"- reused record `{reuse['record']}`: `{rec['links']['reused_record']}`; the records that collected its reused combos are {origin_list(reuse_block)}: decks under "
            + ", ".join(f"`{d}`" for d in rec['links']['reused_netlist_snapshots']) + ", per-point evidence under "
@@ -1214,11 +1290,11 @@ def sampling_lines(bounded, reuse_block):
     """The Markdown section stating, per combo whose waveform artifact was bounded, how each graded corner sampled
     its run and what the graded signals held at the end and 1 ms earlier -- the evidence a chattering reading rests on."""
     combos = bounded["combos"]
+    notes = unbounded_notes(bounded)
     if not combos:
-        full = bounded.get("full_despite_request") or {}
         return ["## Bounded waveform artifacts and sampling", "",
-                "`options.waveform_vectors` was requested for " + ", ".join(f"`{c}`" for c in sorted(full)) + " but the runner returned the full "
-                "export (" + ", ".join(f"{n} columns" for _, n in sorted(full.items())) + "), so these combos are not recorded as bounded.", ""] if full else []
+                "`options.waveform_vectors` was requested for " + ", ".join(f"`{c}`" for c in sorted(bounded.get("requested") or {})) + " but no combo "
+                "is recorded as bounded: " + "; ".join(notes) + ".", ""] if notes else []
     L = ["## Bounded waveform artifacts and sampling", "",
          "These combos were submitted with `options.waveform_vectors` so the runner exports only the vectors below "
          "(`waveform.raw.json`); the full `save all` rawfile of such a corner ran to gigabytes and was never converted. "
@@ -1231,12 +1307,22 @@ def sampling_lines(bounded, reuse_block):
          "span of millivolts or more; a settling one a few times; a flat one not at all. The last column is the supply "
          "current after the EN release (min / max, and the fraction of rows with `isup <= 0`): a chatter that rides on a "
          "reversed supply current is the sweep's non-physical signature, not a circuit oscillation.", ""]
+    if notes:
+        L += ["Requested but not recorded as a bounded export: " + "; ".join(notes) + ".", ""]
     for combo in combos:
         pts = bounded["sampling"].get(combo, {})
         asked = bounded.get("requested", {}).get(combo, combos[combo])
         L += [f"### `{combo}`", "", f"- waveform vectors exported (the trace columns): {', '.join(f'`{v}`' for v in combos[combo])}"
               + (f"; requested but not exported: {', '.join(f'`{v}`' for v in asked if v not in combos[combo])}"
-                 if set(asked) != set(combos[combo]) else ""), "",
+                 if set(asked) != set(combos[combo]) else ""
+                 ) + (" (the union over the graded corners)" if bounded.get("trace_columns", {}).get(combo) else ""), ""]
+        own = bounded.get("trace_columns", {}).get(combo, {})
+        differ = {cid: c for cid, c in own.items() if c != combos[combo]}
+        L += [("- the corners' traces differ in their columns; each carries: " + "; ".join(f"`{cid}`: " + ", ".join(f"`{v}`" for v in c) for cid, c in sorted(own.items()))
+               if differ else "- every graded corner's trace carries all of those columns"), ""]
+        if (bounded.get("missing_waveforms") or {}).get(combo):
+            L += ["- corners with no waveform returned (ungraded, no trace staged): " + ", ".join(f"`{c}`" for c in bounded["missing_waveforms"][combo]), ""]
+        L += [
               "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) | isup after EN release: min / max (A), fraction <= 0 |",
               "|---|---|---:|---:|---:|---|---|---|---|---|"]
         for cid, e in sorted(pts.items()):
@@ -1259,7 +1345,7 @@ def sampling_lines(bounded, reuse_block):
         L += ["The other combos' grades are reused (see Coverage); the waveform export of each is that of the record that collected it:", ""]
         for oid, o in reuse_block["by_origin"].items():
             L += [f"- `{oid}`: " + "; ".join(
-                f"`{c}` " + ("exported in full" if e == "full" else "bounded to " + ", ".join(f"`{v}`" for v in e["bounded"]))
+                f"`{c}` " + export_phrase(e)
                 for c, e in o["waveform_export"].items())]
         L.append("")
     return L

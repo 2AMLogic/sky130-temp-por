@@ -489,7 +489,7 @@ class RecordWithReuseTest(unittest.TestCase):
             self.addCleanup(setattr, rss, name, getattr(rss, name))
             setattr(rss, name, val)
 
-    def _run(self, wavevec, extra=()):
+    def _run(self, wavevec, extra=(), extra_ss=()):
         run = self.build / "gap-run"
         run.mkdir(parents=True)
         _, info = rss.dut_from_snapshot("20261010-200708-47b96e5")
@@ -505,7 +505,7 @@ class RecordWithReuseTest(unittest.TestCase):
             for proc, ptat, isup in (("tt", 1.4, 7e-06), ("ss", 3.6, -2e-3)):
                 cid = f"{proc}_27c_3.30v"
                 w = d / f"{cid}.json"
-                rss.sim_common.write_wave_fixture(w, wave_doc(ptat=ptat, isup=isup, extra=extra))
+                rss.sim_common.write_wave_fixture(w, wave_doc(ptat=ptat, isup=isup, extra=(*extra, *(extra_ss if proc == "ss" else ()))))
                 corners.append({"process": proc, "temperature_c": 27, "supply_v": {"vset": 3.3}, "status": "pass",
                                 "artifacts": {"waveform": str(w), "raw_bytes": 1, "log": None, "deck": None}})
             (d / "report.json").write_text(json.dumps({"environment": {
@@ -568,10 +568,93 @@ class RecordWithReuseTest(unittest.TestCase):
         self.assertEqual(len(list((self.exp / "netlist-snapshots" / rid).glob("*.spice"))), 10)  # every combo's deck, copied or collected
         self.assertTrue(all(rec["reuse"]["decks_identical_to_current_generator"].values()))
 
+    def _no_waveform(self, run, combo, cids=None):
+        """The report of `combo` as klt returns it when the bounded export came back without a waveform artifact."""
+        rp = run / combo / "report.json"
+        rep = json.loads(rp.read_text())
+        for c in rep["corners"]:
+            if cids is None or f"{c['process']}_27c_3.30v" in cids:
+                c["artifacts"] = {"waveform": None, "raw_bytes": 2047347560, "log": None, "deck": None}
+        rp.write_text(json.dumps(rep))
+
+    def test_a_requested_export_that_returned_no_waveform_is_missing_evidence_not_unrequested(self):
+        run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
+        self._no_waveform(run, GAP_COMBOS[0])
+        rid = self._record(run)
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        bw = rec["bounded_waveforms"]
+        asked = list(rss.DEFAULT_WAVEFORM_VECTORS)
+        self.assertEqual(bw["requested"][GAP_COMBOS[0]], asked)  # the request survives in JSON
+        self.assertEqual(bw["no_waveform_returned"], {GAP_COMBOS[0]: 45})
+        self.assertEqual(sorted(bw["missing_waveforms"][GAP_COMBOS[0]]), ["ss_27c_3.30v", "tt_27c_3.30v"])
+        self.assertNotIn(GAP_COMBOS[0], bw["combos"])
+        self.assertEqual(sorted(bw["combos"]), [GAP_COMBOS[1]])  # the other combo still exported
+        md = (self.exp / "records" / f"{rid}.md").read_text()
+        self.assertNotIn("no bounded waveform artifact was requested", md)
+        self.assertIn(f"the runner returned no waveform for any corner of `{GAP_COMBOS[0]}`", md)
+
+    def test_every_combo_without_a_waveform_says_so_in_both_outputs(self):
+        run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
+        for c in GAP_COMBOS:
+            self._no_waveform(run, c)
+        rid = self._record(run)
+        md = (self.exp / "records" / f"{rid}.md").read_text()
+        self.assertEqual(json.loads((self.exp / "records" / f"{rid}.json").read_text())["bounded_waveforms"]["combos"], {})
+        self.assertNotIn("no bounded waveform artifact was requested", md)
+        self.assertIn("returned no waveform for any corner of", md)
+
+    def test_a_corner_that_returned_no_waveform_is_listed_beside_the_corners_that_did(self):
+        run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
+        self._no_waveform(run, GAP_COMBOS[0], {"ss_27c_3.30v"})
+        rid = self._record(run)
+        bw = json.loads((self.exp / "records" / f"{rid}.json").read_text())["bounded_waveforms"]
+        self.assertEqual(bw["missing_waveforms"], {GAP_COMBOS[0]: ["ss_27c_3.30v"]})
+        self.assertEqual(bw["no_waveform_returned"], {})
+        self.assertEqual(sorted(bw["trace_columns"][GAP_COMBOS[0]]), ["tt_27c_3.30v"])  # no trace, no columns, for the missing corner
+        self.assertIn("corners with no waveform returned (ungraded, no trace staged): `ss_27c_3.30v`",
+                      (self.exp / "records" / f"{rid}.md").read_text())
+
+    def test_each_trace_s_columns_are_published_when_the_corners_differ(self):
+        rid = self._record(self._run(list(rss.DEFAULT_WAVEFORM_VECTORS), extra_ss=("v(en)",)))
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        md = (self.exp / "records" / f"{rid}.md").read_text()
+        for c in GAP_COMBOS:
+            own = rec["bounded_waveforms"]["trace_columns"][c]
+            self.assertNotEqual(own["tt_27c_3.30v"], own["ss_27c_3.30v"])
+            self.assertNotIn("v(en)", own["tt_27c_3.30v"])
+            self.assertIn("v(en)", rec["summary"][c]["waveform_vectors"])  # the combo list is the union
+            for cid, cols in own.items():  # the decompressed header of each trace is the published list
+                with gzip.open(next(self.build.glob(f"stage/*/{c}/{cid}.trace.csv.gz")), "rt") as fh:
+                    self.assertEqual(fh.readline().strip().split(","), ["time", *cols])
+        self.assertIn("the corners' traces differ in their columns; each carries: ", md)
+        self.assertIn("(the union over the graded corners)", md)
+
+    def test_corners_with_the_same_columns_say_so(self):
+        rid = self._record(self._run(list(rss.DEFAULT_WAVEFORM_VECTORS)))
+        md = (self.exp / "records" / f"{rid}.md").read_text()
+        self.assertIn("every graded corner's trace carries all of those columns", md)
+        self.assertNotIn("traces differ in their columns", md)
+
+    def test_reusing_a_combo_whose_corners_returned_no_waveform_is_not_called_full(self):
+        run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
+        (run / GAP_COMBOS[1] / "report.json").write_text(json.dumps({"error": {"code": "batch_no_capacity", "message": "x"}}))
+        rid = self._record(run)
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        ex = rec["reuse"]["by_origin"][REUSE]["waveform_export"]
+        pred = json.loads((self.exp / "records" / f"{REUSE}.json").read_text())["summary"][GAP_COMBOS[1]]
+        want = sorted(c for c, g in pred["points"].items() if (g.get("reason") or "").startswith("waveform unreadable"))
+        self.assertEqual(len(want), 13)
+        self.assertEqual(ex[GAP_COMBOS[1]], {"missing_waveforms": want})  # older record: no request block, the gap is read from its grades
+        self.assertEqual(rec["reuse"]["by_origin"][REUSE]["waveform_export"].get("en-high__base"), "full")
+        md = (self.exp / "records" / f"{rid}.md").read_text()
+        self.assertIn(f"`{GAP_COMBOS[1]}` no bounded export was recorded for the corners that returned a waveform; 13 corner(s) returned no waveform artifact", md)
+        self.assertNotIn(f"`{GAP_COMBOS[1]}` exported in full", md)
+
     def test_without_bounding_and_without_reuse_the_record_is_as_before(self):
         rid = self._record(self._run([]))
         rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
-        self.assertEqual(rec["bounded_waveforms"], {"combos": {}, "requested": {}, "full_despite_request": {}, "sampling": {}})
+        self.assertEqual(rec["bounded_waveforms"], {"combos": {}, "requested": {}, "full_despite_request": {}, "missing_waveforms": {},
+                                                    "no_waveform_returned": {}, "trace_columns": {}, "sampling": {}})
         self.assertNotIn("## Bounded waveform artifacts", (self.exp / "records" / f"{rid}.md").read_text())
 
     def test_a_refused_bounded_submission_whose_grades_are_reused_records_without_sampling(self):
@@ -639,7 +722,8 @@ class RecordWithReuseTest(unittest.TestCase):
         md = (self.exp / "records" / f"{rid}.md").read_text()
         self.assertNotIn("no bounded waveform artifact was requested", md)
         self.assertIn("requested but the runner returned every column", md)
-        self.assertIn("the runner returned the full export", md)
+        self.assertIn("the runner returned every column (the full export)", md)
+        self.assertIn("not recorded as bounded", md)
 
     def test_evidence_decides_bounded_not_the_request(self):
         req = ["v(vdd)", *rss.WAVE_SIGNALS]
