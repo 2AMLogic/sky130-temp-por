@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import argparse
 import contextlib
 import datetime as _dt
@@ -954,9 +955,9 @@ class JobSplit(unittest.TestCase):
 
             real_attach = rb.sim_common.attach_submitted
 
-            def spy_attach(d, job_id):  # the real attach_submitted (archiving included); only klt itself is faked
+            def spy_attach(d, job_id, **kw):  # the real attach_submitted (archiving included); only klt itself is faked
                 argv.append((d, job_id))
-                return real_attach(d, job_id)
+                return real_attach(d, job_id, **kw)
 
             def fake_klt(cmd, capture_output, text, timeout):  # the report names the fleet job it attached to, as klt's does
                 rep = {**self.USABLE, "environment": {"remote": {**self.USABLE["environment"]["remote"], "job_id": cmd[cmd.index("--attach") + 1]}}} if "--attach" in cmd else self.USABLE
@@ -1290,9 +1291,9 @@ class LaunchLedger(unittest.TestCase):
         real_attach = rb.sim_common.attach_submitted
         argv = []
 
-        def spy_attach(d, job_id):
+        def spy_attach(d, job_id, **kw):
             argv.append(job_id)
-            return real_attach(d, job_id)
+            return real_attach(d, job_id, **kw)
 
         def fake_klt(cmd, capture_output, text, timeout):
             if "--job-status" in cmd:  # collect asks the fleet for the job's state before it attaches
@@ -1431,9 +1432,9 @@ class LaunchLedger(unittest.TestCase):
     def _collect(self, status_of, *flags):
         argv, real_attach = [], rb.sim_common.attach_submitted
 
-        def spy_attach(d, job_id):  # the real attach_submitted; only klt itself is faked
+        def spy_attach(d, job_id, **kw):  # the real attach_submitted; only klt itself is faked
             argv.append(job_id)
-            return real_attach(d, job_id)
+            return real_attach(d, job_id, **kw)
 
         rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu", *flags],
                              att=mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach),
@@ -1517,9 +1518,9 @@ class LaunchLedger(unittest.TestCase):
         gone = ids[self.RECLAIMED]
         argv, real_attach = [], rb.sim_common.attach_submitted
 
-        def spy_attach(d, job_id):
+        def spy_attach(d, job_id, **kw):
             argv.append(job_id)
-            return real_attach(d, job_id)
+            return real_attach(d, job_id, **kw)
 
         def flaky_klt(cmd, capture_output, text, timeout):  # one attach fails: klt prints no report, its envelope goes to stderr
             if "--attach" in cmd and cmd[cmd.index("--attach") + 1] == gone:
@@ -2687,7 +2688,7 @@ class RetryAfterInterruption(unittest.TestCase):
                                 "launched_at": "2999-01-01T00:00:00Z", "receipt": json.loads((d / "job.json").read_text())})
         attached = []
 
-        def attach(dd, job_id):
+        def attach(dd, job_id, **kw):
             attached.append(job_id)
             (dd / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job_id, "state": "done"}}}))
             return {"job_id": job_id, "exit": 0, "status": "pass"}
@@ -2714,7 +2715,7 @@ class RetryAfterInterruption(unittest.TestCase):
         self.assertNotEqual(original, "klt-sim-retry-1")
         attached = []
 
-        def attach(dd, job_id):
+        def attach(dd, job_id, **kw):
             attached.append(job_id)
             (dd / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job_id, "state": "done"}}}))
             return {"job_id": job_id, "exit": 0, "status": "pass"}
@@ -3614,6 +3615,124 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted"])
         self.assertEqual(len([c for c in self.calls]), len(set(self.calls)))
 
+    # ---- Judge findings on #691 (sixth review): a report belongs to the attempt that produced it ----
+
+    NEW = "klt-sim-new-blocking"
+
+    def _takeover(self, d, attempt="replacement-A", live=False):
+        """A blocking replacement of the interrupted job, as the real submit starts it: it archives the earlier attempt's receipt and report,
+        marks itself in flight, and the fleet accepts it (``self.calls``) -- whether its answer ever reaches the client is the test's business."""
+        rb.sim_common._archive_attempt(d)
+        rb.unrecorded_mark(d, "r1", {"tag": "control"}, {"job": "control__tt_-40c"}, "reltol2e-4-klu", 600, None, self.GI, False, None, rb._utc(), attempt)
+        m = json.loads((d / rb.UNRECORDED_NAME).read_text())
+        m["pid"] = os.getpid() if live else 2 ** 22 + 12345
+        (d / rb.UNRECORDED_NAME).write_text(json.dumps(m))
+        if live:
+            rb._inflight.add(d)
+            self.addCleanup(rb._inflight.discard, d)
+        self.calls.append(attempt)
+
+    def _no_second_paid_submission(self):
+        """After recovery, the unanswered replacement still holds its job: a retry submits nothing and the fleet has accepted exactly one."""
+        self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        s = rb.ledger_jobs("r1")[self.KEY]
+        self.assertTrue(s["uncertain"], "an unanswered submission whose only report names its predecessor stays pending")
+        self.assertIn(self.KEY, rb.pending_launches("r1", self.td / "r1"))
+        self.mode = "ok"
+        with self.assertRaises(SystemExit) as cm:
+            self._retry()
+        self.assertIn("not collected yet", str(cm.exception))
+        self.assertEqual(self.calls, ["replacement-A"])
+
+    def test_a_late_attach_never_publishes_its_report_into_a_replacements_directory(self):
+        """Review of aee15609 (1): ``collect --reattach`` waits on the original job; the replacement is accepted and its client times out
+        before saving a job id; the old attachment then finishes.  Its report goes beside its own receipt, and recovery cannot record the
+        original job id against the replacement's attempt."""
+        original = self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        report = json.dumps({"status": "error", "corners": [], "environment": {"remote": {"job_id": original, "state": "interrupted"}}})
+
+        def klt(cmd, capture_output, text, timeout):  # the attach is still waiting when the replacement takes the directory
+            self._takeover(d)
+            return subprocess.CompletedProcess(cmd, 1, report, "")
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=klt):
+            self._main(["collect", "--run-id", "r1", "--reattach", "--only-job", "control__tt_-40c"])
+        self.assertFalse((d / "report.json").exists(), "the replacement's directory holds no report of its predecessor")
+        self.assertFalse((d / "klt.stderr").exists())
+        late = [p for p in d.glob("attempt*/report.json") if json.loads(p.read_text())["environment"]["remote"]["job_id"] == original and (p.parent / "job.json").is_file()]
+        self.assertEqual(len(late), 1, "the late report sits beside the receipt of the job it answers")
+        self.assertTrue((d / rb.UNRECORDED_NAME).is_file())
+        self._no_second_paid_submission()
+        self.assertFalse([e for e in rb.ledger_read("r1") if e.get("attempt_id") == "replacement-A" and e.get("fleet_job_id")])
+
+    def test_a_marker_whose_only_report_names_its_predecessor_is_a_lost_attempt(self):
+        """Recovery alone (a report put beside the marker by any other path): the ledger already holds that job id for an earlier launch."""
+        original = self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        self._takeover(d)
+        (d / "report.json").write_text(json.dumps({"status": "error", "corners": [], "environment": {"remote": {"job_id": original, "state": "interrupted"}}}))
+        self._no_second_paid_submission()
+
+    def test_restoring_a_stored_grade_never_puts_the_old_report_beside_a_live_submit(self):
+        """Review of aee15609 (1), the second ordering: the original grade is stored and the replacement is waiting for its answer."""
+        original = self._interrupted_pilot()
+        tag, job = "control", "control__tt_-40c"
+        d = self.td / "r1" / tag / job
+        rb.ledger_append("r1", {"event": "graded", "tag": tag, "job": job, "fleet_job_id": original, "report_sha256": "x"})
+        rb.ledger_append("r1", {"event": rb.STORE_EVENT, "tag": tag, "job": job, "fleet_job_id": original, "graded_seq": rb.ledger_read("r1")[-1]["seq"],
+                                "store": {"id": "s", "manifest": "m", "manifest_sha256": "0", "prefix": "p/", "entries": {}}})
+        self._takeover(d, live=True)
+        with mock.patch.object(rb.evidence_store, "fetch_run", side_effect=AssertionError("must not refill a directory a submit holds")):
+            self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        self.assertFalse((d / "report.json").exists())
+        rb._inflight.discard(d)
+        (d / rb.UNRECORDED_NAME).write_text(json.dumps({**json.loads((d / rb.UNRECORDED_NAME).read_text()), "pid": 2 ** 22 + 12345}))  # the client timed out and is gone
+        self._no_second_paid_submission()
+
+    def test_an_adoption_does_not_archive_the_report_of_a_submit_that_finished_after_its_ledger_read(self):
+        """Review of aee15609 (2): the marker is checked BEFORE the ledger snapshot that authorises the adoption.  A blocking submit that
+        publishes its passing report, appends its launch and removes its marker between the two is never missed by both."""
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        self._takeover(d, attempt="attempt-new", live=True)
+        self.calls.clear()
+        new_report = json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": self.NEW, "state": "done"}}})
+        (d / "report.json").write_text(new_report)
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        j = next(x for x in rb.plan_jobs(MAN, r) if x["job"] == "control__tt_-40c")
+        inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
+        old = "klt-sim-older-upload"
+        (inputs / next(iter(index))).rename(inputs / old)
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-07T17:23:14Z"}}))
+        real, lock = rb.ledger_jobs, rb.reservation_lock_path(self.td / "r1", self.KEY)
+
+        def held() -> bool:
+            fd = os.open(lock, os.O_RDWR | os.O_CREAT)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return False
+            except BlockingIOError:
+                return True
+            finally:
+                os.close(fd)
+
+        def finish_after_snapshot(run_id):
+            snap = real(run_id)
+            if held() and (d / rb.UNRECORDED_NAME).exists():  # the adoption's own read under the reservation, then the submit completes
+                rb.ledger_append("r1", {"event": "launched", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": self.NEW, "submit_mode": "blocking",
+                                        "attempt_id": "attempt-new", "launched_at": "2026-12-20T07:00:00Z"})
+                (d / rb.UNRECORDED_NAME).unlink()
+                rb._inflight.discard(d)
+            return snap
+        with mock.patch.object(rb, "ledger_jobs", side_effect=finish_after_snapshot):
+            try:
+                self._adopt(inputs)
+            except SystemExit:
+                pass  # refusing to adopt beside the new launch is as good as leaving it alone
+        self.assertEqual(json.loads((d / "report.json").read_text())["environment"]["remote"]["job_id"], self.NEW, "the new job's report stays where it is")
+        self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted"], "the older upload is not adopted")
+        self.assertFalse((d / "job.json").exists())
+
     def test_a_local_rejection_before_the_fleet_call_leaves_no_attempt_to_recover(self):
         real = rb.deck_of
         with mock.patch.object(rb, "deck_of", side_effect=SystemExit("predecessor digest mismatch")):
@@ -3706,7 +3825,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], replacement)  # the older ledger did not overwrite the receipt
         attached = []
 
-        def attach(dd, job_id):
+        def attach(dd, job_id, **kw):
             attached.append(job_id)
             (dd / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job_id, "state": "done"}}}))
             return {"job_id": job_id, "exit": 0, "status": "pass"}

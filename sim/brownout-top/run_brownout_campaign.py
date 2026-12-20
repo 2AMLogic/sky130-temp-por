@@ -946,6 +946,22 @@ def _attempt_recorded(run_id: str, m: dict) -> bool:
     return bool(aid) and any(e.get("attempt_id") == aid for e in ledger_read(run_id))
 
 
+def _names_predecessor(run_id: str, d: Path, m: dict, receipt: Path) -> bool:
+    """Whether the only receipt on disk is an earlier launch's, for an attempt that never kept its own answer.
+
+    A marker still in flight (``res`` None) has no job id of its own; the fleet job a receipt names then identifies the attempt that wrote
+    it only when no earlier event of this job already records that fleet job.  A report of the ledger's earlier launch (an attach that
+    outlived the submit, a restore) is that launch's evidence, never this attempt's answer: this attempt stays an unanswered submission
+    (acceptance unknown, the job pending) instead of inheriting the predecessor's job id.  An event carrying this attempt's own id is not
+    a predecessor."""
+    if (m.get("res") or {}).get("job_id"):
+        return False
+    body = _receipt_body(d, receipt.name) or {}
+    fid = body.get("job_id") or ((body.get("environment") or {}).get("remote") or {}).get("job_id")
+    return bool(fid) and any(e.get("fleet_job_id") == fid and e.get("tag") == m.get("tag") and e.get("job") == m.get("job")
+                             and e.get("attempt_id") != m.get("attempt_id") for e in ledger_read(run_id))
+
+
 def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
     """Record every unrecorded submit of this run directory as the ledger event it is (``ledger_launch`` reads the receipt and the
     refusal evidence from the job directory, which nothing has touched since).  A write that still fails leaves the mark in place, so
@@ -961,6 +977,8 @@ def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
         began = m.get("attempt_started_utc")
         receipt = next((d / n for n in ("job.json", "report.json") if (d / n).is_file()), None)
         fresh = receipt is not None and (began is None or (_parse_utc(began) is None) or receipt.stat().st_mtime >= _parse_utc(began).timestamp() - 1)
+        if fresh and _names_predecessor(run_id, d, m, receipt):
+            fresh = False  # a report of an earlier launch of this job, however recently written: not the answer of this attempt
         key = ledger_key(m["tag"], m["job"])
         try:
             if m.get("in_flight") and not fresh:
@@ -999,7 +1017,10 @@ def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
 
 def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> dict:
     """Record one attach: the report's fleet state, whether its deck is the one on disk, and whether it ran this job's corners."""
-    rep = _receipt_body(d, "report.json") or {}
+    # the report this attach produced: a report that arrived after a later submit took the directory was kept elsewhere (``report_path``) and
+    # ``d/report.json`` is that later submit's own
+    rpath = Path(res["report_path"]) if res.get("report_path") else d / "report.json"
+    rep = _receipt_body(rpath.parent, rpath.name) or {}
     remote = (rep.get("environment") or {}).get("remote") or {}
     mine = {corner_id(*c) for c in job["corners"]}
     try:
@@ -1009,7 +1030,7 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
     sub = sim_common.file_sha256(d / "netlist.spice")
     reported = (rep.get("environment") or {}).get("netlist_sha256")
     return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": res.get("job_id"), "klt_exit": res.get("exit"),
-                                  "status": res.get("status"), "state": report_state(d / "report.json", remote),
+                                  "status": res.get("status"), "state": report_state(rpath, remote),
                                   "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
                                   "netlist_matches_report": sub is not None and sub == reported,
                                   "corners_match": (got == mine) if got else None, "basis": REPORT_BASIS})
@@ -1797,12 +1818,22 @@ def cmd_collect(args) -> int:
             # attach (which would only poll out that grace to print the same state); --reattach attaches regardless
             status = sim_common.job_status(d, job_id)
             if status and interrupted_past_grace(status, json.loads((d / "request.json").read_text())):
-                sim_common.archive_interrupted(d, status)
+                with _file_lock(reservation_lock_path(run_dir, ledger_key(req["tag"], job["job"]))):
+                    if not sim_common.holds_receipt_of(d, job_id):  # a later submit took the directory since this collect chose it
+                        say(f"[skip]   {name}: fleet job {job_id} is no longer this directory's attempt; nothing archived")
+                        return {"job_id": job_id, "exit": None, "status": "superseded", "superseded": True}
+                    sim_common.archive_interrupted(d, status)
                 ev = ledger_interrupted(args.run_id, req, job, d, job_id, status)
                 say(f"[reclaimed] {name}: fleet job {job_id} was reclaimed by Spot {ev['elapsed_seconds']} s into its run and the fleet has not "
                     "relaunched it; recorded in the launch ledger from `klt sim --job-status`, nothing attached -- `run --retry-failed` submits it again")
                 return {"job_id": job_id, "exit": None, "status": "interrupted", "reclaimed": True}
-        res = sim_common.attach_submitted(d, job_id)
+        res = sim_common.attach_submitted(d, job_id, guard=lambda: _file_lock(reservation_lock_path(run_dir, ledger_key(req["tag"], job["job"]))))
+        if res.get("superseded"):
+            # the job's directory belongs to a later submit: the report (when one arrived) is kept beside its own receipt and recorded as what the
+            # fleet job answered; it is never the directory's current report, so nothing is graded from it
+            if res.get("report_path"):
+                ledger_collected(args.run_id, req, job, d, res)
+            return res
         ev = ledger_collected(args.run_id, req, job, d, res)
         if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
             say(f"[warn]   {name}: fleet job {job_id} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
@@ -2151,6 +2182,14 @@ def cmd_adopt(args) -> int:
         # process that accepted the job but lost its answer leaves its marker only after this process looked, and an adoption that wrote its
         # receipt beside that marker would later be recorded against the lost attempt, hiding the accepted job (two paid launches for one job)
         with _file_lock(reservation_lock_path(run_dir, key)):
+            jd = job_dir(run_dir, req, job)
+            # the marker is read BEFORE the ledger, as a submit's own launch does: a submitter appends its event and only then removes its marker, so
+            # a marker seen gone means the ledger read next already holds that attempt.  Read the other way round, a submit that finished between
+            # the two reads (its report published, its launch recorded, its marker removed) is missed by both, and this adoption would archive
+            # the new job's report to write an older upload's receipt beside it
+            if (jd / UNRECORDED_NAME).is_file():  # a submit still in flight (or one reconcile could not record): its reservation is not ours to write beside
+                kept.append(f"{key}: {fid} (a submit attempt of this job is outstanding in {jd.name}; adopt after it answers or its submitter is gone)")
+                continue
             s = ledger_jobs(args.run_id).get(key) or {}  # the ledger now, not as read before the lock was taken
             if any(e.get("fleet_job_id") == fid for e in s.get("launches", [])):
                 prior = next(e for e in s["launches"] if e.get("fleet_job_id") == fid)
@@ -2163,10 +2202,6 @@ def cmd_adopt(args) -> int:
                              and e["fleet_job_id"] not in s.get("collected", {}) and e["fleet_job_id"] not in s.get("abandoned", {})})
             if others:
                 raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
-            jd = job_dir(run_dir, req, job)
-            if (jd / UNRECORDED_NAME).is_file():  # a submit still in flight (or one reconcile could not record): its reservation is not ours to write beside
-                kept.append(f"{key}: {fid} (a submit attempt of this job is outstanding in {jd.name}; adopt after it answers or its submitter is gone)")
-                continue
             netlist = deck_of(source, head, req, man, variant_key)
             held = (_receipt_body(jd, "job.json") or {}).get("job_id")
             if ((jd / "job.json").is_file() and (not held or held in s.get("collected", {}) or held in s.get("abandoned", {}))
@@ -2500,8 +2535,8 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
             continue
         req, job = declared[(s["tag"], s["job"])]
         d = job_dir(run_dir, req, job)
-        if (d / "report.json").is_file():
-            continue
+        if (d / "report.json").is_file() or (d / UNRECORDED_NAME).is_file() or s.get("uncertain"):
+            continue  # a report here is never replaced; a marker, or a submit whose answer was lost, means a later attempt owns this directory
         store = st["store"]
         label = job_label(job)
         manifest = REPO_ROOT / store["manifest"]
@@ -2520,16 +2555,25 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
             if sim_common.file_sha256(p) != sha:
                 raise SystemExit(f"{key}: {store['manifest']}#{store['prefix']}{name} did not restore to the digest the launch ledger recorded -- refusing")
             files[name] = p
-        cache = grade_cache_dir(run_dir) / label
-        shutil.rmtree(cache, ignore_errors=True)  # a stale cache: the report it was bound to is not the one restored
-        cache.mkdir(parents=True)
-        d.mkdir(parents=True, exist_ok=True)
-        for name, p in files.items():
-            # the report goes back to the job directory (the record stages its scrubbed twin itself); the cache holds what the record stages as-is
-            shutil.move(str(p), str(d / name if name == "report.json" else cache / name))
-        shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
-        if _fresh_grade(run_dir, label, d) is None:
-            raise SystemExit(f"{key}: the report restored from {store['manifest']} is not the one its stored grade is bound to -- refusing")
+        # published under the job's reservation, judged afresh: a submit of this job that started while the grade was fetched (its marker beside
+        # an archived report) or that was recorded since (the ledger's current launch is no longer the graded one) owns the directory, and the
+        # earlier attempt's report must not be put back beside it
+        with _file_lock(reservation_lock_path(run_dir, key)):
+            held = (d / UNRECORDED_NAME).is_file()  # the marker is read BEFORE the ledger: a submitter appends its event, then removes the marker
+            now = ledger_jobs(run_id).get(key) or {}
+            if held or (d / "report.json").is_file() or now.get("uncertain") or now.get("fleet_job_id") != ev.get("fleet_job_id"):
+                shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
+                continue
+            cache = grade_cache_dir(run_dir) / label
+            shutil.rmtree(cache, ignore_errors=True)  # a stale cache: the report it was bound to is not the one restored
+            cache.mkdir(parents=True)
+            d.mkdir(parents=True, exist_ok=True)
+            for name, p in files.items():
+                # the report goes back to the job directory (the record stages its scrubbed twin itself); the cache holds what the record stages as-is
+                shutil.move(str(p), str(d / name if name == "report.json" else cache / name))
+            shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
+            if _fresh_grade(run_dir, label, d) is None:
+                raise SystemExit(f"{key}: the report restored from {store['manifest']} is not the one its stored grade is bound to -- refusing")
         fetched.append(key)
     return fetched
 

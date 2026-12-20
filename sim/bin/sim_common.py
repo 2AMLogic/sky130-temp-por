@@ -139,6 +139,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import errno
 import functools
 import gzip
@@ -1517,20 +1518,60 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     return res
 
 
-def attach_submitted(d: Path, job_id: str) -> dict:
+def holds_receipt_of(d: Path, job_id: str) -> bool:
+    """Whether ``d/job.json`` is still the launch receipt of fleet job ``job_id``: the job directory still belongs to the attempt that job answers.
+    A later submit archives the receipt as it starts (``submit_prepared``), so a directory that no longer holds it has moved on to that submit."""
+    try:
+        body = json.loads((d / "job.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(body, dict) and body.get("job_id") == job_id
+
+
+def _late_report_dir(d: Path, job_id: str) -> Path:
+    """Where the report of ``job_id`` goes once a later submit has taken ``d``: the archived attempt that holds that job's receipt (when it has no
+    report yet), else a fresh ``attemptN/``.  Never ``d`` itself, never an existing file."""
+    for ad in sorted(d.glob("attempt*")):
+        if ad.is_dir() and holds_receipt_of(ad, job_id) and not (ad / "report.json").exists():
+            return ad
+    ad = _next_attempt(d)
+    ad.mkdir()
+    return ad
+
+
+def attach_submitted(d: Path, job_id: str, guard=None) -> dict:
     """Collect a `--submit-only` job of `d/request.json`: `klt sim --attach JOB_ID`, which never re-launches.
 
     Waits for the job (bounded by the request's own `batch.poll_timeout_s`) and writes its report as
     `report.json` exactly as the blocking submit would have; an earlier report of the job is archived
     like a retry's; the launch receipt (`job.json`) stays in place. Returns `{"job_id", "exit", "status"}`.
+
+    The report is published only while `d` is still the attempt that job answers (`holds_receipt_of`): the wait can outlive a later submit
+    of the same declared job (a Spot-reclaimed job's replacement), and that submit's directory must never receive its predecessor's report.
+    A report that arrives after the directory moved on is written beside the archived receipt of its own job (`attemptN/`) and the result
+    says so (`superseded`, `report_path`); nothing at `d/report.json` or `d/klt.stderr` is touched.  `guard`, when given, returns a context
+    manager that serialises the check and the write with the other writers of the job directory (the campaign passes the job's reservation).
     """
-    _archive_attempt(d, keep_receipt=True)
+    guard = guard or contextlib.nullcontext
+    with guard():
+        if not holds_receipt_of(d, job_id):
+            say(f"[attach] {d.name}: fleet job {job_id} is no longer this directory's attempt; not attached")
+            return {"job_id": job_id, "exit": None, "status": "superseded", "superseded": True, "report_path": None}
+        _archive_attempt(d, keep_receipt=True)
     cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
     say(f"[attach] {d.name}: fleet job {job_id}")
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
-    (d / "report.json").write_text(p.stdout)
-    (d / "klt.stderr").write_text(p.stderr)
-    res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout)}
+    with guard():
+        if holds_receipt_of(d, job_id):
+            (d / "report.json").write_text(p.stdout)
+            (d / "klt.stderr").write_text(p.stderr)
+            res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout)}
+        else:
+            ad = _late_report_dir(d, job_id)
+            (ad / "report.json").write_text(p.stdout)
+            (ad / ("klt.stderr" if not (ad / "klt.stderr").exists() else "klt.attach.stderr")).write_text(p.stderr)
+            res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout), "superseded": True, "report_path": str(ad / "report.json")}
+            say(f"[late]   {d.name}: fleet job {job_id} answered after a later submit took the directory; its report is kept in {ad.name}/")
     say(f"[done]   {d.name}: exit {p.returncode}, report status {res['status']}")
     return res
 
