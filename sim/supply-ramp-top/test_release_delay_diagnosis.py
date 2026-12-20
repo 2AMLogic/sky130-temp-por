@@ -259,6 +259,23 @@ class WaveformTest(unittest.TestCase):
         self.assertIsNone(rd.first_divergence(coarse, coarse, "ng46", "ng47")["first"])
 
 
+    def test_a_truncated_waveform_is_never_identical_in_either_order(self):
+        short = self.wave([0.0, 1e-6], lambda t: t)
+        full = self.wave([0.0, 1e-6, 2e-6], lambda t: t)
+        for a, b in ((short, full), (full, short)):
+            wi = rd.waveform_identity(a, b)
+            self.assertFalse(wi["identical"] or wi["time_grid_identical"])
+            self.assertEqual((wi["time_grid_first_differs_at_index"], wi["time_grid_first_differs_at_s"]), (2, 2e-6))
+
+    def test_current_channels_are_not_reported_as_voltage_divergence(self):
+        a = self.wave([0.0, 1e-6, 2e-6], lambda t: t)
+        b = self.wave([0.0, 1e-6, 2e-6], lambda t: t)
+        a["i(bvdd)"], b["i(bvdd)"] = [0.0, 0.0, 0.0], [0.0, 0.002, 0.002]
+        self.assertIsNone(rd.first_divergence(a, b, "ng46", "ng47")["first"])
+        b["v(a)"] = [0.0, 1.0, 1.0]
+        self.assertEqual(rd.first_divergence(a, b, "ng46", "ng47")["first"]["node"], "v(a)")
+
+
 class RenderTest(unittest.TestCase):
     def record(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)
@@ -295,6 +312,22 @@ class RenderTest(unittest.TestCase):
         rec = self.record()
         twin = json.loads(json.dumps(rec, sort_keys=True, default=float))
         self.assertEqual(rd.render_md(twin), rd.render_md(rec))
+
+    def test_equal_delays_render_as_a_unit_multiplier_and_a_zero_percent_difference(self):
+        md = rd.render_md(self.record())
+        self.assertIn("x1.000000000 on release_delay_s (0% relative difference)", md)
+        self.assertNotIn(": x0 ", md)
+        self.assertNotIn("contribute nothing", md)
+
+    def test_a_truncated_waveform_pair_renders_through_the_divergence_section_in_both_orders(self):
+        wa = {"time": [0.0, 1e-6], "v(a)": [0.0, 0.0]}
+        wb = {"time": [0.0, 1e-6, 2e-6], "v(a)": [0.0, 0.0, 0.0]}
+        for x, y in ((wa, wb), (wb, wa)):
+            rec = self.record()
+            rec["comparison"]["engine_divergence"] = {
+                "cases": ["a", "b"], "labels": list(rd.DIVERGENCE_ENGINES), "pdk": "new", "time_grid": rd.waveform_identity(x, y),
+                "first_node_divergence": rd.first_divergence(x, y, *rd.DIVERGENCE_ENGINES), "end_state": {}}
+            self.assertIn("time grids first differ at sample index 2", rd.render_md(rec))
 
     def test_renders_the_matrix_the_verdict_and_the_canonical_trailer(self):
         md = rd.render_md(self.record())

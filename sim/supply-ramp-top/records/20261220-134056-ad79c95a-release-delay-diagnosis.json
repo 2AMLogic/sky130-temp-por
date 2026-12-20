@@ -8,7 +8,7 @@
   "Adjacent-rate behaviour is read off the two committed records (not re-simulated) and is cited as context only."
  ],
  "attribution": {
-  "basis": "under each engine the old and new pin agree on release_delay_s within 1e-06 (ngspice 46: new/old 0, ngspice 47: new/old 0); every ng46 cell reproduces the predecessor record and every ng47 cell the successor within 1e-06; the excursion follows the ngspice major and crosses the band on that axis alone (pin old: ng47/ng46 1.255524473, pin new: ng47/ng46 1.255524473)",
+  "basis": "under each engine the old and new pin agree on release_delay_s within 1e-06 (ngspice 46: new-vs-old relative difference 0, ngspice 47: new-vs-old relative difference 0); every ng46 cell reproduces the predecessor record and every ng47 cell the successor within 1e-06; the excursion follows the ngspice major and crosses the band on that axis alone (pin new: ng47/ng46 1.255524473, pin old: ng47/ng46 1.255524473)",
   "verdict": "runner_toolchain"
  },
  "attribution_rules": {
@@ -2710,6 +2710,7 @@
   },
   "pdk_effect": {
    "ng46": {
+    "ratio_new_over_old": 1.0,
     "rel_new_over_old": 0.0,
     "waveform": {
      "differing_sample_values": 0,
@@ -2730,6 +2731,7 @@
     ]
    },
    "ng47": {
+    "ratio_new_over_old": 1.0,
     "rel_new_over_old": 0.0,
     "waveform": {
      "differing_sample_values": 0,
@@ -2830,6 +2832,7 @@
     "case": "repeat__new__ng47__base",
     "first_run": "reproduce__new__ng47__base",
     "measured": true,
+    "ratio_vs_first_run": 1.0,
     "rel_vs_first_run": 0.0,
     "release_delay_s": 0.004697676886760329,
     "waveform": {
@@ -2854,6 +2857,7 @@
     "case": "repeat__old__ng46__base",
     "first_run": "reproduce__old__ng46__base",
     "measured": true,
+    "ratio_vs_first_run": 1.0,
     "rel_vs_first_run": 0.0,
     "release_delay_s": 0.003741605192464135,
     "waveform": {

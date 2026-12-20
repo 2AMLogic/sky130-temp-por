@@ -91,8 +91,8 @@ Agreement threshold: relative difference <= 1e-06.
 | old | ng47 | 4.697677 | x1.255524 | x1.000000 | successor |
 
 **PDK-pin effect** (new pin over old pin, same engine):
-- ngspice 46: x0 on release_delay_s; full waveforms BIT-IDENTICAL (439 nodes x 3032 samples, 0 differing values)
-- ngspice 47: x0 on release_delay_s; full waveforms BIT-IDENTICAL (439 nodes x 3065 samples, 0 differing values)
+- ngspice 46: x1.000000000 on release_delay_s (0% relative difference); full waveforms BIT-IDENTICAL (439 nodes x 3032 samples, 0 differing values)
+- ngspice 47: x1.000000000 on release_delay_s (0% relative difference); full waveforms BIT-IDENTICAL (439 nodes x 3065 samples, 0 differing values)
 
 **Engine effect** (ng47 over ng46, same pin):
 - pin new: x1.255524 on release_delay_s
@@ -100,10 +100,10 @@ Agreement threshold: relative difference <= 1e-06.
 
 ## Repeat agreement (same inputs run twice)
 
-- new / ng47: second run 4.697677 ms, x0 vs the first run; waveforms BIT-IDENTICAL
-- old / ng46: second run 3.741605 ms, x0 vs the first run; waveforms BIT-IDENTICAL
+- new / ng47: second run 4.697677 ms, x1.000000000 the first run (0% relative difference); waveforms BIT-IDENTICAL
+- old / ng46: second run 3.741605 ms, x1.000000000 the first run (0% relative difference); waveforms BIT-IDENTICAL
 
-## Solver sensitivity (new pin; the pin was shown above to contribute nothing)
+## Solver sensitivity (new pin)
 
 | variant | ng46 delay (ms) | ng46 physical | ng47 delay (ms) | ng47 physical | ng47 / ng46 |
 |---|---:|---|---:|---|---:|
@@ -138,7 +138,7 @@ Agreement threshold: relative difference <= 1e-06.
 
 ### **runner_toolchain**
 
-under each engine the old and new pin agree on release_delay_s within 1e-06 (ngspice 46: new/old 0, ngspice 47: new/old 0); every ng46 cell reproduces the predecessor record and every ng47 cell the successor within 1e-06; the excursion follows the ngspice major and crosses the band on that axis alone (pin old: ng47/ng46 1.255524473, pin new: ng47/ng46 1.255524473)
+under each engine the old and new pin agree on release_delay_s within 1e-06 (ngspice 46: new-vs-old relative difference 0, ngspice 47: new-vs-old relative difference 0); every ng46 cell reproduces the predecessor record and every ng47 cell the successor within 1e-06; the excursion follows the ngspice major and crosses the band on that axis alone (pin new: ng47/ng46 1.255524473, pin old: ng47/ng46 1.255524473)
 
 Rules (issue #710, applied mechanically by `run_release_delay_diagnosis.py`):
 

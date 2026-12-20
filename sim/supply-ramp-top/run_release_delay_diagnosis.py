@@ -377,6 +377,11 @@ def rel(a, b):
     return None if (a is None or b is None or b == 0) else abs(a - b) / abs(b)
 
 
+def mult(a, b):
+    """The actual multiplier a / b (None when either is missing or b is zero)."""
+    return None if (a is None or b is None or b == 0) else a / b
+
+
 def within(a, b, tol):
     r = rel(a, b)
     return r is not None and r <= tol
@@ -391,6 +396,14 @@ def waveform_identity(wa, wb) -> dict:
     if i < n:
         out["time_grid_first_differs_at_index"] = i
         out["time_grid_first_differs_at_s"] = wa["time"][i]
+        out["identical"] = False
+        return out
+    if len(wa["time"]) != len(wb["time"]):
+        # one grid is a strict prefix of the other: the first differing sample is the first extra one
+        longer = wa if len(wa["time"]) > len(wb["time"]) else wb
+        out["time_grid_first_differs_at_index"] = n
+        out["time_grid_first_differs_at_s"] = longer["time"][n]
+        out["identical"] = False
         return out
     ka = sorted(k for k in wa if k != "time")
     kb = {k for k in wb if k != "time"}
@@ -408,7 +421,7 @@ def first_divergence(wa, wb, label_a: str, label_b: str, thr=DIV_V) -> dict:
     fine_label = label_a if fine is wa else label_b
     coarse_label = label_b if fine is wa else label_a
     best = None
-    for k in sorted(k for k in wa if k != "time" and k in wb):
+    for k in sorted(k for k in wa if k != "time" and k in wb and k.lower().startswith("v(")):  # voltage channels only: the threshold and the report units are volts
         if len(wa[k]) != len(wa["time"]) or len(wb[k]) != len(wb["time"]):
             continue
         for i, t in enumerate(tf):
@@ -464,6 +477,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         a, b = rep[f"old__{eng}"], rep[f"new__{eng}"]
         ca, cb = by.get(a["case"]), by.get(b["case"])
         out["pdk_effect"][eng] = {"rel_new_over_old": rel(b["release_delay_s"], a["release_delay_s"]),
+                                  "ratio_new_over_old": mult(b["release_delay_s"], a["release_delay_s"]),
                                   "waveform": waveform_identity(wave(ca), wave(cb)) if (wave(ca) and wave(cb)) else None,
                                   "waveform_order": [a["case"], b["case"]]}
     out["engine_effect"] = {}
@@ -478,7 +492,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             if r is None:
                 continue
             out["repeat"][f"{pdk}__{eng}"] = {"case": cid, "first_run": o["id"] if o else None, "measured": delay(r) is not None,
-                                             "release_delay_s": delay(r), "rel_vs_first_run": rel(delay(r), delay(o)),
+                                             "release_delay_s": delay(r), "rel_vs_first_run": rel(delay(r), delay(o)), "ratio_vs_first_run": mult(delay(r), delay(o)),
                                              "waveform": waveform_identity(wave(r), wave(o)) if (wave(r) and wave(o)) else None,
                                              "waveform_order": [cid, o["id"]]}
     sol = {}
@@ -552,7 +566,7 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
     pred_ok = all(r["matches_predecessor"] for k, r in rep.items() if k.endswith("__ng46"))
     succ_ok = all(r["matches_successor"] for k, r in rep.items() if k.endswith("__ng47"))
     if pdk_ok and pred_ok and succ_ok:
-        pe = ", ".join(f"ngspice {e[2:]}: new/old {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items())
+        pe = ", ".join(f"ngspice {e[2:]}: new-vs-old relative difference {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items())
         ee = ", ".join(f"pin {p}: ng47/ng46 {r['ratio_ng47_over_ng46']:.9f}" for p, r in cmp["engine_effect"].items())
         return "runner_toolchain", (f"under each engine the old and new pin agree on release_delay_s within {tol:g} ({pe}); every ng46 cell "
                                     f"reproduces the predecessor record and every ng47 cell the successor within {tol:g}; the excursion "
@@ -563,7 +577,7 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
         return "pdk_pin", "the old-pin cells reproduce the predecessor and the new-pin cells the successor under each engine, while the pins disagree beyond tolerance"
     bits = []
     if not pdk_ok:
-        bits.append("the pins disagree beyond tolerance under at least one engine: " + ", ".join(f"ngspice {e[2:]} new/old {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items()))
+        bits.append("the pins disagree beyond tolerance under at least one engine: " + ", ".join(f"ngspice {e[2:]} new-vs-old relative difference {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items()))
     if not pred_ok:
         bits.append("ng46 cell(s) do not reproduce the predecessor within tolerance: " + ", ".join(f"{r['case']} (x{r['ratio_over_predecessor']:.9f})" for k, r in rep.items() if k.endswith("__ng46") and not r["matches_predecessor"]))
     if not succ_ok:
@@ -618,6 +632,11 @@ def ms(x, spec=".6g"):
 
 def us(x, spec=".4g"):
     return "-" if x is None else format(x * 1e6, spec)
+
+
+def pct(x, spec=".3g"):
+    """A relative difference |a-b|/|b| shown as a percentage (never as a multiplier)."""
+    return "-" if x is None else f"{format(x * 100, spec)}%"
 
 
 def xr(x, spec=".6f"):
@@ -689,11 +708,11 @@ def render_md(rec):
     for e, v in sorted(cmp["pdk_effect"].items()):
         wi = v["waveform"] or {}
         if wi.get("identical"):
-            L.append(f"- ngspice {e[2:]}: {xr(v['rel_new_over_old'], '.3g')} on release_delay_s; full waveforms BIT-IDENTICAL ({wi['n_nodes']} nodes x {wi['n_samples'][0]} samples, 0 differing values)")
+            L.append(f"- ngspice {e[2:]}: {xr(v['ratio_new_over_old'], '.9f')} on release_delay_s ({pct(v['rel_new_over_old'])} relative difference); full waveforms BIT-IDENTICAL ({wi['n_nodes']} nodes x {wi['n_samples'][0]} samples, 0 differing values)")
         elif not wi:
-            L.append(f"- ngspice {e[2:]}: {xr(v['rel_new_over_old'], '.3g')} on release_delay_s; no graded waveform pair to compare")
+            L.append(f"- ngspice {e[2:]}: {xr(v['ratio_new_over_old'], '.9f')} on release_delay_s ({pct(v['rel_new_over_old'])} relative difference); no graded waveform pair to compare")
         else:
-            L.append(f"- ngspice {e[2:]}: {xr(v['rel_new_over_old'], '.3g')} on release_delay_s; waveforms differ ({wi.get('differing_sample_values', 'n/a')} differing values; time grids {'identical' if wi.get('time_grid_identical') else 'differ'})")
+            L.append(f"- ngspice {e[2:]}: {xr(v['ratio_new_over_old'], '.9f')} on release_delay_s ({pct(v['rel_new_over_old'])} relative difference); waveforms differ ({wi.get('differing_sample_values', 'n/a')} differing values; time grids {'identical' if wi.get('time_grid_identical') else 'differ'})")
     L += ["", f"**Engine effect** ({DIVERGENCE_ENGINES[1]} over {DIVERGENCE_ENGINES[0]}, same pin):"]
     for p, v in sorted(cmp["engine_effect"].items()):
         L.append(f"- pin {p}: {xr(v['ratio_ng47_over_ng46'])} on release_delay_s")
@@ -701,8 +720,8 @@ def render_md(rec):
     for k, v in sorted(cmp["repeat"].items()):
         wi = v["waveform"] or {}
         how = "BIT-IDENTICAL" if wi.get("identical") else "differ" if wi else "not compared (no graded waveform pair)"
-        L.append(f"- {k.replace('__', ' / ')}: second run {ms(v['release_delay_s'], '.6f')} ms, {xr(v['rel_vs_first_run'], '.3g')} vs the first run; waveforms {how}")
-    L += ["", "## Solver sensitivity (new pin; the pin was shown above to contribute nothing)", "",
+        L.append(f"- {k.replace('__', ' / ')}: second run {ms(v['release_delay_s'], '.6f')} ms, {xr(v['ratio_vs_first_run'], '.9f')} the first run ({pct(v['rel_vs_first_run'])} relative difference); waveforms {how}")
+    L += ["", "## Solver sensitivity (new pin)", "",
           "| variant | ng46 delay (ms) | ng46 physical | ng47 delay (ms) | ng47 physical | ng47 / ng46 |", "|---|---:|---|---:|---|---:|"]
     for v in sorted(rec["variants"]):
         a, b = cmp["solver"]["ng46"]["variants"][v], cmp["solver"]["ng47"]["variants"][v]
