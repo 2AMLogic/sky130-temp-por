@@ -95,6 +95,8 @@ current.
 | `run_glitch_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest`; `run --netlist-snapshot` is the like-for-like re-run of a superseded class record |
 | `selftest/test_glitch.py`, `selftest/*.wave.json.gz` | unit tests and committed synthetic fixtures |
 | `compare_records.py` | predecessor-to-successor mapping of two records of one class: verdict changes and old/new measured values per point |
+| `run_glitch_solver.py` | `plan` / `run` / `collect` / `record`: the numerical-setting (solver) disposition of a record pair's verdict moves, each moved point's own archived deck re-submitted under the default solver and under variants that differ in the deck's `.options` line only (issue #698) |
+| `selftest/test_glitch_solver.py` | unit tests of the solver-disposition driver (no simulation) |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence (one record per class) |
 
 ## Cold start
@@ -217,3 +219,67 @@ the archived ones, 9 of 9 requests equal to the archived ones apart from the cap
   same verdicts and failure codes after the checker's grading blocks were shared with
   `brownout_checker`.
 
+
+## Disposition of the verdict moves (issue #698; records `20261220-085751-8c67d6ec-*-solver-disposition`)
+
+The question the re-qualification above left open: of the points whose verdict moved between the October
+predecessor records and their `f6eeac7` successors -- 22 class-A and 9 class-B PASS to NONPHYSICAL, and the
+45 class-B corners of `vdd_slew_v1.2_h0.0002_s200000` that went ERROR to NONPHYSICAL -- is the non-physical
+landing a solver artifact or the circuit? `run_glitch_solver.py` answers it from live fleet runs only: each
+moved point's own committed deck (the successor's archived netlist, sha256-identical to the predecessor's) was
+re-submitted unchanged under the default solver (the control) and under two numerical variants that differ from
+that deck in its single `.options` line -- `klu` (the linear solver) and `trap` (the integration method) -- and
+every returned waveform graded with the unchanged checker. 11 request tags x 3 settings = 33 fleet jobs of 45
+corners each, every runner stamped `open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (klt 0.10.0 runner,
+ngspice-47); stimulus, circuit, corner matrix, `tstop`/`tmax` and every grading definition held fixed.
+`reltol2e-4-klu` is declared but was not submitted (48x the default runtime on the driver's local probe; the
+`sim/brownout-top` #153 pilots at that tolerance hit the fleet's 3600 s job ceiling), so a tightened-tolerance
+re-run of the points left unresolved here is a follow-up. No measurement definition in `experiment.json` changed.
+
+| Class | Record | moved points | SOLVER-ARTIFACT | PHYSICAL-LANDING-DISAGREES | NONPHYSICAL-IN-EVERY-RUN | control / `klu` / `trap` PASS-NONPHYSICAL over all 45-corner units |
+|---|---|---|---:|---:|---:|---|
+| `por_raw_inject` | `20261220-085751-8c67d6ec-por_raw_inject-solver-disposition` | 22 | 20 | 0 | 2 | 153-117 / 202-68 / 7-262 |
+| `vdd_level` | `20261220-085751-8c67d6ec-vdd_level-solver-disposition` | 54 (9 + 45) | 3 | 2 | 49 | 65-155 / 84-133 / 20-204 |
+
+* **The control reproduces the move.** Under the default solver all 76 points re-land NONPHYSICAL today
+  (`klt` job ids, per-point settled supply-current sign and saved-node rail checks are in each record's
+  disposition table), so each move is stable run-to-run on the pinned execution path, not run-to-run noise.
+* **Class A: solver artifact at 20 of 22 points.** KLU alone -- a linear-solver change only -- lands them
+  physical and PASSing within the agreement bands of the predecessor's PASS reading, while the control and
+  `trap` land them non-physical. The 2 others (`por_raw_cube_r1000_w0.0002_e2em05` `fs_27c_3.30v`,
+  `por_raw_cube_r1000_w2em05_e2em05` `sf_-40c_3.63v`) are non-physical under all three settings and stay
+  unresolved.
+* **Class B: 3 solver artifacts, 2 disagreeing physical landings, 49 non-physical under every setting.**
+  The 45 formerly-ERROR corners of `vdd_slew_v1.2_h0.0002_s200000` are non-physical under `default`, `klu`
+  and `trap` alike: the October ERROR (the fleet's whole-job ceiling) hid a non-physical landing, not a PASS;
+  its cause at those points is unresolved. Two points land physical and PASS under `klu` but read differently
+  from the predecessor (`vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v`: no release after t0 where the predecessor
+  read 8.537 ms; `vdd_slew_v1.2_h0.0002_s20000` `sf_125c_3.63v`: release before t0 2.147 ms against 2.176 ms).
+* **`trap` is reported, not interpreted**: trapezoidal integration at the default `reltol` lands non-physical on
+  nearly every corner of both classes and does not discriminate.
+* One unit returned klt status `error`: `por_raw_edge_r1000_w0.0002_e0.0002` under `klu`, whose corner
+  `ss_-40c_2.97v` aborted with `timestep_too_small` at 12.64 ms (node `xdut.ibias`); its other 44 corners are graded.
+
+**The two named class-B points**, each run on the byte-identical historical successor deck
+(`20261220-051314-4f257961-vdd_level-deckrepeat-698`, an independent repeat through `run --netlist-snapshot`), on
+a deck netlisted from the current design including the #455 OK-detector resize
+(`20261220-051959-7c13b5bc-vdd_level-current-design-698`), and under each sweep setting (rows and fleet job ids
+in the `vdd_level` record's "two named class-B points" table):
+
+| point | saved reading | historical deck, default solver (3 fleet jobs: saved successor, repeat, sweep control) | historical deck, `klu` | current design, default solver | call |
+|---|---|---|---|---|---|
+| `vdd_cube_v2_h2em05_s50000` `sf_-40c_3.30v` | FAIL `reassert_after_recovery`, RESETn asserts 0.92 us after VDD recovered (8.0707 ms) | reproduces every time, to the digit | PASS, no assertion | PASS, no assertion | reproduces on the historical deck under the default solver only; **not a behaviour of the current design** |
+| `vdd_slew_v1.2_h0.0002_s20000` `ss_-40c_2.97v` | release after t0 9.235 ms (predecessor) -> 10.762 ms (successor) | 10.762 ms every time, to the digit | NONPHYSICAL (asserts at 8.0028 ms, never releases) | NONPHYSICAL (two assertions), no release value | the successor value reproduces; the predecessor's 9.235 ms is not recovered on the pinned PDK by any run, including a linear-solver change |
+
+A SOLVER-ARTIFACT call says a physical, agreeing landing exists at the point today and names every setting
+that landed it non-physical; it does not predict which landing a later default-deck run takes, and no behavioural
+verdict, immunity claim or coverage is added to the class records. The shared report and signoff-manifest
+reconciliation is left to #683.
+
+```bash
+python3 sim/glitch-top/run_glitch_solver.py plan                    # the moved points and the declared units
+python3 sim/glitch-top/run_glitch_solver.py run --variant default --variant klu --variant trap --jobs 2
+python3 sim/glitch-top/run_glitch_solver.py collect --run-id <id> --jobs 2
+python3 sim/glitch-top/run_glitch_solver.py record --run-id <id> --notes-file <notes> \
+    --named-record "<label>=<class-B campaign record>"            # one record per class; appends, never overwrites
+```
