@@ -939,7 +939,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
     def test_a_failure_without_a_preflight_marker_stays_unknown(self):
         import subprocess
         res = self.go(completed=subprocess.CompletedProcess([], 1, "", "boom"))
-        self.assertTrue(all(r["status"] == "NO-REPORT" and "submitted" not in r for r in res))
+        self.assertTrue(all(r["status"] == "NO-REPORT" and r["submission"] == "unknown" and "submitted" not in r for r in res))
 
     def test_a_timeout_recovers_finished_members_from_the_set_manifest_and_keeps_the_rest_unknown(self):
         import subprocess
@@ -959,6 +959,86 @@ class SubmitBatchFailureTest(unittest.TestCase):
         self.assertTrue((self.run / self.cases[0]["id"] / "report.json").is_file())
         self.assertEqual([r["status"] for r in res[1:]], ["CLIENT-TIMEOUT"] * 2)
         self.assertFalse(any((self.run / c["id"] / "report.json").is_file() for c in self.cases[1:]))
+
+    def test_per_member_refusals_are_recorded_as_refused_not_submitted(self):
+        import subprocess
+        members = [{"index": i, "request": str(self.run / c["id"] / f"{c['id']}.request.json"), "status": "error", "exit_code": 1,
+                    "job_id": None, "job_ids": [], "report": None, "error": {"message": "no capacity", "code": "batch_no_capacity"}}
+                   for i, c in enumerate(self.cases)]
+        env = {"status": "error", "submitted": 0, "refused": len(members), "requests": members}
+        res = self.go(completed=subprocess.CompletedProcess([], 1, json.dumps(env), ""))
+        self.assertTrue(all(r["submission"] == "refused" and r["submitted"] is False for r in res))
+        self.assertIn("batch_no_capacity", res[0]["submission_note"])
+
+    def test_a_timeout_keeps_a_member_with_a_job_id_accepted_and_the_pending_ones_unknown(self):
+        import subprocess
+        out = self.run / "batch-set"
+        ents = []
+        for i, c in enumerate(self.cases):
+            d = out / c["id"]
+            d.mkdir(parents=True)
+            done = i == 0
+            if done:
+                (d / "report.json").write_text(json.dumps({"status": "pass"}))
+            running = i == 1
+            ents.append({"index": i, "request": str(self.run / c["id"] / f"{c['id']}.request.json"), "dir": str(d),
+                         "status": "pass" if done else "running" if running else "pending",
+                         "job_id": "klt-sim-1" if done else "klt-sim-2" if running else None,
+                         "job_ids": ["klt-sim-1"] if done else ["klt-sim-2"] if running else [], "attempts": 1 if (done or running) else 0})
+        (out / "set-manifest.json").write_text(json.dumps({"requests": ents}))
+        res = self.go(side_effect=subprocess.TimeoutExpired("klt", 1))
+        self.assertEqual([r["submission"] for r in res], ["accepted", "accepted", "unknown"])
+        self.assertIn("klt-sim-2", res[1]["submission_note"])
+        self.assertNotIn("submitted", res[1])
+
+    def _through_record(self, res):
+        cases = [{"id": r["id"], "outcome": "NOT SUBMITTED / no report", "report_loaded": False} for r in res]
+        for c, r in zip(cases, res):
+            rd.apply_submission(c, r)
+        return cases, rd.run_facts(cases)
+
+    def test_record_stage_all_members_refused_for_capacity_publishes_zero_submitted(self):
+        import subprocess
+        members = [{"request": str(self.run / c["id"] / f"{c['id']}.request.json"), "status": "error", "job_id": None, "job_ids": [],
+                    "report": None, "error": {"code": "batch_no_capacity", "message": "x"}} for c in self.cases]
+        res = self.go(completed=subprocess.CompletedProcess([], 1, json.dumps({"submitted": 0, "refused": 3, "requests": members}), ""))
+        cases, f = self._through_record(res)
+        self.assertTrue(all(c["outcome"].startswith("NOT RUN") and "batch_no_capacity" in c["outcome"] for c in cases))
+        self.assertEqual((f["ran"], len(f["not_run"])), (0, 3))
+        self.assertIn("0 of 3 declared case(s) were submitted", rd.backends_phrase(f))
+
+    def test_record_stage_timeout_with_a_running_member_keeps_its_job_and_marks_pending_ones_unknown(self):
+        import subprocess
+        out = self.run / "batch-set"
+        ents = []
+        for i, c in enumerate(self.cases):
+            d = out / c["id"]
+            d.mkdir(parents=True)
+            if i == 0:
+                (d / "report.json").write_text(json.dumps({"status": "pass"}))
+            ents.append({"request": str(self.run / c["id"] / f"{c['id']}.request.json"), "dir": str(d),
+                         "status": ["pass", "running", "pending"][i], "job_ids": [f"klt-sim-{i}"] if i < 2 else []})
+        (out / "set-manifest.json").write_text(json.dumps({"requests": ents}))
+        res = self.go(side_effect=subprocess.TimeoutExpired("klt", 1))
+        cases, f = self._through_record(res)
+        cases[0]["report_loaded"] = True  # the recovered report is read by load_case
+        self.assertTrue(cases[1]["outcome"].startswith("SUBMITTED, NO REPORT") and "klt-sim-1" in cases[1]["outcome"])
+        self.assertTrue(cases[2]["outcome"].startswith("SUBMISSION UNKNOWN"))
+        f = rd.run_facts(cases)
+        self.assertEqual(f["submission_unknown"], [cases[2]["id"]])
+        self.assertIn("2 of 3 declared case(s) were submitted", rd.backends_phrase(f))
+
+    def test_the_facts_count_only_established_submissions_and_name_the_unknown_ones(self):
+        cases = [{"id": "a", "outcome": "pass", "report_loaded": True, "submission": {"state": "accepted"}},
+                 {"id": "b", "outcome": "SUBMITTED, NO REPORT", "report_loaded": False, "submission": {"state": "accepted"}},
+                 {"id": "c", "outcome": "SUBMISSION UNKNOWN", "report_loaded": False, "submission": {"state": "unknown"}},
+                 {"id": "d", "outcome": "NOT RUN (refused)", "report_loaded": False, "submission": {"state": "refused"}}]
+        f = rd.run_facts(cases)
+        self.assertEqual(f["submission_unknown"], ["c"])
+        phrase = rd.backends_phrase(f)
+        self.assertIn("2 of 4 declared case(s) were submitted", phrase)
+        self.assertIn("1 more have an unestablished submission status (c)", phrase)
+        self.assertIn("1 declared case(s) were NOT RUN", phrase)
 
     def test_a_timeout_with_no_manifest_is_all_unknown(self):
         import subprocess

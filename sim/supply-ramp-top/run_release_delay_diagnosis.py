@@ -334,6 +334,25 @@ def read_status(path: Path) -> str:
     return str(body.get("status", "?")) if isinstance(body, dict) else "NO-JSON"
 
 
+def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
+    """What klt reports about whether THIS member's request reached the fleet: ``(state, why)``.
+
+    ``accepted``  a job id was assigned (or a report came back), even while the result is still pending;
+    ``refused``   klt ended the member as an error before any job id was assigned (e.g. ``batch_no_capacity``): nothing was submitted;
+    ``unknown``   no job id and no final klt outcome (a client timeout, a lost response, no member entry): submission is not established.
+    """
+    ids = [j for j in (m.get("job_ids") or []) if j] or ([m["job_id"]] if m.get("job_id") else [])
+    if ids:
+        return "accepted", "job " + ",".join(map(str, ids))
+    if has_report:
+        return "accepted", "a report was returned"
+    if m and str(m.get("status")) == "error":
+        err = m.get("error") if isinstance(m.get("error"), dict) else {}
+        code = err.get("code") or "no code recorded"
+        return "refused", f"klt ended this member as an error before assigning a job id ({code})"
+    return "unknown", "klt recorded no job id and no final outcome for this member"
+
+
 def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *, out: Path, reqs: list[Path],
                     timed_out: bool = False, refusal: str | None = None) -> list[dict]:
     results = []
@@ -349,7 +368,7 @@ def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *
             cand = Path(str(m["dir"])) / "report.json" if same_dir and same_req and done else None
             src = cand if cand and cand.is_file() else None
             if not src:
-                m = {k: v for k, v in m.items() if k in ("status", "job_id", "job_ids")} if m else {}
+                m = {k: v for k, v in m.items() if k in ("status", "job_id", "job_ids", "error")} if m else {}
         else:
             rp = m.get("report")
             src = Path(rp) if rp and Path(rp).is_file() else None  # no matching member: unassigned, no directory-glob fallback
@@ -358,15 +377,37 @@ def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *
             shutil.copyfile(src, d / "report.json")
             status = read_status(d / "report.json")
         member_exit = m.get("exit_code") if isinstance(m, dict) else None
+        state, why = member_submission(m or {}, bool(src))
         row = {"id": case["id"], "exit": member_exit if isinstance(member_exit, int) else None, "aggregate_exit": aggregate_exit,
-               "status": status, "batch_member": m or None}
+               "status": status, "batch_member": m or None, "submission": state, "submission_note": why}
+        if state == "refused":
+            row["submitted"] = False
         if refusal:
             lines = [ln.strip() for ln in refusal.splitlines() if rp_req.name in ln]
-            row.update(status="PREFLIGHT-REFUSED", submitted=False,
+            row.update(status="PREFLIGHT-REFUSED", submitted=False, submission="refused",
                        submission_note="klt refused the whole set before submitting anything: " + (lines[0] if lines else refusal.splitlines()[0]))
         results.append(row)
         say(f"[done] {case['id']}: batch member report status {row['status']}")
     return results
+
+
+def apply_submission(c: dict, res: dict) -> None:
+    """Carry klt's per-member submission outcome (`collect_members`' row) into the case record and, with no report, into its outcome.
+
+    The outcome states what klt recorded about this request, never a blanket "not submitted": a refusal before any job id is NOT RUN,
+    a job id is a submission whose result is pending, and a lost or timed-out member is a submission that is not established."""
+    state = res.get("submission") or ("refused" if res.get("submitted") is False else None)
+    member = res.get("batch_member") or {}
+    c["submission"] = {"state": state, "note": res.get("submission_note"),
+                       "job_ids": member.get("job_ids") or ([member["job_id"]] if member.get("job_id") else [])}
+    if c.get("report_loaded"):
+        return
+    if state == "refused":
+        c["outcome"] = f"NOT RUN ({res.get('submission_note') or 'klt refused the set before submitting anything'})"
+    elif state == "accepted":
+        c["outcome"] = f"SUBMITTED, NO REPORT ({res.get('submission_note')}; klt member status {member.get('status')!r}; execution and backend not established)"
+    elif state == "unknown":
+        c["outcome"] = f"SUBMISSION UNKNOWN ({res.get('submission_note')}; whether the fleet accepted it is not established)"
 
 
 def cmd_matrix(args) -> int:
@@ -1361,8 +1402,10 @@ def run_facts(cases: list[dict]) -> dict:
     fleet = [c for c in confirmed if (c.get("fleet") or {}).get("job_id")]  # a job id stays as evidence that a report returned
     jobs = sorted({c["fleet"]["job_id"] for c in fleet})
     pinned = [c["id"] for c in ran if c.get("submitted_models_pdk_version")]
+    unknown_sub = [c["id"] for c in ran if (c.get("submission") or {}).get("state") == "unknown"]
     stamps = sorted({(c.get("worker_observed") or {}).get("pdk_stamp_text") or "not reported" for c in confirmed if c.get("worker_observed") is not None})
     return {"declared": len(cases), "ran": len(ran), "confirmed": [c["id"] for c in confirmed], "unconfirmed": unconfirmed, "not_run": not_run,
+            "submission_unknown": unknown_sub,
             "executed": [c["id"] for c in executed], "no_corner": no_corner,
             "by_backend": {k: len(v) for k, v in sorted(by.items())},
             "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps}
@@ -1384,7 +1427,11 @@ def backends_phrase(f: dict) -> str:
         parts.append(f"{len(f['unconfirmed'])} with no report read, so neither execution nor backend is established")
     if f["no_corner"]:
         parts.append(f"{len(f['no_corner'])} returned a report with no corner, so neither execution nor backend is established")
-    return f"{f['ran']} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'}); {len(f['not_run'])} declared case(s) were NOT RUN"
+    unk = f["submission_unknown"]
+    sub = f"{f['ran'] - len(unk)} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'})"
+    if unk:
+        sub += f"; {len(unk)} more have an unestablished submission status ({', '.join(unk)})"
+    return f"{sub}; {len(f['not_run'])} declared case(s) were NOT RUN"
 
 
 def nr_reason(cases: list[dict], ids: list[str]) -> str:
@@ -1764,9 +1811,7 @@ def cmd_record(args) -> int:
     stage_dir.mkdir(parents=True)
     cases = [load_case(c, run_dir, man, stage_dir, True) for c in planned]
     for c in cases:
-        refused = next((r for r in (meta.get("run_results") or []) if r.get("id") == c["id"] and r.get("submitted") is False), None)
-        if refused and not c.get("report_loaded"):  # klt's explicit refusal: nothing was submitted for this case
-            c["outcome"] = f"NOT RUN ({refused.get('submission_note') or 'klt refused the set before submitting anything'})"
+        apply_submission(c, next((r for r in (meta.get("run_results") or []) if r.get("id") == c["id"]), None) or {})
         c["submitted_models_pdk_version"] = (case_inputs(man, c, base, archived)[1].get("models") or {}).get("pdk_version")
     for c in not_run:  # declared, none dropped: a cell this run did not submit is listed as such, never graded
         cases.append({**c, "check": None, "klt_status": None, "report_loaded": False, "worker_observed": None, "fleet": None,
