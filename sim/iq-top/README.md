@@ -251,8 +251,8 @@ trailing-out-of-bounds nodes). A point graded this way carries
 the rawfiles themselves are not stored. On an assembled run the recorder also
 grades every corner klt did convert from its rawfile and records whether the
 two grades are identical (`recovery.raw_equivalence`); a streamed grade is kept
-per rawfile under `<split>/iq-total/grade-cache/`, keyed by the file's path,
-size and mtime, the grading inputs and the grading modules' bytes.
+per rawfile under `<split>/iq-total/grade-cache/`, keyed by the file's
+content sha256, the grading inputs and the grading modules' bytes.
 
 ```sh
 # Re-collect a finished split campaign's fleet jobs (klt sim --attach; nothing is submitted):

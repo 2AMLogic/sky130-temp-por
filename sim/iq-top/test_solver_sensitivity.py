@@ -1502,6 +1502,56 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]),
                          ("klt-sim-trtol7-fs", "2026-12-19T18:55:43Z"))  # the receipt's job with its own time, never B's
 
+    def test_disjoint_process_splits_of_one_variant_must_share_one_deck(self):
+        # two sibling runs of one campaign, one split each: each matches its own hashes, but built on different testbench loads
+        req = lambda pr: json.dumps({"backend": "batch", "corners": {"process": [pr]}, "batch": {"capacity_wait_s": 600}}, indent=2, sort_keys=True)
+        ff = self.sibling("sib-ff", "baseline/split-ff", "* deck baseline load 1k\n", req("ff"), job="klt-sim-ff")
+        fs = self.sibling("sib-fs", "baseline/split-fs", "* deck baseline load 10k\n", req("fs"), job="klt-sim-fs")
+        for sib in (ff, fs):
+            sm = json.loads((sib / "run.json").read_text())
+            sm["provenance"]["testbench_sha256"] = "tb"
+            (sib / "run.json").write_text(json.dumps(sm))
+        with self.assertRaisesRegex(SystemExit, "one variant has one deck"):  # combined import
+            rs.main(["assemble", "--run-id", "one", "--from-run", str(ff), "--from-run", str(fs)])
+        self.assertEqual(self.attached, [])
+        self.assertEqual(rs.main(["assemble", "--run-id", "two", "--from-run", str(ff)]), 0)
+        self.attached.clear()
+        with self.assertRaisesRegex(SystemExit, "one variant has one deck"):  # a later --add
+            rs.main(["assemble", "--add", "--run-id", "two", "--from-run", str(fs)])
+        self.assertEqual(self.attached, [])
+        self.assertEqual(sorted(self.meta("two")["assembled"]["jobs"]), ["baseline/split-ff"])
+        # the same deck across disjoint process keys is accepted
+        ok = self.sibling("sib-fs-ok", "baseline/split-fs", "* deck baseline load 1k\n", req("fs"), job="klt-sim-fs")
+        sm = json.loads((ok / "run.json").read_text())
+        sm["provenance"]["testbench_sha256"] = "tb"
+        (ok / "run.json").write_text(json.dumps(sm))
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "two", "--from-run", str(ok)]), 0)
+
+    def test_an_interrupted_replacement_replays_the_old_receipt_under_its_own_time(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
+        sm = json.loads((sib / "run.json").read_text())
+        sm["started_utc"] = "2026-12-20T04:03:13Z"  # job B's own submission time
+        (sib / "run.json").write_text(json.dumps(sm))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        (d / "report.json").write_text("")  # job A's collection failed; its receipt stands
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        meta = self.meta()
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:00:00Z"  # job A's time
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        with patch.object(rs.sim_common, "fan_out", side_effect=KeyboardInterrupt):  # interrupted before any worker attaches
+            with self.assertRaises(KeyboardInterrupt):
+                rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)])
+        replayed = {s["key"]: s for s in rs._splits_from_run(self.build / "rec")}[key]
+        self.assertEqual((replayed["job_id"], replayed["submitted_utc"]), ("klt-sim-trtol7-fs", "2026-12-19T18:00:00Z"))
+        # once the replacement completes, nothing superseded is kept
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        meta = self.meta()
+        self.assertNotIn("superseded", meta["assembled"])
+        self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]), ("klt-sim-fresh", "2026-12-20T04:03:13Z"))
+
     def test_a_refused_attempt_is_imported_as_the_splits_current_outcome_so_its_refusal_is_quoted(self):
         tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
         sib = self.root / "sib-refused"

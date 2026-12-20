@@ -2486,9 +2486,14 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         # a refusal is the output of a split that never got a job; a failed collection of a known job is kept as history
         # (its diagnostic), and the job is collected again -- the corners stay unknown until a gradeable artifact arrives
         keep_final = bool(files) and not collected
+        submitted = _split_submitted_utc(meta, key, process) if job_id else None
+        old_pair = ((meta.get("assembled") or {}).get("superseded") or {}).get(key)
+        if job_id and old_pair and old_pair.get("job_id") == job_id \
+                and ((meta.get("assembled") or {}).get("jobs") or {}).get(key) != job_id:
+            submitted = old_pair.get("submitted_utc")  # the receipt of an interrupted replacement: its own job's time
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes, "run_id": run_id,
                     "job_id": job_id,
-                    "submitted_utc": _split_submitted_utc(meta, key, process) if job_id else None,
+                    "submitted_utc": submitted,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
                     "finals": [{"files": files, "src": _occurrence_ids(d, origin)[1]}] if keep_final else [],
                     "legacy_map": dict(((meta.get("assembled") or {}).get("legacy_runs") or {}).get(key) or {}),
@@ -2642,6 +2647,19 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
                 for m in ([e for e in (existing, pred) if e] + runs_meta)]
     if len(set(identity)) != 1:
         raise SystemExit(f"the sources are not one campaign (dut/manifest sha256 differ): {identity}")
+    # One variant is one deck (`record` writes a single deck per variant): the splits of a variant, whichever process
+    # key and whichever source declares them, must share it -- a source built on a different testbench load would
+    # otherwise be accepted per split and then fail to replay from the one deck the record keeps.
+    decks_by_variant: dict[str, dict[str, list[str]]] = {}
+    for k, decls in declared.items():
+        for whose, h in decls:
+            if h.get("deck_sha256"):
+                decks_by_variant.setdefault(_split_key(k)[0], {}).setdefault(h["deck_sha256"], []).append(f"{k} ({whose})")
+    for variant, by_deck in sorted(decks_by_variant.items()):
+        if len(by_deck) > 1:
+            seen_decks = "; ".join("%s: %s" % (d[:12], ", ".join(w[:2])) for d, w in sorted(by_deck.items()))
+            raise SystemExit(f"variant {variant}: the sources' splits were built from different decks ({seen_decks}); "
+                             "one variant has one deck")
     base = existing or pred or runs_meta[0]
     prov = base.get("provenance") or base
     manifest_text = _record_manifest(pred, prov) if pred else _run_manifest(Path(args.from_run[0]).resolve(), runs_meta[0])
@@ -2702,6 +2720,13 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         {s["key"]: (s.get("submitted_utc") or (prior_times.get(s["key"]) if prior_jobs.get(s["key"]) == s["job_id"] else None))
          if s["job_id"] else None for s in sources if s["job_id"] or s["key"] not in held})
     # (the same job re-imported keeps a time already known; a replacement job gets only its own source's time)
+    # The replacement map is on disk before any worker attaches: a job a replacement is about to supersede keeps its
+    # (job, time) pair until the replacement's receipt is durable, so an interruption in between replays the receipt
+    # that is actually on disk under its own submission time (`_splits_from_run`); cleared once this command completes.
+    superseded = {k: {"job_id": j, "submitted_utc": prior_times.get(k)} for k, j in prior_jobs.items()
+                  if j and assembled["jobs"].get(k) != j}
+    if superseded:
+        assembled["superseded"] = {**(assembled.get("superseded") or {}), **superseded}
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
     # which run an older record's events came from, so a run directory added later is matched to what was already imported
     legacy_runs = assembled.setdefault("legacy_runs", {})  # split key -> {record id: the run that record names}
@@ -2849,6 +2874,10 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             else:
                 times[k] = None
     meta["assembled"]["results"].extend(results)
+    for s in sources:  # the job map now follows each split's receipt: no superseded pair is needed any more
+        (meta["assembled"].get("superseded") or {}).pop(s["key"], None)
+    if not meta["assembled"].get("superseded"):
+        meta["assembled"].pop("superseded", None)
     sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
     print(f"assembled run: {run_dir}")
     return 0
