@@ -757,6 +757,7 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(meta["assembled"]["jobs"], {f"{v}/split-{p}": f"klt-sim-{v}-{p}" for v in ("baseline", "trtol7") for p in ("ff", "fs")})
         self.assertEqual(meta["hashes"], self.hashes)
         self.assertEqual((meta["dut_sha256"], meta["git"]), (self.DUT, self.pred["run_git"]))
+        self.assertEqual(meta["variants"], ["baseline", "trtol7"])  # fresh only: the record's `old_baseline` column is a control
         self.assertEqual((self.build / "rec/experiment.json").read_text(), self.manifest)
         d = self.build / "rec/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
         self.assertEqual((d / "netlist.spice").read_text(), "* deck trtol7\n")

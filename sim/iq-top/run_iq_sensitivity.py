@@ -1887,7 +1887,10 @@ def cmd_assemble(args) -> int:
     if taken:
         raise SystemExit(f"splits already in {BUILD / args.run_id}: {taken}")
     run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse="allow" if existing else None)
-    variants = list(dict.fromkeys([*(existing or {}).get("variants", []), *base.get("fresh_variants", []), *base.get("variants", []), *(s["variant"] for s in sources)]))
+    def fresh_of(m: dict) -> list:  # a committed record's `variants` lists its joined control columns too; a run.json's are fresh
+        return list(m.get("fresh_variants") or []) if "fresh_variants" in m else list(m.get("variants") or [])
+
+    variants = list(dict.fromkeys([*fresh_of(existing or {}), *fresh_of(base), *(s["variant"] for s in sources)]))
     assembled = (existing or {}).get("assembled") or {
         "at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "from_record": pred["record_id"] if pred else None, "from_runs": [], "jobs": {}, "results": []}
     assembled["jobs"].update({s["key"]: s["job_id"] for s in sources})
