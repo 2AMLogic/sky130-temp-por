@@ -31,6 +31,7 @@ A batch submit failure is reported in the record; there is no local fallback.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import functools
 import gzip
 import hashlib
@@ -406,6 +407,10 @@ def replay_meta(old: dict, units: list[dict]) -> dict:
 def replay_of_run(args, man: dict) -> tuple[dict, list[dict]] | tuple[None, None]:
     """(predecessor record, replay units) of `run --replay-record`, or (None, None) for an ordinary run."""
     record_id = args.replay_record
+    if args.retry_failed and args.run_id and record_id and not (BUILD / args.run_id / "run.json").is_file() \
+            and any((BUILD / args.run_id).glob("*/*")):
+        raise SystemExit(f"--replay-record {record_id}: run {args.run_id} holds submitted work but no run.json, so its "
+                         "predecessor cannot be established; a retry would mix decks of unknown origin. Start a fresh run")
     if args.retry_failed and args.run_id and (BUILD / args.run_id / "run.json").is_file():
         run_of = json.loads((BUILD / args.run_id / "run.json").read_text()).get("replay_of")  # a retry keeps the run's own decks
         if record_id and run_of and record_id != run_of:
@@ -490,16 +495,39 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
     status_changes = [{"id": r["id"], "old": r["status_old"], "new": r["status_new"]} for r in rows if r["status_old"] != r["status_new"]]
     guard_changes = [{"id": r["id"], "old": r["guard_old"], "new": r["guard_new"]} for r in rows if r["guard_old"] != r["guard_new"]]
 
+    # Every (corner, rate) point both records extracted -- the primary-rate table is only one of the two rates, and the
+    # half-rate segment is what the guard grade compares against, so a delta hidden there must not read as "none".
+    def edge_map(rec: dict) -> dict:
+        out = {}
+        for pt in rec.get("points") or []:
+            ex = pt.get("extract")
+            if ex:
+                out[(pt["id"], pt["rate_v_per_s"])] = {"vpor_up": (ex.get("up") or {}).get("vdd_v"),
+                                                       "vpor_down": (ex.get("down") or {}).get("vdd_v"),
+                                                       "hysteresis": ex.get("hysteresis_v")}
+        return out
+
+    oe, ne = edge_map(old), edge_map(new)
+    primary_rate = (nm.get("rates_v_per_s") or [None])[0]
+    if oe and ne:
+        rate_rows = [{"id": cid, "rate_v_per_s": rate, **{f"{k}_delta_v": _delta(oe[(cid, rate)][k], ne[(cid, rate)][k]) for k, _ in METRICS}}
+                     for (cid, rate) in sorted(ne, key=lambda t: (t[0], -t[1])) if (cid, rate) in oe]
+    else:  # records that carry no per-point extracts: the primary-rate table is all there is to compare
+        rate_rows = [{"id": r["id"], "rate_v_per_s": primary_rate, **{f"{k}_delta_v": r[f"{k}_delta_v"] for k, _ in METRICS}} for r in rows]
+
     def widest(key: str) -> dict | None:
-        vals = [(abs(r[f"{key}_delta_v"]), r["id"]) for r in rows if r[f"{key}_delta_v"] is not None]
-        return {"max_abs_delta_v": max(v for v, _ in vals), "corner": max(vals, key=lambda t: t[0])[1]} if vals else None
+        vals = [(abs(r[f"{key}_delta_v"]), r["id"], r["rate_v_per_s"]) for r in rate_rows if r[f"{key}_delta_v"] is not None]
+        if not vals:
+            return None
+        top = max(vals, key=lambda t: t[0])
+        return {"max_abs_delta_v": top[0], "corner": top[1], "rate_v_per_s": top[2]}
 
     beyond = []
-    for r in rows:
+    for r in rate_rows:
         over = {k: r[f"{k}_delta_v"] for k, _ in METRICS
                 if r[f"{k}_delta_v"] is not None and abs(r[f"{k}_delta_v"]) > rate_guard_tolerance_v}
         if over:
-            beyond.append({"id": r["id"], **over})
+            beyond.append({"id": r["id"], "rate_v_per_s": r["rate_v_per_s"], **over})
 
     def binding_view(b: dict | None) -> dict:
         b = b or {}
@@ -535,13 +563,19 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
     old_lib = old_client_libs(old_reports) or lib_hashes(old.get("requests"), "models_lib_sha256_client")
     new_client = lib_hashes(new["requests"], "models_lib_sha256_client")
     new_runner = lib_hashes(new["requests"], "models_lib_sha256_runner")
+    # each job against ITS OWN client's hash: a runner that reported nothing is missing evidence, not a mismatch
+    per_job = Counter("missing" if not q.get("models_lib_sha256_runner") else
+                      "match" if q.get("models_lib_sha256_runner") == q.get("models_lib_sha256_client") else "differ"
+                      for q in new["requests"])
+    runner_cover = {"jobs": len(new["requests"]), "matched": per_job["match"], "differed": per_job["differ"],
+                    "missing": per_job["missing"]}
     provenance = {
         "open_pdks": {"predecessor_client": op.get("installed_commit"), "successor_client": npd.get("installed_commit"),
                       "successor_fleet": npd.get("fleet_pdk"), "successor_fleet_verdict": npd.get("fleet_matches_pin")},
         "models_lib": {"predecessor_client_sha256": old_lib, "successor_client_sha256": new_client,
-                       "successor_runner_sha256": new_runner,
+                       "successor_runner_sha256": new_runner, "successor_runner_coverage": runner_cover,
                        "client_libraries_identical": bool(old_lib and new_client and old_lib == new_client),
-                       "successor_runner_equals_client": bool(new_client and new_runner and new_client == new_runner)},
+                       "successor_runner_equals_client": bool(runner_cover["jobs"] and runner_cover["matched"] == runner_cover["jobs"])},
         "tools": {k: {"old": ot_.get(k), "new": nt_.get(k)} for k in TOOL_KEYS},
     }
     if old_reports is not None:
@@ -562,13 +596,26 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
         "requests_all_equivalent": all(d["request"]["simulation_inputs_identical"] for d in decks),
         "matrix": matrix, "definitions": definitions,
         "rate_guard_tolerance_v": rate_guard_tolerance_v,
-        "corners": rows, "corners_missing_from_successor": sorted(set(ot) - {r["id"] for r in rows}),
+        "corners": rows, "rate_points": rate_rows, "corners_missing_from_successor": sorted(set(ot) - {r["id"] for r in rows}),
         "max_abs_delta": {k: widest(k) for k, _ in METRICS},
         "status_changes": status_changes, "guard_grade_changes": guard_changes,
         "corners_beyond_rate_guard_tolerance": beyond,
         "binding": binding, "margin": margin, "provenance": provenance,
         "predecessor_fleet": old_fleet,
     }
+
+
+def _runner_lib_clause(c: dict) -> str:
+    """How many of this record's fleet jobs reported a runner library hash equal to / different from their own client's / none."""
+    n = c["jobs"]
+    if n and c["matched"] == n:
+        return "every job's runner library sha256 equals its client's (klt's `models_lib_comparison` per request is in the `.json` twin)"
+    parts = [f"{c['matched']} of {n} jobs' runner library sha256 equal their client's"]
+    if c["differed"]:
+        parts.append(f"{c['differed']} DIFFER from their client's")
+    if c["missing"]:
+        parts.append(f"{c['missing']} reported no runner hash (no evidence either way)")
+    return ", ".join(parts)
 
 
 def predecessor_reports(old: dict) -> list[dict] | None:
@@ -704,9 +751,7 @@ def render_predecessor(rec: dict) -> list[str]:
     elif ml["client_libraries_identical"]:
         lib_line = (f"the model library file (`sky130.lib.spice`) the two submitting clients resolved is byte-identical "
                     f"(sha256 `{new_libs[0]}` in both records' klt reports)"
-                    + ("; this record's runners' library sha256 equals the client's (klt's `models_lib_comparison` per request is in the `.json` twin)"
-                       if ml["successor_runner_equals_client"] else
-                       "; this record's runners' library hash DIFFERS from the client's")
+                    + "; " + _runner_lib_clause(ml["successor_runner_coverage"])
                     + ". The per-device include files carry no hash in either report: for them the reproduction below is the evidence")
     else:
         lib_line = ("the model library file DIFFERS between the two records' klt reports (predecessor client "
@@ -740,8 +785,8 @@ def render_predecessor(rec: dict) -> list[str]:
     widest = []
     for key, _ in METRICS:
         w = p["max_abs_delta"][key]
-        widest.append(f"{METRIC_LABEL[key]} {w['max_abs_delta_v'] * 1e3:.2f} mV at {w['corner']}" if w else f"{METRIC_LABEL[key]} n/a")
-    L.append("- **Largest absolute delta** (over corners with a value in both records): " + ", ".join(widest) + ".")
+        widest.append(f"{METRIC_LABEL[key]} {w['max_abs_delta_v'] * 1e3:.2f} mV at {w['corner']} ({w['rate_v_per_s']:g} V/s)" if w else f"{METRIC_LABEL[key]} n/a")
+    L.append("- **Largest absolute delta** (over the corner-and-rate points with a value in both records): " + ", ".join(widest) + ".")
     sc = p["status_changes"]
     L.append("- **Status changes**: " + (
         "none -- every corner carries the predecessor's status." if not sc else
@@ -756,9 +801,9 @@ def render_predecessor(rec: dict) -> list[str]:
     head = (f"- **Against the campaign's stated tolerance** ({tol * 1e3:g} mV, the half-rate guard's -- the one tolerance this "
             "campaign states, quoted here as the reference scale of the cross-PDK delta, not a ratified VPOR window): ")
     if not beyond:
-        L.append(head + "**none** -- no corner's old-to-new delta of VPOR-up, VPOR-down or hysteresis exceeds it.")
+        L.append(head + "**none** -- no (corner, rate) point's old-to-new delta of VPOR-up, VPOR-down or hysteresis, at either swept rate, exceeds it.")
     else:
-        listed = ["`" + b["id"] + "` " + ", ".join(f"{METRIC_LABEL[k]} {b[k] * 1e3:+.2f} mV" for k in METRIC_LABEL if k in b)
+        listed = ["`" + b["id"] + f"` @ {b['rate_v_per_s']:g} V/s " + ", ".join(f"{METRIC_LABEL[k]} {b[k] * 1e3:+.2f} mV" for k in METRIC_LABEL if k in b)
                   for b in beyond[:COMPARISON_CAP]]
         more = f" (and {len(beyond) - COMPARISON_CAP} more, in the `.json` twin)" if len(beyond) > COMPARISON_CAP else ""
         L.append(head + "; ".join(listed) + more + " -- outside the stated tolerance; a follow-up is required and nothing here relaxes the grading.")
@@ -849,6 +894,10 @@ def cmd_run(args) -> int:
     n_units = (f"{len(work)} archived deck(s) of {old['record_id']}" if replay else
                f"{len(work)} requests x N={mc['n_per_corner']} mismatch samples" if axis == "mc" else f"{len(work)} request(s)")
     say(f"run id {run_id}: {n_units}")
+    if replay and not args.retry_failed:
+        # bind the run to its predecessor BEFORE either rate is submitted: an interruption after one rate
+        # leaves a run.json whose `replay_of` a retry checks (retry selection reads it)
+        (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
     if replay:
         results = sim_common.fan_out(
             lambda vr: submit_replay(vr[0], vr[1], by_tag[rate_tag(vr[1])], old["record_id"], run_dir, args.wait_for_capacity),

@@ -407,7 +407,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("every job ran the archived bytes", text)
         self.assertIn("only `batch.capacity_wait_s` absent -> 600 s", text)
         self.assertIn("| tt_-40c | 2.6900 | 2.6910 | +1.00 | 2.5400 | 2.5395 | -0.50 | 150.0 | 151.5 | +1.50 | consistent | consistent | OK | OK |", text)
-        self.assertIn("**none** -- no corner's old-to-new delta", text)
+        self.assertIn("**none** -- no (corner, rate) point's old-to-new delta", text)
         self.assertIn("**Status changes**: none", text)
         self.assertIn("fleet_ngspice `ngspice-46` -> `ngspice-47`; fleet_runner_klt `0.5.0` -> `0.9.0`; klt_client `klt 0.7.0` -> `klt 0.9.3`", text)
         self.assertIn("reported no PDK stamp (verdict: " + sim_common.fleet_pin_state("not-reported") + ")", text)
@@ -417,7 +417,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("2 of 2 fleet jobs reported the runner's own hash of the model library it loaded", text)
         self.assertIn("klt's runner-vs-client library comparison was reported on 2 of 2 fleet jobs: `match`", text)
         self.assertIn("- **Provenance, model library**: the model library file (`sky130.lib.spice`) the two submitting clients resolved is "
-                      f"byte-identical (sha256 `{LIB}` in both records' klt reports); this record's runners' library sha256 equals the client's", text)
+                      f"byte-identical (sha256 `{LIB}` in both records' klt reports); every job's runner library sha256 equals its client's", text)
         self.assertIn("- **Supersedes**: 20261009-054322-10d3e9f-ideal-bias", text)
         # the section sits before the Absent coverage / Links trailer
         self.assertLess(text.index("## Predecessor comparison"), text.index("## Absent coverage"))
@@ -441,8 +441,48 @@ class RenderTest(unittest.TestCase):
         doc["predecessor"] = p
         doc["table"] = new_rows
         text = m.render_md(doc)
-        self.assertIn("`tt_-40c` VPOR-up +45.00 mV, hysteresis +45.00 mV -- outside the stated tolerance; a follow-up is required", text)
+        self.assertIn("`tt_-40c` @ 100 V/s VPOR-up +45.00 mV, hysteresis +45.00 mV -- outside the stated tolerance; a follow-up is required", text)
         self.assertIn("`ss_-40c` OK -> RATE-DEPENDENT (not graded as a quasi-static result)", text)
+
+    # -- review of feb877fb: a delta at the half rate is a delta -----------------------------------------
+    @staticmethod
+    def with_points(rec, edges):
+        """Attach per-(corner, rate) extracts: edges = {(corner, rate): (vpor_up_v, vpor_down_v)}."""
+        rec["points"] = [{"id": cid, "rate_v_per_s": rate,
+                          "extract": {"up": {"vdd_v": up}, "down": {"vdd_v": dn}, "hysteresis_v": up - dn}}
+                         for (cid, rate), (up, dn) in edges.items()]
+        return rec
+
+    def test_a_half_rate_delta_beyond_tolerance_is_reported_though_the_primary_rate_table_agrees(self):
+        old, new_rows = old_record(), [dict(r) for r in FAITHFUL]
+        edges = {(r["id"], 100.0): (r["vup"], r["vdn"]) for r in old["table"]}
+        # tt_27c: the predecessor's 50 V/s VPOR-up sat 9 mV below its primary edge, the successor's 9 mV above it
+        self.with_points(old, {**edges, ("tt_27c", 50.0): (2.7000 - 0.009, 2.5500)})
+        p, new = run_comparison(new_rows, old=old, submitted=None)
+        new_edges = {(r["id"], 100.0): (r["vup"], r["vdn"]) for r in new_rows}
+        self.with_points(new, {**new_edges, ("tt_27c", 50.0): (2.7005 + 0.009, 2.5500)})
+        units = [unit("r100", "ideal-bias_r100.spice", OLD_REQ), unit("r50", "ideal-bias_r50.spice", OLD_REQ)]
+        submitted = {u["tag"]: m.replay_request(u["request_dict"], 600.0) for u in units}
+        p = m.predecessor_comparison(old, new, units, submitted, [old_report()] * 2, PIN, TOL)
+        self.assertEqual([(b["id"], b["rate_v_per_s"]) for b in p["corners_beyond_rate_guard_tolerance"]], [("tt_27c", 50.0)])
+        self.assertAlmostEqual(p["corners_beyond_rate_guard_tolerance"][0]["vpor_up"], 0.0185, places=6)
+        self.assertEqual(p["max_abs_delta"]["vpor_up"]["rate_v_per_s"], 50.0)
+
+    # -- review of feb877fb: no evidence is not a mismatch --------------------------------------------------
+    def test_runner_library_hashes_are_compared_per_job_and_a_missing_one_is_not_an_assertion_of_equality(self):
+        for runner, expect in (((LIB, None), "1 of 2 jobs' runner library sha256 equal their client's, 1 reported no runner hash"),
+                               ((None, None), "0 of 2 jobs' runner library sha256 equal their client's, 2 reported no runner hash"),
+                               ((LIB, "f" * 64), "1 of 2 jobs' runner library sha256 equal their client's, 1 DIFFER from their client's")):
+            with self.subTest(runner=runner):
+                doc = RenderTest.doc(RenderTest())
+                for q, h in zip(doc["requests"], runner):
+                    q["models_lib_sha256_runner"] = h
+                doc["predecessor"]["provenance"]["models_lib"] = m.predecessor_comparison(
+                    old_record(), doc, [unit("r100", "a", OLD_REQ), unit("r50", "b", OLD_REQ)], {}, [old_report()] * 2, PIN, TOL
+                )["provenance"]["models_lib"]
+                text = m.render_md(doc)
+                self.assertIn(expect, text)
+                self.assertNotIn("every job's runner library sha256 equals its client's", text)
 
     def test_the_fleet_evidence_tail_is_the_honest_negative_without_runner_library_evidence(self):
         doc = self.doc()
@@ -600,6 +640,34 @@ class CliTest(unittest.TestCase):
             (Path(td) / "r" / "run.json").write_text(json.dumps({}))
             with self.assertRaises(SystemExit):
                 m.replay_of_run(argparse.Namespace(**base, replay_record=OCTOBER[0]), man)
+
+    def test_a_retry_of_a_replay_run_with_no_run_json_is_refused(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        base = dict(retry_failed=True, run_id="r", axis="main", variant=None, mc_process=None, mc_seed=None, replay_record=OCTOBER[0])
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(m, "BUILD", Path(td)):
+            (Path(td) / "r" / "ideal-bias" / "r100").mkdir(parents=True)  # one rate submitted, the run interrupted
+            with self.assertRaises(SystemExit) as ctx:
+                m.replay_of_run(argparse.Namespace(**base), man)
+            self.assertIn("predecessor cannot be established", str(ctx.exception))
+
+    def test_a_replay_run_is_bound_to_its_predecessor_before_any_rate_is_submitted(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        args = argparse.Namespace(replay_record=OCTOBER[0], retry_failed=False, run_id="r", axis="main", variant=None,
+                                  mc_process=None, mc_seed=None, allow_dirty=True, wait_for_capacity=600, jobs=1)
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(m, "BUILD", Path(td)):
+            def interrupted(fn, work, jobs):
+                self.assertEqual(json.loads((Path(td) / "r" / "run.json").read_text())["replay_of"], OCTOBER[0])
+                raise KeyboardInterrupt
+            with mock.patch.object(m.evidence_store, "preflight_or_exit"), mock.patch.object(m.sim_common, "load_manifest", return_value=man), \
+                    mock.patch.object(m.cr, "resolve_pdk", return_value={}), mock.patch.object(m.cr, "load_pin", return_value={}), \
+                    mock.patch.object(m.cr, "git_state", return_value={"sha": "abc", "dirty": False}), \
+                    mock.patch.object(m.sim_common, "refuse_unsubmittable"), mock.patch.object(m.sim_common, "fan_out", side_effect=interrupted), \
+                    self.assertRaises(KeyboardInterrupt):
+                m.cmd_run(args)
+            # the retry now finds the run's own predecessor, even though no rate completed
+            retry = argparse.Namespace(**{**vars(args), "retry_failed": True, "replay_record": None})
+            old, units = m.replay_of_run(retry, man)
+            self.assertEqual(old["record_id"], OCTOBER[0])
 
     def test_an_ordinary_run_has_no_predecessor(self):
         man = sim_common.load_manifest(m.MANIFEST)

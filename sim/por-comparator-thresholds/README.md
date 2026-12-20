@@ -427,14 +427,14 @@ the pinned `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (`pdk.fleet_matches_pin:
 match`, runner `models_lib_comparison: match`, each runner's `netlist_sha256`
 equal to the archived deck's), on klt 0.10.0 / ngspice-47.
 
-| predecessor (superseded) | successor | clean corners | margin vs 2.97 V old -> new | largest abs. delta up / down / hyst. (mV) | corners identical at every edge | corners that moved (VPOR-down, mV) |
+| predecessor (superseded) | successor | clean corners | margin vs 2.97 V old -> new | largest abs. delta up / down / hyst. (mV) | corners with every edge exactly equal (VPOR-up and VPOR-down, both rates, unrounded) | corners that moved (VPOR-down at the primary rate, mV) |
 |---|---|---|---|---|---|---|
 | `20261009-054322-10d3e9f-ideal-bias` | `20261220-040429-1384d7c0-ideal-bias` | 15/15 | +269 -> +269 | 0.00 / 0.00 / 0.00 | 15/15 | none |
-| `20261009-054331-79eebd4-real-bias-core` | `20261220-040528-63dfa644-real-bias-core` | 15/15 | +257 -> +257 | 0.00 / 0.25 / 0.25 | 13/15 | ss_27c +0.25, ff_-40c -0.25 |
+| `20261009-054331-79eebd4-real-bias-core` | `20261220-040528-63dfa644-real-bias-core` | 15/15 | +257 -> +257 | 0.00 / 0.25 / 0.25 | 7/15 | ss_27c +0.25, ff_-40c -0.25 |
 | `20261009-062844-09eb234-ideal-bias-passive-skew` | `20261220-032253-f9ebf9b1-ideal-bias-passive-skew` | 6/6 | +271 -> +271 | 0.00 / 0.00 / 0.00 | 6/6 | none |
-| `20261009-062845-bf30f6c-real-bias-core-passive-skew` | `20261220-040658-7385981f-real-bias-core-passive-skew` | 6/6 | +259 -> +259 | 0.00 / 0.11 / 0.11 | 5/6 | hh_-40c +0.11 |
-| `20261010-011227-e2e3fff-ideal-bias-postlayout` | `20261220-034656-7b2b7090-ideal-bias-postlayout` | 15/15 | +269 -> +269 | 0.00 / 0.00 / 0.00 | 15/15 | none |
-| `20261010-011229-e2e3fff-real-bias-core-postlayout` | `20261220-040738-55c8db71-real-bias-core-postlayout` | 15/15 | +257 -> +257 | 0.00 / 1.75 / 1.75 | 7/15 | ss_27c -1.75, sf_125c +0.25, fs_27c -0.03 |
+| `20261009-062845-bf30f6c-real-bias-core-passive-skew` | `20261220-040658-7385981f-real-bias-core-passive-skew` | 6/6 | +259 -> +259 | 0.00 / 0.11 / 0.11 | 3/6 | hh_-40c +0.11 |
+| `20261010-011227-e2e3fff-ideal-bias-postlayout` | `20261220-034656-7b2b7090-ideal-bias-postlayout` | 15/15 | +269 -> +269 | 0.00 / 0.00 / 0.00 | 14/15 | `sf_-40c` +2.3e-14 (100 V/s) |
+| `20261010-011229-e2e3fff-real-bias-core-postlayout` | `20261220-040738-55c8db71-real-bias-core-postlayout` | 15/15 | +257 -> +257 | 0.00 / 1.75 / 1.75 | 6/15 | ss_27c -1.75, sf_125c +0.25, fs_27c -0.03 |
 
 No corner changed status or half-rate-guard grade, and no corner's
 old-to-new delta approaches the campaign's one stated tolerance (the 10 mV
