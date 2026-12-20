@@ -3,7 +3,7 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-19T23:15:33Z (snapshot; compare against live labels)_
+_Generated: 2026-12-20T00:29:18Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -25,12 +25,15 @@ _None._
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456)
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(held)*
 - **#634**: Route the iq-total physical-start run to a broker-enabled batch submit worker *(held)*
+- **#677**: Re-qualify supply-ramp campaigns under open_pdks f6eeac7
+- **#678**: Re-qualify comparator threshold campaigns under open_pdks f6eeac7
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#677**: Re-qualify supply-ramp campaigns under open_pdks f6eeac7
+- **#678**: Re-qualify comparator threshold campaigns under open_pdks f6eeac7
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -44,8 +47,6 @@ Issues currently being built (`loom:building`).
 
 - **#153**: brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
 - **#675**: Re-qualify temp-core startup solver variants under open_pdks f6eeac7
-- **#677**: Re-qualify supply-ramp campaigns under open_pdks f6eeac7
-- **#678**: Re-qualify comparator threshold campaigns under open_pdks f6eeac7
 - **#679**: Re-qualify whole-block IQ and solver sensitivity under open_pdks f6eeac7
 - **#680**: Re-qualify brownout campaign under open_pdks f6eeac7
 - **#681**: Re-qualify glitch injection campaign under open_pdks f6eeac7
@@ -61,7 +62,7 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#689**: sim(iq-top): re-qualify Iq campaign and solver-sensitivity evidence under the pinned PDK
+_None._
 
 ## Proposed
 
@@ -97,12 +98,12 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 2 |
-| Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 8 |
+| Important | 6 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 2 |
+| In Progress (`loom:building`) | 6 |
 | Held, no other bucket | 16 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 1 |
+| Approved PRs awaiting merge | 0 |
 | Curated | 15 |
 | Architect / Hermit proposals | 1 |
 | Active epics | 1 |
