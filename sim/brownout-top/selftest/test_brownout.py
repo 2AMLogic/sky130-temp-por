@@ -2851,7 +2851,8 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(len(self.calls), 2)  # no third submit
         self.write_ok = True  # the ledger recovers: the lost attempt is recorded as the uncertain refusal it was
         self.assertEqual(rb.pending_launches("r1", run_dir), [self.KEY])
-        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        tail = [{k: e.get(k) for k in ("seq", "event", "submit_mode", "refusal")} for e in rb.ledger_read("r1")[-3:]]
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"], f"ledger tail after recovery: {tail}")
         self.assertFalse((run_dir / "control" / "control__tt_-40c" / rb.UNRECORDED_NAME).exists())
 
     def test_an_accepted_retry_whose_ledger_write_failed_is_not_replaced_by_the_interrupted_job(self):
