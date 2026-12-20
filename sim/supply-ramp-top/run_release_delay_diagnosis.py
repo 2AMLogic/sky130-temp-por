@@ -325,17 +325,36 @@ def member_for(case_id: str, members: list[dict]) -> dict:
     return hits[0] if len(hits) == 1 else {}
 
 
-def submit_batch(cases: list[tuple[dict, str, dict]], run_dir: Path, wait_s: int, max_in_flight: int) -> list[dict]:
-    """ONE ``klt sim --batch-set`` for every fleet-supplied cell, never a hand-written loop (host rule; sim guide)."""
+def prepare_batch(cases: list[tuple[dict, str, dict]], run_dir: Path) -> list[Path]:
+    """Write every fleet cell's deck and request before ANY case is dispatched, so a driver stopped mid-run still leaves each
+    declared case's inputs on disk for `record` to check (and local results already returned stay recordable)."""
     reqs = []
     for case, deck, req in cases:
         d = run_dir / case["id"]
-        d.mkdir(parents=True)
+        d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(deck)
         rp = d / f"{case['id']}.request.json"
         rp.write_text(json.dumps(req, indent=2) + "\n")
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
         reqs.append(rp)
+    return reqs
+
+
+def member_dir_ok(m: dict, out: Path, case_id: str, rp_req: Path) -> bool:
+    """True when the manifest entry's directory is this request's member directory under ``out``.
+
+    klt names a batch-set member directory after the request file's stem (``<case>.request``); older layouts use ``<case>``.
+    Both must sit directly under this batch's output directory."""
+    if not m.get("dir"):
+        return False
+    got = Path(str(m["dir"])).resolve()
+    return got in {(out / case_id).resolve(), (out / rp_req.stem).resolve()}
+
+
+def submit_batch(reqs: list[Path], run_dir: Path, wait_s: int, max_in_flight: int, cases: list[tuple[dict, str, dict]]) -> list[dict]:
+    """ONE ``klt sim --batch-set`` for every fleet-supplied cell, never a hand-written loop (host rule; sim guide).
+
+    ``reqs`` are the request files `prepare_batch` wrote before dispatch."""
     out = run_dir / "batch-set"
     cmd = ["klt", "sim", "--batch-set", *map(str, reqs), "--max-in-flight", str(max_in_flight), "--wait-for-capacity", str(wait_s),
            "-o", str(out), "--format", "json"]
@@ -473,7 +492,7 @@ def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *
         src = None
         if timed_out:
             # only a manifest entry for THIS request, in THIS case's member directory, that klt has finished may supply a report
-            same_dir = m.get("dir") and Path(str(m["dir"])).resolve() == (out / case["id"]).resolve()
+            same_dir = member_dir_ok(m, out, case["id"], rp_req)
             same_req = m.get("request") and Path(str(m["request"])).resolve() == rp_req.resolve()
             done = str(m.get("status") or "pending") not in ("pending", "running", "launching", "queued")
             cand = Path(str(m["dir"])) / "report.json" if same_dir and same_req and done else None
@@ -484,7 +503,7 @@ def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *
             rp = m.get("report")
             src = Path(rp) if rp and Path(rp).is_file() else None  # no matching member: unassigned, no directory-glob fallback
             if not src and m.get("dir") and m.get("request"):  # the manifest names this exact request and directory (client died, empty stdout)
-                same_dir = Path(str(m["dir"])).resolve() == (out / case["id"]).resolve()
+                same_dir = member_dir_ok(m, out, case["id"], rp_req)
                 same_req = Path(str(m["request"])).resolve() == rp_req.resolve()
                 done = str(m.get("status") or "pending") not in ("pending", "running", "launching", "queued")
                 cand = Path(str(m["dir"])) / "report.json"
@@ -615,12 +634,14 @@ def cmd_run(args) -> int:
     fleet = [c for c in cases if case_backend(man, c) == "batch"]
     local = [c for c in cases if case_backend(man, c) != "batch"]
     say(f"run id {run_id}: {len(local)} single-corner local klt sim(s), {len(fleet)} fleet cell(s) in one batch set")
+    fleet_inputs = [(c, *case_inputs(man, c, base, archived)) for c in fleet]
+    batch_reqs = prepare_batch(fleet_inputs, run_dir) if fleet else []
     results = sim_common.fan_out(lambda c: submit_case(c, *case_inputs(man, c, base, archived), run_dir, ident, case_backend(man, c)),
                                  local, args.jobs, label=lambda c: c["id"], tag="case")
     if fleet:
         bc = block(man)["batch_cells"]
         wait_s = int(args.wait_for_capacity)  # host rule: 600 on every batch submit; 0 opts into fail-fast
-        results += submit_batch([(c, *case_inputs(man, c, base, archived)) for c in fleet], run_dir, wait_s, bc["max_in_flight"])
+        results += submit_batch(batch_reqs, run_dir, wait_s, bc["max_in_flight"], fleet_inputs)
     meta["run_results"] = results
     mp.write_text(json.dumps(meta, indent=2) + "\n")
     print(f"raw outputs: {run_dir}")

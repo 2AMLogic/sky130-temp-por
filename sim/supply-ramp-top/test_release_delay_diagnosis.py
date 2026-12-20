@@ -879,7 +879,8 @@ class SubmitBatchTest(unittest.TestCase):
                 (run / "batch-set" / c["id"] / "report.json").write_text(json.dumps({"status": "pass"}))
             done = subprocess.CompletedProcess([], 4, json.dumps(envelope), "")
             with unittest.mock.patch.object(rd.subprocess, "run", return_value=done):
-                res = rd.submit_batch([(c, *rd.case_inputs(man, c, base, archived)) for c in cases], run, 600, 4)
+                inp = [(c, *rd.case_inputs(man, c, base, archived)) for c in cases]
+                res = rd.submit_batch(rd.prepare_batch(inp, run), run, 600, 4, inp)
         self.assertEqual([r["exit"] for r in res], [0, 4])
         self.assertEqual([r["aggregate_exit"] for r in res], [4, 4])
 
@@ -902,7 +903,8 @@ class SubmitBatchTest(unittest.TestCase):
                 members.append({"request": str(run / cid / f"{cid}.request.json"), "exit_code": code[cid], "report": str(run / "batch-set" / cid / "report.json")})
             done = subprocess.CompletedProcess([], 4, json.dumps({"requests": members}), "")
             with unittest.mock.patch.object(rd.subprocess, "run", return_value=done):
-                res = rd.submit_batch([(c, *rd.case_inputs(man, c, base, archived)) for c in (short, long_)], run, 600, 4)
+                inp = [(c, *rd.case_inputs(man, c, base, archived)) for c in (short, long_)]
+                res = rd.submit_batch(rd.prepare_batch(inp, run), run, 600, 4, inp)
             who = {c["id"]: (json.loads((run / c["id"] / "report.json").read_text()).get("who") if (run / c["id"] / "report.json").is_file() else None)
                    for c in (short, long_)}
         return {r["id"]: r for r in res}, who, short["id"], long_["id"]
@@ -937,7 +939,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
         from unittest import mock
         inputs = [(c, *rd.case_inputs(self.man, c, self.base, self.archived)) for c in self.cases]
         with unittest.mock.patch.object(rd.subprocess, "run", side_effect=side_effect, return_value=completed):
-            return rd.submit_batch(inputs, self.run, 600, 4)
+            return rd.submit_batch(rd.prepare_batch(inputs, self.run), self.run, 600, 4, inputs)
 
     def test_a_preflight_refusal_is_recorded_as_nothing_submitted(self):
         import subprocess
@@ -1040,6 +1042,48 @@ class SubmitBatchFailureTest(unittest.TestCase):
         f = rd.run_facts(cases)
         self.assertEqual(f["submission_unknown"], [cases[2]["id"]])
         self.assertIn("2 of 3 declared case(s) were submitted", rd.backends_phrase(f))
+
+    def _klt_layout_members(self):
+        out = self.run / "batch-set"
+        ents = []
+        for i, c in enumerate(self.cases):
+            d = out / f"{c['id']}.request"  # klt's real member directory: the request file's stem
+            d.mkdir(parents=True)
+            (d / "report.json").write_text(json.dumps({"status": "pass"}))
+            ents.append({"request": str(self.run / c["id"] / f"{c['id']}.request.json"), "dir": str(d),
+                         "status": "pass", "job_ids": [f"klt-sim-{i}"]})
+        (out / "set-manifest.json").write_text(json.dumps({"requests": ents}))
+
+    def test_timeout_recovers_finished_reports_from_klts_request_stem_directories(self):
+        import subprocess
+        self._klt_layout_members()
+        res = self.go(side_effect=subprocess.TimeoutExpired("klt", 1))
+        self.assertEqual([r["status"] for r in res], ["pass"] * len(self.cases))
+
+    def test_empty_stdout_recovers_finished_reports_from_klts_request_stem_directories(self):
+        import subprocess
+        self._klt_layout_members()
+        res = self.go(completed=subprocess.CompletedProcess([], 1, "", ""))
+        self.assertEqual([r["status"] for r in res], ["pass"] * len(self.cases))
+
+    def test_a_member_directory_outside_this_batch_is_not_trusted(self):
+        import subprocess
+        self._klt_layout_members()
+        man = json.loads((self.run / "batch-set" / "set-manifest.json").read_text())
+        other = self.run / "elsewhere" / "x"
+        other.mkdir(parents=True)
+        (other / "report.json").write_text(json.dumps({"status": "pass"}))
+        man["requests"][0]["dir"] = str(other)
+        (self.run / "batch-set" / "set-manifest.json").write_text(json.dumps(man))
+        res = self.go(side_effect=subprocess.TimeoutExpired("klt", 1))
+        self.assertNotEqual(res[0]["status"], "pass")
+
+    def test_run_prepares_every_fleet_input_before_any_dispatch(self):
+        inputs = [(c, *rd.case_inputs(self.man, c, self.base, self.archived)) for c in self.cases]
+        reqs = rd.prepare_batch(inputs, self.run)
+        for c, r in zip(self.cases, reqs):
+            for n in ("netlist.spice", "request.json", f"{c['id']}.request.json"):
+                self.assertTrue((self.run / c["id"] / n).is_file())
 
     def test_the_facts_count_only_established_submissions_and_name_the_unknown_ones(self):
         cases = [{"id": "a", "outcome": "pass", "report_loaded": True, "submission": {"state": "accepted"}},
