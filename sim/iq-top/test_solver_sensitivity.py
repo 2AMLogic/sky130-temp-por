@@ -783,6 +783,50 @@ class SplitCampaign(unittest.TestCase):
         self.submit.assert_called_once()
         self.assertEqual(self.submit.call_args.args[0], "trap50/split-ss/iq-total")
 
+    def saved_selection_pair(self):
+        """A split run saved for baseline/ff and trap50/fs only; the splits outside it have no report."""
+        self.start_pair()
+        meta = json.loads(self.meta_path.read_text())
+        meta["submission_keys"] = ["baseline/split-ff", "trap50/split-fs"]
+        self.meta_path.write_text(json.dumps(meta))
+        for key in ("baseline/split-fs", "trap50/split-ff", "trap50/split-ss"):
+            (self.rd / key / rs.STATE / self.tag / "report.json").unlink()
+
+    def test_retry_process_filter_stays_within_the_saved_split_pairs(self):
+        self.saved_selection_pair()
+        self.run_campaign("--retry-failed", "--process", "fs")  # baseline/fs was never part of the selection
+        self.submit.assert_not_called()
+        self.assertEqual(json.loads(self.meta_path.read_text())["submission_keys"], ["baseline/split-ff", "trap50/split-fs"])
+
+    def test_retry_variant_filter_stays_within_the_saved_split_pairs(self):
+        self.saved_selection_pair()
+        self.run_campaign("--retry-failed", "--variant", "trap50")  # trap50/ff and trap50/ss were never selected
+        self.submit.assert_not_called()
+
+    def test_retry_filters_still_retry_a_selected_split(self):
+        self.saved_selection_pair()
+        (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--process", "fs")
+        self.submit.assert_called_once()
+        self.assertEqual(self.submit.call_args.args[0], "trap50/split-fs/iq-total")
+
+    def test_replay_from_a_run_without_a_manifest_snapshot_recovers_it_by_hash(self):
+        self.start_pair()
+        (self.rd / "experiment.json").unlink()
+        meta = json.loads(self.meta_path.read_text())
+        text = rc.MANIFEST.read_text()
+        edited = self.root / "edited.json"
+        edited.write_text("{}")
+        real = subprocess.run
+        def fake_git(cmd, *a, **kw):
+            if cmd[:2] == ["git", "cat-file"] and cmd[-1].endswith(":sim/iq-top/experiment.json"):
+                return SimpleNamespace(returncode=0, stdout=text)
+            return real(cmd, *a, **kw)
+        with patch.object(rc, "MANIFEST", edited), patch.object(rs.subprocess, "run", side_effect=fake_git):
+            (split,) = rs._splits_from_run(self.rd, lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertEqual(split["key"], "baseline/split-fs")
+        self.assertEqual(meta["manifest_sha256"], rs.sha256(text))
+
     def test_targeted_retry_replaces_only_the_timed_out_split(self):
         self.start_pair()
         split = self.rd / "trap50/split-fs" / rs.STATE / self.tag

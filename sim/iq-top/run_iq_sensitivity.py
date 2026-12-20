@@ -839,15 +839,19 @@ def _run(args, locks: contextlib.ExitStack) -> int:
     tag = sim_common.rate_tag(rate)
     work: dict[tuple[str, str | None], dict] = {}
     for n in names:
-        if args.retry_failed and not args.variant \
+        if args.retry_failed \
                 and (previous.get("submission_keys") is not None or previous.get("assembled")) \
                 and not any(k == n or k.startswith(f"{n}/") for k in selected_keys(previous)):
-            continue  # a variant the run was never submitted or assembled for (a partial assembly lists every variant)
+            continue  # a variant the run was never submitted or assembled for (a partial assembly lists every variant);
+            # an explicit --variant narrows the saved selection, it does not extend it
         # A whole-grid campaign can have been converted to splits for just this variant.
         saved_processes = [key.removeprefix(f"{n}/split-") for key in selected_keys(previous)
                            if key != n and key.startswith(f"{n}/split-")]
         if args.split_process and not (args.retry_failed and saved_processes):
             processes = args.process or man["corners"]["process"]  # intentional whole-grid conversion
+        elif args.retry_failed and saved_processes:
+            # --process narrows the saved (variant, process) pairs; it never adds a split the run was not made for
+            processes = [p for p in saved_processes if not args.process or p in args.process]
         elif saved_processes or previous.get("split_process"):
             processes = args.process or saved_processes or man["corners"]["process"]
         elif args.process:
@@ -2395,6 +2399,14 @@ def _archive_current(d: Path, job_id: str | None) -> None:
     mark.unlink(missing_ok=True)
 
 
+def _run_manifest(run_dir: Path, meta: dict) -> str:
+    """A sibling run's grading manifest: hash-verified (and recovered from its submission revision) when the run
+    recorded the hash and revision; a run that recorded neither is read from its own snapshot."""
+    if meta.get("manifest_sha256") and (meta.get("git") or {}).get("sha"):
+        return submitted_manifest(run_dir, meta)
+    return (run_dir / "experiment.json").read_text()
+
+
 def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     """Every selected split of a sibling run directory of the same campaign (``run --split-process``), with its own job id.
 
@@ -2402,7 +2414,8 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     inputs for validating later imports, so an unselected split's files are never read (one may be missing: a split
     whose preparation failed has no request or deck)."""
     meta = reconcile_unfinished_retries(json.loads((run_dir / "run.json").read_text()), run_dir)
-    tag = sim_common.rate_tag(json.loads((run_dir / "experiment.json").read_text())["measurement"]["rate_v_per_s"])
+    # the hash-verified manifest: a run that predates the per-run snapshot is recovered from its submission revision
+    tag = sim_common.rate_tag(json.loads(_run_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
     out = []
     for key, hashes in sorted((meta.get("hashes") or {}).items()):
         split = _split_key(key)
@@ -2588,7 +2601,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         raise SystemExit(f"the sources are not one campaign (dut/manifest sha256 differ): {identity}")
     base = existing or pred or runs_meta[0]
     prov = base.get("provenance") or base
-    manifest_text = (rc.REPO_ROOT / pred["links"]["manifest"]).read_text() if pred else (Path(args.from_run[0]).resolve() / "experiment.json").read_text()
+    manifest_text = (rc.REPO_ROOT / pred["links"]["manifest"]).read_text() if pred else _run_manifest(Path(args.from_run[0]).resolve(), runs_meta[0])
     if sha256(manifest_text) != prov["manifest_sha256"]:
         raise SystemExit("the submitted experiment.json does not reproduce the campaign's recorded manifest hash")
     gi = cr.git_state()
