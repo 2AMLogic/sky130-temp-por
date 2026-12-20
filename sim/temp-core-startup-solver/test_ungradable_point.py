@@ -1534,6 +1534,38 @@ class TargetedCornerRecordTest(unittest.TestCase):
             self._record(run)
         self.assertIn("coordinates are not the declared ones", str(cm.exception))
 
+    def test_a_saved_request_off_the_declared_supply_is_refused_though_row_and_request_agree(self):
+        run = self._corner_run("pass")
+        for name in ("request.json", "report.json"):
+            p = run / self.COMBO / name
+            doc = json.loads(p.read_text())
+            if name == "request.json":
+                doc["corners"]["supply_v"]["vset"] = [2.974]  # displays as `2.97v`
+            else:
+                doc["corners"][0]["supply_v"]["vset"] = 2.974
+            p.write_text(json.dumps(doc))
+        with self.assertRaises(SystemExit) as cm:
+            self._record(run)
+        self.assertIn("off the declared grid", str(cm.exception))
+        self.assertEqual(sorted((self.exp / "records").glob("*corner*")), [])
+
+    def test_inherited_jobs_and_engines_are_listed_beside_the_new_one(self):
+        other = "tt_27c_3.30v"
+        rid_a, _, _ = self._rec(self._corner_run("pass"), reuse=None)  # FF on ngspice-47, job klt-sim-corner
+        shutil.rmtree(self.build / "corner-run")
+        time.sleep(1.1)
+        run = self._corner_run("pass", other)
+        rp = run / self.COMBO / "report.json"
+        rep = json.loads(rp.read_text())
+        rep["environment"]["engine_version"] = "48"
+        rep["environment"]["remote"]["job_id"] = "klt-sim-second"
+        rp.write_text(json.dumps(rep))
+        rid_b, rec_b, md_b = self._rec(run, reuse=rid_a)
+        self.assertIn("ngspice-47", md_b)
+        self.assertIn("ngspice-48", md_b)
+        self.assertIn(f"klt-sim-second (targeted: 1 of 45 corner(s) requested); inherited from klt-sim-corner (`{rid_a}`: 1 corner(s))", md_b)
+        self.assertEqual(rec_b["summary"][self.COMBO]["inherited_jobs"]["engine_by_origin"], {rid_a: "47"})
+
     def test_a_retry_with_no_rows_does_not_set_the_reused_combos_engine_or_job(self):
         run = self._corner_run("pass")
         rp = run / self.COMBO / "report.json"
@@ -1570,6 +1602,25 @@ class TargetedCornerRecordTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 rss.cmd_run(args)
         self.assertIn("nothing is submitted", str(cm.exception))
+
+    def test_a_resume_naming_a_corner_absent_from_the_retained_report_is_not_skipped_when_history_is_interrupted(self):
+        run = self.build / "interrupted-run"
+        (run / self.COMBO).mkdir(parents=True)
+        (run / "run.json").write_text(json.dumps({"run_id": "interrupted-run", "combos": [["en-delayed", "trtol7"]], "corners": None}))  # no submit_results
+        (run / self.COMBO / "report.json").write_text(json.dumps({"corners": [{"process": "ff", "temperature_c": -40,
+                                                                                 "supply_v": {"vset": 2.97}, "status": "pass"}]}))
+        with mock.patch.object(rss.sim_common, "report_usable", return_value=True), \
+                mock.patch.object(rss.sim_common, "open_run", return_value=("interrupted-run", run, rss.datetime.now(rss.timezone.utc))), \
+                mock.patch.object(rss.evidence_store, "preflight_or_exit"), \
+                mock.patch.object(rss.sim_common, "refuse_unsubmittable"), \
+                mock.patch.object(rss.cr, "git_state", return_value={"sha": "abc1234", "branch": "b", "dirty": False}):
+            args = argparse.Namespace(run_id="interrupted-run", resume=True, scenario=["en-delayed"], variant=["trtol7"], jobs=1,
+                                      allow_dirty=False, dut_snapshot=None, waveform_vectors=None, corner=["tt_27c_3.30v"],
+                                      wait_for_capacity=600)
+            with self.assertRaises(SystemExit) as cm:
+                rss.cmd_run(args)
+        self.assertIn("nothing is submitted", str(cm.exception))
+        self.assertIn("tt_27c_3.30v", str(cm.exception))
 
     def test_a_missing_request_is_recovered_from_the_run_history(self):
         run = self._corner_run("pass")

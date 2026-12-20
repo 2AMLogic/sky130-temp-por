@@ -298,11 +298,10 @@ def requested_corners(run_dir, combo):
     """The grid corners the combo's own saved request declared (the cross product of its corner axes), or None when no
     request can be read: then the whole grid is what the run asked for.  A grid corner outside this set was never
     submitted by this run, which is a different fact from a requested corner the report omitted."""
-    try:
-        axes = json.loads((run_dir / combo / "request.json").read_text())["corners"]
-        return {corner_id(p, t, v) for p in axes["process"] for t in axes["temperature_c"] for v in axes["supply_v"]["vset"]}
-    except (OSError, ValueError, KeyError, TypeError):
-        return history_corners(run_dir, combo)  # no readable request: what the run's own history says it submitted, if it says
+    axes = saved_axes(run_dir, combo)  # refuses off-grid numeric axes before any display id is made
+    if axes is not None:
+        return {corner_id(p, t, v) for p, t, v in itertools.product(*axes)}
+    return history_corners(run_dir, combo)  # no readable request: what the run's own history says it submitted, if it says
 
 
 def declared_coordinates(run_dir, combo):
@@ -359,9 +358,16 @@ def saved_axes(run_dir, combo):
     """`(process, temperature, supply)` axes of the combo's own saved request, or None when none can be read."""
     try:
         ax = json.loads((run_dir / combo / "request.json").read_text())["corners"]
-        return list(ax["process"]), list(ax["temperature_c"]), list(ax["supply_v"]["vset"])
+        axes = list(ax["process"]), list(ax["temperature_c"]), list(ax["supply_v"]["vset"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
+    # the exact numeric axes must be declared grid values: a supply of 2.974 V would otherwise display as `2.97v`
+    on_grid = set(grid())
+    off = sorted(f"{p}/{t}C/{v}V" for p, t, v in itertools.product(*axes) if (p, t, v) not in on_grid)
+    if off:
+        raise SystemExit(f"{combo}: the saved request names coordinates off the declared grid ({', '.join(off)}); "
+                         f"refusing to reuse, record or grade it. Restore request.json or use a new --run-id")
+    return axes
 
 
 def inherited_axes(run_dir, combos):
@@ -411,7 +417,18 @@ def cmd_run(args):
             had = requested_corners(run_dir, f"{s_}__{v_}")
             if had is None and any(_real_submission(r, f"{s_}__{v_}") for inv in _run_invocations(run_dir) for r in inv.get("submit_results") or []):
                 had = {corner_id(*g_) for g_ in grid()}  # a known whole-grid submission, even with its request file gone
-            if sim_common.report_usable(d_ / "report.json") and unrecoverable_target(run_dir, f"{s_}__{v_}"):
+            no_history = had is None  # no saved request, no corners in history and no recorded submission of the combo
+            rows = None
+            if no_history and sim_common.report_usable(d_ / "report.json"):
+                try:  # the only evidence left of what was submitted is what the retained report returned
+                    rows = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+                            for c in json.loads((d_ / "report.json").read_text())["corners"]}
+                except (OSError, ValueError, KeyError, TypeError):
+                    rows = set()
+            if rows is not None and not want <= rows:
+                clash.append(f"{s_}__{v_} (no saved request or recorded submission; its retained report lacks "
+                             f"{', '.join(sorted(want - rows))}, so it cannot be shown to match --corner)")
+            elif sim_common.report_usable(d_ / "report.json") and unrecoverable_target(run_dir, f"{s_}__{v_}"):
                 clash.append(f"{s_}__{v_} (its earlier target is not recoverable from the run's history)")
             elif sim_common.report_usable(d_ / "report.json") and had is not None and had != want:
                 clash.append(f"{s_}__{v_} (saved request: {len(had)} corner(s), --corner: {len(want)})")
@@ -918,12 +935,14 @@ def observed_provenance(summary, res, pin):
     pinned PDK" as an assumption disclosed in prose (issue #333).
     """
     # a combo reused from several records is every collecting job, never the republishing record's own placeholder fleet
-    fleets = [f for s in summary.values() for f in (list((s.get("fleet_by_origin") or {}).values()) or [s.get("fleet")])]
+    fleets = [f for s in summary.values() for f in (list((s.get("fleet_by_origin") or {}).values()) or [s.get("fleet")])
+              + list(((s.get("inherited_jobs") or {}).get("fleet_by_origin") or {}).values())]
     jv = sim_common.joined_versions
     # `ngspice_engine_version` is the bare engine number ("46"); tag it here so a sweep
     # served by two engines reads as a set of engine tokens, not a list of numbers.
     engines = [{"tag": f"ngspice-{v}"} for s in summary.values()
-               for v in (list((s.get("engine_by_origin") or {}).values()) or [s.get("ngspice_engine_version")]) if v]
+               for v in (list((s.get("engine_by_origin") or {}).values()) or [s.get("ngspice_engine_version")])
+               + list(((s.get("inherited_jobs") or {}).get("engine_by_origin") or {}).values()) if v]
     # The client raises its version-mismatch warning only for a job whose runner klt
     # differs from the client's own, so the record states it only when that was observed.
     skew = sorted({(f["runner_klt_version"], f["client_klt_version"]) for f in fleets
@@ -1469,6 +1488,12 @@ def cmd_record(args):
                                                "requested": sorted(asked & set(pts)) if asked is not None else sorted(collected_points(ent))}
             if len(by_src) > 1:  # grades of one combo taken from several records, each still named by the record that collected it
                 summary[combo]["reused_points"]["by_origin"] = by_src
+            # the jobs and engines behind the inherited grades are part of this record's evidence even though the combo's own
+            # job collected only its requested corners: each collecting record's own job for the combo, never the placeholder
+            summary[combo]["inherited_jobs"] = {"fleet_by_origin": {
+                o: (((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("fleet") or {}) for o in by_src},
+                "engine_by_origin": {
+                o: ((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("ngspice_engine_version") for o in by_src}}
         if wavevec.get(combo):
             summary[combo]["waveform_vectors"] = wavevec[combo]
             sampling[combo] = sampling_block(combo, ent, wavevec[combo])
@@ -1812,6 +1837,11 @@ def job_of(summary, combo):
                                        for o, f in s["fleet_by_origin"].items())
     if s.get("targeted"):
         text += f" (targeted: {len(s['targeted']['requested'])} of {s['n_points']} corner(s) requested)"
+    ij, rp = s.get("inherited_jobs") or {}, s.get("reused_points") or {}
+    if ij.get("fleet_by_origin"):  # a partial combo: the new job above collected only its requested corners; the rest are inherited
+        by = rp.get("by_origin") or {rp["reused_from"]: rp["corners"]}
+        text += "; inherited from " + " + ".join(f"{(f or {}).get('job_id')} (`{o}`: {len(by[o])} corner(s))"
+                                                 for o, f in ij["fleet_by_origin"].items())
     return text
 
 
