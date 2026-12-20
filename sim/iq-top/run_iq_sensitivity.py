@@ -1872,6 +1872,7 @@ def _check_split_bytes(key: str, deck: str, request_text: str, hashes: dict, who
         raise SystemExit(f"{key}: the split's saved deck/request does not reproduce its recorded hashes ({whose}); refusing to assemble")
 
 
+CURRENT_MARK = "current-imported-from.txt"  # beside a split's current report/stderr that `assemble` wrote from a source: that outcome's identity
 IMPORT_MARK = "imported-from.txt"  # inside an attemptN/ that `assemble` archived: the source identity it imported
 ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.FLEET_STATUS_NAME)
 
@@ -1927,23 +1928,60 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
         final = str(outcome) if not job and outcome and outcome != sim_common.NOT_SUBMITTED else None
         attempts = [{"klt.stderr": json.dumps({"error": {"message": m}})} for m in messages]
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes,
-                    "final": final, "final_src": rec["record_id"], "attempts": attempts, "attempt_src": [rec["record_id"]] * len(attempts),
+                    "finals": [{"outcome": final, "src": rec["record_id"]}] if final else [], "attempts": attempts, "attempt_src": [rec["record_id"]] * len(attempts),
                     "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out
 
 
-def _write_current_outcome(d: Path, outcome: str) -> None:
-    """Recreate the files whose triage (``sim_common.load_request_report``) yields exactly ``outcome``."""
+def _outcome_files(outcome: str) -> dict[str, str]:
+    """The files whose triage (``sim_common.load_request_report``) yields exactly ``outcome``."""
     nj, ke = "NO JSON (klt failed before a report existed): ", "klt error (no corners reported): "
     if outcome.startswith(nj):
-        (d / "report.json").write_text("")
-        (d / "klt.stderr").write_text(outcome[len(nj):])
-    elif outcome.startswith(ke):
-        (d / "report.json").write_text(json.dumps({"error": {"message": outcome[len(ke):]}}))
-    else:
-        raise SystemExit(f"cannot replay the recorded outcome of {d}: {outcome[:80]!r}")
+        return {"report.json": "", "klt.stderr": outcome[len(nj):]}
+    if outcome.startswith(ke):
+        return {"report.json": json.dumps({"error": {"message": outcome[len(ke):]}})}
+    raise SystemExit(f"cannot replay the recorded outcome {outcome[:80]!r}")
+
+
+def _final_files(final: dict, *, current: bool) -> dict[str, str]:
+    """A final outcome's files: a sibling run's own, or a record's recorded outcome replayed.
+
+    A recorded outcome that cannot be replayed is refused while it would be the split's current one; as history
+    (a job replaced it) it is kept as the message it recorded."""
+    if final.get("files") is not None:
+        return final["files"]
+    try:
+        return _outcome_files(final["outcome"])
+    except SystemExit:
+        if current:
+            raise
+        return {"klt.stderr": json.dumps({"error": {"message": final["outcome"]}})}
+
+
+def _import_ident(key: str, src: str, files: dict[str, str]) -> str:
+    """One imported refusal's identity: its split, its source and its content."""
+    return f"{key}|{src}|{sha256(files.get('klt.stderr', '') + chr(0) + files.get('report.json', ''))}"
+
+
+def _archive_current(d: Path) -> None:
+    """Archive the split's current report/stderr as the next ``attemptN/``, carrying the import identity it was written with."""
+    mark = d / CURRENT_MARK
+    names = [n for n in ("report.json", "klt.stderr") if (d / n).is_file()]
+    if names:
+        ad = sim_common._next_attempt(d)
+        tmp = d / f".import-{ad.name}"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir()
+        for n in names:
+            (tmp / n).write_text((d / n).read_text())
+        if mark.is_file():
+            (tmp / IMPORT_MARK).write_text(mark.read_text())
+        tmp.rename(ad)
+        for n in names:
+            (d / n).unlink()
+    mark.unlink(missing_ok=True)
 
 
 def _splits_from_run(run_dir: Path) -> list[dict]:
@@ -1960,14 +1998,16 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
         rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
         remote = ((rep or {}).get("environment") or {}).get("remote") or {}
         err = d / "klt.stderr"
-        # every refusal the split met: its archived attempts, then (a split that never got a job) its current stderr
+        # its archived attempts are history; (a split that never got a job) its current report/stderr is its CURRENT
+        # outcome, kept as such until a replacement arrives
         attempts = _source_attempts(d)
-        if err.is_file() and not (rep and remote.get("job_id")):  # a refusal is the stderr of a split that never got a job; a collected job's is its log
-            attempts.append({"klt.stderr": err.read_text(), "report.json": (d / "report.json").read_text() if (d / "report.json").is_file() else ""})
+        files = {n: (d / n).read_text() for n in ("report.json", "klt.stderr") if (d / n).is_file()}
+        refused = bool(files) and not (rep and remote.get("job_id"))  # a refusal is the output of a split that never got a job; a collected job's is its log
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes,
                     "job_id": remote.get("job_id") if rep else None,
                     "submitted_utc": _split_submitted_utc(meta, key, process) if rep and remote.get("job_id") else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
+                    "finals": [{"files": files, "src": str(run_dir.resolve())}] if refused else [],
                     "attempts": attempts, "attempt_src": [str(run_dir.resolve())] * len(attempts)})
     return out
 
@@ -1981,10 +2021,12 @@ def cmd_assemble(args) -> int:
     takes the committed split requests and decks of a solver-sensitivity record; ``--from-run`` a
     sibling run directory of the same campaign; ``--variant`` / ``--process`` select splits.  Every
     deck and request is checked against the hashes the source recorded before anything is reserved
-    or downloaded.  A split that never got a job (a refused attempt) is imported as its
-    ``attempt1/`` -- klt's empty stdout and the ``klt.stderr`` carrying the refusal envelope -- so
-    the record quotes the refusal as that split's outcome, exactly as the submitting run would
-    have.  A split already in the run directory with a usable report is refused; one whose attach
+    or downloaded.  A split that never got a job (a refused attempt) keeps its source's
+    latest outcome -- klt's stdout and the ``klt.stderr`` carrying the refusal envelope -- as its
+    CURRENT report, so the record quotes the refusal as that split's outcome, exactly as the
+    submitting run would have; earlier refusals are its ``attemptN/``.  When a replacement job
+    arrives, the standing outcome is archived as an ``attemptN/`` exactly once, whichever order
+    the sources were imported in.  A split already in the run directory with a usable report is refused; one whose attach
     died (no usable report) is re-collected, its dead attempt archived.
     """
     evidence_store.preflight_or_exit()
@@ -2028,14 +2070,10 @@ def cmd_assemble(args) -> int:
         # every refusal is history of the split, whichever source supplies the job: all kept, in source order
         out["attempts"] = [*old["attempts"], *s["attempts"]]
         out["attempt_src"] = [*old["attempt_src"], *s["attempt_src"]]
-        for x in (old, s):  # a replacement got a job: the source's final failure is now history, kept once
-            if x.get("final") and out["job_id"]:
-                out["attempts"].append({"klt.stderr": json.dumps({"error": {"message": x["final"]}})})
-                out["attempt_src"].append(x["final_src"])
-                out["final"] = None
+        out["finals"] = [*old.get("finals", []), *s.get("finals", [])]  # the latest is the split's current outcome
         merged[s["key"]] = out
     sources_all = sources
-    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["attempts"] or merged[k].get("final")]
+    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["attempts"] or merged[k].get("finals")]
     if not sources:
         raise SystemExit("no split request found in the given sources")
     for s in sources_all:  # every contributing source, merged or not: its saved inputs, its own recorded hashes and the split's expected ones agree
@@ -2109,9 +2147,18 @@ def cmd_assemble(args) -> int:
         for mark in d.glob(f"attempt*/{IMPORT_MARK}"):
             ident = mark.read_text()
             imported[ident] = imported.get(ident, 0) + 1
+        cur_mark = d / CURRENT_MARK  # the outcome this import left as the split's current one counts as imported too
+        if cur_mark.is_file():
+            if (d / "report.json").is_file() or (d / "klt.stderr").is_file():
+                imported[cur_mark.read_text()] = imported.get(cur_mark.read_text(), 0) + 1
+            else:
+                cur_mark.unlink()
+        finals = s.get("finals") or []
+        history = list(zip(s["attempts"], s["attempt_src"]))
+        history += [(_final_files(f, current=False), f["src"]) for f in finals[:-1]]
         seen: dict[str, int] = {}
-        for attempt, src in zip(s["attempts"], s["attempt_src"]):
-            ident = f"{s['key']}|{src}|{sha256(attempt.get('klt.stderr', ''))}"
+        for attempt, src in history:
+            ident = _import_ident(s["key"], src, attempt)
             seen[ident] = seen.get(ident, 0) + 1
             if seen[ident] <= imported.get(ident, 0):
                 continue
@@ -2124,10 +2171,19 @@ def cmd_assemble(args) -> int:
                 (tmp / name).write_text(text)
             (tmp / IMPORT_MARK).write_text(ident)
             tmp.rename(ad)
+        if finals:
+            # the latest outcome the source holds is the split's CURRENT one, in full, until a job replaces it
+            files = _final_files(finals[-1], current=not s["job_id"])
+            ident = _import_ident(s["key"], finals[-1]["src"], files)
+            seen[ident] = seen.get(ident, 0) + 1
+            if seen[ident] > imported.get(ident, 0):
+                _archive_current(d)  # the newer outcome supersedes the one standing: that one is history now
+                for name, text in files.items():
+                    (d / name).write_text(text)
+                cur_mark.write_text(ident)
         if s["job_id"]:
+            _archive_current(d)  # an outcome this import left standing is replaced by the job: history, once (attach archives any other)
             return sim_common.attach_submitted(d, s["job_id"])
-        if s.get("final") and not (d / "report.json").is_file() and not (d / "klt.stderr").is_file():
-            _write_current_outcome(d, s["final"])  # the source's final outcome stays this split's current one, in full
         return {"job_id": None, "exit": None, "status": sim_common.NOT_SUBMITTED}
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")

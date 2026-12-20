@@ -951,7 +951,7 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(meta["assembled"]["jobs"][key], "klt-sim-fresh")
         self.assertEqual([Path(r).name for r in meta["assembled"]["from_runs"]], ["sib-resubmitted"])
 
-    def test_a_refused_attempt_is_imported_as_the_splits_own_attempt_so_its_refusal_is_quoted(self):
+    def test_a_refused_attempt_is_imported_as_the_splits_current_outcome_so_its_refusal_is_quoted(self):
         tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
         sib = self.root / "sib-refused"
         key = "trtol7/split-fs"
@@ -976,12 +976,11 @@ class AssembledRecovery(unittest.TestCase):
         self.attached.clear()
         self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # the same refusal read again
         target = self.build / "rec/trtol7/split-fs/iq-total" / tag
-        self.assertEqual((target / "attempt1/klt.stderr").read_text(), refusal)  # the refusal, where attempt_messages reads it
-        self.assertFalse((target / "attempt2").exists())  # one refused job is one refusal, however often its source is imported
-        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root),
-                         ["batch backend failed: 224 vCPU already running"])
+        self.assertEqual((target / "klt.stderr").read_text(), refusal)  # the refusal stands as the split's current outcome, in full
+        self.assertEqual((target / "report.json").read_text(), "")
+        self.assertFalse((target / "attempt1").exists())  # the latest attempt is not history: one refusal, however often its source is imported
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [])
         self.assertEqual(self.attached, [])  # no job to collect: nothing was attached
-        self.assertFalse((target / "report.json").exists())
 
     def test_a_record_splits_recorded_history_is_imported_with_its_source_record(self):
         key = "trtol7/split-fs"
@@ -1072,7 +1071,8 @@ class AssembledRecovery(unittest.TestCase):
 
     def test_a_refused_sibling_recollected_after_its_retry_counts_the_refusal_once(self):
         sib, src, target = self.refused_sibling()
-        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [])
+        self.assertEqual((target / "klt.stderr").read_text(), self.REFUSAL)  # current until a replacement arrives
         # the ordinary retry layout: the refusal archived as the sibling's attempt1/, a successful report in its place
         (src / "attempt1").mkdir()
         for n in ("klt.stderr", "report.json"):
@@ -1090,19 +1090,19 @@ class AssembledRecovery(unittest.TestCase):
         (src / "attempt1" / "klt.stderr").write_text(self.REFUSAL)
         (src / "attempt1" / "report.json").write_text("")
         self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
-        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE] * 2)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])  # the first is history now
+        self.assertEqual((target / "klt.stderr").read_text(), self.REFUSAL)  # the second is current
         self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # re-reading adds nothing
-        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE] * 2)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+        self.assertEqual((target / "klt.stderr").read_text(), self.REFUSAL)
 
-    def test_a_refusal_whose_archive_write_failed_is_imported_by_the_retry_exactly_once(self):
-        key = "trtol7/split-fs"
-        sib = self.sibling("sib-refused", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), refusal=self.REFUSAL)
-        self.pred["provenance"]["hashes"].pop(key)
-        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
-        self.pred_path.write_text(json.dumps(self.pred))
-        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
-        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
-        target = self.build / "rec" / key / "iq-total" / tag
+    def test_a_refusal_whose_archive_write_failed_is_archived_by_the_retry_exactly_once(self):
+        sib, src, target = self.refused_sibling()
+        (src / "attempt1").mkdir()  # the sibling retried: the refusal is its attempt1/, a collected job in its place
+        for n in ("klt.stderr", "report.json"):
+            (src / "attempt1" / n).write_text((src / n).read_text())
+        (src / "klt.stderr").unlink()
+        (src / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-retried"}}}))
         real, calls = rs.sim_common._next_attempt, []
 
         def flaky(d):  # the archive write fails once, as an I/O error would
@@ -1117,10 +1117,43 @@ class AssembledRecovery(unittest.TestCase):
             except (OSError, SystemExit):
                 pass
             self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [])
+            self.assertEqual((target / "klt.stderr").read_text(), self.REFUSAL)  # nothing lost
             self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
-        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
-        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # and not again
-        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])  # once
+        self.assertFalse((target / "klt.stderr").exists() and (target / "klt.stderr").read_text() == self.REFUSAL)  # no longer current
+
+    def test_a_refused_sibling_keeps_the_sources_full_outcome_and_every_corner_reason(self):
+        sib, src, target = self.refused_sibling()
+        man = json.loads(self.manifest)
+        req = rs.rc.analyze_state("iq-total", self.build / "rec/trtol7/split-fs", man, {})["requests"]
+        self.assertTrue(req["outcome"].startswith("NO JSON (klt failed before a report existed): "))
+        self.assertIn("batch_no_capacity", req["outcome"])
+        self.assertNotIn(rs.sim_common.NOT_SUBMITTED, req["outcome"])
+        src_req = rs.rc.analyze_state("iq-total", src.parents[1], man, {})["requests"]
+        self.assertEqual(req["outcome"], src_req["outcome"])  # the same outcome the source's own recorder reads
+
+    def test_importing_the_predecessor_first_then_a_replacement_archives_the_final_failure_once(self):
+        key = "trtol7/split-fs"
+        final = "NO JSON (klt failed before a report existed): " + "x" * 300 + " client terminated"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"failed_earlier_attempts": ["early"], "outcome": final}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        good = self.sibling("sib-good", key, deck, request, job="klt-sim-replacement")
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        # one combined import
+        self.assertEqual(rs.main(["assemble", "--run-id", "one", "--from-record", str(self.pred_path), "--from-run", str(good)]), 0)
+        # the predecessor first, the replacement added
+        self.assertEqual(rs.main(["assemble", "--run-id", "two", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "two", "--from-record", str(self.pred_path), "--from-run", str(good),
+                                 "--variant", "trtol7", "--process", "fs"]), 0)
+        def history(run):
+            d = self.build / run / key / "iq-total" / tag
+            return {p.name: {n: (p / n).read_text() for n in ("klt.stderr", "report.json") if (p / n).is_file()} for p in sorted(d.glob("attempt*"))}
+        h1, h2 = history("one"), history("two")
+        self.assertEqual(len(h1), 2)  # early + the final, once
+        self.assertEqual(h1, h2)  # the same attempts whichever order the sources arrived in
+        self.assertEqual(len(rs.sim_common.attempt_messages(self.build / "two" / key / "iq-total" / tag, self.build / "two", self.root, cap=10**6)), 2)
 
     def test_assembly_dates_itself_and_each_split_by_its_own_submission_not_the_predecessors_write_time(self):
         self.pred["variant_sources"] = {"baseline": {"started_utc": "2026-12-19T20:00:00Z", "retries": [
@@ -1264,9 +1297,9 @@ class AssembledRecovery(unittest.TestCase):
         self.pred["requests"]["trtol7"]["job_id"]["fs"] = None  # the predecessor holds the split without a job
         self.pred_path.write_text(json.dumps(self.pred))
         target = self.build / "rec/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
-        # refused attempt alone (with the predecessor): the refusal is kept as the split's attempt, nothing attached for it
+        # refused attempt alone (with the predecessor): the refusal is kept as the split's current outcome, nothing attached for it
         self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(refused)]), 0)
-        self.assertEqual((target / "attempt1/klt.stderr").read_text(), refusal)
+        self.assertEqual((target / "klt.stderr").read_text(), refusal)
         self.assertNotIn("klt-sim-replacement", self.attached)
         # predecessor + refused attempt + successful replacement in one invocation: the refusal is kept AND the job is collected
         self.attached.clear()
