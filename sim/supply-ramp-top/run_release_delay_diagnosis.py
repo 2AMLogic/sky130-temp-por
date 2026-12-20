@@ -372,12 +372,16 @@ def reconcile_members(envelope: list[dict], manifest: list[dict]) -> list[dict]:
     return out
 
 
+#: klt's explicit refusals before a job id exists (capacity and launch-credential refusals); any other error is not a refusal
+REFUSAL_CODES = frozenset({"batch_no_capacity", "batch_concurrency_cap", "batch_launch_credentials"})
+
+
 def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
     """What klt reports about whether THIS member's request reached the fleet: ``(state, why)``.
 
     ``accepted``  a job id was assigned (or a report came back), even while the result is still pending;
-    ``refused``   klt ended the member as an error before any job id was assigned (e.g. ``batch_no_capacity``): nothing was submitted;
-    ``unknown``   no job id and no final klt outcome (a client timeout, a lost response, no member entry): submission is not established.
+    ``refused``   klt ended the member with an explicit refusal code (``REFUSAL_CODES``, e.g. ``batch_no_capacity``) before any job id was assigned: nothing was submitted;
+    ``unknown``   no job id and no explicit refusal (an uncoded error such as a client timeout or lost response, no member entry): submission is not established.
     """
     ids = member_job_ids(m)
     if ids:
@@ -386,8 +390,14 @@ def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
         return "accepted", "a report was returned"
     if m and str(m.get("status")) == "error":
         err = m.get("error") if isinstance(m.get("error"), dict) else {}
-        code = err.get("code") or "no code recorded"
-        return "refused", f"klt ended this member as an error before assigning a job id ({code})"
+        code = err.get("code")
+        if code in REFUSAL_CODES:
+            return "refused", f"klt ended this member as an error before assigning a job id ({code})"
+        # klt's member handler wraps ANY exception (a client timeout, a lost response) in this same error envelope: without an
+        # explicit refusal code, acceptance is unknown, and the diagnostic stays in the note
+        detail = str(err.get("message") or "").strip().splitlines()[0][:200] if err.get("message") else ""
+        return "unknown", (f"klt ended this member as an error with no refusal code ({code or 'no code recorded'}"
+                           + (f": {detail}" if detail else "") + ") and recorded no job id")
     return "unknown", "klt recorded no job id and no final outcome for this member"
 
 
@@ -440,6 +450,8 @@ def apply_submission(c: dict, res: dict) -> None:
 
     The outcome states what klt recorded about this request, never a blanket "not submitted": a refusal before any job id is NOT RUN,
     a job id is a submission whose result is pending, and a lost or timed-out member is a submission that is not established."""
+    if not res:  # no receipt for this case (the driver stopped before it recorded one): a prepared request is not a submission
+        res = {"submission": "unknown", "submission_note": "no run receipt was recorded for this case (the driver did not finish)"}
     state = res.get("submission") or ("refused" if res.get("submitted") is False else None)
     member = res.get("batch_member") or {}
     c["submission"] = {"state": state, "note": res.get("submission_note"),
@@ -452,6 +464,31 @@ def apply_submission(c: dict, res: dict) -> None:
         c["outcome"] = f"SUBMITTED, NO REPORT ({res.get('submission_note')}; klt member status {member.get('status')!r}; execution and backend not established)"
     elif state == "unknown":
         c["outcome"] = f"SUBMISSION UNKNOWN ({res.get('submission_note')}; whether the fleet accepted it is not established)"
+
+
+def recover_receipts(man: dict, planned: list[dict], run_dir: Path, meta: dict) -> list[dict]:
+    """The per-case receipts `run` recorded, plus what klt left on disk for every planned case it did not.
+
+    `run` writes `run_results` only after the batch call returns, so an interrupted driver leaves none.  A fleet cell's member is
+    then recovered from klt's own `batch-set.envelope.json` and incrementally written `set-manifest.json` (the same recovery a
+    client timeout gets: only an accepted job id or a finished report counts); a case with nothing recovered stays receipt-less,
+    which `apply_submission` records as an unknown submission, never as submitted.
+    """
+    have = {r.get("id"): r for r in (meta.get("run_results") or []) if isinstance(r, dict)}
+    missing = [c for c in planned if c["id"] not in have]
+    fleet = [c for c in missing if case_backend(man, c) == "batch"]
+    out = list(have.values())
+    if fleet:
+        out_dir = run_dir / "batch-set"
+        try:
+            env = json.loads((run_dir / "batch-set.envelope.json").read_text())
+        except (OSError, ValueError):
+            env = {}
+        env_members = [m for m in (env.get("requests") or []) if isinstance(m, dict)] if isinstance(env, dict) else []
+        members = reconcile_members(env_members, manifest_entries(out_dir / "set-manifest.json"))
+        reqs = [run_dir / c["id"] / f"{c['id']}.request.json" for c in fleet]
+        out += collect_members([(c, None, None) for c in fleet], run_dir, members, None, out=out_dir, reqs=reqs, timed_out=True)
+    return out
 
 
 def cmd_matrix(args) -> int:
@@ -1485,14 +1522,19 @@ def nr_reason(cases: list[dict], ids: list[str]) -> str:
     whole = [i for i in ids if "refused the whole set" in by.get(i, "")]
     member = [i for i in ids if i not in whole and "klt ended this member as an error" in by.get(i, "")]
     gap = [i for i in ids if i not in whole and i not in member]
+    groups = [g for g in (gap, member, whole) if g]
+    sole = len(groups) == 1  # one reason for every id: the caller already lists them, so do not print them a second time
+
+    def tail(g):
+        return "" if sole else f" ({len(g)}: {', '.join(g)})"
     parts = []
     if gap:
-        parts.append(f"the fleet cannot supply their PDK pin and/or engine ({len(gap)}: {', '.join(gap)})")
+        parts.append("the fleet cannot supply their PDK pin and/or engine" + tail(gap))
     if member:
         codes = sorted({m.group(1) for i in member for m in [re.search(r"before assigning a job id \(([^)]*)\)", by[i])] if m}) or ["code not recorded"]
-        parts.append(f"klt refused each member before a job id was assigned, e.g. {', '.join(codes)} ({len(member)}: {', '.join(member)})")
+        parts.append(f"klt refused each member before a job id was assigned, e.g. {', '.join(codes)}" + tail(member))
     if whole:
-        parts.append(f"klt refused the batch set before submitting anything ({len(whole)}: {', '.join(whole)})")
+        parts.append("klt refused the batch set before submitting anything" + ("" if not sole else " (each case's outcome carries klt's reason)") + tail(whole))
     return "; ".join(parts) if parts else "no reason recorded"
 
 
@@ -1866,9 +1908,11 @@ def cmd_record(args) -> int:
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", stage_dir, snap_dir,
                                 evidence_store.manifest_path(SLUG, record_id)))
     stage_dir.mkdir(parents=True)
+    receipts = recover_receipts(man, planned, run_dir, meta)
+    meta["run_results"] = receipts  # identity checks and the record read the recovered receipts too
     cases = [load_case(c, run_dir, man, stage_dir, True) for c in planned]
     for c in cases:
-        apply_submission(c, next((r for r in (meta.get("run_results") or []) if r.get("id") == c["id"]), None) or {})
+        apply_submission(c, next((r for r in receipts if r.get("id") == c["id"]), None) or {})
         c["submitted_models_pdk_version"] = (case_inputs(man, c, base, archived)[1].get("models") or {}).get("pdk_version")
     for c in not_run:  # declared, none dropped: a cell this run did not submit is listed as such, never graded
         cases.append({**c, "check": None, "klt_status": None, "report_loaded": False, "worker_observed": None, "fleet": None,

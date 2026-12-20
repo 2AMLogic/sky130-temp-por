@@ -865,7 +865,7 @@ class SubmitBatchTest(unittest.TestCase):
                 (run / "batch-set" / c["id"]).mkdir(parents=True)
                 (run / "batch-set" / c["id"] / "report.json").write_text(json.dumps({"status": "pass"}))
             done = subprocess.CompletedProcess([], 4, json.dumps(envelope), "")
-            with mock.patch.object(rd.subprocess, "run", return_value=done):
+            with unittest.mock.patch.object(rd.subprocess, "run", return_value=done):
                 res = rd.submit_batch([(c, *rd.case_inputs(man, c, base, archived)) for c in cases], run, 600, 4)
         self.assertEqual([r["exit"] for r in res], [0, 4])
         self.assertEqual([r["aggregate_exit"] for r in res], [4, 4])
@@ -888,7 +888,7 @@ class SubmitBatchTest(unittest.TestCase):
                 (run / "batch-set" / cid / "report.json").write_text(json.dumps({"status": "pass", "who": cid}))
                 members.append({"request": str(run / cid / f"{cid}.request.json"), "exit_code": code[cid], "report": str(run / "batch-set" / cid / "report.json")})
             done = subprocess.CompletedProcess([], 4, json.dumps({"requests": members}), "")
-            with mock.patch.object(rd.subprocess, "run", return_value=done):
+            with unittest.mock.patch.object(rd.subprocess, "run", return_value=done):
                 res = rd.submit_batch([(c, *rd.case_inputs(man, c, base, archived)) for c in (short, long_)], run, 600, 4)
             who = {c["id"]: (json.loads((run / c["id"] / "report.json").read_text()).get("who") if (run / c["id"] / "report.json").is_file() else None)
                    for c in (short, long_)}
@@ -923,7 +923,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
         import subprocess
         from unittest import mock
         inputs = [(c, *rd.case_inputs(self.man, c, self.base, self.archived)) for c in self.cases]
-        with mock.patch.object(rd.subprocess, "run", side_effect=side_effect, return_value=completed):
+        with unittest.mock.patch.object(rd.subprocess, "run", side_effect=side_effect, return_value=completed):
             return rd.submit_batch(inputs, self.run, 600, 4)
 
     def test_a_preflight_refusal_is_recorded_as_nothing_submitted(self):
@@ -1060,7 +1060,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
         res = self.go(completed=subprocess.CompletedProcess([], 1, json.dumps({"requests": members}), ""))
         self.assertEqual(res[1]["submission"], "accepted")
         self.assertIn("klt-sim-9", res[1]["submission_note"])
-        self.assertEqual(res[0]["submission"], "refused")
+        self.assertEqual(res[0]["submission"], "unknown")
         c = {"id": res[1]["id"], "outcome": "x", "report_loaded": False}
         rd.apply_submission(c, res[1])
         self.assertEqual(c["submission"]["job_ids"], ["klt-sim-9"])
@@ -1091,6 +1091,49 @@ class SubmitBatchFailureTest(unittest.TestCase):
         reason = rd.nr_reason(cases, f["not_run"])
         self.assertIn("batch_no_capacity (1: d)", reason)
         self.assertIn("(1: e)", reason)
+
+    def test_an_uncoded_member_error_is_unknown_not_refused_and_keeps_its_diagnostic(self):
+        import subprocess
+        mk = lambda c, err: {"request": str(self.run / c["id"] / f"{c['id']}.request.json"), "status": "error", "job_id": None,
+                             "job_ids": [], "report": None, "error": err}
+        members = [mk(self.cases[0], {"message": "client timed out waiting for the acknowledgement"})] + \
+                  [mk(c, {"code": "batch_no_capacity", "message": "x"}) for c in self.cases[1:]]
+        res = self.go(completed=subprocess.CompletedProcess([], 1, json.dumps({"requests": members}), ""))
+        self.assertEqual([r["submission"] for r in res], ["unknown", "refused", "refused"])
+        self.assertIn("no refusal code", res[0]["submission_note"])
+        self.assertIn("timed out", res[0]["submission_note"])
+        cases, f = self._through_record(res)
+        self.assertTrue(cases[0]["outcome"].startswith("SUBMISSION UNKNOWN"))
+        self.assertEqual((f["submitted"], f["submission_unknown"], len(f["not_run"])), (0, [cases[0]["id"]], 2))
+
+    def test_no_receipt_is_an_unknown_submission_never_a_submitted_one(self):
+        cases = [{"id": c["id"], "outcome": "NOT SUBMITTED / no report", "report_loaded": False} for c in self.cases]
+        for c in cases:
+            rd.apply_submission(c, {})
+        f = rd.run_facts(cases)
+        self.assertEqual((f["submitted"], len(f["submission_unknown"])), (0, len(cases)))
+        self.assertTrue(all(c["outcome"].startswith("SUBMISSION UNKNOWN") for c in cases))
+
+    def test_recover_receipts_reads_the_manifest_an_interrupted_driver_left(self):
+        man = {"v": 1}
+        out = self.run / "batch-set"
+        self._entries(out, {0: {"status": "running", "job_ids": ["klt-sim-9"]}})
+        with unittest.mock.patch.object(rd, "case_backend", return_value="batch"):
+            got = rd.recover_receipts(man, self.cases, self.run, {})
+        by = {r["id"]: r for r in got}
+        self.assertEqual([by[c["id"]]["submission"] for c in self.cases], ["accepted", "unknown", "unknown"])
+        self.assertIn("klt-sim-9", by[self.cases[0]["id"]]["submission_note"])
+        with unittest.mock.patch.object(rd, "case_backend", return_value="batch"):
+            kept = rd.recover_receipts(man, self.cases, self.run, {"run_results": [{"id": self.cases[0]["id"], "submission": "refused"}]})
+        self.assertEqual(next(r for r in kept if r["id"] == self.cases[0]["id"])["submission"], "refused")
+
+    def test_the_latest_committed_record_renders_byte_for_byte_from_its_twin(self):
+        twin = sorted((Path(rd.__file__).parent / "records").glob("*-release-delay-diagnosis.json"))[-1]
+        self.assertEqual(rd.render_md(json.loads(twin.read_text())), twin.with_suffix(".md").read_text())
+
+    def test_nr_reason_does_not_repeat_ids_when_one_reason_covers_all(self):
+        cases = [{"id": "a", "outcome": "NOT RUN (x)"}, {"id": "b", "outcome": "NOT RUN (y)"}]
+        self.assertEqual(rd.nr_reason(cases, ["a", "b"]), "the fleet cannot supply their PDK pin and/or engine")
 
     def test_a_timeout_with_no_manifest_is_all_unknown(self):
         import subprocess
@@ -1327,7 +1370,7 @@ class RenderTest(unittest.TestCase):
             wf.write_text("garbage\n")
             report = {"status": "pass", "environment": {}, "corners": [{"status": "pass", "artifacts": {"waveform": str(wf)}, "measurements": []}]}
             case = {"id": "repeat__new__ng47__base"}
-            with mock.patch.object(rd.sim_common, "load_request_report", return_value=(report, None)), \
+            with unittest.mock.patch.object(rd.sim_common, "load_request_report", return_value=(report, None)), \
                     mock.patch.object(rd.rc, "load_wave", side_effect=ValueError("malformed waveform row 3022: expected 17 values, got 16")):
                 rec = rd.load_case(case, tmp, man, tmp, False)
         self.assertIsNone(rec["check"])
