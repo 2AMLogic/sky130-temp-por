@@ -439,9 +439,13 @@ equal to the archived deck's), on klt 0.10.0 / ngspice-47.
 No corner changed status or half-rate-guard grade, and no corner's
 old-to-new delta approaches the campaign's one stated tolerance (the 10 mV
 half-rate guard): the largest is 1.75 mV of VPOR-down at ss/27 C on the
-post-layout real-bias record. VPOR-up is unchanged everywhere (within
-3.2e-9 V); what moves is VPOR-down, and only on the real-`bias_core`
-variants, whose VREF and BIAS_OK path shows floating-point-level differences
+post-layout real-bias record. VPOR-up is unchanged to within 3.2e-9 V at
+100 V/s (the primary rate) and within 1.88e-7 V at 50 V/s (the half-rate
+guard; the largest is real-bias-core `tt_-40c`, 2.695486172867621 V ->
+2.6954859849224957 V). The three ideal-bias records reproduce their
+predecessors at every extracted edge except one VPOR-down edge, post-layout
+`sf_-40c` at 100 V/s (2.3e-14 V). What moves beyond that is VPOR-down, and
+only on the real-`bias_core` variants, whose VREF and BIAS_OK path shows floating-point-level differences
 (end-of-sweep `v(vref)` within 5e-11 to 2.6e-8 V) between ngspice-46 /
 `c6d73a35` and ngspice-47 / `f6eeac7`. Three binding-corner labels moved,
 each where two corners sat within 0.3 mV of each other: real-bias-core

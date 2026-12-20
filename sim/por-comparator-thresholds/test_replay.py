@@ -39,6 +39,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -273,6 +274,18 @@ class ReplayRequestTest(unittest.TestCase):
         self.assertEqual(eq["changed_keys"], ["analysis", "batch"])
         self.assertEqual(m.request_equivalence(OLD_REQ, {})["changed_keys"], sorted(OLD_REQ))
 
+    def test_equivalence_compares_batch_fields_by_membership_not_list_order(self):
+        # sorted(["bucket", "runner_version_check"]) <= ["capacity_wait_s"] is True lexicographically, which is not membership
+        for fields in (["bucket"], ["runner_version_check"], ["bucket", "runner_version_check"], ["bucket", "capacity_wait_s"]):
+            with self.subTest(fields):
+                other = m.replay_request(OLD_REQ, 600.0)
+                for f in fields:
+                    if f != "capacity_wait_s":
+                        other["batch"][f] = "changed"
+                eq = m.request_equivalence(OLD_REQ, other)
+                self.assertEqual(eq["batch_fields_changed"], sorted(set(fields) | {"capacity_wait_s"}))
+                self.assertFalse(eq["simulation_inputs_identical"])
+
 
 # --------------------------------------------------------------------------
 # the comparison is computed, never asserted
@@ -400,8 +413,9 @@ class RenderTest(unittest.TestCase):
         self.assertIn("reported no PDK stamp (verdict: " + sim_common.fleet_pin_state("not-reported") + ")", text)
         self.assertIn("reported PDK `open_pdks " + COMMIT + "` (verdict: " + sim_common.fleet_pin_state("match") + ")", text)
         self.assertIn("delta -1 mV; the sign is unchanged.", text)
-        self.assertIn(sim_common.PIN_COMMIT_LIMIT, text)
-        self.assertIn("2 of 2 fleet jobs answered `match`", text)
+        self.assertIn(sim_common.PIN_COMMIT_LIMIT_RUNNER_HASH, text)  # the fixture's runners report their own library hash
+        self.assertIn("2 of 2 fleet jobs reported the runner's own hash of the model library it loaded", text)
+        self.assertIn("klt's runner-vs-client library comparison was reported on 2 of 2 fleet jobs: `match`", text)
         self.assertIn("- **Provenance, model library**: the model library file (`sky130.lib.spice`) the two submitting clients resolved is "
                       f"byte-identical (sha256 `{LIB}` in both records' klt reports); this record's runners' library sha256 equals the client's", text)
         self.assertIn("- **Supersedes**: 20261009-054322-10d3e9f-ideal-bias", text)
@@ -430,12 +444,42 @@ class RenderTest(unittest.TestCase):
         self.assertIn("`tt_-40c` VPOR-up +45.00 mV, hysteresis +45.00 mV -- outside the stated tolerance; a follow-up is required", text)
         self.assertIn("`ss_-40c` OK -> RATE-DEPENDENT (not graded as a quasi-static result)", text)
 
-    def test_the_fleet_evidence_tail_is_the_honest_negative_without_a_matching_library_check(self):
+    def test_the_fleet_evidence_tail_is_the_honest_negative_without_runner_library_evidence(self):
         doc = self.doc()
+        for q in doc["requests"]:
+            q["models_lib_sha256_runner"] = None
         doc["requests"][1]["models_lib_comparison"] = {"status": "not_comparable", "reason": "runner_hash_unavailable"}
+        doc["requests"][0]["models_lib_comparison"] = {}
         text = m.render_md(doc)
-        self.assertIn("this record has no evidence on the runner's model library itself", text)
-        self.assertNotIn("answered `match`", text)
+        self.assertIn(sim_common.PIN_COMMIT_LIMIT, text)
+        self.assertNotIn(sim_common.PIN_COMMIT_LIMIT_RUNNER_HASH, text)
+        self.assertIn("no fleet job reported a runner-side hash of the model library (0 of 2)", text)
+        self.assertIn("`not_comparable`", text)
+
+    def test_runner_side_library_evidence_is_rendered_from_the_requests_that_carry_it(self):
+        doc = self.doc()
+        self.assertTrue(all(q["models_lib_sha256_runner"] for q in doc["requests"]))
+        text = m.render_md(doc)
+        self.assertIn("2 of 2 fleet jobs reported the runner's own hash of the model library it loaded", text)
+        self.assertNotIn("the only model-library hash a klt report carries", text)
+        doc["requests"][1]["models_lib_sha256_runner"] = None
+        self.assertIn("1 of 2 fleet jobs reported the runner's own hash", m.render_md(doc))
+
+    def test_a_predecessor_without_reports_keeps_its_own_runner_stamps_from_its_requests(self):
+        # a record minted since #678 keeps its raw reports in the artifact store (no committed report) but its
+        # requests state each executed runner stamp and client library hash: a replay of it must not lose them
+        old = old_record()
+        old["requests"] = [{"tag": t, "runner_pdk": {"stamp_text": f"open_pdks {COMMIT}"}, "models_lib_sha256_client": LIB}
+                           for t in ("r100", "r50")]
+        p, _ = run_comparison(FAITHFUL, old=old, old_reports=None)
+        self.assertEqual(p["predecessor_fleet"]["fleet_matches_pin"], "match")
+        self.assertEqual(p["predecessor_fleet"]["fleet_pdk_reporting"], 2)
+        self.assertEqual(p["provenance"]["models_lib"]["predecessor_client_sha256"], [LIB])
+        doc = self.doc(old=old, old_reports=None)
+        text = m.render_md(doc)
+        self.assertIn("derived from the executed runner stamps in `", text)
+        self.assertNotIn("committed no per-job klt report", text)
+        self.assertNotIn("derived from the per-job reports committed under", text)
 
     def test_a_differing_or_missing_library_hash_is_stated_not_glossed(self):
         text = m.render_md(self.doc(old_reports=[old_report(lib="a" * 64)] * 2))
@@ -540,6 +584,22 @@ class CliTest(unittest.TestCase):
         for extra in ({"axis": "passive-skew"}, {"variant": ["ideal-bias"]}, {"mc_seed": 1}):
             with self.subTest(extra), self.assertRaises(SystemExit):
                 m.replay_of_run(argparse.Namespace(**{**base, **extra}), man)
+
+    def test_a_retry_is_bound_to_the_run_it_retries(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        base = dict(retry_failed=True, run_id="r", axis="main", variant=None, mc_process=None, mc_seed=None)
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(m, "BUILD", Path(td)):
+            (Path(td) / "r").mkdir()
+            (Path(td) / "r" / "run.json").write_text(json.dumps({"replay_of": OCTOBER[0]}))
+            with self.assertRaises(SystemExit) as ctx:
+                m.replay_of_run(argparse.Namespace(**base, replay_record=OCTOBER[1]), man)
+            self.assertIn(OCTOBER[0], str(ctx.exception))
+            for rr in (None, OCTOBER[0]):
+                old, units = m.replay_of_run(argparse.Namespace(**base, replay_record=rr), man)
+                self.assertEqual(old["record_id"], OCTOBER[0])
+            (Path(td) / "r" / "run.json").write_text(json.dumps({}))
+            with self.assertRaises(SystemExit):
+                m.replay_of_run(argparse.Namespace(**base, replay_record=OCTOBER[0]), man)
 
     def test_an_ordinary_run_has_no_predecessor(self):
         man = sim_common.load_manifest(m.MANIFEST)

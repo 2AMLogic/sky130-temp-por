@@ -384,7 +384,7 @@ def request_equivalence(before: dict, after: dict) -> dict:
     batch_changed = sorted(k for k in set(bb) | set(ab) if bb.get(k) != ab.get(k))
     return {"changed_keys": changed, "batch_fields_changed": batch_changed,
             "capacity_wait_s": [bb.get("capacity_wait_s"), ab.get("capacity_wait_s")],
-            "simulation_inputs_identical": changed == [] or (changed == ["batch"] and batch_changed <= ["capacity_wait_s"])}
+            "simulation_inputs_identical": changed == [] or (changed == ["batch"] and set(batch_changed) <= {"capacity_wait_s"})}
 
 
 def submit_replay(variant: str, rate: float, unit: dict, predecessor_id: str, run_dir: Path, capacity_wait_s: float) -> dict:
@@ -406,8 +406,14 @@ def replay_meta(old: dict, units: list[dict]) -> dict:
 def replay_of_run(args, man: dict) -> tuple[dict, list[dict]] | tuple[None, None]:
     """(predecessor record, replay units) of `run --replay-record`, or (None, None) for an ordinary run."""
     record_id = args.replay_record
-    if not record_id and args.retry_failed and args.run_id and (BUILD / args.run_id / "run.json").is_file():
-        record_id = json.loads((BUILD / args.run_id / "run.json").read_text()).get("replay_of")  # a retry keeps the run's own decks
+    if args.retry_failed and args.run_id and (BUILD / args.run_id / "run.json").is_file():
+        run_of = json.loads((BUILD / args.run_id / "run.json").read_text()).get("replay_of")  # a retry keeps the run's own decks
+        if record_id and run_of and record_id != run_of:
+            raise SystemExit(f"--replay-record {record_id}: run {args.run_id} is a replay of {run_of}, and a retry re-submits that "
+                             "run's own decks only; retry it without --replay-record or with the same record")
+        if record_id and not run_of:
+            raise SystemExit(f"--replay-record {record_id}: run {args.run_id} is not a replay, and a retry cannot turn it into one")
+        record_id = record_id or run_of
     if not record_id:
         return None, None
     if args.axis != "main" or args.variant or args.mc_process or args.mc_seed is not None:
@@ -526,7 +532,7 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
             out.add((r.get("environment") or {}).get("models_lib_sha256"))
         return sorted(out - {None, ""})
 
-    old_lib = old_client_libs(old_reports)
+    old_lib = old_client_libs(old_reports) or lib_hashes(old.get("requests"), "models_lib_sha256_client")
     new_client = lib_hashes(new["requests"], "models_lib_sha256_client")
     new_runner = lib_hashes(new["requests"], "models_lib_sha256_runner")
     provenance = {
@@ -538,8 +544,14 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
                        "successor_runner_equals_client": bool(new_client and new_runner and new_client == new_runner)},
         "tools": {k: {"old": ot_.get(k), "new": nt_.get(k)} for k in TOOL_KEYS},
     }
-    old_fleet = (sim_common.fleet_pdk_fields([sim_common.runner_pdk(rep) for rep in old_reports], pin)
-                 if old_reports is not None else None)
+    if old_reports is not None:
+        old_fleet = sim_common.fleet_pdk_fields([sim_common.runner_pdk(rep) for rep in old_reports], pin) | {"source": "reports"}
+    elif any("runner_pdk" in q for q in old.get("requests") or []):
+        # a record minted since issue #678 keeps its raw reports in the artifact store but states each executed
+        # runner stamp in its own requests: reduce those with the same reader, so a replay of a replay keeps them
+        old_fleet = sim_common.fleet_pdk_fields([q.get("runner_pdk") for q in old["requests"]], pin) | {"source": "requests"}
+    else:
+        old_fleet = None
     return {
         "record_id": old["record_id"],
         "deck_source": "archived snapshot replayed byte-for-byte; the live testbench and DUT exports were not netlisted",
@@ -581,27 +593,30 @@ def predecessor_reports(old: dict) -> list[dict] | None:
     return reports
 
 
-def fleet_evidence_tail(rec: dict) -> str:
-    """This record's evidence on the runner's model library itself: the `models_lib_comparison`
-    each executing runner answered (klt's sha256 check of the library it loaded against the
-    submitting client's), or the honest negative when no runner answered `match`."""
-    statuses = [(q.get("models_lib_comparison") or {}).get("status") for q in rec["requests"]]
-    answered = [s for s in statuses if s]
-    if answered and all(s == "match" for s in answered):
-        return (f"{len(answered)} of {len(statuses)} fleet jobs answered `match` in the runner's own `models_lib_comparison` "
-                "of the model library it loaded against the submitting client's (recorded per request), which is this record's "
-                "evidence on the library itself")
-    return "this record has no evidence on the runner's model library itself"
+def fleet_models_lib_fields(rec: dict) -> dict:
+    """The runner-side model-library coverage of a record, counted from its per-request fields
+    (`models_lib_comparison`, `models_lib_sha256_runner`) in the shape `sim_common.fleet_models_lib_evidence()` reads."""
+    reqs = rec["requests"]
+    comparisons = [q.get("models_lib_comparison") or {} for q in reqs]
+    return {"fleet_models_lib_jobs": len(reqs),
+            "fleet_models_lib_reporting": sum(1 for c in comparisons if c.get("status")),
+            "fleet_models_lib_comparison": sim_common.joined_versions(comparisons, "status"),
+            "fleet_runner_models_lib_hash_reporting": sum(1 for q in reqs if q.get("models_lib_sha256_runner"))}
 
 
 def render_fleet_pdk(rec: dict) -> list[str]:
-    """The fleet-PDK sentence of a record whose `pdk` block carries the fleet half (records since issue #678)."""
+    """The fleet-PDK sentence of a record whose `pdk` block carries the fleet half (records since issue #678).
+
+    The evidence tail and the commit-comparison hand-off are both derived from the runner-side hash and comparison
+    each request carries, so a record whose runners reported their own library hash is not rendered as having only
+    the client's."""
     pdk = rec["pdk"]
     if "fleet_matches_pin" not in pdk:
         return []
     fleet = {k: pdk[k] for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")}
+    fleet |= fleet_models_lib_fields(rec)
     return ["## Fleet PDK provenance (the machines that executed this grid)",
-            f"- {sim_common.fleet_pdk_sentence(fleet, fleet_evidence_tail(rec))}", ""]
+            f"- {sim_common.fleet_pdk_sentence(fleet, sim_common.fleet_models_lib_evidence(fleet))}", ""]
 
 
 def _mv(x) -> str:
@@ -700,7 +715,9 @@ def render_predecessor(rec: dict) -> list[str]:
     pf = p["predecessor_fleet"]
     if pf:
         pf_line = (sim_common.fleet_pdk_clause(pf["fleet_pdk"], pf["fleet_matches_pin"])
-                   + f", derived from the per-job reports committed under `sim/{SLUG}/corners/{rid}/`")
+                   + (f", derived from the executed runner stamps in `{rid}`'s own per-request records"
+                      if pf.get("source") == "requests" else
+                      f", derived from the per-job reports committed under `sim/{SLUG}/corners/{rid}/`"))
     else:
         pf_line = (f"`{rid}` committed no per-job klt report to derive a runner stamp from; its client-resolved pin is all "
                    "its record states")
