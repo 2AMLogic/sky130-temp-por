@@ -240,6 +240,13 @@ def parse_waveform_vectors(text):
     return out
 
 
+def vectors_for(scenario, wavevec):
+    """The vectors to request for one scenario's deck: `v(en)` exists only where the DUT enable is its own node
+    (EN-delayed); the EN-high deck ties the enable straight to VDD, so asking for it makes klt report
+    `waveform_vectors_missing` and return no waveform at all.  The graded signals are never dropped."""
+    return [n for n in wavevec if not (n == "v(en)" and scenario == "en-high")]
+
+
 def build_request(backend, corners=None, timeout=3000, capacity_wait_s=0, waveform_vectors=None):
     p, t, v = (corners or (PROCS, TEMPS, SUPPLIES))
     req = sim_common.base_request(
@@ -293,9 +300,9 @@ def cmd_run(args):
         # overwriting it, so a --resume keeps the refusal that made the resume necessary
         res = sim_common.submit_prepared(
             d, build_netlist(s, v, dut),
-            build_request("batch", capacity_wait_s=args.wait_for_capacity, waveform_vectors=wavevec),
+            build_request("batch", capacity_wait_s=args.wait_for_capacity, waveform_vectors=vectors_for(s, wavevec)),
             f"{name}: 45 points -> batch fleet", name)
-        return {"combo": name, **res, "waveform_vectors": wavevec}
+        return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec)}
 
     results = sim_common.fan_out(one, combos, args.jobs, label=lambda sv: f"{sv[0]}__{sv[1]}", tag="combo")
     cur["submit_results"] = results
@@ -334,7 +341,7 @@ def cmd_probe(args):
         d = run_dir / "probe" / f"{scen}__{variant}__{cid}"
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(build_netlist(scen, variant, dut))
-        req = build_request("local", ([p], [t], [v]), waveform_vectors=wavevec)
+        req = build_request("local", ([p], [t], [v]), waveform_vectors=vectors_for(scen, wavevec))
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
         say(f"[probe] local single corner {scen} {variant} {cid}")
         pr = sim_common.run_local_probe(d)
@@ -472,6 +479,7 @@ def load_results(run_dir, reuse=None):
                         if not wave or not Path(wave).is_file():
                             raise OSError(f"no waveform artifact (klt status {c.get('status')}, raw {art.get('raw_bytes')} bytes)")
                         w = sim_common.load_wave(wave)
+                        ent.setdefault("wave_columns", {})[cid] = sorted(n for n in w if n != "time")
                         g = grade_wave(w, scen, var)
                     except (ValueError, OSError, KeyError, TypeError) as err:
                         g = {"status": "nonconverged", "reason": f"waveform unreadable: {err}"}
@@ -774,6 +782,13 @@ def submitted_waveform_vectors(meta, run_dir=None):
     return out
 
 
+def bounded_by_evidence(ent, requested):
+    """True when the combo's collected waveforms prove a bounded export: at least one was read and none carries a
+    column outside `requested` (and `time`).  A combo with nothing collected makes no export claim."""
+    cols = (ent or {}).get("wave_columns") or {}
+    return bool(cols) and all(set(c) <= set(requested) for c in cols.values())
+
+
 def reused_deck(reuse, combo, deck):
     """The deck a reused combo ran: the reused record's own committed snapshot deck, copied forward unchanged.
 
@@ -852,6 +867,9 @@ def cmd_record(args):
     res = load_results(run_dir, reuse)
     # a bounded export is a claim about a combo this record collected; a combo whose grades were reused has no waveform here
     wavevec = {c: v for c, v in submitted_waveform_vectors(meta, run_dir).items() if not res.get(c, {}).get("reused_from")}
+    # the request is only what was asked for: a runner that ignores `options.waveform_vectors` returns the full export,
+    # so a combo counts as bounded only when every waveform actually collected carries no column beyond the request
+    wavevec = {c: v for c, v in wavevec.items() if bounded_by_evidence(res.get(c, {}), v)}
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d-%H%M%S}-{git['sha']}"
     rec_dir = SIM_DIR / SLUG

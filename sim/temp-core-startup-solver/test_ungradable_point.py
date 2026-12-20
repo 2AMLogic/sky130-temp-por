@@ -149,12 +149,16 @@ GAP_COMBOS = ["en-delayed__trtol7", "en-delayed__reltol2e-4"]
 PIN = "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"  # the open_pdks commit REUSE's runners stamped
 
 
-def wave_doc(n=25, ptat=1.4, isup=7e-06):
+def wave_doc(n=25, ptat=1.4, isup=7e-06, extra=()):
     """A passing waveform of `n` samples over 0..tstop (i(bvdd) is signed so that `isup = -i(bvdd)`)."""
     t = [rss.TSTOP * i / (n - 1) for i in range(n)]
     doc = {"variables": [{"name": "time"}, {"name": "v(ptat)"}, {"name": "v(ctat)"}, {"name": "v(xdut.na)"}, {"name": "v(xdut.nb)"},
                          {"name": "i(bvdd)"}, {"name": "v(bias_ok)"}],
            "points": [[x, ptat, 0.66, 0.66, 0.66, -isup, 3.3] for x in t]}
+    for name in extra:  # columns a runner that ignored `options.waveform_vectors` would also have exported
+        doc["variables"].append({"name": name})
+        for row in doc["points"]:
+            row.append(0.0)
     return doc
 
 
@@ -190,6 +194,32 @@ class BoundedWaveformVectorsTest(unittest.TestCase):
         self.assertNotIn("waveform_vectors", plain["options"])
         self.assertEqual(bounded["options"].pop("waveform_vectors"), rss.DEFAULT_WAVEFORM_VECTORS)
         self.assertEqual(plain, bounded)
+
+    def test_the_default_request_follows_the_scenario_deck(self):
+        # EN-high ties the DUT enable to VDD: no v(en) node exists, and asking for it voids the whole export
+        high, delayed = rss.vectors_for("en-high", rss.DEFAULT_WAVEFORM_VECTORS), rss.vectors_for("en-delayed", rss.DEFAULT_WAVEFORM_VECTORS)
+        self.assertNotIn("v(en)", high)
+        self.assertEqual(delayed, rss.DEFAULT_WAVEFORM_VECTORS)
+        self.assertTrue(set(rss.WAVE_SIGNALS) <= set(high))  # every graded signal stays
+        self.assertIn("VDD", [ln for ln in rss.build_netlist("en-high", "base").splitlines() if ln.startswith("XDUT")][0].split())
+        self.assertNotIn("v(en)", rss.build_request("local", waveform_vectors=high)["options"]["waveform_vectors"])
+
+    def test_a_run_requests_each_scenario_s_own_vectors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, rss.BUILD = rss.BUILD, Path(tmp)
+            self.addCleanup(setattr, rss, "BUILD", old)
+            args = mock.Mock(resume=False, run_id=None, dut_snapshot=None, allow_dirty=False, scenario=None,
+                             variant=["base"], jobs=1, wait_for_capacity=600, waveform_vectors="")
+            git = {"sha": "abc1234", "branch": "b", "dirty": False}
+            with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value=git), \
+                 mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "klt_version", return_value="x"), \
+                 mock.patch.object(rss.sim_common, "submit_prepared", return_value={"exit": 0, "status": "pass"}) as sub:
+                rss.cmd_run(args)
+            sent = {c.args[3].split(":")[0]: c.args[2]["options"]["waveform_vectors"] for c in sub.call_args_list}
+            self.assertNotIn("v(en)", sent["en-high__base"])
+            self.assertIn("v(en)", sent["en-delayed__base"])
+            self.assertEqual(rss.submitted_waveform_vectors(json.loads((next(rss.BUILD.iterdir()) / "run.json").read_text()))["en-high__base"],
+                             sent["en-high__base"])
 
     def test_a_run_records_the_vectors_per_submitted_combo(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -455,7 +485,7 @@ class RecordWithReuseTest(unittest.TestCase):
             self.addCleanup(setattr, rss, name, getattr(rss, name))
             setattr(rss, name, val)
 
-    def _run(self, wavevec):
+    def _run(self, wavevec, extra=()):
         run = self.build / "gap-run"
         run.mkdir(parents=True)
         _, info = rss.dut_from_snapshot("20261010-200708-47b96e5")
@@ -471,7 +501,7 @@ class RecordWithReuseTest(unittest.TestCase):
             for proc, ptat, isup in (("tt", 1.4, 7e-06), ("ss", 3.6, -2e-3)):
                 cid = f"{proc}_27c_3.30v"
                 w = d / f"{cid}.json"
-                rss.sim_common.write_wave_fixture(w, wave_doc(ptat=ptat, isup=isup))
+                rss.sim_common.write_wave_fixture(w, wave_doc(ptat=ptat, isup=isup, extra=extra))
                 corners.append({"process": proc, "temperature_c": 27, "supply_v": {"vset": 3.3}, "status": "pass",
                                 "artifacts": {"waveform": str(w), "raw_bytes": 1, "log": None, "deck": None}})
             (d / "report.json").write_text(json.dumps({"environment": {
@@ -583,6 +613,22 @@ class RecordWithReuseTest(unittest.TestCase):
         self.assertIn(f"`{first}`: `en-delayed__reltol2e-4` bounded to", md)
         self.assertNotIn("their waveforms were exported in full", md)
         self.assertEqual(rec["pdk"]["reused_fleet_pdk"]["by_origin"][REUSE]["fleet_pdk_reporting"], 9)
+
+    def test_a_runner_that_ignored_the_request_is_not_credited_with_a_bounded_export(self):
+        vec = list(rss.DEFAULT_WAVEFORM_VECTORS)
+        run = self._run(vec, extra=("i(ben)", "i(venr)"))  # asked for six+two vectors, got the full export back
+        rid = self._record(run)
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        self.assertEqual(rec["bounded_waveforms"]["combos"], {})
+        self.assertNotIn("waveform_vectors", rec["summary"][GAP_COMBOS[0]])
+        self.assertEqual(rec["bounded_waveforms"]["sampling"], {})
+
+    def test_evidence_decides_bounded_not_the_request(self):
+        req = ["v(vdd)", *rss.WAVE_SIGNALS]
+        self.assertTrue(rss.bounded_by_evidence({"wave_columns": {"a": sorted(rss.WAVE_SIGNALS), "b": sorted(req[:3] + req[3:])}}, req))
+        self.assertFalse(rss.bounded_by_evidence({"wave_columns": {"a": [*rss.WAVE_SIGNALS, "i(ben)"]}}, req))
+        self.assertFalse(rss.bounded_by_evidence({"wave_columns": {}}, req))  # nothing collected: no export claim
+        self.assertFalse(rss.bounded_by_evidence({}, req))
 
     def test_a_retried_timed_out_submission_still_records_and_keeps_the_bounded_combo(self):
         vec = list(rss.DEFAULT_WAVEFORM_VECTORS)
