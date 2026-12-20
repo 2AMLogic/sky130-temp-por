@@ -2118,6 +2118,12 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         saved = BUILD / args.run_id / "run.json" if args.run_id else None
         if saved is None or not saved.is_file():
             raise SystemExit("--add continues an assembled run directory: pass its --run-id")
+        # the run record is read, extended and published under one owner: a second `--add` would otherwise start from the
+        # same record and the later write would drop the split the earlier one added
+        try:
+            locks.enter_context(sim_common.run_lock(BUILD / args.run_id))
+        except sim_common.SubmitInFlight as err:
+            raise SystemExit(f"{args.run_id}: {err}; nothing was changed") from None
         existing = json.loads(saved.read_text())
     pred = json.loads(Path(args.from_record).read_text()) if args.from_record else None
     snap_dir = rc.REPO_ROOT / pred["links"]["netlist_snapshots"] if pred else None
@@ -2245,7 +2251,8 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         if not existing else None)
     run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse="allow" if existing else None)
     if not existing:
-        own_splits(run_dir)  # a run directory this command just reserved: no other writer can hold it yet
+        locks.enter_context(sim_common.run_lock(run_dir))  # just reserved: nothing else holds it yet
+        own_splits(run_dir)
     def fresh_of(m: dict) -> list:  # a committed record's `variants` lists its joined control columns too; a run.json's are fresh
         return list(m.get("fresh_variants") or []) if "fresh_variants" in m else list(m.get("variants") or [])
 
@@ -2268,7 +2275,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     meta.setdefault("hashes", {}).update({s["key"]: expected[s["key"]] for s in sources})
     meta["expected_hashes"] = {**(meta.get("expected_hashes") or {}), **expected}  # also the splits no job came back for yet
     (run_dir / "experiment.json").write_text(manifest_text)
-    (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+    sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
 
     def one(s: dict) -> dict:  # attach_submitted archives a dead attempt's report and stderr as attemptN/ before re-collecting
         d = run_dir / s["key"] / STATE / tag
@@ -2287,7 +2294,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         cur_ident = None  # the outcome this import left as the split's current one: it stands at its own place in the order
         cur_mark = d / CURRENT_MARK
         if cur_mark.is_file():
-            if (d / "report.json").is_file() or (d / "klt.stderr").is_file():
+            if any((d / n).is_file() for n in ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME)):  # a receipt alone is an outcome
                 cur_ident = cur_mark.read_text()
             else:
                 cur_mark.unlink()
@@ -2351,13 +2358,15 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
                 sim_common.say(f"[error] attach {s['key']} (job {s['job_id']}) raised: {err!r}")
                 return {"job_id": s["job_id"], "exit": None, "status": f"collection failed: {err!r}"}
         _, saved = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)  # the refusal this split now stands on
-        return {"job_id": None, "exit": None, "status": saved or sim_common.NOT_SUBMITTED,
+        # the same receipt-aware wording `analyze_state` gives the request: an attempted submission is never "not submitted"
+        status = sim_common.request_failure(d, saved)["outcome"] if saved else sim_common.NOT_SUBMITTED
+        return {"job_id": None, "exit": None, "status": status,
                 "refused": sim_common._error_code(d) == "batch_no_capacity"}  # only the fleet's own structured refusal is one
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")
     meta = json.loads((run_dir / "run.json").read_text())
     meta["assembled"]["results"].extend(results)
-    (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+    sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
     print(f"assembled run: {run_dir}")
     return 0
 

@@ -1615,6 +1615,67 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(self.fs_state("r")[0]["outcome"], req["outcome"])
         self.assertTrue(self.fs_state("r")[2][0].startswith(rs.sim_common.CLIENT_TIMEOUT))
 
+    def receipt_only_sibling(self, name):
+        """A sibling run whose trtol7/fs is a client timeout holding ONLY the client's record (no report, no stderr)."""
+        sib, d = self.timeout_sibling(name)
+        for n in ("report.json", "klt.stderr"):
+            (d / n).unlink()
+        shutil.rmtree(d / "attempt1")
+        (d / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 14400}))
+        return sib
+
+    def test_replaying_a_receipt_only_outcome_archives_nothing_more(self):
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        for outcome in ({"outcome": "client_timeout", "timeout_s": 14400}, {"outcome": "submitting"}, {"outcome": "returned", "exit": 1}):
+            with self.subTest(outcome=outcome):
+                sib = self.receipt_only_sibling("sib-r-" + outcome["outcome"])
+                tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+                (sib / "trtol7/split-fs/iq-total" / tag / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps(outcome))
+                run = "rr-" + outcome["outcome"]
+                self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-run", str(sib), *fs]), 0)
+                d = self.build / run / "trtol7/split-fs/iq-total" / tag
+                attempts = lambda: sorted(p.name for p in d.glob("attempt*"))
+                self.assertEqual(attempts(), [])
+                for _ in range(2):
+                    self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(sib), *fs]), 0)
+                    self.assertEqual(attempts(), [])  # the same receipt is one event, however often its source is read
+                # the collection history, the request and the summary name the same outcome
+                req = self.fs_state(run)[0]["outcome"]
+                self.assertFalse(req.startswith(rs.sim_common.NOT_SUBMITTED), req)
+                standing = [r for r in self.meta(run)["assembled"]["results"] if r.get("split") == "trtol7/split-fs"]
+                self.assertTrue(standing and all(r["status"] == req for r in standing), (standing, req))
+                self.assertIn(req[:60], "\n".join(rs.recovery_lines({"assembled": self.meta(run)["assembled"]})))
+
+    def test_concurrent_additions_to_one_run_are_never_lost(self):
+        key_ff, key_fs = "baseline/split-ff", "trtol7/split-fs"
+        self.assertEqual(rs.main(["assemble", "--run-id", "cc", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "ff"]), 0)
+        add = lambda v, p: ["assemble", "--add", "--run-id", "cc", "--from-record", str(self.pred_path), "--variant", v, "--process", p]
+        run_json = self.build / "cc" / "run.json"
+        before = run_json.read_text()
+        with rs.sim_common.run_lock(self.build / "cc"):  # another writer owns the run record from its read to its publication
+            with self.assertRaisesRegex(SystemExit, "another process is submitting or collecting.*nothing was changed"):
+                rs.main(add("trtol7", "fs"))
+        self.assertEqual(run_json.read_text(), before)
+        real_open = rs.sim_common.open_run
+        refused = []
+        def interleaved(*a, **kw):  # a second writer arrives while the first is between its read and its write
+            out = real_open(*a, **kw)
+            if not refused:
+                with self.assertRaises(SystemExit) as cm:
+                    rs.main(add("baseline", "fs"))
+                refused.append(str(cm.exception))
+            return out
+        with patch.object(rs.sim_common, "open_run", side_effect=interleaved):
+            self.assertEqual(rs.main(add("trtol7", "fs")), 0)
+        self.assertTrue(refused and "nothing was changed" in refused[0], refused)
+        self.assertEqual(rs.main(add("baseline", "fs")), 0)  # the refused one retries once the first has published
+        meta = self.meta("cc")
+        for k in (key_ff, key_fs, "baseline/split-fs"):
+            self.assertIn(k, meta["assembled"]["jobs"])
+            self.assertIn(k, meta["hashes"])
+        self.assertEqual(sorted(r["split"] for r in meta["assembled"]["results"] if r.get("split")),
+                         sorted(["baseline/split-ff", key_fs, "baseline/split-fs"]))
+
     def test_a_missing_file_in_an_unselected_split_does_not_block_recovering_a_selected_one(self):
         key = "trtol7/split-fs"
         sib = self.sibling("sib-sel", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-selected")
