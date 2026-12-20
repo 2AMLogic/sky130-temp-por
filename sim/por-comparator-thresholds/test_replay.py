@@ -662,6 +662,7 @@ class CliTest(unittest.TestCase):
                     mock.patch.object(m.cr, "resolve_pdk", return_value={}), mock.patch.object(m.cr, "load_pin", return_value={}), \
                     mock.patch.object(m.cr, "git_state", return_value={"sha": "abc", "dirty": False}), \
                     mock.patch.object(m.sim_common, "refuse_unsubmittable"), mock.patch.object(m.sim_common, "fan_out", side_effect=interrupted), \
+                    mock.patch.object(m.sim_common, "klt_version", return_value="0.0.0-test"), \
                     self.assertRaises(KeyboardInterrupt):
                 m.cmd_run(args)
             # the retry now finds the run's own predecessor, even though no rate completed
