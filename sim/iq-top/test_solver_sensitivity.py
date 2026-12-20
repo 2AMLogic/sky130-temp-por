@@ -13,6 +13,7 @@ Run: python3 -I sim/iq-top/test_solver_sensitivity.py
 from __future__ import annotations
 
 import copy
+import argparse
 import json
 import sys
 import tempfile
@@ -202,6 +203,14 @@ class SplitCampaign(unittest.TestCase):
     def run_campaign(self, *flags):
         self.assertEqual(rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", *flags]), 0)
 
+    def test_a_rejected_dut_hash_does_not_reserve_the_run_id(self):
+        with self.assertRaises(SystemExit):
+            rs.main(["run", "--run-id", "pair", "--allow-dirty", "--dut-sha256", "0" * 64])
+        self.assertFalse(self.rd.exists())  # nothing was reserved or submitted
+        self.submit.assert_not_called()
+        self.run_campaign("--variant", "baseline", "--dut-sha256", rs.sha256(rc.DUT_NETLIST.read_text()))  # same ID now works
+        self.assertTrue(self.meta_path.is_file())
+
     def start_pair(self, split=True):
         self.run_campaign("--variant", "baseline", "--variant", "trap50", *(["--split-process"] if split else []))
         self.submit.reset_mock()
@@ -209,6 +218,50 @@ class SplitCampaign(unittest.TestCase):
     def record(self, *flags):
         self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test", *flags]), 0)
         return json.loads(next((self.root / "records").glob("*.json")).read_text())
+
+    def test_retry_defaults_to_the_recorded_historical_dut(self):
+        self.run_campaign("--variant", "baseline", "--split-process", "--dut-revision", "df85523")
+        self.submit.reset_mock()
+        (self.rd / "baseline/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")  # no --dut-revision: the run's own is used
+        self.submit.assert_called_once()
+        self.assertEqual(self.submit.call_args.args[0], "baseline/split-fs/iq-total")
+        with self.assertRaisesRegex(SystemExit, "differs|not the expected"):  # a mismatching hash is still refused
+            rs.main(["run", "--run-id", "pair", "--allow-dirty", "--retry-failed", "--dut-sha256", "0" * 64])
+
+    def test_record_claims_solver_equivalence_only_from_matching_settings(self):
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        self.run_campaign("--variant", "trap50", "--dut-revision", "df85523")
+        rec = self.record("--supersedes", pred)
+        text = json.dumps(rec) + rs.render_md(rec)
+        self.assertNotIn("the same solver settings", text)
+        self.assertIn("`trap50` (", text)
+        self.assertIn("has no counterpart in it", text)
+        self.assertIn("variants it ran: baseline, reltol2e-4, trtol7", text)
+        self.assertIn("differs from the one run here", text)  # df85523 is not the working tree's DUT
+        self.assertNotIn("fleet ngspice ngspice-46 ->", text)  # no runner version recorded here: not a change
+        self.assertIn("not comparable, evidence missing from a record: fleet ngspice", text)
+
+    def test_settings_claim_distinguishes_same_different_and_unreadable(self):
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        opts = {"baseline": None, "trtol7": "method=gear trtol=7", "reltol2e-4": "method=gear trtol=7"}
+        claim = rs.solver_settings_claim(pred, list(opts), opts, rs.sens(MAN))
+        self.assertIn("`baseline` (method=gear trtol=50) has the same effective options as its `baseline`", claim)
+        self.assertIn("`trtol7` (method=gear trtol=7) has the same effective options", claim)
+        self.assertIn("`reltol2e-4` (method=gear trtol=7) differs from its `reltol2e-4` (method=gear trtol=50 reltol=2e-4)", claim)
+        self.assertIn("could not be compared", rs.solver_settings_claim("no-such-record", ["baseline"], {}))
+        # an inherited baseline is resolved from the recorded testbench line: a changed line is a difference,
+        # and no recorded line is "not compared", never "the same"
+        trap = {**rs.sens(MAN), "options_line_in_testbench": ".options method=trap trtol=50"}
+        self.assertIn("`baseline` (method=trap trtol=50) differs from its `baseline` (method=gear trtol=50)",
+                      rs.solver_settings_claim(pred, ["baseline"], {"baseline": None}, trap))
+        none = rs.solver_settings_claim(pred, ["baseline"], {"baseline": None}, {})
+        self.assertIn("could not be compared with its `baseline`", none)
+        self.assertNotIn("same effective options", none)
+        self.assertEqual(rs.solver_settings_claim(None, ["baseline"], {}), "")
+        same = {"sha256": rs.sha256(rc.DUT_NETLIST.read_text())}
+        self.assertIn("equals the working tree's current export", rs.working_tree_dut_claim(same))
+        self.assertIn("unknown", rs.working_tree_dut_claim({}))
 
     def test_general_retry_recovers_one_split_from_a_later_revision(self):
         self.start_pair()
@@ -323,7 +376,7 @@ class SplitCampaign(unittest.TestCase):
         original = self.meta_path.read_bytes()
         dut = self.root / "changed.spice"
         dut.write_text(rc.DUT_NETLIST.read_text() + "\nrload VDD VSS 33Meg\n")
-        with patch.object(rc, "DUT_NETLIST", dut), self.assertRaisesRegex(SystemExit, "DUT"):
+        with patch.object(rc, "DUT_NETLIST", dut), self.assertRaisesRegex(SystemExit, "DUT|hashes to"):
             self.run_campaign("--retry-failed")
         self.head.return_value = original_head() + "\nrload VDD VSS 33Meg\n"
         with self.assertRaisesRegex(SystemExit, "deck"):
@@ -1079,6 +1132,167 @@ class LandingAccounting(unittest.TestCase):
         control_md = md.split("## Failure onset")[0]
         self.assertIn(f"- Same-deck control (deck sha256 `deck`): fresh `baseline` vs `{fresh[1]}` has NOT identical `ok` sets (24 vs 24;", control_md)
         self.assertIn("| baseline | 9 | 0 | 15 | 24 | 45 |", control_md)
+
+
+class HistoricalDut(unittest.TestCase):
+    """`--dut-revision` (issue #679): the circuit held at the superseded record's own revision."""
+
+    E12 = next((rc.HERE / "netlist-snapshots").glob("20261011-073715-9d8605a-solver-sensitivity"))
+    OLD_DUT = "19a74ebf016da641cb286890b50cfa1d174d2c69ff8128a0df2f6c2d72b74e11"  # the DUT sha256 record 20261011-073715-9d8605a states
+    SOURCE_LINE = f"* DUT source: committed revision df855239502ae41723ba4b5c0563ab1986f77231 (sha256 {OLD_DUT}), not the working tree's copy"
+
+    def tearDown(self):
+        rc.select_dut(None)
+
+    def test_default_is_the_working_tree_dut_and_the_deck_does_not_say_otherwise(self):
+        src = rc.select_dut(None)
+        self.assertEqual(src, {"kind": "working-tree", "path": rc.DUT_PATH, "sha256": rs.sha256(rc.DUT_NETLIST.read_text())})
+        deck = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        self.assertNotIn("* DUT source:", deck)
+        self.assertTrue(deck.endswith(rc.instrumented_dut()))
+        self.assertFalse(rc.compare_with_predecessor_deck(deck, (self.E12 / "baseline.netlist.spice").read_text())["dut_section_identical"])
+        self.assertEqual(rc.variant_text(src).split(";")[0], "as-drawn -- the committed `design/netlist/temp_por_top.spice` (XMN1 at L=20 W=0.42 since #101/#111)")
+
+    def _run(self, meta):
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        if meta is not None:
+            (d / "run.json").write_text(json.dumps(meta))
+        return d
+
+    def test_supplied_hash_is_honored_for_the_working_tree(self):
+        with self.assertRaises(SystemExit):
+            rc.select_dut(None, "0" * 64)
+        self.assertEqual(rc.select_dut(None, rs.sha256(rc.DUT_NETLIST.read_text()))["kind"], "working-tree")
+
+    def test_probe_and_retry_are_bound_to_the_runs_recorded_dut(self):
+        hist = rc.select_dut("df85523", self.OLD_DUT)
+        d = self._run({"dut_source": hist})
+        # no revision named: derived from the run, not the working tree
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "crosscheck"), hist)
+        self.assertEqual(rc.select_dut_for_run(d, "df85523", self.OLD_DUT, "retry"), hist)
+        # a different revision or hash cannot reproduce the recorded bytes
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, "HEAD", None, "retry")
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, None, "0" * 64, "crosscheck")
+
+    def test_legacy_run_without_dut_source_declines_a_revision_override(self):
+        d = self._run({"run_id": "legacy"})
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, "df85523", None, "retry")
+        # working tree accepted only when it reproduces the saved deck's DUT section
+        deck = d / "iq-total" / "r"
+        deck.mkdir(parents=True)
+        rc.select_dut("df85523")
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, None, None, "retry")
+        rc.select_dut(None)
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "retry")["kind"], "working-tree")
+
+    def test_legacy_run_without_comparable_deck_evidence_is_refused(self):
+        d = self._run({"run_id": "legacy"})
+        for what in ("retry", "crosscheck"):  # no saved deck at all
+            with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+                rc.select_dut_for_run(d, None, None, what)
+        deck = d / "iq-total" / "r"
+        deck.mkdir(parents=True)
+        (deck / "netlist.spice").write_text("* a deck without the DUT marker\n")  # unparseable
+        with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+            rc.select_dut_for_run(d, None, None, "retry")
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        self.assertGreaterEqual(rc.select_dut_for_run(d, None, None, "retry")["verified_against_run_decks"], 1)
+
+    def test_legacy_run_is_not_verified_by_the_local_probes_own_deck(self):
+        d = self._run({"run_id": "legacy"})
+        good = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        probe = d / "crosscheck" / "por"
+        probe.mkdir(parents=True)
+        (probe / "netlist.spice").write_text(good)  # the local probe's deck is not fleet evidence
+        for what in ("retry", "crosscheck"):
+            with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+                rc.select_dut_for_run(d, None, None, what)
+        rc.select_dut("df85523")  # a stale local deck beside a valid fleet deck must not mask or count
+        (probe / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        rc.select_dut(None)
+        fleet = d / "iq-total" / "r1"
+        fleet.mkdir(parents=True)
+        (fleet / "netlist.spice").write_text(good)
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "retry")["verified_against_run_decks"], 1)
+
+    def test_interrupted_repeat_probe_leaves_no_reusable_report_or_sidecar(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+        build = Path(tempfile.mkdtemp())
+        d = build / "run" / "crosscheck" / rc.STATE_TAG["por-iq"]
+        d.mkdir(parents=True)
+        for f in ("report.json", "klt.stderr", "dut_source.json"):
+            (d / f).write_text("{}")
+        with mock.patch.object(rc, "BUILD", build), \
+                mock.patch.object(rc.sim_common, "run_local_probe", side_effect=subprocess.TimeoutExpired("klt", 1)), \
+                mock.patch.object(rc, "tb_netlist_head", return_value=""), mock.patch.object(rc, "build_netlist", return_value=""), \
+                mock.patch.object(rc.cr, "resolve_pdk", return_value=None), mock.patch.object(rc.cr, "load_pin", return_value=None), \
+                mock.patch.object(rc, "select_dut_for_run", return_value={"kind": "working-tree", "sha256": "x"}):
+            args = argparse.Namespace(run_id="run", state=["por-iq"], dut_revision=None, dut_sha256=None)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                rc.cmd_crosscheck(args)
+        self.assertEqual([f.name for f in d.glob("*") if f.name in ("report.json", "klt.stderr", "dut_source.json")], [])
+
+    def test_revision_restores_the_predecessor_dut_bytes_and_names_them_in_deck_and_record(self):
+        src = rc.select_dut("df85523", self.OLD_DUT)
+        self.assertEqual(src, {"kind": "committed-revision", "path": rc.DUT_PATH, "revision": "df855239502ae41723ba4b5c0563ab1986f77231", "sha256": self.OLD_DUT})
+        deck = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        self.assertIn("\n" + self.SOURCE_LINE + "\n** sch_path:", deck)
+        cmp = rc.compare_with_predecessor_deck(deck, (self.E12 / "baseline.netlist.spice").read_text())
+        self.assertEqual((cmp["dut_section_identical"], cmp["testbench_section_identical"], cmp["testbench_diff_lines"]),
+                         (True, False, ["+" + self.SOURCE_LINE, "+"]))
+        self.assertIn("historical circuit revision -- `design/netlist/temp_por_top.spice` as committed at `df855239502ae41723ba4b5c0563ab1986f77231`", rc.variant_text(src))
+        self.assertIn("the DUT as committed at `df855239502ae41723ba4b5c0563ab1986f77231`", rs.dut_phrase(src))
+        record = json.loads((rc.HERE / "records" / "20261011-073715-9d8605a-solver-sensitivity.json").read_text())
+        self.assertNotIn("DUT source", rs.render_md(record))
+        record["dut_source"] = src
+        record["predecessor_deck_comparison"] = rc.predecessor_deck_comparison(
+            "20261011-073715-9d8605a-solver-sensitivity", {"baseline.netlist.spice": deck, "trtol7.netlist.spice": deck, "absent.netlist.spice": deck})
+        md = rs.render_md(record)  # a revision selected with no predecessor: it compares nothing and claims no tool change
+        self.assertNotIn("NOT confirmed held", md)
+        self.assertNotIn("the circuit is held:", md)
+        self.assertNotIn("PDK re-qualification", md)
+        self.assertNotIn("tools differ", md)
+        self.assertEqual(rc.tool_change_claim(None, {}), "")
+        # a missing runner version ("unknown" from joined_versions) is not a change and not "same"
+        missing = rc.tool_change_claim("20261011-073715-9d8605a-solver-sensitivity", {"fleet_ngspice": "unknown"})
+        self.assertNotIn("fleet ngspice ngspice-46 -> unknown", missing)
+        self.assertIn("fleet ngspice", missing.split("not comparable")[-1])
+        self.assertIsNone(rc.known_version("unknown"))
+        self.assertEqual(rc.known_version("ngspice-47"), "ngspice-47")
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        record["supersedes"] = pred
+        record["tools"] = {**record["tools"], "xschem": "XSCHEM V3.4.7"}
+        md = rs.render_md(record)
+        self.assertIn("NOT confirmed held:", md)  # one entry has no snapshot
+        self.assertIn("xschem XSCHEM V3.4.4 -> XSCHEM V3.4.7", md)  # derived from the two records
+        self.assertNotIn("the circuit is held:", md)
+        held = {k: v for k, v in record["predecessor_deck_comparison"].items() if v}
+        self.assertIn("the circuit is held: each saved deck's DUT section is byte-identical", rs.dut_suffix(src, held, pred))
+        self.assertIn("NOT confirmed held", rs.dut_suffix(src, {"x": {"dut_section_identical": False}}, pred))
+        self.assertIn("NOT confirmed held", rc.variant_text(src, None, pred))
+        self.assertIn("the circuit is held:", rc.variant_text(src, held, pred))
+        self.assertNotIn("held", rc.variant_text(src, held))  # no predecessor: no comparison claim
+        self.assertIn("- `baseline.netlist.spice`: DUT section **byte-identical**; testbench section differs at 2 line(s)", md)
+        self.assertIn("- `trtol7.netlist.spice`: DUT section **byte-identical**; testbench section differs at 4 line(s)", md)
+        self.assertIn("    - `-.options method=gear trtol=7`\n    - `+.options method=gear trtol=50`", md)
+        self.assertIn("- `absent.netlist.spice`: no comparable deck snapshot.", md)
+        self.assertIsNone(rc.predecessor_deck_comparison(None, {"x": deck}))
+
+    def test_a_revision_that_is_not_the_predecessor_dut_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "not the expected"):
+            rc.select_dut("HEAD", self.OLD_DUT)
+        with self.assertRaisesRegex(SystemExit, "does not resolve"):
+            rc.select_dut("no-such-revision-679")
+        self.assertEqual(rc.dut_source_text(), rc.DUT_NETLIST.read_text())
 
 
 if __name__ == "__main__":

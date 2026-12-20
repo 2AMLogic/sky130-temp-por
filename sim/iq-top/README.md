@@ -76,6 +76,79 @@ python3 sim/iq-top/run_iq_campaign.py record --run-id ID
 The grid is never run locally. A fleet refusal is recorded verbatim in the
 record and the issue stays open.
 
+## Re-qualifying a record under a new PDK pin (`--dut-revision`, issue #679)
+
+A successor that must answer "did the PDK re-pin move this result?" has to hold
+everything else still, the circuit included. `run` (both drivers) and `crosscheck`
+(`run_iq_campaign.py` only; the sensitivity driver has just `run` and `record`)
+take `--dut-revision REV [--dut-sha256 HEX]`: the DUT is then read with
+`git show REV:design/netlist/temp_por_top.spice` instead of from the working
+tree, `--dut-sha256` refuses bytes that are not the hash the superseded record
+states, and nothing in the tree is written. `record` takes no DUT flags: it reads the
+selection from the run's `run.json` and takes `--supersedes`. A `--retry-failed` run
+(or a `crosscheck` on an existing run) defaults to the run's recorded revision; a named
+revision or hash must reproduce the recorded bytes. The working tree's own copy stays
+the default, so an ordinary campaign's decks are unchanged byte for byte.
+
+```
+python3 sim/iq-top/run_iq_campaign.py run --dut-revision df85523 \
+    --dut-sha256 19a74ebf016da641cb286890b50cfa1d174d2c69ff8128a0df2f6c2d72b74e11 \
+    --wait-for-capacity 600
+python3 sim/iq-top/run_iq_campaign.py record --run-id ID --supersedes <old-record-id>
+```
+
+The deck then carries a `* DUT source:` banner line naming the revision, and
+`record --supersedes` compares each saved deck with the superseded record's
+committed snapshot: the DUT sections must be byte-identical (the like-for-like
+check), and the testbench sections' differing lines are listed, because that
+part is netlisted by the submitting host's xschem and may not reproduce an older
+netlister's bytes. The record's `Variant` bullet, its claim and a limitation say
+which revision ran. The as-drawn DUT keeps moving (#455), so such a record
+re-qualifies its predecessor; it is not a measurement of the working tree's
+design.
+
+### Standing of the cited records under the current pin (issue #679)
+
+`sim/pdk.json` pins open_pdks `f6eeac7…`. Shared report and signoff-manifest
+citations are left to the reconciliation issue; this table is where each cited
+`iq-top` record stands.
+
+| cited record | standing | successor / verification |
+|---|---|---|
+| `20261009-191705-df85523` (por-iq, iq-total, incremental temp-iq) | old pin, runner stamp not reported | superseded by `20261219-190229-5ef33d12`: DUT held at `df85523`, both fleet jobs stamp the pin |
+| `20261011-073715-9d8605a-solver-sensitivity` (E12) | old pin, runner stamp not reported | superseded by `20261219-212441-5ef33d12-solver-sensitivity`: DUT held at `df85523`, 13 of 15 splits submitted and returned, but only 102 of 135 fresh points carry a settled-window value; see the gap note below |
+| `20261204-002335-58edda92-solver-sensitivity` (E12b) | new pin | reused: both stored fleet reports re-read from the artifact store, both runners stamp the pin |
+| `20261204-085238-5366e271-solver-sensitivity` (E12c) | new pin | reused: 10 of 10 stored fleet reports re-read, every runner stamps the pin |
+| `20261206-212751-d4cda11a` (natural reset) | new pin | reused: its stored fleet report re-read, the runner stamps the pin |
+| `20261009-182935-cf99f67-checker-selftest`, `20261009-191705-cb8343e-checker-selftest`, `20261206-210947-9e57e446-checker-selftest` | PDK-independent (synthetic currents) | superseded by `20261219-185500-…`, `20261219-185502-…` and `20261219-185505-8a0c4fad-checker-selftest`: every cited case re-run with the same expected and got verdict |
+
+**Tools changed with the PDK.** Both successors also moved the fleet ngspice
+(46 to 47) and the host xschem (3.4.4 to 3.4.7); the DUT sections of the saved
+decks are byte-identical to the predecessors' (5 of 5), the testbench sections
+are not asserted. So a difference is not attributable to the PDK alone. The
+append-only corrections `records/20261219-224000-5ef33d12-correction` (E10) and
+`records/20261219-224001-5ef33d12-solver-sensitivity-correction` (E12) replace
+the "only the PDK differs" claim and separate the E12 assembly directory from
+per-variant submission provenance (split job IDs kept, run-to-job mapping
+unknown). Cite each successor together with its correction.
+
+**E12 successor gap (33 of 135 fresh points have no settled-window value).**
+Two causes, which are losses of grading evidence, not observed changes in circuit
+behavior: (1) no split report, 18 points (`trtol7/fs` 9, `reltol2e-4/ff` 9; fleet
+`batch_no_capacity` refusals, and one cancelled run); (2) the runner passed but
+the returned waveform was too large to grade, 15 points (`trtol7` 9,
+`reltol2e-4` 6). Five of those 15 had a grade on the old pin (four `ok`, one
+`unsettled`); e.g. `trtol7/tt_-40c_3.30v` shows the recorder's `nonconverged`
+fallback although the runner reported `pass`. Read those cells as unknown.
+
+`--dut-revision` / `--dut-sha256`: `crosscheck` and `run --retry-failed` bind to the
+DUT the run recorded; a run from before `dut_source` existed declines a revision
+override and accepts the working tree only if it reproduces its saved decks' DUT
+section. A supplied `--dut-sha256` is checked on every path.
+
+A runner stamp is read from `environment.remote.worker_environment.pdk` of
+the stored klt report, never from the submitting client's PDK resolution.
+
 ## Natural-reset por-iq (issue #618)
 
 **Ruling** (operator, 2026-12-06, attended `/fleet:decide` r27, slate F):
