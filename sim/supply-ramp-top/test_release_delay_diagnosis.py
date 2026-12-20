@@ -671,5 +671,82 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(md.count("Timestamp / author"), 1)
 
 
+class CorrectBindingTest(unittest.TestCase):
+    """`correct` accepts a restored report only as the artifact the source record archived for that case (issue #710 review)."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        self.reports = {cid: json.dumps({"id": cid, "status": "pass"}).encode() for cid in ("case__a", "case__b")}
+        self.arts = self.tmp / "arts"
+        self.arts.mkdir()
+        self.entries = {f"{k}.klt-report.json": {"name": f"stage/{k}.klt-report.json", "sha256": hashlib.sha256(v).hexdigest()}
+                        for k, v in self.reports.items()}
+
+    def put(self, cid, content):
+        (self.arts / f"{cid}.klt-report.json").write_bytes(content)
+
+    def test_the_report_matching_its_manifest_entry_is_accepted(self):
+        self.put("case__a", self.reports["case__a"])
+        self.assertEqual(rd.restored_report({"id": "case__a"}, self.arts, self.entries)["id"], "case__a")
+
+    def test_a_swapped_report_is_refused(self):
+        self.put("case__a", self.reports["case__b"])
+        with self.assertRaises(SystemExit) as cm:
+            rd.restored_report({"id": "case__a"}, self.arts, self.entries)
+        self.assertIn("not the report the source record archived", str(cm.exception))
+
+    def test_a_case_without_a_manifest_entry_is_refused(self):
+        self.put("case__a", self.reports["case__a"])
+        with self.assertRaises(SystemExit):
+            rd.restored_report({"id": "case__a"}, self.arts, {})
+
+    def test_a_job_id_that_differs_from_the_recorded_one_is_refused(self):
+        self.put("case__a", self.reports["case__a"])
+        real = rd.sim_common.fleet_job_fields
+        rd.sim_common.fleet_job_fields = lambda rep: {"job_id": "klt-sim-other"}
+        self.addCleanup(setattr, rd.sim_common, "fleet_job_fields", real)
+        with self.assertRaises(SystemExit) as cm:
+            rd.restored_report({"id": "case__a", "fleet": {"job_id": "klt-sim-recorded"}}, self.arts, self.entries)
+        self.assertIn("different fleet job id", str(cm.exception))
+
+    def test_swapped_reports_make_the_command_exit_before_writing_a_successor(self):
+        src = json.loads((rd.HERE / "records" / "20261220-155641-7ae96ecc-release-delay-diagnosis.json").read_text())
+        src["cases"] = [{"id": "case__a", "outcome": "pass"}, {"id": "case__b", "outcome": "pass"}]
+        src["links"]["artifact_manifest"] = str(self.tmp / "m.json")
+        (self.tmp / "records").mkdir()
+        (self.tmp / "records" / "src.json").write_text(json.dumps(src))
+        (self.tmp / "m.json").write_text(json.dumps({"entries": list(self.entries.values())}))
+        self.put("case__a", self.reports["case__b"])
+        self.put("case__b", self.reports["case__a"])
+        saved = (rd.HERE, rd.evidence_store.preflight_or_exit, rd.cr.git_state)
+        rd.HERE, rd.evidence_store.preflight_or_exit = self.tmp, lambda: None
+        rd.cr.git_state = lambda: {"dirty": False, "sha": "abc", "branch": "b"}
+        self.addCleanup(lambda: (setattr(rd, "HERE", saved[0]), setattr(rd.evidence_store, "preflight_or_exit", saved[1]),
+                                 setattr(rd.cr, "git_state", saved[2])))
+        args = type("A", (), {"from_record": "src", "artifacts": str(self.arts), "supersedes": None, "author": "t"})()
+        with self.assertRaises(SystemExit):
+            rd.cmd_correct(args)
+        self.assertEqual(sorted(p.name for p in (self.tmp / "records").iterdir()), ["src.json"])
+
+
+class UnmeasuredCellWordingTest(RenderTest):
+    def test_unrun_reproduction_cells_read_as_not_measured_and_the_claim_names_executed_combinations(self):
+        rec = self.record()
+        rec["derived_provenance"] = True
+        rec["links"]["netlist_snapshots"] = "sim/supply-ramp-top/netlist-snapshots/prior/"
+        for c in rec["cases"]:
+            if c["id"] != "reproduce__new__ng47__base":
+                c["outcome"], c["check"], c["klt_status"] = "NOT RUN (fleet-only)", None, None
+        rec["comparison"] = rd.compare(rd.sim_common.load_manifest(rd.MANIFEST), rec["cases"], rec["records"]["predecessor"], rec["records"]["successor"])
+        md = rd.render_md(rec)
+        self.assertIn("| old | ng47 | - | - | - | not measured (NOT RUN) |", md)
+        self.assertNotIn("| neither |", md)
+        claim = rd.fill_claim(rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["claim"], rec["cases"])
+        self.assertIn("1 of the declared pin/engine combination(s) executed: new/ng47 (1 case(s))", claim)
+        self.assertNotIn("{executed_combos}", claim)
+
+
 if __name__ == "__main__":
     unittest.main()

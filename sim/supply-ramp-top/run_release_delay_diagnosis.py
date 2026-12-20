@@ -884,7 +884,13 @@ def backends_phrase(f: dict) -> str:
 def fill_claim(text: str, cases: list[dict]) -> str:
     """The manifest claim/disclosure with its run-description placeholders filled from the recorded cases."""
     f = run_facts(cases)
-    return (text.replace("{run_backends}", backends_phrase(f))
+    combos = {}
+    for c in cases:
+        if c["id"] not in f["not_run"]:
+            combos.setdefault(f"{c['pdk']}/{c['engine']}", []).append(c["id"])
+    executed = (f"{len(combos)} of the declared pin/engine combination(s) executed: "
+                + ", ".join(f"{k} ({len(v)} case(s))" for k, v in sorted(combos.items())) if combos else "no pin/engine combination executed")
+    return (text.replace("{run_backends}", backends_phrase(f)).replace("{executed_combos}", executed)
             .replace("{rerun_scope}", f"the {f['ran']} case(s) listed as run (not the {len(f['not_run'])} listed NOT RUN)"))
 
 
@@ -1005,9 +1011,13 @@ def render_md(rec):
     L += ["", "## Reproduction of the two records (base variant, `release_delay_s`)", "",
           f"Agreement threshold: relative difference <= {cmp['reproduce_rel_tol']:g}.", "",
           "| pdk | engine | release_delay (ms) | vs predecessor | vs successor | reproduces |", "|---|---|---:|---:|---:|---|"]
+    by_id = {c["id"]: c for c in rec["cases"]}
     for k, r in sorted(rep.items(), key=lambda kv: (kv[0].split("__")[0], kv[0].split("__")[1])):
         pdk, eng = k.split("__")
-        who = ("predecessor" if r["matches_predecessor"] and not r["matches_successor"] else "successor" if r["matches_successor"] and not r["matches_predecessor"]
+        derived = bool(rec.get("derived_provenance"))  # an older record keeps its committed wording
+        who = ("not measured (NOT RUN)" if derived and (r["case"] is None or str((by_id.get(r["case"]) or {}).get("outcome") or "").startswith("NOT RUN"))
+               else "not measured (identity unverified)" if derived and r["identity_problems"] else "not measured" if derived and not r["measured"]
+               else "predecessor" if r["matches_predecessor"] and not r["matches_successor"] else "successor" if r["matches_successor"] and not r["matches_predecessor"]
                else "both" if r["matches_successor"] else "neither")
         L.append(f"| {pdk} | {eng} | {ms(r['release_delay_s'], '.6f')} | {xr(r['ratio_over_predecessor'])} | {xr(r['ratio_over_successor'])} | {who} |")
     L += ["", "**PDK-pin effect** (new pin over old pin, same engine):"]
@@ -1210,6 +1220,41 @@ def cmd_record(args) -> int:
     return 0
 
 
+def source_manifest_entries(old: dict) -> dict[str, dict]:
+    """The source record's artifact-manifest entries, keyed by file name (the restored copy of each is checked against its entry)."""
+    link = old["links"].get("artifact_manifest")
+    if not link:
+        raise SystemExit(f"{old['record_id']}: the record links no artifact manifest, so a restored report cannot be tied to what it archived")
+    entries: dict[str, list[dict]] = {}
+    for e in json.loads((REPO_ROOT / link).read_text())["entries"]:
+        entries.setdefault(Path(e["name"]).name, []).append(e)
+    return {k: v[0] for k, v in entries.items() if len(v) == 1}
+
+
+def restored_report(case: dict, arts: Path, entries: dict[str, dict]) -> dict:
+    """The archived klt report for one recorded case, accepted only if it is the artifact the source record archived for that case.
+
+    Two cases can share a deck and differ only in a request setting, so a report found by file name alone could be another
+    case's.  The file's sha256 must equal the source manifest's entry for ``<case>.klt-report.json``, and a recorded fleet job id
+    must equal the job id inside the report; anything else exits before a successor is written.
+    """
+    name = f"{case['id']}.klt-report.json"
+    reports = sorted(arts.rglob(name))
+    if len(reports) != 1:
+        raise SystemExit(f"--artifacts: expected exactly one archived klt report for {case['id']}, found {len(reports)}")
+    entry = entries.get(name)
+    if entry is None:
+        raise SystemExit(f"--artifacts: the source artifact manifest has no single entry for {name}")
+    data = reports[0].read_bytes()
+    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        raise SystemExit(f"--artifacts: {reports[0]} is not the report the source record archived for {case['id']} (sha256 differs from its artifact-manifest entry)")
+    rep = json.loads(data)
+    want = (case.get("fleet") or {}).get("job_id")
+    if want and (sim_common.fleet_job_fields(rep) or {}).get("job_id") != want:
+        raise SystemExit(f"--artifacts: the report restored for {case['id']} carries a different fleet job id than the source record recorded ({want})")
+    return rep
+
+
 def cmd_correct(args) -> int:
     """Append a corrected successor to a committed record, from its own committed JSON and its archived klt reports.
 
@@ -1232,13 +1277,11 @@ def cmd_correct(args) -> int:
     rec = copy.deepcopy(old)
     meta = rec["run_meta"]
     snaps = REPO_ROOT / old["links"]["netlist_snapshots"]
+    source_entries = source_manifest_entries(old)
     for c in rec["cases"]:
         if str(c.get("outcome") or "").startswith("NOT RUN"):
             continue
-        reports = sorted(arts.rglob(f"{c['id']}.klt-report.json"))
-        if len(reports) != 1:
-            raise SystemExit(f"--artifacts: expected exactly one archived klt report for {c['id']}, found {len(reports)}")
-        rep = json.loads(reports[0].read_text())
+        rep = restored_report(c, arts, source_entries)
         env = rep.get("environment") or {}
         c["report_loaded"] = True
         c["klt_status"] = rep.get("status")
