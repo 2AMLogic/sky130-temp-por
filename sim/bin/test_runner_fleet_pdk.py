@@ -62,6 +62,7 @@ import run_glitch_campaign as rg  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
 import run_pad_load as rpl  # noqa: E402
+import run_reassert_diagnosis as rd  # noqa: E402
 import run_ramp_campaign as rr  # noqa: E402
 import run_solver_sweep as rss  # noqa: E402
 import run_thresholds_campaign as rtc  # noqa: E402
@@ -202,12 +203,23 @@ def _thresholds_mc(run_dir: Path, pin: dict, **kw) -> dict:
     return sim_common.fleet_pdk_fields(rtc.mc_runner_pdks([rep]), pin)
 
 
+def _reassert_diagnosis(run_dir: Path, pin: dict, **kw) -> dict:
+    """Driven at the recorder's seam: `load_case()` stamps each case's `runner_pdk`, and
+    `cmd_record` feeds those into `fleet_pdk_fields` (a case with no report is no job)."""
+    man = sim_common.load_manifest(rd.MANIFEST)
+    case = rd.build_matrix(man)[0]
+    write_report(run_dir / case["id"], **kw)
+    rec = rd.load_case(case, run_dir, man, run_dir / "corners", False)
+    return sim_common.fleet_pdk_fields([rec.get("runner_pdk")], pin)
+
+
 FLEET_KEYS = ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")
 
 RUNNERS = {
     "brownout-top/run_brownout_campaign.py": _brownout,
     "glitch-top/run_glitch_campaign.py": _glitch,
     "supply-ramp-top/run_ramp_campaign.py": _ramp,
+    "supply-ramp-top/run_reassert_diagnosis.py": _reassert_diagnosis,
     "iq-top/run_iq_campaign.py": _iq_campaign,
     "iq-top/run_iq_sensitivity.py": _iq_sensitivity,
     "temp-core-startup-solver/run_solver_sweep.py": _solver,
