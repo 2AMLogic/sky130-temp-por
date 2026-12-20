@@ -882,10 +882,8 @@ def ledger_summary(run_id: str) -> dict | None:
 
 
 def _receipt_body(d: Path, name: str) -> dict | None:
-    try:
-        body = json.loads((d / name).read_text()) if (d / name).is_file() else None
-    except json.JSONDecodeError:
-        body = None
+    # the tolerant parse (``launch_receipt``'s): a client notice ahead of the JSON receipt is still the receipt
+    body = sim_common._json_document((d / name).read_text()) if (d / name).is_file() else None
     return body if isinstance(body, dict) else None
 
 
@@ -1857,10 +1855,7 @@ def cmd_collect(args) -> int:
     units = []
     for rpath in receipts:
         d = rpath.parent
-        try:
-            job_id = json.loads(rpath.read_text()).get("job_id")
-        except json.JSONDecodeError:
-            job_id = None
+        job_id = (_receipt_body(d, rpath.name) or {}).get("job_id")
         name = str(d.relative_to(run_dir))
         if not job_id:
             say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
@@ -3479,8 +3474,14 @@ def render_md(rec: dict) -> str:
                              + (f" at {sp.get('groups_per_job')} group(s) per job" if sp else "") for at, src, tags, jobs, sp in later))
     L.append(f"- **Grading source commit** (checker/record written from): `{g['sha_full']}` (dirty at grading: {g['dirty']}; pushed: {g['pushed_to_remote']})")
     dd = rec["deck_drift"]
+    if is_frozen(rec.get("deck_source")):  # the submitted decks are the predecessor's snapshots, NOT what either commit's tree netlists
+        reproduce = (f"identical between the two commits, but the submitted decks are NOT what a checkout of either commit regenerates: they are the committed "
+                     f"snapshots of predecessor record `{rec['deck_source']['record']}` (`netlist-snapshots/{rec['deck_source']['record']}/<tag>.netlist.spice`), "
+                     "which is where to reproduce them from")
+    else:
+        reproduce = "identical (the submitted decks are the ones a checkout of either commit regenerates)"
     L.append("- **Deck inputs between the two commits** (" + ", ".join(f"`{x}`" for x in DECK_INPUTS) + "): "
-             + ("identical (the submitted decks are the ones a checkout of either commit regenerates)" if dd == [] else f"CHANGED {dd}" if dd else "not determinable"))
+             + (reproduce if dd == [] else f"CHANGED {dd}" if dd else "not determinable"))
     nm = [q["tag"] for q in rec["requests"] if q.get("job_id") and not q.get("netlist_matches_report")]
     L.append(f"- **Submitted netlist vs fleet report sha256**: " + ("all match" if not nm else f"MISMATCH for {nm}"))
     L.append(f"- **Fleet runner**: klt `{t['fleet_runner_klt']}` / `{t['fleet_ngspice']}` (client klt `{t['klt_client']}`); {t['fleet_note']}")

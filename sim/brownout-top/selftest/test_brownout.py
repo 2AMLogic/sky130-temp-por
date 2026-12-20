@@ -1233,6 +1233,36 @@ class LaunchLedger(unittest.TestCase):
         self.assertEqual(sorted(jobs), sorted(str(c["dir"].relative_to(self.td / "r1")) for c in calls))
         self.assertTrue(all(s["pending"] and s["launches"][0] is s["receipt_event"] for s in jobs.values()))  # launched, not collected
 
+    def test_a_client_notice_ahead_of_the_receipt_still_submits_and_collects_the_job(self):
+        """klt prints ``notice: submitted`` before its JSON receipt: the ledger must carry the job id and ordinary collect must attach to it."""
+        attached = []
+
+        def fake_klt(cmd, capture_output, text, timeout):
+            if "--submit-only" in cmd:
+                jid = "klt-sim-" + hashlib.sha1(cmd[2].encode()).hexdigest()[:8]
+                return subprocess.CompletedProcess(cmd, 0, "notice: submitted\n" + json.dumps({"status": "submitted", "job_id": jid, "unit_count": 3}), "")
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"job_id": cmd[cmd.index("--job-status") + 1], "state": "done", "elapsed_seconds": 1}), "")
+            attached.append(cmd[cmd.index("--attach") + 1])
+            report = {"status": "pass", "environment": {"remote": {"job_id": attached[-1], "state": "done", "elapsed_seconds": 1.0},
+                                                        "netlist_sha256": hashlib.sha256((Path(cmd[2]).parent / "netlist.spice").read_bytes()).hexdigest()},
+                      "corners": []}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(report), "")
+        klt = mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_klt)
+        rc, _ = self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"],
+                           tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD), state=mock.patch.object(rb, "source_state", return_value=self.GI),
+                           drift=mock.patch.object(rb, "deck_drift", return_value=[]), store=mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), klt=klt)
+        self.assertEqual(rc, 0)
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched"] * 3)
+        self.assertTrue(all(e["fleet_job_id"] and e["fleet_job_id"].startswith("klt-sim-") and e["refusal"] is None for e in events))
+        self.assertTrue(all(s["pending"] and not s["uncertain"] for s in rb.ledger_jobs("r1").values()))
+        rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu"], klt=klt, tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertNotIn("nothing to collect", out)
+        self.assertEqual(sorted(attached), sorted(e["fleet_job_id"] for e in events))  # one attach per launched job
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched"] * 3 + ["collected"] * 3)
+
     def test_a_refused_launch_is_a_refused_event_without_a_job_id(self):
         def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None, keep_answer_on_write_error=False):
             d.mkdir(parents=True, exist_ok=True)

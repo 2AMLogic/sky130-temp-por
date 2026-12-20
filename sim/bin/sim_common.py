@@ -1704,11 +1704,10 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
     if errs:
         res["error_envelopes"] = errs
     if submit_only:
-        try:
-            strict = json.loads(p.stdout)
-        except json.JSONDecodeError:
-            strict = None
-        res["job_id"] = strict.get("job_id") if isinstance(strict, dict) else None
+        # the same tolerant parse ``launch_receipt`` applies when it reads ``job.json`` back: a client notice ahead of the JSON receipt
+        # must not make the submit forget the id of a job the fleet accepted
+        parsed = _json_document(p.stdout)
+        res["job_id"] = parsed.get("job_id") if isinstance(parsed, dict) else None
     elif isinstance(body, dict):
         # a blocking run that the fleet accepted names its job in the report (``environment.remote.job_id``): carried in ``res`` so the
         # caller records it even when ``report.json`` could not be written
