@@ -2827,6 +2827,32 @@
    "successor_over_mean": 1.2514096087963285,
    "successor_rel_offset": 0.25140960879632834
   },
+  "physicality": {
+   "n_cells": 18,
+   "n_measured": 17,
+   "nonphysical": [
+    "reproduce__old__ng46__base",
+    "reproduce__new__ng46__base",
+    "reproduce__old__ng47__base",
+    "reproduce__new__ng47__base",
+    "repeat__old__ng46__base",
+    "repeat__new__ng47__base",
+    "solver__new__ng46__reltol2e-4",
+    "solver__new__ng46__trap",
+    "solver__new__ng47__trap",
+    "solver__new__ng47__reltol1e-4"
+   ],
+   "physical_qualified": [
+    "solver__new__ng46__trtol7",
+    "solver__new__ng46__tmax1u",
+    "solver__new__ng46__reltol2e-4-tmax1u",
+    "solver__new__ng47__trtol7",
+    "solver__new__ng47__reltol2e-4",
+    "solver__new__ng47__tmax1u",
+    "solver__new__ng47__reltol2e-4-tmax1u"
+   ],
+   "physical_unqualified": []
+  },
   "repeat": {
    "new__ng47": {
     "case": "repeat__new__ng47__base",

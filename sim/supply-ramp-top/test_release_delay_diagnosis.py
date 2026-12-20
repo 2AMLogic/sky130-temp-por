@@ -204,6 +204,21 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(cmp["solver"]["ng46"]["max_over_min"], 1.0)
         self.assertAlmostEqual(cmp["solver"]["ng47"]["max_over_min"], SUCC / 3.9e-3)
 
+    def test_physical_but_unresolved_cell_is_not_called_nonphysical(self):
+        cases = cases_from(self.man, self.engine_following())
+        c = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        c["check"]["physical"]["ok"] = True
+        c["check"]["resolution_ok"] = False
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        self.assertEqual(cmp["physical_branch"]["n"], 0)
+        self.assertIn("reproduce__new__ng47__base", cmp["physicality"]["physical_unqualified"])
+        self.assertTrue(cmp["solver"]["ng47"]["variants"]["base"]["physical"])
+        verdict, lines = rd.branch_statement(self.man, cmp)
+        self.assertEqual(verdict, "no physical-branch run")
+        self.assertIn("reproduce__new__ng47__base", lines[0])
+        self.assertIn("limit of the evidence", lines[0])
+        self.assertNotIn("all 18 measured", lines[0])
+
     def test_repeat_cells_compare_against_the_first_run(self):
         cmp, _ = self.run_compare(self.engine_following())
         for v in cmp["repeat"].values():
@@ -334,7 +349,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("### **runner_toolchain**", md)
         self.assertIn("1.2555244728176536", md)
         self.assertIn("**1 physical-branch run(s)**", md)
-        self.assertIn("| reltol2e-4 | - (no release) | - | 3.90000 | ok | - |", md)
+        self.assertIn("| reltol2e-4 | - (no release) | NONPHYSICAL (no release) | 3.90000 | ok | - |", md)
         self.assertIn("| reltol1e-4 | no waveform | - | 4.69768 | NONPHYSICAL | - |", md)
         self.assertIn("no graded waveform pair to compare", md)
         for cid in ("reproduce__old__ng46__base", "solver__new__ng47__reltol2e-4-tmax1u", "repeat__new__ng47__base"):

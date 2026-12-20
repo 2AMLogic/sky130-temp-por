@@ -109,7 +109,7 @@ Agreement threshold: relative difference <= 1e-06.
 |---|---:|---|---:|---|---:|
 | base | 3.74161 | NONPHYSICAL | 4.69768 | NONPHYSICAL | x1.2555 |
 | reltol1e-4 | no waveform | - | 3.71803 | NONPHYSICAL | - |
-| reltol2e-4 | - (no release) | - | 3.71721 | ok | - |
+| reltol2e-4 | - (no release) | NONPHYSICAL (no release) | 3.71721 | ok | - |
 | reltol2e-4-tmax1u | 3.72004 | ok | 3.71995 | ok | x1.0000 |
 | tmax1u | 3.72118 | ok | 3.95992 | ok | x1.0642 |
 | trap | 3.71167 | NONPHYSICAL | 3.71167 | NONPHYSICAL | x1.0000 |

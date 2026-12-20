@@ -534,6 +534,12 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                               "successor_over_mean": (succ["release_delay_s"] / (sum(xs) / len(xs))) if xs else None}
     every = [{"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"], "release_delay_s": c["check"]["release_delay_s"],
               "physical": c["check"]["physical"]["ok"]} for c in cases if (c.get("check") or {}).get("release_delay_s") is not None]
+    meas = [c for c in cases if (c.get("check") or {}).get("physical")]
+    out["physicality"] = {
+        "n_cells": len(cases), "n_measured": len(meas),
+        "nonphysical": [c["id"] for c in meas if not c["check"]["physical"]["ok"]],
+        "physical_unqualified": [c["id"] for c in meas if c["check"]["physical"]["ok"] and c["id"] not in {g["case"] for g in good}],
+        "physical_qualified": [g["case"] for g in good]}
     out["who_reproduces"] = {name: [e for e in every if within(e["release_delay_s"], r["release_delay_s"], tol)]
                              for name, r in (("predecessor", pred), ("successor", succ))}
     out["who_reproduces"]["n_released_runs"] = len(every)
@@ -600,9 +606,16 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
             bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s['n_released']} released run(s) (max/min x{s['max_over_min']:.4f})")
         lines.append(f"under ngspice {eng[2:]}: " + ", ".join(bits))
     if pb["n"] == 0:
-        return "no physical-branch run", ["No physical+resolved single-release run exists anywhere in this matrix, under either engine: the point's "
-                "physical-branch release delay is not established, and every value compared here (both committed records and every reproduced "
-                "cell) is a nonphysical-branch value (issue #86).", *lines]
+        ph = cmp["physicality"]
+        if ph["physical_unqualified"]:
+            head = (f"No run in this matrix qualifies for the physical-branch range (physical + resolved + single release), so the point's "
+                    f"physical-branch release delay is not established. This is a limit of the evidence, not a finding that every cell is nonphysical: "
+                    f"{len(ph['physical_unqualified'])} cell(s) measured physical but did not qualify (" + ", ".join(ph["physical_unqualified"])
+                    + f"); {len(ph['nonphysical'])} of {ph['n_measured']} measured cell(s) are nonphysical (issue #86).")
+        else:
+            head = (f"No physical+resolved single-release run exists anywhere in this matrix: the point's physical-branch release delay is not "
+                    f"established, and all {ph['n_measured']} measured cell(s) are nonphysical-branch (issue #86).")
+        return "no physical-branch run", [head, *lines]
     inside = f"the committed predecessor value is {'inside' if pb['predecessor_inside'] else 'OUTSIDE'} and the successor value {'inside' if pb['successor_inside'] else 'OUTSIDE'} that range"
     per = "; ".join(f"ngspice {e[2:]} {v[0] * 1e3:.4g}-{v[1] * 1e3:.4g} ms" for e, v in pb["per_engine_range"].items())
     mean = ""
@@ -732,9 +745,10 @@ def render_md(rec):
             return f"{ms(r['release_delay_s'], '.5f')}{' (no release)' if r['release_delay_s'] is None else ''}"
 
         def ph(r):
-            if not r["measured"] or r["release_delay_s"] is None:
+            if not r["measured"]:
                 return "-"
-            return "ok" if r["physical"] else "NONPHYSICAL"
+            tag = "ok" if r["physical"] else "NONPHYSICAL"
+            return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if r["release_delay_s"] is None else "")
         L.append(f"| {v} | {cell(a)} | {ph(a)} | {cell(b)} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
     div = cmp.get("engine_divergence")
     if div:
