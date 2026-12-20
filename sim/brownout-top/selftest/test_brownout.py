@@ -3781,6 +3781,69 @@ class LostAttemptDisposition(RetryAfterInterruption):
             self._retry()
         self.assertEqual(len(self.calls), 0, "no further job was submitted beside the outstanding one")
 
+    def _poll_timeout_attach(self, state):
+        """A ``klt sim --attach`` that ran out of its poll budget: a report with an entry per corner, each ``batch_poll_timeout``, and the
+        job's last observed fleet state; ``--job-status`` is unanswered, so ``collect`` falls back to the attach."""
+        def klt(cmd, capture_output, text, timeout):
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            report = {"status": "error", "environment": {"remote": {"job_id": cmd[cmd.index("--attach") + 1], "state": state}},
+                      "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "error",
+                                   "diagnostics": [{"severity": "error", "code": "batch_poll_timeout", "message": "poll budget exhausted"}]} for v in (2.97, 3.3, 3.63)]}
+            return subprocess.CompletedProcess(cmd, 4, json.dumps(report), "")
+        return klt
+
+    def _poll_timed_out_pilot(self, state):
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.calls_before_run = True
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._poll_timeout_attach(state)):
+            self._main(["collect", "--run-id", "r1", "--only-job", "control__tt_-40c"])
+        self.calls.clear()
+        return fid
+
+    def _assert_poll_timeout_keeps_the_job_outstanding(self, state):
+        fid = self._poll_timed_out_pilot(state)
+        s = rb.ledger_jobs("r1")[self.KEY]
+        self.assertTrue(s["collected"][fid][-1]["poll_timeout"], "the timeout stays in the job's history")
+        self.assertEqual(s["collected"][fid][-1]["observed_state"], state)
+        self.assertTrue(s["pending"], "a poll timeout does not account for the fleet job")
+        self.assertIsNone(s["interrupted"], "a poll timeout is not klt's word that the interruption grace elapsed")
+        # ordinary collect reattaches to the same id instead of reporting it already collected
+        attached = []
+
+        def klt(cmd, capture_output, text, timeout):
+            if "--attach" in cmd:
+                attached.append(cmd[cmd.index("--attach") + 1])
+            return self._poll_timeout_attach(state)(cmd, capture_output, text, timeout)
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=klt):
+            out = self._main(["collect", "--run-id", "r1", "--only-job", "control__tt_-40c"])
+        self.assertEqual(attached, [fid])
+        self.assertNotIn("already collected", out[1] if isinstance(out, tuple) else out)
+        # adoption of a newer matching upload is refused beside it, and a retry submits nothing
+        inputs, newer = self._staged_now()
+        with self.assertRaises(SystemExit):
+            self._adopt(inputs)
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], fid)
+        self.calls.clear()
+        with self.assertRaises(SystemExit):
+            self._retry()
+        self.assertEqual(len(self.calls), 0, "a retry submitted the pilot beside the outstanding fleet job")
+        self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], fid)
+        # an explicit abandonment ends the wait
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "reason": "operator"})
+        self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["pending"])
+
+    def test_a_poll_timeout_on_a_running_job_keeps_it_outstanding_through_collect_adoption_and_retry(self):
+        """Review of 3ed8b400 (running): the attach's poll budget ran out with the job ``running``; the report carries corner entries, so it is not
+        an empty attach, yet the fleet job is neither collected, adoptable-beside nor retryable."""
+        self._assert_poll_timeout_keeps_the_job_outstanding("running")
+
+    def test_a_poll_timeout_on_an_interrupted_job_within_grace_does_not_authorise_a_retry(self):
+        """Review of 3ed8b400 (interrupted within grace): no ``batch_job_interrupted`` and no fleet status past the grace, so no completed interruption."""
+        self._assert_poll_timeout_keeps_the_job_outstanding("interrupted")
+
     def test_a_failed_reattach_keeps_a_blocking_launchs_interruption(self):
         """Review of 3dcfeb95 (2), the blocking launch: its ``collect.state`` is the supported disposition a later stateless collection leaves."""
         def klt(cmd):

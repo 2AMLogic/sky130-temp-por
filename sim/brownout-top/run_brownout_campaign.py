@@ -801,7 +801,7 @@ def ledger_jobs(run_id: str) -> dict:
                                                       "basis": REPORT_BASIS, "derived_from_launch": True})
         # a fleet job is accounted for by a collection only when that attach yielded a state or a report; a failed attach (nonzero exit, empty
         # answer) stays in ``collected`` as history but leaves the job outstanding until a usable report, a terminal disposition or an abandonment
-        s["closed"] = {f for f, evs in s.get("collected", {}).items() if any(e.get("state") or e.get("report_status") is not None for e in evs)}
+        s["closed"] = {f for f, evs in s.get("collected", {}).items() if any((e.get("state") or e.get("report_status") is not None) and not e.get("poll_timeout") for e in evs)}
         s["pending"] = bool(fid) and fid not in s["closed"]
         last = [e for e in [*s["launches"], *s.get("refused", [])]]
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
@@ -1075,11 +1075,14 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
             got = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep.get("corners") or []}
         except (TypeError, KeyError):
             got = set()
-        state = report_state(rpath, remote)
+        poll_timeout = sim_common.body_poll_timeout(rep)
+        # a poll timeout names the last state klt observed, not a disposition: kept as ``observed_state`` and never as ``state``
+        state = None if poll_timeout else report_state(rpath, remote)
     sub = sim_common.file_sha256(d / "netlist.spice")
     reported = (rep.get("environment") or {}).get("netlist_sha256")
     return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": res.get("job_id"), "klt_exit": res.get("exit"),
                                   "status": res.get("status"), "state": state,
+                                  **({"poll_timeout": True, "observed_state": remote.get("state")} if poll_timeout else {}),
                                   "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
                                   "netlist_matches_report": sub is not None and sub == reported,
                                   "corners_match": (got == mine) if got else None, "basis": REPORT_BASIS})
@@ -1152,6 +1155,8 @@ def retry_decision(run_id: str, run_dir: Path, req: dict, job: dict, standing: d
     key = ledger_key(req["tag"], job["job"])
     s = standing.get(key) or {}
     rp = job_dir(run_dir, req, job) / "report.json"
+    if s.get("pending") and s.get("fleet_job_id") and sim_common.report_poll_timeout(rp) and not report_of_other_job(rp, s["fleet_job_id"]):
+        return "kept", f"{key}: fleet job {s['fleet_job_id']} is still outstanding (its last attach timed out polling; no final result, terminal disposition or abandonment is recorded)"
     if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
         return "retry", True
     if (report_interrupted(rp) and not report_of_other_job(rp, s.get("fleet_job_id"))) or s.get("interrupted"):
@@ -1183,7 +1188,7 @@ def persist_report_interruption(run_id: str, run_dir: Path, req: dict, job: dict
     fid = s.get("fleet_job_id")
     d = job_dir(run_dir, req, job)
     rp = d / "report.json"
-    if not fid or s.get("interrupted") or not report_interrupted(rp) or report_of_other_job(rp, fid):
+    if not fid or s.get("interrupted") or not report_interrupted(rp) or report_of_other_job(rp, fid) or sim_common.report_poll_timeout(rp):
         return None
     return ledger_collected(run_id, req, job, d, {"job_id": fid, "exit": None, "status": "interrupted"})
 
@@ -1466,6 +1471,8 @@ def report_of_job(rp: Path, fleet_job_id: str | None) -> bool:
         rep = json.loads(rp.read_text())
     except (OSError, json.JSONDecodeError):
         return False
+    if sim_common.body_poll_timeout(rep):
+        return False  # the attach ran out of poll budget: the fleet job has not answered, so it is neither collected nor held by this report
     return (((rep.get("environment") or {}).get("remote") or {}).get("job_id")) == fleet_job_id
 
 
@@ -1898,7 +1905,10 @@ def cmd_collect(args) -> int:
         if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
             say(f"[warn]   {name}: fleet job {job_id} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
                 "against this job's deck and corner matrix (recorded in the launch ledger)")
-        if args.grade:
+        if ev.get("poll_timeout"):
+            say(f"[pending] {name}: the attach of fleet job {job_id} timed out polling (last observed state {ev.get('observed_state')}); the job stays outstanding -- "
+                "`collect` attaches to it again, and adoption and `run --retry-failed` leave it alone until a final result, a terminal disposition or an abandonment")
+        elif args.grade:
             # the record's own walk, now, while the waveforms are here; what it keeps stays in the run's grade cache
             g = grade_job(args.run_id, req, job, run_dir, man)
             if g is None:

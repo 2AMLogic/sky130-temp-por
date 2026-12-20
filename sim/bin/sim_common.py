@@ -1056,6 +1056,23 @@ def report_usable(report_path: Path, *, require_corner_result: bool = False) -> 
     )
 
 
+def body_poll_timeout(rep) -> bool:
+    """A report body whose every corner carries klt's ``batch_poll_timeout``: the attach ran out of its own poll budget.  It records the
+    fleet job's last observed state (``environment.remote.state``, possibly ``running`` or ``interrupted`` inside klt's grace), not an
+    outcome: the fleet job is still outstanding and holds no result."""
+    corners = rep.get("corners") if isinstance(rep, dict) else None
+    return bool(corners) and isinstance(corners, list) and all(
+        isinstance(c, dict) and any(dg.get("code") == "batch_poll_timeout" for dg in c.get("diagnostics") or [] if isinstance(dg, dict)) for c in corners)
+
+
+def report_poll_timeout(rp: Path) -> bool:
+    """``body_poll_timeout`` of the report at ``rp`` (False when it is missing or unreadable)."""
+    try:
+        return body_poll_timeout(json.loads(rp.read_text()))
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
 def report_interrupted(rp: Path) -> bool:
     """A report that says the fleet reclaimed the job and no corner was observed: ``environment.remote.state`` ``interrupted``,
     or every corner carrying klt's ``batch_job_interrupted`` diagnostic.  Such a report holds no result (the fleet's own
@@ -1063,6 +1080,8 @@ def report_interrupted(rp: Path) -> bool:
     if not report_usable(rp):
         return False
     rep = json.loads(rp.read_text())
+    if body_poll_timeout(rep):
+        return False  # an exhausted poll budget is not klt's word that the grace elapsed: the job is still outstanding
     if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
         return True
     corners = rep.get("corners") or []
