@@ -41,6 +41,7 @@ Append-only: ``record`` and ``selftest`` refuse to overwrite any existing path.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import functools
 import hashlib
 import json
@@ -262,13 +263,27 @@ def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
         d = run_dir / r["tag"]
         if sim_common.report_usable(d / "report.json") or not (d / "job.json").is_file():
             continue
-        try:
-            job_id = json.loads((d / "job.json").read_text()).get("job_id")
-        except json.JSONDecodeError:
-            job_id = None
+        rc = sim_common.launch_receipt(d)
+        job_id = rc["job_id"] if rc else None
         if job_id:
             out.append(r["tag"])
     return out
+
+
+def update_run_json(path: Path, mutate) -> dict:
+    """Read-modify-write ``run.json`` under an exclusive lock, replacing the file atomically.
+
+    A launch, a retry and a ``collect`` can overlap (``collect`` is meant to run while the launching step
+    finishes); each applies ``mutate`` to the LATEST on-disk metadata, so no entry written by another command is lost,
+    and a reader never sees a half-written file."""
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = json.loads(path.read_text())
+        mutate(data)
+        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n")
+        os.replace(tmp, path)
+    return data
 
 
 def run_submit_mode(run_dir: Path, meta: dict) -> str:
@@ -510,12 +525,15 @@ def cmd_run(args) -> int:
     results = sim_common.fan_out(
         lambda r: submit_one(r, head, man, run_dir, args.wait_for_capacity, args.timeout_s, args.submit_only, archived["netlists"][r["tag"]] if archived else None),
         reqs, args.jobs)
-    old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
-    if args.retry_failed:
-        old.setdefault("retries", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity, "results": results})
-    else:
-        old["submit_results"] = results
-    (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def record_launch(data: dict) -> None:
+        if args.retry_failed:
+            data.setdefault("retries", []).append({"at_utc": stamp, "capacity_wait_s": args.wait_for_capacity, "results": results})
+        else:
+            data["submit_results"] = results
+
+    update_run_json(run_dir / "run.json", record_launch)
     print(f"raw outputs: {run_dir}")
     return 0
 
@@ -537,10 +555,7 @@ def cmd_collect(args) -> int:
         d = receipt.parent
         if d.name not in declared:
             raise SystemExit(f"{d.name}: a launch receipt for no declared request of this manifest -- refusing to attach an unknown job")
-        try:
-            job_id = json.loads(receipt.read_text()).get("job_id")
-        except json.JSONDecodeError:
-            job_id = None
+        job_id = sim_common.launch_receipt(d)["job_id"]
         if not job_id:
             say(f"[skip]   {d.name}: its launch receipt names no job id (the launch was refused)")
         elif sim_common.report_interrupted(d / "report.json"):
@@ -554,9 +569,8 @@ def cmd_collect(args) -> int:
         return 0
     say(f"attaching to {len(units)} fleet job(s) of run {args.run_id}; klt waits for each, nothing is launched")
     results = sim_common.fan_out(lambda u: {"tag": u[0].name, **sim_common.attach_submitted(u[0], u[1])}, units, args.jobs, label=lambda u: u[0].name)
-    old = json.loads(rp.read_text())
-    old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results})
-    rp.write_text(json.dumps(old, indent=2) + "\n")
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    update_run_json(rp, lambda data: data.setdefault("collects", []).append({"at_utc": stamp, "results": results}))
     print(f"raw outputs: {run_dir}")
     return 0
 
@@ -686,11 +700,16 @@ def point_row(p: dict, A: bool) -> str:
 
 
 def netlist_hash_summary(requests: list[dict]) -> str:
-    """Compared digest pairs, MISMATCH only for two unequal digests, and launched jobs with no report named as not compared."""
-    compared = [q for q in requests if "netlist_matches_report" in q]
-    bad = [q["tag"] for q in compared if not q["netlist_matches_report"]]
+    """Digest pairs with BOTH digests present, MISMATCH only for two unequal digests, and every incomplete
+    pair or launched job without a report named as not compared (incomplete evidence is never a match)."""
+    reported = [q for q in requests if "netlist_matches_report" in q]
+    both = [q for q in reported if q.get("netlist_sha256_submitted") and q.get("netlist_sha256_reported")]
+    bad = [q["tag"] for q in both if q["netlist_sha256_submitted"] != q["netlist_sha256_reported"]]
+    missing = {q["tag"]: " and ".join(n for n, k in (("submitted deck", "netlist_sha256_submitted"), ("fleet-reported", "netlist_sha256_reported")) if not q.get(k))
+               for q in reported if q not in both}
     pend = [q["tag"] for q in requests if q.get("job_id") and "netlist_matches_report" not in q]
-    return (f"{len(compared) - len(bad)} of {len(compared)} compared pair(s) match" + (f"; MISMATCH for {bad}" if bad else "")
+    return (f"{len(both) - len(bad)} of {len(both)} compared pair(s) match" + (f"; MISMATCH for {bad}" if bad else "")
+            + (f"; digest missing, not compared: {missing}" if missing else "")
             + (f"; not compared (no usable report) for {pend}" if pend else ""))
 
 
@@ -827,9 +846,11 @@ def apply_launch_receipt(res: dict, d: Path) -> dict:
     pending status (``launch_pending``), a refused one its refusal code and message; both still have zero graded
     points.  A request with a report, or no receipt, is returned unchanged."""
     info = res["info"]
-    if "netlist_matches_report" in info:  # the walk loaded a usable report: it is graded, the receipt adds nothing
-        return res
     rc = sim_common.launch_receipt(d)
+    if "netlist_matches_report" in info:  # the walk loaded a usable report: it is graded; the receipt only supplies a job id the report omits
+        if rc and rc["job_id"] and not info.get("job_id"):
+            info["job_id"] = rc["job_id"]
+        return res
     if rc is None:
         return res
     prior = info.get("outcome")

@@ -668,13 +668,50 @@ class LaunchReceipts(unittest.TestCase):
             self.assertTrue(all(p["outcome"] == "NOT_COVERED" for p in res["points"]))
 
     def test_markdown_hash_summary_counts_pairs_and_reserves_mismatch_for_unequal_digests(self):
+        def q(tag, sub, rep, job="j"):
+            return {"tag": tag, "job_id": job, "netlist_sha256_submitted": sub, "netlist_sha256_reported": rep,
+                    "netlist_matches_report": sub is not None and sub == rep}
         pending = {"tag": "a", "job_id": "j", "launch_pending": True}
-        ok = {"tag": "c", "job_id": "j2", "netlist_matches_report": True}
-        bad = {"tag": "b", "job_id": "j3", "netlist_matches_report": False}
+        ok, bad = q("c", "x", "x"), q("b", "x", "y")
         self.assertEqual(rg.netlist_hash_summary([pending]), "0 of 0 compared pair(s) match; not compared (no usable report) for ['a']")
         self.assertNotIn("MISMATCH", rg.netlist_hash_summary([pending, ok]))
         self.assertIn("MISMATCH for ['b']", rg.netlist_hash_summary([ok, bad]))
         self.assertTrue(rg.netlist_hash_summary([ok, bad]).startswith("1 of 2"))
+        for miss, side in ((q("m", None, "x"), "submitted deck"), (q("m", "x", None), "fleet-reported")):
+            out = rg.netlist_hash_summary([miss])
+            self.assertTrue(out.startswith("0 of 0 compared pair(s) match"), out)
+            self.assertNotIn("MISMATCH", out)
+            self.assertIn(side, out)
+
+    def test_report_without_remote_job_id_keeps_the_receipts_job_id(self):
+        r = rg.plan_requests(MAN, A)[0]
+        res = {"info": {"tag": r["tag"], "netlist_matches_report": True, "job_id": None}, "points": []}
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-5"}))
+            info = rg.apply_launch_receipt(res, d)["info"]
+        self.assertEqual(info["job_id"], "klt-sim-5")
+        self.assertNotIn("launch_pending", info)
+
+    def test_every_receipt_reader_agrees_on_noisy_and_non_object_receipts(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            for name, body in (("noisy", 'launching...\n{"job_id": "job-1"}'), ("null", "null"), ("list", "[]")):
+                (run_dir / name).mkdir()
+                (run_dir / name / "job.json").write_text(body)
+            reqs = [{"tag": t} for t in ("noisy", "null", "list")]
+            self.assertEqual(rg.pending_launches(run_dir, reqs), ["noisy"])
+
+    def test_run_json_updates_keep_entries_written_by_other_commands(self):
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "run.json"
+            rp.write_text(json.dumps({"run_id": "r"}))
+            stale = json.loads(rp.read_text())  # what an initial launch holds in memory
+            rg.update_run_json(rp, lambda d: d.setdefault("collects", []).append({"n": 1}))
+            rg.update_run_json(rp, lambda d: d.update(submit_results=[stale["run_id"]]))
+            got = json.loads(rp.read_text())
+            self.assertEqual((got["collects"], got["submit_results"]), ([{"n": 1}], ["r"]))
+            self.assertEqual([p.name for p in Path(td).iterdir() if p.suffix == ".tmp"], [])
 
     def test_no_receipt_and_a_report_are_left_alone(self):
         res, _ = self._walk({})
