@@ -1628,6 +1628,92 @@ class AssembledRecovery(unittest.TestCase):
                 tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
                 self.assertEqual(rs.sim_common.refused_attempt_count(self.build / run / "trtol7/split-fs/iq-total" / tag), 1)  # A, too
 
+    SEL = ["--variant", "trtol7", "--process", "fs"]
+
+    def renamed_copy(self, src, dest, run_id, texts=None):
+        """A copy of a submitting run directory under another name (and, optionally, another run id and refusal texts)."""
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src, dest)
+        meta = json.loads((dest / "run.json").read_text())
+        meta["run_id"] = run_id
+        meta.setdefault("provenance", {})["testbench_sha256"] = "tb-sha"  # what a run-only assembly requires of its source
+        (dest / "run.json").write_text(json.dumps(meta))
+        for path in dest.rglob("*"):
+            if path.is_file() and path.name in ("report.json", "klt.stderr") and texts:
+                body = path.read_text()
+                for old, new in texts.items():
+                    body = body.replace(old, new)
+                path.write_text(body)
+        return dest
+
+    def test_a_record_and_its_source_replay_once_whatever_the_source_directory_is_called(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")  # run.json is unchanged: still run `pair`
+        shutil.rmtree(pair)
+        for mode in ("combined", "incremental"):
+            with self.subTest(mode=mode):
+                run = f"ren-{mode}"
+                if mode == "combined":
+                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), "--from-run", str(moved), *self.SEL]), 0)
+                else:
+                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), *self.SEL]), 0)
+                    self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(moved), *self.SEL]), 0)
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"])
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_two_runs_downloaded_under_the_same_directory_name_keep_their_own_attempts(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        one = self.renamed_copy(pair, self.root / "p1" / "download", "run-one", {"refusal A": "one A", "refusal B": "one B"})
+        two = self.renamed_copy(pair, self.root / "p2" / "download", "run-two", {"refusal A": "two A", "refusal B": "two B"})
+        self.assertEqual(rs.main(["assemble", "--run-id", "dl", "--from-run", str(one), "--from-run", str(two), *self.SEL]), 0)
+        req, _, history, _ = self.fs_state("dl")
+        seen = history + [req["outcome"]]
+        for text in ("one A", "one B", "two A", "two B"):
+            self.assertEqual(sum(text in m for m in seen), 1, (text, seen))
+
+    def legacy_record(self, run_id="pair"):
+        """The pair's record as an older recorder wrote it: no occurrence identities, only the run it came from."""
+        pred = json.loads(self.pred_path.read_text())
+        fs = pred["requests"]["trtol7"]["split_by_process"]["fs"]
+        fs.pop("failed_earlier_attempt_ids", None)
+        fs.pop("outcome_id", None)
+        pred["variant_sources"] = {"trtol7": {"run_id": run_id, "started_utc": "2026-12-19T20:00:00Z"}}
+        self.pred_path.write_text(json.dumps(pred))
+
+    def test_an_older_record_and_the_run_it_names_replay_once(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        for mode in ("combined", "incremental"):
+            with self.subTest(mode=mode):
+                run = f"leg-{mode}"
+                if mode == "combined":
+                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), "--from-run", str(moved), *self.SEL]), 0)
+                else:
+                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), *self.SEL]), 0)
+                    self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(moved), *self.SEL]), 0)
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"])
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_an_older_record_is_not_matched_to_a_run_it_does_not_name(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("some-other-run")
+        self.assertEqual(rs.main(["assemble", "--run-id", "other", "--from-record", str(self.pred_path), "--from-run", str(pair), *self.SEL]), 0)
+        self.assertEqual(self.fs_state("other")[2].count("refusal A"), 2)  # no provenance, so no claim they are one event
+
+    def test_an_overlap_that_cannot_be_told_apart_is_refused_not_counted(self):
+        pair, d = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")  # the record holds refusal A once
+        (d / "attempt2").mkdir()
+        for n in ("report.json", "klt.stderr"):
+            (d / "attempt2" / n).write_text((d / "attempt1" / n).read_text())  # the run holds A twice
+        with self.assertRaises(SystemExit) as ctx:
+            rs.main(["assemble", "--run-id", "amb", "--from-record", str(self.pred_path), "--from-run", str(pair), *self.SEL])
+        self.assertIn("cannot be told", str(ctx.exception))
+
     def fs_state(self, run, key="trtol7/split-fs"):
         """The recorder's view of one split: request outcome, per-corner reasons, history, and the standing stderr."""
         man = json.loads(self.manifest)

@@ -29,6 +29,7 @@ import math
 import os
 import re
 import shutil
+import tempfile
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -899,7 +900,7 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
         reqs[pr] = res["requests"]
         # which occurrence each refusal is (this run, this split, its attempt number), so a replay of the record and a
         # replay of this run directory count one refusal once
-        ids, cur = _occurrence_ids(split_dir / STATE / rate_tag, f"{run_dir.name}/{n}/split-{pr}")
+        ids, cur = _occurrence_ids(split_dir / STATE / rate_tag, f"{_run_identity(run_dir)}/{n}/split-{pr}")
         if reqs[pr].get("failed_earlier_attempts"):
             reqs[pr]["failed_earlier_attempt_ids"] = ids
         if "outcome" in reqs[pr]:
@@ -1895,6 +1896,94 @@ OUTCOME_FILES = ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME, sim_co
 OCC = "occ:"  # an occurrence identity: names the one attempt that happened (run, split, attempt number), whatever copy of it is read
 
 
+def _run_identity(run_dir: Path, meta: dict | None = None) -> str:
+    """The run a directory holds, as its ``run.json`` names it (the directory's own name only when that names none).
+
+    A run directory can be renamed or downloaded under any name, and two unrelated downloads can share one; the persisted
+    ``run_id`` is what a record kept, so it alone names the run an occurrence belongs to."""
+    if meta is None:
+        try:
+            meta = json.loads((run_dir / "run.json").read_text())
+        except (OSError, ValueError):
+            meta = {}
+    rid = meta.get("run_id") if isinstance(meta, dict) else None
+    return rid if isinstance(rid, str) and rid else run_dir.name
+
+
+def _event_text(files: dict[str, str]) -> tuple[str, str | None]:
+    """An imported event's recorded wording and structured code: what a record keeps of an attempt."""
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        for name, text in files.items():
+            (t / name).write_text(text)
+        return sim_common.scrub(sim_common.attempt_message(t), t, rc.REPO_ROOT)[:400], sim_common._error_code(t)
+
+
+def _reconcile_legacy_events(sources: list[dict]) -> None:
+    """Give an older record's refusals the occurrence identity of the run they were recorded from.
+
+    An older record names no occurrences (its events carry the record's id and are told apart by content), so replayed
+    beside the run directory that produced it, every refusal would count twice.  When the record names the run it came
+    from (``legacy_run``) and a source is that run (same persisted ``run_id``), each legacy event takes the identity of the
+    run event with the same wording.  Where the two disagree about how many times a wording occurred, which occurrence is
+    which cannot be told: that is refused rather than published as a count."""
+    runs = [s for s in sources if s.get("run_id")]
+    for leg in (s for s in sources if s.get("legacy_run")):
+        for run in (r for r in runs if r["run_id"] == leg["legacy_run"] and r["key"] == leg["key"] and r is not leg):
+            legacy = [e for e in leg["events"] if not str(e["src"]).startswith(OCC)]
+            theirs = [e for e in run["events"] if str(e["src"]).startswith(OCC)]
+            lt = [(e, _event_text(_final_files(e, current=False))) for e in legacy]
+            rt = [(e, _event_text(_final_files(e, current=False))) for e in theirs]
+            for text in {t[0] for _, t in lt} & {t[0] for _, t in rt}:
+                a = [e for e, t in lt if t[0] == text]
+                b = [e for e, t in rt if t[0] == text]
+                if len(a) != len(b):
+                    raise SystemExit(
+                        f"split {leg['key']}: the record names {len(a)} attempt(s) with the wording {text[:80]!r} and run "
+                        f"{run['run_id']} holds {len(b)}; which occurrences are the same cannot be told, so the overlap is not "
+                        f"counted -- import the run's own history only, or the record only")
+                for x, y in zip(a, b):
+                    x["src"] = y["src"]
+
+
+def _adopt_run_identity(d: Path, s: dict, legacy_run: str | None) -> None:
+    """Rewrite the identity marks an older record's import left in split directory ``d`` to the occurrences of ``legacy_run``.
+
+    The directory imported an older record (identities by record id and content) before the run the record came from
+    arrived: the run's own events (``s["events"]``, identified by run, split and attempt) are the same occurrences when
+    their wording matches, and are then counted once.  A wording the two count differently is refused, as in
+    `_reconcile_legacy_events`."""
+    if not legacy_run:
+        return
+    mine = [ev for ev in s.get("events") or [] if str(ev["src"]).startswith(f"{OCC}{legacy_run}/")]
+    if not mine:
+        return
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    held = []  # (mark file, files it marks) of every imported event still under an older record's identity, oldest first
+    for ad in sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order):
+        mark = ad / IMPORT_MARK
+        if mark.is_file() and not _mark_src(mark, OCC).startswith(OCC):
+            held.append((mark, {n: (ad / n).read_text() for n in ATTEMPT_FILES if (ad / n).is_file()}))
+    cur = d / CURRENT_MARK
+    if cur.is_file() and not _mark_src(cur, OCC).startswith(OCC) and any((d / n).is_file() for n in OUTCOME_FILES):
+        held.append((cur, {n: (d / n).read_text() for n in OUTCOME_FILES if (d / n).is_file()}))
+    ours = [(ev, _event_text(_final_files(ev, current=False))[0]) for ev in mine]
+    theirs = [(mark, files, _event_text(files)[0]) for mark, files in held]
+    for text in {t for _, _, t in theirs} & {t for _, t in ours}:
+        a = [(m, f) for m, f, t in theirs if t == text]
+        b = [ev for ev, t in ours if t == text]
+        if len(a) != len(b):
+            raise SystemExit(
+                f"split {s['key']}: the run directory already holds {len(a)} imported attempt(s) with the wording {text[:80]!r} "
+                f"and run {legacy_run} holds {len(b)}; which occurrences are the same cannot be told, so the overlap is not "
+                f"counted -- import the run's own history only, or the record only")
+        for (mark, _), ev in zip(a, b):
+            mark.write_text(_import_ident(s["key"], ev["src"], {}))
+
+
 def _occurrence_ids(d: Path, origin: str) -> tuple[list[str], str]:
     """The occurrence identity of each ``attemptN/`` under ``d`` (oldest first) and of the outcome that would be archived next.
 
@@ -1993,7 +2082,9 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
             # collection of this job.  The job is collected again, so the failure is history -- archived once, as the
             # run-directory import archives it -- and never lost because the job id was present
             attempts.append(_outcome_files(str(outcome), out_code))
+        legacy = not (req.get("failed_earlier_attempt_ids") and req.get("outcome_id"))
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes,
+                    "legacy_run": ((rec.get("variant_sources") or {}).get(variant) or {}).get("run_id") if legacy else None,
                     "finals": [{"outcome": final, "src": out_id, "code": out_code}] if final else [], "attempts": attempts, "attempt_src": ids + ([out_id] if len(attempts) > len(ids) else []),
                     "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
@@ -2119,7 +2210,8 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         err = d / "klt.stderr"
         # its archived attempts are history; (a split that never got a job) its current report/stderr is its CURRENT
         # outcome, kept as such until a replacement arrives
-        origin = f"{run_dir.name}/{key}"
+        run_id = _run_identity(run_dir, meta)
+        origin = f"{run_id}/{key}"
         attempts, attempt_srcs = _source_attempts(d, origin)
         files = {n: (d / n).read_text() for n in OUTCOME_FILES if (d / n).is_file()}
         collected = bool(rep and remote.get("job_id"))  # a collected job's report is its log, not an outcome of this split
@@ -2131,7 +2223,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         # a refusal is the output of a split that never got a job; a failed collection of a known job is kept as history
         # (its diagnostic), and the job is collected again -- the corners stay unknown until a gradeable artifact arrives
         keep_final = bool(files) and not collected
-        out.append({"key": key, "variant": variant, "process": process, "hashes": hashes,
+        out.append({"key": key, "variant": variant, "process": process, "hashes": hashes, "run_id": run_id,
                     "job_id": job_id,
                     "submitted_utc": _split_submitted_utc(meta, key, process) if job_id else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
@@ -2223,6 +2315,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         sources = [s for s in sources if selected(s)]
     for s in sources:  # one ordered event list per source: its archived attempts oldest first, then its latest outcome
         s["events"] = [*({"files": a, "src": src} for a, src in zip(s["attempts"], s["attempt_src"])), *s.get("finals", [])]
+    _reconcile_legacy_events(sources)
     merged: dict[str, dict] = {}
     for s in sources:  # a sibling run's split fills the record's own gap (job id); two jobs for one split is an error
         old = merged.get(s["key"])
@@ -2338,6 +2431,8 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     assembled.setdefault("submitted_utc", {}).update(
         {s["key"]: s.get("submitted_utc") if s["job_id"] else None for s in sources if s["job_id"] or s["key"] not in held})
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
+    # which run an older record's events came from, so a run directory added later is matched to what was already imported
+    assembled.setdefault("legacy_runs", {}).update({x["key"]: x["legacy_run"] for x in sources_all if x.get("legacy_run")})
     meta = existing or {
         "run_id": run_id, "started_utc": None,  # an assembled run submitted nothing: its dates are `assembled.at_utc` and the per-split `assembled.submitted_utc`
         "capacity_wait_s": prov.get("capacity_wait_s"), "split_process": True, "retries": [],
@@ -2361,6 +2456,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         # directory already imported is read from the attempts themselves -- each carries its source identity
         # (`IMPORT_MARK`) and appears only once complete (written aside, then renamed) -- so an interrupted import
         # leaves nothing counted and a retry archives it; a refusal beyond the imported count is a genuinely separate one.
+        _adopt_run_identity(d, s, (assembled.get("legacy_runs") or {}).get(s["key"]))
         imported: dict[str, int] = {}
         for mark in d.glob(f"attempt*/{IMPORT_MARK}"):
             ident = mark.read_text()
