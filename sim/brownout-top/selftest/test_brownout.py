@@ -1613,6 +1613,22 @@ class LaunchLedger(unittest.TestCase):
         (inputs / "index.json").write_text(json.dumps(index))
         return inputs, index
 
+    def _counting_adopt_patches(self):
+        """Patches counting ``build_netlist`` calls and ``_sha`` calls on generated deck text (uploaded files are digested separately)."""
+        built = set()
+        real_build, real_sha = rb.build_netlist, rb._sha
+        def build(*a, **k):
+            deck = real_build(*a, **k)
+            built.add(deck)
+            return deck
+        builds = mock.Mock(side_effect=build)
+        deck_hashes = mock.Mock(side_effect=real_sha)
+        def sha(text):
+            if isinstance(text, str) and text in built:
+                deck_hashes(text)
+            return real_sha(text)
+        return builds, (lambda: deck_hashes.call_count), (mock.patch.object(rb, "build_netlist", builds), mock.patch.object(rb, "_sha", sha))
+
     def test_adopt_registers_stranded_fleet_jobs_from_their_uploaded_inputs(self):
         units = [(r, j) for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r)][:4]  # one request's jobs: the same deck, four corner matrices
         inputs, index = self._fleet_inputs(self.td, units)
@@ -1623,10 +1639,11 @@ class LaunchLedger(unittest.TestCase):
         argv = ["adopt", "--run-id", "r9", "--variant", "reltol2e-4-klu", "--job-inputs", str(inputs), "--source-sha", sha, "--abandon", abandon]
         tags = len(rb.selected_rerun_tags(MAN))  # one deck per declared request tag, however many jobs cut it (issue #729)
         self.assertGreater(len(rb.declared_units(MAN, "reltol2e-4-klu")), tags)
-        builds = mock.Mock(wraps=rb.build_netlist)
-        rc, out = self._main(argv, tb=HEAD, builds=mock.patch.object(rb, "build_netlist", builds))
+        builds, hashes, counting = self._counting_adopt_patches()
+        rc, out = self._main(argv, tb=HEAD, builds=counting[0], hashes=counting[1])
         self.assertEqual(rc, 0)
         self.assertEqual(builds.call_count, tags)
+        self.assertEqual(hashes(), tags)  # each generated deck is hashed once, not once per job or per ledger write
         self.assertIn("adopted 3 fleet job(s), 1 abandoned, 0 left as they are", out)
         self.assertIn("nothing launched", out)
         events = rb.ledger_read("r9")
@@ -1655,10 +1672,11 @@ class LaunchLedger(unittest.TestCase):
         sf = "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__sf_-40c-125c"
         self.assertEqual(sorted(k for k, s in jobs.items() if s["pending"]), sorted(k for k in jobs if k != sf))
         self.assertEqual((jobs[sf]["fleet_job_id"], list(jobs[sf]["abandoned"])), (None, [abandon]))
-        builds = mock.Mock(wraps=rb.build_netlist)
-        rc, out = self._main(argv, tb=HEAD, builds=mock.patch.object(rb, "build_netlist", builds))  # adopting the same fleet jobs again changes nothing; the ledger never holds two launches of one job
+        builds, hashes, counting = self._counting_adopt_patches()
+        rc, out = self._main(argv, tb=HEAD, builds=counting[0], hashes=counting[1])  # adopting the same fleet jobs again changes nothing; the ledger never holds two launches of one job
         self.assertEqual(rc, 0)
         self.assertEqual(builds.call_count, tags)
+        self.assertEqual(hashes(), tags)
         self.assertIn("adopted 0 fleet job(s), 0 abandoned, 4 left as they are", out)
         self.assertEqual(len(rb.ledger_read("r9")), 4)
         with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:  # an unknown commit refuses

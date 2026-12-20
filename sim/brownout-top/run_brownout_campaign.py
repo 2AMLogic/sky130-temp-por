@@ -1312,8 +1312,9 @@ def cmd_adopt(args) -> int:
     decks: dict = {}
     for r in declared_requests(man, variant_key):
         deck = build_netlist(head, r, man, variant_key)
+        deck_sha = _sha(deck)
         for j in plan_jobs(man, r):
-            decks.setdefault(_sha(deck), []).append((r, j, deck))
+            decks.setdefault(deck_sha, []).append((r, j, deck))
     known = ledger_jobs(args.run_id)
     adopted, abandoned, kept = [], [], []
     for fid in ids:
@@ -1365,7 +1366,7 @@ def cmd_adopt(args) -> int:
                    "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
         (jd / "job.json").write_text(_json_text(receipt))
         ledger_append(args.run_id, {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
-                                    "netlist_sha256": _sha(deck), "request_sha256": _sha(_json_text(request)), "receipt": receipt})
+                                    "netlist_sha256": sha, "request_sha256": _sha(_json_text(request)), "receipt": receipt})
         adopted.append(f"{key}: {fid}")
     run_json = _run_json_from_ledger(args.run_id, run_dir, man, variant_key)
     print(f"run {args.run_id}: adopted {len(adopted)} fleet job(s), {len(abandoned)} abandoned, {len(kept)} left as they are; ledger {_rel(ledger_path(args.run_id))}")
