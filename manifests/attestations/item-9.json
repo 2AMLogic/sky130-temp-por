@@ -241,21 +241,21 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:1fc0774cce3cdb427b14ddfdef45756501528983df316a337a732ebc903bb599"
+        "content_hash": "sha256:baafad0ae80ff22c76c81c2c304928ea8041bee9eb6c83510b37267945ce3290"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_ramp_campaign.py",
         "passed": true,
-        "content_hash": "sha256:b59abeb0d116db4832ac51edb724f1e8a054b40848bbccde4c4462ab1774c8a4"
+        "content_hash": "sha256:9965ff8a1dd4690079cd43c48b0d4f8c9cb639cd1f17065a589e8eb8a78520f3"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:0701f670e90d0798fcbcde12cebd8c68c4b53c686d0d11a5875e70f4e73ad2ca"
+        "content_hash": "sha256:0e6dd88462d077b4dcfeed7025bacc64dacda0e1f384ffc2d6861a761638eba1"
       },
       {
         "check": "present",
