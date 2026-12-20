@@ -1714,6 +1714,75 @@ class AssembledRecovery(unittest.TestCase):
             rs.main(["assemble", "--run-id", "amb", "--from-record", str(self.pred_path), "--from-run", str(pair), *self.SEL])
         self.assertIn("cannot be told", str(ctx.exception))
 
+    def assemble_orders(self, run, record, runs):
+        """Import ``record`` and the run(s) it names in each order a user can: together, run then record, record then run then record again."""
+        add = lambda *a: self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, *a, *self.SEL]), 0)
+        frm = [x for r in runs for x in ("--from-run", str(r))]
+        if run.endswith("together"):
+            self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(record), *frm, *self.SEL]), 0)
+        elif run.endswith("run-first"):
+            self.assertEqual(rs.main(["assemble", "--run-id", run, *frm, *self.SEL]), 0)
+            add("--from-record", str(record))
+        else:  # record, then the run, then the same record replayed
+            self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(record), *self.SEL]), 0)
+            add(*frm)
+            add("--from-record", str(record))
+
+    def test_an_older_record_and_its_run_replay_once_in_every_import_order(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        for order in ("together", "run-first", "record-run-record"):
+            with self.subTest(order=order):
+                run = f"ord-{order}"
+                self.assemble_orders(run, self.pred_path, [moved])
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"], order)
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_two_older_records_naming_different_runs_keep_each_runs_attempts(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("other-run")  # a record of a different run, with the same wording
+        rec1 = self.root / "rec1.json"
+        first = json.loads(self.pred_path.read_text())
+        first["record_id"] = "rec-one"
+        rec1.write_text(json.dumps(first))
+        self.legacy_record("pair")
+        second = json.loads(self.pred_path.read_text())
+        second["record_id"] = "rec-two"
+        rec2 = self.root / "rec2.json"
+        rec2.write_text(json.dumps(second))
+        self.assertEqual(rs.main(["assemble", "--run-id", "two-recs", "--from-record", str(rec1), *self.SEL]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "two-recs", "--from-record", str(rec2), "--from-run", str(pair), *self.SEL]), 0)
+        req, _, history, _ = self.fs_state("two-recs")
+        self.assertEqual(history.count("refusal A"), 2, history)  # one per run
+        self.assertEqual(len(history), 3, history)  # A, B of the first record; A of the second; B is current
+        self.assertIn("refusal B", req["outcome"])
+
+    def test_a_matched_older_record_keeps_the_runs_capacity_refusal_code(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        pred = json.loads(self.pred_path.read_text())
+        fs = pred["requests"]["trtol7"]["split_by_process"]["fs"]
+        fs.pop("failed_earlier_attempt_codes", None)
+        fs.pop("outcome_error_code", None)
+        self.pred_path.write_text(json.dumps(pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        for order in ("together", "run-first", "record-run-record"):
+            with self.subTest(order=order):
+                run = f"code-{order}"
+                self.assemble_orders(run, self.pred_path, [moved])
+                req, reasons, history, _ = self.fs_state(run)
+                d = self.build / run / "trtol7/split-fs/iq-total" / tag
+                self.assertEqual(history, ["refusal A"])
+                self.assertEqual(rs.sim_common._error_code(d / "attempt1"), "batch_no_capacity")
+                self.assertEqual(req["outcome_error_code"], "batch_no_capacity")
+                self.assertTrue(reasons)
+                for r in reasons:
+                    self.assertIn("before any corner ran", r)
+                    self.assertNotIn("is unknown", r)
+
     def fs_state(self, run, key="trtol7/split-fs"):
         """The recorder's view of one split: request outcome, per-corner reasons, history, and the standing stderr."""
         man = json.loads(self.manifest)
