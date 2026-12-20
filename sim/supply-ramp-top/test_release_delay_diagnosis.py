@@ -32,6 +32,7 @@ def cases_from(man, delays, physical=None):
         d = delays.get(c["id"])
         rec = dict(c)
         rec["check"] = None if d is None else check(d, physical=(physical or {}).get(c["id"], False))
+        rec["report_loaded"] = d is not None
         rec["outcome"] = "NO JSON" if d is None else ("PASS" if rec["check"]["physical"]["ok"] else "FAIL")
         out.append(rec)
     return out
@@ -746,6 +747,49 @@ class UnmeasuredCellWordingTest(RenderTest):
         claim = rd.fill_claim(rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["claim"], rec["cases"])
         self.assertIn("1 of the declared pin/engine combination(s) executed: new/ng47 (1 case(s))", claim)
         self.assertNotIn("{executed_combos}", claim)
+
+    def test_a_submitted_case_with_no_report_is_attempted_not_executed_and_has_no_backend(self):
+        # the eight fleet cells passed through the real loader with empty report directories (a batch timeout / missing member)
+        import tempfile
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            cases = []
+            for c in rd.build_matrix(man):
+                if "__new__ng47__" in c["id"]:
+                    (run_dir / c["id"]).mkdir()
+                    cases.append(rd.load_case(c, run_dir, man, run_dir, False))
+                else:
+                    cases.append({**c, "outcome": "NOT RUN (fleet-only)", "check": None})
+        self.assertTrue(all(c["outcome"].startswith("NOT SUBMITTED") for c in cases if "__new__ng47__" in c["id"]))
+        f = rd.run_facts(cases)
+        self.assertEqual((f["ran"], len(f["confirmed"]), len(f["unconfirmed"]), len(f["not_run"])), (8, 0, 8, 10))
+        self.assertEqual(f["by_backend"], {})
+        claim = rd.fill_claim(rd.block(man)["claim"], cases)
+        self.assertIn("no pin/engine combination executed", claim)
+        self.assertNotIn("new/ng47 (8 case(s))", claim)
+        self.assertIn("8 with no report read", claim)
+        rec = self.record()
+        rec["derived_provenance"], rec["cases"] = True, cases
+        self.assertIn("backend not established", rd.backend_summary(rec))
+        self.assertNotIn("backend local", rd.backend_summary(rec))
+        self.assertTrue(any("returned no report" in x for x in rd.absent_derived(rec)))
+
+    def test_predecessor_and_successor_reproduction_are_stated_separately(self):
+        rec = self.record()
+        for c in rec["cases"]:
+            if c["id"] != "reproduce__new__ng47__base":
+                c["outcome"], c["check"], c["klt_status"], c["report_loaded"] = "NOT RUN (fleet-only)", None, None, False
+        txt = " ".join(rd.absent_derived(rec))
+        self.assertIn("`reproduce__old__ng46__base` has no measurement", txt)
+        self.assertIn("`reproduce__new__ng47__base` was measured", txt)
+
+    def test_an_engine_with_no_executed_case_carries_no_build_provenance_limit(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        cases = [c for c in self.record()["cases"] if c["engine"] == "ng47"]
+        e = rd.engine_summary(man, cases, {})["ng46"]
+        self.assertNotIn("this cell runs a build", e["provenance_limit"] or "")
+        self.assertIn(rd.LOCAL_RECORD, e["provenance_limit"])
 
 
 if __name__ == "__main__":

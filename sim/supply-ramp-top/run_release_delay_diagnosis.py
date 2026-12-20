@@ -72,6 +72,7 @@ END_NODES = (
 )
 CONTEXT_RATES = (1000000.0, 500000.0, 100000.0)
 DIVERGENCE_ENGINES = ("ng46", "ng47")
+LOCAL_RECORD = "20261220-134056-ad79c95a-release-delay-diagnosis"  # the record whose local cells ran the ng46 rebuild
 
 
 # --------------------------------------------------------------------------
@@ -861,23 +862,43 @@ def pdk_shown(r) -> str:
     return str((r.get("pdk_observed") or {}).get("version"))
 
 
+def case_loaded(c: dict) -> bool:
+    """True only when a klt report was actually read for the case: the one evidence of execution.
+
+    A missing report alone establishes neither an execution nor its backend (a batch timeout or a lost member leaves exactly
+    that).  A record written before the `report_loaded` flag: a recorded klt status meant a report was read.
+    """
+    v = c.get("report_loaded")
+    return bool(v) if v is not None else c.get("klt_status") is not None
+
+
 def run_facts(cases: list[dict]) -> dict:
-    """What actually ran, counted from the recorded cases (never from a declared constant)."""
+    """What was declared, attempted and confirmed, counted from the recorded cases (never from a declared constant).
+
+    declared skips (`NOT RUN`) are cases never submitted; `ran` is the attempted submissions (declared minus skips);
+    `confirmed` are the attempted cases whose report was read; `unconfirmed` are attempted cases with no report, whose
+    execution and backend are not established.  Backends, fleet jobs and executed combinations come from `confirmed` only.
+    """
     not_run = [c["id"] for c in cases if str(c.get("outcome") or "").startswith("NOT RUN")]
     ran = [c for c in cases if c["id"] not in not_run]
+    confirmed = [c for c in ran if case_loaded(c)]
+    unconfirmed = [c["id"] for c in ran if not case_loaded(c)]
     by = {}
-    for c in ran:
+    for c in confirmed:
         by.setdefault((c.get("pdk_observed") or {}).get("backend") or "not observed", []).append(c["id"])
-    fleet = [c for c in ran if (c.get("fleet") or {}).get("job_id")]
+    fleet = [c for c in confirmed if (c.get("fleet") or {}).get("job_id")]
     jobs = sorted({c["fleet"]["job_id"] for c in fleet})
     pinned = [c["id"] for c in ran if c.get("submitted_models_pdk_version")]
-    stamps = sorted({(c.get("worker_observed") or {}).get("pdk_stamp_text") or "not reported" for c in ran if c.get("worker_observed") is not None})
-    return {"declared": len(cases), "ran": len(ran), "not_run": not_run, "by_backend": {k: len(v) for k, v in sorted(by.items())},
+    stamps = sorted({(c.get("worker_observed") or {}).get("pdk_stamp_text") or "not reported" for c in confirmed if c.get("worker_observed") is not None})
+    return {"declared": len(cases), "ran": len(ran), "confirmed": [c["id"] for c in confirmed], "unconfirmed": unconfirmed, "not_run": not_run,
+            "by_backend": {k: len(v) for k, v in sorted(by.items())},
             "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps}
 
 
 def backends_phrase(f: dict) -> str:
     parts = [f"{n} on backend `{k}`" for k, n in f["by_backend"].items()]
+    if f["unconfirmed"]:
+        parts.append(f"{len(f['unconfirmed'])} with no report read, so neither execution nor backend is established")
     return f"{f['ran']} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'}); {len(f['not_run'])} declared case(s) were NOT RUN"
 
 
@@ -886,10 +907,12 @@ def fill_claim(text: str, cases: list[dict]) -> str:
     f = run_facts(cases)
     combos = {}
     for c in cases:
-        if c["id"] not in f["not_run"]:
+        if c["id"] in f["confirmed"]:
             combos.setdefault(f"{c['pdk']}/{c['engine']}", []).append(c["id"])
     executed = (f"{len(combos)} of the declared pin/engine combination(s) executed: "
                 + ", ".join(f"{k} ({len(v)} case(s))" for k, v in sorted(combos.items())) if combos else "no pin/engine combination executed")
+    if f["unconfirmed"]:
+        executed += f" ({len(f['unconfirmed'])} submitted case(s) returned no report and are not counted as executed)"
     return (text.replace("{run_backends}", backends_phrase(f)).replace("{executed_combos}", executed)
             .replace("{rerun_scope}", f"the {f['ran']} case(s) listed as run (not the {len(f['not_run'])} listed NOT RUN)"))
 
@@ -908,8 +931,14 @@ def absent_derived(rec) -> list[str]:
     f = run_facts(rec["cases"])
     out = []
     if f["not_run"]:
+        cells = ("reproduce__old__ng46__base", "reproduce__new__ng47__base")
         out.append(f"{len(f['not_run'])} declared case(s) were NOT RUN in this record ({', '.join(f['not_run'])}): the fleet cannot supply their PDK pin and/or engine, "
-                   "so every comparison that needs them (pin effect under an engine, engine effect under a pin, reproduction of each cited record) is not established here.")
+                   "so every comparison that needs them (pin effect under an engine, engine effect under a pin) is not established here. "
+                   "Reproduction of the predecessor record and of the successor record rests on separate base cells: "
+                   + "; ".join(f"`{i}` {'has no measurement' if i in f['not_run'] or i in f['unconfirmed'] else 'was measured'}" for i in cells) + ".")
+    if f["unconfirmed"]:
+        out.append(f"{len(f['unconfirmed'])} submitted case(s) returned no report ({', '.join(f['unconfirmed'])}): a missing report establishes neither an execution nor its backend, "
+                   "so they are counted as attempted, not executed, and are excluded from attribution.")
     bad = [c["id"] for c in rec["cases"] if c.get("identity_problems")]
     if bad:
         out.append(f"{len(bad)} submitted case(s) carry unverified observed identity and are excluded from attribution: {', '.join(bad)}.")
@@ -927,8 +956,13 @@ def hash_cell(r, key) -> str:
 def backend_summary(rec) -> str:
     """The backend sentence, derived from what each recorded case reports it ran on (never a constant)."""
     cases = rec["cases"]
-    nr = run_facts(cases)["not_run"] if rec.get("derived_provenance") else []
-    cases = [c for c in cases if c["id"] not in nr]  # a case that was NOT RUN ran on no backend
+    f = run_facts(cases)
+    nr = f["not_run"] if rec.get("derived_provenance") else []
+    unc = f["unconfirmed"] if rec.get("derived_provenance") else []
+    cases = [c for c in cases if c["id"] not in nr and c["id"] not in unc]  # NOT RUN or no report read: ran on no established backend
+    if not cases:
+        return (f"backend not established: no case has a returned report ({len(unc)} submitted without one, {len(nr)} declared NOT RUN); "
+                "a missing report does not show where, or whether, a case ran")
     if all("worker_observed" not in c for c in cases):  # a record written before fleet cells existed: every case ran locally, as it always said
         return (f"backend local (one single-corner `klt sim --backend local` per case, {rec['run_meta']['jobs']} at a time; "
                 "engine via `$KLT_NGSPICE_BINARY`, PDK root via `--pdk-root`); no fleet worker ran any case")
@@ -948,6 +982,8 @@ def backend_summary(rec) -> str:
         out += "; no fleet worker ran any case"
     if nr:
         out += f"; {len(nr)} declared case(s) NOT RUN"
+    if unc:
+        out += f"; {len(unc)} submitted case(s) returned no report, so their backend is not established ({', '.join(unc)})"
     return out
 
 
@@ -1098,7 +1134,10 @@ def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
         # a build identity can be incomplete (a case whose hash was not observed): sort with None first, never compare None to str
         builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in seen}, key=lambda b: (b[0] is not None, b[0] or "", b[1]))
         incomplete = [c["id"] for c in cases if c.get("engine_observed") and c["engine"] == name and not c["engine_observed"].get("binary_sha256")]
-        engines[name] = {"declared_engine_version": spec["engine_version"], "role": spec["role"], "provenance_limit": spec.get("provenance_limit"),
+        engines[name] = {"declared_engine_version": spec["engine_version"], "role": spec["role"],
+                         "provenance_limit": (spec.get("provenance_limit") if any(c.get("engine_observed") and c["engine"] == name for c in cases) else
+                                              (f"no case of this engine ran in this record, so it states nothing about a build; the ngspice-{spec['engine_version']} build, where one was used, "
+                                               f"is the one recorded in `{LOCAL_RECORD}`") if spec.get("provenance_limit") else None),
                          "version": next((s.get("version") for s in seen if s.get("version")), None),
                          "binary_sha256": builds[0][0] if len(builds) == 1 else None,
                          "version_banner": builds[0][1] if len(builds) == 1 else None,
@@ -1310,11 +1349,12 @@ def cmd_correct(args) -> int:
                 "claim": fill_claim(d["claim"], rec["cases"]), "disclosure": fill_claim(d["disclosure"], rec["cases"]),
                 "absent_coverage": d["absent_coverage"], "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
                 "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "engines": engine_summary(man, rec["cases"], meta)},
-                "correction": (f"This record supersedes `{args.from_record}`, whose provenance text was derived from the recorded cases but still described the declared matrix "
-                               "as what was submitted, attributed an ng46 rebuild to this run, and labelled the unrun baseline comparisons \"neither\". This record states the declared "
-                               "matrix separately from the executed pin/engine combinations, attributes the ng46 rebuild to the earlier local record, shows each comparison "
-                               "with no measurement as not measured, and keeps the worker's and the client's model-library hashes in separate scopes. Each archived klt report "
-                               "(restored with `klt artifact get`) is accepted only if its sha256 equals the source record's artifact-manifest entry for that case and its fleet "
+                "correction": (f"This record supersedes `{args.from_record}`. That record cited `20261220-155641-7ae96ecc-release-delay-diagnosis` as the local run that used the ngspice 46 rebuild, "
+                               f"and its engine note said an ng46 cell used the rebuild although no ng46 case ran in it; the local run is `{LOCAL_RECORD}` (nine local ng46 cases, binary SHA-256 `3c65786a...`). "
+                               "Its coverage text also grouped the reproduction of both cited records among the missing comparisons: this record states them separately, "
+                               "because the fleet base and repeat cells (ng47, current pin) reproduce the successor record while the predecessor reproduction (`reproduce__old__ng46__base`) has no measurement here. "
+                               "Executed cases are now counted only where a klt report was read; a submitted case with no report is counted as attempted, not executed, and its backend is not asserted. "
+                               "Each archived klt report (restored with `klt artifact get`) is accepted only if its sha256 equals the source record's artifact-manifest entry for that case and its fleet "
                                "job id equals the recorded one. Every measurement, check and waveform comparison is carried over unchanged; nothing was re-simulated."),
                 "links": {**rec["links"], "json": f"sim/supply-ramp-top/records/{record_id}.json", "record": f"sim/supply-ramp-top/records/{record_id}.md"}})
     (rec_dir / f"{record_id}.json").write_text(json.dumps(rec, indent=1, sort_keys=True, default=float) + "\n")
