@@ -818,6 +818,30 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(rs._split_key("baseline"), None)
         self.assertEqual(rs._split_key("trtol7/split-fs"), ("trtol7", "fs"))
 
+    def test_citation_lineage_keeps_the_corrections_of_the_superseded_and_the_e10_successor(self):
+        (self.root / "records").mkdir()
+        write = lambda rid, **d: (self.root / "records" / f"{rid}.json").write_text(json.dumps({"record_id": rid, **d}))
+        write("e12-succ", supersedes="e12-old")
+        write("e10-succ", supersedes="e10-orig")
+        write("e12-succ-correction", supersedes="e12-succ", kind="evidence-citation correction")
+        write("e10-succ-correction", supersedes="e10-succ", kind="evidence-citation correction")
+        write("unrelated", supersedes="other", kind="evidence-citation correction")
+        lin = rs.citation_lineage("e12-succ", "e10-orig")
+        self.assertEqual(lin, {"superseded": "e12-succ", "family": ["e10-succ", "e12-succ"],
+                               "corrections": ["e10-succ-correction", "e12-succ-correction"]})
+        self.assertIsNone(rs.citation_lineage(None, "e10-orig"))
+        committed = json.loads((RECORDS / "20261219-212441-5ef33d12-solver-sensitivity.json").read_text())
+        self.assertNotIn("Citation lineage", rs.render_md(committed))
+        md = rs.render_md({**committed, "citation_lineage": lin})
+        self.assertIn("- **Supersedes**: 20261011-073715-9d8605a-solver-sensitivity\n"
+                      "- **Citation lineage**: cite this record together with the append-only corrections that stand for `e12-succ` and "
+                      "for the original record's other successor(s) (`e10-succ`): `e10-succ-correction`, `e12-succ-correction`; "
+                      "their text corrections carry over.", md)
+        with patch.object(rs, "HERE", RECORDS.parent):  # the committed records: both corrections of the PR #689 successors
+            real = rs.citation_lineage("20261219-212441-5ef33d12-solver-sensitivity", "20261009-191705-df85523")
+        self.assertEqual(real["family"], ["20261219-190229-5ef33d12", "20261219-212441-5ef33d12-solver-sensitivity"])
+        self.assertEqual(real["corrections"], ["20261219-224000-5ef33d12-correction", "20261219-224001-5ef33d12-solver-sensitivity-correction"])
+
     def test_supersession_separates_recovered_moved_and_still_unknown_points(self):
         ids = ["a", "b", "c", "d", "e"]
         old = {"a": pt("nonconverged", reason="no waveform retrieved: waveform_too_large"), "b": pt("ok", 2.0e-5), "c": pt("ok", 3.0e-5),

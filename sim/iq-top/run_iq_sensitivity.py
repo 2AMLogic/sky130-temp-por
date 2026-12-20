@@ -1323,8 +1323,20 @@ def render_md(rec: dict) -> str:
             )
     L += ["", "## Limitations (stated, not hidden)"]
     L += [f"- {a}" for a in rec["limitations"]]
-    L += [""] + sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_sensitivity.py record")
+    L += [""] + sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_sensitivity.py record", after_supersedes=citation_lineage_lines(rec))
     return "\n".join(L)
+
+
+def citation_lineage_lines(rec: dict) -> list[str]:
+    """The citation-lineage bullet, right after `Supersedes`: the append-only corrections a citation must carry too."""
+    lin = rec.get("citation_lineage")
+    if not lin:
+        return []
+    others = ", ".join(f"`{r}`" for r in lin["family"] if r != lin["superseded"]) or "none"
+    corrections = ", ".join(f"`{c}`" for c in lin["corrections"]) or "none"
+    return [f"- **Citation lineage**: cite this record together with the append-only corrections that stand for "
+            f"`{lin['superseded']}` and for the original record's other successor(s) ({others}): {corrections}; "
+            "their text corrections carry over."]
 
 
 def nonempty(path: Path) -> bool:
@@ -1636,6 +1648,29 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         "limitations": limits,
         "original_record": "sim/iq-top/records/20261009-191705-df85523.json",
     }
+
+
+def citation_lineage(supersedes: str | None, original: str) -> dict | None:
+    """The records a citation of this one has to carry (issue #679): the record it supersedes, and the
+    append-only corrections of that record and of the original E10 record's other successors.
+
+    A correction is a record whose ``kind`` says so and whose ``supersedes`` names the record it
+    corrects; nothing here edits or re-reads their text, the ids are only listed.
+    """
+    if not supersedes:
+        return None
+    recs: dict[str, dict] = {}
+    for p in (HERE / "records").glob("*.json"):
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(d, dict) and d.get("record_id"):
+            recs[d["record_id"]] = d
+    family = {supersedes} | {rid for rid, d in recs.items() if d.get("supersedes") == original and rid != supersedes}
+    corrections = sorted(rid for rid, d in recs.items()
+                         if "correction" in str(d.get("kind", "")).lower() and d.get("supersedes") in family)
+    return {"superseded": supersedes, "family": sorted(family), "corrections": corrections}
 
 
 def supersession_fields(pred_id: str | None, per_fresh: dict, fresh_names: list[str], tol: float) -> dict | None:
@@ -1980,6 +2015,12 @@ def cmd_record(args) -> int:
         "fleet_note": f"fresh jobs {fresh_jobs}; runner klt {tools_d['fleet_runner_klt']}; fleet ngspice {tools_d['fleet_ngspice']}; client {meta['klt_client']}; capacity_wait_s={meta.get('capacity_wait_s')}; batch.runner_version_check=warn",
         "links": links,
     }
+    if args.supersedes:
+        lineage = citation_lineage(args.supersedes, Path(record["original_record"]).stem)
+        if lineage:
+            record["citation_lineage"] = lineage
+            for rid in sorted(set(lineage["family"]) | set(lineage["corrections"])):
+                links[f"lineage_{rid}"] = f"sim/iq-top/records/{rid}.md"
     tol = fields["comparison"]["tolerance"] if "comparison" in fields else sens(man)["comparison_criterion"]["agreement_rel_tol"]
     recovery = recovery_fields(meta, per_fresh, fresh_names, raw_check, args.supersedes, tol)
     if recovery:
