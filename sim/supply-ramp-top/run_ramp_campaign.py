@@ -109,8 +109,10 @@ def deck_diff(frozen: str, live: str) -> dict:
             "diff_truncated": len(changed) > LIVE_DIFF_CAP}
 
 
-def load_replay(source_id: str, variants: list[str], man: dict) -> dict:
-    """The committed frozen decks and requests of ``source_id`` for ``variants``, read from HEAD.
+def load_replay(source_id: str, variants: list[str] | None, man: dict) -> dict:
+    """The committed frozen decks and requests of ``source_id``, read from HEAD.
+
+    ``variants`` is None for "the predecessor's own variant(s)" -- exactly what it ran.
 
     Every byte is read from the commit, never the working copy, and the working copy must
     still match it (the same rule ``corner-run.py --netlist-snapshot`` applies): a record
@@ -133,6 +135,8 @@ def load_replay(source_id: str, variants: list[str], man: dict) -> dict:
         raise SystemExit(f"--netlist-snapshot: cannot read the snapshot link of record {source_id}") from None
     if recorded_dir.rstrip("/") != snapshot_dir_rel(source_id).rstrip("/"):
         raise SystemExit(f"--netlist-snapshot: record {source_id} names snapshot `{recorded_dir}`, not `{snapshot_dir_rel(source_id)}`")
+    if variants is None:
+        variants = pred_variants
     for v in variants:
         if v not in pred_variants:
             raise SystemExit(f"--netlist-snapshot: record {source_id} is variant {pred_variants}, not `{v}`")
@@ -258,7 +262,7 @@ def cmd_run(args) -> int:
     variants = args.variant or list(man["variants"])
     replay = None
     if args.netlist_snapshot:
-        replay = describe_live_build(load_replay(args.netlist_snapshot, variants, man), head, man)
+        replay = describe_live_build(load_replay(args.netlist_snapshot, args.variant, man), head, man)
         variants = list(replay["decks"])
     work = [(v, r) for v in variants for r, _ in all_rates(man)]
     if args.retry_failed:
