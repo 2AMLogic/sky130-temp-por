@@ -396,7 +396,7 @@ def cmd_collect(args) -> int:
         raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
 
     def collect_one(u: dict) -> dict:
-        return {"unit": u["name"], **rg.collect_locked(run_dir, run_dir / u["dir"], u["name"], args.reattach, noun="unit", reclaimed_note="")}
+        return {"unit": u["name"], **rg.collect_locked(run_dir, run_dir / u["dir"], u["name"], args.reattach, noun="unit", reclaimed_note="", no_receipt="no launch receipt (not launched)")}
 
     say(f"collecting {len(meta['units'])} unit(s) of run {args.run_id}; klt waits for each, nothing is launched")
     results = [r for r in sim_common.fan_out(collect_one, meta["units"], args.jobs) if "skipped" not in r]

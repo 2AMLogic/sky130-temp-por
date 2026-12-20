@@ -656,6 +656,31 @@ class Accounting(unittest.TestCase):
                 self.assertEqual(rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False)), 0)
             self.assertEqual(attached, ["job-new"])
 
+    def test_collect_keeps_the_campaign_wording_when_the_receipt_vanishes_before_the_lock(self):
+        tag = rg.plan_requests(MAN, B)[0]["tag"]
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            run_dir = build / "run1"
+            (run_dir / tag).mkdir(parents=True)
+            receipt = run_dir / tag / "job.json"
+            receipt.write_text(json.dumps({"job_id": "job-old"}))
+            (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+            real = rg.request_lock
+
+            @contextlib.contextmanager
+            def lock_after_archive(rd, t):  # a retry archives the receipt between the collector's scan and its lock
+                receipt.unlink()
+                with real(rd, t) as held:
+                    yield held
+
+            out = io.StringIO()
+            with mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "request_lock", lock_after_archive), \
+                    mock.patch.object(rg.sim_common, "attach_submitted", side_effect=AssertionError("attach")), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                self.assertEqual(rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False)), 0)
+            self.assertIn(f"[skip]   {tag}: its launch receipt names no job id (the launch was refused)", out.getvalue())
+            self.assertNotIn("not launched", out.getvalue())
+
     def test_collect_refuses_a_blocking_run_an_undeclared_receipt_and_a_missing_run(self):
         with tempfile.TemporaryDirectory() as td:
             build = Path(td)

@@ -592,7 +592,7 @@ class Collect(unittest.TestCase):
 
             with mock.patch.object(rs.rg, "collect_locked", side_effect=shared):
                 self.assertEqual(self._collect(build, io.StringIO(), reattach=True), 0)
-            self.assertEqual(seen, [(run_dir, run_dir / "u" / "v", "u", True, {"noun": "unit", "reclaimed_note": ""})])
+            self.assertEqual(seen, [(run_dir, run_dir / "u" / "v", "u", True, {"noun": "unit", "reclaimed_note": "", "no_receipt": "no launch receipt (not launched)"})])
             self.assertEqual(json.loads((run_dir / "run.json").read_text())["collects"][0]["results"], [{"unit": "u", "job_id": "klt-sim-1", "exit": 0, "status": "pass"}])
 
 
