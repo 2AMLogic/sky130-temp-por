@@ -465,6 +465,26 @@ class SubmitWithStubbedKlt(unittest.TestCase):
         self.assertIn("batch_no_capacity", (d / "klt.stderr").read_text())
         self.assertEqual(len(self.log.read_text().splitlines()), 1)  # no second path tried
 
+    def test_the_positional_timeout_flag_keeps_its_slot(self):
+        """`return_client_timeout` is the eighth positional argument, as before the callbacks existed; the callbacks are keyword-only."""
+        import subprocess
+        from unittest import mock
+        d = self.tmp / "run" / "positional"
+        with mock.patch.object(sim_common.subprocess, "run", side_effect=subprocess.TimeoutExpired("klt", 1)) as run:
+            out = sim_common.submit_prepared(d, "* n\n", {"netlist": "n.spice"}, "m", "l", None, False, True)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(out["status"], "CLIENT-TIMEOUT")
+
+    def test_receipt_ownership_reads_the_receipt_the_way_launch_receipt_does(self):
+        """A receipt with a client notice before the JSON still names its job; a different job id does not own it."""
+        d = self.tmp / "run" / "owner"
+        d.mkdir(parents=True)
+        (d / "job.json").write_text('notice: submitted\n{"status":"submitted","job_id":"klt-sim-1"}\n')
+        self.assertEqual(sim_common.launch_receipt(d)["job_id"], "klt-sim-1")
+        self.assertTrue(sim_common.holds_receipt_of(d, "klt-sim-1"))
+        self.assertFalse(sim_common.holds_receipt_of(d, "klt-sim-2"))
+        self.assertFalse(sim_common.holds_receipt_of(self.tmp / "run" / "none", "klt-sim-1"))
+
     def test_a_receipt_write_failure_is_raised_unless_the_caller_keeps_the_answer(self):
         real = Path.write_text
         def failing(self, *a, **k):

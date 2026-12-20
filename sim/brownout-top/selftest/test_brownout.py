@@ -4221,14 +4221,17 @@ class LostAttemptDisposition(RetryAfterInterruption):
                 with self.subTest(submit_only=submit_only, receipt=receipt, confirmed=not uncertain):
                     run_id = f"r-{receipt[:3]}-{int(not uncertain)}"
                     real_write = Path.write_text
+                    fired = []
 
                     def write(p, text, *a, **k):
-                        if p.name == receipt:
+                        if p.name.removesuffix(".tmp") == receipt:  # `_write_atomic` writes `<name>.tmp`
+                            fired.append(p.name)
                             raise OSError(28, "No space left on device")
                         return real_write(p, text, *a, **k)
                     with self._real_submit(lambda cmd: subprocess.CompletedProcess(cmd, 1, *answer)), mock.patch.object(Path, "write_text", write):
                         self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, "--pilot", "--wait-for-capacity", "600",
                                     *(["--submit-only"] if submit_only else [])])
+                    self.assertTrue(fired, "the receipt-write failure was never injected")
                     rb.reconcile_unrecorded(run_id, self.td / run_id)
                     jobs = rb.ledger_jobs(run_id)
                     self.assertTrue(jobs)
@@ -4246,9 +4249,11 @@ class LostAttemptDisposition(RetryAfterInterruption):
                 run_id = f"r-part-{receipt[:3]}"
                 calls = []
                 real_write = Path.write_text
+                fired = []
 
                 def write(p, text, *a, **k):
-                    if p.name == receipt:
+                    if p.name.removesuffix(".tmp") == receipt:  # `_write_atomic` writes `<name>.tmp`
+                        fired.append(p.name)
                         raise OSError(28, "No space left on device")
                     return real_write(p, text, *a, **k)
 
@@ -4259,6 +4264,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
                 with self._real_submit(klt):
                     with mock.patch.object(Path, "write_text", write):
                         self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, *flags])
+                    self.assertTrue(fired, "the receipt-write failure was never injected")
                     rb.reconcile_unrecorded(run_id, self.td / run_id)
                     n = len(calls)
                     self.assertTrue(all(j["uncertain"] for j in rb.ledger_jobs(run_id).values()))
@@ -4280,9 +4286,11 @@ class LostAttemptDisposition(RetryAfterInterruption):
                 calls = []
                 real_write = Path.write_text
                 full = {"on": True}
+                fired = []
 
                 def write(p, text, *a, **k):
-                    if p.name == receipt:
+                    if p.name.removesuffix(".tmp") == receipt:  # `_write_atomic` writes `<name>.tmp`
+                        fired.append(p.name)
                         real_write(p, "")  # opened and truncated, then the disk filled
                         raise OSError(28, "No space left on device")
                     if p.name == rb.UNRECORDED_NAME + ".tmp" and '"in_flight": false' in text:
@@ -4296,6 +4304,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
                 with self._real_submit(klt):
                     with self._failing_ledger(), mock.patch.object(Path, "write_text", write):
                         self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, *flags])
+                    self.assertTrue(fired, "the receipt-write failure was never injected")
                     self.write_ok = True  # storage recovered
                     rb.reconcile_unrecorded(run_id, self.td / run_id)
                     n = len(calls)

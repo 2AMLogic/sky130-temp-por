@@ -1596,8 +1596,8 @@ def _write_atomic(path: Path, text: str) -> None:
 
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                    files: dict[str, str] | None = None, submit_only: bool = False, before_launch=None, on_not_started=None,
-                    keep_answer_on_write_error: bool = False, return_client_timeout: bool = False) -> dict:
+                    files: dict[str, str] | None = None, submit_only: bool = False, return_client_timeout: bool = False, *,
+                    before_launch=None, on_not_started=None, keep_answer_on_write_error: bool = False) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
     An earlier attempt's report.json/klt.stderr is archived to attemptN/, never
@@ -1727,10 +1727,10 @@ def holds_receipt_of(d: Path, job_id: str) -> bool:
     """Whether ``d/job.json`` is still the launch receipt of fleet job ``job_id``: the job directory still belongs to the attempt that job answers.
     A later submit archives the receipt as it starts (``submit_prepared``), so a directory that no longer holds it has moved on to that submit."""
     try:
-        body = json.loads((d / "job.json").read_text())
-    except (OSError, json.JSONDecodeError):
+        receipt = launch_receipt(d)  # the parser that chose this job_id (tolerates a leading client notice), not a stricter one
+    except OSError:
         return False
-    return isinstance(body, dict) and body.get("job_id") == job_id
+    return receipt is not None and receipt["job_id"] == job_id
 
 
 def _late_report_dir(d: Path, job_id: str) -> Path:
