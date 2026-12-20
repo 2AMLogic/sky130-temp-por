@@ -264,16 +264,32 @@ def sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def unit_records(plan: dict) -> list[dict]:
-    """The planned units with the archived deck each one re-submits, read from HEAD and hashed."""
+def class_archives(plan: dict) -> dict:
+    """`{class: archive}`: each selected class's archived decks and requests, resolved and validated ONCE per invocation.
+
+    The campaign's loader reads the committed record and every declared deck and request of the class from one commit, compares the
+    working copy with it and checks the predecessor's fleet hashes.  One call per class, made before any launch, keeps that whole
+    validation ahead of the first submit and leaves one snapshot for the unit metadata and for every payload a worker submits; a
+    retry calls it afresh."""
+    return {cls: rg.archived_netlists(pc["successor"], cls) for cls, pc in plan["classes"].items()}
+
+
+def prepared_units(plan: dict, archives: dict, capacity_wait_s: float, timeout_s: int | None) -> list[dict]:
+    """One entry per planned unit: ``record``, the metadata ``run.json`` carries for it, beside ``deck`` and ``request``, what its
+    worker submits.
+
+    All three derive from the class's resolved archive in one pass: ``deck_sha256`` is the digest of the very bytes submitted, and
+    nothing re-reads the repository between the hash and the submit.  The deck and the request stay in memory -- only the records
+    are written to ``run.json``."""
     out = []
     for cls, pc in plan["classes"].items():
-        archived = rg.archived_netlists(pc["successor"], cls)
+        archived = archives[cls]
         for u in pc["units"]:
-            out.append({**u, "archived_record": archived["record"], "archived_commit": archived["commit"],
-                        "archived_sha256": archived["sha256"][u["tag"]],
-                        "deck_sha256": sha256(variant_deck(archived["netlists"][u["tag"]], u["variant"])),
-                        "options_line": VARIANTS[u["variant"]][0]})
+            deck = variant_deck(archived["netlists"][u["tag"]], u["variant"])
+            out.append({"record": {**u, "archived_record": archived["record"], "archived_commit": archived["commit"],
+                                   "archived_sha256": archived["sha256"][u["tag"]], "deck_sha256": sha256(deck),
+                                   "options_line": VARIANTS[u["variant"]][0]},
+                        "deck": deck, "request": variant_request(archived["requests"][u["tag"]], capacity_wait_s, timeout_s)})
     return out
 
 
@@ -315,7 +331,9 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
         timeout_s = earlier["request_timeout_s"]
     else:
         plan, timeout_s = plan_units(args, gi.get("sha_full")), args.timeout_s
-    units = unit_records(plan)
+    archives = class_archives(plan)
+    prepared = prepared_units(plan, archives, args.wait_for_capacity, timeout_s)
+    units = [p["record"] for p in prepared]
     if args.retry_failed and [u["deck_sha256"] for u in units] != [u["deck_sha256"] for u in earlier["units"]]:
         raise SystemExit(f"run {run_id}: a unit no longer hashes to the deck it was launched with")
     n_points = len(rg.corners_of(sim_common.load_manifest(MANIFEST)))
@@ -333,7 +351,19 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
     say("deck: the archived netlists of " + ", ".join(pc["successor"] for pc in plan["classes"].values())
         + "; each unit differs from its archived deck in its .options line only")
 
-    def launch(u: dict) -> dict:
+    attempt = None
+    if args.retry_failed:
+        # the retry's source commits are persisted before any worker submits, so an interrupted retry still names them
+        entry = {"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
+                 "archived_commits": {cls: a["commit"] for cls, a in archives.items()}, "results": None}
+        def begin(data):
+            nonlocal attempt
+            data.setdefault("retries", []).append(entry)
+            attempt = len(data["retries"]) - 1
+        rg.update_run_json(run_dir / "run.json", begin)  # the submit lock keeps the index stable
+
+    def launch(p: dict) -> dict:
+        u = p["record"]
         with rg.request_lock(run_dir, u["name"]) as held:
             if not held:
                 return {"unit": u["name"], "skipped": "a collect or another launch holds this unit"}
@@ -341,18 +371,14 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
             if args.retry_failed and (pending(run_dir, u) or (
                     sim_common.report_usable(d / "report.json") and not sim_common.report_interrupted(d / "report.json"))):
                 return {"unit": u["name"], "skipped": "collected or launched since the retry was selected"}
-            archived = rg.archived_netlists(u["archived_record"], u["class"])
             res = sim_common.submit_prepared(
-                d, variant_deck(archived["netlists"][u["tag"]], u["variant"]),
-                variant_request(archived["requests"][u["tag"]], args.wait_for_capacity, timeout_s),
+                d, p["deck"], p["request"],
                 f"{u['name']}: {n_points} points -> batch fleet (launch only)", u["name"], submit_only=True)
             return {"unit": u["name"], **res}
 
-    results = sim_common.fan_out(launch, units, args.jobs)
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    results = sim_common.fan_out(launch, prepared, args.jobs)
     if args.retry_failed:
-        rg.update_run_json(run_dir / "run.json", lambda data: data.setdefault("retries", []).append(
-            {"at_utc": stamp, "capacity_wait_s": args.wait_for_capacity, "results": results}))
+        rg.update_run_json(run_dir / "run.json", lambda data: data["retries"][attempt].update({"results": results}))
     else:
         rg.update_run_json(run_dir / "run.json", lambda data: data.update({"submit_results": results}))
     print(f"raw outputs: {run_dir}")
