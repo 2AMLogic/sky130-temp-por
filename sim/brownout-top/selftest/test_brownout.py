@@ -2592,7 +2592,7 @@ class RetryAfterInterruption(unittest.TestCase):
         self.assertIn("not collected yet", str(cm.exception))
         self.assertEqual(len(self.calls), 1)  # no second submit
         # an abandonment of the lost retry's own fleet job (unknown to the ledger before) settles it
-        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost", "reason": "never launched"})
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost", "reason": "never launched", "launched_at": rb._utc()})
         self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
 
     def test_a_definitive_refusal_after_an_interrupted_job_is_not_undone_by_restore(self):
@@ -2638,6 +2638,55 @@ class RetryAfterInterruption(unittest.TestCase):
         self.assertEqual(attached, ["klt-sim-retry"])  # the interrupted attempt's report did not stand in for the replacement
         self.assertNotEqual(original, "klt-sim-retry")
 
+    def test_a_stale_host_does_not_resubmit_a_replacement_another_host_collected(self):
+        original = self._interrupted_pilot()  # this host holds the interrupted attempt's receipt and report
+        tag, job = "control", "control__tt_-40c"
+        d = self.td / "r1" / tag / job
+        # another host retried it and collected the replacement; only the shared ledger shows that here
+        rb.ledger_append("r1", {"event": "launched", "tag": tag, "job": job, "fleet_job_id": "klt-sim-retry-1", "submit_mode": "submit-only",
+                                "launched_at": "2999-01-01T00:00:00Z", "receipt": {"schema_version": 1, "status": "submitted", "job_id": "klt-sim-retry-1"}})
+        rb.ledger_append("r1", {"event": "collected", "tag": tag, "job": job, "fleet_job_id": "klt-sim-retry-1", "state": "done", "basis": rb.REPORT_BASIS})
+        self.mode = "ok"
+        with self.assertRaises(SystemExit) as cm:
+            self._retry()
+        self.assertIn("not collected yet", str(cm.exception))  # reconciled to the replacement: collect it, never launch it again
+        self.assertEqual(self.calls, [])  # zero new submissions
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-retry-1")
+        self.assertFalse((d / "report.json").exists())  # the interrupted attempt's report is archived, not read as the current launch's
+        self.assertNotEqual(original, "klt-sim-retry-1")
+        attached = []
+
+        def attach(dd, job_id):
+            attached.append(job_id)
+            (dd / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job_id, "state": "done"}}}))
+            return {"job_id": job_id, "exit": 0, "status": "pass"}
+        with mock.patch.object(rb.sim_common, "attach_submitted", side_effect=attach), mock.patch.object(rb.sim_common, "job_status", return_value=None):
+            self._main(["collect", "--run-id", "r1"])
+        self.assertEqual(attached, ["klt-sim-retry-1"])
+        self.assertEqual(self.calls, [])
+
+    def test_abandoning_an_older_matching_upload_does_not_settle_a_lost_retry(self):
+        self._interrupted_pilot()
+        self.mode = "lost"
+        self._retry()
+        self.assertEqual(len(self.calls), 1)
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        # an unrecorded fleet job of the same deck and corners, uploaded long before this attempt began: it cannot be the lost submit
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-older", "reason": "never launched",
+                                "launched_at": "2000-01-01T00:00:00Z"})
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-undated", "reason": "never launched"})
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        shutil.rmtree(self.td / "r1")
+        self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        self.mode = "ok"
+        with self.assertRaises(SystemExit) as cm:
+            self._retry()
+        self.assertIn("not collected yet", str(cm.exception))
+        self.assertEqual(len(self.calls), 1)  # the submit count is unchanged
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost", "reason": "never launched",
+                                "launched_at": rb._utc()})  # uploaded by this attempt: that settles it
+        self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+
 
 class ReviewFixes(unittest.TestCase):
     """Judge findings on #691: ambiguous submit errors hold the retry, jobs count against the named predecessor, a true median."""
@@ -2681,7 +2730,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__ss_27c", "control/control__tt_-40c"])  # a fresh host: no job.json anywhere
         self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()},
                          {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": True})
-        rb.ledger_append("r1", {**base, "event": "abandoned", "job": "control__ss_27c", "fleet_job_id": "klt-sim-lost"})  # evidence about the fleet's own jobs settles it
+        rb.ledger_append("r1", {**base, "event": "abandoned", "job": "control__ss_27c", "fleet_job_id": "klt-sim-lost", "launched_at": rb._utc()})  # evidence about the fleet's own jobs settles it
         self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()}["control/control__ss_27c"], False)
 
     def test_an_earlier_report_does_not_resolve_an_uncertain_submit(self):
@@ -2698,7 +2747,7 @@ class ReviewFixes(unittest.TestCase):
         # another attempt's definitive refusal (null fleet id too) establishes nothing about the lost one
         rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_-40c", "refusal": {"code": "batch_no_capacity", "message": "x", "definitive": True}})
         self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__tt_-40c"])
-        rb.ledger_append("r1", {**base, "event": "abandoned", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost"})  # the operator's evidence settles it
+        rb.ledger_append("r1", {**base, "event": "abandoned", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost", "launched_at": rb._utc()})  # the operator's evidence settles it
         self.assertEqual(rb.pending_launches("r1", td / "r1"), [])
 
     def test_a_report_of_an_earlier_fleet_job_does_not_collect_the_current_launch(self):

@@ -501,6 +501,17 @@ FLEET_REQUEST_KEYS = ("models", "corners", "analysis", "measurements", "options"
 _ledger_lock = threading.Lock()
 
 
+def _parse_utc(text) -> datetime | None:
+    """A ledger timestamp (``2026-12-20T01:19:56Z``, or any ISO-8601 with an offset) as an aware datetime; None when absent or unparseable."""
+    if not isinstance(text, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 def _utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -629,13 +640,23 @@ def ledger_jobs(run_id: str) -> dict:
         # may hold the job, so a retry from any host could launch it twice.  Each attempt is judged alone: a definitive refusal or a
         # launch of a LATER attempt says nothing about this one (both leave a null or another fleet id).  Only evidence about the
         # fleet's own jobs settles it: an adoption of a fleet job, or the abandonment of one the ledger had not yet seen when the
-        # refusal was recorded (the lost launch's own job).  Abandoning a job launched BEFORE the refusal -- the attempt it retried --
+        # refusal was recorded AND whose upload time shows it was submitted by this attempt (the lost launch's own job).  Abandoning a job launched BEFORE the refusal -- the attempt it retried --
         # is that attempt's disposition and says nothing about the lost one.  An event written before the flag existed reads as
         # definitive when its own evidence names a pre-launch refusal.
         def settled(r: dict) -> bool:
             before = {e.get("fleet_job_id") for e in s["launches"] if e["seq"] < r["seq"]}
-            return any(e["seq"] > r["seq"] for e in s.get("adopted", [])) or any(
-                e["seq"] > r["seq"] and fid_ not in before for fid_, e in s.get("abandoned", {}).items())
+            if any(e["seq"] > r["seq"] for e in s.get("adopted", [])):
+                return True
+            # an abandonment settles the lost attempt only when the abandoned job's own upload time (``launched_at``, from the
+            # uploaded-inputs index) is no earlier than that attempt began: the inputs establish a job's deck and corners, not
+            # which submission it answers, so an older matching upload (or one with no upload time) leaves the attempt pending
+            began = _parse_utc(r.get("attempt_started_utc")) or max(
+                filter(None, (_parse_utc(e["at_utc"]) for e in s["events"] if e["seq"] < r["seq"])), default=None)
+            for fid_, e in s.get("abandoned", {}).items():
+                up = _parse_utc(e.get("launched_at"))
+                if e["seq"] > r["seq"] and fid_ not in before and up is not None and (began is None or up >= began):
+                    return True
+            return False
         s["uncertain"] = any(e.get("submit_mode") == "submit-only" and not refusal_definitive(e.get("refusal") or {}) and not settled(e)
                              for e in s.get("refused", []))
         # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
@@ -683,7 +704,7 @@ def _receipt_body(d: Path, name: str) -> dict | None:
 
 
 def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key: str | None, capacity_wait_s: float, res: dict, gi: dict,
-                  submit_only: bool, deck_source: dict | None = None) -> dict:
+                  submit_only: bool, deck_source: dict | None = None, attempt_started_utc: str | None = None) -> dict:
     """Record one submit as the ledger event it is: ``launched`` (fleet job id, receipt) or ``refused`` (no job id)."""
     d = job_dir(run_dir, req, job)
     body = _receipt_body(d, "job.json" if submit_only else "report.json")
@@ -705,6 +726,8 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
           "collect": None if submit_only else {"state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
     if deck_source is not None:  # a run netlisted from this tree keeps the event shape every earlier ledger carries
         ev["deck_source"] = deck_source
+    if not fleet and attempt_started_utc:  # when this attempt began: only a job uploaded after it can be the lost one
+        ev["attempt_started_utc"] = attempt_started_utc
     return ledger_append(run_id, ev)
 
 
@@ -810,11 +833,12 @@ def restore_needed(run_id: str, run_dir: Path, man: dict, variant_key: str | Non
 
 def stale_receipt(d: Path, s: dict) -> bool:
     """A job directory whose ``job.json`` is an earlier attempt's: it names no fleet job (a refused or lost submit) or another one,
-    while the ledger's current launch of the job names a fleet job whose report is not here.  Its receipt hides the verified fleet
-    job from ``collect``, so the restore archives the earlier attempt and writes the ledger's receipt."""
-    fid = s.get("fleet_job_id")
-    if not fid or not s.get("pending") or not (d / "job.json").is_file() or report_of_job(d / "report.json", fid):
-        return False  # a collected launch (its retry refused or lost) leaves the later attempt's receipt where it is
+    while the ledger's current launch of the job names a fleet job whose report is not here -- whether that launch is still pending or
+    another host already collected it.  Its receipt (and the earlier attempt's report beside it) hides the current fleet job from
+    ``collect`` and from the retry decision, so the restore archives the earlier attempt and writes the ledger's receipt."""
+    fid, ev = s.get("fleet_job_id"), s.get("receipt_event")
+    if not fid or ev is None or ev["event"] not in LAUNCH_EVENTS or not (d / "job.json").is_file() or report_of_job(d / "report.json", fid):
+        return False  # a collected launch whose later retry was refused or lost leaves that later attempt's receipt where it is
     return (_receipt_body(d, "job.json") or {}).get("job_id") != fid
 
 
@@ -996,6 +1020,18 @@ def report_of_job(rp: Path, fleet_job_id: str | None) -> bool:
     return (((rep.get("environment") or {}).get("remote") or {}).get("job_id")) == fleet_job_id
 
 
+def report_of_other_job(rp: Path, fleet_job_id: str | None) -> bool:
+    """A usable report that names a fleet job other than ``fleet_job_id``, the ledger's current launch: an earlier attempt's report,
+    which says nothing about the current launch (another host may have retried and collected it since)."""
+    if not fleet_job_id or not sim_common.report_usable(rp):
+        return False
+    try:
+        held = (((json.loads(rp.read_text()).get("environment") or {}).get("remote") or {}).get("job_id"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return bool(held) and held != fleet_job_id
+
+
 # --------------------------------------------------------------------------
 # provenance
 # --------------------------------------------------------------------------
@@ -1108,7 +1144,7 @@ def cmd_run(args) -> int:
             rp = job_dir(run_dir, r, j) / "report.json"
             if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
                 retry.append((r, j, True))
-            elif report_interrupted(rp) or s.get("interrupted"):
+            elif (report_interrupted(rp) and not report_of_other_job(rp, s.get("fleet_job_id"))) or s.get("interrupted"):
                 # the current launch ended by Spot reclamation (its report may already be archived by a retry the fleet then refused)
                 retry.append((r, j, True))
             elif not sim_common.report_usable(rp):
@@ -1166,8 +1202,9 @@ def cmd_run(args) -> int:
         + (f", {source_text(source)}" if is_frozen(source) else ""))
 
     def launch(u):
+        began = _utc()
         res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only, source)
-        ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only, source)
+        ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began)
         return res
     results = sim_common.fan_out(launch, units, args.jobs, label=lambda u: job_label(u[1]))
     old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
