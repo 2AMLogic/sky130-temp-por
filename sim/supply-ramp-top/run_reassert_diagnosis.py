@@ -191,6 +191,18 @@ def case_inputs(man: dict, case: dict, head: str | None, base: str | None) -> tu
     return netlist_for(head, man, case, base), req
 
 
+def prepared_deck_mismatch(d: Path, deck: str | None) -> str | None:
+    """Why the deck already prepared in ``d`` is not ``deck``, or None; ``deck=None`` compares nothing.
+
+    Text, not bytes: the prepared deck is read with its line endings normalised, so a legacy
+    CRLF deck of the same text passes here and is told apart only by its digest.
+    """
+    nl = d / "netlist.spice"
+    if deck is not None and nl.is_file() and nl.read_text() != deck:
+        return "the prepared deck differs from the deck assembled now"
+    return None
+
+
 def prepared_mismatch(d: Path, deck: str, req: dict) -> str | None:
     """Why the deck/request already prepared in ``d`` is not the one this case assembles now, or None.
 
@@ -198,9 +210,10 @@ def prepared_mismatch(d: Path, deck: str, req: dict) -> str | None:
     options and extra saves are added; the prepared ``netlist.spice`` / ``request.json`` are the
     whole inputs of the first attempt, so a retry or a record must agree with them.
     """
-    nl, rq = d / "netlist.spice", d / "request.json"
-    if deck is not None and nl.is_file() and nl.read_text() != deck:
-        return "the prepared deck differs from the deck assembled now"
+    why = prepared_deck_mismatch(d, deck)
+    if why:
+        return why
+    rq = d / "request.json"
     if rq.is_file():
         try:
             on_disk = json.loads(rq.read_text())
@@ -891,30 +904,23 @@ def cmd_record(args) -> int:
     if bad_rep:
         raise SystemExit(f"refusing to record: fleet reports do not match the prepared decks, nothing published: {bad_rep}")
     if snap:
-        pts0 = man["reassert_diagnosis"]["points"]
-        bad = {}
-        for c in matrix:
-            if not (run_dir / c["id"] / "netlist.spice").is_file():
-                continue
-            deck, req = case_inputs(man, c, None, frozen_base(src, c["rate"], pts0[c["point"]]["rate_v_per_s"]))
-            why = prepared_mismatch(run_dir / c["id"], deck, req)
-            if why:
-                bad[c["id"]] = why
+        pts = man["reassert_diagnosis"]["points"]
+        decks = {c["id"]: netlist_for(None, man, c, frozen_base(src, c["rate"], pts[c["point"]]["rate_v_per_s"]))
+                 for c in matrix if (run_dir / c["id"] / "netlist.spice").is_file()}
+        bad = {cid: why for cid, deck in decks.items() if (why := prepared_deck_mismatch(run_dir / cid, deck))}
         if bad:
             raise SystemExit(f"refusing to record: prepared inputs disagree with the frozen snapshot plus the declared additions, nothing published: {bad}")
     cases = [load_case(c, run_dir, man, corners_dir, True) for c in matrix]
     archived = None
     if snap:
-        pts = man["reassert_diagnosis"]["points"]
-        submitted = [c for c in matrix if (run_dir / c["id"] / "netlist.spice").is_file()]
         archived = {
             "snapshot": snap["snapshot_dir"], "snapshot_record": snap["snapshot_record"],
-            "decks_prepared": len(submitted), "planned_cases": len(planned),
+            "decks_prepared": len(decks), "planned_cases": len(planned),
             "attempts_evidenced": sum(1 for c in cases if not str(c.get("outcome")).startswith(sim_common.NOT_SUBMITTED)),
             "cases_measured": sum(1 for c in cases if c.get("check") and "resetn" in c["check"]),
             "spliced_decks_match_frozen_base": all(
-                hashlib.sha256(netlist_for(None, man, c, frozen_base(src, c["rate"], pts[c["point"]]["rate_v_per_s"])).encode()).hexdigest()
-                == sim_common.file_sha256(run_dir / c["id"] / "netlist.spice") for c in submitted),
+                hashlib.sha256(deck.encode()).hexdigest() == sim_common.file_sha256(run_dir / cid / "netlist.spice")
+                for cid, deck in decks.items()),
         }
     snap_dir.mkdir(parents=True, exist_ok=True)
     corners_dir.mkdir(parents=True, exist_ok=True)
