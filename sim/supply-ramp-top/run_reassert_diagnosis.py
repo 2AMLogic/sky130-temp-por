@@ -271,17 +271,60 @@ def disk_digest_mismatch(saved: dict, case_id: str, d: Path) -> str | None:
     return None
 
 
+def recovered_roles(saved: dict) -> dict[str, str]:
+    """Case roles of a run saved before roles were frozen, read from the manifest committed at the
+    revision each case was first submitted under: the initial cases at the run's own revision, a
+    case first added by a retry at that retry's revision. A case whose revision, manifest or
+    matrix cannot be read is left out, so the caller refuses it rather than guessing."""
+    steps = [((saved.get("git") or {}).get("sha"), saved.get("cases") or [])]
+    steps += [((r.get("git") or {}).get("sha"), r.get("cases") or []) for r in saved.get("retries") or []]
+    out: dict[str, str] = {}
+    for rev, ids in steps:
+        blob = cr.committed_blob("sim/supply-ramp-top/experiment.json", rev) if rev else None
+        if blob is None:
+            continue
+        try:
+            roles = {c["id"]: c["role"] for c in build_matrix(json.loads(blob))}
+        except (ValueError, KeyError, TypeError, AssertionError):
+            continue
+        for i in ids:
+            if i in roles:
+                out.setdefault(i, roles[i])
+    return out
+
+
 def roles_mismatch(saved: dict, matrix: list[dict]) -> dict[str, str]:
-    """Cases whose role in today's matrix differs from the role saved at submission.
+    """Cases whose role in today's matrix differs from the role the run was submitted under.
 
     A case's role decides whether its run counts as exact-rate evidence, so it must be the one the
-    run was submitted under. A run saved before roles were frozen has nothing to compare.
+    run was submitted under. A run saved before roles were frozen has its roles recovered from the
+    manifest at its recorded revisions; a case whose role cannot be recovered is refused.
     """
     was = saved.get("case_roles")
     if not was:
-        return {}
-    return {c["id"]: f"submitted as {was[c['id']]!r}, manifest now builds {c['role']!r}"
-            for c in matrix if c["id"] in was and was[c["id"]] != c["role"]}
+        was = recovered_roles(saved)
+    out = {}
+    for c in matrix:
+        if c["id"] not in was:
+            out[c["id"]] = "the saved run froze no role for this case and none is recoverable from its recorded revision"
+        elif was[c["id"]] != c["role"]:
+            out[c["id"]] = f"submitted as {was[c['id']]!r}, manifest now builds {c['role']!r}"
+    return out
+
+
+def deck_identity_mismatch(deck_text: str, case: dict) -> str | None:
+    """Why a prepared deck is not this case's deck, or None.
+
+    A run saved before input digests has nothing frozen to hash against, so the deck must at least
+    name this very case and carry this case's ramp rate; an ambiguous deck is refused.
+    """
+    tag = f"diagnostic additions (case {case['id']})"
+    if deck_text.count(tag) != 1 or deck_text.count("* ---- issue #142 diagnostic additions (case ") != 1:
+        return "the prepared deck does not identify itself as this case"
+    want = f"\n.param rate={case['rate']:g}\n"
+    if deck_text.count(want) != 1 or deck_text.count("\n.param rate=") != 1:
+        return f"the prepared deck's ramp rate is not this case's {case['rate']:g} V/s"
+    return None
 
 
 def declared_ids(saved: dict) -> list[str] | None:
@@ -836,7 +879,8 @@ def cmd_record(args) -> int:
     for c in matrix:
         nl = run_dir / c["id"] / "netlist.spice"
         if nl.is_file():
-            why = deck_options_mismatch(nl.read_text(), man, c)
+            # A run saved before input digests cannot be hashed; the deck must still be this case's own.
+            why = deck_identity_mismatch(nl.read_text(), c) or deck_options_mismatch(nl.read_text(), man, c)
             if why:
                 bad_opts[c["id"]] = why
     if bad_opts:
