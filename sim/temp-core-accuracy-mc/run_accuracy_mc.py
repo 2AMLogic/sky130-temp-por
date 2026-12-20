@@ -353,15 +353,18 @@ def submissions(meta):
     """The submissions a run.json evidences, as (label, entry) pairs: the first, then each resume that submitted.
 
     A resume entry is only evidence of a submission at its (N, seed) when it submitted something.  A resume
-    whose own `submit_results` establish that every unit was skipped (a usable report already existed) put
-    nothing on the fleet: older writers recorded such an entry with the resume's default N, which says nothing
+    whose own `submit_results` establish that every unit was skipped (a usable report already existed) or was
+    only the nominal reference (no Monte Carlo block) put no Monte Carlo request on the fleet: older writers recorded such an entry with the resume's default N, which says nothing
     about the campaign being resumed, so it is not a submission.  An entry with no `submit_results` (the
     resume was interrupted before they were written), an empty list, or any unit that was not skipped stays a
     submission, so a genuinely mixed or ambiguous history is still refused.
     """
     def all_skipped(sub):
+        # No Monte Carlo request went out: every unit was skipped, or ran only as the nominal reference, whose request has
+        # no Monte Carlo block (`build_request`), so the N/seed such an entry records (a retry's default) describes nothing.
         res = sub.get("submit_results")
-        return bool(res) and isinstance(res, list) and all(isinstance(r, dict) and "skipped" in r for r in res)
+        return bool(res) and isinstance(res, list) and all(
+            isinstance(r, dict) and ("skipped" in r or r.get("term") == "nominal") for r in res)
 
     return [("first", meta)] + [(f"resume {i}", sub) for i, sub in enumerate(meta.get("resumes", []), 1) if not all_skipped(sub)]
 
@@ -429,11 +432,35 @@ def archived_source(meta):
     return meta.get("archived_netlist") or None
 
 
-def require_snapshot_supersedes(archived, supersedes):
-    """A run on a snapshot record's decks succeeds that record and no other: the record says whose decks it ran."""
-    if archived["snapshot_record"] != supersedes:
-        sys.exit(f"the run's decks are the snapshot of record {archived['snapshot_record']} (--netlist-snapshot), so --supersedes "
-                 f"must name that record, not {supersedes!r}")
+def require_snapshot_supersedes(archived, supersedes, old=None, run_id=None):
+    """A run on a snapshot record's decks succeeds that record, or a committed correction of this same run.
+
+    `--supersedes` must name the record that owns the snapshot, or -- for a second-generation regrade -- a
+    committed record (`old`, its twin) that is itself on this snapshot (same `archived_netlist.snapshot_record`)
+    and of this run (same run id).  The per-unit job identity is checked once the fleet block exists
+    (`require_same_outputs`).  An unrelated record is refused.
+    """
+    snap = archived["snapshot_record"]
+    if supersedes == snap:
+        return
+    if old and ((old.get("archived_netlist") or {}).get("snapshot_record") == snap
+                and run_id and old.get("run_id") == run_id):
+        return
+    sys.exit(f"the run's decks are the snapshot of record {snap} (--netlist-snapshot), so --supersedes "
+             f"must name that record or a committed record of this same run on that snapshot, not {supersedes!r}")
+
+
+def require_same_outputs(archived, supersedes, old, fleet):
+    """A correction naming a record other than the snapshot owner must regrade the same fleet jobs, unit by unit.
+
+    `fleet` is the run's `{unit: {"jobs": ...}}` (or `{deck: {term: ...}}`) block as the record will state it; the
+    predecessor's twin must carry exactly those job ids.  Raised before anything is written.
+    """
+    if archived and supersedes != archived["snapshot_record"]:
+        rel = job_relation(fleet, (old or {}).get("fleet"))["relation"]
+        if rel != "same":
+            sys.exit(f"--supersedes {supersedes}: that record's fleet job ids are not this run's, per unit ({rel}); "
+                     "only the snapshot owner or a record regrading these same jobs may be superseded")
 
 
 def verify_archived_decks(run_dir, snapshot_record, terms, variant="baseline"):
@@ -1161,9 +1188,11 @@ def cmd_record(args):
     archived = archived_source(meta)
     decks_verified = 0
     if archived:
-        require_snapshot_supersedes(archived, args.supersedes)
+        require_snapshot_supersedes(archived, args.supersedes, superseded, args.run_id)
         decks_verified = verify_archived_decks(run_dir, archived["snapshot_record"], ["nominal", *RUN_TERMS])
     ents ={t: load_term(run_dir, t) for t in ["nominal", *RUN_TERMS]}
+    require_same_outputs(archived, args.supersedes, superseded,
+                         {t: {"jobs": {k: fleet_job_fields(v) for k, v in e["jobs"].items()}} for t, e in ents.items()})
     nominal = ents["nominal"]
     for d in ("records", "netlist-snapshots"):
         (rec_dir / d).mkdir(exist_ok=True)
@@ -1615,8 +1644,11 @@ def cmd_compare(args):
     decks_verified = {}
     for name, d, sub in (("baseline", base_dir, "baseline"), (variant, var_dir, variant)):
         if archived[name]:
-            require_snapshot_supersedes(archived[name], args.supersedes)
+            require_snapshot_supersedes(archived[name], args.supersedes, superseded, args.run_id)
             decks_verified[name] = verify_archived_decks(d, archived[name]["snapshot_record"], CMP_TERMS, sub)
+            require_same_outputs(archived[name], args.supersedes, superseded,
+                                 {n: {t: {"jobs": {k: fleet_job_fields(v) for k, v in e["jobs"].items()}} for t, e in graded[n][0].items()}
+                                  for n in graded})
     archived_rec = archived_block(archived["baseline"], decks_verified) if archived["baseline"] else None
     for d in (rec_dir / "records", snap, cdir):
         d.mkdir(parents=True, exist_ok=True)

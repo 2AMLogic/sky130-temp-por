@@ -788,6 +788,47 @@ class CompareSuccessorTest(_Bench):
         self._legacy_resume(None)
         refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "N=30")
 
+    def test_a_nominal_only_retry_at_the_default_n_is_not_a_mixed_submission(self):
+        meta = self._legacy_resume([{"term": "nominal", "proc": None, "exit": 0}, {"term": "none", "proc": "tt", "skipped": "usable report exists"}])
+        self.assertEqual(ram.submitted_mc_settings(meta), {(3, 20261010)})
+        self.assertEqual(self.compare(supersedes=OLD)[0], 0)
+
+    def test_a_mismatch_submission_beside_the_nominal_retry_is_still_mixed(self):
+        self._legacy_resume([{"term": "nominal", "proc": None, "exit": 0}, {"term": "none", "proc": "tt", "exit": 0}])
+        refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "N=30")
+
+    def _successor_twin(self, record_id, fleet):
+        twin(self.b, record_id, run_id="run1", fleet=fleet, archived_netlist={"snapshot_record": OLD})
+        commit(self.b)
+
+    def test_a_correction_may_supersede_the_regrade_of_the_same_run_it_corrects(self):
+        self.assertEqual(self.compare(supersedes=OLD)[0], 0)
+        js, md = self.twins()
+        fleet = json.loads(js.read_text())["fleet"]
+        js.unlink(); md.unlink()
+        shutil.rmtree(js.parent.parent / "netlist-snapshots" / RID)
+        shutil.rmtree(ram.evidence_store.stage_dir_for(ram.SLUG, RID))
+        Path(ram.evidence_store.manifest_path(ram.SLUG, RID)).unlink(missing_ok=True)
+        self._successor_twin(OTHER, fleet)
+        self.assertEqual(self.compare(supersedes=OTHER)[0], 0)
+        self.assertEqual(json.loads(js.read_text())["supersedes"], OTHER)
+
+    def test_a_correction_of_another_run_or_other_jobs_is_refused(self):
+        self.assertEqual(self.compare(supersedes=OLD)[0], 0)
+        js, md = self.twins()
+        fleet = json.loads(js.read_text())["fleet"]
+        js.unlink(); md.unlink()
+        shutil.rmtree(js.parent.parent / "netlist-snapshots" / RID)
+        shutil.rmtree(ram.evidence_store.stage_dir_for(ram.SLUG, RID))
+        Path(ram.evidence_store.manifest_path(ram.SLUG, RID)).unlink(missing_ok=True)
+        twin(self.b, OTHER, run_id="other-run", fleet=fleet, archived_netlist={"snapshot_record": OLD})
+        commit(self.b)
+        refuse(lambda: self.compare(supersedes=OTHER), "--supersedes must name that record")
+        twin(self.b, OTHER, run_id="run1", fleet={}, archived_netlist={"snapshot_record": OLD})
+        commit(self.b)
+        refuse(lambda: self.compare(supersedes=OTHER), "fleet job ids are not this run's")
+        self.assertFalse(js.exists())
+
     def test_a_unit_request_with_another_n_refuses(self):
         u = self.b / "build" / "run1" / "mirror" / "tt" / "request.json"
         u.write_text(json.dumps({"monte_carlo": {"n": 99, "seed": 20261010}}) + "\n")

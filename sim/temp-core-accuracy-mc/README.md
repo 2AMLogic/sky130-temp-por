@@ -56,6 +56,11 @@ that sweep.
 <id> --supersedes <old record id>`); the record states the grading SHA next to
 the run SHA.
 
+On an archived-snapshot run (`--netlist-snapshot`), `--supersedes` names the record that owns the
+snapshot or, for a later regrade, a committed record of the same run on that snapshot whose per-unit
+fleet job ids are this run's; any other record is refused. A resume that only re-ran the nominal
+reference (no Monte Carlo block) does not count as a Monte Carlo submission at its default N.
+
 ## Measured: DR-007 degenerated-mirror variant (issue #284)
 
 `run --variant mirror-degen` rewrites the generated deck only (XMP1..3 L4 W8 -> W32, plus a series
