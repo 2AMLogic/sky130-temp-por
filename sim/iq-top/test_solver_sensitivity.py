@@ -3137,6 +3137,34 @@ class AssembledRecovery(unittest.TestCase):
         self.assertIsNone(rs._split_submitted_utc(old, "baseline/split-fs", "fs"))
         self.assertEqual(rs._split_submitted_utc(old, "baseline/split-tt", "tt"), "08:03:42Z")
 
+    def test_supersession_compares_a_predecessor_that_predates_fresh_variants(self):
+        # the original E12 record lists its runs under `variants` only (review of #711)
+        old = {"a": pt("ok", 2.0e-5), "b": pt("nonconverged", reason="x")}
+        new = {"a": pt("non-physical-branch", 2.0e-5), "b": pt("ok", 3.0e-5)}
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "legacy-solver-sensitivity.json").write_text(json.dumps({"variants": ["trtol7"], "points": {"trtol7": old}}))
+        out = rs.supersession_fields("legacy-solver-sensitivity", {"trtol7": {"points": new}}, ["trtol7"], 0.01)
+        self.assertEqual(out["per_variant"]["trtol7"]["graded_in_both"], 1)
+        self.assertEqual([x["id"] for x in out["recovered"]], ["b"])
+        self.assertEqual([(x["id"], x["from"], x["to"]) for x in out["verdict_changes"]], [("a", "ok", "non-physical-branch")])
+
+    def test_supersession_max_rel_diff_is_unavailable_when_no_current_pair_qualifies(self):
+        old = {"a": pt("nonconverged", reason="x"), "b": pt("unsettled", 2.0e-5)}
+        new = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}  # a: no predecessor value; b: predecessor not `ok`
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old}}))
+        out = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": new}}, ["trtol7"], 0.01)
+        self.assertIsNone(out["per_variant"]["trtol7"]["max_rel_diff"])
+        text = "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out}))
+        self.assertIn("| trtol7 | 2 | 1 | 2 | 1 | N/A |", text)
+        # a measured exact match stays a measured zero
+        new2 = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}
+        old2 = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old2}}))
+        out2 = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": new2}}, ["trtol7"], 0.01)
+        self.assertEqual(out2["per_variant"]["trtol7"]["max_rel_diff"], 0.0)
+        self.assertIn("| 2 | 2 | 2 | 0.00e+00 |", "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out2})))
+
     def test_supersession_separates_recovered_moved_and_still_unknown_points(self):
         old = {"a": pt("nonconverged", reason="no waveform retrieved: waveform_too_large"), "b": pt("ok", 2.0e-5), "c": pt("ok", 3.0e-5),
                "d": pt("nonconverged", reason="NOT SUBMITTED / no report"), "e": pt("unsettled", 4.0e-5),

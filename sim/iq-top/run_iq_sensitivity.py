@@ -1896,11 +1896,14 @@ def supersession_fields(pred_id: str | None, per_fresh: dict, fresh_names: list[
     pred = json.loads(path.read_text())
     out = {"record": pred_id, "tolerance_rel": tol, "per_variant": {}, "verdict_changes": [], "recovered": [],
            "still_unknown": [], "no_longer_graded": [], "beyond_tolerance": []}
+    # A record that predates `fresh_variants` lists the runs it executed under `variants`: the same legacy selection
+    # `assemble` uses (`recorded_variants`), so such a predecessor (the original E12 record) is compared, not skipped.
+    pred_variants = (pred.get("fresh_variants") if "fresh_variants" in pred else pred.get("variants")) or []
     for n in fresh_names:
-        if n not in (pred.get("fresh_variants") or []) or n not in (pred.get("points") or {}):
+        if n not in pred_variants or n not in (pred.get("points") or {}):
             continue
         old, new = pred["points"][n], per_fresh[n]["points"]
-        both, worst = 0, 0.0
+        both, worst = 0, None  # None = no pair of physical `ok` currents was compared: unavailable, not a measured zero
         for cid in sorted(new):
             p0, p1 = old.get(cid) or {}, new[cid]
             had, has = p0.get("i_total_a") is not None, p1.get("i_total_a") is not None
@@ -1910,7 +1913,7 @@ def supersession_fields(pred_id: str | None, per_fresh: dict, fresh_names: list[
                 # `ok` currents with the smaller one as the denominator; any other pair has no agreement verdict.
                 if usable(p0) and usable(p1):
                     rel = rel_diff(p0["i_total_a"], p1["i_total_a"])
-                    worst = max(worst, rel)
+                    worst = rel if worst is None else max(worst, rel)
                     if rel > tol:
                         out["beyond_tolerance"].append({"id": cid, "variant": n, "rel": rel})
                 if p0["status"] != p1["status"]:
@@ -2043,7 +2046,7 @@ def recovery_lines(rec: dict, requests: dict | None = None) -> list[str]:
     if sup:
         L += [f"- **Delta against the superseded record `{sup['record']}`** (its fresh points; agreement rule {sup['tolerance_rel']:.0%}):",
               "| variant | points | graded before | graded now | graded in both | max rel diff |", "|---|---|---|---|---|---|"]
-        L += [f"| {n} | {v['points']} | {v['graded_before']} | {v['graded_now']} | {v['graded_in_both']} | {v['max_rel_diff']:.2e} |"
+        L += [f"| {n} | {v['points']} | {v['graded_before']} | {v['graded_now']} | {v['graded_in_both']} | {'N/A' if v['max_rel_diff'] is None else format(v['max_rel_diff'], '.2e')} |"
               for n, v in sup["per_variant"].items()]
         L += [f"- Graded now, no value before (recovered): {len(sup['recovered'])}"
               + (": " + "; ".join(f"`{x['id']}` `{x['variant']}` -> {x['status']} {f_ua(x['i_total_a'])} uA" for x in sup["recovered"]) if sup["recovered"] else "") + ".",
