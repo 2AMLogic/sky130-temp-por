@@ -63,7 +63,12 @@ def point_status(summ, corner):
 
 
 def corners_of(summ):
-    return sorted(set(summ.get("points", {})) | set(summ.get("failing", {})))
+    """Every corner a side holds a grade for.  A record with no per-point list ran the whole grid (a point not in `failing`
+    passed), so its corners are the grid's; a record with the list states its own."""
+    listed = set(summ.get("points", {}))
+    if not listed and summ.get("status") == "ran":
+        listed = {rss.corner_id(p, t, v) for p, t, v in rss.grid()}
+    return sorted(listed | set(summ.get("failing", {})))
 
 
 def n_points(summ):
@@ -71,9 +76,9 @@ def n_points(summ):
 
 
 def predecessor_value(old, combo, corner, log_text):
-    """`(values, source)` the predecessor recorded for one point.
+    """`(values, source)` a record holds for one point (either side of a pair; the name is historical).
 
-    Reads whichever the predecessor holds, by its own schema: the full-precision six issue points, its failing
+    Reads whichever the record holds, by its own schema: the full-precision six issue points, its failing
     entries, the `graded:` string of its per-point list, else its committed corner log at 6 significant digits.
     """
     scen, var = combo.split("__")
@@ -100,8 +105,12 @@ def transition(was, now):
     return "regression" if was == "pass" else "recovery"
 
 
-def combo_row(old, new, combo, log_text):
-    """One combo: both records' outcomes, every grade change by kind, and the deltas over the points passing in both."""
+def combo_row(old, new, combo, log_text, new_log_text=None):
+    """One combo: both records' outcomes, every grade change by kind, and the deltas over the points passing in both.
+
+    Each side's values come from that side's own twin, else that side's own corner logs (`log_text` is the
+    predecessor's, `new_log_text` the successor's; a successor with no logs simply contributes none)."""
+    new_log_text = new_log_text or (lambda combo, corner: None)
     o, n = old["summary"].get(combo, {}), new["summary"].get(combo, {})
     row = {"old": o.get("status", "absent"), "new": n.get("status", "absent"), "changes": [], "delta": {}}
     for side, summ in (("old", o), ("new", n)):  # each side's counts from its own record, whatever the other holds
@@ -117,15 +126,15 @@ def combo_row(old, new, combo, log_text):
         if kind:
             ov, src = predecessor_value(old, combo, corner, log_text(combo, corner))
             row["changes"].append({"corner": corner, "kind": kind, "from": was, "to": now, "old": ov, "old_source": src,
-                                   "new": graded(n.get("points", {}).get(corner, {}).get("graded", ""))})
+                                   "new": (predecessor_value(new, combo, corner, new_log_text(combo, corner))[0] or {})})
     worst = {k: [None, None, None] for k in DELTA_KEYS}
     sources = dict.fromkeys(SOURCES, 0)
-    for corner in corners_of(n):
+    for corner in sorted(set(corners_of(o)) | set(corners_of(n))):
         if point_status(n, corner) != "pass" or point_status(o, corner) != "pass":
             continue
         ov, src = predecessor_value(old, combo, corner, log_text(combo, corner))
         sources[src] += 1
-        nv = graded(n["points"][corner].get("graded", ""))
+        nv = predecessor_value(new, combo, corner, new_log_text(combo, corner))[0] or {}
         for k in DELTA_KEYS:
             d = abs(nv[k] - ov[k]) if ov and k in ov and k in nv else None
             if d is not None and (worst[k][0] is None or d > worst[k][0]):
@@ -150,15 +159,15 @@ def deck_identity(old_file, new_file):
                                              if ln[:1] in "+-" and not ln.startswith(("+++", "---")) and not ln[1:].startswith("*")})}
 
 
-def compare(old, new, log_text, old_snapshot, new_snapshot):
-    """The whole comparison.  `log_text(combo, corner)` is the predecessor's corner log text or None."""
+def compare(old, new, log_text, old_snapshot, new_snapshot, new_log_text=None):
+    """The whole comparison.  `log_text(combo, corner)` / `new_log_text` are each side's corner log text or None."""
     shared = sorted(p.name for p in old_snapshot.glob("*.spice") if (new_snapshot / p.name).is_file())
     decks = {name: deck_identity(old_snapshot / name, new_snapshot / name) for name in shared}
     # the active testbench (stimulus, options, instances) is an input: any differing non-comment deck line breaks equivalence
     stimulus_same = all(not d["noncomment_diff_lines"] for d in decks.values())
     equivalent = (old["json"]["windows"] == new["json"]["windows"] and old["json"]["variants"] == new["json"]["variants"]
                   and bool(decks) and stimulus_same)
-    rows = {f"{s}__{v}": combo_row(old["json"], new["json"], f"{s}__{v}", log_text) for s in rss.SCENARIOS for v in rss.VARIANTS}
+    rows = {f"{s}__{v}": combo_row(old["json"], new["json"], f"{s}__{v}", log_text, new_log_text) for s in rss.SCENARIOS for v in rss.VARIANTS}
     six = {f"{scen}:{cid}": {"old": old["json"]["six_points"].get(f"{scen}:{cid}", {}).get("verdict"),
                              "new": new["json"]["six_points"].get(f"{scen}:{cid}", {}).get("verdict")}
            for scen, cids in rss.SIX.items() for cid in cids}
@@ -230,7 +239,11 @@ def main():
         p = EXP / "corners" / a.predecessor / combo / f"{corner}.log"
         return p.read_text() if p.is_file() else None
 
-    c = compare(old, new, log_text, EXP / "netlist-snapshots" / a.predecessor, EXP / "netlist-snapshots" / a.successor)
+    def new_log_text(combo, corner):
+        p = EXP / "corners" / a.successor / combo / f"{corner}.log"
+        return p.read_text() if p.is_file() else None
+
+    c = compare(old, new, log_text, EXP / "netlist-snapshots" / a.predecessor, EXP / "netlist-snapshots" / a.successor, new_log_text)
     print("\n".join(render(c)))
     if not c["inputs_equivalent"] or not c["dut_identical"]:
         print("not a like-for-like pair: inputs or DUT differ", file=sys.stderr)

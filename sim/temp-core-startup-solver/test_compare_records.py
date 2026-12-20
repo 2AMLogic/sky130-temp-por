@@ -49,6 +49,7 @@ PASS_TO_FAIL = record("ran", n_pass=2, failing={"c1": {"status": "fail", "ptat":
                       points={"c1": {"status": "fail", "graded": ptat(9.0)}, "c2": {"status": "pass", "graded": ptat(1.25)},
                               "c3": {"status": "pass", "graded": ptat(1.4)}})
 NEW["json"]["six_points"]["en-delayed:sf_-40c_2.97v"]["verdict"] = "REAL-FAILURE"
+NEW["json"]["six_points"]["en-high:c1"]["variants"]["base"]["m"]["ptat"] = 1.5  # the successor's own value, read from its own twin
 
 
 def logs(combo, corner):
@@ -123,6 +124,29 @@ class GradeChangeKindsTest(unittest.TestCase):
         row = cr.combo_row(OLD["json"], OLD["json"], COMBO, logs)  # neither side lists points
         self.assertEqual(row["changes"], [])
         self.assertEqual(cr.outcome(row, "old"), cr.outcome(row, "new"))
+
+
+class OctoberPairTest(unittest.TestCase):
+    """Review of #687: a pair of records with no per-point list still compares what each side holds, from its own twin or logs."""
+
+    def test_both_sides_without_a_point_list_enumerate_the_grid_and_read_their_own_logs(self):
+        old, new = record("ran", n_pass=45)["json"], record("ran", n_pass=45)["json"]
+        corner = rss.corner_id("tt", 125, 3.30)
+        new_logs = lambda combo, c: "graded: ptat=1.75; ctat=0.5; isup=4e-06  fails=[]\n" if c == corner else None  # noqa: E731
+        old_logs = lambda combo, c: "graded: ptat=1.25; ctat=0.5; isup=4e-06  fails=[]\n" if c == corner else None  # noqa: E731
+        row = cr.combo_row(old, new, COMBO, old_logs, new_logs)
+        self.assertEqual(len(cr.corners_of(new["summary"][COMBO])), 45)
+        self.assertEqual(row["delta"]["ptat"], {"abs": 0.5, "at": corner, "source": cr.LOG})
+
+    def test_real_october_pair_compares_points(self):
+        old, new = cr.load("20261010-100955-292949a"), cr.load("20261010-200708-47b96e5")
+        row = cr.combo_row(old["json"], new["json"], "en-high__trtol7",
+                           lambda combo, c: (cr.EXP / "corners" / old["id"] / combo / f"{c}.log").read_text()
+                           if (cr.EXP / "corners" / old["id"] / combo / f"{c}.log").is_file() else None,
+                           lambda combo, c: (cr.EXP / "corners" / new["id"] / combo / f"{c}.log").read_text()
+                           if (cr.EXP / "corners" / new["id"] / combo / f"{c}.log").is_file() else None)
+        self.assertEqual(row["old_pass"], row["new_pass"])
+        self.assertIsNotNone(row["delta"]["ptat"]["at"])  # was "none compared"
 
 
 class CompareTest(unittest.TestCase):

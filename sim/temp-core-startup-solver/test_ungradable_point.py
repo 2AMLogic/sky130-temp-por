@@ -91,6 +91,31 @@ class UngradedVerdictTest(unittest.TestCase):
         res = self.res({"base": {"status": "nonconverged", "reason": "x"}, "ramp1u": {"status": "nonconverged", "reason": "x"}})
         self.assertEqual(rss.repeats_across_combos(res), {})
 
+    def test_a_pass_a_nonphysical_failure_and_a_missing_waveform_is_a_solver_artifact(self):
+        bad = dict(PASS, status="fail", m=dict(PASS["m"], isup=-1e-3), fails=["isup"])
+        res = self.res({"base": dict(PASS), "ramp1u": bad, "trtol7": {"status": "nonconverged", "reason": "x"}})
+        d = rss.verdict_for_point(POINT, "en-high", res, rss.matrix_context(res))
+        self.assertEqual(d["verdict"], "SOLVER-ARTIFACT")
+        self.assertIn("no usable waveform in trtol7 (ungraded, not counted as a failure)", d["why"])
+        self.assertNotIn("without the non-physical signature", d["why"])
+
+    def test_a_physical_failure_beside_a_missing_waveform_names_only_the_graded_variant(self):
+        bad = dict(PASS, status="fail", m=dict(PASS["m"], isup=1e-3), fails=["ptat"])
+        res = self.res({"base": dict(PASS), "ramp1u": bad, "trtol7": {"status": "nonconverged", "reason": "x"}})
+        d = rss.verdict_for_point(POINT, "en-high", res, rss.matrix_context(res))
+        self.assertEqual(d["verdict"], "MIXED")
+        self.assertIn("fails in ramp1u without the non-physical signature", d["why"])
+
+    def test_matrix_context_keeps_ungraded_corners_out_of_failure_sets_and_repeats(self):
+        bad = dict(PASS, status="fail", m=dict(PASS["m"], isup=-1e-3), fails=["isup"])
+        res = self.res({"base": bad, "ramp1u": {"status": "nonconverged", "reason": "x"},
+                        "trtol7": {"status": "nonconverged", "reason": "x"}})
+        sc = rss.matrix_context(res)["en-high"]
+        self.assertEqual({v: c for v, c in sc["failing_sets"].items() if c}, {"base": [POINT]})
+        self.assertEqual(sc["ungraded_sets"]["ramp1u"], [POINT])
+        self.assertEqual(sc["repeats_within_scenario"], {})
+        self.assertTrue(sc["all_failures_nonphysical"])
+
 
 if __name__ == "__main__":
     unittest.main()

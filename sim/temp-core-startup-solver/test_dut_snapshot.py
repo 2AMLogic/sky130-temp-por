@@ -131,6 +131,43 @@ class RunIdentityTest(unittest.TestCase):
             self.assertEqual(block["sha256"], HISTORICAL)
             self.assertFalse(block["vs_current_committed"]["bias_core"]["identical"])
 
+    def _legacy_run(self, tmp):
+        run = Path(tmp)
+        (run / "run.json").write_text('{"dut": null}')
+        (run / "en-high__base").mkdir()
+        texts = {n: rss.embedded_subckt(snapshot(LATER, "en-high__base"), n) for n in rss.DUTS}
+        (run / "en-high__base" / "netlist.spice").write_text(rss.build_netlist("en-high", "base", (texts, None)))
+        return run
+
+    def test_probe_of_a_no_snapshot_run_decks_the_submitted_dut(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "r").mkdir()
+            run = self._legacy_run(Path(tmp) / "r")
+            old, rss.BUILD = rss.BUILD, Path(tmp)
+            self.addCleanup(setattr, rss, "BUILD", old)
+            args = mock.Mock(run_id="r", point=["en-high:base:tt_27c_3.30v"])
+            with mock.patch.object(rss.sim_common, "run_local_probe", return_value=mock.Mock(returncode=0)):
+                rss.cmd_probe(args)
+            deck = (run / "probe" / "en-high__base__tt_27c_3.30v" / "netlist.spice").read_text()
+            submitted = {n: rss.embedded_subckt(deck, n) for n in rss.DUTS}
+            self.assertEqual({n: rss.sha256(t) for n, t in submitted.items()}, HISTORICAL)
+
+    def test_resume_without_run_id_does_not_probe_a_none_directory(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            old, rss.BUILD = rss.BUILD, Path(tmp)
+            self.addCleanup(setattr, rss, "BUILD", old)
+            args = mock.Mock(resume=True, run_id=None, dut_snapshot=None, allow_dirty=False, scenario=None, variant=None,
+                             jobs=1, wait_for_capacity=0)
+            git = {"sha": "abc1234", "branch": "b", "dirty": False}
+            with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value=git), \
+                    mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "submit_prepared", return_value={}), \
+                    mock.patch.object(rss.sim_common, "klt_version", return_value="x"):
+                self.assertEqual(rss.cmd_run(args), 0)  # was a TypeError on `BUILD / None`
+
 
 if __name__ == "__main__":
     unittest.main()
