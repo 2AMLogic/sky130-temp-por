@@ -575,31 +575,52 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict, *, corner
         if rep is None:
             continue
         for c in rep["corners"]:
-            wp_str = (c.get("artifacts") or {}).get("waveform")
-            if not wp_str:
-                continue
-            wp = Path(wp_str)
-            if not wp.is_file():
-                continue
+            art = c.get("artifacts") or {}
+            wp = Path(art["waveform"]) if art.get("waveform") else None
+            is_raw = False
+            if wp is None or not wp.is_file():
+                # a rawfile klt refused to convert (waveform_max_bytes) is the only waveform such a corner has: it is
+                # checked from the rawfile itself, never skipped (a maximum graded from it needs its own check)
+                wp = Path(art["raw"]) if art.get("raw") else None
+                if wp is None or not wp.is_file():
+                    continue
+                is_raw = True
             cid = rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
             if corner_id is not None and cid != corner_id:
                 continue
             vf = c["supply_v"]["vset"]
             iq_meas = next((m.get("value") for m in c.get("measurements", []) if m.get("name") == "iq_trail_neg"), None)
-            prio = 0 if cid == NOMINAL_CID else 1
-            candidates.append((prio, cid, vf, wp, iq_meas))
+            prio = (0 if cid == NOMINAL_CID else 1) + (2 if is_raw else 0)  # a streamed rawfile is the slower read: after waveforms
+            candidates.append((prio, cid, vf, wp, iq_meas, is_raw, d))
     best_non_ok = None
-    for _, cid, vf, wp, iq_meas in sorted(candidates, key=lambda x: (x[0], x[1])):
-        try:
-            wave = qc.load_wave(wp)
-        except (ValueError, OSError, EOFError):
-            continue
-        g = qc.grade(wave, STATE, vf, man)
-        if g.get("status") == "nonconverged" or g.get("invalid_input"):
-            continue
-        t = wave["time"]
-        ibvdd = wave[qc.TOTAL_VEC]
-        pairs = [(ti, -ii) for ti, ii in zip(t, ibvdd) if tw[0] <= ti <= tw[1]]
+    for _, cid, vf, wp, iq_meas, is_raw, d in sorted(candidates, key=lambda x: (x[0], x[1])):
+        if is_raw:
+            try:
+                g = rc.grade_raw_cached(wp, d.parent / "grade-cache", cid, STATE, vf, man)
+                g.pop("_reduced", None)
+            except (ValueError, OSError, EOFError):
+                continue
+            if g.get("status") == "nonconverged" or g.get("invalid_input"):
+                continue
+            # independent of the grader's accumulators: a plain trapezoid of -i(BVDD) over the trailing window
+            try:
+                names, _ = sim_common.raw_header(wp)
+                if qc.TOTAL_VEC not in names:
+                    continue
+                col = names.index(qc.TOTAL_VEC)
+                pairs = [(row[0], -row[1]) for n, vals in sim_common.iter_raw_batches(wp, columns=[col])
+                         for row in (vals[k * 2:k * 2 + 2] for k in range(n)) if tw[0] <= row[0] <= tw[1]]
+            except (ValueError, OSError, EOFError):
+                continue
+        else:
+            try:
+                wave = qc.load_wave(wp)
+            except (ValueError, OSError, EOFError):
+                continue
+            g = qc.grade(wave, STATE, vf, man)
+            if g.get("status") == "nonconverged" or g.get("invalid_input"):
+                continue
+            pairs = [(ti, -ii) for ti, ii in zip(wave["time"], wave[qc.TOTAL_VEC]) if tw[0] <= ti <= tw[1]]
         if len(pairs) < 2:
             continue
         area = sum((pairs[i + 1][0] - pairs[i][0]) * (pairs[i + 1][1] + pairs[i][1]) / 2.0 for i in range(len(pairs) - 1))
@@ -608,6 +629,7 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict, *, corner
         rec_out = {
             "variant": variant,
             "corner_id": cid,
+            "source": "rawfile" if is_raw else "waveform",
             "status": g["status"],
             "window_s": list(tw),
             "samples": len(pairs),
@@ -913,18 +935,27 @@ def _run(args, locks: contextlib.ExitStack) -> int:
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
 
     def record_submit(n, pr, key, req) -> None:
-        with meta_lock:
-            meta.setdefault("hashes", {})[key] = {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
+        # Staged: the change is applied to a copy, published atomically, and only then committed to the shared in-memory
+        # `meta`.  A publication that fails (ENOSPC) makes this split's preparation roll back, so a sibling's later write must
+        # never carry this split's hash, submission time or retry key (review of #711).
+        def apply(m: dict, r: dict | None) -> None:
+            m.setdefault("hashes", {})[key] = {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
             # the request that actually ran is the split's one authoritative declaration: the plan keeps only work that
             # never started, or a replay would find a retry at another wait contradicting its own planned hash
-            meta.setdefault("expected_hashes", {})[key] = meta["hashes"][key]
+            m.setdefault("expected_hashes", {})[key] = m["hashes"][key]
             # this split's own submission time (its lock is held, the klt launch follows): never the campaign's or the
             # retry's shared start, which predates every later submit (review of #711)
-            meta.setdefault("submit_times", {})[key] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            if retry is not None:
-                retry["keys"] = sorted({*retry["keys"], key})
-                retry["processes"] = list(dict.fromkeys([*retry["processes"], pr]))
-            meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+            m.setdefault("submit_times", {})[key] = stamp
+            if r is not None:
+                r["keys"] = sorted({*r["keys"], key})
+                r["processes"] = list(dict.fromkeys([*r["processes"], pr]))
+
+        with meta_lock:
+            stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            staged = copy.deepcopy(meta)
+            apply(staged, staged["retries"][retry_index] if retry is not None else None)
+            sim_common._write_atomic(meta_path, json.dumps(staged, indent=2) + "\n")
+            apply(meta, retry)
 
     def one(item):
         n, pr = item
@@ -1789,11 +1820,14 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
     n_fresh_res = sum(1 for n in fresh_names for p in per_fresh[n]["points"].values() if p.get("i_total_a") is not None)
     maximum = cmp_["summary"].get("fresh_maximum")
     sign_checks = []
+    unverified_maximum = None
     for n in fresh_names:
         binding_id = maximum["corner_id"] if maximum and maximum["variant"] == n else None
         check = verify_waveform_sign_units(run_dir, n, man, corner_id=binding_id)
         if check is not None:
             sign_checks.append(check)
+        elif binding_id is not None:
+            unverified_maximum = (n, binding_id)
     limits = [
         "Natural-release iq-total only; forced-low por-iq contention and the definition of incremental temp-iq (DR-006 blockers) are not addressed.",
         f"{len(names)} compared solver runs ({len(fresh_names)} fresh in this campaign) are a bounded sample, not an exhaustive sweep; a point that is non-physical in all runs is `reproduced-non-physical` for THESE settings only.",
@@ -1804,6 +1838,9 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         "Constant-VDD settled current only (supply-ramp behavior is out of scope); no mismatch Monte Carlo; no ll/hh axis; no ceiling is proposed.",
         f"{n_fresh_total - n_fresh_res} of {n_fresh_total} fresh point-runs ({n_total - n_res} of {n_total} including joined controls) produced no settled-window value (see the table; these are explicit unknowns).",
     ]
+    if unverified_maximum:
+        limits.append(f"The measured maximum (`{unverified_maximum[1]}` under `{unverified_maximum[0]}`) is NOT qualified: its binding corner has no "
+                      "independent `-i(BVDD)` sign and units check (no readable waveform or rawfile), so it must not be cited as a verified maximum.")
     if "fresh_onset" in cmp_["summary"]:
         limits.append(
             "The failure-onset split says where a non-physical state is first visible in the saved waveform. A first stored sample "

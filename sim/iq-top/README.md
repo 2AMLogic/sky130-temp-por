@@ -311,7 +311,9 @@ qualify for a measured maximum when the saved decks match apart from the
 declared solver option and the saved inputs match their recorded hashes.
 Verify the common runner PDK, saved request waits and the binding waveform’s
 independent `-i(BVDD)` mean before citing that maximum in the superseding
-decision record for #609. Otherwise TBD-6 stays open.
+decision record for #609. When the binding corner kept only a rawfile (no JSON
+waveform), that mean is integrated by streaming the rawfile; a binding corner
+with neither leaves the maximum unqualified, stated in the record's limitations. Otherwise TBD-6 stays open.
 
 Run `iq-total-619-20261204-042832` (record
 `20261204-085238-5366e271-solver-sensitivity`, ten fleet jobs, all with a

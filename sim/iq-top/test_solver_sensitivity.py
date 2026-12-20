@@ -228,6 +228,48 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test", *flags]), 0)
         return json.loads(next((self.root / "records").glob("*.json")).read_text())
 
+    def test_a_failed_meta_publication_is_never_carried_by_a_sibling_split(self):
+        """The split whose `run.json` write fails rolls back; the sibling's later write must not publish its hash/time (review of #711)."""
+        real, failed = rs.sim_common._write_atomic, []
+
+        def flaky(path, text):
+            if Path(path) == self.meta_path and '"hashes"' in text and not failed:
+                failed.append(text)
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(path, text)
+        with patch.object(rs.sim_common, "_write_atomic", flaky):
+            self.run_campaign("--variant", "baseline", "--split-process")
+        self.assertEqual(len(failed), 1)
+        meta = json.loads(self.meta_path.read_text())
+        submitted = {k for k, r in zip((rs.request_key("baseline", p) for p in MAN["corners"]["process"]), meta["submit_results"]) if "error" not in r}
+        self.assertEqual(len(submitted), len(MAN["corners"]["process"]) - 1)
+        self.assertEqual(set(meta["hashes"]), submitted)
+        self.assertEqual(set(meta["submit_times"]), submitted)
+        for key in submitted:
+            self.assertEqual(meta["expected_hashes"][key], meta["hashes"][key])
+
+    def test_a_maximum_graded_from_a_rawfile_carries_its_own_sign_and_units_check(self):
+        self.start_pair()
+        cid = "tt_27c_3.30v"
+        for variant, i0 in (("baseline", 20.0e-6), ("trap50", 20.1e-6)):
+            d = self.rd / variant / "split-tt" / rs.STATE / self.tag
+            rep = json.loads((d / "report.json").read_text())
+            for c in rep["corners"]:
+                v = c["supply_v"]["vset"]
+                if rc.corner_id(c["process"], c["temperature_c"], v) == cid:
+                    raw = self.root / f"{variant}.raw"
+                    rc.sim_common.write_raw_fixture(raw, qc.synth(rs.STATE, v, n=61, i0=i0))
+                    c["artifacts"] = {"raw": str(raw)}  # klt kept the rawfile only
+            (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        peak = rec["comparison"]["summary"]["fresh_maximum"]
+        self.assertEqual((peak["variant"], peak["corner_id"]), ("trap50", cid))
+        check = next((c for c in rec["sign_units_check"] if (c["variant"], c["corner_id"]) == ("trap50", cid)), None)
+        self.assertIsNotNone(check)
+        self.assertEqual(check["source"], "rawfile")
+        self.assertAlmostEqual(check["independent_neg_ibvdd_mean_a"], 20.1e-6, places=12)
+        self.assertEqual(check["rendered_ua"], "20.100")
+
     def test_each_split_is_dated_by_its_own_submit_not_the_campaign_start(self):
         ticks = iter(range(100))
 
