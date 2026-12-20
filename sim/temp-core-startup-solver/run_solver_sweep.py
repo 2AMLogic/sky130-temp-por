@@ -559,6 +559,8 @@ def reused_entry(doc, record_id, scen, var):
     for cid, gp in s["points"].items():
         # a point its record itself took from an earlier one keeps naming that one: a second reuse never re-attributes it
         g = {"reused_from": gp.get("reused_from") or record_id, "klt_status": None, "log": None, "deck": None}
+        if is_not_requested(gp):  # a gap in its record, not a grade it collected: no job to credit, so none is named
+            g["reused_from"] = None
         if gp["status"] in ("pass", "fail"):
             m = {k: float(v) for k, v in GRADED_RE.findall(gp["graded"])}
             if set(m) != set(WINDOWS):
@@ -991,6 +993,17 @@ OUTCOME_KEYS = {"omitted": "omitted_corners", "not_requested": "not_requested_co
                 "unavailable": "unavailable_waveforms", "unattributed": "unattributed_waveforms", "unreadable": "unreadable_waveforms"}
 
 
+def is_not_requested(g):
+    """A placeholder for a grid corner the submission never asked for: a visible gap, not a collected or inherited grade."""
+    return (g or {}).get("status") == "missing" and str((g or {}).get("reason") or "").startswith(NOT_REQUESTED_REASON)
+
+
+def collected_points(ent):
+    """`own_points()` less the placeholders for corners no submission asked for: what this run's request declared (and its
+    report answered or omitted), so no count, staged log or sampling claim covers a corner nobody ran."""
+    return {c: g for c, g in own_points(ent).items() if not is_not_requested(g)}
+
+
 def own_points(ent):
     """The points of a combo entry that this run collected itself: every point, less the ones a targeted submission did not
     request and took from an earlier record (`reused_points`).  Only those say anything about this run's own export; a
@@ -1163,6 +1176,8 @@ def point_sources(ent):
     credited to the one record that republished it."""
     out = {}
     for cid, g in sorted((ent.get("points") or {}).items()):
+        if is_not_requested(g) and not g.get("reused_from"):
+            continue  # uncovered: no collecting job
         out.setdefault(g.get("reused_from") or ent["reused_from"], []).append(cid)
     return out
 
@@ -1301,7 +1316,7 @@ def cmd_record(args):
             text, decks_identical[combo] = reused_decks[combo]
             (snap / f"{combo}.spice").write_text(text)
             continue
-        own = own_points(ent)
+        own = collected_points(ent)
         if ent.get("reused_points"):
             decks_identical[combo] = reused_decks[combo][1]
         (cdir / combo).mkdir()
@@ -1360,7 +1375,7 @@ def cmd_record(args):
             for cid_, oid_ in sorted(took.items()):
                 by_src.setdefault(oid_, []).append(cid_)
             summary[combo]["reused_points"] = {"reused_from": next(iter(by_src)), "n": len(took), "corners": sorted(took),
-                                               "collected": sorted(own_points(ent))}
+                                               "collected": sorted(collected_points(ent))}
             if len(by_src) > 1:  # grades of one combo taken from several records, each still named by the record that collected it
                 summary[combo]["reused_points"]["by_origin"] = by_src
         if wavevec.get(combo):
@@ -1417,7 +1432,7 @@ def cmd_record(args):
     # convention run_glitch_campaign.py uses for a class with nothing graded).
     staged = any(p.is_file() for p in cdir.rglob("*"))
     art_manifest, art_summary = evidence_store.store_or_exit(SLUG, rid, cdir) if staged else (None, None)
-    n_reused_pts = sum(len(res[c]["points"]) for c in reused_combos)
+    n_reused_pts = sum(sum(len(v) for v in point_sources(res[c]).values()) for c in reused_combos)
     # a targeted submission collects part of a combo: the grid corners it did not request, taken from the reuse record
     partial = {c: summary[c]["reused_points"] for c, s in summary.items() if s.get("reused_points")}
     reuse_block = None
@@ -1483,9 +1498,9 @@ def cmd_record(args):
                               # that returned none anywhere: absent evidence, kept apart from a full or a bounded export
                               "missing_waveforms": {c: m for c in requested if c in summary and summary[c]["status"] == "ran"
                                                     and (m := missing_waveforms(res[c]))},
-                              "no_waveform_returned": {c: len(own_points(res[c])) for c in requested if c in summary and summary[c]["status"] == "ran"
-                                                       and not res[c].get("wave_columns") and own_points(res[c])
-                                                       and len(missing_waveforms(res[c])) == len(own_points(res[c]))},
+                              "no_waveform_returned": {c: len(collected_points(res[c])) for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                       and not res[c].get("wave_columns") and collected_points(res[c])
+                                                       and len(missing_waveforms(res[c])) == len(collected_points(res[c]))},
                               # every requested combo's gaps by cause (report omitted the corner / the submission never asked for it /
                               # runner supplied no artifact / the file failed to load) with the corner count the report carried
                               "waveform_outcomes": {c: oc for c in requested if c in summary and summary[c]["status"] == "ran"
@@ -1769,9 +1784,12 @@ def sampling_lines(bounded, reuse_block):
             L += [f"- no trace staged for {sent}", ""]
         took = (bounded.get("reused_points") or {}).get(combo)
         if took:
-            L += [f"- a targeted submission: this run requested {len(took['collected'])} of the {len(took['corners']) + len(took['collected'])} corners "
-                  f"({', '.join(f'`{c}`' for c in took['collected'])}); its other {took['n']} grade(s) are reused unchanged from "
-                  f"{took_text(took)} and are neither collected nor traced here (see Coverage)", ""]
+            n_grid = len(list(grid()))
+            n_gap = n_grid - len(took['collected']) - took['n']
+            L += [f"- a targeted submission: this run requested {len(took['collected'])} of the {n_grid} corners "
+                  f"({', '.join(f'`{c}`' for c in took['collected'])}); {took['n']} other grade(s) are reused unchanged from "
+                  f"{took_text(took)} and are neither collected nor traced here (see Coverage)"
+                  + (f"; the remaining {n_gap} corner(s) are covered by no job" if n_gap else ""), ""]
         for cid, end in sorted((bounded.get("early_end") or {}).get(combo, {}).items()):
             last = end["last"]
             dt_note = (f"smallest timestep {end['min_dt']:.3g} s at {end['min_dt_at']:.6g} s" if end.get("min_dt") is not None

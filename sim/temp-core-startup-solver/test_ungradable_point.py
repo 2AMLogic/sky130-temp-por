@@ -1134,34 +1134,35 @@ class TargetedCornerRecordTest(unittest.TestCase):
     OTHERS = sorted(rss.corner_id(p, t, v) for p, t, v in rss.grid() if rss.corner_id(p, t, v) != TARGET)
     setUp = RecordWithReuseTest.setUp
 
-    def _corner_run(self, outcome):
+    def _corner_run(self, outcome, corner=TARGET):
         """A targeted fleet re-run of TARGET: the combo's request declares that one corner and its report carries that one row."""
+        proc, temp, vset = rss.parse_corners([corner])[0]
         run = self.build / "corner-run"
         run.mkdir(parents=True)
         _, info = rss.dut_from_snapshot("20261010-200708-47b96e5")
-        submitted = {"combo": self.COMBO, "exit": 0, "status": "pass", "waveform_vectors": list(rss.DEFAULT_WAVEFORM_VECTORS), "corners": [TARGET]}
+        submitted = {"combo": self.COMBO, "exit": 0, "status": "pass", "waveform_vectors": list(rss.DEFAULT_WAVEFORM_VECTORS), "corners": [corner]}
         (run / "run.json").write_text(json.dumps({"run_id": "corner-run", "klt_client": "klt 0.10.8", "klt_sim_backend_env": "batch",
                                                   "git": {"sha": "abc1234", "branch": "b", "dirty": False}, "dut": info,
                                                   "combos": [["en-delayed", "trtol7"]], "corners": [TARGET], "submit_results": [submitted]}))
         d = run / self.COMBO
         d.mkdir()
         (d / "netlist.spice").write_text(rss.build_netlist("en-delayed", "trtol7", rss.dut_from_snapshot(info["snapshot"])))
-        (d / "request.json").write_text(json.dumps(rss.build_request("batch", corners=(["ff"], [-40], [2.97]), capacity_wait_s=600,
+        (d / "request.json").write_text(json.dumps(rss.build_request("batch", corners=([proc], [temp], [vset]), capacity_wait_s=600,
                                                                       waveform_vectors=rss.DEFAULT_WAVEFORM_VECTORS)))
-        row = {"process": "ff", "temperature_c": -40, "supply_v": {"vset": 2.97}, "status": "pass"}
+        row = {"process": proc, "temperature_c": temp, "supply_v": {"vset": vset}, "status": "pass"}
         if outcome == "early":
             doc = wave_doc(n=25)  # the bounded export of an aborted transient: every column, but only to 56 % of tstop
             doc["points"] = [[r[0] * 0.55946, *r[1:]] for r in doc["points"]]
-            w = d / f"{TARGET}.json"
+            w = d / f"{corner}.json"
             rss.sim_common.write_wave_fixture(w, doc)
             row.update(status="error", artifacts={"waveform": str(w), "raw_bytes": 94186249, "log": None, "deck": None}, diagnostics=ABORT)
         elif outcome == "aborted":
-            (d / f"{TARGET}.log").write_text("No. of Data Rows : 435686\ndoAnalyses: TRAN:  Timestep too small; time = 0.0055946, timestep = 1.25e-17: "
+            (d / f"{corner}.log").write_text("No. of Data Rows : 435686\ndoAnalyses: TRAN:  Timestep too small; time = 0.0055946, timestep = 1.25e-17: "
                                              'trouble with node "ben#branch"\n')
-            row.update(status="error", artifacts={"waveform": None, "raw_bytes": 94186249, "log": str(d / f"{TARGET}.log"), "deck": None},
+            row.update(status="error", artifacts={"waveform": None, "raw_bytes": 94186249, "log": str(d / f"{corner}.log"), "deck": None},
                        diagnostics=ABORT)
         else:
-            w = d / f"{TARGET}.json"
+            w = d / f"{corner}.json"
             rss.sim_common.write_wave_fixture(w, wave_doc(ptat=1.9, isup=-2e-3 if outcome == "fail" else 7e-06))
             row["artifacts"] = {"waveform": str(w), "raw_bytes": 1, "log": None, "deck": None}
         (d / "report.json").write_text(json.dumps({"environment": {
@@ -1349,6 +1350,38 @@ class TargetedCornerRecordTest(unittest.TestCase):
         self.assertTrue(all(s["points"][c] == {"status": "missing", "reason": rss.NOT_REQUESTED_REASON} for c in self.OTHERS))
         self.assertEqual(rec_b["bounded_waveforms"]["reused_points"], {})
         self.assertNotIn("44 reused", md)
+
+    def test_distinct_one_corner_records_count_one_new_one_inherited_and_the_rest_uncovered(self):
+        other = "tt_27c_3.30v"
+        rid_a, rec_a, _ = self._rec(self._corner_run("pass"), reuse=None)  # FF: one grade, 44 corners nobody asked for
+        shutil.rmtree(self.build / "corner-run")
+        time.sleep(1.1)  # a record id is stamped to the second
+        rid_b, rec_b, md_b = self._rec(self._corner_run("pass", other), reuse=rid_a)
+        s = rec_b["summary"][self.COMBO]
+        gaps = sorted(set(self.OTHERS) - {other})
+        self.assertEqual(len(gaps), 43)
+        self.assertEqual(s["reused_points"], {"reused_from": rid_a, "n": 1, "corners": [TARGET], "collected": [other]})
+        self.assertEqual(rec_b["bounded_waveforms"]["reused_points"][self.COMBO]["collected"], [other])
+        self.assertTrue(all(s["points"][c] == {"status": "missing", "reason": rss.NOT_REQUESTED_REASON} for c in gaps))
+        self.assertEqual(rec_b["reuse"]["n_points"], 1)
+        self.assertEqual(rec_b["reuse"]["by_origin"][rid_a]["point_combos"], {self.COMBO: [TARGET]})
+        self.assertIn("requested 1 of the 45 corners", md_b)
+        self.assertNotIn("44 grade", md_b)
+        self.assertIn("43 corner(s) are covered by no job", md_b)
+        shutil.rmtree(self.build / "corner-run")
+        time.sleep(1.1)
+        run = self._corner_run("pass", other)
+        (run / self.COMBO / "report.json").unlink()  # the third record reuses the second whole
+        rid_c, rec_c, md_c = self._rec(run, reuse=rid_b)
+        s = rec_c["summary"][self.COMBO]
+        self.assertEqual(s["reused_by_origin"], {rid_a: [TARGET], rid_b: [other]})
+        self.assertEqual(sorted(s["fleet_by_origin"]), sorted([rid_a, rid_b]))
+        self.assertEqual(rec_c["reuse"]["n_points"], 2)
+        self.assertTrue(all("reused_from" not in s["points"][c] for c in gaps))
+        self.assertEqual(rec_c["reuse"]["by_origin"][rid_a]["point_combos"][self.COMBO], [TARGET])
+        self.assertEqual(rec_c["reuse"]["by_origin"][rid_b]["point_combos"][self.COMBO], [other])
+        self.assertIn(f"klt-sim-corner (`{rid_a}`: 1 corner(s))", md_c)
+        self.assertIn(f"(`{rid_b}`: 1 corner(s))", md_c)
 
     def test_a_mixed_source_combo_reused_whole_keeps_naming_each_collecting_record(self):
         rid, rec, _ = self._rec(self._corner_run("pass"))
