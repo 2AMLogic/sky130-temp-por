@@ -701,7 +701,13 @@ def render_md(rec: dict) -> str:
     L.append("  - Temperature: " + ", ".join(f"{cr.fmt_temp(x)} C" for x in m["temperature_c"]))
     L.append("  - Supply (final): " + ", ".join(f"{v:.2f} V" for v in m["supply_v"]))
     L.append("  - Ramp rates (V/s, EXPLORATORY): " + ", ".join(f"{r:g}" for r in m["rates_v_per_s"]) + "  (each primary paired with its half-rate guard)")
-    L.append(f"  - {m['n_points']} point(s) declared; {m['n_points_returned']} returned a corner result ({m['n_points_with_waveform']} with a retrieved waveform, {m['n_points_error']} returned corner ERROR, listed below); {m['n_points_no_result']} have no returned result (their request was refused or returned no report -- a fleet gap, not a simulation error; see Per-request fleet submissions)")
+    if "n_points_returned" in m and "n_points_no_result" in m:
+        L.append(f"  - {m['n_points']} point(s) declared; {m['n_points_returned']} returned a corner result ({m['n_points_with_waveform']} with a retrieved waveform, {m['n_points_error']} returned corner ERROR, listed below); {m['n_points_no_result']} have no returned result (their request was refused or returned no report -- a fleet gap, not a simulation error; see Per-request fleet submissions)")
+    else:
+        # Records written before the returned / no-result split carry only declared, waveform and
+        # error counts, and that error count folded in points that returned nothing. Do not infer a
+        # returned count from them: state what the record has and that the split is not recorded.
+        L.append(f"  - {m['n_points']} point(s) declared; {m['n_points_with_waveform']} with a retrieved waveform, {m['n_points_error']} counted as ERROR (this record predates the returned / no-result split: the ERROR count includes points that returned no result, and how many returned a corner result is not recorded)")
     L.append("  - Full declared rate x PVT matrix; no subset.")
     L.append("- **Statistical convention**: N/A (corner-matrix check)")
     L.append("")
