@@ -172,6 +172,15 @@
       "ng46": {
         "engine_version": "46",
         "role": "the predecessor record's fleet engine major",
+        "build": {
+          "added": "descriptive provenance added after record 20261220-134056-ad79c95a-release-delay-diagnosis was written; the matrix, the rules and the identities checked at run time are unchanged",
+          "source": "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/old-releases/46/ngspice-46.tar.gz/download",
+          "tarball_sha256": "a0d1699af1940b06649276dcd6ff5a566c8c0cad01b2f7b5e99dedbb4d64c19b",
+          "configure": "--with-x=no --enable-osdi --enable-xspice --enable-cider --enable-openmp --enable-klu (the flags the batch image builds its own ngspice with; only the install prefix differs)",
+          "patches": "none",
+          "binary_sha256_observed": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+          "banner_observed": "ngspice-46 : Circuit level simulation program / Compiled with KLU Direct Linear Solver"
+        },
         "provenance_limit": "The fleet's historical ngspice-46 binary is not archived anywhere this run can reach (the batch image now enforces ngspice >= 47), so this cell runs a build made for this diagnosis from the upstream release tarball with the batch image's own configure flags; whether it is the predecessor's binary is NOT asserted -- the evidence that it stands in for that engine is that it reproduces the predecessor record's graded values at reproduction precision."
       },
       "ng47": {
