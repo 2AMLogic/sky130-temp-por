@@ -68,12 +68,12 @@ Margin vs the DR-001 low rail (2.97 V): VPOR-up,max = 2.7129 V (ss_27c) -> margi
 ## Predecessor comparison (replay of `20261010-011229-e2e3fff-real-bias-core-postlayout`)
 
 - **Deck source**: archived snapshot replayed byte-for-byte; the live testbench and DUT exports were not netlisted. Each request re-submitted one deck of `20261010-011229-e2e3fff-real-bias-core-postlayout` from `sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/` (sha256 below); the live testbench `sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds_realbias.sch` and the DUT exports were NOT netlisted, so the circuit revision is the predecessor's own and the comparison below is like-for-like. What differs is stated under Provenance -- the PDK and the tool versions, never claimed to be the PDK alone.
-- **Decks the fleet ran**: every job ran the archived bytes (the runner's `netlist_sha256` equals the archived deck's) and every request is the predecessor's own simulation inputs.
+- **Decks the fleet ran**: every job's worker-verified netlist closure (`remote.runner_netlist_closure`, `netlist_closure_verified_by: worker`) equals the archived deck's sha256, and every request is the predecessor's own simulation inputs.
 
 | rate (V/s) | archived deck (sha256) | submitted = archived | runner ran archived | job id | outcome | request vs predecessor |
 |---|---|---|---|---|---|---|
-| 100 | `sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/real-bias-core-postlayout_r100.spice` (`ed9d39a7c060693b...`) | yes | yes | klt-sim-c6ce85eeba01 | pass | equivalent |
-| 50 | `sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/real-bias-core-postlayout_r50.spice` (`ffa812d333ec6d23...`) | yes | yes | klt-sim-3e607428575c | pass | equivalent |
+| 100 | `sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/real-bias-core-postlayout_r100.spice` (`ed9d39a7c060693b...`) | yes | yes (worker closure) | klt-sim-c6ce85eeba01 | pass | equivalent |
+| 50 | `sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/real-bias-core-postlayout_r50.spice` (`ffa812d333ec6d23...`) | yes | yes (worker closure) | klt-sim-3e607428575c | pass | equivalent |
 
 - **Corner matrix**: held -- axis, process list, temperatures, sweep peak, rates and point count equal the predecessor's.
 - **Definitions and tolerances**: held -- every measurement-definition text (which states the 10 mV edge-resolution and half-rate-guard tolerances) equals the predecessor's, and the same extractor and grading code graded both records.

@@ -391,9 +391,12 @@ What the successor record states, all computed from the two records and never
 asserted (`predecessor` in the `.json` twin, "Predecessor comparison" in the
 Markdown):
 
-- **Decks the fleet ran**: the archived deck's sha256 against the one each
-  runner reports (`environment.netlist_sha256`), so "the archived bytes ran" is
-  checked, not claimed.
+- **Decks the fleet ran**: the archived deck's sha256 against the worker's own
+  netlist closure (`environment.remote.runner_netlist_closure`, accepted only
+  when `netlist_closure_verified_by` is `worker`). `environment.netlist_sha256`
+  is the submitting client's digest of what it staged, so it is recorded
+  separately (`netlist_sha256_client_reported`) and never certifies execution; a
+  job whose worker returned no closure is rendered `unverified`, not `yes`.
 - **Request equivalence**: which request fields differ; only
   `batch.capacity_wait_s` (a queue wait, not a simulation input) may.
 - **What held**: the corner matrix and every measurement-definition text (which
@@ -424,8 +427,8 @@ The six October 2026 records were minted with the client on open_pdks
 its reports, so their runner PDK was never verified. Each was replayed with
 the command pair above on 2026-12-20; every successor's two fleet jobs ran on
 the pinned `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (`pdk.fleet_matches_pin:
-match`, runner `models_lib_comparison: match`, each runner's `netlist_sha256`
-equal to the archived deck's), on klt 0.10.0 / ngspice-47.
+match`, runner `models_lib_comparison: match`, each worker-verified
+`runner_netlist_closure` equal to the archived deck's sha256), on klt 0.10.0 / ngspice-47.
 
 | predecessor (superseded) | successor | clean corners | margin vs 2.97 V old -> new | largest abs. delta up / down / hyst. (mV) | corners with every edge exactly equal (VPOR-up and VPOR-down, both rates, unrounded) | corners that moved (VPOR-down at the primary rate, mV) |
 |---|---|---|---|---|---|---|
@@ -433,7 +436,7 @@ equal to the archived deck's), on klt 0.10.0 / ngspice-47.
 | `20261009-054331-79eebd4-real-bias-core` | `20261220-040528-63dfa644-real-bias-core` | 15/15 | +257 -> +257 | 0.00 / 0.25 / 0.25 | 7/15 | ss_27c +0.25, ff_-40c -0.25 |
 | `20261009-062844-09eb234-ideal-bias-passive-skew` | `20261220-032253-f9ebf9b1-ideal-bias-passive-skew` | 6/6 | +271 -> +271 | 0.00 / 0.00 / 0.00 | 6/6 | none |
 | `20261009-062845-bf30f6c-real-bias-core-passive-skew` | `20261220-040658-7385981f-real-bias-core-passive-skew` | 6/6 | +259 -> +259 | 0.00 / 0.11 / 0.11 | 3/6 | hh_-40c +0.11 |
-| `20261010-011227-e2e3fff-ideal-bias-postlayout` | `20261220-034656-7b2b7090-ideal-bias-postlayout` | 15/15 | +269 -> +269 | 0.00 / 0.00 / 0.00 | 14/15 | `sf_-40c` +2.3e-14 (100 V/s) |
+| `20261010-011227-e2e3fff-ideal-bias-postlayout` | `20261220-034656-7b2b7090-ideal-bias-postlayout` | 15/15 | +269 -> +269 | 0.00 / 0.00 / 0.00 | 14/15 | `sf_-40c` +2.3e-11 mV (100 V/s) |
 | `20261010-011229-e2e3fff-real-bias-core-postlayout` | `20261220-040738-55c8db71-real-bias-core-postlayout` | 15/15 | +257 -> +257 | 0.00 / 1.75 / 1.75 | 6/15 | ss_27c -1.75, sf_125c +0.25, fs_27c -0.03 |
 
 No corner changed status or half-rate-guard grade, and no corner's

@@ -2051,7 +2051,9 @@
     "archived_deck": "sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/real-bias-core-postlayout_r100.spice",
     "archived_deck_sha256": "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b",
     "archived_request": "sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/real-bias-core-postlayout_r100.request.json",
+    "client_reported_sha256": "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b",
     "job_id": "klt-sim-c6ce85eeba01",
+    "netlist_closure_verified_by": "worker",
     "outcome": "pass",
     "rate_v_per_s": 100.0,
     "request": {
@@ -2063,8 +2065,10 @@
      "changed_keys": [],
      "simulation_inputs_identical": true
     },
+    "runner_netlist_closure_sha256": [
+     "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b"
+    ],
     "runner_ran_archived_deck": true,
-    "runner_reported_sha256": "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b",
     "submitted_deck_sha256": "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b",
     "tag": "r100"
    },
@@ -2072,7 +2076,9 @@
     "archived_deck": "sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/real-bias-core-postlayout_r50.spice",
     "archived_deck_sha256": "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc",
     "archived_request": "sim/por-comparator-thresholds/netlist-snapshots/20261010-011229-e2e3fff-real-bias-core-postlayout/real-bias-core-postlayout_r50.request.json",
+    "client_reported_sha256": "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc",
     "job_id": "klt-sim-3e607428575c",
+    "netlist_closure_verified_by": "worker",
     "outcome": "pass",
     "rate_v_per_s": 50.0,
     "request": {
@@ -2084,13 +2090,17 @@
      "changed_keys": [],
      "simulation_inputs_identical": true
     },
+    "runner_netlist_closure_sha256": [
+     "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc"
+    ],
     "runner_ran_archived_deck": true,
-    "runner_reported_sha256": "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc",
     "submitted_deck_sha256": "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc",
     "tag": "r50"
    }
   ],
   "decks_all_ran_as_archived": true,
+  "decks_execution_unverified": 0,
+  "decks_execution_verified": true,
   "definitions": {
    "differing_keys": [],
    "identical": true,
@@ -2422,13 +2432,17 @@
    },
    "models_lib_sha256_client": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
    "models_lib_sha256_runner": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+   "netlist_closure_verified_by": "worker",
    "netlist_matches_report": true,
-   "netlist_sha256_reported": "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b",
+   "netlist_sha256_client_reported": "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b",
    "netlist_sha256_submitted": "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b",
    "outcome": "pass",
    "primary_rate": null,
    "rate_v_per_s": 100.0,
    "runner_klt_version": "0.10.0",
+   "runner_netlist_closure_sha256": [
+    "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b"
+   ],
    "runner_pdk": {
     "install": null,
     "models_staged": false,
@@ -2457,13 +2471,17 @@
    },
    "models_lib_sha256_client": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
    "models_lib_sha256_runner": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+   "netlist_closure_verified_by": "worker",
    "netlist_matches_report": true,
-   "netlist_sha256_reported": "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc",
+   "netlist_sha256_client_reported": "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc",
    "netlist_sha256_submitted": "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc",
    "outcome": "pass",
    "primary_rate": 100.0,
    "rate_v_per_s": 50.0,
    "runner_klt_version": "0.10.0",
+   "runner_netlist_closure_sha256": [
+    "ffa812d333ec6d230aae52facea3f21f4f03e7a68e63993766e04618202decfc"
+   ],
    "runner_pdk": {
     "install": null,
     "models_staged": false,

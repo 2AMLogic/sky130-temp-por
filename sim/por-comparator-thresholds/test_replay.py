@@ -136,7 +136,8 @@ def unit(tag, deck, request):
 
 def new_request(tag, sha, **remote):
     return {"rate_v_per_s": 100.0 if tag == "r100" else 50.0, "tag": tag, "job_id": f"klt-sim-{tag}", "outcome": "pass",
-            "netlist_sha256_submitted": sha, "netlist_sha256_reported": sha, "runner_pdk": {},
+            "netlist_sha256_submitted": sha, "netlist_sha256_client_reported": sha, "runner_pdk": {},
+            "netlist_closure_verified_by": "worker", "runner_netlist_closure_sha256": [sha],
             "models_lib_comparison": {"status": "match"}, "models_lib_sha256_client": LIB, "models_lib_sha256_runner": LIB, **remote}
 
 
@@ -329,12 +330,46 @@ class PredecessorComparisonTest(unittest.TestCase):
         p, _ = run_comparison(new_rows, reported_sha="0" * 64)
         self.assertFalse(p["decks_all_ran_as_archived"])
         self.assertFalse(p["decks"][0]["runner_ran_archived_deck"])
-        self.assertEqual(p["decks"][0]["runner_reported_sha256"], "0" * 64)
+        self.assertEqual(p["decks"][0]["runner_netlist_closure_sha256"], ["0" * 64])
         changed = {u["tag"]: {**m.replay_request(u["request_dict"], 600.0)} for u in [unit("r100", "a", OLD_REQ), unit("r50", "b", OLD_REQ)]}
         changed["r50"]["options"]["timeout_s"] = 99
         p, _ = run_comparison(new_rows, submitted=changed)
         self.assertFalse(p["requests_all_equivalent"])
         self.assertEqual(p["decks"][1]["request"]["changed_keys"], ["batch", "options"])
+
+    def test_client_digest_alone_never_certifies_the_executed_deck(self):
+        rows = [table_row("tt_-40c", 2.6900, 2.5400), table_row("tt_27c", 2.7000, 2.5500),
+                table_row("ss_-40c", 2.7100, 2.5600), table_row("ss_27c", 2.7050, 2.5550)]
+        # the worker returned no closure: only the client's staged digest (equal to the archived deck) is present
+        p, new = run_comparison(rows, netlist_closure_verified_by=None, runner_netlist_closure_sha256=[])
+        self.assertEqual([d["runner_ran_archived_deck"] for d in p["decks"]], [None, None])
+        self.assertFalse(p["decks_all_ran_as_archived"])
+        self.assertFalse(p["decks_execution_verified"])
+        self.assertEqual(p["decks_execution_unverified"], 2)
+        # a closure the worker did not verify is not worker evidence either
+        p, _ = run_comparison(rows, netlist_closure_verified_by="client")
+        self.assertEqual([d["runner_ran_archived_deck"] for d in p["decks"]], [None, None])
+        new["predecessor"] = p
+        self.assertNotIn("every job's worker-verified", "\n".join(m.render_predecessor(new)))
+        self.assertIn("EXECUTION IDENTITY UNVERIFIED", "\n".join(m.render_predecessor(new)))
+
+    def test_library_hash_counts_cover_executed_jobs_and_comparable_pairs_only(self):
+        rows = [table_row("tt_-40c", 2.6900, 2.5400), table_row("tt_27c", 2.7000, 2.5500),
+                table_row("ss_-40c", 2.7100, 2.5600), table_row("ss_27c", 2.7050, 2.5550)]
+        p, new = run_comparison(rows)
+        # r50 was refused for capacity: it is not a job, and has no hashes to compare
+        refused = {"rate_v_per_s": 50.0, "tag": "r50", "outcome": "batch_no_capacity"}
+        new["requests"][1] = refused
+        cov = m.predecessor_comparison(old_record(), new, [unit("r100", "ideal-bias_r100.spice", OLD_REQ), unit("r50", "ideal-bias_r50.spice", OLD_REQ)],
+                                       {}, [old_report()] * 2, PIN, TOL)["provenance"]["models_lib"]["successor_runner_coverage"]
+        self.assertEqual(cov, {"jobs": 1, "matched": 1, "differed": 0, "missing": 0})
+        self.assertEqual(m.fleet_models_lib_fields(new)["fleet_models_lib_jobs"], 1)
+        # a missing CLIENT hash makes the pair unavailable, not a mismatch
+        new["requests"][1] = new_request("r50", "a" * 64)
+        new["requests"][0]["models_lib_sha256_client"] = None
+        cov = m.predecessor_comparison(old_record(), new, [unit("r100", "ideal-bias_r100.spice", OLD_REQ), unit("r50", "ideal-bias_r50.spice", OLD_REQ)],
+                                       {}, [old_report()] * 2, PIN, TOL)["provenance"]["models_lib"]["successor_runner_coverage"]
+        self.assertEqual(cov, {"jobs": 2, "matched": 1, "differed": 0, "missing": 1})
 
     def test_status_changes_missing_corners_and_beyond_tolerance_are_listed(self):
         new_rows = [table_row("tt_-40c", 2.7350, 2.5400), table_row("tt_27c", None, None, status="NO_RESULT (primary-rate segment: not run / no report)"),
@@ -404,7 +439,7 @@ class RenderTest(unittest.TestCase):
         text = m.render_md(self.doc())
         self.assertIn("## Predecessor comparison (replay of `20261009-054322-10d3e9f-ideal-bias`)", text)
         self.assertIn("- **Netlist source**: REPLAY of `sim/por-comparator-thresholds/netlist-snapshots/20261009-054322-10d3e9f-ideal-bias/`", text)
-        self.assertIn("every job ran the archived bytes", text)
+        self.assertIn("every job's worker-verified netlist closure", text)
         self.assertIn("only `batch.capacity_wait_s` absent -> 600 s", text)
         self.assertIn("| tt_-40c | 2.6900 | 2.6910 | +1.00 | 2.5400 | 2.5395 | -0.50 | 150.0 | 151.5 | +1.50 | consistent | consistent | OK | OK |", text)
         self.assertIn("**none** -- no (corner, rate) point's old-to-new delta", text)
@@ -543,10 +578,12 @@ class RenderTest(unittest.TestCase):
 # --------------------------------------------------------------------------
 
 
-def stub_report(sha, runner_stamp):
+def stub_report(sha, runner_stamp, closure=None):
     remote = {"job_id": "klt-sim-dead", "instance_type": "c7i.4xlarge", "lifecycle": "spot", "runner_klt_version": "0.9.0",
               "client_klt_version": "0.9.3", "elapsed_seconds": 1, "state": "done",
               "models_lib_comparison": {"status": "match"}}
+    if closure:
+        remote |= {"netlist_closure_verified_by": "worker", "runner_netlist_closure": [{"sha256": closure}]}
     if runner_stamp is not None:
         remote["worker_environment"] = {"pdk": {"variant": "sky130A", "stamp_text": runner_stamp}}
     return {"status": "ok", "corner_count": 1, "environment": {"netlist_sha256": sha, "remote": remote},
@@ -574,6 +611,8 @@ class DeterministicFleetPdkTest(unittest.TestCase):
             self.assertEqual(q["runner_pdk"]["stamp_text"], f"open_pdks {COMMIT}")
             self.assertEqual(q["netlist_sha256_submitted"], hashlib.sha256(b"deck").hexdigest())
             self.assertTrue(q["netlist_matches_report"])
+            self.assertIsNone(q["netlist_closure_verified_by"])  # the stub returned no worker closure: the client digest is kept apart
+            self.assertEqual(q["runner_netlist_closure_sha256"], [])
             self.assertEqual(q["models_lib_comparison"], {"status": "match"})
         fleet = sim_common.fleet_pdk_fields([q.get("runner_pdk") for q in res["requests"]], PIN)
         self.assertEqual((fleet["fleet_matches_pin"], fleet["fleet_pdk_jobs"], fleet["fleet_pdk_reporting"]), ("match", 2, 2))
@@ -649,6 +688,15 @@ class CliTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 m.replay_of_run(argparse.Namespace(**base), man)
             self.assertIn("predecessor cannot be established", str(ctx.exception))
+
+    def test_a_replay_retry_with_a_fresh_run_id_is_refused_before_any_fan_out(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        base = dict(retry_failed=True, axis="main", variant=None, mc_process=None, mc_seed=None, replay_record=OCTOBER[0])
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(m, "BUILD", Path(td)):
+            for run_id in ("unstarted", None):
+                with self.subTest(run_id=run_id), self.assertRaises(SystemExit) as ctx:
+                    m.replay_of_run(argparse.Namespace(**base, run_id=run_id), man)
+                self.assertIn("needs the original replay run", str(ctx.exception))
 
     def test_a_replay_run_is_bound_to_its_predecessor_before_any_rate_is_submitted(self):
         man = sim_common.load_manifest(m.MANIFEST)

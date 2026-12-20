@@ -932,7 +932,9 @@
     "archived_deck": "sim/por-comparator-thresholds/netlist-snapshots/20261009-062845-bf30f6c-real-bias-core-passive-skew/real-bias-core_r100.spice",
     "archived_deck_sha256": "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc",
     "archived_request": "sim/por-comparator-thresholds/netlist-snapshots/20261009-062845-bf30f6c-real-bias-core-passive-skew/real-bias-core_r100.request.json",
+    "client_reported_sha256": "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc",
     "job_id": "klt-sim-df020fec1ae9",
+    "netlist_closure_verified_by": "worker",
     "outcome": "pass",
     "rate_v_per_s": 100.0,
     "request": {
@@ -948,8 +950,10 @@
      ],
      "simulation_inputs_identical": true
     },
+    "runner_netlist_closure_sha256": [
+     "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc"
+    ],
     "runner_ran_archived_deck": true,
-    "runner_reported_sha256": "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc",
     "submitted_deck_sha256": "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc",
     "tag": "r100"
    },
@@ -957,7 +961,9 @@
     "archived_deck": "sim/por-comparator-thresholds/netlist-snapshots/20261009-062845-bf30f6c-real-bias-core-passive-skew/real-bias-core_r50.spice",
     "archived_deck_sha256": "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a",
     "archived_request": "sim/por-comparator-thresholds/netlist-snapshots/20261009-062845-bf30f6c-real-bias-core-passive-skew/real-bias-core_r50.request.json",
+    "client_reported_sha256": "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a",
     "job_id": "klt-sim-166e9566808b",
+    "netlist_closure_verified_by": "worker",
     "outcome": "pass",
     "rate_v_per_s": 50.0,
     "request": {
@@ -969,13 +975,17 @@
      "changed_keys": [],
      "simulation_inputs_identical": true
     },
+    "runner_netlist_closure_sha256": [
+     "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a"
+    ],
     "runner_ran_archived_deck": true,
-    "runner_reported_sha256": "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a",
     "submitted_deck_sha256": "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a",
     "tag": "r50"
    }
   ],
   "decks_all_ran_as_archived": true,
+  "decks_execution_unverified": 0,
+  "decks_execution_verified": true,
   "definitions": {
    "differing_keys": [],
    "identical": true,
@@ -1181,13 +1191,17 @@
    },
    "models_lib_sha256_client": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
    "models_lib_sha256_runner": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+   "netlist_closure_verified_by": "worker",
    "netlist_matches_report": true,
-   "netlist_sha256_reported": "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc",
+   "netlist_sha256_client_reported": "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc",
    "netlist_sha256_submitted": "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc",
    "outcome": "pass",
    "primary_rate": null,
    "rate_v_per_s": 100.0,
    "runner_klt_version": "0.10.0",
+   "runner_netlist_closure_sha256": [
+    "fd586d4805158b9598a15e1a97c141384d5f79c5075cff1c870a80c0cc33c9cc"
+   ],
    "runner_pdk": {
     "install": null,
     "models_staged": false,
@@ -1216,13 +1230,17 @@
    },
    "models_lib_sha256_client": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
    "models_lib_sha256_runner": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+   "netlist_closure_verified_by": "worker",
    "netlist_matches_report": true,
-   "netlist_sha256_reported": "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a",
+   "netlist_sha256_client_reported": "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a",
    "netlist_sha256_submitted": "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a",
    "outcome": "pass",
    "primary_rate": 100.0,
    "rate_v_per_s": 50.0,
    "runner_klt_version": "0.10.0",
+   "runner_netlist_closure_sha256": [
+    "0eb13cfa7ba8da0b50d670325c39ff5013e014b7994bc8570c68e5c5d814843a"
+   ],
    "runner_pdk": {
     "install": null,
     "models_staged": false,

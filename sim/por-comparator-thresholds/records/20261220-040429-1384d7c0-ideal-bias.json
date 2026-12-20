@@ -2075,7 +2075,9 @@
     "archived_deck": "sim/por-comparator-thresholds/netlist-snapshots/20261009-054322-10d3e9f-ideal-bias/ideal-bias_r100.spice",
     "archived_deck_sha256": "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934",
     "archived_request": "sim/por-comparator-thresholds/netlist-snapshots/20261009-054322-10d3e9f-ideal-bias/ideal-bias_r100.request.json",
+    "client_reported_sha256": "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934",
     "job_id": "klt-sim-1bf66c6d72c3",
+    "netlist_closure_verified_by": "worker",
     "outcome": "pass",
     "rate_v_per_s": 100.0,
     "request": {
@@ -2091,8 +2093,10 @@
      ],
      "simulation_inputs_identical": true
     },
+    "runner_netlist_closure_sha256": [
+     "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934"
+    ],
     "runner_ran_archived_deck": true,
-    "runner_reported_sha256": "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934",
     "submitted_deck_sha256": "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934",
     "tag": "r100"
    },
@@ -2100,7 +2104,9 @@
     "archived_deck": "sim/por-comparator-thresholds/netlist-snapshots/20261009-054322-10d3e9f-ideal-bias/ideal-bias_r50.spice",
     "archived_deck_sha256": "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09",
     "archived_request": "sim/por-comparator-thresholds/netlist-snapshots/20261009-054322-10d3e9f-ideal-bias/ideal-bias_r50.request.json",
+    "client_reported_sha256": "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09",
     "job_id": "klt-sim-6fa37d12bd05",
+    "netlist_closure_verified_by": "worker",
     "outcome": "pass",
     "rate_v_per_s": 50.0,
     "request": {
@@ -2116,13 +2122,17 @@
      ],
      "simulation_inputs_identical": true
     },
+    "runner_netlist_closure_sha256": [
+     "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09"
+    ],
     "runner_ran_archived_deck": true,
-    "runner_reported_sha256": "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09",
     "submitted_deck_sha256": "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09",
     "tag": "r50"
    }
   ],
   "decks_all_ran_as_archived": true,
+  "decks_execution_unverified": 0,
+  "decks_execution_verified": true,
   "definitions": {
    "differing_keys": [],
    "identical": true,
@@ -2454,13 +2464,17 @@
    },
    "models_lib_sha256_client": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
    "models_lib_sha256_runner": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+   "netlist_closure_verified_by": "worker",
    "netlist_matches_report": true,
-   "netlist_sha256_reported": "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934",
+   "netlist_sha256_client_reported": "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934",
    "netlist_sha256_submitted": "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934",
    "outcome": "pass",
    "primary_rate": null,
    "rate_v_per_s": 100.0,
    "runner_klt_version": "0.10.0",
+   "runner_netlist_closure_sha256": [
+    "cd02abd441f9dba8a1be8e4531b39486b7d1df571604e31433d911cf24819934"
+   ],
    "runner_pdk": {
     "install": null,
     "models_staged": false,
@@ -2492,13 +2506,17 @@
    },
    "models_lib_sha256_client": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
    "models_lib_sha256_runner": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+   "netlist_closure_verified_by": "worker",
    "netlist_matches_report": true,
-   "netlist_sha256_reported": "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09",
+   "netlist_sha256_client_reported": "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09",
    "netlist_sha256_submitted": "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09",
    "outcome": "pass",
    "primary_rate": 100.0,
    "rate_v_per_s": 50.0,
    "runner_klt_version": "0.10.0",
+   "runner_netlist_closure_sha256": [
+    "4658d47075356e0f0ce89f354f6afeab670a51c750f8b47c718be9d09bbf0d09"
+   ],
    "runner_pdk": {
     "install": null,
     "models_staged": false,

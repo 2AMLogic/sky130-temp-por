@@ -407,8 +407,13 @@ def replay_meta(old: dict, units: list[dict]) -> dict:
 def replay_of_run(args, man: dict) -> tuple[dict, list[dict]] | tuple[None, None]:
     """(predecessor record, replay units) of `run --replay-record`, or (None, None) for an ordinary run."""
     record_id = args.replay_record
-    if args.retry_failed and args.run_id and record_id and not (BUILD / args.run_id / "run.json").is_file() \
-            and any((BUILD / args.run_id).glob("*/*")):
+    if args.retry_failed and record_id and not (args.run_id and (BUILD / args.run_id / "run.json").is_file()):
+        # a replay run writes run.json (binding it to its predecessor) before either rate is submitted, so a retry with
+        # none has no original run: refuse before any fan-out rather than submit decks no run.json names
+        if not args.run_id or not any((BUILD / args.run_id).glob("*/*")):
+            raise SystemExit(f"--replay-record {record_id}: --retry-failed needs the original replay run "
+                             f"({'--run-id' if not args.run_id else 'run ' + args.run_id} has no run.json); "
+                             "start a fresh replay without --retry-failed")
         raise SystemExit(f"--replay-record {record_id}: run {args.run_id} holds submitted work but no run.json, so its "
                          "predecessor cannot be established; a retry would mix decks of unknown origin. Start a fresh run")
     if args.retry_failed and args.run_id and (BUILD / args.run_id / "run.json").is_file():
@@ -447,6 +452,19 @@ def _changes(key: str, before, after) -> list[str]:
     return [key if a == b else f"{key} {a} -> {b}"]
 
 
+def ran_archived_deck(q: dict, archived_sha256: str) -> bool | None:
+    """Did the WORKER execute the archived deck?  True / False on worker evidence, None when there is none.
+
+    The only worker-side evidence is `remote.runner_netlist_closure`, and only when klt marks it
+    `netlist_closure_verified_by == "worker"`.  The outer `environment.netlist_sha256` is the submitting client's digest
+    of what it staged, so it never answers this; a report without worker evidence leaves execution identity unverified
+    (None), not "yes" and not "no"."""
+    closure = q.get("runner_netlist_closure_sha256") or []
+    if q.get("netlist_closure_verified_by") != "worker" or not closure:
+        return None
+    return closure == [archived_sha256]
+
+
 def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: dict[str, dict],
                            old_reports: list[dict] | None, pin: dict, rate_guard_tolerance_v: float) -> dict:
     """What a replay changed against the record it re-runs, and what it held (pure).
@@ -467,11 +485,13 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
     decks = []
     for u in units:
         q = reqs.get(u["tag"]) or {}
-        reported = q.get("netlist_sha256_reported")
+        closure = q.get("runner_netlist_closure_sha256") or []
         decks.append({
             "rate_v_per_s": u["rate_v_per_s"], "tag": u["tag"], "archived_deck": u["deck"],
             "archived_deck_sha256": u["deck_sha256"], "submitted_deck_sha256": q.get("netlist_sha256_submitted"),
-            "runner_reported_sha256": reported, "runner_ran_archived_deck": reported == u["deck_sha256"],
+            "client_reported_sha256": q.get("netlist_sha256_client_reported"),
+            "runner_netlist_closure_sha256": closure, "netlist_closure_verified_by": q.get("netlist_closure_verified_by"),
+            "runner_ran_archived_deck": ran_archived_deck(q, u["deck_sha256"]),
             "archived_request": u["request"], "job_id": q.get("job_id"), "outcome": q.get("outcome"),
             "request": request_equivalence(u["request_dict"], submitted.get(u["tag"]) or {}),
         })
@@ -564,10 +584,13 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
     new_client = lib_hashes(new["requests"], "models_lib_sha256_client")
     new_runner = lib_hashes(new["requests"], "models_lib_sha256_runner")
     # each job against ITS OWN client's hash: a runner that reported nothing is missing evidence, not a mismatch
-    per_job = Counter("missing" if not q.get("models_lib_sha256_runner") else
+    # only a request that EXECUTED (its report loaded) is a job; a capacity refusal has no hashes to compare.  A hash that
+    # either side did not report makes the pair unavailable -- never a mismatch
+    executed = [q for q in new["requests"] if q.get("runner_pdk") is not None]
+    per_job = Counter("missing" if not q.get("models_lib_sha256_runner") or not q.get("models_lib_sha256_client") else
                       "match" if q.get("models_lib_sha256_runner") == q.get("models_lib_sha256_client") else "differ"
-                      for q in new["requests"])
-    runner_cover = {"jobs": len(new["requests"]), "matched": per_job["match"], "differed": per_job["differ"],
+                      for q in executed)
+    runner_cover = {"jobs": len(executed), "matched": per_job["match"], "differed": per_job["differ"],
                     "missing": per_job["missing"]}
     provenance = {
         "open_pdks": {"predecessor_client": op.get("installed_commit"), "successor_client": npd.get("installed_commit"),
@@ -592,7 +615,9 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
         "archived_netlist": {"snapshot_dir": f"sim/{SLUG}/netlist-snapshots/{old['record_id']}/",
                              "live_testbench_not_netlisted": new["variant"]["schematic"]},
         "decks": decks,
-        "decks_all_ran_as_archived": all(d["runner_ran_archived_deck"] for d in decks),
+        "decks_all_ran_as_archived": bool(decks) and all(d["runner_ran_archived_deck"] is True for d in decks),
+        "decks_execution_verified": bool(decks) and all(d["runner_ran_archived_deck"] is not None for d in decks),
+        "decks_execution_unverified": sum(1 for d in decks if d["runner_ran_archived_deck"] is None),
         "requests_all_equivalent": all(d["request"]["simulation_inputs_identical"] for d in decks),
         "matrix": matrix, "definitions": definitions,
         "rate_guard_tolerance_v": rate_guard_tolerance_v,
@@ -643,7 +668,7 @@ def predecessor_reports(old: dict) -> list[dict] | None:
 def fleet_models_lib_fields(rec: dict) -> dict:
     """The runner-side model-library coverage of a record, counted from its per-request fields
     (`models_lib_comparison`, `models_lib_sha256_runner`) in the shape `sim_common.fleet_models_lib_evidence()` reads."""
-    reqs = rec["requests"]
+    reqs = [q for q in rec["requests"] if q.get("runner_pdk") is not None]  # executed jobs only, as `fleet_pdk_jobs` counts them
     comparisons = [q.get("models_lib_comparison") or {} for q in reqs]
     return {"fleet_models_lib_jobs": len(reqs),
             "fleet_models_lib_reporting": sum(1 for c in comparisons if c.get("status")),
@@ -702,12 +727,19 @@ def render_predecessor(rec: dict) -> list[str]:
              f"`{an['snapshot_dir']}` (sha256 below); the live testbench `{an['live_testbench_not_netlisted']}` and the DUT "
              "exports were NOT netlisted, so the circuit revision is the predecessor's own and the comparison below is "
              "like-for-like. What differs is stated under Provenance -- the PDK and the tool versions, never claimed to be the PDK alone.")
-    L.append("- **Decks the fleet ran**: " + (
-        "every job ran the archived bytes (the runner's `netlist_sha256` equals the archived deck's) and every request is "
-        "the predecessor's own simulation inputs."
-        if p["decks_all_ran_as_archived"] and p["requests_all_equivalent"] else
-        "NOT every job ran the archived bytes, or NOT every request is equivalent -- see the table; the comparison below is "
-        "not like-for-like where they differ."))
+    if not p["requests_all_equivalent"]:
+        ran = "NOT every request is the predecessor's own simulation inputs -- see the table; the comparison below is not like-for-like where they differ."
+    elif p["decks_all_ran_as_archived"]:
+        ran = ("every job's worker-verified netlist closure (`remote.runner_netlist_closure`, `netlist_closure_verified_by: worker`) "
+               "equals the archived deck's sha256, and every request is the predecessor's own simulation inputs.")
+    elif not p["decks_execution_verified"]:
+        n_un = p["decks_execution_unverified"]
+        ran = (f"EXECUTION IDENTITY UNVERIFIED for {n_un} of {len(p['decks'])} job(s): no worker-verified netlist closure came back, "
+               "so the submitted bytes equal the archived deck (client-side) but what the worker executed is not evidenced; "
+               "every request is the predecessor's own simulation inputs.")
+    else:
+        ran = "NOT every job ran the archived bytes (worker-verified closure differs) -- see the table; the comparison below is not like-for-like where they differ."
+    L.append("- **Decks the fleet ran**: " + ran)
     L.append("")
     L.append("| rate (V/s) | archived deck (sha256) | submitted = archived | runner ran archived | job id | outcome | request vs predecessor |")
     L.append("|---|---|---|---|---|---|---|")
@@ -719,7 +751,7 @@ def render_predecessor(rec: dict) -> list[str]:
                      "a queue wait, never a simulation input)")
         L.append(f"| {d['rate_v_per_s']:g} | `{d['archived_deck']}` (`{d['archived_deck_sha256'][:16]}...`) | "
                  f"{'yes' if d['submitted_deck_sha256'] == d['archived_deck_sha256'] else 'NO'} | "
-                 f"{'yes' if d['runner_ran_archived_deck'] else 'NO'} | {d.get('job_id')} | {d.get('outcome')} | {note} |")
+                 f"{ {True: 'yes (worker closure)', False: 'NO (worker closure differs)', None: 'unverified (no worker closure)'}[d['runner_ran_archived_deck']] } | {d.get('job_id')} | {d.get('outcome')} | {note} |")
     L.append("")
     mx = p["matrix"]
     L.append("- **Corner matrix**: " + ("held -- axis, process list, temperatures, sweep peak, rates and point count equal the predecessor's."
@@ -1321,9 +1353,15 @@ def analyze_variant(variant: str, run_dir: Path, man: dict, corners_dir: Path) -
         # deck it reports against the one submitted, and klt's own library comparison
         rq["runner_pdk"] = sim_common.runner_pdk(rep)
         rq["netlist_sha256_submitted"] = sim_common.file_sha256(d / "netlist.spice")
-        rq["netlist_sha256_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
+        # `environment.netlist_sha256` is the SUBMITTING client's digest of what it staged (`netlist_sha256_scope: staged`);
+        # it is not evidence of what the worker executed.  The worker's own evidence is `remote.runner_netlist_closure`,
+        # and only when `remote.netlist_closure_verified_by == "worker"`: a collector accepts a worker report with no closure.
+        rq["netlist_sha256_client_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
         rq["netlist_matches_report"] = (rq["netlist_sha256_submitted"] is not None
-                                        and rq["netlist_sha256_submitted"] == rq["netlist_sha256_reported"])
+                                        and rq["netlist_sha256_submitted"] == rq["netlist_sha256_client_reported"])
+        remote = (rep.get("environment") or {}).get("remote") or {}
+        rq["netlist_closure_verified_by"] = remote.get("netlist_closure_verified_by")
+        rq["runner_netlist_closure_sha256"] = [e.get("sha256") for e in remote.get("runner_netlist_closure") or [] if e.get("sha256")]
         rq["models_lib_comparison"] = ((rep.get("environment") or {}).get("remote") or {}).get("models_lib_comparison")
         rq["models_lib_sha256_client"] = (rep.get("environment") or {}).get("models_lib_sha256")
         rq["models_lib_sha256_runner"] = ((rep.get("environment") or {}).get("remote") or {}).get("runner_models_lib_sha256")
@@ -2049,7 +2087,8 @@ def cmd_record(args) -> int:
         replay_txt = ""
         if old:
             pc = record["predecessor"]
-            replay_txt = (f"  [replay of {old['record_id']}: decks ran as archived {pc['decks_all_ran_as_archived']}, "
+            replay_txt = (f"  [replay of {old['record_id']}: decks ran as archived {pc['decks_all_ran_as_archived']} "
+                          f"(execution verified {pc['decks_execution_verified']}), "
                           f"fleet {pc['provenance']['open_pdks']['successor_fleet_verdict']}, "
                           f"{len(pc['status_changes'])} status change(s), {len(pc['corners_beyond_rate_guard_tolerance'])} corner(s) beyond the {pc['rate_guard_tolerance_v'] * 1e3:g} mV reference]")
         print(f"record {variant}: {record_id}  ({b['n_ok']}/{b['n_total']} corners with a clean result){replay_txt}")
