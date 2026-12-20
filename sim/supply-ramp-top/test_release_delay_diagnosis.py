@@ -219,6 +219,27 @@ class AttributionTest(unittest.TestCase):
         self.assertIn("limit of the evidence", lines[0])
         self.assertNotIn("all 18 measured", lines[0])
 
+    def test_reproduce_and_repeat_cells_qualify_on_their_own_measurements(self):
+        # Not only the solver-table subset: a physical, resolved, single-release cell of ANY role qualifies.
+        ids = ["reproduce__old__ng46__base", "repeat__new__ng47__base"]
+        cmp, _ = self.run_compare(self.engine_following(), {i: True for i in ids})
+        pb = cmp["physical_branch"]
+        self.assertEqual(sorted(g["case"] for g in pb["runs"]), sorted(ids))
+        self.assertEqual({g["role"] for g in pb["runs"]}, {"reproduce", "repeat"})
+        self.assertEqual(cmp["physicality"]["physical_unqualified"], [])
+        verdict, lines = rd.branch_statement(self.man, cmp)
+        self.assertEqual(verdict, "2 physical-branch run(s)")
+        self.assertIn("(reproduce)", lines[0])
+        self.assertIn("(repeat)", lines[0])
+
+    def test_runner_toolchain_basis_limits_the_claim_to_the_base_reproduction_cells(self):
+        cmp, _ = self.run_compare(self.engine_following())
+        verdict, basis = rd.attribute(self.man, cmp)
+        self.assertEqual(verdict, "runner_toolchain")
+        self.assertNotIn("every ng46 cell", basis)
+        self.assertNotIn("every ng47 cell", basis)
+        self.assertIn("base-setting ng46 reproduction cells", basis)
+
     def test_repeat_cells_compare_against_the_first_run(self):
         cmp, _ = self.run_compare(self.engine_following())
         for v in cmp["repeat"].values():

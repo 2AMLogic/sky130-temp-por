@@ -516,9 +516,15 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                     "n_released": len(xs), "spread_ms": [min(xs) * 1e3, max(xs) * 1e3] if xs else None,
                     "max_over_min": (max(xs) / min(xs)) if xs else None}
     out["solver"] = sol
-    good = [{"engine": e, "variant": v, **{k: r[k] for k in ("case", "release_delay_s", "t_release_s")}}
-            for e in d["matrix"]["solver_engines"] for v, r in sol[e]["variants"].items()
-            if r["measured"] and r["release_delay_s"] is not None and r["physical"] and r["resolved"] and r["n_release"] == 1 and not r["n_reassert"]]
+    # Each cell is graded on its OWN measurements (any role), not only the solver-table subset.
+    good = []
+    for c in cases:
+        ck = c.get("check") or {}
+        rs = ck.get("resetn") or {}
+        if (ck.get("release_delay_s") is not None and (ck.get("physical") or {}).get("ok") and ck.get("resolution_ok") and ck.get("ramp_ok")
+                and rs.get("n_release") == 1 and not rs.get("n_reassert")):
+            good.append({"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"],
+                         "release_delay_s": ck["release_delay_s"], "t_release_s": rs.get("t_release_s")})
     xs = [g["release_delay_s"] for g in good]
     per = {}
     for g in good:
@@ -574,8 +580,9 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
     if pdk_ok and pred_ok and succ_ok:
         pe = ", ".join(f"ngspice {e[2:]}: new-vs-old relative difference {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items())
         ee = ", ".join(f"pin {p}: ng47/ng46 {r['ratio_ng47_over_ng46']:.9f}" for p, r in cmp["engine_effect"].items())
-        return "runner_toolchain", (f"under each engine the old and new pin agree on release_delay_s within {tol:g} ({pe}); every ng46 cell "
-                                    f"reproduces the predecessor record and every ng47 cell the successor within {tol:g}; the excursion "
+        return "runner_toolchain", (f"under each engine the old and new pin agree on release_delay_s within {tol:g} ({pe}); the archived base-setting ng46 "
+                                    f"reproduction cells reproduce the predecessor record and the archived base-setting ng47 reproduction cells the successor within {tol:g} "
+                                    f"(solver-variant cells keep their own measured outcomes, see the branch section); the excursion "
                                     f"follows the ngspice major and crosses the band on that axis alone ({ee})")
     old_pred = all(r["matches_predecessor"] for k, r in rep.items() if k.startswith("old__"))
     new_succ = all(r["matches_successor"] for k, r in rep.items() if k.startswith("new__"))
@@ -629,7 +636,7 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
            + ", ".join(f"{e['engine']}/{e['variant']} ({e['role']})" for e in wr["predecessor"]))
     return f"{pb['n']} physical-branch run(s)", [
         f"{pb['n']} physical+resolved single-release run(s) at the exact rate: "
-        + ", ".join(f"ngspice {g['engine'][2:]} {g['variant']} {g['release_delay_s'] * 1e3:.4f} ms" for g in pb["runs"])
+        + ", ".join(f"ngspice {g['engine'][2:]} {g['variant']} {g['release_delay_s'] * 1e3:.4f} ms ({g['role']})" for g in pb["runs"])
         + f"; release_delay_s range {pb['release_delay_s_range'][0] * 1e3:.4g}-{pb['release_delay_s_range'][1] * 1e3:.4g} ms (spread {pb['spread_rel']:.2%}; per engine: {per}); {inside}{mean}",
         who, *lines]
 
