@@ -369,7 +369,8 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if args.retry_failed:
         rg.update_run_json(run_dir / "run.json", lambda data: data.setdefault("retries", []).append(
-            {"at_utc": stamp, "capacity_wait_s": args.wait_for_capacity, "results": results}))
+            {"at_utc": stamp, "capacity_wait_s": args.wait_for_capacity,
+             "archived_commits": {cls: a["commit"] for cls, a in archives.items()}, "results": results}))
     else:
         rg.update_run_json(run_dir / "run.json", lambda data: data.update({"submit_results": results}))
     print(f"raw outputs: {run_dir}")

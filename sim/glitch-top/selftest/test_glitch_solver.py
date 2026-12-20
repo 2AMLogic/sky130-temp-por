@@ -612,6 +612,44 @@ class LaunchArchive(unittest.TestCase):
                                  [(collected["name"], "collected or launched since the retry was selected"),
                                   (kept["name"], "collected or launched since the retry was selected"), (lost["name"], "klt-sim-1")])
 
+    def test_a_retry_records_the_commit_of_the_request_it_submitted(self):
+        """Only the archived request changes between the launch and the retry (the deck digests still match): the retry's entry
+        names the commit it was resolved at, and the request read at that commit is the matrix the retry submitted."""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            root, recs = self._world(td, classes=(A,))
+            rel = f"sim/glitch-top/netlist-snapshots/{rs.PAIRS[A]['successor']}/{TAG_A}.request.json"
+            moved = []
+
+            def submit(d, deck, request, msg, label, **kw):
+                if not moved:
+                    q = root / rel
+                    doc = json.loads(q.read_text())
+                    doc["corners"]["temperature_c"] = [27]
+                    q.write_text(json.dumps(doc, indent=2) + "\n")
+                    _git(root, "add", "-A")
+                    _git(root, "commit", "-q", "-m", "request narrowed")
+                    moved.append(_git(root, "rev-parse", "HEAD"))
+                return {"exit": 1, "status": "failed"}
+
+            with self._harness(td, root, recs, submit=submit) as (resolve, sub):
+                self.assertEqual(rs.cmd_run(self._args(only_class=A)), 0)
+                launched = self._meta(td)
+                sub.reset_mock()
+                self.assertEqual(rs.cmd_run(self._args(only_class=A, retry_failed=True)), 0)
+                (retry,) = self._meta(td)["retries"]
+                commit = retry["archived_commits"][A]
+                self.assertEqual(commit, moved[0])
+                self.assertNotEqual(commit, launched["units"][0]["archived_commit"])
+                at = lambda c: json.loads(_git(root, "show", f"{c}:{rel}"))["corners"]["temperature_c"]
+                self.assertEqual(at(launched["units"][0]["archived_commit"]), MAN["corners"]["temperature_c"])
+                self.assertTrue(sub.call_args_list)
+                tags = {c.args[4]: c.args[2] for c in sub.call_args_list}
+                for u in launched["units"]:
+                    if u["tag"] == TAG_A:
+                        self.assertEqual(tags[u["name"]]["corners"]["temperature_c"], at(commit))
+                        self.assertEqual(at(commit), [27])
+
     def test_a_retry_refuses_a_changed_deck_digest_or_a_dirty_working_copy_before_anything_is_submitted(self):
         for how in ("re-archived deck", "edited working copy"):
             with self.subTest(how), tempfile.TemporaryDirectory() as td:
