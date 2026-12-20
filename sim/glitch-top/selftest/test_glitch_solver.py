@@ -282,8 +282,8 @@ class NamedPoints(unittest.TestCase):
         new["points"][1]["check"]["fail_codes"] = ["reassert_after_recovery"]
         today = copy.deepcopy(succ_check)
         today["resetn"]["t_release_s"] = 10.75e-3
-        results = {"default": {"info": {"job_id": "j1"}, "points": [{"tag": tag, "id": cid, "outcome": "PASS", "check": today}]},
-                   "trap": {"info": {"job_id": "j2"}, "points": [{"tag": tag, "id": cid, "outcome": "FAIL", "check": {"resetn": {"t_release_s": None}, "fail_codes": []}}]}}
+        results = {"default": [{"tag": tag, "id": cid, "outcome": "PASS", "check": today, "job_id": "j1"}],
+                   "trap": [{"tag": tag, "id": cid, "outcome": "FAIL", "check": {"resetn": {"t_release_s": None}, "fail_codes": []}, "job_id": "j2"}]}
         extras = [{"label": "repeat", "record_id": "rep", "deck_condition": "archived decks",
                    "record": {"requests": [{"tag": tag, "netlist_sha256_submitted": "ab"}], "points": [{"tag": tag, "id": cid, "outcome": "PASS", "check": check}]}}]
         out = rs.named_points(old, new, results, extras)
@@ -302,6 +302,7 @@ class NamedPoints(unittest.TestCase):
         self.assertEqual(cube_rows["saved successor"]["observation_reproduces"], "reassert_after_recovery")
         self.assertEqual(cube_rows["saved successor"]["assert_minus_recovery_us"], (8.072e-3 - 8.06e-3) * 1e6)
         self.assertEqual(cube_rows["saved predecessor"]["observation_reproduces"], "no reassert_after_recovery")
+        self.assertEqual(rows["sweep: trap"]["observation_reproduces"], "no release recorded")
 
     def test_the_two_named_points_are_investigation_or_named_members_of_the_committed_successor(self):
         new = rs.committed_record(rs.PAIRS[B]["successor"], HEAD)
@@ -460,6 +461,7 @@ class Record(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in snap.iterdir()), [f"{row['tag']}__klu.netlist.spice", f"{row['tag']}__klu.request.json", "run.json"])
             md = json_path.with_suffix(".md").read_text()
             for need in ("## Investigation set", "**SOLVER-ARTIFACT**", "## Absent coverage", "- **Supersedes**: (none)",
+                         "paired points: PASS to NONPHYSICAL: 1.",
                          f"Written by `{rs.SCRIPT}`.", "settled supply current 2.3e-05 A", "reversed at end (-1e-05 A)", "`klu`"):
                 self.assertIn(need, md)
             self.assertEqual(rs.render_md(rec), md)  # the renderer is a pure function of the committed twin

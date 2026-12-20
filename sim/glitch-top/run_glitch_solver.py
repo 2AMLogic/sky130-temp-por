@@ -378,7 +378,9 @@ def cmd_collect(args) -> int:
             d = run_dir / u["dir"]
             rc = sim_common.launch_receipt(d)
             job_id = rc["job_id"] if rc else None
-            if not job_id:
+            if rc is None:
+                say(f"[skip]   {u['name']}: no launch receipt (not launched)")
+            elif not job_id:
                 say(f"[skip]   {u['name']}: its launch receipt names no job id (the launch was refused)")
             elif sim_common.report_interrupted(d / "report.json"):
                 say(f"[skip]   {u['name']}: the fleet reclaimed this job; `run --retry-failed` submits it again")
@@ -584,14 +586,17 @@ def index_points(points: list[dict] | None) -> dict:
 
 
 def build_comparison(moved: dict, old: dict, new: dict, results: dict) -> list[dict]:
-    """One row per investigation point: both saved verdicts, today's outcome and physicality under each setting, the disposition."""
+    """One row per investigation point: both saved verdicts, today's outcome and physicality under each setting, the disposition.
+
+    `results` maps a variant to the union of its units' points, each point carrying its unit's fleet job id."""
     oi, ni = cmp.index(old), cmp.index(new)
     rows = []
     for tag, moves in moved.items():
         for move, ids in moves.items():
             for cid in ids:
                 op, np_ = oi.get((tag, cid)), ni.get((tag, cid))
-                runs = {v: run_entry(index_points(res["points"]).get((tag, cid)), res["info"].get("job_id")) for v, res in results.items()}
+                runs = {v: run_entry(pt, pt.get("job_id") if pt else None) for v, pts in results.items()
+                        for pt in [index_points(pts).get((tag, cid))]}
                 row = {"tag": tag, "id": cid, "move": move,
                        "predecessor": {"verdict": op["outcome"] if op else "ABSENT",
                                        "fail_codes": ((op or {}).get("check") or {}).get("fail_codes") or [],
@@ -636,6 +641,7 @@ def named_row(source: str, deck_condition: str, p: dict | None, *, record_id: st
     c = (p or {}).get("check") or {}
     rs, vd = c.get("resetn") or {}, c.get("vdd") or {}
     t_a, t_r, t_rec = rs.get("t_assert_s"), rs.get("t_release_s"), vd.get("t_recovered_s")
+    job_id = job_id if job_id is not None else (p or {}).get("job_id")
     return {"source": source, "deck_condition": deck_condition, "record_id": record_id, "job_id": job_id, "deck_sha256": deck_sha256,
             "verdict": p["outcome"] if p else "ABSENT", "fail_codes": c.get("fail_codes") or [],
             "n_assert": rs.get("n_assert"), "t_assert_ms": _ms(t_a), "vdd_recovered_ms": _ms(t_rec),
@@ -656,7 +662,7 @@ def named_points(old: dict, new: dict, results: dict, extras: list[dict]) -> lis
     with the reproduction calls against the saved predecessor and successor values.
 
     `extras` are `{label, record_id, deck_condition, record}` entries for class-B records the campaign driver wrote
-    (the like-for-like repeat and the current-design run)."""
+    (the like-for-like repeat and the current-design run); `results` maps a variant to the union of its units' points."""
     oi, ni = cmp.index(old), cmp.index(new)
     out = []
     for tag, cid, what in NAMED_POINTS:
@@ -668,17 +674,20 @@ def named_points(old: dict, new: dict, results: dict, extras: list[dict]) -> lis
             deck = next((q.get("netlist_sha256_submitted") for q in x["record"].get("requests", []) if q.get("tag") == tag), None)
             rows.append(named_row(x["label"], x["deck_condition"], index_points(x["record"].get("points")).get((tag, cid)),
                                   record_id=x["record_id"], deck_sha256=deck))
-        for v, res in results.items():
-            rows.append(named_row(f"sweep: {v}", f"archived decks of record {new['record_id']} with {VARIANTS[v][0]}",
-                                  index_points(res["points"]).get((tag, cid)), job_id=res["info"].get("job_id")))
+        for v, pts in results.items():
+            rows.append(named_row(f"sweep: {v}", f"archived decks of record {new['record_id']} with {VARIANTS[v][0]}", index_points(pts).get((tag, cid))))
         for r in rows:
             rel = r["release_after_t0_ms"]
             r["tag"], r["id"] = tag, cid
             r["release_delta_from_saved_ms"] = {k: (None if rel is None or m is None else rel - m) for k, m in saved_ms.items()}
             r["release_reproduces"] = [k for k, m in saved_ms.items() if rel is not None and m is not None and abs(rel - m) <= NAMED_RELEASE_BAND * m]
             r["reassert_after_recovery_reproduces"] = r["verdict"] == "FAIL" and "reassert_after_recovery" in r["fail_codes"]
-            r["observation_reproduces"] = (release_call(r) if what == RELEASE_OBSERVATION else
-                                           "reassert_after_recovery" if r["reassert_after_recovery_reproduces"] else "no reassert_after_recovery")
+            if r["verdict"] not in GRADED:
+                r["observation_reproduces"] = f"not graded ({r['verdict']})"
+            elif what == RELEASE_OBSERVATION:
+                r["observation_reproduces"] = release_call(r)
+            else:
+                r["observation_reproduces"] = "reassert_after_recovery" if r["reassert_after_recovery_reproduces"] else "no reassert_after_recovery"
         out.append({"tag": tag, "id": cid, "observation": what, "saved_release_after_t0_ms": saved_ms, "band": NAMED_RELEASE_BAND, "rows": rows})
     return out
 
@@ -939,12 +948,16 @@ def cmd_record(args) -> int:
         reqs = {r["tag"]: r for r in rg.plan_requests(man, cls)}
         moved = meta["plan"]["classes"][cls]["moved"]
         vs = [v for v in meta["variants_run"] if any(u["class"] == cls and u["variant"] == v for u in meta["units"])]
-        results, points, units = {}, [], []
+        results, points, units, unit_points = {}, [], [], {}
         for u in (u for u in meta["units"] if u["class"] == cls):
             if archived["sha256"][u["tag"]] != u["archived_sha256"] or sha256(variant_deck(archived["netlists"][u["tag"]], u["variant"])) != u["deck_sha256"]:
                 raise SystemExit(f"unit {u['name']}: the archived deck at HEAD no longer hashes to the deck run {args.run_id} launched")
             res = analyze_unit(u, reqs[u["tag"]], man, run_dir, corners_dir, archived, write=True)
-            results[u["variant"]] = {"info": res["info"], "points": res["points"]}
+            # every point carries its unit's fleet job, and a variant's result is the UNION of its units' points
+            for p in res["points"]:
+                p["job_id"] = res["info"].get("job_id")
+            results.setdefault(u["variant"], []).extend(res["points"])
+            unit_points[u["name"]] = res["points"]
             points += res["points"]
             units.append(res["info"])
             sim_common.snapshot_request_artifacts(run_dir / u["dir"], u["name"], snap_dir, corners_dir, run_dir, REPO_ROOT)
@@ -953,11 +966,10 @@ def cmd_record(args) -> int:
         if staged or snap_dir.is_dir():
             snap_dir.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(rp, snap_dir / "run.json")
-        matrix, _ = moved_points(old, new)
+        _, matrix = moved_points(old, new)
         comparison = build_comparison(moved, old, new, results)
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, points, units)
         pdk_d.update(sim_common.fleet_pdk_fields((q.get("runner_pdk") for q in units), pin))
-        unit_of = {q["name"]: q for q in units}
         record = {
             "record_id": record_id, "kind": "solver-disposition", "class": cls, "issue": ISSUE,
             "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
@@ -983,10 +995,9 @@ def cmd_record(args) -> int:
             "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
                        "points_per_request": len(rg.corners_of(man)), "n_units": len(units)},
             "units": units, "points": points, "summary": rg.summarize(points),
-            "outcome_totals": {v: rg.summarize(results[v]["points"])["total"] for v in vs},
-            "outcome_by_unit": {name: {o: sum(1 for p in results[unit_of[name]["variant"]]["points"] if p["tag"] == unit_of[name]["tag"] and p["outcome"] == o)
-                                       for o in OUTCOMES} for name in unit_of},
-            "context_matrices": {v: context_matrix(new, results[v]["points"]) for v in vs},
+            "outcome_totals": {v: rg.summarize(results[v])["total"] for v in vs},
+            "outcome_by_unit": {name: {o: sum(1 for p in pts if p["outcome"] == o) for o in OUTCOMES} for name, pts in unit_points.items()},
+            "context_matrices": {v: context_matrix(new, results[v]) for v in vs},
             "comparison": comparison, "disposition_totals": disposition_totals(comparison),
             "named_band": NAMED_RELEASE_BAND,
             "named_points": named_points(old, new, results, extras) if cls == gc.CLASS_B else [],
