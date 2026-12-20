@@ -305,6 +305,16 @@ def requested_corners(run_dir, combo):
         return history_corners(run_dir, combo)  # no readable request: what the run's own history says it submitted, if it says
 
 
+def declared_coordinates(run_dir, combo):
+    """The exact `(process, temperature, supply)` coordinates the combo asked the fleet for: the cross product of its saved
+    request's axes, else of the corners its run history recorded, else the whole grid.  Numeric, never the rounded display id."""
+    axes = saved_axes(run_dir, combo)
+    if axes is None:
+        ids = history_corners(run_dir, combo)
+        axes = corner_axes([parse_cid(c) for c in ids]) if ids else corner_axes(grid())
+    return set(itertools.product(*axes))
+
+
 def _run_invocations(run_dir):
     """The run's invocations (`run.json` and each resume), or [] when its history cannot be read."""
     try:
@@ -399,6 +409,8 @@ def cmd_run(args):
         for s_, v_ in combos:
             d_ = run_dir / f"{s_}__{v_}"
             had = requested_corners(run_dir, f"{s_}__{v_}")
+            if had is None and any(_real_submission(r, f"{s_}__{v_}") for inv in _run_invocations(run_dir) for r in inv.get("submit_results") or []):
+                had = {corner_id(*g_) for g_ in grid()}  # a known whole-grid submission, even with its request file gone
             if sim_common.report_usable(d_ / "report.json") and unrecoverable_target(run_dir, f"{s_}__{v_}"):
                 clash.append(f"{s_}__{v_} (its earlier target is not recoverable from the run's history)")
             elif sim_common.report_usable(d_ / "report.json") and had is not None and had != want:
@@ -690,6 +702,14 @@ def load_results(run_dir, reuse=None):
                     if stray:
                         raise SystemExit(f"{combo}: the report returned corner(s) its saved request did not declare "
                                          f"({', '.join(stray)}); refusing to grade them or to replace any earlier grade with them")
+                # the display id rounds the supply, so 2.970 V and 2.974 V share `2.97v`: the returned coordinates themselves
+                # must be the declared ones before any row is graded or credited to a corner
+                declared = declared_coordinates(run_dir, combo)
+                off = sorted({f"{c['process']}/{c['temperature_c']}C/{c['supply_v']['vset']}V" for c in rep["corners"]
+                              if (c["process"], c["temperature_c"], c["supply_v"]["vset"]) not in declared})
+                if off:
+                    raise SystemExit(f"{combo}: the report returned corner(s) whose process/temperature/supply coordinates are not "
+                                     f"the declared ones ({', '.join(off)}); refusing to grade them under a declared corner's id")
                 for c in rep["corners"]:
                     cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
                     art = c.get("artifacts") or {}
@@ -897,11 +917,13 @@ def observed_provenance(summary, res, pin):
     a three-state `fleet_matches_pin` verdict instead of leaving "the fleet ran under the
     pinned PDK" as an assumption disclosed in prose (issue #333).
     """
-    fleets = [s.get("fleet") for s in summary.values()]
+    # a combo reused from several records is every collecting job, never the republishing record's own placeholder fleet
+    fleets = [f for s in summary.values() for f in (list((s.get("fleet_by_origin") or {}).values()) or [s.get("fleet")])]
     jv = sim_common.joined_versions
     # `ngspice_engine_version` is the bare engine number ("46"); tag it here so a sweep
     # served by two engines reads as a set of engine tokens, not a list of numbers.
-    engines = [{"tag": f"ngspice-{v}"} for s in summary.values() if (v := s.get("ngspice_engine_version"))]
+    engines = [{"tag": f"ngspice-{v}"} for s in summary.values()
+               for v in (list((s.get("engine_by_origin") or {}).values()) or [s.get("ngspice_engine_version")]) if v]
     # The client raises its version-mismatch warning only for a job whose runner klt
     # differs from the client's own, so the record states it only when that was observed.
     skew = sorted({(f["runner_klt_version"], f["client_klt_version"]) for f in fleets
@@ -1426,6 +1448,12 @@ def cmd_record(args):
                 summary[combo]["reused_by_origin"] = srcs
                 summary[combo]["fleet_by_origin"] = {
                     o: (((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("fleet") or {}) for o in srcs}
+                summary[combo]["engine_by_origin"] = {
+                    o: ((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("ngspice_engine_version") for o in srcs}
+                if len(srcs) == 1:  # the one job that collected every inherited grade is the combo's job, not the republished record's (it may be an empty retry)
+                    (only,) = srcs
+                    summary[combo]["fleet"] = summary[combo]["fleet_by_origin"][only]
+                    summary[combo]["ngspice_engine_version"] = summary[combo]["engine_by_origin"][only]
         asked = requested_corners(run_dir, combo)
         # a targeted submission: its request names the corners that ran for this record -- unless the whole combo was reused
         # (no usable report), when nothing of this request ran and the fleet job above is the predecessor's, at its own coverage

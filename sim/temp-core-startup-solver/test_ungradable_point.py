@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import argparse
 import json
 import shutil
 import sys
@@ -1522,6 +1523,53 @@ class TargetedCornerRecordTest(unittest.TestCase):
         self.assertEqual(s["fleet_by_origin"][SRC]["job_id"], job)  # the record that collected the 44 grades, not the empty retry
         self.assertNotIn("klt-sim-corner", md_b)
         self.assertIn(job, md_b)
+
+    def test_a_returned_row_off_the_declared_supply_is_refused_though_its_display_id_matches(self):
+        run = self._corner_run("pass")
+        rp = run / self.COMBO / "report.json"
+        rep = json.loads(rp.read_text())
+        rep["corners"][0]["supply_v"]["vset"] = 2.974  # displays as `2.97v`, the declared corner's id
+        rp.write_text(json.dumps(rep))
+        with self.assertRaises(SystemExit) as cm:
+            self._record(run)
+        self.assertIn("coordinates are not the declared ones", str(cm.exception))
+
+    def test_a_retry_with_no_rows_does_not_set_the_reused_combos_engine_or_job(self):
+        run = self._corner_run("pass")
+        rp = run / self.COMBO / "report.json"
+        rep = json.loads(rp.read_text())
+        rep["corners"] = []
+        rep["environment"]["engine_version"] = "48"
+        rep["environment"]["remote"]["runner_klt_version"] = "9.9.9"
+        rp.write_text(json.dumps(rep))
+        rid_a, _, _ = self._rec(run)
+        _, rec_b, md_b = self._reuse_whole(rid_a)
+        s = rec_b["summary"][self.COMBO]
+        self.assertNotEqual(s["fleet"]["job_id"], "klt-sim-corner")
+        self.assertNotEqual(s["ngspice_engine_version"], "48")
+        self.assertNotIn("ngspice-48", rec_b["pdk"].get("fleet_ngspice", ""))
+        self.assertNotIn("ngspice-48", md_b)
+        self.assertNotIn("9.9.9", md_b)
+
+    def test_a_resume_of_a_whole_grid_submission_refuses_a_corner_even_without_its_request_file(self):
+        run = self.build / "history-run"
+        (run / self.COMBO).mkdir(parents=True)
+        (run / "run.json").write_text(json.dumps({"run_id": "history-run", "combos": [["en-delayed", "trtol7"]], "corners": None,
+                                                  "submit_results": [{"combo": self.COMBO, "exit": 0, "status": "pass"}]}))
+        (run / self.COMBO / "report.json").write_text(json.dumps({"corners": [{"process": "ff", "temperature_c": -40,
+                                                                                 "supply_v": {"vset": 2.97}, "status": "pass"}]}))
+        self.assertIsNone(rss.requested_corners(run, self.COMBO))
+        with mock.patch.object(rss.sim_common, "report_usable", return_value=True), \
+                mock.patch.object(rss.sim_common, "open_run", return_value=("history-run", run, rss.datetime.now(rss.timezone.utc))), \
+                mock.patch.object(rss.evidence_store, "preflight_or_exit"), \
+                mock.patch.object(rss.sim_common, "refuse_unsubmittable"), \
+                mock.patch.object(rss.cr, "git_state", return_value={"sha": "abc1234", "branch": "b", "dirty": False}):
+            args = argparse.Namespace(run_id="history-run", resume=True, scenario=["en-delayed"], variant=["trtol7"], jobs=1,
+                                      allow_dirty=False, dut_snapshot=None, waveform_vectors=None, corner=["tt_27c_3.3v"],
+                                      wait_for_capacity=600)
+            with self.assertRaises(SystemExit) as cm:
+                rss.cmd_run(args)
+        self.assertIn("nothing is submitted", str(cm.exception))
 
     def test_a_missing_request_is_recovered_from_the_run_history(self):
         run = self._corner_run("pass")
