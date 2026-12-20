@@ -1986,6 +1986,36 @@ class AssembledRecovery(unittest.TestCase):
         meta = self.meta("rec")
         self.assertEqual(meta["assembled"]["submitted_utc"][key], at)
 
+    def test_a_replayed_run_keeps_each_jobs_source_record(self):
+        key = "trtol7/split-fs"
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(rs.main(["assemble", "--run-id", "again", "--from-run", str(self.build / "rec")]), 0)
+        self.assertEqual(self.meta("again")["assembled"]["job_records"][key], "pred-record")
+
+    def test_a_fleet_interruption_is_kept_once_on_the_record_and_run_routes(self):
+        key, tag = "baseline/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        self.pred["requests"]["baseline"]["split_by_process"] = {"fs": {"state": "interrupted"}}
+        self.pred_path.write_text(json.dumps(self.pred))
+
+        def dead_attach(d, job_id, **_kw):
+            raise RuntimeError("job no longer available")
+
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=dead_attach):
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "fs"])
+        d = self.build / "rec" / key / "iq-total" / tag
+        reports = [json.loads(p.read_text()) for p in sorted(d.glob("attempt*/report.json"))]
+        self.assertEqual([r["environment"]["remote"]["state"] for r in reports], ["interrupted"])
+        # the run-directory route: a collected report that says the job was interrupted is kept once as well
+        self.pred["requests"]["baseline"].pop("split_by_process")
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "ok", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "fs"]), 0)
+        (self.build / "ok" / key / "iq-total" / tag / "report.json").write_text(json.dumps(
+            {"status": "error", "environment": {"remote": {"job_id": "klt-sim-baseline-fs", "state": "interrupted"}}, "corners": [{"status": "error"}]}))
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=dead_attach):
+            rs.main(["assemble", "--run-id", "again", "--from-run", str(self.build / "ok"), "--variant", "baseline", "--process", "fs"])
+        d2 = self.build / "again" / key / "iq-total" / tag
+        self.assertEqual(len(list(d2.glob("attempt*/report.json"))), 1)
+
     def test_add_refuses_a_destination_that_is_not_an_assembled_run(self):
         sub = self.build / "submitting"
         sub.mkdir(parents=True)

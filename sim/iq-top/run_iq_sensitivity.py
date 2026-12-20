@@ -1068,7 +1068,7 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
         ids, cur = _occurrence_ids(split_dir / STATE / rate_tag, f"{_run_identity(run_dir)}/{n}/split-{pr}")
         if reqs[pr].get("failed_earlier_attempts"):
             reqs[pr]["failed_earlier_attempt_ids"] = ids
-        if "outcome" in reqs[pr]:
+        if "outcome" in reqs[pr] or reqs[pr].get("state") == "interrupted":
             reqs[pr]["outcome_id"] = cur
     full = {}
     for p, t, v in rc.grid(man):
@@ -2331,6 +2331,9 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
             # collection of this job.  The job is collected again, so the failure is history -- archived once, as the
             # run-directory import archives it -- and never lost because the job id was present
             attempts.append(_outcome_files(str(outcome), out_code))
+        if job and req.get("state") == "interrupted":
+            # the job's report says the fleet reclaimed it: a later failed collection must not leave this unrecorded
+            attempts.append(_interrupted_files(job))
         legacy = not (req.get("failed_earlier_attempt_ids") and req.get("outcome_id"))
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "record_id": rec["record_id"],
                     "legacy_map": _record_legacy_map(rec, key, variant, legacy),
@@ -2405,6 +2408,15 @@ def _outcome_files(outcome: str, code: str | None = None) -> dict[str, str]:
     if outcome.startswith(ke):
         return {"report.json": json.dumps({"error": {"message": outcome[len(ke):], **({"code": code} if code else {})}})}
     raise SystemExit(f"cannot replay the recorded outcome {outcome[:80]!r}")
+
+
+def _interrupted_files(job_id: str) -> dict[str, str]:
+    """The archived attempt that keeps a fleet interruption (``environment.remote.state`` ``interrupted``) of ``job_id``.
+
+    Both import routes (a run directory's report, a record's request state) build the attempt from this one function, so
+    the interruption is archived as the same content, once, however the split reaches the destination."""
+    return {"report.json": json.dumps({"status": "error", "error": {"message": f"fleet job {job_id} interrupted: no corner was observed"},
+                                       "environment": {"remote": {"job_id": job_id, "state": "interrupted"}}, "corners": []}, indent=2) + "\n"}
 
 
 def _final_files(final: dict, *, current: bool) -> dict[str, str]:
@@ -2523,13 +2535,19 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         # a refusal is the output of a split that never got a job; a failed collection of a known job is kept as history
         # (its diagnostic), and the job is collected again -- the corners stay unknown until a gradeable artifact arrives
         keep_final = bool(files) and not collected
+        if collected and remote.get("state") == "interrupted":  # the interruption is history behind the job's next collection
+            attempts.append(_interrupted_files(remote["job_id"]))
+            attempt_srcs.append(_occurrence_ids(d, origin)[1])
         submitted = _split_submitted_utc(meta, key, process) if job_id else None
         old_pair = ((meta.get("assembled") or {}).get("superseded") or {}).get(key)
         if job_id and old_pair and old_pair.get("job_id") == job_id \
                 and ((meta.get("assembled") or {}).get("jobs") or {}).get(key) != job_id:
             submitted = old_pair.get("submitted_utc")  # the receipt of an interrupted replacement: its own job's time
+        # an assembled source run carries each job's verified source record: it follows the job it names, and only that job
+        asm_src = meta.get("assembled") or {}
+        job_record = (asm_src.get("job_records") or {}).get(key) if job_id and (asm_src.get("jobs") or {}).get(key) == job_id else None
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes, "run_id": run_id,
-                    "job_id": job_id,
+                    "job_id": job_id, "record_id": job_record,
                     "submitted_utc": submitted,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
                     "finals": [{"files": files, "src": _occurrence_ids(d, origin)[1]}] if keep_final else [],
@@ -2769,8 +2787,9 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         if s["job_id"]:
             if s.get("record_id"):
                 job_records[s["key"]] = s["record_id"]
-            else:
+            elif prior_jobs.get(s["key"]) != s["job_id"]:
                 job_records.pop(s["key"], None)  # a run directory's job: no record names it
+            # (the same job recollected from a run directory keeps the record already known to name it)
     # when each split's job was submitted, as its source says (None = the source does not say, or the split holds no job
     # now: a superseded job's time never stays on its refusal); never the assembly time
     assembled.setdefault("submitted_utc", {}).update(
