@@ -1040,6 +1040,58 @@ class SubmitBatchFailureTest(unittest.TestCase):
         self.assertIn("1 more have an unestablished submission status (c)", phrase)
         self.assertIn("1 declared case(s) were NOT RUN", phrase)
 
+    def _entries(self, out, over):
+        ents = []
+        for i, c in enumerate(self.cases):
+            d = out / c["id"]
+            d.mkdir(parents=True, exist_ok=True)
+            ents.append({"index": i, "request": str(self.run / c["id"] / f"{c['id']}.request.json"), "dir": str(d),
+                         "status": "pending", "job_ids": [], **over.get(i, {})})
+        (out / "set-manifest.json").write_text(json.dumps({"requests": ents}))
+        return ents
+
+    def test_a_collection_error_keeps_the_job_id_from_the_shard_receipt_and_manifest(self):
+        import subprocess
+        out = self.run / "batch-set"
+        self._entries(out, {1: {"status": "error", "job_ids": ["klt-sim-9"]}})
+        members = [{"request": str(self.run / c["id"] / f"{c['id']}.request.json"), "status": "error", "job_id": None, "job_ids": [],
+                    "report": None, "error": {"code": "collect_failed", "message": "x"},
+                    "shards": [{"job_id": "klt-sim-9"}] if i == 1 else []} for i, c in enumerate(self.cases)]
+        res = self.go(completed=subprocess.CompletedProcess([], 1, json.dumps({"requests": members}), ""))
+        self.assertEqual(res[1]["submission"], "accepted")
+        self.assertIn("klt-sim-9", res[1]["submission_note"])
+        self.assertEqual(res[0]["submission"], "refused")
+        c = {"id": res[1]["id"], "outcome": "x", "report_loaded": False}
+        rd.apply_submission(c, res[1])
+        self.assertEqual(c["submission"]["job_ids"], ["klt-sim-9"])
+        self.assertTrue(c["outcome"].startswith("SUBMITTED, NO REPORT"))
+
+    def test_a_killed_client_with_empty_stdout_recovers_ids_and_report_from_the_manifest(self):
+        import subprocess
+        out = self.run / "batch-set"
+        self._entries(out, {0: {"status": "pass", "job_ids": ["klt-sim-1"]}, 1: {"status": "running", "job_ids": ["klt-sim-2"]}})
+        (out / self.cases[0]["id"] / "report.json").write_text(json.dumps({"status": "pass"}))
+        res = self.go(completed=subprocess.CompletedProcess([], -15, "", ""))
+        self.assertEqual([r["submission"] for r in res], ["accepted", "accepted", "unknown"])
+        self.assertEqual(res[0]["status"], "pass")
+        self.assertTrue((self.run / self.cases[0]["id"] / "report.json").is_file())
+
+    def test_counts_and_reasons_agree_across_claim_headers_and_absent_coverage(self):
+        cases = [{"id": "a", "outcome": "pass", "report_loaded": True, "submission": {"state": "accepted"}, "pdk": "p", "engine": "e"},
+                 {"id": "b", "outcome": "SUBMITTED, NO REPORT", "report_loaded": False, "submission": {"state": "accepted"}},
+                 {"id": "c", "outcome": "SUBMISSION UNKNOWN", "report_loaded": False, "submission": {"state": "unknown"}},
+                 {"id": "d", "outcome": "NOT RUN (klt ended this member as an error before assigning a job id (batch_no_capacity))",
+                  "report_loaded": False, "submission": {"state": "refused"}},
+                 {"id": "e", "outcome": "NOT RUN (no pin)", "report_loaded": False}]
+        f = rd.run_facts(cases)
+        self.assertEqual((f["submitted"], f["ran"], f["unconfirmed"], f["submission_unknown"]), (2, 3, ["b"], ["c"]))
+        claim = rd.fill_claim("{executed_combos} | {rerun_scope}", cases)
+        self.assertIn("1 submitted case(s) returned no report", claim)
+        self.assertIn("1 case(s) with an unestablished submission", claim)
+        reason = rd.nr_reason(cases, f["not_run"])
+        self.assertIn("batch_no_capacity (1: d)", reason)
+        self.assertIn("(1: e)", reason)
+
     def test_a_timeout_with_no_manifest_is_all_unknown(self):
         import subprocess
         res = self.go(side_effect=subprocess.TimeoutExpired("klt", 1))

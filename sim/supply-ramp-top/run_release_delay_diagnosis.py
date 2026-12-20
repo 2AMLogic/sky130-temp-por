@@ -300,7 +300,7 @@ def submit_batch(cases: list[tuple[dict, str, dict]], run_dir: Path, wait_s: int
         env = {}
     if not isinstance(env, dict):
         env = {}
-    members = [m for m in (env.get("requests") or []) if isinstance(m, dict)]
+    members = reconcile_members([m for m in (env.get("requests") or []) if isinstance(m, dict)], manifest_entries(manifest_path))
     refusal = None
     text = f"{p.stderr or ''}\n{p.stdout or ''}"
     if p.returncode != 0 and not manifest_path.exists() and not members and (PREFLIGHT_CODE in text or PREFLIGHT_PHRASE in text):
@@ -334,6 +334,44 @@ def read_status(path: Path) -> str:
     return str(body.get("status", "?")) if isinstance(body, dict) else "NO-JSON"
 
 
+def member_job_ids(m: dict) -> list[str]:
+    """Every job id klt recorded for one member: the envelope's ``job_ids``/``job_id`` AND each shard receipt's ``job_id``, de-duplicated."""
+    got = [j for j in (m.get("job_ids") or []) if j]
+    if m.get("job_id"):
+        got.append(m["job_id"])
+    for sh in (m.get("shards") or []):
+        if isinstance(sh, dict) and sh.get("job_id"):
+            got.append(sh["job_id"])
+    return list(dict.fromkeys(str(j) for j in got))
+
+
+def reconcile_members(envelope: list[dict], manifest: list[dict]) -> list[dict]:
+    """One member per request, merging klt's envelope entry with its ``set-manifest.json`` entry for the SAME request.
+
+    klt can end a member as an error after a job id was assigned, or the client can die with an empty stdout; either way the
+    id survives in a shard receipt or in the manifest.  Job ids are the union of every source, so an accepted job is never dropped.
+    The envelope wins for scalar fields it fills; the manifest fills the rest.
+    """
+    def key(m):
+        return Path(str(m.get("request") or m.get("name") or "")).name
+    by_manifest = {}
+    for m in manifest:
+        by_manifest.setdefault(key(m), []).append(m)
+    out, seen = [], set()
+    for e in envelope:
+        mm = by_manifest.get(key(e), [])
+        merged = dict(mm[0]) if len(mm) == 1 else {}
+        merged.update({k: v for k, v in e.items() if v not in (None, [], "")})
+        ids = member_job_ids(e) + (member_job_ids(mm[0]) if len(mm) == 1 else [])
+        merged["job_ids"] = list(dict.fromkeys(ids))
+        if len(mm) == 1 and not merged.get("job_id") and ids:
+            merged["job_id"] = ids[0]
+        out.append(merged)
+        seen.add(key(e))
+    out += [m for m in manifest if key(m) not in seen]
+    return out
+
+
 def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
     """What klt reports about whether THIS member's request reached the fleet: ``(state, why)``.
 
@@ -341,7 +379,7 @@ def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
     ``refused``   klt ended the member as an error before any job id was assigned (e.g. ``batch_no_capacity``): nothing was submitted;
     ``unknown``   no job id and no final klt outcome (a client timeout, a lost response, no member entry): submission is not established.
     """
-    ids = [j for j in (m.get("job_ids") or []) if j] or ([m["job_id"]] if m.get("job_id") else [])
+    ids = member_job_ids(m)
     if ids:
         return "accepted", "job " + ",".join(map(str, ids))
     if has_report:
@@ -368,10 +406,16 @@ def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *
             cand = Path(str(m["dir"])) / "report.json" if same_dir and same_req and done else None
             src = cand if cand and cand.is_file() else None
             if not src:
-                m = {k: v for k, v in m.items() if k in ("status", "job_id", "job_ids", "error")} if m else {}
+                m = {k: v for k, v in m.items() if k in ("status", "job_id", "job_ids", "shards", "error")} if m else {}
         else:
             rp = m.get("report")
             src = Path(rp) if rp and Path(rp).is_file() else None  # no matching member: unassigned, no directory-glob fallback
+            if not src and m.get("dir") and m.get("request"):  # the manifest names this exact request and directory (client died, empty stdout)
+                same_dir = Path(str(m["dir"])).resolve() == (out / case["id"]).resolve()
+                same_req = Path(str(m["request"])).resolve() == rp_req.resolve()
+                done = str(m.get("status") or "pending") not in ("pending", "running", "launching", "queued")
+                cand = Path(str(m["dir"])) / "report.json"
+                src = cand if same_dir and same_req and done and cand.is_file() else None
         status = "CLIENT-TIMEOUT" if timed_out else "NO-REPORT"
         if src:
             shutil.copyfile(src, d / "report.json")
@@ -399,7 +443,7 @@ def apply_submission(c: dict, res: dict) -> None:
     state = res.get("submission") or ("refused" if res.get("submitted") is False else None)
     member = res.get("batch_member") or {}
     c["submission"] = {"state": state, "note": res.get("submission_note"),
-                       "job_ids": member.get("job_ids") or ([member["job_id"]] if member.get("job_id") else [])}
+                       "job_ids": member_job_ids(member)}
     if c.get("report_loaded"):
         return
     if state == "refused":
@@ -1393,7 +1437,9 @@ def run_facts(cases: list[dict]) -> dict:
     not_run = [c["id"] for c in cases if str(c.get("outcome") or "").startswith("NOT RUN")]
     ran = [c for c in cases if c["id"] not in not_run]
     confirmed = [c for c in ran if case_loaded(c)]
-    unconfirmed = [c["id"] for c in ran if not case_loaded(c)]
+    unknown_sub = [c["id"] for c in ran if (c.get("submission") or {}).get("state") == "unknown"]
+    submitted = [c for c in ran if c["id"] not in unknown_sub]  # a submission klt cannot establish is attempted, not submitted
+    unconfirmed = [c["id"] for c in submitted if not case_loaded(c)]  # submitted, no report; unknown-submission cases are counted apart
     executed = [c for c in confirmed if case_executed(c)]
     no_corner = [c["id"] for c in confirmed if not case_executed(c)]
     by = {}
@@ -1401,10 +1447,9 @@ def run_facts(cases: list[dict]) -> dict:
         by.setdefault((c.get("pdk_observed") or {}).get("backend") or "not observed", []).append(c["id"])
     fleet = [c for c in confirmed if (c.get("fleet") or {}).get("job_id")]  # a job id stays as evidence that a report returned
     jobs = sorted({c["fleet"]["job_id"] for c in fleet})
-    pinned = [c["id"] for c in ran if c.get("submitted_models_pdk_version")]
-    unknown_sub = [c["id"] for c in ran if (c.get("submission") or {}).get("state") == "unknown"]
+    pinned = [c["id"] for c in submitted if c.get("submitted_models_pdk_version")]
     stamps = sorted({(c.get("worker_observed") or {}).get("pdk_stamp_text") or "not reported" for c in confirmed if c.get("worker_observed") is not None})
-    return {"declared": len(cases), "ran": len(ran), "confirmed": [c["id"] for c in confirmed], "unconfirmed": unconfirmed, "not_run": not_run,
+    return {"declared": len(cases), "ran": len(ran), "submitted": len(submitted), "confirmed": [c["id"] for c in confirmed], "unconfirmed": unconfirmed, "not_run": not_run,
             "submission_unknown": unknown_sub,
             "executed": [c["id"] for c in executed], "no_corner": no_corner,
             "by_backend": {k: len(v) for k, v in sorted(by.items())},
@@ -1428,21 +1473,27 @@ def backends_phrase(f: dict) -> str:
     if f["no_corner"]:
         parts.append(f"{len(f['no_corner'])} returned a report with no corner, so neither execution nor backend is established")
     unk = f["submission_unknown"]
-    sub = f"{f['ran'] - len(unk)} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'})"
+    sub = f"{f['submitted']} of {f['declared']} declared case(s) were submitted ({', '.join(parts) or 'none'})"
     if unk:
         sub += f"; {len(unk)} more have an unestablished submission status ({', '.join(unk)})"
     return f"{sub}; {len(f['not_run'])} declared case(s) were NOT RUN"
 
 
 def nr_reason(cases: list[dict], ids: list[str]) -> str:
-    """Why the NOT RUN cases were not run, from each case's own outcome (a klt preflight refusal is not a fleet-supply gap)."""
+    """Why the NOT RUN cases were not run, grouped from each case's own outcome (set refusal, per-member klt refusal, fleet supply gap)."""
     by = {c["id"]: str(c.get("outcome") or "") for c in cases}
-    refused = [i for i in ids if "refused the whole set" in by.get(i, "")]
-    if not refused:
-        return "the fleet cannot supply their PDK pin and/or engine"
-    if len(refused) == len(ids):
-        return "klt refused the batch set before submitting anything (each case's outcome carries klt's reason)"
-    return "the fleet cannot supply their PDK pin and/or engine, or klt refused the batch set before submitting anything (see each case's outcome)"
+    whole = [i for i in ids if "refused the whole set" in by.get(i, "")]
+    member = [i for i in ids if i not in whole and "klt ended this member as an error" in by.get(i, "")]
+    gap = [i for i in ids if i not in whole and i not in member]
+    parts = []
+    if gap:
+        parts.append(f"the fleet cannot supply their PDK pin and/or engine ({len(gap)}: {', '.join(gap)})")
+    if member:
+        codes = sorted({m.group(1) for i in member for m in [re.search(r"before assigning a job id \(([^)]*)\)", by[i])] if m}) or ["code not recorded"]
+        parts.append(f"klt refused each member before a job id was assigned, e.g. {', '.join(codes)} ({len(member)}: {', '.join(member)})")
+    if whole:
+        parts.append(f"klt refused the batch set before submitting anything ({len(whole)}: {', '.join(whole)})")
+    return "; ".join(parts) if parts else "no reason recorded"
 
 
 def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
@@ -1460,14 +1511,17 @@ def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
                 + ", ".join(f"{k} ({len(v)} case(s))" for k, v in sorted(combos.items())) if combos else "no pin/engine combination executed")
     if f["unconfirmed"]:
         executed += f" ({len(f['unconfirmed'])} submitted case(s) returned no report and are not counted as executed)"
+    if f["submission_unknown"]:
+        executed += f" ({len(f['submission_unknown'])} case(s) with an unestablished submission are not counted as executed)"
     if f["no_corner"]:
         executed += f" ({len(f['no_corner'])} submitted case(s) returned a report with no corner and are not counted as executed)"
     if cmp is not None:
         m = [r for r in cmp["reproduce"].values() if r["measured"]]
         executed += f"; {len(m)} of {len(cmp['reproduce'])} reproduction cell(s) gave a measured release delay"
     unexec = len(f["unconfirmed"]) + len(f["no_corner"])
-    scope = (f"counted as executed here ({len(f['executed'])} of the {f['ran']} submitted case(s); the {len(f['not_run'])} listed NOT RUN"
-             + (f" and the {unexec} submitted without corner evidence" if unexec else "") + " are not counted)")
+    scope = (f"counted as executed here ({len(f['executed'])} of the {f['submitted']} submitted case(s); the {len(f['not_run'])} listed NOT RUN"
+             + (f" and the {unexec} submitted without corner evidence" if unexec else "")
+             + (f" and the {len(f['submission_unknown'])} with an unestablished submission" if f["submission_unknown"] else "") + " are not counted)")
     ex = [c for c in cases if c["id"] in f["executed"]]
     graded = [c for c in ex if usable_grade(c)]  # execution and grading differ: a run can return no gradeable waveform (error, too large, unreadable)
     ungraded = [c["id"] for c in ex if not usable_grade(c)]
@@ -1482,7 +1536,7 @@ def pdk_line(rec) -> str:
     pins = "; ".join(f"`{k}` = open_pdks `{v['open_pdks_commit']}` ({v['role']})" for k, v in sorted(rec["pdks_declared"].items()))
     resolved = sorted((rec.get("run_meta", {}).get("identities") or {}).get("pdks") or {})
     return (f"- **PDK**: two pins declared: {pins}; sim/pdk.json resolves to `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}). "
-            f"Of the {f['ran']} submitted request(s), {len(f['pinned_requests'])} pin `models.pdk_version` and {len(resolved)} PDK root(s) were resolved at submit"
+            f"Of the {f['submitted']} submitted request(s), {len(f['pinned_requests'])} pin `models.pdk_version` and {len(resolved)} PDK root(s) were resolved at submit"
             + ("" if not f["n_fleet"] else f"; the {f['n_fleet']} fleet case(s) are graded on the worker's executed PDK stamp ({'; '.join(f'`{x}`' for x in f['worker_stamps'])}), not on a client-resolved pin")
             + "; the model-library hash is scoped per case (client = klt's observation on the submitting host, worker = `environment.remote.runner_models_lib_sha256`)")
 
@@ -1495,7 +1549,7 @@ def absent_derived(rec) -> list[str]:
         cells = (("reproduce__old__ng46__base", "old__ng46"), ("reproduce__new__ng47__base", "new__ng47"))
 
         def cell_state(i, k):  # graded comparison first: a returned report is not a measured release delay
-            if i in f["not_run"] or i in f["unconfirmed"]:
+            if i in f["not_run"] or i in f["unconfirmed"] or i in f["submission_unknown"]:
                 return "has no measurement"
             if k in graded:
                 return "was measured" if graded[k]["measured"] else "has no measured release delay (no report, no corner, no release, or unverified identity)"
@@ -1507,6 +1561,9 @@ def absent_derived(rec) -> list[str]:
     if f["unconfirmed"]:
         out.append(f"{len(f['unconfirmed'])} submitted case(s) returned no report ({', '.join(f['unconfirmed'])}): a missing report establishes neither an execution nor its backend, "
                    "so they are counted as attempted, not executed, and are excluded from attribution.")
+    if f["submission_unknown"]:
+        out.append(f"{len(f['submission_unknown'])} case(s) have an unestablished submission status ({', '.join(f['submission_unknown'])}): klt recorded no job id and no final outcome, "
+                   "so they are counted as attempted, not submitted or executed, and are excluded from attribution.")
     if f["no_corner"]:
         out.append(f"{len(f['no_corner'])} submitted case(s) returned a report with no corner ({', '.join(f['no_corner'])}): a returned report is not evidence a corner executed, "
                    "so they are counted as returned, not executed, and are excluded from attribution.")
@@ -1529,11 +1586,11 @@ def backend_summary(rec) -> str:
     cases = rec["cases"]
     f = run_facts(cases)
     nr = f["not_run"] if rec.get("derived_provenance") else []
-    unc = f["unconfirmed"] if rec.get("derived_provenance") else []
+    unc = (f["unconfirmed"] + f["submission_unknown"]) if rec.get("derived_provenance") else []
     nc = f["no_corner"] if rec.get("derived_provenance") else []
     cases = [c for c in cases if c["id"] not in nr and c["id"] not in unc and c["id"] not in nc]  # NOT RUN, no report, or no corner: ran on no established backend
     if not cases:
-        return (f"backend not established: no case has a returned report with a corner ({len(unc)} submitted without a report, {len(nc)} returned no corner, {len(nr)} declared NOT RUN); "
+        return (f"backend not established: no case has a returned report with a corner ({len(unc)} submitted or attempted without a report, {len(nc)} returned no corner, {len(nr)} declared NOT RUN); "
                 "a missing report or an empty corner list does not show where, or whether, a case ran")
     if all("worker_observed" not in c for c in cases):  # a record written before fleet cells existed: every case ran locally, as it always said
         return (f"backend local (one single-corner `klt sim --backend local` per case, {rec['run_meta']['jobs']} at a time; "
@@ -1555,7 +1612,7 @@ def backend_summary(rec) -> str:
     if nr:
         out += f"; {len(nr)} declared case(s) NOT RUN"
     if unc:
-        out += f"; {len(unc)} submitted case(s) returned no report, so their backend is not established ({', '.join(unc)})"
+        out += f"; {len(unc)} case(s) submitted or attempted returned no report, so their backend is not established ({', '.join(unc)})"
     if nc:
         out += f"; {len(nc)} submitted case(s) returned a report with no corner, so their backend is not established ({', '.join(nc)})"
     return out
@@ -1565,7 +1622,7 @@ def render_md(rec):
     cmp = rec["comparison"]
     cr_, rep, band = cmp["cross_record"], cmp["reproduce"], cmp["band"]
     engines = rec["tools"]["engines"]
-    pin_note = (f" ({len(run_facts(rec['cases'])['pinned_requests'])} of {run_facts(rec['cases'])['ran']} submitted requests pin `models.pdk_version`)"
+    pin_note = (f" ({len(run_facts(rec['cases'])['pinned_requests'])} of {run_facts(rec['cases'])['submitted']} submitted requests pin `models.pdk_version`)"
                 if rec.get("derived_provenance") else " and `models.pdk_version` pinned")
     snap_where = (rec["links"]["netlist_snapshots"].split("sim/supply-ramp-top/")[-1] if rec.get("derived_provenance")
                   else f"netlist-snapshots/{rec['record_id']}/")
