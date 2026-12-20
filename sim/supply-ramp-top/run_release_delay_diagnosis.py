@@ -439,6 +439,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
                   "netlist_sha256": env.get("netlist_sha256"), "backend": (env.get("backend") or {}).get("resolved")}
     rec["fleet"] = sim_common.fleet_job_fields(rep) if (env.get("backend") or {}).get("resolved") == "batch" else None
     rec["worker_observed"] = worker_evidence(rep) if rec["fleet"] is not None else None
+    rec["runner_pdk"] = sim_common.runner_pdk(rep) if rec["fleet"] is not None else None  # None = not a fleet job
     rec["report_diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code")} for g in rep.get("diagnostics") or []]
     c = (rep.get("corners") or [None])[0] or {}
     rec["diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code"), "message": s(str(g.get("message", ""))[:300])}
@@ -1080,7 +1081,8 @@ def cmd_record(args) -> int:
         "records": {"predecessor": pred, "successor": succ},
         "pdks_declared": d["pdks"],
         "pdk": {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "pinned_commit": pin["open_pdks_commit"], "matches_pin": pdk.matches_pin,
-                "roots_resolved_at_submit": (meta.get("identities") or {}).get("pdks")},
+                "roots_resolved_at_submit": (meta.get("identities") or {}).get("pdks"),
+                **sim_common.fleet_pdk_fields([c.get("runner_pdk") for c in cases], pin)},
         "tools": {"platform": tv["platform"], "python": tv["python"], "klt_client": meta.get("klt_client"), "backend": meta.get("backend"),
                   "ngspice_host": tv["ngspice"], "engines": engines},
         "run_meta": meta, "variants": d["solver_variants"], "cases": cases, "comparison": cmp,
