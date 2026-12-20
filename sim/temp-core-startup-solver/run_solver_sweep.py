@@ -432,6 +432,8 @@ def reused_entry(doc, record_id, scen, var):
     s = doc.get("summary", {}).get(combo)
     if not s or s.get("status") != "ran":
         return None
+    # a combo the twin itself reused keeps naming the record that collected it, so a second reuse never re-attributes it
+    record_id = s.get("reused_from") or record_id
     pts = {}
     for cid, gp in s["points"].items():
         g = {"reused_from": record_id, "klt_status": None, "log": None, "deck": None}
@@ -720,14 +722,25 @@ def load_reuse(record_id, dut_info, pin=None):
     if old:
         raise SystemExit(f"record {record_id} is not a reusable source: its ran combo(s) {', '.join(old)} carry no per-point `points` "
                          "grades (a record written before this driver committed them)")
-    # grades pooled into a single-pin re-qualification must come from runners on that same pin
+    # every combo's grades belong to the record that collected them: this one, or the one its own `reused_from` names
+    origins = {c: s.get("reused_from") or record_id for c, s in (doc.get("summary") or {}).items() if s.get("status") == "ran"}
+    origin_docs = {record_id: doc}
+    for oid in sorted(set(origins.values()) - {record_id}):
+        origin_docs[oid] = json.loads((SIM_DIR / SLUG / "records" / f"{oid}.json").read_text())
+    # grades pooled into a single-pin re-qualification must come from runners on that same pin, and the stamp
+    # verdict covers only the jobs that reported one: every job behind a reused grade has to have reported
     if pin is not None:
-        rp = doc.get("pdk") or {}
         want = f"open_pdks {pin['open_pdks_commit']}"
-        if rp.get("fleet_pdk") != want or rp.get("fleet_matches_pin") != "match":
-            raise SystemExit(f"record {record_id} is not a reusable source: its runner PDK is {rp.get('fleet_pdk')!r} "
-                             f"(verdict {rp.get('fleet_matches_pin')!r}), not the target pin {want!r}")
-    return {"record": record_id, "doc": doc}
+        for oid in sorted(set(origins.values())):
+            rp = origin_docs[oid].get("pdk") or {}
+            jobs, reporting = rp.get("fleet_pdk_jobs"), rp.get("fleet_pdk_reporting")
+            if rp.get("fleet_pdk") != want or rp.get("fleet_matches_pin") != "match":
+                raise SystemExit(f"record {record_id} is not a reusable source: the runner PDK of {oid} is {rp.get('fleet_pdk')!r} "
+                                 f"(verdict {rp.get('fleet_matches_pin')!r}), not the target pin {want!r}")
+            if not jobs or reporting != jobs:
+                raise SystemExit(f"record {record_id} is not a reusable source: only {reporting!r} of {jobs!r} fleet jobs of {oid} "
+                                 f"reported a runner PDK stamp, so its `match` verdict does not cover every reused grade")
+    return {"record": record_id, "doc": doc, "origins": origins, "origin_docs": origin_docs}
 
 
 def submitted_waveform_vectors(meta):
@@ -750,13 +763,16 @@ def reused_deck(reuse, combo, deck):
 
     `deck` is what the current generator builds for that combo; the two are compared so a generator change
     since that record ran is stated (a comment-only difference is recorded, a live-line difference refuses
-    the record: the reused grades would then not be the grades this driver's deck produces)."""
-    ran = (SIM_DIR / SLUG / "netlist-snapshots" / reuse["record"] / f"{combo}.spice").read_text()
+    the record: the reused grades would then not be the grades this driver's deck produces).  The deck is the
+    one the combo's own origin record committed, which differs from the record named by `--reuse` when that
+    record had itself reused the combo."""
+    origin = (reuse.get("origins") or {}).get(combo, reuse["record"])
+    ran = (SIM_DIR / SLUG / "netlist-snapshots" / origin / f"{combo}.spice").read_text()
     live = sorted({ln for ln in difflib.unified_diff(ran.splitlines(), deck.splitlines(), lineterm="", n=0)
                    if ln[:1] in "+-" and not ln.startswith(("+++", "---")) and not ln[1:].startswith("*")})
     if live:
         raise SystemExit(f"reused combo {combo}: the current generator builds a deck that differs from the one record "
-                         f"{reuse['record']} ran on non-comment lines: {live}")
+                         f"{origin} ran on non-comment lines: {live}")
     return ran, deck == ran
 
 
@@ -939,16 +955,32 @@ def cmd_record(args):
     n_reused_pts = sum(len(res[c]["points"]) for c in reused_combos)
     reuse_block = None
     if reuse:
-        rp = reuse["doc"].get("pdk") or {}
+        # per origin record (the one that collected the grades, which is not always the record `--reuse` named):
+        # its manifest, its runner-stamp statement, and how each of its combos' waveforms was exported
+        by_origin = {}
+        for combo in reused_combos:
+            oid = reuse["origins"][combo]
+            od = reuse["origin_docs"][oid]
+            rp = od.get("pdk") or {}
+            o = by_origin.setdefault(oid, {
+                "combos": [], "source": f"sim/{SLUG}/records/{oid}.json",
+                "artifact_manifest": (od.get("links") or {}).get("artifact_manifest"),
+                "fleet_pdk": rp.get("fleet_pdk"), "fleet_pdk_jobs": rp.get("fleet_pdk_jobs"),
+                "fleet_pdk_reporting": rp.get("fleet_pdk_reporting"), "fleet_matches_pin": rp.get("fleet_matches_pin"),
+                "waveform_export": {}})
+            o["combos"].append(combo)
+            vec = ((od.get("bounded_waveforms") or {}).get("combos") or {}).get(combo)
+            o["waveform_export"][combo] = {"bounded": vec} if vec else "full"
         reuse_block = {
             "record": reuse["record"], "combos": reused_combos, "n_points": n_reused_pts,
             "source": f"sim/{SLUG}/records/{reuse['record']}.json",
             "fleet": {c: summary[c]["fleet"] for c in reused_combos},
-            "artifact_manifest": (reuse["doc"].get("links") or {}).get("artifact_manifest"),
+            "by_origin": by_origin,
             "decks_identical_to_current_generator": decks_identical,
-            # the reused jobs' runner stamps are that record's statement; their raw fleet reports are not re-read here
-            "fleet_pdk": rp.get("fleet_pdk"), "fleet_pdk_jobs": rp.get("fleet_pdk_jobs"),
-            "fleet_matches_pin": rp.get("fleet_matches_pin"),
+            # the reused jobs' runner stamps are those records' statement; their raw fleet reports are not re-read here
+            "fleet_pdk": " + ".join(sorted({o["fleet_pdk"] for o in by_origin.values()})),
+            "fleet_pdk_jobs": sum(o["fleet_pdk_jobs"] for o in by_origin.values()),
+            "fleet_matches_pin": "match" if all(o["fleet_matches_pin"] == "match" for o in by_origin.values()) else "mismatch",
         }
     rec = {
         "record_id": rid, "experiment": SLUG, "issue": 86, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -972,8 +1004,9 @@ def cmd_record(args):
                   "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
                   "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None,
                   **({"reused_record": f"sim/{SLUG}/records/{reuse['record']}.md",
-                     "reused_netlist_snapshots": f"sim/{SLUG}/netlist-snapshots/{reuse['record']}/",
-                     "reused_artifact_manifest": reuse_block["artifact_manifest"]} if reuse_block else {})},
+                     "reused_netlist_snapshots": [f"sim/{SLUG}/netlist-snapshots/{o}/" for o in reuse_block["by_origin"]],
+                     "reused_artifact_manifests": [o["artifact_manifest"] for o in reuse_block["by_origin"].values()]}
+                    if reuse_block else {})},
     }
     prov = observed_provenance(summary, res, pdk.pin)
     # the runner PDK verdict is computed once and feeds both outputs (the twin's `pdk` block and the `PDK` line)
@@ -982,21 +1015,23 @@ def cmd_record(args):
                   **{k: prov[k] for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")},
                   "fleet_ngspice": prov["fleet_ngspice"], "fleet_runner_klt": prov["fleet_runner_klt"],
                   "fleet_instance_type": prov["fleet_instance_type"],
-                  **({"reused_fleet_pdk": {k: reuse_block[k] for k in ("record", "fleet_pdk", "fleet_pdk_jobs", "fleet_matches_pin")}}
+                  **({"reused_fleet_pdk": {**{k: reuse_block[k] for k in ("record", "fleet_pdk", "fleet_pdk_jobs", "fleet_matches_pin")},
+                                       "by_origin": {oid: {k: o[k] for k in ("combos", "fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")}
+                                                     for oid, o in reuse_block["by_origin"].items()}}}
                      if reuse_block else {})}
     (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
 
     prov_lines = render_provenance_lines(prov, pdk, klt_client, meta["klt_sim_backend_env"])
     if reuse_block:
-        rf = reuse_block
-        prov_lines[0] = prov_lines[0].rstrip(".") + (f". The {len(reused_combos)} combo(s) whose grades this record reuses from `{rf['record']}` "
-                          f"({', '.join(reused_combos)}) did not run for this record: their runners stamped PDK `{rf['fleet_pdk']}` "
-                          f"as that record states (verdict {rf['fleet_matches_pin']} over its {rf['fleet_pdk_jobs']} jobs); "
-                          f"those raw fleet reports are not re-read here")
+        stamps = "; ".join(f"`{o}` ({', '.join(d['combos'])}): runners stamped PDK `{d['fleet_pdk']}` as that record states "
+                           f"(verdict {d['fleet_matches_pin']} over its {d['fleet_pdk_jobs']} jobs, {d['fleet_pdk_reporting']} reporting)"
+                           for o, d in reuse_block["by_origin"].items())
+        prov_lines[0] = prov_lines[0].rstrip(".") + (f". The {len(reused_combos)} combo(s) whose grades this record reuses did not run "
+                          f"for this record; per record that collected them -- {stamps}; those raw fleet reports are not re-read here")
     this_run = [c for c, s in summary.items() if s["status"] == "ran" and not s.get("reused_from")]
     bounded = sorted(rec["bounded_waveforms"]["combos"])
     reuse_note = (f"; {len(reused_combos)} combo(s) did not run for this record and their grades are reused unchanged from "
-                  f"`{reuse['record']}` ({n_reused_pts} points, with that record's own fleet jobs and per-point evidence)") if reuse_block else ""
+                  f"{origin_list(reuse_block)} ({n_reused_pts} points, with those records' own fleet jobs and per-point evidence)") if reuse_block else ""
     bounded_note = (f"; {len(bounded)} combo(s) exported a bounded waveform artifact (`options.waveform_vectors`: the saved set, "
                     "the solver settings and the grading windows are unchanged)") if bounded else ""
     L = [f"# Record {rid}", "",
@@ -1034,7 +1069,7 @@ def cmd_record(args):
             L.append(f"| {combo} | {s['n_pass']}/{s['n_points']} PASS{tag} | {f} |")
     jobs = ", ".join(f"{c}={summary[c]['fleet']['job_id']}" for c in summary if summary[c]["status"] == "ran")
     if reuse_block:
-        jobs += (f" -- of which {len(reused_combos)} are the jobs of reused record `{reuse['record']}`; "
+        jobs += (f" -- of which {len(reused_combos)} are the jobs of reused record(s) {origin_list(reuse_block)}; "
                  f"this record's own jobs: " + ", ".join(f"{c}={summary[c]['fleet']['job_id']}" for c in this_run))
     L += ["", "Fleet jobs (`environment.remote`): " + jobs, ""]
     L += sampling_lines(rec["bounded_waveforms"], reuse_block)
@@ -1092,7 +1127,9 @@ def cmd_record(args):
            f"{', '.join(sorted({n for v in rec['bounded_waveforms']['combos'].values() for n in v}))}; every row where a loop node moved "
            f">= 1 mV or the supply current >= 1 uA, else every 1 us, thinned to at most {TRACE_MAX_ROWS:,} rows) are in the same store, under the same manifest"
            if bounded else "- no bounded waveform artifact was requested for this record's own jobs"),
-          (f"- reused record `{reuse['record']}`: `{rec['links']['reused_record']}`, decks under `{rec['links']['reused_netlist_snapshots']}`, its per-point evidence under `{rec['links']['reused_artifact_manifest']}`"
+          (f"- reused record `{reuse['record']}`: `{rec['links']['reused_record']}`; the records that collected its reused combos are {origin_list(reuse_block)}: decks under "
+           + ", ".join(f"`{d}`" for d in rec['links']['reused_netlist_snapshots']) + ", per-point evidence under "
+           + ", ".join(f"`{m}`" for m in rec['links']['reused_artifact_manifests'])
            if reuse_block else "- no grade in this record is reused from another record"),
           "- windows are copied unchanged from the two `experiment.json` files (no relaxation)", "",
           f"- **Timestamp**: {rec['timestamp']}", f"- **Author**: {rec['author']}",
@@ -1106,6 +1143,11 @@ def cmd_record(args):
     (rec_dir / "records" / f"{rid}.md").write_text("\n".join(L) + "\n")
     print(rid)
     return 0
+
+
+def origin_list(reuse_block):
+    """The records that collected the reused combos, as inline code, in the order the combos were first reused."""
+    return ", ".join(f"`{o}`" for o in reuse_block["by_origin"])
 
 
 def sampling_lines(bounded, reuse_block):
@@ -1148,7 +1190,12 @@ def sampling_lines(bounded, reuse_block):
                      f"{ear['ptat']:.5g} / {ear['ctat']:.5g} / {ear['na']:.5g} / {ear['nb']:.5g} | {ear['isup']:.4g} / {ear['bias_ok']:.4g} |")
         L.append("")
     if reuse_block:
-        L += ["The other combos' grades come from `" + reuse_block["record"] + "` (see Coverage); their waveforms were exported in full.", ""]
+        L += ["The other combos' grades are reused (see Coverage); the waveform export of each is that of the record that collected it:", ""]
+        for oid, o in reuse_block["by_origin"].items():
+            L += [f"- `{oid}`: " + "; ".join(
+                f"`{c}` " + ("exported in full" if e == "full" else "bounded to " + ", ".join(f"`{v}`" for v in e["bounded"]))
+                for c, e in o["waveform_export"].items())]
+        L.append("")
     return L
 
 

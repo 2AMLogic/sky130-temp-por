@@ -262,7 +262,7 @@ class ReusedGradesTest(unittest.TestCase):
               "ss_27c_3.30v": {"status": "fail", "m": {**{k: 1.5 for k in rss.WINDOWS}, "isup": -1e-3}, "fails": ["isup"]},
               "ff_27c_3.30v": {"status": "nonconverged", "reason": "no waveform artifact"}}
     DOC = {"windows": rss.WINDOWS, "variants": {k: {"options": v[0], "tramp_s": v[1]} for k, v in rss.VARIANTS.items()},
-           "dut": {"snapshot": "20261010-200708-47b96e5"}, "pdk": {"fleet_pdk": "open_pdks " + "a" * 40, "fleet_pdk_jobs": 9, "fleet_matches_pin": "match"},
+           "dut": {"snapshot": "20261010-200708-47b96e5"}, "pdk": {"fleet_pdk": "open_pdks " + "a" * 40, "fleet_pdk_jobs": 9, "fleet_pdk_reporting": 9, "fleet_matches_pin": "match"},
            "summary": {"en-delayed__base": twin("en-delayed__base", POINTS), "en-delayed__trtol7": {"status": "NOT-RUN", "refusal": {}}},
            "links": {"artifact_manifest": "manifests/artifacts/old.manifest.json"}}
 
@@ -352,6 +352,15 @@ class ReusedGradesTest(unittest.TestCase):
             nopdk["pdk"] = {}
             with self.assertRaisesRegex(SystemExit, "runner PDK"):
                 put(nopdk, pin)
+            # the aggregate verdict covers only the jobs that stamped: one stamp among nine jobs is no single-pin evidence
+            partial = copy.deepcopy(self.DOC)
+            partial["pdk"]["fleet_pdk_reporting"] = 1
+            with self.assertRaisesRegex(SystemExit, r"only 1 of 9 fleet jobs of r reported"):
+                put(partial, pin)
+            unstated = copy.deepcopy(self.DOC)
+            del unstated["pdk"]["fleet_pdk_reporting"]  # a record that never stated its coverage cannot show it was complete
+            with self.assertRaisesRegex(SystemExit, "reported a runner PDK stamp"):
+                put(unstated, pin)
             oldschema = copy.deepcopy(self.DOC)
             del oldschema["summary"]["en-delayed__base"]["points"]
             with self.assertRaisesRegex(SystemExit, r"r is not a reusable source.*en-delayed__base.*points"):
@@ -444,7 +453,8 @@ class RecordWithReuseTest(unittest.TestCase):
                 "corners": corners}))
         return run
 
-    def _record(self, run, rid_of_run="gap-run"):
+    def _record(self, run, rid_of_run="gap-run", reuse=None):
+        reuse = reuse or REUSE
         class Pdk:
             variant, installed_commit, matches_pin = "sky130A", PIN, True
             pin = {"open_pdks_commit": PIN, "ngspice_lib": "lib"}
@@ -455,7 +465,7 @@ class RecordWithReuseTest(unittest.TestCase):
              mock.patch.object(rss.cr, "resolve_pdk", return_value=Pdk()), mock.patch.object(rss.cr, "load_pin", return_value=Pdk.pin), \
              mock.patch.object(rss.cr, "default_author", return_value="tester"), \
              mock.patch("sys.stdout", new_callable=io.StringIO) as out:
-            self.assertEqual(rss.cmd_record(mock.Mock(run_id=rid_of_run, supersedes=REUSE, reuse=REUSE)), 0)
+            self.assertEqual(rss.cmd_record(mock.Mock(run_id=rid_of_run, supersedes=reuse, reuse=reuse)), 0)
             return out.getvalue().strip()
 
     def test_ten_combos_are_accounted_for_and_the_eight_reused_ones_say_so(self):
@@ -511,6 +521,40 @@ class RecordWithReuseTest(unittest.TestCase):
         rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
         for c in rec["reuse"]["combos"]:
             self.assertTrue(all(p.get("reused_from") == REUSE for p in rec["summary"][c]["points"].values()), c)
+
+    def test_a_second_reuse_keeps_each_combo_s_original_source_and_evidence(self):
+        first = self._record(self._run(list(rss.DEFAULT_WAVEFORM_VECTORS)))  # collects both gap combos, reuses eight from REUSE
+        # the second run collects only trtol7: reltol2e-4 comes from `first`, whose own bounded export it was
+        run = self.build / "second-run"
+        shutil.copytree(self.build / "gap-run", run)
+        (run / "run.json").write_text((run / "run.json").read_text().replace("gap-run", "second-run").replace("abc1234", "def5678"))  # a distinct record id
+        (run / "en-delayed__reltol2e-4" / "report.json").write_text(json.dumps({"error": {"code": "batch_no_capacity", "message": "x"}}))
+        second = self._record(run, "second-run", reuse=first)
+        rec = json.loads((self.exp / "records" / f"{second}.json").read_text())
+        self.assertEqual(len(rec["reuse"]["combos"]), 9)
+        self.assertEqual(rec["reuse"]["record"], first)
+        for c in rec["reuse"]["combos"]:  # the eight keep the December record, the ninth is `first`'s own
+            want = first if c == "en-delayed__reltol2e-4" else REUSE
+            self.assertEqual(rec["summary"][c]["reused_from"], want, c)
+            self.assertTrue(all(p.get("reused_from") == want for p in rec["summary"][c]["points"].values()), c)
+        by = rec["reuse"]["by_origin"]
+        self.assertEqual(sorted(by), sorted([REUSE, first]))
+        self.assertEqual(by[first]["combos"], ["en-delayed__reltol2e-4"])
+        self.assertEqual(len(by[REUSE]["combos"]), 8)
+        self.assertEqual(by[REUSE]["fleet_pdk_jobs"], 9)
+        self.assertEqual(by[first]["fleet_pdk_jobs"], 2)
+        # per combo the manifest is that of the record that collected it, never the successor's alone
+        old = json.loads((self.exp / "records" / f"{REUSE}.json").read_text())["links"]["artifact_manifest"]
+        self.assertEqual(by[REUSE]["artifact_manifest"], old)
+        self.assertEqual(by[first]["artifact_manifest"], json.loads((self.exp / "records" / f"{first}.json").read_text())["links"]["artifact_manifest"])
+        self.assertEqual(rec["links"]["reused_artifact_manifests"], [by[REUSE]["artifact_manifest"], by[first]["artifact_manifest"]])
+        # the export claim comes from the record that holds the combo: bounded for `first`'s own, full for the December ones
+        self.assertEqual(by[first]["waveform_export"]["en-delayed__reltol2e-4"], {"bounded": rss.DEFAULT_WAVEFORM_VECTORS})
+        self.assertEqual(set(by[REUSE]["waveform_export"].values()), {"full"})
+        md = (self.exp / "records" / f"{second}.md").read_text()
+        self.assertIn(f"`{first}`: `en-delayed__reltol2e-4` bounded to", md)
+        self.assertNotIn("their waveforms were exported in full", md)
+        self.assertEqual(rec["pdk"]["reused_fleet_pdk"]["by_origin"][REUSE]["fleet_pdk_reporting"], 9)
 
     def test_a_source_on_another_pin_is_refused_before_anything_is_written(self):
         run = self._run([])
