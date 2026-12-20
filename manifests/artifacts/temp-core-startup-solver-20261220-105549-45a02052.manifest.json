@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "5a759217de153683953116b41c48b9187a53aceab45356f904190a5d8091f293",
+      "size": 1299,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.8.dev279+gfb14bda6818d",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "e7963a4835e4546f22ba7aa0d96de7c8b8dd840f"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/5a/5a759217de153683953116b41c48b9187a53aceab45356f904190a5d8091f293",
+      "name": "sim/.work/.stage/temp-core-startup-solver/20261220-105549-45a02052/en-delayed__trtol7/ff_-40c_2.97v.log"
+    }
+  ]
+}

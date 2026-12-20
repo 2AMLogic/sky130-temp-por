@@ -1195,13 +1195,18 @@ def persist_report_interruption(run_id: str, run_dir: Path, req: dict, job: dict
     return ledger_collected(run_id, req, job, d, {"job_id": fid, "exit": None, "status": "interrupted"})
 
 
-def declared_units(man: dict, variant_key: str | None) -> dict:
-    """``(tag, job id) -> (request, job)`` for every declared job the variant may run."""
+def declared_requests(man: dict, variant_key: str | None) -> list[dict]:
+    """Every declared request the variant may run: the whole matrix, or the predeclared rerun set for the rerun variant."""
     reqs = plan_requests(man)
     if variant_key != "default" and (man.get("tightened_rerun") or {}).get("variant") == variant_key:
         allowed = set(selected_rerun_tags(man))
         reqs = [r for r in reqs if r["tag"] in allowed]
-    return {(r["tag"], j["job"]): (r, j) for r in reqs for j in plan_jobs(man, r)}
+    return reqs
+
+
+def declared_units(man: dict, variant_key: str | None) -> dict:
+    """``(tag, job id) -> (request, job)`` for every declared job the variant may run."""
+    return {(r["tag"], j["job"]): (r, j) for r in declared_requests(man, variant_key) for j in plan_jobs(man, r)}
 
 
 def restore_needed(run_id: str, run_dir: Path, man: dict, variant_key: str | None) -> list[tuple]:
@@ -2138,7 +2143,10 @@ def cmd_adopt(args) -> int:
     ``DIR/<fleet job id>/request.json``, read from the job's S3 prefix ``inputs/`` -- and optionally ``DIR/index.json``
     (``{fleet job id: {...}}``, e.g. the prefix's upload time and ``status.json`` as read; kept as evidence).  Each job is
     matched to the ONE declared job whose regenerated deck hashes to its uploaded deck and whose corner matrix is its
-    uploaded request's; every other key of the uploaded request must equal the regenerated one.  A fleet job named with
+    uploaded request's; every other key of the uploaded request must equal the regenerated one.  Every declared request's
+    deck is built once per invocation (all of a request's jobs run the same deck) and indexed by digest under each of its
+    jobs; the deck that matched is the one written and the one whose digest the ledger entry names, so the local deck is
+    never a later read of the DUT export than the deck the fleet ran.  A fleet job named with
     ``--abandon`` is recorded as abandoned (``--abandon-reason``) and nothing is written for it.  Every adopted job is
     appended to the run's launch ledger as an ``adopted`` event and its job directory is rebuilt (deck, request, a receipt
     naming the fleet job id), so ``collect`` attaches to it.  Launches nothing; an existing job directory is never touched.
@@ -2179,8 +2187,11 @@ def cmd_adopt(args) -> int:
     source_sha = adopted_source(args)
     head = None if is_frozen(source) else tb_netlist_head(run_dir / "adopt", cr.resolve_pdk(cr.load_pin()))
     decks: dict = {}
-    for r, j in declared_units(man, variant_key).values():
-        decks.setdefault(_sha(deck_of(source, head, r, man, variant_key)), []).append((r, j))
+    for r in declared_requests(man, variant_key):
+        deck = deck_of(source, head, r, man, variant_key)
+        deck_sha = _sha(deck)
+        for j in plan_jobs(man, r):
+            decks.setdefault(deck_sha, []).append((r, j, deck))
     # outstanding submit attempts are reconciled from their own files BEFORE adoption writes or archives any receipt: a dead submitter's marker
     # becomes its ledger event (a lost attempt stays pending), a live submitter keeps its reservation (guarded per job below)
     reconcile_unrecorded(args.run_id, run_dir)
@@ -2206,10 +2217,10 @@ def cmd_adopt(args) -> int:
             raise SystemExit(f"{fid}: {d} lacks netlist.cir or request.json (the job's uploaded inputs)")
         fleet_req = json.loads(rq.read_text())
         sha = sim_common.file_sha256(nl)
-        cands = [(r, j) for r, j in decks.get(sha, []) if fleet_req.get("corners") == job_matrix(man, j)]
+        cands = [(r, j, deck) for r, j, deck in decks.get(sha, []) if fleet_req.get("corners") == job_matrix(man, j)]
         if len(cands) != 1:
             raise SystemExit(f"{fid}: its uploaded deck and corner matrix match {len(cands)} declared job(s) of the manifest, need exactly one -- refusing to guess")
-        req, job = cands[0]
+        req, job, deck = cands[0]
         key = ledger_key(req["tag"], job["job"])
         # the uploaded request is validated BEFORE either disposition: an abandonment of a job whose request differs from the one this run
         # would have sent (one option off) is not this run's job to dispose of
@@ -2275,7 +2286,6 @@ def cmd_adopt(args) -> int:
                              and not e.get("history_only")})
             if others:
                 raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
-            netlist = deck_of(source, head, req, man, variant_key)
             # which launch is current is decided BEFORE any evidence is archived: the ledger orders launches by the fleet's own upload time, so an
             # upload older than a launch the ledger already holds is history, never the job's current attempt.  Its adoption is recorded (the job
             # is accounted for) and the directory is left alone: the newer launch's receipt and report stay where ``collect`` reads them
@@ -2294,7 +2304,7 @@ def cmd_adopt(args) -> int:
                 history = {"schema_version": 1, "status": "submitted", "job_id": fid, "unit_count": len(job["corners"]), "launched_at": base["launched_at"],
                            "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
                 adopted_ev = {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
-                              "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": history,
+                              "netlist_sha256": sha, "request_sha256": _sha(_json_text(request)), "receipt": history,
                               "history_only": True, "fleet_final_state": info.get("state")}
                 if source is not None:
                     adopted_ev["deck_source"] = source
@@ -2317,11 +2327,11 @@ def cmd_adopt(args) -> int:
                 continue
             if own:
                 # finish the adoption: reconcile the matching receipt or report with the ledger, once.  The inputs on disk must be the ones adopted
-                for name, text in (("netlist.spice", netlist), ("request.json", _json_text(request))):
+                for name, text in (("netlist.spice", deck), ("request.json", _json_text(request))):
                     if (jd / name).is_file() and _sha((jd / name).read_text()) != _sha(text):
                         raise SystemExit(f"{key}: {jd.name}/{name} differs from the inputs of fleet job {fid} -- refusing to record the adoption over other evidence")
                 jd.mkdir(parents=True, exist_ok=True)
-                (jd / "netlist.spice").write_text(netlist)
+                (jd / "netlist.spice").write_text(deck)
                 (jd / "request.json").write_text(_json_text(request))
                 (jd / "fleet-inputs").mkdir(exist_ok=True)
                 shutil.copyfile(nl, jd / "fleet-inputs" / "netlist.cir")
@@ -2332,14 +2342,14 @@ def cmd_adopt(args) -> int:
                 if not (jd / "job.json").is_file():  # a report alone: the receipt `collect` attaches with
                     (jd / "job.json").write_text(_json_text(receipt))
                 adopted_ev = {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
-                              "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": receipt}
+                              "netlist_sha256": sha, "request_sha256": _sha(_json_text(request)), "receipt": receipt}
                 if source is not None:
                     adopted_ev["deck_source"] = source
                 ledger_append(args.run_id, adopted_ev)
                 adopted.append(f"{key}: {fid} (local receipt or report reconciled with the ledger)")
                 continue
             jd.mkdir(parents=True, exist_ok=True)
-            (jd / "netlist.spice").write_text(netlist)
+            (jd / "netlist.spice").write_text(deck)
             (jd / "request.json").write_text(_json_text(request))
             (jd / "fleet-inputs").mkdir(exist_ok=True)
             shutil.copyfile(nl, jd / "fleet-inputs" / "netlist.cir")
@@ -2348,7 +2358,7 @@ def cmd_adopt(args) -> int:
                        "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
             (jd / "job.json").write_text(_json_text(receipt))
             adopted_ev = {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
-                          "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": receipt}
+                          "netlist_sha256": sha, "request_sha256": _sha(_json_text(request)), "receipt": receipt}
             if source is not None:
                 adopted_ev["deck_source"] = source
             ledger_append(args.run_id, adopted_ev)

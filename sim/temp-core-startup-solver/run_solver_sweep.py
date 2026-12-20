@@ -19,13 +19,21 @@ their source, so a sweep completed across several fleet runs is accounted for as
 ``run --waveform-vectors`` bounds the waveform artifact a corner exports (``options.waveform_vectors``:
 the saved set, the solver settings and the grading windows are untouched), which is how a corner whose
 full ``save all`` rawfile runs to gigabytes becomes gradable.
+
+``run --corner CORNER-ID`` submits only the named corner(s) of each combo to the fleet (a targeted re-run of
+the corner a 45-point job could not integrate; the deck, the solver settings and the grading are unchanged).
+A grid corner such a submission did not request is never ``missing`` from its record: with ``record --reuse``
+it is that committed record's grade, marked ``reused_from``, so one corner can be replaced inside a combo
+while the other 44 keep their provenance.
 """
 from __future__ import annotations
 
 import argparse
 import difflib
 import hashlib
+import itertools
 import json
+import math
 import os
 import re
 import sys
@@ -261,12 +269,164 @@ def build_request(backend, corners=None, timeout=3000, capacity_wait_s=0, wavefo
     return req
 
 
+def parse_corners(values):
+    """`run --corner`: the listed grid corners as `(process, temperature, supply)` tuples, de-duplicated in the order given;
+    None when none was given, which is the full grid.  A corner off the declared grid is refused: it has no grade to compare with."""
+    if not values:
+        return None
+    out = []
+    for cid in values:
+        try:
+            p, t, v = parse_cid(cid)
+        except ValueError:
+            p, t, v = None, None, None
+        if (p, t, v) not in grid():
+            raise SystemExit(f"--corner {cid!r}: not a corner of the declared grid (process {PROCS}, temperature {TEMPS} C, supply {SUPPLIES} V)")
+        if (p, t, v) not in out:
+            out.append((p, t, v))
+    return out
+
+
+def corner_axes(corners):
+    """The request axes holding the listed corners: the sorted union of each axis.  A request declares a cross product, so
+    several listed corners can bring unlisted ones along; those run and are graded like the listed ones."""
+    procs, temps, volts = zip(*corners)
+    return sorted(set(procs)), sorted(set(temps)), sorted(set(volts))
+
+
+def requested_corners(run_dir, combo):
+    """The grid corners the combo's own saved request declared (the cross product of its corner axes), or None when no
+    request can be read: then the whole grid is what the run asked for.  A grid corner outside this set was never
+    submitted by this run, which is a different fact from a requested corner the report omitted."""
+    axes = saved_axes(run_dir, combo)  # refuses off-grid numeric axes before any display id is made
+    if axes is not None:
+        return {corner_id(p, t, v) for p, t, v in itertools.product(*axes)}
+    return history_corners(run_dir, combo)  # no readable request: what the run's own history says it submitted, if it says
+
+
+def declared_coordinates(run_dir, combo):
+    """The exact `(process, temperature, supply)` coordinates the combo asked the fleet for: the cross product of its saved
+    request's axes, else of the corners its run history recorded, else the whole grid.  Numeric, never the rounded display id."""
+    axes = saved_axes(run_dir, combo)
+    if axes is None:
+        ids = history_corners(run_dir, combo)
+        axes = corner_axes([parse_cid(c) for c in ids]) if ids else corner_axes(grid())
+    return set(itertools.product(*axes))
+
+
+def _run_invocations(run_dir):
+    """The run's invocations (`run.json` and each resume), or [] when its history cannot be read."""
+    try:
+        meta = json.loads((run_dir / "run.json").read_text())
+        return [meta, *meta.get("resumes", [])]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _real_submission(r, combo):
+    return isinstance(r, dict) and r.get("combo") == combo and "skipped" not in r and "error" not in r
+
+
+def _target_ids(ids):
+    """The corner ids a recorded selection asked for (the cross product of its axes), or None for the whole grid."""
+    if not ids:
+        return None
+    got = {corner_id(p, t, v) for p, t, v in itertools.product(*corner_axes(parse_corners(list(ids))))}
+    return None if got == {corner_id(*g) for g in grid()} else got
+
+
+def history_corners(run_dir, combo):
+    """The grid corners the run's saved history says the combo's latest real submission asked for (the cross product of the
+    corner ids it recorded), or None when that submission was the whole grid or the history holds none for the combo.
+    A run saved before targeted submissions recorded no corners, which reads as the whole grid, as it always did.
+
+    `submit_results` is saved only after an invocation's batch finishes, so an invocation interrupted after an older real
+    submission leaves no entry of its own: the retained report may be the older attempt's or the interrupted one's.  When
+    such a later invocation targeted the combo differently, the history cannot identify the attempt that produced the
+    report and the lookup is refused, never resolved by taking the older entry."""
+    sub, after = None, []  # the latest real submission, and the invocations after it that included the combo unrecorded
+    for inv in _run_invocations(run_dir):
+        subs = [r for r in inv.get("submit_results") or [] if _real_submission(r, combo)]
+        errs = [r for r in inv.get("submit_results") or [] if isinstance(r, dict) and r.get("combo") == combo
+                and "error" in r and "skipped" not in r]
+        if subs:
+            sub, after = subs[-1], []  # the latest submission of the combo wins
+        elif errs:
+            after.append(inv)  # an errored attempt may have published a report before it failed: its target is uncertain too
+        elif "submit_results" not in inv and combo.split("__") in [list(c) for c in inv.get("combos") or []]:
+            after.append(inv)
+    older = _target_ids(sub.get("corners")) if sub is not None else None
+    if sub is not None:
+        for inv in after:
+            pick = (inv.get("inherited_corners") or {}).get(combo) or inv.get("corners")
+            if _target_ids(pick) != older:
+                raise SystemExit(f"{combo}: has no saved request, and an invocation of this run that targeted it differently "
+                                 f"({', '.join(pick) if pick else 'the whole grid'}) was interrupted before its submission was "
+                                 f"recorded, after an earlier submission ({', '.join(sub.get('corners') or []) or 'the whole grid'}): "
+                                 f"the history cannot show which attempt produced the retained report. Nothing is recorded or "
+                                 f"resumed; restore request.json or use a new --run-id")
+    return older
+
+
+def unrecoverable_target(run_dir, combo):
+    """True when the combo has no readable request and no submission in the run's history, yet an invocation that included it
+    was targeted: the selection cannot be recovered, so the run is ambiguous and is not to be read as the whole grid."""
+    if saved_axes(run_dir, combo) is not None:
+        return False
+    invs = _run_invocations(run_dir)
+    if any(_real_submission(r, combo) for inv in invs for r in inv.get("submit_results") or []):
+        return False
+    pair = combo.split("__")
+    return any((inv.get("inherited_corners") or {}).get(combo)
+               or (inv.get("corners") and pair in [list(c) for c in inv.get("combos") or []]) for inv in invs)
+
+
+def saved_axes(run_dir, combo):
+    """`(process, temperature, supply)` axes of the combo's own saved request, or None when none can be read."""
+    try:
+        ax = json.loads((run_dir / combo / "request.json").read_text())["corners"]
+        axes = list(ax["process"]), list(ax["temperature_c"]), list(ax["supply_v"]["vset"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    # the exact numeric axes must be declared grid values: a supply of 2.974 V would otherwise display as `2.97v`
+    on_grid = set(grid())
+    off = sorted(f"{p}/{t}C/{v}V" for p, t, v in itertools.product(*axes) if (p, t, v) not in on_grid)
+    if off:
+        raise SystemExit(f"{combo}: the saved request names coordinates off the declared grid ({', '.join(off)}); "
+                         f"refusing to reuse, record or grade it. Restore request.json or use a new --run-id")
+    return axes
+
+
+def inherited_axes(run_dir, combos):
+    """`{combo: [corner ids]}` for each combo a resume would submit that has no saved request of its own (the invocation was interrupted
+    before reaching it) and that an earlier invocation of this run targeted.  The earlier invocations' `--corner` selections
+    for the combo must agree; a combo whose selections differ is refused before anything is submitted, never guessed."""
+    meta = json.loads((run_dir / "run.json").read_text())
+    out = {}
+    for s_, v_ in combos:
+        name = f"{s_}__{v_}"
+        if sim_common.report_usable(run_dir / name / "report.json") or saved_axes(run_dir, name) is not None:
+            continue
+        picks = {tuple((inv.get("inherited_corners") or {}).get(name) or inv.get("corners") or ()) for inv in [meta, *meta.get("resumes", [])]
+                 if [s_, v_] in [list(c) for c in inv.get("combos") or []]}
+        if len(picks) > 1:
+            raise SystemExit(f"{name}: the run's earlier invocations selected different corners for it "
+                             f"({'; '.join(sorted(', '.join(p) or 'the whole grid' for p in picks))}) and it has no saved request: "
+                             f"nothing is submitted. Pass --corner to choose, or use a new --run-id")
+        pick = next(iter(picks), ())
+        if pick:
+            parse_corners(list(pick))  # a saved id that no longer parses is refused here, before any submit
+            out[name] = list(pick)
+    return out
+
+
 def cmd_run(args):
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     git = cr.git_state()
     sim_common.refuse_unsubmittable(git, args.allow_dirty)
     dut = dut_from_snapshot(args.dut_snapshot) if args.dut_snapshot else None
     wavevec = parse_waveform_vectors(args.waveform_vectors) if args.waveform_vectors is not None else []
+    corners = parse_corners(args.corner)
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git["sha"], reuse="allow" if args.resume else None)
     if args.resume and not dut:  # checked on the resolved run directory: --run-id is optional
@@ -275,9 +435,50 @@ def cmd_run(args):
             raise SystemExit("a resume keeps the run's DUT: the committed netlist changed since this run was submitted; "
                              "pass --dut-snapshot for the original, or start a new run")
     combos = [(s, v) for s in (args.scenario or SCENARIOS) for v in (args.variant or list(VARIANTS))]
+    if args.resume and corners:
+        # an explicit target must not be silently dropped because the combo already holds a usable report of another one
+        want = {corner_id(p, t, v) for p, t, v in itertools.product(*corner_axes(corners))}
+        clash = []
+        for s_, v_ in combos:
+            d_ = run_dir / f"{s_}__{v_}"
+            if not sim_common.report_usable(d_ / "report.json"):
+                continue  # nothing is kept for this combo, so there is no report whose target could clash (and no history to reconcile)
+            had = requested_corners(run_dir, f"{s_}__{v_}")
+            if had is None and any(_real_submission(r, f"{s_}__{v_}") for inv in _run_invocations(run_dir) for r in inv.get("submit_results") or []):
+                had = {corner_id(*g_) for g_ in grid()}  # a known whole-grid submission, even with its request file gone
+            no_history = had is None  # no saved request, no corners in history and no recorded submission of the combo
+            rows = None
+            if no_history and sim_common.report_usable(d_ / "report.json"):
+                try:  # the only evidence left of what was submitted is what the retained report returned
+                    rows = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+                            for c in json.loads((d_ / "report.json").read_text())["corners"]}
+                except (OSError, ValueError, KeyError, TypeError):
+                    rows = set()
+            if rows is not None and not want <= rows:
+                clash.append(f"{s_}__{v_} (no saved request or recorded submission; its retained report lacks "
+                             f"{', '.join(sorted(want - rows))}, so it cannot be shown to match --corner)")
+            elif rows is not None:
+                # the display id rounds the supply (2.970 V and 2.974 V share `2.97v`), and the skip this resume would take
+                # appends a targeted invocation with no submission history, which `record` then refuses for the same report:
+                # the ambiguity is refused here, before run.json is touched, never resolved by guessing
+                clash.append(f"{s_}__{v_} (no saved request or recorded submission: the retained report cannot show which "
+                             f"coordinates were submitted, and skipping it would leave a targeted run `record` refuses; "
+                             f"record the run as it is, or use a new --run-id)")
+            elif sim_common.report_usable(d_ / "report.json") and unrecoverable_target(run_dir, f"{s_}__{v_}"):
+                clash.append(f"{s_}__{v_} (its earlier target is not recoverable from the run's history)")
+            elif sim_common.report_usable(d_ / "report.json") and had is not None and had != want:
+                clash.append(f"{s_}__{v_} (saved request: {len(had)} corner(s), --corner: {len(want)})")
+        if clash:
+            raise SystemExit("a resume keeps a usable report, and its saved request names other corners than --corner: "
+                             + ", ".join(clash) + "; nothing is submitted. Use a new --run-id for the new target")
+    inherit = {}  # combo -> corner ids: a resume without --corner keeps the selection the run's earlier invocations made for the combo
+    if args.resume and not corners and (run_dir / "run.json").is_file():
+        inherit = inherited_axes(run_dir, combos)  # ids; each is recorded below so a later resume reads the same selection
     this = {"started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git, "combos": combos,
-            "dut": dut[1] if dut else None, "waveform_vectors": wavevec}
+            "dut": dut[1] if dut else None, "waveform_vectors": wavevec,
+            "corners": [corner_id(*c) for c in corners] if corners else None,
+            **({"inherited_corners": inherit} if inherit else {})}
     if args.resume and (run_dir / "run.json").is_file():
         # keep the original run's provenance; a resume is appended, never overwrites it
         meta = json.loads((run_dir / "run.json").read_text())
@@ -298,11 +499,24 @@ def cmd_run(args):
             return {"combo": name, "skipped": "usable report exists"}
         # submit_prepared archives an unusable earlier report as attemptN/ instead of
         # overwriting it, so a --resume keeps the refusal that made the resume necessary
+        axes = corner_axes(corners) if corners else None
+        from_saved = None
+        if axes is None and args.resume:
+            from_saved = saved_axes(run_dir, name)
+            axes = from_saved or (corner_axes(parse_corners(inherit[name])) if name in inherit else None)  # a resume without --corner re-submits what the combo was asked for
+            if axes is not None and len(axes[0]) * len(axes[1]) * len(axes[2]) == len(grid()):
+                axes = None
+        n_sub = len(axes[0]) * len(axes[1]) * len(axes[2]) if axes else len(grid())  # the cross product is what the fleet runs
         res = sim_common.submit_prepared(
             d, build_netlist(s, v, dut),
-            build_request("batch", capacity_wait_s=args.wait_for_capacity, waveform_vectors=vectors_for(s, wavevec)),
-            f"{name}: 45 points -> batch fleet", name)
-        return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec)}
+            build_request("batch", corners=axes,
+                          capacity_wait_s=args.wait_for_capacity, waveform_vectors=vectors_for(s, wavevec)),
+            f"{name}: {n_sub} point{'s' if n_sub != 1 else ''} -> batch fleet"
+            + (f" ({len(corners)} listed; the request is their cross product)" if corners and n_sub != len(corners) else ""), name)
+        return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec),
+                **({"corners": this["corners"]} if corners else
+                   {"corners": [corner_id(p, t, v) for p, t, v in itertools.product(*axes)],
+                    "corners_from": "saved request" if from_saved else "saved run"} if axes else {})}
 
     results = sim_common.fan_out(one, combos, args.jobs, label=lambda sv: f"{sv[0]}__{sv[1]}", tag="combo")
     cur["submit_results"] = results
@@ -311,9 +525,16 @@ def cmd_run(args):
     return 0
 
 
+CID_RE = re.compile(r"([a-z]+)_(-?[0-9]+)c_([0-9]+(?:\.[0-9]+)?)v")
+
+
 def parse_cid(cid):
-    p, t, v = cid.split("_")
-    return p, int(t[:-1]), float(v[:-1])
+    """`(process, temperature, supply)` of a corner id such as `ff_-40c_2.97v`; ValueError for anything not of that exact
+    form, so a missing or wrong unit suffix is refused rather than read as a different operating point."""
+    m = CID_RE.fullmatch(cid or "")
+    if not m:
+        raise ValueError(f"not a corner id: {cid!r}")
+    return m.group(1), int(m.group(2)), float(m.group(3))
 
 
 def run_dut(run_dir):
@@ -443,7 +664,12 @@ def reused_entry(doc, record_id, scen, var):
     record_id = s.get("reused_from") or record_id
     pts = {}
     for cid, gp in s["points"].items():
-        g = {"reused_from": record_id, "klt_status": None, "log": None, "deck": None}
+        # a point its record itself took from an earlier one keeps naming that one: a second reuse never re-attributes it
+        g = {"reused_from": gp.get("reused_from") or record_id, "klt_status": None, "log": None, "deck": None}
+        # a gap in its record, not a grade it collected: no job to credit, so none is named.  A combo that record itself reused
+        # whole (`reused_from`) drops `targeted` but leaves an omitted point unnamed, so that too stays a gap on every later reuse
+        if is_not_requested(gp) or (is_omitted(gp) and (s.get("targeted") or (s.get("reused_from") and not gp.get("reused_from")))):
+            g["reused_from"] = None
         if gp["status"] in ("pass", "fail"):
             m = {k: float(v) for k, v in GRADED_RE.findall(gp["graded"])}
             if set(m) != set(WINDOWS):
@@ -457,11 +683,57 @@ def reused_entry(doc, record_id, scen, var):
                        "reused_from": record_id}}
 
 
+def engine_diagnostic(corner):
+    """`; engine diagnostic: ...` from klt's own record of why a corner stopped -- each code it raised and, for a
+    `timestep_too_small`, when it struck, the timestep it collapsed to and the node it names -- or an empty string when
+    klt raised nothing.  An aborted corner exports no waveform to read an endpoint from, so this is where its endpoint is stated."""
+    diags = [d for d in (corner.get("diagnostics") or []) if isinstance(d, dict) and d.get("code")]
+    if not diags:
+        return ""
+    parts = []
+    for d in diags:
+        if d["code"] == "timestep_too_small" and d.get("time_s") is not None:
+            parts.append(f"{d['code']} at {d['time_s']:.6g} s"
+                         + (f", timestep {d['timestep_s']:.3g} s" if d.get("timestep_s") is not None else "")
+                         + (f", node {d['node']}" if d.get("node") else ""))
+        else:
+            parts.append(str(d["code"]))
+    return "; engine diagnostic: " + "; ".join(parts)
+
+
+def wave_end(wave):
+    """Where a waveform that stopped before tstop ended: its last sample time, its row count, its smallest timestep and where that
+    fell, and the six graded signals at the last sample.  An ungraded corner's waveform is still evidence of how the corner ended."""
+    t = wave["time"]
+    dts = [t[i] - t[i - 1] for i in range(1, len(t))]
+    i_min = min(range(len(dts)), key=lambda i: dts[i]) if dts else None
+    return {"t_end": t[-1], "n_rows": len(t), "min_dt": dts[i_min] if dts else None, "min_dt_at": t[i_min + 1] if dts else None,
+            "last": {"ptat": wave["v(ptat)"][-1], "ctat": wave["v(ctat)"][-1], "na": wave["v(xdut.na)"][-1], "nb": wave["v(xdut.nb)"][-1],
+                     "isup": -wave["i(bvdd)"][-1], "bias_ok": wave["v(bias_ok)"][-1]}}
+
+
+def early_end_of(wave):
+    """`wave_end(wave)` for a waveform that really stopped before tstop, else None: the time axis must be there, finite and
+    non-decreasing, the six graded signals as long as it, and the last sample short of tstop with every signal finite there.
+    A waveform that is ungraded for another reason (a non-finite sample inside it, a missing column) did not end early."""
+    t = wave.get("time")
+    if not t or not all(k in wave and len(wave[k]) == len(t) for k in WAVE_SIGNALS):
+        return None
+    if not all(math.isfinite(x) for x in t) or any(b < a for a, b in zip(t, t[1:])):
+        return None
+    if not t[-1] < TSTOP * 0.999 or not all(math.isfinite(wave[k][-1]) for k in WAVE_SIGNALS):
+        return None
+    return wave_end(wave)
+
+
 def load_results(run_dir, reuse=None):
     """{combo: {'report': dict|None, 'points': {cid: graded}}} -- graded from the retrieved waveforms.
 
     With `reuse` (`{'record': id, 'doc': twin}`) a combo this run directory holds no usable report for is
-    taken from that committed record instead (`reused_entry()`), so nothing the record ran is left NOT-RUN."""
+    taken from that committed record instead (`reused_entry()`), so nothing the record ran is left NOT-RUN.
+    Inside a combo this run did collect, a grid corner its own request never declared (a `run --corner`
+    submission) is that record's grade too, marked `reused_from` under `reused_points` -- never `missing`,
+    which is what a requested corner the report omitted is."""
     out = {}
     for scen in SCENARIOS:
         for var in VARIANTS:
@@ -471,10 +743,31 @@ def load_results(run_dir, reuse=None):
             if sim_common.report_usable(rp):
                 rep = json.loads(rp.read_text())
                 ent["report"] = rep
+                if unrecoverable_target(run_dir, combo):
+                    raise SystemExit(f"{combo}: the run targeted specific corners but neither its saved request nor its submission "
+                                     f"history says which; recording it would read a one-corner run as the whole grid. "
+                                     f"Restore {combo}/request.json or use a new --run-id")
+                asked = requested_corners(run_dir, combo)
+                if asked is not None:
+                    # a row for a corner the saved request never declared is not this run's answer: it must not replace the
+                    # reuse record's grade for that corner, so a mismatched report is refused rather than accepted in part
+                    stray = sorted({corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep["corners"]} - asked)
+                    if stray:
+                        raise SystemExit(f"{combo}: the report returned corner(s) its saved request did not declare "
+                                         f"({', '.join(stray)}); refusing to grade them or to replace any earlier grade with them")
+                # the display id rounds the supply, so 2.970 V and 2.974 V share `2.97v`: the returned coordinates themselves
+                # must be the declared ones before any row is graded or credited to a corner
+                declared = declared_coordinates(run_dir, combo)
+                off = sorted({f"{c['process']}/{c['temperature_c']}C/{c['supply_v']['vset']}V" for c in rep["corners"]
+                              if (c["process"], c["temperature_c"], c["supply_v"]["vset"]) not in declared})
+                if off:
+                    raise SystemExit(f"{combo}: the report returned corner(s) whose process/temperature/supply coordinates are not "
+                                     f"the declared ones ({', '.join(off)}); refusing to grade them under a declared corner's id")
                 for c in rep["corners"]:
                     cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
                     art = c.get("artifacts") or {}
                     wave = art.get("waveform")
+                    w = None  # the loaded waveform when one was read: an ungraded corner's still says how the corner ended
                     try:
                         if not wave:
                             raise OSError(f"no waveform artifact named in the report (klt status {c.get('status')}, raw {art.get('raw_bytes')} bytes)")
@@ -485,17 +778,33 @@ def load_results(run_dir, reuse=None):
                         g = grade_wave(w, scen, var)
                     except (ValueError, OSError, KeyError, TypeError) as err:
                         g = {"status": "nonconverged", "reason": f"waveform unreadable: {err}"}
+                    if g["status"] == "nonconverged":  # why the engine stopped travels with the grade, and how the waveform ended
+                        g["reason"] += engine_diagnostic(c)
+                        end = early_end_of(w) if w else None
+                        if end:
+                            g["end"] = end
                     g["klt_status"] = c.get("status")
                     g["log"] = art.get("log")
                     g["deck"] = art.get("deck")
                     ent["points"][cid] = g
                 # reconcile the returned rows with the declared grid: a requested corner the report omits is
-                # ungraded coverage (kept visible with its reason), never silently absent
+                # ungraded coverage (kept visible with its reason), never silently absent; a corner the run's own
+                # request never declared was not submitted by it, and is the reuse record's grade when there is one
+                src = reused_entry(reuse["doc"], reuse["record"], scen, var) if (reuse and asked) else None
+                ent["targeted_request"] = asked is not None and asked != {corner_id(*g_) for g_ in grid()}
                 for p_, t_, v_ in grid():
                     cid = corner_id(p_, t_, v_)
-                    if cid not in ent["points"]:
-                        ent["points"][cid] = {"status": "missing", "reason": "corner requested but absent from the returned report",
-                                              "klt_status": None, "log": None, "deck": None}
+                    if cid in ent["points"]:
+                        continue
+                    # only a grade the source collected is inherited: its own placeholders for corners it never graded stay gaps here
+                    if src is not None and cid not in asked and cid in src["points"] and src["points"][cid]["status"] != "missing":
+                        ent["points"][cid] = dict(src["points"][cid])
+                        ent.setdefault("reused_points", {})[cid] = src["points"][cid]["reused_from"]
+                        continue
+                    unasked = asked is not None and cid not in asked
+                    ent["points"][cid] = {"status": "missing",
+                                          "reason": NOT_REQUESTED_REASON if unasked else OMITTED_REASON,
+                                          "klt_status": None, "log": None, "deck": None}
             else:
                 got = reused_entry(reuse["doc"], reuse["record"], scen, var) if reuse else None
                 if got is not None:
@@ -661,11 +970,15 @@ def observed_provenance(summary, res, pin):
     a three-state `fleet_matches_pin` verdict instead of leaving "the fleet ran under the
     pinned PDK" as an assumption disclosed in prose (issue #333).
     """
-    fleets = [s.get("fleet") for s in summary.values()]
+    # a combo reused from several records is every collecting job, never the republishing record's own placeholder fleet
+    fleets = [f for s in summary.values() for f in (list((s.get("fleet_by_origin") or {}).values()) or [s.get("fleet")])
+              + list(((s.get("inherited_jobs") or {}).get("fleet_by_origin") or {}).values())]
     jv = sim_common.joined_versions
     # `ngspice_engine_version` is the bare engine number ("46"); tag it here so a sweep
     # served by two engines reads as a set of engine tokens, not a list of numbers.
-    engines = [{"tag": f"ngspice-{v}"} for s in summary.values() if (v := s.get("ngspice_engine_version"))]
+    engines = [{"tag": f"ngspice-{v}"} for s in summary.values()
+               for v in (list((s.get("engine_by_origin") or {}).values()) or [s.get("ngspice_engine_version")])
+               + list(((s.get("inherited_jobs") or {}).get("engine_by_origin") or {}).values()) if v]
     # The client raises its version-mismatch warning only for a job whose runner klt
     # differs from the client's own, so the record states it only when that was observed.
     skew = sorted({(f["runner_klt_version"], f["client_klt_version"]) for f in fleets
@@ -734,14 +1047,18 @@ def load_reuse(record_id, dut_info, pin=None):
                          "grades (a record written before this driver committed them)")
     # every combo's grades belong to the record that collected them: this one, or the one its own `reused_from` names
     origins = {c: s.get("reused_from") or record_id for c, s in (doc.get("summary") or {}).items() if s.get("status") == "ran"}
+    # a combo the record collected in part also holds grades it took from an earlier record: each point names its collector
+    point_origins_ = {gp["reused_from"] for s in (doc.get("summary") or {}).values() if s.get("status") == "ran"
+                      for gp in (s.get("points") or {}).values() if gp.get("reused_from")}
+    all_origins = set(origins.values()) | point_origins_
     origin_docs = {record_id: doc}
-    for oid in sorted(set(origins.values()) - {record_id}):
+    for oid in sorted(all_origins - {record_id}):
         origin_docs[oid] = json.loads((SIM_DIR / SLUG / "records" / f"{oid}.json").read_text())
     # grades pooled into a single-pin re-qualification must come from runners on that same pin, and the stamp
     # verdict covers only the jobs that reported one: every job behind a reused grade has to have reported
     if pin is not None:
         want = f"open_pdks {pin['open_pdks_commit']}"
-        for oid in sorted(set(origins.values())):
+        for oid in sorted(all_origins):
             rp = origin_docs[oid].get("pdk") or {}
             jobs, reporting = rp.get("fleet_pdk_jobs"), rp.get("fleet_pdk_reporting")
             if rp.get("fleet_pdk") != want or rp.get("fleet_matches_pin") != "match":
@@ -800,24 +1117,54 @@ def observed_vectors(ent, requested):
 
 
 OMITTED_REASON = "corner requested but absent from the returned report"
-# causes of a corner without a gradable waveform: the report omitted it / the report named no artifact / it named one this
-# host does not hold / a legacy reason that cannot tell the last two apart / a file arrived and failed to load
-OUTCOME_KINDS = ("omitted", "no_artifact", "unavailable", "unattributed", "unreadable")
+NOT_REQUESTED_REASON = "corner not requested by this run's submission of the combo"
+# causes of a corner without a gradable waveform: the report omitted it / the submission never asked for it / the report named
+# no artifact / it named one this host does not hold / a legacy reason that cannot tell the last two apart / a file arrived and failed to load
+OUTCOME_KINDS = ("omitted", "not_requested", "no_artifact", "unavailable", "unattributed", "unreadable")
 # the reuse block's key for each kind
-OUTCOME_KEYS = {"omitted": "omitted_corners", "no_artifact": "missing_waveforms", "unavailable": "unavailable_waveforms",
-                "unattributed": "unattributed_waveforms", "unreadable": "unreadable_waveforms"}
+OUTCOME_KEYS = {"omitted": "omitted_corners", "not_requested": "not_requested_corners", "no_artifact": "missing_waveforms",
+                "unavailable": "unavailable_waveforms", "unattributed": "unattributed_waveforms", "unreadable": "unreadable_waveforms"}
+
+
+def is_not_requested(g):
+    """A placeholder for a grid corner the submission never asked for: a visible gap, not a collected or inherited grade."""
+    return (g or {}).get("status") == "missing" and str((g or {}).get("reason") or "").startswith(NOT_REQUESTED_REASON)
+
+
+def is_omitted(g):
+    """A placeholder for a corner the request declared but the returned report carried no row for: requested, never collected."""
+    return (g or {}).get("status") == "missing" and str((g or {}).get("reason") or "").startswith(OMITTED_REASON)
+
+
+def collected_points(ent):
+    """`own_points()` less the placeholders for corners no submission asked for and for corners the report returned no row
+    for: only what the fleet actually answered, so no count, staged log, job credit or sampling claim covers a corner nobody ran."""
+    narrow = bool((ent or {}).get("targeted_request"))  # a whole-grid run keeps an omitted corner as requested coverage
+    return {c: g for c, g in own_points(ent).items() if not is_not_requested(g) and not (narrow and is_omitted(g))}
+
+
+def own_points(ent):
+    """The points of a combo entry that this run collected itself: every point, less the ones a targeted submission did not
+    request and took from an earlier record (`reused_points`).  Only those say anything about this run's own export; a
+    whole-combo reuse (`reused_from` on the entry) is read as the record that collected it, which is what its points are."""
+    took = (ent or {}).get("reused_points") or {}
+    took = took.get("corners", took)  # a summary entry names them under `corners`; a run entry maps each to its source
+    return {c: g for c, g in ((ent or {}).get("points") or {}).items() if c not in took}
 
 
 def waveform_outcomes(ent):
     """`{kind: [corners]}` for the corners of a combo that have no gradable waveform, by what happened to them:
-    `omitted` (the report carries no row for a requested corner), `no_artifact` (the runner supplied no waveform file)
-    and `unreadable` (a file arrived and failed to load).  Three different facts, so a reader can tell a short report
-    from a runner that exported nothing from a file that was corrupt.  Reads the graded points only, so it also
-    classifies the corners of a record written before the distinction was published."""
+    `omitted` (the report carries no row for a requested corner), `not_requested` (a targeted submission never asked for
+    it), `no_artifact` (the runner supplied no waveform file) and `unreadable` (a file arrived and failed to load).
+    Different facts, so a reader can tell a short report from a narrow submission, a runner that exported nothing and a
+    file that was corrupt.  Reads the points this run collected only, so it also classifies the corners of a record
+    written before the distinction was published."""
     out = {k: [] for k in OUTCOME_KINDS}
-    for cid, g in sorted(((ent or {}).get("points") or {}).items()):
+    for cid, g in sorted(own_points(ent).items()):
         reason = str((g or {}).get("reason") or "")
-        if (g or {}).get("status") == "missing" and reason.startswith(OMITTED_REASON):
+        if (g or {}).get("status") == "missing" and reason.startswith(NOT_REQUESTED_REASON):
+            out["not_requested"].append(cid)
+        elif (g or {}).get("status") == "missing" and reason.startswith(OMITTED_REASON):
             out["omitted"].append(cid)
         elif reason.startswith("waveform unreadable"):
             if "no waveform artifact named in the report" in reason:
@@ -840,12 +1187,14 @@ def missing_waveforms(ent):
 
 
 def outcome_counts(ent):
-    """`{kind: n}` plus `reported` (corners the report carried a row for) and `of` (the declared grid) when any corner lacks a waveform."""
+    """`{kind: n}` plus `reported` (corners the report carried a row for) and `of` (the declared grid) when any corner lacks a waveform.
+    A grade a targeted submission took from the reuse record is neither: it is not a row of this run's report."""
     oc = waveform_outcomes(ent)
     if not oc:
         return {}
+    own = len(own_points(ent))
     n = len((ent or {}).get("points") or {})
-    return {**{k: v for k, v in oc.items()}, "reported": n - len(oc.get("omitted", [])), "of": n}
+    return {**oc, "reported": own - len(oc.get("omitted", [])) - len(oc.get("not_requested", [])), "of": n}
 
 
 def trace_columns_of(ent, vectors):
@@ -881,22 +1230,25 @@ def reused_export(od, combo):
     if full and not vec:
         out["observed_columns"] = full
     if oc:
-        n = len(((od.get("summary") or {}).get(combo) or {}).get("points") or {})
+        counts = outcome_counts((od.get("summary") or {}).get(combo))  # the same accounting the record itself published
         for kind, key in OUTCOME_KEYS.items():
             if oc.get(kind):
                 out[key] = oc[kind]
-        out["reported_corners"] = n - len(oc.get("omitted", []))
-        out["grid_corners"] = n
+        out["reported_corners"] = counts["reported"]
+        out["grid_corners"] = counts["of"]
     return out
 
 
-def outcome_sentences(omitted=(), none=(), unreadable=(), reported=None, grid_n=None, unavailable=(), unattributed=()):
+def outcome_sentences(omitted=(), none=(), unreadable=(), reported=None, grid_n=None, unavailable=(), unattributed=(),
+                     not_requested=()):
     """The clauses naming corners that have no gradable waveform, one per cause (shared by the notes and the reuse sentence)."""
     fmt = lambda xs: ", ".join(f"`{c}`" for c in xs)
     out = []
     if omitted:
         out.append(f"{len(omitted)} corner(s) the report omitted entirely"
                    + (f" (it carried {reported} of {grid_n})" if reported is not None else "") + " (ungraded): " + fmt(omitted))
+    if not_requested:
+        out.append(f"{len(not_requested)} corner(s) this run's submission of the combo did not ask for (ungraded): " + fmt(not_requested))
     if none:
         out.append(f"{len(none)} corner(s) for which the runner supplied no waveform artifact (ungraded): " + fmt(none))
     if unavailable:
@@ -933,7 +1285,7 @@ def export_phrase(e):
         parts.append("no bounded export was recorded for the corners that returned a waveform")
     parts += outcome_sentences(e.get("omitted_corners", ()), e.get("missing_waveforms", ()), e.get("unreadable_waveforms", ()),
                                e.get("reported_corners"), e.get("grid_corners"), e.get("unavailable_waveforms", ()),
-                               e.get("unattributed_waveforms", ()))
+                               e.get("unattributed_waveforms", ()), e.get("not_requested_corners", ()))
     return "; ".join(parts)
 
 
@@ -951,28 +1303,47 @@ def unbounded_notes(bounded):
         if c in none:
             continue
         cl = outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of"),
-                              o.get("unavailable", ()), o.get("unattributed", ()))
+                               o.get("unavailable", ()), o.get("unattributed", ()), o.get("not_requested", ()))
         if cl:
             notes.append(f"`{c}`: " + "; ".join(cl))
     return notes
 
 
-def reused_deck(reuse, combo, deck):
+def point_sources(ent):
+    """`{record: [corners]}` for the points of a reused combo entry, by the record that collected each (a point names it in
+    `reused_from`; a combo reused whole falls back to the entry's own), so a mixed-source combo reused whole is never
+    credited to the one record that republished it."""
+    out = {}
+    for cid, g in sorted((ent.get("points") or {}).items()):
+        if (is_not_requested(g) or is_omitted(g)) and not g.get("reused_from"):
+            continue  # uncovered: no collecting job
+        out.setdefault(g.get("reused_from") or ent["reused_from"], []).append(cid)
+    return out
+
+
+def reused_deck(reuse, combo, deck, origins=None):
     """The deck a reused combo ran: the reused record's own committed snapshot deck, copied forward unchanged.
 
     `deck` is what the current generator builds for that combo; the two are compared so a generator change
     since that record ran is stated (a comment-only difference is recorded, a live-line difference refuses
     the record: the reused grades would then not be the grades this driver's deck produces).  The deck is the
     one the combo's own origin record committed, which differs from the record named by `--reuse` when that
-    record had itself reused the combo."""
-    origin = (reuse.get("origins") or {}).get(combo, reuse["record"])
-    ran = (SIM_DIR / SLUG / "netlist-snapshots" / origin / f"{combo}.spice").read_text()
-    live = sorted({ln for ln in difflib.unified_diff(ran.splitlines(), deck.splitlines(), lineterm="", n=0)
-                   if ln[:1] in "+-" and not ln.startswith(("+++", "---")) and not ln[1:].startswith("*")})
-    if live:
-        raise SystemExit(f"reused combo {combo}: the current generator builds a deck that differs from the one record "
-                         f"{origin} ran on non-comment lines: {live}")
-    return ran, deck == ran
+    record had itself reused the combo.
+
+    `origins` names every record whose grades of this combo are reused (a combo collected in part can hold grades of
+    several); each one's committed deck is compared, and the deck returned is the first one's."""
+    origins = origins or [(reuse.get("origins") or {}).get(combo, reuse["record"])]
+    ran = []
+    for origin in origins:
+        pth = SIM_DIR / SLUG / "netlist-snapshots" / origin / f"{combo}.spice"
+        text = pth.read_text()  # no committed deck for that combo: nothing is invented
+        live = sorted({ln for ln in difflib.unified_diff(text.splitlines(), deck.splitlines(), lineterm="", n=0)
+                       if ln[:1] in "+-" and not ln.startswith(("+++", "---")) and not ln[1:].startswith("*")})
+        if live:
+            raise SystemExit(f"reused combo {combo}: the deck compared with differs from the one record "
+                             f"{origin} ran on non-comment lines: {live}")
+        ran.append(text)
+    return ran[0], all(deck == t for t in ran)
 
 
 def sampling_block(combo, ent, wavevec):
@@ -1053,9 +1424,24 @@ def cmd_record(args):
                                 snap, cdir, evidence_store.manifest_path(SLUG, rid)))
     texts = run_dut(run_dir)  # the DUT this run submitted, for the decks the reused combos are compared with
     # every reused deck is checked before any snapshot file is published: a refusal must leave no orphan
-    # `netlist-snapshots/<rid>/` behind (append-only evidence path)
-    reused_decks = {combo: reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts))
-                    for combo, ent in res.items() if ent.get("reused_from")}
+    # `netlist-snapshots/<rid>/` behind (append-only evidence path).  A combo a targeted submission collected in
+    # part is checked too: the grades it reuses were earned on the deck that record committed.
+    # The deck compared is the one that produced the grades: the generator's for a combo reused whole, and for a combo
+    # collected in part the deck this run actually submitted (a different checkout may build a different one), which must exist.
+    reused_decks = {}
+    for combo, ent in res.items():
+        if not reuse or not (ent.get("reused_from") or ent.get("reused_points")):
+            continue
+        if ent.get("reused_from"):
+            reused_decks[combo] = reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts),
+                                              list(point_sources(ent)))
+            continue
+        nl = run_dir / combo / "netlist.spice"
+        if not nl.is_file():
+            raise SystemExit(f"combo {combo} reuses {len(ent['reused_points'])} grade(s) but this run kept no submitted deck "
+                             f"({nl}) to check them against: nothing is written")
+        reused_decks[combo] = reused_deck(reuse, combo, sim_common.scrub(nl.read_text(), run_dir, REPO_ROOT),
+                                          sorted(set(ent["reused_points"].values())))
     snap.mkdir()
     cdir.mkdir(parents=True)
     reused_combos, decks_identical = [], {}
@@ -1069,8 +1455,11 @@ def cmd_record(args):
             text, decks_identical[combo] = reused_decks[combo]
             (snap / f"{combo}.spice").write_text(text)
             continue
+        own = collected_points(ent)
+        if ent.get("reused_points"):
+            decks_identical[combo] = reused_decks[combo][1]
         (cdir / combo).mkdir()
-        for cid, g in ent["points"].items():
+        for cid, g in own.items():
             parts = [f"corner {cid}  combo {combo}  verdict-input status={g['status']}"]
             if "m" in g:
                 parts.append("graded: " + "; ".join(f"{k}={v:.6g}" for k, v in g["m"].items()) + f"  fails={g['fails']}")
@@ -1101,13 +1490,46 @@ def cmd_record(args):
             "failing": {c: {"status": g["status"], "nonphysical": nonphysical(g.get("m")), "fails": g.get("fails"),
                             **({k: g["m"][k] for k in ("ptat", "ctat", "na", "nb", "isup")} if "m" in g else {"reason": g.get("reason")})}
                         for c, g in sorted(bad.items())},
-            "ungraded": {c: {"status": g["status"], "reason": g.get("reason")} for c, g in sorted(unbad.items())},
+            "ungraded": {c: {"status": g["status"], "reason": g.get("reason"), **({"waveform_end": g["end"]} if g.get("end") else {})}
+                         for c, g in sorted(unbad.items())},
             "points": {c: graded_point(g) for c, g in sorted(pts.items())},
             "fleet": {k: remote.get(k) for k in ("job_id", "instance_type", "lifecycle", "runner_klt_version", "client_klt_version", "elapsed_seconds")},
             "ngspice_engine_version": ent["report"]["environment"].get("engine_version"),
         }
         if ent.get("reused_from"):
             summary[combo]["reused_from"] = ent["reused_from"]
+            srcs = point_sources(ent)
+            if len(srcs) > 1 or (srcs and set(srcs) != {ent["reused_from"]}):  # grades of several records, or of one that is not the republished record: each one's own fleet job, not the republishing record's alone
+                summary[combo]["reused_by_origin"] = srcs
+                summary[combo]["fleet_by_origin"] = {
+                    o: (((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("fleet") or {}) for o in srcs}
+                summary[combo]["engine_by_origin"] = {
+                    o: ((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("ngspice_engine_version") for o in srcs}
+                if len(srcs) == 1:  # the one job that collected every inherited grade is the combo's job, not the republished record's (it may be an empty retry)
+                    (only,) = srcs
+                    summary[combo]["fleet"] = summary[combo]["fleet_by_origin"][only]
+                    summary[combo]["ngspice_engine_version"] = summary[combo]["engine_by_origin"][only]
+        asked = None if ent.get("reused_from") else requested_corners(run_dir, combo)  # a wholly inherited combo has no request of this run to read
+        # a targeted submission: its request names the corners that ran for this record -- unless the whole combo was reused
+        # (no usable report), when nothing of this request ran and the fleet job above is the predecessor's, at its own coverage
+        if asked is not None and asked != set(pts) and not ent.get("reused_from"):
+            summary[combo]["targeted"] = {"requested": sorted(asked & set(pts)), "of": len(pts)}
+        if ent.get("reused_points"):
+            took = ent["reused_points"]
+            by_src = {}
+            for cid_, oid_ in sorted(took.items()):
+                by_src.setdefault(oid_, []).append(cid_)
+            summary[combo]["reused_points"] = {"reused_from": next(iter(by_src)), "n": len(took), "corners": sorted(took),
+                                               "collected": sorted(collected_points(ent)),
+                                               "requested": sorted(asked & set(pts)) if asked is not None else sorted(collected_points(ent))}
+            if len(by_src) > 1:  # grades of one combo taken from several records, each still named by the record that collected it
+                summary[combo]["reused_points"]["by_origin"] = by_src
+            # the jobs and engines behind the inherited grades are part of this record's evidence even though the combo's own
+            # job collected only its requested corners: each collecting record's own job for the combo, never the placeholder
+            summary[combo]["inherited_jobs"] = {"fleet_by_origin": {
+                o: (((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("fleet") or {}) for o in by_src},
+                "engine_by_origin": {
+                o: ((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("ngspice_engine_version") for o in by_src}}
         if wavevec.get(combo):
             summary[combo]["waveform_vectors"] = wavevec[combo]
             sampling[combo] = sampling_block(combo, ent, wavevec[combo])
@@ -1147,7 +1569,8 @@ def cmd_record(args):
         for cid, g in ent["points"].items():
             if g["status"] not in ("pass", "fail"):
                 ungraded_corners.append({"combo": combo, "corner": cid, "status": g["status"], "reason": g.get("reason"),
-                                          **({"reused_from": g["reused_from"]} if g.get("reused_from") else {})})
+                                          **({"reused_from": g["reused_from"]} if g.get("reused_from") else {}),
+                                          **({"waveform_end": g["end"]} if g.get("end") else {})})
             elif g["status"] == "fail":
                 other = [v for v in VARIANTS if f"{ent['scenario']}__{v}" != combo
                          and res[f"{ent['scenario']}__{v}"]["points"].get(cid, {}).get("status") == "pass"]
@@ -1161,14 +1584,16 @@ def cmd_record(args):
     # convention run_glitch_campaign.py uses for a class with nothing graded).
     staged = any(p.is_file() for p in cdir.rglob("*"))
     art_manifest, art_summary = evidence_store.store_or_exit(SLUG, rid, cdir) if staged else (None, None)
-    n_reused_pts = sum(len(res[c]["points"]) for c in reused_combos)
+    n_reused_pts = sum(sum(len(v) for v in point_sources(res[c]).values()) for c in reused_combos)
+    # a targeted submission collects part of a combo: the grid corners it did not request, taken from the reuse record
+    partial = {c: summary[c]["reused_points"] for c, s in summary.items() if s.get("reused_points")}
     reuse_block = None
     if reuse:
         # per origin record (the one that collected the grades, which is not always the record `--reuse` named):
         # its manifest, its runner-stamp statement, and how each of its combos' waveforms was exported
         by_origin = {}
-        for combo in reused_combos:
-            oid = reuse["origins"][combo]
+        for combo, oid in [*((c, o) for c in reused_combos for o in point_sources(res[c])),
+                           *((c, o) for c, t in partial.items() for o in point_origins(t))]:
             od = reuse["origin_docs"][oid]
             rp = od.get("pdk") or {}
             o = by_origin.setdefault(oid, {
@@ -1177,12 +1602,18 @@ def cmd_record(args):
                 "fleet_pdk": rp.get("fleet_pdk"), "fleet_pdk_jobs": rp.get("fleet_pdk_jobs"),
                 "fleet_pdk_reporting": rp.get("fleet_pdk_reporting"), "fleet_matches_pin": rp.get("fleet_matches_pin"),
                 "waveform_export": {}})
-            o["combos"].append(combo)
+            if combo in partial:
+                o.setdefault("point_combos", {})[combo] = point_origins(partial[combo])[oid]  # the combo ran here; these grades are the origin's
+            elif len(point_sources(res[combo])) > 1:
+                o.setdefault("point_combos", {})[combo] = point_sources(res[combo])[oid]  # reused whole, but collected by several records
+            else:
+                o["combos"].append(combo)
             o["waveform_export"][combo] = reused_export(od, combo)
         reuse_block = {
-            "record": reuse["record"], "combos": reused_combos, "n_points": n_reused_pts,
+            "record": reuse["record"], "combos": reused_combos, "n_points": n_reused_pts + sum(p["n"] for p in partial.values()),
+            "points": partial,
             "source": f"sim/{SLUG}/records/{reuse['record']}.json",
-            "fleet": {c: summary[c]["fleet"] for c in reused_combos},
+            "fleet": {c: summary[c].get("fleet_by_origin") or summary[c]["fleet"] for c in reused_combos},
             "by_origin": by_origin,
             "decks_identical_to_current_generator": decks_identical,
             # the reused jobs' runner stamps are those records' statement; their raw fleet reports are not re-read here
@@ -1190,6 +1621,12 @@ def cmd_record(args):
             "fleet_pdk_jobs": sum(o["fleet_pdk_jobs"] for o in by_origin.values()),
             "fleet_matches_pin": "match" if all(o["fleet_matches_pin"] == "match" for o in by_origin.values()) else "mismatch",
         }
+    # the combos a targeted submission collected (its request), and the grades it took from the reuse record
+    targeted = {c: s["targeted"]["requested"] for c, s in summary.items() if s["status"] == "ran" and s.get("targeted")}
+    # the ungraded corners whose waveform arrived but stopped before tstop: where and how each one ended
+    early_end = {c: {cid: g["end"] for cid, g in res[c]["points"].items() if g.get("end")}
+                 for c, s in summary.items() if s["status"] == "ran"}
+    early_end = {c: e for c, e in early_end.items() if e}
     rec = {
         "record_id": rid, "experiment": SLUG, "issue": 86, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git": git, "klt": klt_client, "backend": meta["klt_sim_backend_env"], "run_id": args.run_id,
@@ -1213,15 +1650,18 @@ def cmd_record(args):
                               # that returned none anywhere: absent evidence, kept apart from a full or a bounded export
                               "missing_waveforms": {c: m for c in requested if c in summary and summary[c]["status"] == "ran"
                                                     and (m := missing_waveforms(res[c]))},
-                              "no_waveform_returned": {c: len(res[c]["points"]) for c in requested if c in summary and summary[c]["status"] == "ran"
-                                                       and not res[c].get("wave_columns") and res[c]["points"]
-                                                       and len(missing_waveforms(res[c])) == len(res[c]["points"])},
-                              # every requested combo's gaps by cause (report omitted the corner / runner supplied no artifact /
-                              # the file failed to load) with the corner count the report carried
+                              "no_waveform_returned": {c: len(collected_points(res[c])) for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                       and not res[c].get("wave_columns") and collected_points(res[c])
+                                                       and len(missing_waveforms(res[c])) == len(collected_points(res[c]))},
+                              # every requested combo's gaps by cause (report omitted the corner / the submission never asked for it /
+                              # runner supplied no artifact / the file failed to load) with the corner count the report carried
                               "waveform_outcomes": {c: oc for c in requested if c in summary and summary[c]["status"] == "ran"
                                                     and (oc := outcome_counts(res[c]))},
                               # each trace's own columns (`combos` is their union over the corners)
                               "trace_columns": {c: trace_columns_of(res[c], v) for c, v in wavevec.items() if c in summary and summary[c]["status"] == "ran"},
+                              # a targeted submission's request, and the grades of that combo it took from the reuse record
+                              **({"targeted": targeted, "reused_points": partial} if targeted else {}),
+                              **({"early_end": early_end} if early_end else {}),
                               "sampling": sampling},
         "author": cr.default_author(),
         "dut": dut,
@@ -1250,15 +1690,19 @@ def cmd_record(args):
 
     prov_lines = render_provenance_lines(prov, pdk, klt_client, meta["klt_sim_backend_env"])
     if reuse_block:
-        stamps = "; ".join(f"`{o}` ({', '.join(d['combos'])}): runners stamped PDK `{d['fleet_pdk']}` as that record states "
+        stamps = "; ".join(f"`{o}` ({origin_combos(d)}): runners stamped PDK `{d['fleet_pdk']}` as that record states "
                            f"(verdict {d['fleet_matches_pin']} over its {d['fleet_pdk_jobs']} jobs, {d['fleet_pdk_reporting']} reporting)"
                            for o, d in reuse_block["by_origin"].items())
         prov_lines[0] = prov_lines[0].rstrip(".") + (f". The {len(reused_combos)} combo(s) whose grades this record reuses did not run "
                           f"for this record; per record that collected them -- {stamps}; those raw fleet reports are not re-read here")
+        if partial:
+            prov_lines[0] += (f". A further {sum(t['n'] for t in partial.values())} grade(s), of {', '.join(f'`{c}`' for c in partial)}, are those "
+                              "records' too: this record's targeted submission of each of those combos did not ask for those corners")
     this_run = [c for c, s in summary.items() if s["status"] == "ran" and not s.get("reused_from")]
     bounded = sorted(rec["bounded_waveforms"]["combos"])
     reuse_note = (f"; {len(reused_combos)} combo(s) did not run for this record and their grades are reused unchanged from "
                   f"{origin_list(reuse_block)} ({n_reused_pts} points, with those records' own fleet jobs and per-point evidence)") if reuse_block else ""
+    targeted_note = "".join("; " + targeted_clause(c, summary[c]) for c in targeted)
     bounded_note = (f"; {len(bounded)} combo(s) exported a bounded waveform artifact (`options.waveform_vectors`: the saved set, "
                     "the solver settings and the grading windows are unchanged)") if bounded else ""
     L = [f"# Record {rid}", "",
@@ -1270,7 +1714,7 @@ def cmd_record(args):
          f"- **Repo state**: `{git['sha']}` on `{git['branch']}` (working tree {'DIRTY' if git['dirty'] else 'clean'} at run time)"
          + "".join(f"; resumed {r['started_utc']} at `{r['git']['sha']}` (working tree {'DIRTY' if r['git']['dirty'] else 'clean'})" for r in meta.get("resumes", [])),
          f"- **Coverage**: {10 - len(not_run)} of 10 (scenario, variant) combos ran" + (f"; NOT-RUN (no collected result: refused, or launched and not collected): {', '.join(not_run)}. This record is PARTIAL and does not by itself complete issue #86" if not_run else "")
-         + reuse_note + bounded_note
+         + reuse_note + targeted_note + bounded_note
          + (f"; {n_ungraded} corner(s) have no usable waveform (ungraded), so the measurements are incomplete and this record is PARTIAL" if n_ungraded else ""),
          "- **Corner matrix run**: process tt, ss, ff, sf, fs x -40/27/125 C x 2.97/3.30/3.63 V = 45 points per (scenario, variant); a combo with no collected result is listed as NOT-RUN below, never substituted locally",
          "- **Statistical convention**: N/A (corner-matrix check)",
@@ -1290,14 +1734,17 @@ def cmd_record(args):
                            f"{'non-physical' if d['nonphysical'] else 'physical-but-out-of-window'}")
                           if "ptat" in d else f"`{c}`: {d['status']} -- {d.get('reason')}" for c, d in s["failing"].items()) or "none"
             if s["ungraded"]:
-                f += "; ungraded: " + ", ".join(f"`{c}`" for c in s["ungraded"])
+                f += "; ungraded: " + ", ".join(f"`{c}` ({d['status']}: {str(d['reason']).replace('|', '/')})" for c, d in s["ungraded"].items())
             tag = (f"; grades reused from `{s['reused_from']}`" if s.get("reused_from") else "")
+            if s.get("reused_points"):
+                tag += (f"; {s['reused_points']['n']} grades reused from {took_text(s['reused_points'])} "
+                        f"(targeted submission of {len(s['targeted']['requested'])} corner(s))")
             tag += "; bounded waveform artifact" if s.get("waveform_vectors") else ""
             L.append(f"| {combo} | {s['n_pass']}/{s['n_points']} PASS{tag} | {f} |")
-    jobs = ", ".join(f"{c}={summary[c]['fleet']['job_id']}" for c in summary if summary[c]["status"] == "ran")
+    jobs = ", ".join(job_of(summary, c) for c in summary if summary[c]["status"] == "ran")
     if reuse_block:
         jobs += (f" -- of which {len(reused_combos)} are the jobs of reused record(s) {origin_list(reuse_block)}; "
-                 f"this record's own jobs: " + ", ".join(f"{c}={summary[c]['fleet']['job_id']}" for c in this_run))
+                 f"this record's own jobs: " + ", ".join(job_of(summary, c) for c in this_run))
     L += ["", "Fleet jobs (`environment.remote`): " + jobs, ""]
     L += sampling_lines(rec["bounded_waveforms"], reuse_block)
     L += ["## Physical-branch stability (all 45 points, passing variants only)", ""]
@@ -1350,16 +1797,7 @@ def cmd_record(args):
     L += ["## Links", "", f"- driver: `sim/{SLUG}/run_solver_sweep.py`; json twin `records/{rid}.json`; netlists `netlist-snapshots/{rid}/`",
           (f"- per-point logs are in the fleet artifact store as `<scenario>__<variant>/<corner>.log`: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-point logs were produced (every combo was refused), so this record has no artifact manifest"),
-          (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`; columns per combo, the union over its corners -- "
-           f"`bounded_waveforms.trace_columns` in the `.json` twin and the sampling section give each corner's own: "
-           + "; ".join(f"`{c}`: time, {', '.join(v)}" for c, v in sorted(rec["bounded_waveforms"]["combos"].items()))
-           + f"; every row where a loop node moved "
-           f">= 1 mV or the supply current >= 1 uA, else every 1 us, thinned to at most {TRACE_MAX_ROWS:,} rows) are in the same store, under the same manifest"
-           + ("".join(f"; {n}" for n in unbounded_notes(rec["bounded_waveforms"])))
-           if bounded else
-           ("- a bounded waveform artifact was requested but " + "; ".join(unbounded_notes(rec["bounded_waveforms"])) + "; no trace was staged for them"
-            if unbounded_notes(rec["bounded_waveforms"])
-            else "- no bounded waveform artifact was requested for this record's own jobs")),
+          trace_links(rec["bounded_waveforms"], bounded),
           (f"- reused record `{reuse['record']}`: `{rec['links']['reused_record']}`; the records that collected its reused combos are {origin_list(reuse_block)}: decks under "
            + ", ".join(f"`{d}`" for d in rec['links']['reused_netlist_snapshots']) + ", per-point evidence under "
            + ", ".join(f"`{m}`" for m in rec['links']['reused_artifact_manifests'])
@@ -1372,10 +1810,75 @@ def cmd_record(args):
           + (f"; {len(reused_combos)} of those combos are the superseded record's own grades, reused unchanged and marked `reused_from` in the `.json` twin, and {len(this_run)} ran for this record"
              if reuse_block and args.supersedes == reuse['record'] else
              (f"; {len(reused_combos)} combo(s) are the grades of `{reuse['record']}`, reused unchanged and marked `reused_from` in the `.json` twin"
-              if reuse_block else ""))]
+              if reuse_block else ""))
+          + "".join(f"; in `{c}` only {len(t['collected'])} corner(s) ran for this record and the other {t['n']} grades are the superseded "
+                        "record's own, marked `reused_from` per point in the `.json` twin"
+                        for c, t in partial.items() if args.supersedes and t["reused_from"] == args.supersedes)]
     (rec_dir / "records" / f"{rid}.md").write_text("\n".join(L) + "\n")
     print(rid)
     return 0
+
+
+def trace_links(bounded, combos):
+    """The Links sentence for the change-triggered traces: the bounded combos that staged one, with their columns.  A bounded combo
+    whose collected corners are all ungraded staged none, which is said rather than left to the manifest to imply."""
+    notes = "".join(f"; {n}" for n in unbounded_notes(bounded))
+    traced = [c for c in combos if bounded["trace_columns"].get(c)]
+    if not combos:
+        if not unbounded_notes(bounded):
+            return "- no bounded waveform artifact was requested for this record's own jobs"
+        return "- a bounded waveform artifact was requested but " + "; ".join(unbounded_notes(bounded)) + "; no trace was staged for them"
+    if not traced:
+        return (f"- {', '.join(f'`{c}`' for c in combos)} returned a bounded waveform artifact but staged no trace: every corner this run "
+                "collected in it is ungraded (see Bounded waveform artifacts and sampling)" + notes)
+    none = "".join(f"; no trace was staged for `{c}`, whose collected corners are all ungraded" for c in combos if c not in traced)
+    return (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`; columns per combo, the union over its "
+            "corners -- `bounded_waveforms.trace_columns` in the `.json` twin and the sampling section give each corner's own: "
+            + "; ".join(f"`{c}`: time, {', '.join(bounded['combos'][c])}" for c in traced)
+            + f"; every row where a loop node moved >= 1 mV or the supply current >= 1 uA, else every 1 us, thinned to at most {TRACE_MAX_ROWS:,} rows) "
+            "are in the same store, under the same manifest" + none + notes)
+
+
+def point_origins(took):
+    """`{record: [corners]}` for the grades a targeted submission took: one record when they share one, else each record's own."""
+    return took.get("by_origin") or {took["reused_from"]: took["corners"]}
+
+
+def took_text(took):
+    return ", ".join(f"`{o}`" for o in point_origins(took))
+
+
+def origin_combos(origin):
+    """An origin record's reused combos for the PDK line: those reused whole by name, and those a targeted submission
+    collected in part by name with how many of that combo's grades are the origin's."""
+    return ", ".join([*origin["combos"], *(f"{c} ({len(cs)} of its 45 grades)" for c, cs in origin.get("point_combos", {}).items())])
+
+
+def targeted_clause(combo, s):
+    """The Coverage clause for a combo a targeted submission collected: the corners its request asked for, and where the
+    grades of the rest of the grid come from -- the reuse record where it holds them, else nowhere (then they are ungraded)."""
+    req = s["targeted"]["requested"]
+    head = (f"`{combo}` ran for this record as a targeted submission of {len(req)} corner(s) of its {s['targeted']['of']} "
+            f"({', '.join(f'`{c}`' for c in req)}); of its other {s['targeted']['of'] - len(req)} corner(s)")
+    took = s.get("reused_points")
+    return f"{head}, {took['n']} grade(s) are reused unchanged from {took_text(took)}" if took else f"{head}, none is reused"
+
+
+def job_of(summary, combo):
+    """`combo=job` for the fleet-jobs line, a targeted submission's job saying how many of the combo's corners it requested."""
+    s = summary[combo]
+    text = f"{combo}={s['fleet']['job_id']}"
+    if s.get("fleet_by_origin"):  # reused whole from several records: the jobs that collected the grades, with their own coverage
+        text = f"{combo}=" + " + ".join(f"{(f or {}).get('job_id')} (`{o}`: {len(s['reused_by_origin'][o])} corner(s))"
+                                       for o, f in s["fleet_by_origin"].items())
+    if s.get("targeted"):
+        text += f" (targeted: {len(s['targeted']['requested'])} of {s['n_points']} corner(s) requested)"
+    ij, rp = s.get("inherited_jobs") or {}, s.get("reused_points") or {}
+    if ij.get("fleet_by_origin"):  # a partial combo: the new job above collected only its requested corners; the rest are inherited
+        by = rp.get("by_origin") or {rp["reused_from"]: rp["corners"]}
+        text += "; inherited from " + " + ".join(f"{(f or {}).get('job_id')} (`{o}`: {len(by[o])} corner(s))"
+                                                 for o, f in ij["fleet_by_origin"].items())
+    return text
 
 
 def origin_list(reuse_block):
@@ -1434,8 +1937,27 @@ def sampling_lines(bounded, reuse_block):
                if differ else "- every graded corner's trace carries all of those columns"), ""]
         o = (bounded.get("waveform_outcomes") or {}).get(combo) or {}
         for sent in outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of"),
-                              o.get("unavailable", ()), o.get("unattributed", ())):
+                                      o.get("unavailable", ()), o.get("unattributed", ()), o.get("not_requested", ())):
             L += [f"- no trace staged for {sent}", ""]
+        took = (bounded.get("reused_points") or {}).get(combo)
+        if took:
+            n_grid = len(list(grid()))
+            asked_ = took.get("requested", took["collected"])
+            n_gap = n_grid - len(asked_) - took['n']
+            n_short = len(asked_) - len(took['collected'])
+            L += [f"- a targeted submission: this run requested {len(asked_)} of the {n_grid} corners "
+                  f"({', '.join(f'`{c}`' for c in asked_)}); {took['n']} other grade(s) are reused unchanged from "
+                  f"{took_text(took)} and are neither collected nor traced here (see Coverage)"
+                  + (f"; {n_short} requested corner(s) came back with no row and are ungraded, credited to no job" if n_short else "")
+                  + (f"; the remaining {n_gap} corner(s) are covered by no job" if n_gap else ""), ""]
+        for cid, end in sorted((bounded.get("early_end") or {}).get(combo, {}).items()):
+            last = end["last"]
+            dt_note = (f"smallest timestep {end['min_dt']:.3g} s at {end['min_dt_at']:.6g} s" if end.get("min_dt") is not None
+                       else "no timestep: fewer than two rows")
+            L += [f"- `{cid}` ended early: its waveform stops at {end['t_end']:.6g} s of {TSTOP:.6g} s ({end['n_rows']} rows, "
+                  f"{dt_note}); last sample ptat {last['ptat']:.6g} V, ctat {last['ctat']:.6g} V, "
+                  f"na {last['na']:.6g} V, nb {last['nb']:.6g} V, isup {last['isup']:.6g} A, bias_ok {last['bias_ok']:.6g} V; "
+                  "ungraded, and no trace is staged for it", ""]
         L += [
               "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) | isup after EN release: min / max (A), fraction <= 0 |",
               "|---|---|---:|---:|---:|---|---|---|---|---|"]
@@ -1474,6 +1996,11 @@ def main():
                    help="export only these ngspice vectors as each corner's waveform artifact (options.waveform_vectors; "
                         f"the flag alone selects {','.join(DEFAULT_WAVEFORM_VECTORS)}). Bounds the artifact of a corner whose full "
                         "rawfile is too large to convert; the saved set, the simulation and the grading are unchanged")
+    r.add_argument("--corner", action="append", metavar="CORNER-ID",
+                   help="submit only this corner of the grid (repeatable, e.g. ff_-40c_2.97v): a targeted fleet re-run of the corners a "
+                        "45-point job could not grade, with the deck, the solver settings and the grading unchanged. A submission declares a "
+                        "cross product of axis unions, so several listed corners can bring unlisted ones along; they run as well. Record the "
+                        "run with `record --reuse`: every grid corner it did not request comes from that record, marked reused_from")
     sim_common.add_capacity_wait_arg(r)
     r.set_defaults(fn=cmd_run)
     p = sub.add_parser("probe")
