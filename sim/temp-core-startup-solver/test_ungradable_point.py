@@ -239,6 +239,14 @@ class WaveShapeTest(unittest.TestCase):
         self.assertEqual(g["one_ms_earlier"], {"ptat": 1.4, "ctat": 0.66, "na": 0.66, "nb": 0.66, "isup": 7e-06, "bias_ok": 3.3})
         self.assertEqual(g["shape"]["n_rows"], 25)
 
+    def test_a_bounded_combo_that_was_not_collected_stages_no_trace_and_no_sampling(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            uncollected = {"report": None, "points": {}, "refusal": {"code": "batch_job_interrupted"}}
+            rss.store_traces(Path(tmp), "en-delayed__trtol7", uncollected, list(rss.DEFAULT_WAVEFORM_VECTORS), Path(tmp))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.assertEqual(rss.sampling_block("en-delayed__trtol7", uncollected, list(rss.DEFAULT_WAVEFORM_VECTORS)), {})
+
 
 def _wave_file(doc):
     f = Path(tempfile.mkdtemp()) / "w.json"

@@ -764,7 +764,7 @@ def store_traces(cdir, combo, ent, wavevec, run_dir):
     pattern the record states can be looked at: change-triggered (every row where a loop node moved by >= 1 mV or the
     supply current by >= 1 uA, every 1 us otherwise, first and last always), then thinned to `TRACE_MAX_ROWS` rows by
     a uniform stride when the chatter keeps more -- a view of the pattern, not a re-grading input."""
-    if not wavevec:
+    if not wavevec or ent.get("report") is None:  # a combo this run submitted but did not collect stages no trace
         return
     th = {"v(ptat)": 1e-3, "v(ctat)": 1e-3, "v(xdut.na)": 1e-3, "v(xdut.nb)": 1e-3, "i(bvdd)": 1e-6}
     for c in ent["report"]["corners"]:
@@ -971,7 +971,7 @@ def cmd_record(args):
     prov_lines = render_provenance_lines(prov, pdk, klt_client, meta["klt_sim_backend_env"])
     if reuse_block:
         rf = reuse_block
-        prov_lines[0] += (f". The {len(reused_combos)} combo(s) whose grades this record reuses from `{rf['record']}` "
+        prov_lines[0] = prov_lines[0].rstrip(".") + (f". The {len(reused_combos)} combo(s) whose grades this record reuses from `{rf['record']}` "
                           f"({', '.join(reused_combos)}) did not run for this record: their runners stamped PDK `{rf['fleet_pdk']}` "
                           f"as that record states (verdict {rf['fleet_matches_pin']} over its {rf['fleet_pdk_jobs']} jobs); "
                           f"those raw fleet reports are not re-read here")
