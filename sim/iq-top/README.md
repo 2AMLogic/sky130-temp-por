@@ -212,6 +212,40 @@ python3 sim/iq-top/run_iq_sensitivity.py run --run-id ID --retry-failed --varian
 python3 sim/iq-top/run_iq_sensitivity.py record --run-id ID
 ```
 
+### Re-collecting a finished campaign and grading an unconverted rawfile (issue #679)
+
+klt skips the JSON conversion of a `waveform.raw` over
+`options.waveform_max_bytes` (1 GiB) and keeps the rawfile
+(`waveform_too_large`). Such a corner has no `waveform.raw.json`, so `record`
+used to fall back to its `nonconverged` unknown while the runner had passed.
+`iq_checker.grade_raw` now streams that rawfile once with bounded memory and
+hands `grade` the first points, the settling windows and the last point, so
+every status-bearing number comes from the samples the JSON would have carried
+(`onset` is read from the whole timeline in a second pass over the
+trailing-out-of-bounds nodes). A point graded this way carries
+`graded_from: rawfile-stream` with the rawfile's sha256, size and point count;
+the rawfiles themselves are not stored. On an assembled run the recorder also
+grades every corner klt did convert from its rawfile and records whether the
+two grades are identical (`recovery.raw_equivalence`); a streamed grade is kept
+per rawfile under `<split>/iq-total/grade-cache/`, keyed by the file's path,
+size and mtime, the grading inputs and the grading modules' bytes.
+
+```sh
+# Re-collect a finished split campaign's fleet jobs (klt sim --attach; nothing is submitted):
+python3 sim/iq-top/run_iq_sensitivity.py assemble --run-id ID \
+  --from-record sim/iq-top/records/RECORD.json
+# Add splits from sibling run directories of the same campaign (a resubmitted split by its own job id,
+# a refused attempt by its klt.stderr); --variant / --process select, --jobs 1 attaches one at a time:
+python3 sim/iq-top/run_iq_sensitivity.py assemble --run-id ID --add --jobs 1 --from-run sim/build/iq-top/sensitivity/SIBLING
+python3 sim/iq-top/run_iq_sensitivity.py record --run-id ID --supersedes RECORD
+```
+
+Every saved deck and request is checked against the campaign's recorded sha256
+values before anything is downloaded. A split already in the run directory with
+a usable report is refused; one whose attach died is re-collected and its dead
+attempt is archived as `attemptN/`. Pass the fresh `--variant` names to
+`record`: a record's `variants` list also names the control columns it joined.
+
 ## Current-DUT integration-method comparison (issue #619)
 
 The predeclared pair is `baseline` (Gear) and `trap50` (trapezoidal), both at
