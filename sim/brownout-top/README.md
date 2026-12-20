@@ -346,7 +346,8 @@ verified before it is submitted, and a failed check refuses the submit:
 `run.json`, every launch-ledger event and the record's `deck_source` block
 name the deck source, and a run never mixes sources. `restore` rebuilds a
 lost job directory from the snapshot (still hash-checked against the ledger)
-without netlisting, so a frozen-deck run is resumable on a host that has no
+without netlisting, and the frozen `run` submit (including `run --retry-failed`)
+resolves no PDK either, so a frozen-deck run is resumable on a host that has no
 PDK. The record's **Decks (frozen)** bullet states how many of the run's jobs
 proved byte-identical to the predecessor's, and names the deck inputs of this
 tree that differ from the predecessor's simulation commit.

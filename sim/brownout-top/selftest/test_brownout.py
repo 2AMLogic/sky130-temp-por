@@ -1683,6 +1683,51 @@ class LaunchLedger(unittest.TestCase):
             rb.main([*argv, "--abandon", "klt-sim-none"])
         self.assertIn("absent from --job-inputs", str(cm.exception))
 
+    EMPTY_RECEIPT = {"schema_version": 1, "status": "error", "error": {"code": "batch_no_capacity", "message": "fleet full"}}
+
+    def _pilot(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        return r, next(j for j in rb.plan_jobs(MAN, r) if j["pilot"])
+
+    def test_restore_replaces_a_stale_empty_receipt_with_the_ledgers_fleet_job(self):
+        # host A kept the receipt of its capacity refusal; host B then launched the job and A's ledger carries the new id
+        r, pilot = self._pilot()
+        d = rb.job_dir(self.td / "r1", r, pilot)
+        d.mkdir(parents=True)
+        (d / "job.json").write_text(json.dumps(self.EMPTY_RECEIPT))
+        (d / "klt.stderr").write_text("fleet full")
+        base = {"tag": r["tag"], "job": pilot["job"], "submit_mode": "submit-only", "solver_variant": "reltol2e-4-klu"}
+        rb.ledger_append("r1", {**base, "event": "refused", "fleet_job_id": None, "receipt": self.EMPTY_RECEIPT, "refusal": {"code": "batch_no_capacity", "definitive": True}})
+        rb.ledger_append("r1", {**base, "event": "launched", "fleet_job_id": "klt-sim-b", "receipt": {"schema_version": 1, "status": "submitted", "job_id": "klt-sim-b"}})
+        key = rb.ledger_key(r["tag"], pilot["job"])
+        self.assertEqual([k for k, *_ in rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu")], [key])  # the receipt here is not the current launch's
+        rc, out = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-b")  # collect attaches to the verified fleet job
+        self.assertEqual(json.loads((d / "attempt1" / "job.json").read_text()), self.EMPTY_RECEIPT)  # the earlier attempt is kept, not overwritten
+        self.assertEqual(rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu"), [])  # and a second restore leaves it alone
+        self.assertEqual([str(p.parent.relative_to(self.td / "r1")) for p in rb.launched_receipts(self.td / "r1")], [key])
+
+    def test_adopt_replaces_an_empty_receipt_left_by_a_lost_launch_response(self):
+        r, pilot = self._pilot()
+        inputs, _ = self._fleet_inputs(self.td, [(r, pilot)])
+        fid = next(p.name for p in inputs.iterdir() if p.is_dir())
+        d = rb.job_dir(self.td / "r8", r, pilot)
+        d.mkdir(parents=True)
+        (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted"}))  # no job id: nobody could say whether the fleet took the job
+        rb.ledger_append("r8", {"event": "refused", "tag": r["tag"], "job": pilot["job"], "fleet_job_id": None, "submit_mode": "submit-only", "solver_variant": "reltol2e-4-klu",
+                                "receipt": {"schema_version": 1, "status": "submitted"}, "refusal": {"code": "batch_submit_failed", "message": "x", "definitive": False}})
+        key = rb.ledger_key(r["tag"], pilot["job"])
+        self.assertEqual(rb.pending_launches("r8", self.td / "r8"), [key])  # uncertain
+        sha = subprocess.run(["git", "-C", str(rb.REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        rc, out = self._main(["adopt", "--run-id", "r8", "--variant", "reltol2e-4-klu", "--job-inputs", str(inputs), "--source-sha", sha],
+                             tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertIn("adopted 1 fleet job(s), 0 abandoned, 0 left as they are", out)
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], fid)
+        self.assertEqual(json.loads((d / "attempt1" / "job.json").read_text()), {"schema_version": 1, "status": "submitted"})
+        self.assertEqual((rb.ledger_jobs("r8")[key]["uncertain"], rb.pending_launches("r8", self.td / "r8")), (False, [key]))  # now a known fleet job, collectable
+
     def test_adopt_takes_the_waveform_cap_from_the_jobs_own_request_and_refuses_any_other_difference(self):
         r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
         pilot = next(j for j in rb.plan_jobs(MAN, r) if j["pilot"])
@@ -2484,10 +2529,12 @@ class ReviewFixes(unittest.TestCase):
         rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_-40c", "refusal": {"code": "batch_submit_failed", "message": "x", "definitive": False}})
         rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_27c", "refusal": {"code": "batch_no_capacity", "message": "x", "definitive": True}})
         rb.ledger_append("r1", {**base, "event": "refused", "job": "control__ss_27c", "refusal": {"code": "batch_submit_failed", "message": "x", "definitive": False}})
-        rb.ledger_append("r1", {**base, "event": "launched", "job": "control__ss_27c", "fleet_job_id": "klt-sim-1"})  # a later launch settles it
+        rb.ledger_append("r1", {**base, "event": "launched", "job": "control__ss_27c", "fleet_job_id": "klt-sim-1"})  # another attempt's launch: says nothing about the lost one
         self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__ss_27c", "control/control__tt_-40c"])  # a fresh host: no job.json anywhere
         self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()},
-                         {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": False})
+                         {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": True})
+        rb.ledger_append("r1", {**base, "event": "abandoned", "job": "control__ss_27c", "fleet_job_id": "klt-sim-lost"})  # evidence about the fleet's own jobs settles it
+        self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()}["control/control__ss_27c"], False)
 
     def test_an_earlier_report_does_not_resolve_an_uncertain_submit(self):
         # two hosts: host A's retry lost the launch response (definitive=False); host B still holds the earlier report.json
@@ -2495,13 +2542,31 @@ class ReviewFixes(unittest.TestCase):
         base = {"tag": "control", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None}
         rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_-40c", "refusal": {"code": "batch_submit_failed", "message": "x", "definitive": False}})
         rb.ledger_append("r1", {**base, "event": "launched", "job": "control__tt_27c", "fleet_job_id": "klt-sim-2"})
-        for job in ("control__tt_-40c", "control__tt_27c"):
+        for job, fid in (("control__tt_-40c", "klt-sim-old"), ("control__tt_27c", "klt-sim-2")):
             (td / "r1" / "control" / job).mkdir(parents=True)
-            (td / "r1" / "control" / job / "report.json").write_text("{}")
-        # the uncertain attempt stays pending beside the stale report; a launched job whose report has arrived here is collected
+            (td / "r1" / "control" / job / "report.json").write_text(json.dumps({"corners": [], "environment": {"remote": {"job_id": fid}}}))
+        # the uncertain attempt stays pending beside the earlier report; a launched job whose own report has arrived here is collected
         self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__tt_-40c"])
+        # another attempt's definitive refusal (null fleet id too) establishes nothing about the lost one
         rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_-40c", "refusal": {"code": "batch_no_capacity", "message": "x", "definitive": True}})
-        self.assertEqual(rb.pending_launches("r1", td / "r1"), [])  # a later definitive refusal is the evidence that settles it
+        self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__tt_-40c"])
+        rb.ledger_append("r1", {**base, "event": "abandoned", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost"})  # the operator's evidence settles it
+        self.assertEqual(rb.pending_launches("r1", td / "r1"), [])
+
+    def test_a_report_of_an_earlier_fleet_job_does_not_collect_the_current_launch(self):
+        # host B retried an interrupted job as klt-sim-retry-1 (pending in the ledger); host A still holds the first attempt's report
+        td = self._ledger_here()
+        base = {"tag": "control", "job": "control__tt_-40c", "submit_mode": "submit-only", "receipt": None}
+        rb.ledger_append("r1", {**base, "event": "launched", "fleet_job_id": "klt-sim-b11319d6d5ee"})
+        rb.ledger_append("r1", {**base, "event": "launched", "fleet_job_id": "klt-sim-retry-1"})
+        d = td / "r1" / "control" / "control__tt_-40c"
+        d.mkdir(parents=True)
+        key = "control/control__tt_-40c"
+        for body in ({}, {"corners": []}, {"corners": [], "environment": {"remote": {"job_id": "klt-sim-b11319d6d5ee"}}}):
+            (d / "report.json").write_text(json.dumps(body))
+            self.assertEqual(rb.pending_launches("r1", td / "r1"), [key], body)  # empty or earlier-attempt reports collect nothing
+        (d / "report.json").write_text(json.dumps({"corners": [], "environment": {"remote": {"job_id": "klt-sim-retry-1"}}}))
+        self.assertEqual(rb.pending_launches("r1", td / "r1"), [])
 
     def test_adoption_refuses_a_variant_the_ledger_does_not_record(self):
         td = self._ledger_here()
