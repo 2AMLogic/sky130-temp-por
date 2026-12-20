@@ -606,7 +606,7 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
 
 
 def _runner_lib_clause(c: dict) -> str:
-    """How many of this record's fleet jobs reported a runner library hash equal to / different from their own client's / none."""
+    """Summarize per-job library hash matches, mismatches, and missing evidence."""
     n = c["jobs"]
     if n and c["matched"] == n:
         return "every job's runner library sha256 equals its client's (klt's `models_lib_comparison` per request is in the `.json` twin)"
