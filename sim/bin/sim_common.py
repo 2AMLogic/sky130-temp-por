@@ -1317,7 +1317,7 @@ def _klt_report_status(stdout: str) -> str:
 
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                    files: dict[str, str] | None = None, submit_only: bool = False) -> dict:
+                    files: dict[str, str] | None = None, submit_only: bool = False, before_launch=None) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
     An earlier attempt's report.json/klt.stderr is archived to attemptN/, never
@@ -1339,6 +1339,10 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     `?` when the object carries none, `NO-JSON` when stdout is not a JSON object
     (klt failed ahead of its report; the diagnostic is the saved `klt.stderr`).
     A `--submit-only` run adds `"job_id"` (None when the launch was refused).
+
+    `before_launch`, when given, is called once everything is on disk and immediately before klt runs: a caller that must record
+    "the fleet may now hold a job" does so there, so a local failure while preparing (full disk, bad input) proves nothing reached
+    the fleet.  An exception from it stops the submit before klt is invoked.
     """
     d.mkdir(parents=True, exist_ok=True)
     _archive_attempt(d)
@@ -1353,6 +1357,8 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     if submit_only:
         cmd.append("--submit-only")
     say(f"[submit] {submit_msg}")
+    if before_launch is not None:
+        before_launch()
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
     (d / "klt.stderr").write_text(p.stderr)
     if submit_only:

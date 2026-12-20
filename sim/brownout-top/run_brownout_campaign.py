@@ -472,19 +472,22 @@ def waveform_cap_of(man: dict, variant_key: str | None) -> int | None:
 
 
 def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None,
-               submit_only: bool = False, source: dict | None = None) -> dict:
+               submit_only: bool = False, source: dict | None = None, before_launch=None) -> dict:
     """Submit one declared job; klt waits out a fleet capacity refusal itself (``batch.capacity_wait_s``).
 
     An earlier attempt's report is archived (attemptN/), never overwritten or hidden.  With
     ``submit_only`` the job is only launched (``klt sim --submit-only``) and its receipt is kept as
     ``job.json``; ``collect`` attaches to it later, so the job can outlive this session.  ``source``
-    (``--decks-from``) submits a predecessor record's committed deck instead of ``head``'s.
+    (``--decks-from``) submits a predecessor record's committed deck instead of ``head``'s.  ``before_launch`` runs after the attempt's
+    inputs are archived and written and immediately before klt is called (see ``sim_common.submit_prepared``).
     """
     d = job_dir(run_dir, req, job)
+    extra = {"before_launch": before_launch} if before_launch is not None else {}
     res = sim_common.submit_prepared(
         d, deck_of(source, head, req, man, variant_key),
         build_job_request(job, req, man, "batch", capacity_wait_s, waveform_cap_of(man, variant_key)),
-        f"{job_label(job)}: {len(job['corners'])} points -> batch fleet" + (" (launch only)" if submit_only else ""), job_label(job), submit_only=submit_only)
+        f"{job_label(job)}: {len(job['corners'])} points -> batch fleet" + (" (launch only)" if submit_only else ""), job_label(job), submit_only=submit_only,
+        **extra)
     return {"tag": req["tag"], "job": job["job"], **res}
 
 
@@ -637,7 +640,7 @@ def ledger_jobs(run_id: str) -> dict:
             later = [e for e in s.get("refused", []) if e["seq"] > cur["seq"]]
             if later:
                 s["receipt_event"] = max(later, key=lambda e: e["seq"])
-        # a submit-only refusal that is not definitive (no job id, no pre-launch refusal code) leaves acceptance unknown: the fleet
+        # a refusal (either submit mode) that is not definitive (no job id, no pre-launch refusal code) leaves acceptance unknown: the fleet
         # may hold the job, so a retry from any host could launch it twice.  Each attempt is judged alone: a definitive refusal or a
         # launch of a LATER attempt says nothing about this one (both leave a null or another fleet id).  Only evidence about the
         # fleet's own jobs settles it: an adoption of a fleet job, or the abandonment of one the ledger had not yet seen when the
@@ -665,7 +668,7 @@ def ledger_jobs(run_id: str) -> dict:
                         and (began is None or up >= began) and (ended is None or up <= ended)):
                     return True
             return False
-        s["uncertain"] = any(e.get("submit_mode") == "submit-only" and not refusal_definitive(e.get("refusal") or {}) and not settled(e)
+        s["uncertain"] = any(not refusal_definitive(e.get("refusal") or {}) and not settled(e)
                              for e in s.get("refused", []))
         # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
         # batch_job_interrupted, after --reattach) or only the fleet's status (collect's job_status probe) records it
@@ -728,10 +731,11 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
           "netlist_sha256": sim_common.file_sha256(d / "netlist.spice"), "request_sha256": sim_common.file_sha256(d / "request.json"),
           "waveform_max_bytes": (request.get("options") or {}).get("waveform_max_bytes"), "launched_at": (body or {}).get("launched_at"),
           "receipt": body if (submit_only and body) else None,
-          # `definitive`: the fleet turned the submit away before any job existed.  A submit-only refusal that is not definitive
-          # leaves acceptance unknown and keeps its job pending across hosts (ledger_jobs' `uncertain`), so a restore cannot retry it.
+          # `definitive`: the fleet turned the submit away before any job existed, by the fleet's own evidence (a pre-launch refusal code), in
+          # either submit mode.  A refusal that is not definitive leaves acceptance unknown and keeps its job pending across hosts
+          # (ledger_jobs' `uncertain`), so a restore cannot retry it.
           "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300],
-                                         "definitive": refused_launch(d) if submit_only else True},
+                                         "definitive": refused_launch(d, "job.json" if submit_only else "report.json")},
           "collect": None if submit_only else {"state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
     if deck_source is not None:  # a run netlisted from this tree keeps the event shape every earlier ledger carries
         ev["deck_source"] = deck_source
@@ -1084,16 +1088,20 @@ def restore_cost_projections(run_id: str, run_dir: Path) -> list[str]:
     return copied
 
 
-def refused_launch(d: Path) -> bool:
-    """A ``--submit-only`` receipt of a launch the fleet refused: it names no job id and klt left its error envelope.
+def refused_launch(d: Path, receipt: str = "job.json") -> bool:
+    """A receipt of a launch the fleet refused: it names no job id and klt left its error envelope.
+
+    ``receipt`` is ``job.json`` for a ``--submit-only`` launch and ``report.json`` for a blocking one (whose fleet job id, when it
+    got one, is ``environment.remote.job_id``).  A blocking submit that timed out or returned nothing after the fleet took the job
+    has no envelope, or a generic one, and so is not read as refused.
 
     Nothing is running on the fleet for it, so a retry cannot launch it twice.  klt prints a refusal as
     its error envelope on stdout (an older klt) or on stderr beside an empty stdout (klt 0.10, once
     ``--wait-for-capacity`` has run out).  A receipt that names no job id and carries no envelope is of
     unknown standing -- klt may have died after the fleet took the job -- and is NOT read as refused.
     """
-    body = _receipt_body(d, "job.json")
-    if body is not None and body.get("job_id"):
+    body = _receipt_body(d, receipt)
+    if body is not None and (body.get("job_id") or ((body.get("environment") or {}).get("remote") or {}).get("job_id")):
         return False
     envs = []
     if body is not None and body.get("error"):
@@ -1130,8 +1138,13 @@ def pending_launches(run_id: str, run_dir: Path) -> list[str]:
     unrecorded = {str(d.relative_to(run_dir)) for d in unrecorded_launches(run_dir)}
     # a receipt that names no fleet job is a lost or refused submit; once the ledger resolves that attempt (an abandonment or an adoption
     # bound to it) the receipt is history, so the ledger alone decides and a retry may submit the job again
+    # A receipt of a job the ledger records as ended by Spot reclamation is history too: a failed retry that had archived the attempt's report
+    # leaves a restore to rebuild this receipt, and the documented path for that job is to submit it again.
+    def reclaimed(p: Path, k: str) -> bool:
+        gone = (standing.get(k) or {}).get("interrupted")
+        return bool(gone) and gone["fleet_job_id"] == (_receipt_body(p.parent, "job.json") or {}).get("job_id")
     pending = [k for p in launched_receipts(run_dir) for k in [str(p.parent.relative_to(run_dir))]
-               if not refused_launch(p.parent) and not (p.parent / "report.json").is_file()
+               if not refused_launch(p.parent) and not (p.parent / "report.json").is_file() and not reclaimed(p, k)
                and not (k in standing and k not in unrecorded and not (_receipt_body(p.parent, "job.json") or {}).get("job_id") and not standing[k]["uncertain"])]
     # An uncertain submit (the fleet may hold a job whose launch response was lost) is resolved only by a later adoption or
     # abandonment in the ledger, never by a report.json on disk or another attempt's refusal.  A launched job is collected only
@@ -1340,12 +1353,15 @@ def cmd_run(args) -> int:
         # is marked in flight: a rejection here proves nothing reached the fleet, so no marker may claim it might have
         deck_of(source, head, u[0], man, variant_key)
         build_job_request(u[1], u[0], man, "batch", args.wait_for_capacity, waveform_cap_of(man, variant_key))
-        # the attempt is persisted BEFORE the fleet is called: a write that fails here stops the submit, because a response lost after it
-        # could not be told from "never submitted" and a retry would launch the job twice
-        unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, None, gi, args.submit_only, source, began, attempt)
-        _inflight.add(d)
+        def mark_in_flight():
+            # the attempt is persisted immediately BEFORE the fleet is called, and only after every local input is prepared (the earlier
+            # attempt archived, the deck and request written): a failure while preparing proves nothing reached the fleet, so it leaves no
+            # marker.  A write that fails here stops the submit, because a response lost after it could not be told from "never submitted"
+            # and a retry would launch the job twice
+            unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, None, gi, args.submit_only, source, began, attempt)
+            _inflight.add(d)
         try:
-            res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only, source)
+            res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only, source, before_launch=mark_in_flight)
         finally:
             _inflight.discard(d)
         try:
@@ -1817,9 +1833,9 @@ def cmd_adopt(args) -> int:
         s = known.get(key) or {}
         if args.lost_attempt is not None:
             lost = [e for e in ledger_read(args.run_id) if e["seq"] == args.lost_attempt and e["event"] == "refused" and ledger_key(e["tag"], e.get("job")) == key
-                    and e.get("submit_mode") == "submit-only" and not refusal_definitive(e.get("refusal") or {})]
+                    and not refusal_definitive(e.get("refusal") or {})]
             if not lost:
-                raise SystemExit(f"{fid}: --lost-attempt {args.lost_attempt} is not an unresolved lost submit (a non-definitive submit-only refusal) of {key} in run {args.run_id}")
+                raise SystemExit(f"{fid}: --lost-attempt {args.lost_attempt} is not an unresolved lost submit (a non-definitive refusal) of {key} in run {args.run_id}")
             base.update({"attempt_seq": args.lost_attempt, "attempt_evidence": args.attempt_evidence})
         if fid in (args.abandon or []):
             if fid in s.get("abandoned", {}):
@@ -3373,7 +3389,7 @@ def main(argv: list[str]) -> int:
     a.add_argument("--abandon-reason", default="staged on the fleet but never launched; the client that staged it is gone")
     a.add_argument("--evidence", default="identity established from the job's uploaded inputs (netlist.cir + request.json read from its S3 prefix)")
     a.add_argument("--launched-at", help="launch time of the batch when index.json gives none")
-    a.add_argument("--lost-attempt", type=int, help="ledger seq of the lost submit (a non-definitive submit-only refusal) that every fleet job of this call -- adopted or "
+    a.add_argument("--lost-attempt", type=int, help="ledger seq of the lost submit (a non-definitive refusal) that every fleet job of this call -- adopted or "
                    "abandoned -- answers; without it a disposition never settles a lost attempt, which stays pending")
     a.add_argument("--attempt-evidence", help="with --lost-attempt: the record tying the fleet job to that submission attempt")
     add_decks_from_arg(a)

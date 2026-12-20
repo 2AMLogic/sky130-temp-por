@@ -820,7 +820,7 @@ class JobSplit(unittest.TestCase):
         j = next(x for x in rb.plan_jobs(MAN, r) if x["pilot"])
         seen = {}
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
             seen.update(request=request, netlist=netlist)
             return {"exit": 0, "status": "submitted", "job_id": "klt-sim-x"}
         head = "* head\n.options method=gear trtol=50\n"
@@ -837,17 +837,21 @@ class JobSplit(unittest.TestCase):
         """cmd_run with the fleet replaced by a recorder; ``reports`` maps job label -> report klt would have written."""
         calls = []
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
             jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
             calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
             d.mkdir(parents=True, exist_ok=True)
             (d / "netlist.spice").write_text(netlist)  # as submit_prepared writes them before klt runs
             (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+            if before_launch:
+                before_launch()  # as submit_prepared does once the inputs are on disk
             if submit_only:
                 (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid, "unit_count": len(request["corners"]["temperature_c"]) * len(request["corners"]["supply_v"]["vset"])}))
                 return {"exit": 0, "status": "submitted", "job_id": jid}
             if reports and done in reports:
                 (d / "report.json").write_text(json.dumps(reports[done]))
+            else:  # a blocking submit the fleet turned away at capacity: a definitive refusal, so a retry may submit again
+                (d / "report.json").write_text(json.dumps({"status": "error", "error": {"code": "batch_no_capacity", "message": "fleet full"}}))
             return {"exit": 0, "status": "pass"}
         with mock.patch.object(rb, "BUILD", Path(td)), mock.patch.object(rb, "HERE", Path(td) / "here"), mock.patch.object(rb, "source_state", return_value=self.GI), \
                 mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), mock.patch.object(rb.cr, "resolve_pdk"), \
@@ -1226,8 +1230,10 @@ class LaunchLedger(unittest.TestCase):
         self.assertTrue(all(s["pending"] and s["launches"][0] is s["receipt_event"] for s in jobs.values()))  # launched, not collected
 
     def test_a_refused_launch_is_a_refused_event_without_a_job_id(self):
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
             d.mkdir(parents=True, exist_ok=True)
+            if before_launch:
+                before_launch()
             (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "error", "error": {"code": "batch_no_capacity", "message": "fleet full"}}))
             return {"exit": 1, "status": "error", "job_id": None}
         stack, _ = self._patches(submit=mock.patch.object(rb.sim_common, "submit_prepared", side_effect=fake_submit),
@@ -2216,12 +2222,14 @@ class FrozenDecks(unittest.TestCase):
         """``cmd_run`` with the fleet replaced by a recorder; ``netlisted`` is what a (wrongly netlisted) live head would return."""
         calls = []
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
             jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
             calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
             d.mkdir(parents=True, exist_ok=True)
             (d / "netlist.spice").write_text(netlist)
             (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+            if before_launch:
+                before_launch()  # as submit_prepared does once the inputs are on disk
             if submit_only:
                 (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid, "unit_count": 3}))
                 return {"exit": 0, "status": "submitted", "job_id": jid}
@@ -2452,12 +2460,14 @@ class RefusedLaunchRetry(unittest.TestCase):
         self.refuse = True
         self.calls = []
 
-    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False):
+    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
         self.calls.append(done)
         d.mkdir(parents=True, exist_ok=True)
         rb.sim_common._archive_attempt(d)  # as submit_prepared does: an earlier attempt is archived, never overwritten
         (d / "netlist.spice").write_text(netlist)
         (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+        if before_launch:
+            before_launch()  # as submit_prepared does once the inputs are on disk
         jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
         if self.refuse:  # klt 0.10 after --wait-for-capacity runs out: nothing on stdout, the envelope on stderr
             (d / "klt.stderr").write_text(f"klt: batch job {jid} submitting to s3://bucket/jobs/{jid}\n" + self.ENVELOPE)
@@ -2540,13 +2550,15 @@ class RetryAfterInterruption(unittest.TestCase):
     setUp = RefusedLaunchRetry.setUp
     _main = RefusedLaunchRetry._main
 
-    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False):
+    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
         """``self.mode``: ``ok`` launches (``klt-sim-retry-N``), ``cap`` is a definitive capacity refusal, ``lost`` a lost launch response."""
-        self.calls.append(done)
         d.mkdir(parents=True, exist_ok=True)
         rb.sim_common._archive_attempt(d)
         (d / "netlist.spice").write_text(netlist)
         (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+        if before_launch:
+            before_launch()  # as submit_prepared does once the inputs are on disk
+        self.calls.append(done)  # the fleet is reached only now: a failed marker write above stops the submit
         if self.mode == "ok":
             jid = f"klt-sim-retry-{len(self.calls)}" if self.calls_before_run else "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
             (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid}))
@@ -2872,6 +2884,77 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.mode = "ok"
         self._retry()
         self.assertEqual(len(self.calls), 1)
+
+    # -- the real ``submit_prepared`` with only the ``klt`` subprocess faked: what a lost response and a full disk look like to the driver --
+    def _real_submit(self, klt):
+        """Route the driver's submits through the real ``submit_prepared``; ``klt(cmd)`` answers each ``klt sim`` call (and counts the fleet's)."""
+        real = rb.sim_common.submit_prepared
+        self._submit = lambda *a, **k: real(*a, **k)
+        return mock.patch.object(rb.sim_common.subprocess, "run", side_effect=lambda cmd, **kw: klt(cmd))
+
+    def _blocking_run(self, extra=()):
+        return self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--wait-for-capacity", "600", *extra])
+
+    def _lost_blocking_response(self, answer):
+        """A blocking pilot run whose every submit is accepted by the fleet and answered by ``answer`` (an exception to raise, or stdout, stderr)."""
+        accepted = []
+
+        def klt(cmd):
+            accepted.append(cmd)  # the fleet took the job whatever klt then says
+            if isinstance(answer, BaseException):
+                raise answer
+            return subprocess.CompletedProcess(cmd, 1, answer[0], answer[1])
+        with self._real_submit(klt):
+            self._blocking_run()
+            self.assertEqual(len(accepted), 3)
+            jobs = rb.ledger_jobs("r1")
+            self.assertEqual(sorted(k for k, j in jobs.items() if j["uncertain"]), sorted(jobs), "every accepted-then-lost blocking attempt stays uncertain")
+            with self.assertRaises(SystemExit):
+                self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--wait-for-capacity", "600"])
+            self.assertEqual(len(accepted), 3, "the retry submitted a job the fleet already holds")
+
+    def test_a_blocking_submit_that_timed_out_after_acceptance_is_not_submitted_again(self):
+        self._lost_blocking_response(subprocess.TimeoutExpired(["klt"], 4 * 3600))
+
+    def test_a_blocking_submit_answered_by_a_generic_failure_after_acceptance_is_not_submitted_again(self):
+        self._lost_blocking_response(("", self.LOST))
+
+    def test_a_blocking_capacity_refusal_is_definitive_and_the_retry_submits_again(self):
+        calls = []
+
+        def klt(cmd):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, "", self.ENVELOPE)
+        with self._real_submit(klt):
+            self._blocking_run()
+            self.assertEqual(len(calls), 3)
+            self.assertFalse(any(j["uncertain"] for j in rb.ledger_jobs("r1").values()))
+            self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--wait-for-capacity", "600"])
+            self.assertEqual(len(calls), 6)
+
+    def test_a_local_preparation_failure_leaves_no_attempt_and_the_original_run_submits_once(self):
+        fleet, full = [], [True]
+
+        def klt(cmd):
+            fleet.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"schema_version": 1, "status": "submitted", "job_id": f"klt-sim-real-{len(fleet)}"}), "")
+        write_text = Path.write_text
+
+        def flaky(self_, text, *a, **k):
+            if full[0] and self_.name == "request.json":
+                raise OSError(28, "No space left on device")
+            return write_text(self_, text, *a, **k)
+        argv = ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"]
+        with self._real_submit(klt), mock.patch.object(Path, "write_text", flaky):
+            self._main(argv)
+            self.assertEqual(fleet, [], "nothing may reach the fleet while the request cannot be written")
+            self.assertEqual(rb.ledger_read("r1"), [], "a proven pre-submit failure records no attempt")
+            self.assertEqual(list((self.td / "r1").glob(f"*/*/{rb.UNRECORDED_NAME}")), [])
+            full[0] = False  # storage recovers
+            self._main(argv[:5] + ["--retry-failed"] + argv[5:])
+        self.assertEqual(len(fleet), 3)
+        self.assertEqual(sorted(e["event"] for e in rb.ledger_read("r1")), ["launched"] * 3)
+        self.assertEqual(sorted(len(j["launches"]) for j in rb.ledger_jobs("r1").values()), [1, 1, 1])
 
     def test_a_lost_response_whose_answer_mark_and_ledger_both_failed_still_holds_the_retry(self):
         self._interrupted_pilot()
