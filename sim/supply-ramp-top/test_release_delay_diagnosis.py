@@ -178,6 +178,36 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(cmp["physicality"]["partial_coverage"], {first["id"]: first["coverage_problems"]})
         self.assertIn(first["id"], " ".join(rd.branch_statement(self.man, cmp)[1]))
 
+    def test_coverage_problems_check_the_start_of_the_window_with_a_sampling_tolerance(self):
+        full = {n: [0.0, 1.0, 2.0] for n in rd.rc.PHYS_NODES}
+        full["time"] = [0.0, 1e-3, 15.00726e-3]
+        late = {**full, "time": [1e-3, 8e-3, 15.00726e-3]}  # same stop time, first pulse hidden
+        self.assertIn("starts at", " ".join(rd.coverage_problems(late, 15.00726e-3, 0.0, 1e-6)))
+        self.assertEqual(rd.coverage_problems({**full, "time": [5e-7, 1e-3, 15.00726e-3]}, 15.00726e-3, 0.0, 1e-6), [])  # within one step
+        self.assertIn("starts at", " ".join(rd.coverage_problems(late, 15.00726e-3)))  # default window starts at zero
+
+    def test_unknown_physicality_is_unknown_in_json_tables_and_counts_but_a_seen_violation_stays_one(self):
+        self.assertIsNone(rd.physical_state(True, True))
+        self.assertTrue(rd.physical_state(True, False))
+        self.assertFalse(rd.physical_state(False, True))  # an observed violation survives a partial trace
+        self.assertIn("unknown", rd.phys_label(True, ["trace ends at 8 ms"]))
+        self.assertNotIn("NONPHYSICAL", rd.phys_label(True, ["trace ends at 8 ms"]))
+        self.assertTrue(rd.phys_label(False, ["x"]).startswith("NONPHYSICAL"))
+        cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})
+        for c in cases:
+            c["coverage_problems"] = ["saved vectors missing: v(ptat)"]
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        rows = [r for e in cmp["solver"].values() for r in e["variants"].values() if r["measured"]]
+        self.assertTrue(rows)
+        for r in rows:
+            self.assertIsNone(r["physical"])
+            self.assertIsNotNone(r["raw_release_delay_s"] if r["release_delay_s"] is None else r["release_delay_s"])
+        ph = cmp["physicality"]
+        self.assertTrue(ph["physical_unknown"])
+        self.assertFalse(set(ph["physical_unknown"]) & set(ph["physical_unqualified"]))
+        text = " ".join(rd.branch_statement(self.man, cmp)[1])
+        self.assertIn("unknown physicality", text)
+
     def test_a_measured_zero_delay_is_kept_and_its_zero_denominator_ratios_are_undefined(self):
         delays = self.engine_following()
         delays["reproduce__new__ng47__base"] = 0.0

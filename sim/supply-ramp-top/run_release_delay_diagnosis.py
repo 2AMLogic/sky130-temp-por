@@ -456,20 +456,57 @@ def corner_observed(rep: dict) -> dict:
     return out
 
 
-def requested_tstop(man: dict) -> float | None:
-    """The stop time the archived request asked for (args are ``tstep tstop tstart tmax``); None when it cannot be read."""
-    try:
-        return float(frozen_request(man)["analysis"]["args"].split()[1])
-    except (KeyError, IndexError, ValueError, TypeError, SystemExit):
+def physical_state(ok, partial: bool):
+    """True / False / None for one cell's physicality: a violation seen in what was saved stays False even on a partial trace;
+    a pass on a partial trace is unknown (None) because the missing vectors or samples could hide a violation."""
+    if ok is None:
         return None
+    return False if not ok else (None if partial else True)
 
 
-def coverage_problems(w: dict, tstop: float | None) -> list[str]:
+def phys_label(ok, coverage) -> str:
+    st = physical_state(ok, bool(coverage))
+    return {True: "ok", False: "NONPHYSICAL" + (" (partial coverage)" if coverage else ""), None: "unknown (partial coverage)"}[st]
+
+
+def solver_physical(ck: dict, c: dict | None):
+    return physical_state((ck.get("physical") or {}).get("ok"), bool((c or {}).get("coverage_problems")))
+
+
+def requested_window(man: dict) -> tuple[float | None, float | None, float]:
+    """``(tstep, tstop, tstart)`` the archived request asked for (args are ``tstep tstop tstart tmax``).
+
+    ``tstop`` is None when it cannot be read; an absent ``tstart`` is ngspice's default, 0.  ``tstep`` is None when unreadable.
+    """
+    try:
+        parts = frozen_request(man)["analysis"]["args"].split()
+        tstop = float(parts[1])
+    except (KeyError, IndexError, ValueError, TypeError, SystemExit):
+        return None, None, 0.0
+    try:
+        tstep = float(parts[0])
+    except ValueError:
+        tstep = None
+    try:
+        tstart = float(parts[2]) if len(parts) > 2 else 0.0
+    except ValueError:
+        tstart = 0.0
+    return tstep, tstop, tstart
+
+
+def requested_tstop(man: dict) -> float | None:
+    """The stop time the archived request asked for; None when it cannot be read."""
+    return requested_window(man)[1]
+
+
+def coverage_problems(w: dict, tstop: float | None, tstart: float = 0.0, tstep: float | None = None) -> list[str]:
     """What the saved waveform lacks for physicality, single-release and full-waveform grading.
 
     Every node the checker grades for physicality must have been saved (a missing one makes ``physical`` unreliable: it can
-    only look at the vectors present), and the trace must reach the requested stop time (a short trace can miss a later
-    reassertion).  Measurements taken from what is present stay recorded; the case just does not qualify for those uses.
+    only look at the vectors present), and the trace must span the requested window at BOTH ends: a short trace can miss a
+    later reassertion, and one that starts late can miss the first transition (a late-starting trace would otherwise count as
+    a single-release run).  The start is allowed one sampling step of slack (never less than the end's relative tolerance).
+    Measurements taken from what is present stay recorded; the case just does not qualify for those uses.
     """
     out = []
     missing = [n for n in rc.PHYS_NODES if n not in w]
@@ -478,8 +515,15 @@ def coverage_problems(w: dict, tstop: float | None) -> list[str]:
     t = w.get("time") or []
     if tstop is None:
         out.append("requested analysis window unknown")
-    elif not t or t[-1] < tstop * (1 - 1e-6):
-        out.append(f"trace ends at {t[-1] * 1e3 if t else 0:.6g} ms, short of the requested {tstop * 1e3:.6g} ms")
+    else:
+        if not t:
+            out.append(f"trace has no samples, short of the requested {tstop * 1e3:.6g} ms")
+        else:
+            if t[-1] < tstop * (1 - 1e-6):
+                out.append(f"trace ends at {t[-1] * 1e3:.6g} ms, short of the requested {tstop * 1e3:.6g} ms")
+            slack = max(tstep or 0.0, tstop * 1e-6)
+            if t[0] > tstart + slack:
+                out.append(f"trace starts at {t[0] * 1e3:.6g} ms, after the requested window start {tstart * 1e3:.6g} ms (startup samples missing)")
     return out
 
 
@@ -528,7 +572,8 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
     rec["check"], rec["outcome"] = res, res["verdict"]
     rec["n_nodes"] = len(w) - 1
-    rec["coverage_problems"] = coverage_problems(w, requested_tstop(man))
+    tstep, tstop, tstart = requested_window(man)
+    rec["coverage_problems"] = coverage_problems(w, tstop, tstart, tstep)
     if rec["coverage_problems"]:
         rec["outcome"] = f"{rec['outcome']} [partial coverage: {'; '.join(rec['coverage_problems'])}]"
     if "resetn" in res:
@@ -780,7 +825,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             rows[v] = {"case": cid, "measured": "resetn" in ck and not bad, "identity_problems": bad,
                        "raw_release_delay_s": ck.get("release_delay_s"),
                        "release_delay_s": None if bad else ck.get("release_delay_s"),
-                       "t_release_s": None if bad else ck.get("resetn", {}).get("t_release_s"), "physical": (ck.get("physical") or {}).get("ok") if not (c or {}).get("coverage_problems") else None,
+                       "t_release_s": None if bad else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
                        "coverage_problems": (c or {}).get("coverage_problems") or [],
                        "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
                        "n_release": (ck.get("resetn") or {}).get("n_release"), "n_reassert": (ck.get("resetn") or {}).get("n_reassert"),
@@ -822,8 +867,10 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
     meas = [c for c in cases if (c.get("check") or {}).get("physical")]
     out["physicality"] = {
         "n_cells": len(cases), "n_measured": len(meas),
-        "nonphysical": [c["id"] for c in meas if not c["check"]["physical"]["ok"]],
-        "physical_unqualified": [c["id"] for c in meas if c["check"]["physical"]["ok"] and c["id"] not in {g["case"] for g in good}],
+        "nonphysical": [c["id"] for c in meas if not c["check"]["physical"]["ok"]],  # a violation observed in the saved vectors
+        "physical_unknown": [c["id"] for c in meas if c["check"]["physical"]["ok"] and c.get("coverage_problems")],  # passed on a partial trace
+        "physical_unqualified": [c["id"] for c in meas if c["check"]["physical"]["ok"] and not c.get("coverage_problems")
+                                 and c["id"] not in {g["case"] for g in good}],
         "physical_qualified": [g["case"] for g in good],
         "partial_coverage": {c["id"]: c["coverage_problems"] for c in meas if c.get("coverage_problems")}}
     out["who_reproduces"] = {name: [e for e in every if within(e["release_delay_s"], r["release_delay_s"], tol)]
@@ -890,23 +937,31 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
         lines.append("partial waveform coverage (measurements kept, but excluded from physical-branch qualification and waveform comparison): "
                      + "; ".join(f"{k} ({', '.join(v)})" for k, v in sorted(pc.items())))
     for eng, s in cmp["solver"].items():
-        nphys = sum(1 for r in s["variants"].values() if r["measured"] and r["physical"] and r["resolved"])
+        nphys = sum(1 for r in s["variants"].values() if r["measured"] and r["physical"] is True and r["resolved"])
+        nunk = sum(1 for r in s["variants"].values() if r["measured"] and r["physical"] is None)
         bits = [f"{s['n_graded']} of {len(s['variants'])} graded"]
         if s["n_no_release"]:
             bits.append(f"{s['n_no_release']} graded run(s) with no RESETn release in the window")
         if s["n_ungraded"]:
             bits.append(f"{s['n_ungraded']} ungraded (no waveform returned)")
         bits.append(f"{nphys} physical+resolved run(s)")
+        if nunk:
+            bits.append(f"{nunk} run(s) of unknown physicality (partial coverage)")
         if s["spread_ms"]:
             bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s['n_released']} released run(s) (max/min x{und(s['max_over_min'], '.4f')})")
         lines.append(f"under ngspice {eng[2:]}: " + ", ".join(bits))
     if pb["n"] == 0:
         ph = cmp["physicality"]
-        if ph["physical_unqualified"]:
+        unk = ph.get("physical_unknown") or []
+        if ph["physical_unqualified"] or unk:
+            parts = []
+            if ph["physical_unqualified"]:
+                parts.append(f"{len(ph['physical_unqualified'])} cell(s) measured physical but did not qualify (" + ", ".join(ph["physical_unqualified"]) + ")")
+            if unk:
+                parts.append(f"{len(unk)} cell(s) are of unknown physicality because the saved trace is partial (" + ", ".join(unk) + ")")
             head = (f"No run in this matrix qualifies for the physical-branch range (physical + resolved + single release), so the point's "
                     f"physical-branch release delay is not established. This is a limit of the evidence, not a finding that every cell is nonphysical: "
-                    f"{len(ph['physical_unqualified'])} cell(s) measured physical but did not qualify (" + ", ".join(ph["physical_unqualified"])
-                    + f"); {len(ph['nonphysical'])} of {ph['n_measured']} measured cell(s) are nonphysical (issue #86).")
+                    + "; ".join(parts) + f"; {len(ph['nonphysical'])} of {ph['n_measured']} measured cell(s) show an observed physicality violation (issue #86).")
         else:
             head = (f"No physical+resolved single-release run exists anywhere in this matrix: the point's physical-branch release delay is not "
                     f"established, and all {ph['n_measured']} measured cell(s) are nonphysical-branch (issue #86).")
@@ -1191,7 +1246,7 @@ def render_md(rec):
             L.append(f"| {r['id']} | - | - | - | - | - | - | - | - | - | - | - | - |")
             continue
         x = c["release_delay_s"]
-        L.append(f"| {r['id']} | {('ok' if c['physical']['ok'] else 'NONPHYSICAL') + (' (partial coverage)' if r.get('coverage_problems') else '')} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
+        L.append(f"| {r['id']} | {phys_label(c['physical']['ok'], r.get('coverage_problems'))} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
                  f"{ms(c['resetn']['t_release_s'], '.6f')} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(mult(x, cr_['predecessor_release_delay_s']))} | "
                  f"{xr(mult(x, cr_['successor_release_delay_s']))} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
                  f"{short(r['engine_observed'].get('binary_sha256'))} | {hash_cell(r, 'models_lib_sha256') if rec.get('derived_provenance') else short(r['pdk_observed'].get('models_lib_sha256'))} | {short(r['pdk_observed'].get('netlist_sha256'))} |")
@@ -1244,7 +1299,7 @@ def render_md(rec):
         def ph(r):
             if not r["measured"]:
                 return "unverified" if r.get("identity_problems") else "-"
-            tag = "ok" if r["physical"] else "NONPHYSICAL"
+            tag = {True: "ok", False: "NONPHYSICAL", None: "unknown (partial coverage)"}[r["physical"]]
             return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if r["release_delay_s"] is None else "")
         L.append(f"| {v} | {cell(a)} | {ph(a)} | {cell(b)} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
     div = cmp.get("engine_divergence")
