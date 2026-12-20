@@ -1906,8 +1906,12 @@ def _split_submitted_utc(source: dict | None, key: str, process: str) -> str | N
     return None if asm or src.get("assembled_utc") else src.get("started_utc")
 
 
-def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
-    """Every split of a committed solver-sensitivity record: its snapshot request and deck, and the job that ran them."""
+def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
+    """The splits of a committed solver-sensitivity record: each one's snapshot request and deck, and the job that ran them.
+
+    ``selected(variant, process)`` limits which splits are opened.  A record made with ``record --variant`` snapshots only
+    the variants it recorded, yet its ``provenance.hashes`` keep every split's expected inputs for validating later imports,
+    so an unselected split's snapshot files are never read (they may not exist)."""
     jobs = rec.get("requests") or {}
     # a recovery record carries its own assembly provenance (per-job times where known); its variant_sources
     # entries only describe the run the jobs were first submitted from, so they must not date a replayed job
@@ -1918,6 +1922,8 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
         if not split:
             continue  # a whole-grid attempt, superseded inside its own campaign by the splits
         variant, process = split
+        if selected is not None and not selected(variant, process):
+            continue
         job = ((jobs.get(variant) or {}).get("job_id") or {}).get(process)
         # the split's recorded history: its earlier attempts, then (a split that never got a job) its final outcome, which
         # is the refusal that ended it; each is archived as an attemptN/ naming this record as its source
@@ -2064,7 +2070,9 @@ def cmd_assemble(args) -> int:
         existing = json.loads(saved.read_text())
     pred = json.loads(Path(args.from_record).read_text()) if args.from_record else None
     snap_dir = rc.REPO_ROOT / pred["links"]["netlist_snapshots"] if pred else None
-    sources = (_splits_from_record(pred, snap_dir) if pred else []) + \
+    def wanted(variant: str, process: str) -> bool:
+        return (not args.variant or variant in args.variant) and (not args.process or process in args.process)
+    sources = (_splits_from_record(pred, snap_dir, wanted) if pred else []) + \
               [s for r in args.from_run for s in _splits_from_run(Path(r).resolve())]
     # The hashes a split MUST reproduce: what the run being continued already holds, else the predecessor record's,
     # else (a split no earlier source knew) the source's own.  A replacement is bound to these, never only to

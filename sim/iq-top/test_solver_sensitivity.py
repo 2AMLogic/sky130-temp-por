@@ -226,6 +226,30 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test", *flags]), 0)
         return json.loads(next((self.root / "records").glob("*.json")).read_text())
 
+    def test_a_record_made_with_variant_replays_its_selected_split(self):
+        self.start_pair()
+        with patch.object(rs.cr, "REPO_ROOT", self.root), patch.object(rs.rc, "REPO_ROOT", self.root):
+            rec = self.record("--variant", "baseline")
+            snaps = self.root / "netlist-snapshots" / rec["record_id"]  # HERE is the temp root in this fixture
+            self.assertTrue((snaps / "baseline.split-ff.request.json").is_file())
+            self.assertFalse((snaps / "trap50.split-ff.request.json").exists())  # recorded baseline only
+            self.assertIn("trap50/split-ff", rec["provenance"]["hashes"])  # but every split's inputs stay recorded
+            rec_path = next((self.root / "records").glob("*.json"))
+            attached = []
+            def fake_attach(d, job_id):
+                attached.append(job_id)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}]}))
+                return {"job_id": job_id, "exit": 0, "status": "pass"}
+            jobs = {"job_id": {p: f"klt-sim-baseline-{p}" for p in ("ff", "fs", "ss", "sf", "tt")}}
+            rec_json = json.loads(rec_path.read_text())
+            rec_json["links"].update(netlist_snapshots=str(snaps.relative_to(self.root)), manifest=str((snaps / "experiment.json").relative_to(self.root)))
+            rec_json.setdefault("requests", {}).setdefault("baseline", {}).update(jobs)
+            rec_path.write_text(json.dumps(rec_json))
+            with patch.object(rs.sim_common, "attach_submitted", side_effect=fake_attach):
+                self.assertEqual(rs.main(["assemble", "--run-id", "again", "--from-record", str(rec_path),
+                                          "--variant", "baseline", "--process", "tt"]), 0)
+            self.assertEqual(attached, ["klt-sim-baseline-tt"])
+
     def test_retry_defaults_to_the_recorded_historical_dut(self):
         self.run_campaign("--variant", "baseline", "--split-process", "--dut-revision", "df85523")
         self.submit.reset_mock()
@@ -966,6 +990,20 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual([r["status"] for r in meta["assembled"]["results"]], ["pass"] * 4)
         self.submit.assert_not_called()
 
+    def test_a_record_of_one_variant_replays_its_selection_without_the_omitted_variants_snapshots(self):
+        # `record --variant baseline` snapshots only baseline but keeps every split's hashes in provenance
+        for pr in ("ff", "fs"):
+            (self.root / f"snap/trtol7.split-{pr}.request.json").unlink()
+        (self.root / "snap/trtol7.netlist.spice").unlink()
+        sel = ["--variant", "baseline"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "one", "--from-record", str(self.pred_path), *sel]), 0)
+        self.assertEqual(sorted(self.attached), ["klt-sim-baseline-ff", "klt-sim-baseline-fs"])
+        meta = self.meta("one")
+        self.assertEqual(sorted(meta["assembled"]["jobs"]), ["baseline/split-ff", "baseline/split-fs"])
+        self.assertEqual(sorted(meta["expected_hashes"]), sorted(self.hashes))  # the omitted variants still bind a later import
+        with self.assertRaises(FileNotFoundError):  # a selected split still needs its own snapshot
+            rs.main(["assemble", "--run-id", "two", "--from-record", str(self.pred_path), "--variant", "trtol7"])
+
     def test_add_refuses_a_split_already_in_the_run_and_a_selection_refills_a_dead_one(self):
         rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
         with self.assertRaisesRegex(SystemExit, "already in"):
@@ -1463,6 +1501,8 @@ class AssembledRecovery(unittest.TestCase):
         self.assertIn("TimeoutExpired", req["outcome"])
         self.assertIn("klt-sim-trtol7-fs", req["outcome"])
         self.assertFalse(any(rs.sim_common.NOT_SUBMITTED in r for r in reasons | {req["outcome"]}))
+        self.assertTrue(reasons and all("klt-sim-trtol7-fs" in r and "could not be collected" in r and "unknown" in r for r in reasons), reasons)
+        self.assertFalse(any("before any corner ran" in r for r in reasons))
         self.assertIn("TimeoutExpired", stderr)
         results = self.meta("to")["assembled"]["results"]
         entry = next(r for r in results if r.get("split") == "trtol7/split-fs")
@@ -1711,7 +1751,8 @@ class AssembledRecovery(unittest.TestCase):
         with patch.object(rs, "HERE", RECORDS.parent):
             lin = rs.citation_lineage("20261220-051920-5ef33d12-solver-sensitivity", "20261009-191705-df85523")
         for rid in ("20261219-224001-5ef33d12-solver-sensitivity-correction", "20261220-075729-5ef33d12-correction",
-                    "20261220-080706-5ef33d12-correction", "20261220-115118-5ef33d12-correction"):
+                    "20261220-080706-5ef33d12-correction", "20261220-115118-5ef33d12-correction",
+                    "20261220-133000-5ef33d12-correction"):
             self.assertIn(rid, lin["corrections"])
         self.assertIn("20261219-224000-5ef33d12-correction", lin["corrections"])
 

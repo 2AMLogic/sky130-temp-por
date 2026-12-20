@@ -478,10 +478,13 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
         if receipt and receipt["job_id"]:
             req["job_id"] = receipt["job_id"]  # a known job whose report could not be collected keeps its id
         # A request that never reached the fleet leaves the pre-seeded "NOT SUBMITTED"
-        # per-point reason; one that was refused or failed after submission says so.
+        # per-point reason; one that was refused or failed after submission says so.  A job that exists but whose
+        # report could not be collected says nothing about how many corners ran, so its points say exactly that.
         if why != sim_common.NOT_SUBMITTED:
+            reason = ("fleet refused/failed before any corner ran (see request outcome)" if not req.get("job_id") else
+                      f"report of job {req['job_id']} could not be collected (see request outcome); whether any corner ran is unknown")
             for pt in pts.values():
-                pt["reason"] = "fleet refused/failed before any corner ran (see request outcome)"
+                pt["reason"] = reason
         return {"requests": req, "points": pts}
     req.update(sim_common.fleet_job_fields(rep))
     # Both PDK values this job's report carries, each under a key that says whose it is:

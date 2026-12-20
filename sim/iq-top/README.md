@@ -160,8 +160,10 @@ submitted with decks byte-identical to the campaign's recorded ones. Cite
 the record's timestamps: none of its 15 jobs has a recorded submission time); the record's
 `citation_lineage` lists the two 2026-12-19 corrections, and the 2026-12-20 `080706` correction names the
 four-record citation chain; the `115118` correction identifies the four `NOT SUBMITTED / no report`
-rows of its collect history as import summaries, whose refusal and cancellation evidence is the split's
-`klt.stderr` and `attemptN/` in the run directory.
+rows of its collect history as import summaries, and the `133000` correction (which supersedes its
+pointer to scratch files) cites the durable evidence: the 2026-12-19 refusals and the client interruption
+of `klt-sim-10303e1dc0b4` are in the predecessor `20261219-212441-…` record's `failed_earlier_attempts` and
+outcomes, and their original stderr in its artifact manifest -- distinct from the 2026-12-20 attempts.
 
 `--dut-revision` / `--dut-sha256`: `crosscheck` and `run --retry-failed` bind to the
 DUT the run recorded; a run from before `dut_source` existed declines a revision
