@@ -949,12 +949,16 @@ def render_md(rec):
     cmp = rec["comparison"]
     cr_, rep, band = cmp["cross_record"], cmp["reproduce"], cmp["band"]
     engines = rec["tools"]["engines"]
+    pin_note = (f" ({len(run_facts(rec['cases'])['pinned_requests'])} of {run_facts(rec['cases'])['ran']} submitted requests pin `models.pdk_version`)"
+                if rec.get("derived_provenance") else " and `models.pdk_version` pinned")
+    snap_where = (rec["links"]["netlist_snapshots"].split("sim/supply-ramp-top/")[-1] if rec.get("derived_provenance")
+                  else f"netlist-snapshots/{rec['record_id']}/")
     L = [f"# Record {rec['record_id']}", "",
          f"- **Record ID**: {rec['record_id']}",
          f"- **Experiment**: `supply-ramp-top` -- release-delay excursion diagnosis (issue #710); compares predecessor record `{rec['cites']['predecessor']}` with successor record `{rec['cites']['successor']}`",
          "- **Claim**: " + rec["claim"],
          *([f"- **Corrects**: {rec['supersedes']} (its run provenance text; the measurements are unchanged)"] if rec.get("correction") else []),
-         f"- **Netlist provenance**: archived netlist snapshot `{rec['frozen']['deck']}` -- the frozen `as-drawn_r500000` deck both cited records submitted (identical Git blob `{rec['frozen']['deck_git_blob']}` in both records' snapshots, verified against HEAD: {rec['frozen']['blob_verified']}); base cases submit it byte-for-byte (sha256 `{rec['frozen']['deck_sha256'][:16]}`), solver cases append only the disclosed `.options` card; the request is the archived `{Path(rec['frozen']['request']).name}` with the PVT axes narrowed to the one point and `models.pdk_version` pinned; decks and requests under `netlist-snapshots/{rec['record_id']}/`",
+         f"- **Netlist provenance**: archived netlist snapshot `{rec['frozen']['deck']}` -- the frozen `as-drawn_r500000` deck both cited records submitted (identical Git blob `{rec['frozen']['deck_git_blob']}` in both records' snapshots, verified against HEAD: {rec['frozen']['blob_verified']}); base cases submit it byte-for-byte (sha256 `{rec['frozen']['deck_sha256'][:16]}`), solver cases append only the disclosed `.options` card; the request is the archived `{Path(rec['frozen']['request']).name}` with the PVT axes narrowed to the one point{pin_note}; decks and requests under `{snap_where}`",
          f"- **Point**: {rec['point']['id']} at {rec['point']['rate_v_per_s']:g} V/s (analysis window, measurement cards and solver settings as archived)",
          pdk_line(rec) if rec.get("derived_provenance") else
          ("- **PDK**: two pins crossed, each verified by `klt pdk find` before any run and pinned in every request: "
