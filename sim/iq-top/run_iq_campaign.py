@@ -515,7 +515,8 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
             # options.waveform_max_bytes): grade the rawfile itself, streamed with bounded memory (issue #679).
             reduced: dict = {}
             try:
-                g = qc.grade_raw(rawp, state, c["supply_v"]["vset"], man, reduced=reduced)
+                g = grade_raw_cached(rawp, d.parent / "grade-cache", cid, state, c["supply_v"]["vset"], man)
+                reduced.update(g.pop("_reduced", {}))
             except (ValueError, OSError, EOFError) as e:
                 pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
                 continue
@@ -535,6 +536,35 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
         keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)", qc.POR_RAW_VEC, "v(xdut.bias_ok)"]
         traces.setdefault(state, {})[cid] = thin_uniform(wave, [*keep, *initial_nodes])
     return {"requests": req, "points": pts}
+
+
+def grade_raw_cached(rawp: Path, cache_dir: Path, cid: str, state: str, vf: float, man: dict) -> dict:
+    """``iq_checker.grade_raw`` of ``rawp``, kept per rawfile under ``cache_dir`` once it has been streamed.
+
+    A multi-gigabyte rawfile takes minutes to grade, and a run directory is recorded more than once
+    (a second ``record`` after a late split was added).  The cache key is the rawfile's path, size and
+    mtime, the grading inputs (state, supply, the manifest) and the bytes of the two grading modules,
+    so a re-downloaded file, a changed manifest or a changed checker grades again.  The returned dict
+    carries the reduced waveform under ``_reduced`` for the caller; nothing is cached for a rawfile
+    that could not be read.
+    """
+    st = rawp.stat()
+    key = {"path": str(rawp), "size": st.st_size, "mtime_ns": st.st_mtime_ns, "state": state, "vf": vf,
+           "manifest_sha256": hashlib.sha256(json.dumps(man, sort_keys=True).encode()).hexdigest(),
+           "grader_sha256": [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (qc, sim_common)]}
+    cf = cache_dir / (cid.replace("/", "_") + ".json")  # corner ids carry the fleet's "p/t/v" spelling
+    if cf.is_file():
+        try:
+            cached = json.loads(cf.read_text())
+        except json.JSONDecodeError:
+            cached = None
+        if isinstance(cached, dict) and cached.get("key") == key and isinstance(cached.get("grade"), dict):
+            return {**cached["grade"], "_reduced": cached["reduced"]}
+    reduced: dict = {}
+    g = qc.grade_raw(rawp, state, vf, man, reduced=reduced)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cf.write_text(json.dumps({"key": key, "grade": g, "reduced": reduced}, default=float))
+    return {**g, "_reduced": reduced}
 
 
 def rawfile_equivalence(rawp: Path, state: str, vf: float, man: dict, g: dict, cid: str) -> dict:

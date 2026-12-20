@@ -16,6 +16,7 @@ import copy
 import argparse
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -687,6 +688,27 @@ class RawfileGrading(unittest.TestCase):
         self.assertEqual(t[-1], wave["time"][-1])
         self.assertEqual(t[0], 0.0)
         self.assertEqual(t, wave["time"][:qc.RAW_HEAD] + [x for x in wave["time"] if x >= pw[0]])
+
+    def test_a_rawfile_is_graded_once_per_content_and_reused_afterwards(self):
+        wave = qc.irregular_wave()
+        raw, _ = self.pair(wave)
+        cache = raw.parent / "grade-cache"
+        first = rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+        reduced = first.pop("_reduced")
+        self.assertEqual(reduced["time"][-1], wave["time"][-1])
+        self.assertEqual((cache / "fs_3.300V_125C.json").is_file(), True)
+        with patch.object(qc, "grade_raw", side_effect=AssertionError("streamed again")):
+            again = rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+        self.assertEqual({k: v for k, v in again.items() if k != "_reduced"}, first)
+        self.assertEqual(again["_reduced"], reduced)
+        other = rc.grade_raw_cached(raw, cache, "fs/2.970V/27C", rs.STATE, 2.97, MAN)  # another supply: another grade, another file
+        self.assertEqual((other["status"], other["vdd_trail_v"]), ("unsettled", 3.3))
+        self.assertEqual(sorted(p.name for p in cache.iterdir()), ["fs_2.970V_27C.json", "fs_3.300V_125C.json"])
+        with open(raw, "ab") as fh:  # the same path with other bytes is a new file
+            fh.write(b"\n")
+        os.utime(raw, ns=(0, 1))
+        fresh = rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+        self.assertEqual(fresh.pop("_reduced"), reduced)
 
     def test_oversized_input_is_streamed_in_bounded_batches(self):
         wave = qc.synth(rs.STATE, 3.3, n=400)
