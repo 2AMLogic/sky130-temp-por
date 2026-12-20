@@ -210,7 +210,7 @@ class BoundedWaveformVectorsTest(unittest.TestCase):
             old, rss.BUILD = rss.BUILD, Path(tmp)
             self.addCleanup(setattr, rss, "BUILD", old)
             args = mock.Mock(resume=False, run_id=None, dut_snapshot=None, allow_dirty=False, scenario=None,
-                             variant=["base"], jobs=1, wait_for_capacity=600, waveform_vectors="")
+                             variant=["base"], jobs=1, wait_for_capacity=600, waveform_vectors="", corner=None)
             git = {"sha": "abc1234", "branch": "b", "dirty": False}
             with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value=git), \
                  mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "klt_version", return_value="x"), \
@@ -227,7 +227,7 @@ class BoundedWaveformVectorsTest(unittest.TestCase):
             old, rss.BUILD = rss.BUILD, Path(tmp)
             self.addCleanup(setattr, rss, "BUILD", old)
             args = mock.Mock(resume=False, run_id=None, dut_snapshot=None, allow_dirty=False, scenario=["en-delayed"],
-                             variant=["trtol7", "reltol2e-4"], jobs=1, wait_for_capacity=600, waveform_vectors="")
+                             variant=["trtol7", "reltol2e-4"], jobs=1, wait_for_capacity=600, waveform_vectors="", corner=None)
             git = {"sha": "abc1234", "branch": "b", "dirty": False}
             with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value=git), \
                  mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "klt_version", return_value="x"), \
@@ -243,6 +243,94 @@ class BoundedWaveformVectorsTest(unittest.TestCase):
                                                     {"combo": "en-delayed__reltol2e-4", "exit": 0, "waveform_vectors": ["v(vdd)", *rss.WAVE_SIGNALS]}]}]
             self.assertEqual(rss.submitted_waveform_vectors(meta)["en-delayed__trtol7"], rss.DEFAULT_WAVEFORM_VECTORS)
             self.assertEqual(rss.submitted_waveform_vectors(meta)["en-delayed__reltol2e-4"], ["v(vdd)", *rss.WAVE_SIGNALS])
+
+
+TARGET = "ff_-40c_2.97v"  # the one en-delayed__trtol7 corner the engine could not integrate in PR #713
+
+
+class TargetedCornerRunTest(unittest.TestCase):
+    """Issue #688: the one corner a 45-point combo could not integrate is re-run on the fleet alone."""
+
+    def test_corners_are_parsed_and_a_corner_off_the_grid_is_refused(self):
+        self.assertIsNone(rss.parse_corners(None))
+        self.assertEqual(rss.parse_corners(["ff_-40c_2.97v", "tt_27c_3.30v", "ff_-40c_2.97v"]), [("ff", -40, 2.97), ("tt", 27, 3.3)])
+        for bad in (["ff_-41c_2.97v"], ["xx_-40c_2.97v"], ["ff_-40c_3.0v"], ["ff_-40c_2.97v", "nonsense"], ["ff_-40c_2.97v", ""]):
+            with self.assertRaises(SystemExit):
+                rss.parse_corners(bad)
+
+    def test_the_request_declares_the_listed_corners_and_nothing_else_changes(self):
+        req = rss.build_request("batch", corners=(["ff"], [-40], [2.97]), capacity_wait_s=600)
+        self.assertEqual(req["corners"], {"process": ["ff"], "supply_v": {"vset": [2.97]}, "temperature_c": [-40]})
+        self.assertEqual(req["analysis"], rss.build_request("batch")["analysis"])
+        self.assertEqual(req["measurements"], rss.build_request("batch")["measurements"])
+        self.assertEqual(rss.build_request("batch")["corners"], {"process": rss.PROCS, "supply_v": {"vset": rss.SUPPLIES}, "temperature_c": rss.TEMPS})
+        self.assertEqual(rss.corner_axes([("ff", -40, 2.97), ("tt", 27, 3.3), ("ff", 27, 2.97)]), (["ff", "tt"], [-40, 27], [2.97, 3.3]))
+        two = rss.build_request("batch", corners=rss.corner_axes([("ff", -40, 2.97), ("tt", 27, 3.3)]))["corners"]
+        self.assertEqual(two, {"process": ["ff", "tt"], "supply_v": {"vset": [2.97, 3.3]}, "temperature_c": [-40, 27]})
+
+    def test_a_targeted_run_submits_the_listed_corners_only_and_records_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, rss.BUILD = rss.BUILD, Path(tmp)
+            self.addCleanup(setattr, rss, "BUILD", old)
+            args = mock.Mock(resume=False, run_id="corner-run", dut_snapshot="20261010-200708-47b96e5", allow_dirty=False, scenario=["en-delayed"],
+                             variant=["trtol7"], jobs=1, wait_for_capacity=600, waveform_vectors="", corner=[TARGET])
+            git = {"sha": "abc1234", "branch": "b", "dirty": False}
+            staged = {}
+
+            def fake_submit(d, netlist, req, msg, name):  # what submit_prepared writes ahead of the klt run
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "netlist.spice").write_text(netlist)
+                (d / "request.json").write_text(json.dumps(req))
+                staged[name] = (netlist, req, msg)
+                return {"exit": 0, "status": "pass"}
+            with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value=git), \
+                 mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "klt_version", return_value="x"), \
+                 mock.patch.object(rss.sim_common, "submit_prepared", side_effect=fake_submit) as sub:
+                self.assertEqual(rss.cmd_run(args), 0)
+            self.assertEqual(sub.call_count, 1)
+            self.assertEqual(sub.call_args.args[0], rss.BUILD / "corner-run" / "en-delayed__trtol7")
+            netlist, req, msg = staged["en-delayed__trtol7"]
+            self.assertEqual(req["corners"], {"process": ["ff"], "supply_v": {"vset": [2.97]}, "temperature_c": [-40]})
+            self.assertEqual(msg, "en-delayed__trtol7: 1 point -> batch fleet")
+            self.assertIn(".options wnflag=1 method=gear trtol=7", netlist)  # the committed trtol7 deck, unchanged
+            self.assertEqual(netlist, rss.build_netlist("en-delayed", "trtol7", rss.dut_from_snapshot("20261010-200708-47b96e5")))
+            d = rss.BUILD / "corner-run" / "en-delayed__trtol7"
+            self.assertEqual(json.loads((d / "request.json").read_text()), req)
+            meta = json.loads((rss.BUILD / "corner-run" / "run.json").read_text())
+            self.assertEqual(meta["corners"], [TARGET])
+            self.assertEqual(meta["submit_results"], [{"combo": "en-delayed__trtol7", "exit": 0, "status": "pass",
+                                                       "waveform_vectors": rss.DEFAULT_WAVEFORM_VECTORS, "corners": [TARGET]}])
+            self.assertEqual(rss.requested_corners(rss.BUILD / "corner-run", "en-delayed__trtol7"), {TARGET})
+
+    def test_without_a_selection_the_run_still_declares_the_whole_grid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, rss.BUILD = rss.BUILD, Path(tmp)
+            self.addCleanup(setattr, rss, "BUILD", old)
+            args = mock.Mock(resume=False, run_id="grid-run", dut_snapshot=None, allow_dirty=False, scenario=None, variant=["base"], jobs=1,
+                             wait_for_capacity=600, waveform_vectors="", corner=None)
+            with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value={"sha": "abc1234", "branch": "b", "dirty": False}), \
+                 mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "klt_version", return_value="x"), \
+                 mock.patch.object(rss.sim_common, "submit_prepared", return_value={"exit": 0, "status": "pass"}) as sub:
+                self.assertEqual(rss.cmd_run(args), 0)
+            self.assertEqual(sub.call_args_list[0].args[2]["corners"]["process"], rss.PROCS)
+            self.assertEqual(sub.call_args_list[0].args[2]["corners"]["temperature_c"], rss.TEMPS)
+            self.assertTrue(all(c.args[2]["corners"] == sub.call_args_list[0].args[2]["corners"] for c in sub.call_args_list))
+            self.assertEqual(sub.call_args_list[0].args[3], "en-high__base: 45 points -> batch fleet")
+            meta = json.loads((rss.BUILD / "grid-run" / "run.json").read_text())
+            self.assertIsNone(meta["corners"])
+            self.assertNotIn("corners", meta["submit_results"][0])
+            self.assertIsNone(rss.parse_corners(None))
+
+    def test_an_unreadable_or_absent_request_declares_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            (run / "a").mkdir()
+            self.assertIsNone(rss.requested_corners(run, "a"))  # no request.json: the whole grid is what was asked for
+            (run / "b").mkdir()
+            (run / "b" / "request.json").write_text("{not json")
+            self.assertIsNone(rss.requested_corners(run, "b"))
+            (run / "b" / "request.json").write_text(json.dumps({"corners": {"process": ["ff"]}}))
+            self.assertIsNone(rss.requested_corners(run, "b"))
 
 
 class WaveShapeTest(unittest.TestCase):

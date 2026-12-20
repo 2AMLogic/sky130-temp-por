@@ -19,6 +19,12 @@ their source, so a sweep completed across several fleet runs is accounted for as
 ``run --waveform-vectors`` bounds the waveform artifact a corner exports (``options.waveform_vectors``:
 the saved set, the solver settings and the grading windows are untouched), which is how a corner whose
 full ``save all`` rawfile runs to gigabytes becomes gradable.
+
+``run --corner CORNER-ID`` submits only the named corner(s) of each combo to the fleet (a targeted re-run of
+the corner a 45-point job could not integrate; the deck, the solver settings and the grading are unchanged).
+A grid corner such a submission did not request is never ``missing`` from its record: with ``record --reuse``
+it is that committed record's grade, marked ``reused_from``, so one corner can be replaced inside a combo
+while the other 44 keep their provenance.
 """
 from __future__ import annotations
 
@@ -261,12 +267,49 @@ def build_request(backend, corners=None, timeout=3000, capacity_wait_s=0, wavefo
     return req
 
 
+def parse_corners(values):
+    """`run --corner`: the listed grid corners as `(process, temperature, supply)` tuples, de-duplicated in the order given;
+    None when none was given, which is the full grid.  A corner off the declared grid is refused: it has no grade to compare with."""
+    if not values:
+        return None
+    out = []
+    for cid in values:
+        try:
+            p, t, v = parse_cid(cid)
+        except ValueError:
+            p, t, v = None, None, None
+        if (p, t, v) not in grid():
+            raise SystemExit(f"--corner {cid!r}: not a corner of the declared grid (process {PROCS}, temperature {TEMPS} C, supply {SUPPLIES} V)")
+        if (p, t, v) not in out:
+            out.append((p, t, v))
+    return out
+
+
+def corner_axes(corners):
+    """The request axes holding the listed corners: the sorted union of each axis.  A request declares a cross product, so
+    several listed corners can bring unlisted ones along; those run and are graded like the listed ones."""
+    procs, temps, volts = zip(*corners)
+    return sorted(set(procs)), sorted(set(temps)), sorted(set(volts))
+
+
+def requested_corners(run_dir, combo):
+    """The grid corners the combo's own saved request declared (the cross product of its corner axes), or None when no
+    request can be read: then the whole grid is what the run asked for.  A grid corner outside this set was never
+    submitted by this run, which is a different fact from a requested corner the report omitted."""
+    try:
+        axes = json.loads((run_dir / combo / "request.json").read_text())["corners"]
+        return {corner_id(p, t, v) for p in axes["process"] for t in axes["temperature_c"] for v in axes["supply_v"]["vset"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def cmd_run(args):
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     git = cr.git_state()
     sim_common.refuse_unsubmittable(git, args.allow_dirty)
     dut = dut_from_snapshot(args.dut_snapshot) if args.dut_snapshot else None
     wavevec = parse_waveform_vectors(args.waveform_vectors) if args.waveform_vectors is not None else []
+    corners = parse_corners(args.corner)
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git["sha"], reuse="allow" if args.resume else None)
     if args.resume and not dut:  # checked on the resolved run directory: --run-id is optional
@@ -277,7 +320,8 @@ def cmd_run(args):
     combos = [(s, v) for s in (args.scenario or SCENARIOS) for v in (args.variant or list(VARIANTS))]
     this = {"started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git, "combos": combos,
-            "dut": dut[1] if dut else None, "waveform_vectors": wavevec}
+            "dut": dut[1] if dut else None, "waveform_vectors": wavevec,
+            "corners": [corner_id(*c) for c in corners] if corners else None}
     if args.resume and (run_dir / "run.json").is_file():
         # keep the original run's provenance; a resume is appended, never overwrites it
         meta = json.loads((run_dir / "run.json").read_text())
@@ -300,9 +344,11 @@ def cmd_run(args):
         # overwriting it, so a --resume keeps the refusal that made the resume necessary
         res = sim_common.submit_prepared(
             d, build_netlist(s, v, dut),
-            build_request("batch", capacity_wait_s=args.wait_for_capacity, waveform_vectors=vectors_for(s, wavevec)),
-            f"{name}: 45 points -> batch fleet", name)
-        return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec)}
+            build_request("batch", corners=corner_axes(corners) if corners else None,
+                          capacity_wait_s=args.wait_for_capacity, waveform_vectors=vectors_for(s, wavevec)),
+            f"{name}: {len(corners) if corners else len(grid())} point{'s' if not corners or len(corners) > 1 else ''} -> batch fleet", name)
+        return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec),
+                **({"corners": this["corners"]} if corners else {})}
 
     results = sim_common.fan_out(one, combos, args.jobs, label=lambda sv: f"{sv[0]}__{sv[1]}", tag="combo")
     cur["submit_results"] = results
@@ -1474,6 +1520,11 @@ def main():
                    help="export only these ngspice vectors as each corner's waveform artifact (options.waveform_vectors; "
                         f"the flag alone selects {','.join(DEFAULT_WAVEFORM_VECTORS)}). Bounds the artifact of a corner whose full "
                         "rawfile is too large to convert; the saved set, the simulation and the grading are unchanged")
+    r.add_argument("--corner", action="append", metavar="CORNER-ID",
+                   help="submit only this corner of the grid (repeatable, e.g. ff_-40c_2.97v): a targeted fleet re-run of the corners a "
+                        "45-point job could not grade, with the deck, the solver settings and the grading unchanged. A submission declares a "
+                        "cross product of axis unions, so several listed corners can bring unlisted ones along; they run as well. Record the "
+                        "run with `record --reuse`: every grid corner it did not request comes from that record, marked reused_from")
     sim_common.add_capacity_wait_arg(r)
     r.set_defaults(fn=cmd_run)
     p = sub.add_parser("probe")
