@@ -839,14 +839,15 @@ def _run(args, locks: contextlib.ExitStack) -> int:
     tag = sim_common.rate_tag(rate)
     work: dict[tuple[str, str | None], dict] = {}
     for n in names:
-        if args.retry_failed and not args.variant and previous.get("submission_keys") is not None \
+        if args.retry_failed and not args.variant \
+                and (previous.get("submission_keys") is not None or previous.get("assembled")) \
                 and not any(k == n or k.startswith(f"{n}/") for k in selected_keys(previous)):
             continue  # a variant the run was never submitted or assembled for (a partial assembly lists every variant)
         # A whole-grid campaign can have been converted to splits for just this variant.
         saved_processes = [key.removeprefix(f"{n}/split-") for key in selected_keys(previous)
                            if key != n and key.startswith(f"{n}/split-")]
-        if args.split_process:
-            processes = args.process or man["corners"]["process"]
+        if args.split_process and not (args.retry_failed and saved_processes):
+            processes = args.process or man["corners"]["process"]  # intentional whole-grid conversion
         elif saved_processes or previous.get("split_process"):
             processes = args.process or saved_processes or man["corners"]["process"]
         elif args.process:

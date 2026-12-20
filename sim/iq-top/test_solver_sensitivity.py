@@ -422,6 +422,30 @@ class SplitCampaign(unittest.TestCase):
                                   "--wait-for-capacity", "600"]), 0)
         self.assertLessEqual({c.args[0] for c in self.submit.call_args_list}, {"baseline/split-ff/iq-total"})
 
+    def assemble_partial(self):
+        self.start_pair()
+        self.with_job_ids("ff")
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=self.fake_attach):
+            self.assertEqual(rs.main(["assemble", "--run-id", "part", "--from-run", str(self.rd),
+                                      "--variant", "baseline", "--process", "ff"]), 0)
+        self.submit.reset_mock()
+        return self.root / "part" / "run.json"
+
+    def test_split_process_retry_of_a_partial_assembly_keeps_its_saved_selection(self):
+        self.assemble_partial()
+        self.assertEqual(rs.main(["run", "--run-id", "part", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--split-process", "--wait-for-capacity", "600"]), 0)
+        self.assertEqual([c.args[0] for c in self.submit.call_args_list], [])
+
+    def test_older_partial_assembly_retry_skips_a_variant_it_never_collected(self):
+        meta_path = self.assemble_partial()
+        meta = json.loads(meta_path.read_text())
+        del meta["submission_keys"]  # a run recorded before submission_keys existed
+        meta_path.write_text(json.dumps(meta))
+        self.assertEqual(rs.main(["run", "--run-id", "part", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--wait-for-capacity", "600"]), 0)
+        self.assertEqual([c.args[0] for c in self.submit.call_args_list], [])
+
     def test_overlapping_runs_on_one_run_id_are_refused_by_the_campaign_lock(self):
         self.start_pair()
         with rs.sim_common.run_lock(self.rd):  # another process owns the campaign's run record
