@@ -428,6 +428,13 @@ def cmd_run(args):
             if rows is not None and not want <= rows:
                 clash.append(f"{s_}__{v_} (no saved request or recorded submission; its retained report lacks "
                              f"{', '.join(sorted(want - rows))}, so it cannot be shown to match --corner)")
+            elif rows is not None:
+                # the display id rounds the supply (2.970 V and 2.974 V share `2.97v`), and the skip this resume would take
+                # appends a targeted invocation with no submission history, which `record` then refuses for the same report:
+                # the ambiguity is refused here, before run.json is touched, never resolved by guessing
+                clash.append(f"{s_}__{v_} (no saved request or recorded submission: the retained report cannot show which "
+                             f"coordinates were submitted, and skipping it would leave a targeted run `record` refuses; "
+                             f"record the run as it is, or use a new --run-id)")
             elif sim_common.report_usable(d_ / "report.json") and unrecoverable_target(run_dir, f"{s_}__{v_}"):
                 clash.append(f"{s_}__{v_} (its earlier target is not recoverable from the run's history)")
             elif sim_common.report_usable(d_ / "report.json") and had is not None and had != want:

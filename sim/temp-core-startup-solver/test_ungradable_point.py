@@ -1622,6 +1622,30 @@ class TargetedCornerRecordTest(unittest.TestCase):
         self.assertIn("nothing is submitted", str(cm.exception))
         self.assertIn("tt_27c_3.30v", str(cm.exception))
 
+    def test_a_resume_of_a_historical_run_with_a_matching_retained_report_refuses_before_touching_run_json(self):
+        """Skipping would append a targeted invocation with no submission history, which `record` then refuses; a 2.974 V row
+        must not pass for the 2.97 V target through the rounded display id either."""
+        for vset in (2.97, 2.974):
+            with self.subTest(vset=vset):
+                run = self.build / f"hist-{vset}"
+                (run / self.COMBO).mkdir(parents=True)
+                (run / "run.json").write_text(json.dumps({"run_id": run.name, "combos": [["en-delayed", "trtol7"]], "corners": None}))
+                (run / self.COMBO / "report.json").write_text(json.dumps({"corners": [{"process": "ff", "temperature_c": -40,
+                                                                                         "supply_v": {"vset": vset}, "status": "pass"}]}))
+                before = (run / "run.json").read_text()
+                with mock.patch.object(rss.sim_common, "report_usable", return_value=True), \
+                        mock.patch.object(rss.sim_common, "open_run", return_value=(run.name, run, rss.datetime.now(rss.timezone.utc))), \
+                        mock.patch.object(rss.evidence_store, "preflight_or_exit"), \
+                        mock.patch.object(rss.sim_common, "refuse_unsubmittable"), \
+                        mock.patch.object(rss.cr, "git_state", return_value={"sha": "abc1234", "branch": "b", "dirty": False}):
+                    args = argparse.Namespace(run_id=run.name, resume=True, scenario=["en-delayed"], variant=["trtol7"], jobs=1,
+                                              allow_dirty=False, dut_snapshot=None, waveform_vectors=None, corner=[TARGET],
+                                              wait_for_capacity=600)
+                    with self.assertRaises(SystemExit) as cm:
+                        rss.cmd_run(args)
+                self.assertIn("nothing is submitted", str(cm.exception))
+                self.assertEqual((run / "run.json").read_text(), before)
+
     def test_a_missing_request_is_recovered_from_the_run_history(self):
         run = self._corner_run("pass")
         (run / self.COMBO / "request.json").unlink()
