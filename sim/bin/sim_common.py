@@ -1223,6 +1223,31 @@ def file_sha256(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
+def report_deck_mismatch(d: Path) -> str | None:
+    """Why the klt report in ``d`` was not produced from the deck prepared in ``d``, or None.
+
+    A report names the input it simulated (``provenance.input.content_hash``, role ``netlist``).
+    Comparing it with the sha256 of the prepared ``netlist.spice`` catches a report, or a deck,
+    filed under the wrong case, rate or circuit variant. A directory with no deck, no parseable
+    report, or a report that names no netlist hash has nothing to compare and returns None.
+    """
+    nl, rp = d / "netlist.spice", d / "report.json"
+    if not nl.is_file() or not rp.is_file():
+        return None
+    try:
+        rep = json.loads(rp.read_text())
+    except ValueError:
+        return None
+    inp = ((rep.get("provenance") or {}).get("input") or {}) if isinstance(rep, dict) else {}
+    want = inp.get("content_hash")
+    if not want or inp.get("role", "netlist") != "netlist":
+        return None
+    have = file_sha256(nl)
+    if str(want).removeprefix("sha256:") != have:
+        return f"the fleet report simulated input {str(want)[:19]}... but the prepared deck hashes sha256:{have[:12]}..."
+    return None
+
+
 def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple[str, float, float]], info: dict, t0: float, *,
                  grade, compress, transitions, write_trace, log_header,
                  row_keys: dict | None = None, point_fields=None, report_fields=None, refuse=None,
