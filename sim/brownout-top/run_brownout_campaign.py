@@ -850,14 +850,19 @@ def _run_json_from_ledger(run_id: str, run_dir: Path, man: dict, variant_key: st
     return run_json
 
 
+def refuse_ledger_variant_mismatch(run_id: str, variant_key: str, action: str) -> None:
+    """Refuse ``variant_key`` when the run's ledger already records another solver variant on a launch, adoption or refusal event."""
+    seen = sorted({e.get("solver_variant") for e in ledger_read(run_id) if e["event"] in (*LAUNCH_EVENTS, "refused")} - {None})
+    if any(v != variant_key for v in seen):
+        raise SystemExit(f"run {run_id}: the launch ledger records solver variant(s) {seen}, not '{variant_key}' -- refusing to {action} under another "
+                         "variant (a retry would submit a different deck under the same run id)")
+
+
 def restore_run(run_id: str, run_dir: Path, man: dict, variant_key: str, pdk=None) -> dict:
     """``restore_needed`` + ``restore_apply`` (the PDK and the testbench netlist are resolved only when something is to be rebuilt),
     then ``restore_grades``: the stored grade caches and reports of jobs this run directory lacks, and
     ``restore_cost_projections``: the run's committed pilot cost projections."""
-    seen = sorted({e.get("solver_variant") for e in ledger_read(run_id) if e["event"] in (*LAUNCH_EVENTS, "refused")} - {None})
-    if any(v != variant_key for v in seen):
-        raise SystemExit(f"run {run_id}: the launch ledger records solver variant(s) {seen}, not '{variant_key}' -- refusing to restore it under another "
-                         "variant (a retry would submit a different deck under the same run id)")
+    refuse_ledger_variant_mismatch(run_id, variant_key, "restore it")
     plan = restore_needed(run_id, run_dir, man, variant_key)
     if not plan:
         # nothing to rebuild (e.g. only refusals): run.json still comes from the ledger so `run --retry-failed` can continue the run
@@ -947,7 +952,10 @@ def pending_launches(run_id: str, run_dir: Path) -> list[str]:
     """
     pending = [str(p.parent.relative_to(run_dir)) for p in launched_receipts(run_dir)
                if not refused_launch(p.parent) and not (p.parent / "report.json").is_file()]
-    return sorted(set(pending) | {k for k, s in ledger_jobs(run_id).items() if (s["pending"] or s["uncertain"]) and not (run_dir / k / "report.json").is_file()})
+    # An uncertain submit (the fleet may hold a job whose launch response was lost) is resolved only by a later ledger event
+    # (a launch, adoption or definitive refusal), never by a report.json already on disk: that report belongs to an earlier attempt.
+    return sorted(set(pending) | {k for k, s in ledger_jobs(run_id).items()
+                                  if s["uncertain"] or (s["pending"] and not (run_dir / k / "report.json").is_file())})
 
 
 # --------------------------------------------------------------------------
@@ -1500,6 +1508,7 @@ def cmd_adopt(args) -> int:
     if meta and meta.get("solver_variant") != variant_key:
         raise SystemExit(f"run {args.run_id} was submitted with solver variant '{meta.get('solver_variant')}'; refusing to mix variants in one run")
     variant_of(man, variant_key)
+    refuse_ledger_variant_mismatch(args.run_id, variant_key, "adopt jobs")  # before any receipt or ledger event is written
     explicit = deck_source_from_args(args)
     # one deck source per run: run.json and every launched/adopted ledger event must agree with it (run.json may be gone)
     seen = {json.dumps(e.get("deck_source"), sort_keys=True): e.get("deck_source")

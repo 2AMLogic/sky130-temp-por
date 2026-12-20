@@ -2489,6 +2489,33 @@ class ReviewFixes(unittest.TestCase):
         self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()},
                          {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": False})
 
+    def test_an_earlier_report_does_not_resolve_an_uncertain_submit(self):
+        # two hosts: host A's retry lost the launch response (definitive=False); host B still holds the earlier report.json
+        td = self._ledger_here()
+        base = {"tag": "control", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None}
+        rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_-40c", "refusal": {"code": "batch_submit_failed", "message": "x", "definitive": False}})
+        rb.ledger_append("r1", {**base, "event": "launched", "job": "control__tt_27c", "fleet_job_id": "klt-sim-2"})
+        for job in ("control__tt_-40c", "control__tt_27c"):
+            (td / "r1" / "control" / job).mkdir(parents=True)
+            (td / "r1" / "control" / job / "report.json").write_text("{}")
+        # the uncertain attempt stays pending beside the stale report; a launched job whose report has arrived here is collected
+        self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__tt_-40c"])
+        rb.ledger_append("r1", {**base, "event": "refused", "job": "control__tt_-40c", "refusal": {"code": "batch_no_capacity", "message": "x", "definitive": True}})
+        self.assertEqual(rb.pending_launches("r1", td / "r1"), [])  # a later definitive refusal is the evidence that settles it
+
+    def test_adoption_refuses_a_variant_the_ledger_does_not_record(self):
+        td = self._ledger_here()
+        rb.ledger_append("r1", {"event": "refused", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": None, "submit_mode": "submit-only",
+                                "receipt": None, "solver_variant": "default", "refusal": {"code": "batch_no_capacity", "definitive": True}})
+        (td / "jobs").mkdir()
+        before = rb.ledger_path("r1").read_bytes()
+        with mock.patch.object(rb, "BUILD", td), self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            rb.main(["adopt", "--run-id", "r1", "--variant", "reltol2e-4-klu", "--job-inputs", str(td / "jobs"), "--source-sha", "abc1234"])
+        self.assertIn("refusing to adopt jobs under another variant", str(cm.exception))
+        self.assertEqual(rb.ledger_path("r1").read_bytes(), before)  # ledger intact
+        self.assertFalse((td / "r1" / "run.json").exists())
+        rb.refuse_ledger_variant_mismatch("r1", "default", "adopt jobs")  # the recorded variant is accepted
+
     def test_a_legacy_refusal_is_definitive_only_on_its_own_evidence(self):
         td = self._ledger_here()
         base = {"tag": "control", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None, "event": "refused"}
