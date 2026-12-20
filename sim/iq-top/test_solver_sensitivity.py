@@ -361,6 +361,78 @@ class SplitCampaign(unittest.TestCase):
                      "--variant", "baseline", "--split-process", "--process", "fs"])
         self.submit.assert_not_called()
 
+    def interrupted_retry(self, key, d, outcome):
+        """The retry was recorded and its attempt is on disk, but the driver died before the job map was updated."""
+        asm_meta = self.root / "asm" / "run.json"
+        meta = json.loads(asm_meta.read_text())
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:55:43Z"
+        meta["retries"].append({"at_utc": "2026-12-20T09:00:00Z", "capacity_wait_s": 600, "split_process": True,
+                                "processes": ["fs"], "keys": [key]})  # no `results`: the batch never finished
+        asm_meta.write_text(json.dumps(meta))
+        rs.sim_common._archive_attempt(d)
+        if outcome == "ok":
+            (d / "report.json").write_text(json.dumps({"status": "ok", "corners": [], "environment": {"remote": {"job_id": "job-B"}}}))
+        elif outcome == "timeout":
+            (d / "klt.stderr").write_text("")
+            (d / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 60}))
+        else:
+            (d / "report.json").write_text("")
+            (d / "klt.stderr").write_text('{"error": {"code": "batch_no_capacity", "message": "full"}}\n')
+
+    def test_an_interrupted_successful_retry_replays_with_its_own_job_and_time(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        self.interrupted_retry(key, d, "ok")
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertEqual((split["job_id"], split["submitted_utc"]), ("job-B", "2026-12-20T09:00:00Z"))
+        meta = rs.reconcile_unfinished_retries(json.loads((self.root / "asm" / "run.json").read_text()), self.root / "asm")
+        self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]), ("job-B", "2026-12-20T09:00:00Z"))
+
+    def check_interrupted_retry_names_no_job(self, outcome):
+        key, d = self.assembled_fs_with_failed_attach()
+        self.interrupted_retry(key, d, outcome)
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertEqual((split["job_id"], split["submitted_utc"]), (None, None))
+        meta = rs.reconcile_unfinished_retries(json.loads((self.root / "asm" / "run.json").read_text()), self.root / "asm")
+        self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]), (None, None))
+
+    def test_an_interrupted_retry_that_timed_out_names_no_job_and_no_time(self):
+        self.check_interrupted_retry_names_no_job("timeout")
+
+    def test_an_interrupted_refused_retry_names_no_job_and_no_time_in_the_job_map(self):
+        self.check_interrupted_retry_names_no_job("refused")
+
+    def test_an_assembled_split_retries_at_its_own_recorded_wait_and_refuses_another(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        asm_meta = self.root / "asm" / "run.json"
+        meta = json.loads(asm_meta.read_text())
+        man = json.loads((self.root / "asm" / "experiment.json").read_text())
+        meta["capacity_wait_s"] = 600  # the campaign-wide wait; this split was refused and retried at 30 s
+        meta["hashes"][key]["request_sha256"] = rs.request_hash(rs.build_variant_request(man, 30.0, "fs", "baseline"))
+        asm_meta.write_text(json.dumps(meta))
+        argv = ["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                "--variant", "baseline", "--split-process", "--process", "fs"]
+        self.submit.reset_mock()
+        with self.assertRaisesRegex(SystemExit, "wait-for-capacity"):
+            rs.main([*argv, "--wait-for-capacity", "600"])
+        self.submit.assert_not_called()
+        self.submit.side_effect = lambda *a, **k: {"status": "ok"}
+        self.assertEqual(rs.main([*argv, "--wait-for-capacity", "30"]), 0)
+        self.submit.assert_called_once()
+
+    def test_a_split_known_only_from_expected_hashes_is_checked_before_it_is_submitted(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        asm_meta = self.root / "asm" / "run.json"
+        meta = json.loads(asm_meta.read_text())
+        man = json.loads((self.root / "asm" / "experiment.json").read_text())
+        meta["expected_hashes"] = {key: {**meta["hashes"].pop(key),
+                                         "request_sha256": rs.request_hash(rs.build_variant_request(man, 30.0, "fs", "baseline"))}}
+        asm_meta.write_text(json.dumps(meta))
+        self.submit.reset_mock()
+        with self.assertRaisesRegex(SystemExit, "wait-for-capacity"):
+            rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed", "--wait-for-capacity", "600",
+                     "--variant", "baseline", "--split-process", "--process", "fs"])
+        self.submit.assert_not_called()
+
     def test_a_successful_retry_of_an_assembled_split_names_its_own_job_and_time(self):
         key, d = self.assembled_fs_with_failed_attach()
         meta = self.retry_assembled("ok")

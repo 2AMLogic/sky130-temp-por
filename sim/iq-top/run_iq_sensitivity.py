@@ -655,29 +655,45 @@ def submitted_manifest(run_dir: Path, meta: dict) -> str:
     raise SystemExit(f"Cannot grade this run: restore the submitted experiment.json (sha256 {expected}) to {snapshot}")
 
 
-def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict, wait_now: int | None = None) -> None:
+def retained_hashes(meta: dict, variant: str) -> dict:
+    """The deck/request hashes a run holds for ``variant``: those of the splits it collected (`hashes`) and the inputs
+    of the splits it only expects (`expected_hashes`, e.g. a partial assembled run's uncollected splits)."""
+    held = {**(meta.get("expected_hashes") or {}), **(meta.get("hashes") or {})}
+    return {k: v for k, v in held.items() if k == variant or k.startswith(variant + "/")}
+
+
+def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict, wait_now: int | None = None,
+                       keys: set[str] | None = None) -> None:
     """Check all original inputs before changing any hash or submitting any retry.
 
     A retry may split a whole grid or change the fleet wait. Recreate each saved request
     with its original process axis and a recorded wait to compare the simulation inputs.
+    ``keys`` names the requests being retried: an assembled run is checked per selected split against that split's own
+    retained hashes (including one only in `expected_hashes`), whatever wait the run's other splits were made with.
     """
     if sha256(rc.dut_source_text()) != meta["dut_sha256"]:
         raise SystemExit("retry DUT differs from the original campaign")
     waits = {meta.get("capacity_wait_s", 0)}
     waits.update(r["capacity_wait_s"] for r in meta.get("retries", []))
+    assembled = bool(meta.get("assembled"))
     for n, deck in decks.items():
-        saved = variant_hashes(meta, n)
+        saved = retained_hashes(meta, n)
         if {h["deck_sha256"] for h in saved.values()} != {sha256(deck)}:
             raise SystemExit(f"{n}: regenerated deck does not match the original campaign")
         for key, h in saved.items():
+            if assembled and keys is not None and key not in keys:
+                continue  # an assembled run's unselected splits are not submitted
             proc = None if key == n else key.removeprefix(f"{n}/split-")
+            if assembled:
+                # replayed against its recorded request hashes (`expected_hashes`): the selected split is retried with
+                # exactly the request it recorded -- a retry at another wait would store a job under a request the
+                # replay cannot validate, and a split whose recorded wait is not the run's campaign-wide one must work
+                if request_hash(build_variant_request(man, wait_now, proc, n)) != h["request_sha256"]:
+                    raise SystemExit(f"{key}: --wait-for-capacity {wait_now} (or the regenerated request) differs from the request "
+                                     "this assembled split recorded; retry with the recorded wait")
+                continue
             if not any(request_hash(build_variant_request(man, wait, proc, n)) == h["request_sha256"] for wait in waits):
                 raise SystemExit(f"{key}: regenerated request does not match the original campaign")
-            if meta.get("assembled") and request_hash(build_variant_request(man, wait_now, proc, n)) != h["request_sha256"]:
-                # an assembled campaign is replayed against its recorded request hashes (`expected_hashes`): a changed
-                # capacity wait would store a job under a request the replay cannot validate
-                raise SystemExit(f"{key}: --wait-for-capacity {wait_now} differs from the assembled campaign's request; "
-                                 "retry with the recorded wait")
 
 
 def physical_start_control(man: dict) -> dict:
@@ -824,7 +840,7 @@ def cmd_run(args) -> int:
         for (_, pr), request in work.items():
             verify_physical_start_inputs(decks[PHYSICAL_START], request, pr, man, control)
     if args.retry_failed:
-        check_retry_inputs(previous, decks, man, args.wait_for_capacity)
+        check_retry_inputs(previous, decks, man, args.wait_for_capacity, {request_key(n, pr) for n, pr in work})
     meta = previous if args.retry_failed else {
         "run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "variants": names, "capacity_wait_s": args.wait_for_capacity,
         "split_process": args.split_process, "klt_client": sim_common.klt_version(),
@@ -865,21 +881,49 @@ def cmd_run(args) -> int:
             # holds: the job the retry got (its report's, else its launch receipt's), or none after a refusal -- never the
             # superseded job, and never its submission time.
             for (n, pr) in work:
-                key = request_key(n, pr)
-                d = run_dir / key / STATE / sim_common.rate_tag(rate)
-                rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
-                job = (((rep or {}).get("environment") or {}).get("remote") or {}).get("job_id") if rep else None
-                job = job or (sim_common.launch_receipt(d) or {}).get("job_id")
-                previous_job = (asm.get("jobs") or {}).get(key)
-                kept = job is not None and job == previous_job  # no submission happened (e.g. the submit lock was held)
-                asm.setdefault("jobs", {})[key] = job
-                asm.setdefault("submitted_utc", {})[key] = (
-                    (asm.get("submitted_utc") or {}).get(key) if kept else (retry["at_utc"] if job else None))
+                _follow_retry_in_job_map(asm, run_dir, run_dir / request_key(n, pr) / STATE / sim_common.rate_tag(rate),
+                                         request_key(n, pr), retry["at_utc"])
     else:
         meta["submit_results"] = results
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
     print(f"raw outputs: {run_dir}")
     return 0
+
+
+def _follow_retry_in_job_map(asm: dict, run_dir: Path, d: Path, key: str, retry_at: str) -> None:
+    """Make an assembled run's job map name what split ``key``'s directory holds after a retry: the job the retry got
+    (its report's, else its launch receipt's) with the retry's own submission time, or none after a refusal or a client
+    timeout -- never the superseded job and never its submission time.  A job the directory still holds is the one
+    already mapped (no submission happened, e.g. the submit lock was held) and keeps its time."""
+    rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
+    job = (((rep or {}).get("environment") or {}).get("remote") or {}).get("job_id") if rep else None
+    job = job or (sim_common.launch_receipt(d) or {}).get("job_id")
+    kept = job is not None and job == (asm.get("jobs") or {}).get(key)
+    asm.setdefault("jobs", {})[key] = job
+    asm.setdefault("submitted_utc", {})[key] = (asm.get("submitted_utc") or {}).get(key) if kept else (retry_at if job else None)
+
+
+def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
+    """Finish, in memory, the job-map update of a retry whose driver stopped after the split's directory changed.
+
+    A retry is written to `retries` before it submits and gets its `results` only after the batch, so one without
+    `results` may have left the split holding a newer attempt than the job map names.  The map is then derived from the
+    directory exactly as the batch would have, so the job and its submission time always come from the same attempt in
+    the record and in every replay of the run directory."""
+    asm = meta.get("assembled")
+    if not asm:
+        return meta
+    if not any("results" not in r for r in meta.get("retries") or []):
+        return meta  # every retry finished its job-map update: nothing to derive
+    tag = sim_common.rate_tag(json.loads(submitted_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
+    latest: dict[str, dict] = {}
+    for r in meta.get("retries") or []:
+        for key in r.get("keys") or []:
+            latest[key] = r
+    for key, r in sorted(latest.items()):
+        if "results" not in r and (run_dir / key / STATE / tag).is_dir():
+            _follow_retry_in_job_map(asm, run_dir, run_dir / key / STATE / tag, key, r["at_utc"])
+    return meta
 
 
 def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=None) -> dict:
@@ -2286,7 +2330,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     ``selected(variant, process)`` limits which splits are opened.  The run's ``hashes`` keep every split's expected
     inputs for validating later imports, so an unselected split's files are never read (one may be missing: a split
     whose preparation failed has no request or deck)."""
-    meta = json.loads((run_dir / "run.json").read_text())
+    meta = reconcile_unfinished_retries(json.loads((run_dir / "run.json").read_text()), run_dir)
     tag = sim_common.rate_tag(json.loads((run_dir / "experiment.json").read_text())["measurement"]["rate_v_per_s"])
     out = []
     for key, hashes in sorted((meta.get("hashes") or {}).items()):
@@ -2369,7 +2413,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             locks.enter_context(sim_common.run_lock(BUILD / args.run_id))
         except sim_common.SubmitInFlight as err:
             raise SystemExit(f"{args.run_id}: {err}; nothing was changed") from None
-        existing = json.loads(saved.read_text())
+        existing = reconcile_unfinished_retries(json.loads(saved.read_text()), saved.parent)
     pred = json.loads(Path(args.from_record).read_text()) if args.from_record else None
     snap_dir = rc.REPO_ROOT / pred["links"]["netlist_snapshots"] if pred else None
     # With no --variant the splits replayed are the variants the record itself recorded: a `record --variant X` writes
@@ -2664,7 +2708,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
     run_dir = BUILD / args.run_id
-    meta = json.loads((run_dir / "run.json").read_text())
+    meta = reconcile_unfinished_retries(json.loads((run_dir / "run.json").read_text()), run_dir)
     manifest = submitted_manifest(run_dir, meta)
     man = json.loads(manifest)
     pin = cr.load_pin()
