@@ -349,9 +349,26 @@ def scrubbed_bytes(path: Path, run_dir: Path) -> bytes:
     return sim_common.scrub(path.read_bytes().decode(errors="surrogateescape"), run_dir, REPO_ROOT).encode(errors="surrogateescape")
 
 
+def submissions(meta):
+    """The submissions a run.json evidences, as (label, entry) pairs: the first, then each resume that submitted.
+
+    A resume entry is only evidence of a submission at its (N, seed) when it submitted something.  A resume
+    whose own `submit_results` establish that every unit was skipped (a usable report already existed) put
+    nothing on the fleet: older writers recorded such an entry with the resume's default N, which says nothing
+    about the campaign being resumed, so it is not a submission.  An entry with no `submit_results` (the
+    resume was interrupted before they were written), an empty list, or any unit that was not skipped stays a
+    submission, so a genuinely mixed or ambiguous history is still refused.
+    """
+    def all_skipped(sub):
+        res = sub.get("submit_results")
+        return bool(res) and isinstance(res, list) and all(isinstance(r, dict) and "skipped" in r for r in res)
+
+    return [("first", meta)] + [(f"resume {i}", sub) for i, sub in enumerate(meta.get("resumes", []), 1) if not all_skipped(sub)]
+
+
 def submitted_mc_settings(meta):
-    """The (N, base seed) pairs a run.json records: its first submission and every resume that stated one."""
-    return {(sub.get("n"), sub.get("seed")) for sub in [meta, *meta.get("resumes", [])]
+    """The (N, base seed) pairs a run.json records: its first submission and every resume that submitted and stated one."""
+    return {(sub.get("n"), sub.get("seed")) for _, sub in submissions(meta)
             if sub.get("n") is not None or sub.get("seed") is not None}
 
 
@@ -359,14 +376,14 @@ def require_one_mc_setting(metas, run_dirs, terms):
     """Refuse a record whose submissions did not all use one (N, base seed): the record states a single N and seed.
 
     `metas` maps a deck name to its run.json, `run_dirs` the same names to their directories.  The first
-    submission and each resume in every run.json must agree on (N, base seed).  Each unit request on disk is
-    then checked against what `run` submits for it: N, and the base seed plus the process section's index in
+    submission and each resume that submitted in every run.json must agree on (N, base seed); a resume whose
+    results show every unit skipped is not a submission (`submissions`).  Each unit request on disk is then checked against what `run` submits for it: N, and the base seed plus the process section's index in
     PROCS (`one()` in cmd_run), so a request with another N, another base seed or a wrong per-process offset
     cannot be reported under the record's.
     """
     seen = {}
     for name, meta in metas.items():
-        for sub in [meta, *meta.get("resumes", [])]:
+        for _, sub in submissions(meta):
             if sub.get("n") is not None or sub.get("seed") is not None:
                 seen.setdefault((sub.get("n"), sub.get("seed")), []).append(f"{name} run.json")
     base = None
@@ -1443,7 +1460,7 @@ def render_md(rec, anal, pdk, prov):
         for (p, v), cs in sorted(anal["all"].items()):
             u, tr = worst_over_T(cs, "ptat", "untrimmed"), worst_over_T(cs, "ptat", "trim1")
             none_why = "n/a (no valid sample)" if not cs["n_valid"] else "n/a (insufficient samples: a standard deviation needs two)"
-            at = lambda w: f"{f3(w[0], 2)} (at {w[1]} C)" if w[0] is not None and w[1] is not None else none_why
+            at = lambda w: f"{f3(w[0], 2)} (at {w[1]} C)" if w[0] is not None and math.isfinite(w[0]) and w[1] is not None else none_why
             L.append(f"| {p} | {v:.2f} | {cs['n_valid']} / {cs['n_total']} | {at(u)} | {at(tr)} |")
     # CTAT
     if "all" in summ_ctat and summ_ctat["all"] and summ_ctat["all"]["untrimmed"]:

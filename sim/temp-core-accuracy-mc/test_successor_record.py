@@ -760,6 +760,34 @@ class CompareSuccessorTest(_Bench):
         u.write_text(prod_request("mirror", "tt"))  # every process section at the base seed
         refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "seed=20261010 in baseline/mirror.ss", "expected N=3 seed=20261011")
 
+    def _legacy_resume(self, results):
+        """Append the entry an older `cmd_run` persisted for a resume at its default N=30 (the campaign ran at N=3)."""
+        path = self.b / "build" / "run1" / "run.json"
+        meta = json.loads(path.read_text())
+        meta.setdefault("resumes", []).append({"variant": "baseline", "started_utc": "2026-12-01T00:00:00Z", "git": meta["git"],
+                                               "terms": ["nominal"], "n": 30, "seed": meta["seed"], "archived_netlist": meta.get("archived_netlist"),
+                                               **({} if results is None else {"submit_results": results})})
+        path.write_text(json.dumps(meta) + "\n")
+        return meta
+
+    def test_a_legacy_resume_that_skipped_every_unit_stays_gradable(self):
+        meta = self._legacy_resume([{"term": "nominal", "proc": None, "skipped": "usable report exists"}] * 6)
+        self.assertEqual(ram.submitted_mc_settings(meta), {(3, 20261010)})
+        self.assertEqual(self.compare(supersedes=OLD)[0], 0)
+
+    def test_a_resume_that_skipped_every_unit_does_not_block_a_later_resume_at_the_original_settings(self):
+        self._legacy_resume([{"term": "nominal", "proc": None, "skipped": "usable report exists"}])
+        meta = json.loads((self.b / "build" / "run1" / "run.json").read_text())
+        self.assertEqual(ram.submitted_mc_settings(meta), {(3, 20261010)})
+
+    def test_a_legacy_resume_that_submitted_a_unit_at_another_n_is_still_mixed(self):
+        self._legacy_resume([{"term": "nominal", "proc": None, "skipped": "usable report exists"}, {"term": "none", "proc": "tt", "exit": 0}])
+        refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "N=30")
+
+    def test_a_legacy_resume_with_no_results_is_ambiguous_and_still_refused(self):
+        self._legacy_resume(None)
+        refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "N=30")
+
     def test_a_unit_request_with_another_n_refuses(self):
         u = self.b / "build" / "run1" / "mirror" / "tt" / "request.json"
         u.write_text(json.dumps({"monte_carlo": {"n": 99, "seed": 20261010}}) + "\n")
