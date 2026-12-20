@@ -158,7 +158,23 @@ class VariantRequest(unittest.TestCase):
     def test_an_undeclared_difference_is_named(self):
         got = {**rs.variant_request(self.archived, 600, None), "corners": {"process": ["ss"]}}
         self.assertEqual(rs.request_differences(got, self.archived)["undeclared"], ["corners.process.0"])
-        self.assertEqual(rs.request_differences(None, self.archived)["undeclared"], sorted(set(rs.flatten(self.archived)) - set(rs.TRANSPORT_KEYS)))
+        self.assertEqual(rs.request_differences(None, self.archived),
+                         {"declared": {"options.timeout_s": [7200, None]},
+                          "undeclared": ["analysis.args", "analysis.kind", "backend", "batch.runner_version_check", "corners.process.0",
+                                         "models.pdk", "netlist", "options.keep_artifacts", "options.waveforms"]})
+
+    def test_save_mode_is_a_declared_export_change_here_and_a_refused_difference_for_the_campaign(self):
+        """One comparison of the archived request, two allowlists: the export's ``options.save_mode`` is declared by the solver's
+        disposition sweep, while the campaign's like-for-like replay names it a simulation difference."""
+        got = {**rs.variant_request(self.archived, 600, 3480), "corners": {"process": ["ss"]}}
+        changed = rg.changed_keys(got, self.archived)
+        self.assertEqual(changed, {"batch.capacity_wait_s": [None, 600], "corners.process.0": ["tt", "ss"], "options.save_mode": [None, "netlist"],
+                                   "options.timeout_s": [7200, 3480]})
+        self.assertEqual(rs.request_differences(got, self.archived),
+                         {"declared": {"batch.capacity_wait_s": [None, 600], "options.save_mode": [None, "netlist"], "options.timeout_s": [7200, 3480]},
+                          "undeclared": ["corners.process.0"]})
+        self.assertEqual(rg.request_differences(got, self.archived), ["corners.process.0", "options.save_mode"])
+        self.assertEqual(rg.transport_differences(got, self.archived), {"batch.capacity_wait_s": [None, 600], "options.timeout_s": [7200, 3480]})
 
 
 class InvestigationSet(unittest.TestCase):
