@@ -377,8 +377,12 @@ def wave_shape(wave, variant):
             eps = 1e-6 * max(1.0, max(abs(x) for x in xs))
             nodes[key] = {"reversals_after_en_release": reversals(t, wave[sig], en1, eps), "reversal_eps": eps,
                           "span_after_en_release": max(xs) - min(xs)}
+    # the supply current the chatter rides on: a non-physical landing keeps isup <= 0, whatever the loop nodes do
+    isup = [-x for x, tt in zip(wave["i(bvdd)"], t) if tt > en1]
+    supply = {"min": min(isup), "max": max(isup), "fraction_nonpositive": sum(1 for x in isup if x <= 0) / len(isup)} if isup else None
     return {"n_rows": len(t), "t_end": t[-1], "min_dt": dts[i_min] if dts else None,
-            "min_dt_at": t[i_min + 1] if dts else None, "rows_by_phase": rows, "loop_nodes_after_en_release": nodes}
+            "min_dt_at": t[i_min + 1] if dts else None, "rows_by_phase": rows,
+            "loop_nodes_after_en_release": nodes, "isup_after_en_release": supply}
 
 
 def grade_wave(wave, scenario, variant):
@@ -752,10 +756,14 @@ def sampling_block(combo, ent, wavevec):
     return out
 
 
+TRACE_MAX_ROWS = 100_000  # a thinned trace keeps at most this many rows (first and last always)
+
+
 def store_traces(cdir, combo, ent, wavevec, run_dir):
-    """A change-triggered trace (`time` + the bounded vectors, `%.6g` CSV, gzip) per graded corner of a bounded
-    combo, so the sampling pattern the record states can be looked at: every row where a loop node moved by
-    >= 1 mV or the supply current by >= 1 uA, every 1 us otherwise, first and last always."""
+    """A trace (`time` + the bounded vectors, `%.6g` CSV, gzip) per graded corner of a bounded combo, so the sampling
+    pattern the record states can be looked at: change-triggered (every row where a loop node moved by >= 1 mV or the
+    supply current by >= 1 uA, every 1 us otherwise, first and last always), then thinned to `TRACE_MAX_ROWS` rows by
+    a uniform stride when the chatter keeps more -- a view of the pattern, not a re-grading input."""
     if not wavevec:
         return
     th = {"v(ptat)": 1e-3, "v(ctat)": 1e-3, "v(xdut.na)": 1e-3, "v(xdut.nb)": 1e-3, "i(bvdd)": 1e-6}
@@ -768,8 +776,11 @@ def store_traces(cdir, combo, ent, wavevec, run_dir):
         w = sim_common.load_wave(wave)
         names = [n for n in wavevec if n in w]  # what this artifact actually carries
         cols = [w["time"], *[w[n] for n in names]]
-        sim_common.write_gz_rows(cdir / combo / f"{cid}.trace.csv.gz", ",".join(["time", *names]),
-                                 sim_common.decimate(cols, 1e-6, [None, *[th.get(n) for n in names]]))
+        rows = sim_common.decimate(cols, 1e-6, [None, *[th.get(n) for n in names]])
+        if len(rows) > TRACE_MAX_ROWS:
+            stride = -(-len(rows) // TRACE_MAX_ROWS)
+            rows = rows[::stride] + [rows[-1]]
+        sim_common.write_gz_rows(cdir / combo / f"{cid}.trace.csv.gz", ",".join(["time", *names]), rows)
 
 
 def cmd_record(args):
@@ -1060,7 +1071,8 @@ def cmd_record(args):
           (f"- per-point logs are in the fleet artifact store as `<scenario>__<variant>/<corner>.log`: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-point logs were produced (every combo was refused), so this record has no artifact manifest"),
           (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`: time, "
-           f"{', '.join(sorted({n for v in rec['bounded_waveforms']['combos'].values() for n in v}))}) are in the same store, under the same manifest"
+           f"{', '.join(sorted({n for v in rec['bounded_waveforms']['combos'].values() for n in v}))}; every row where a loop node moved "
+           f">= 1 mV or the supply current >= 1 uA, else every 1 us, thinned to at most {TRACE_MAX_ROWS:,} rows) are in the same store, under the same manifest"
            if bounded else "- no bounded waveform artifact was requested for this record's own jobs"),
           (f"- reused record `{reuse['record']}`: `{rec['links']['reused_record']}`, decks under `{rec['links']['reused_netlist_snapshots']}`, its per-point evidence under `{rec['links']['reused_artifact_manifest']}`"
            if reuse_block else "- no grade in this record is reused from another record"),
@@ -1093,19 +1105,23 @@ def sampling_lines(bounded, reuse_block):
          "still low, in the EN release window (ten_start..ten_end after the variant's ramp; the same time bands for EN-high) and after it; `rev` counts "
          "how often a loop node turns back on itself after the EN release with both legs longer than `eps` (1e-6 of the "
          "node's largest magnitude), and `span` its range there. A chattering node reverses nearly once per row with a "
-         "span of millivolts or more; a settling one a few times; a flat one not at all.", ""]
+         "span of millivolts or more; a settling one a few times; a flat one not at all. The last column is the supply "
+         "current after the EN release (min / max, and the fraction of rows with `isup <= 0`): a chatter that rides on a "
+         "reversed supply current is the sweep's non-physical signature, not a circuit oscillation.", ""]
     for combo in combos:
         pts = bounded["sampling"].get(combo, {})
         L += [f"### `{combo}`", "", f"- waveform vectors: {', '.join(f'`{v}`' for v in combos[combo])}", "",
-              "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) |",
-              "|---|---|---:|---:|---:|---|---|---|---|"]
+              "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) | isup after EN release: min / max (A), fraction <= 0 |",
+              "|---|---|---:|---:|---:|---|---|---|---|---|"]
         for cid, e in sorted(pts.items()):
             s = e["shape"]
             r = s["rows_by_phase"]
             nd = s["loop_nodes_after_en_release"]
             rev = [f"{nd[k]['reversals_after_en_release']} ({nd[k]['span_after_en_release']:.3g})" if k in nd else "n/a" for k in ("ptat", "na", "nb")]
+            sup = s.get("isup_after_en_release")
+            sup_s = f"{sup['min']:.3g} / {sup['max']:.3g}, {sup['fraction_nonpositive']:.3g}" if sup else "n/a"
             L.append(f"| `{cid}` | {e['status']} | {s['n_rows']} | {s['min_dt']:.3g} | {s['min_dt_at']:.3g} | "
-                     f"{r['ramp']} / {r['en_low']} / {r['en_release']} / {r['settled']} | " + " | ".join(rev) + " |")
+                     f"{r['ramp']} / {r['en_low']} / {r['en_release']} / {r['settled']} | " + " | ".join(rev) + f" | {sup_s} |")
         L += ["", "| corner | final ptat / ctat / na / nb (V) | final isup (A) | final bias_ok (V) | 1 ms earlier ptat / ctat / na / nb (V) | 1 ms earlier isup (A) / bias_ok (V) |",
               "|---|---|---:|---:|---|---|"]
         for cid, e in sorted(pts.items()):

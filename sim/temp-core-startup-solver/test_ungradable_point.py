@@ -223,6 +223,10 @@ class WaveShapeTest(unittest.TestCase):
         self.assertTrue(0 < s["min_dt_at"] <= rss.TSTOP)
         self.assertEqual(s["rows_by_phase"], {"ramp": 3, "en_low": 4, "en_release": 1, "settled": 192})  # every row in exactly one phase
         self.assertEqual({k: v["reversals_after_en_release"] for k, v in s["loop_nodes_after_en_release"].items()}, {"ptat": 0, "na": 0, "nb": 0})
+        self.assertEqual(s["isup_after_en_release"], {"min": 7e-06, "max": 7e-06, "fraction_nonpositive": 0.0})
+        nonphysical = wave_doc(50, isup=-2e-3)
+        s = rss.wave_shape(rss.sim_common.load_wave(_wave_file(nonphysical)), "reltol2e-4")
+        self.assertEqual(s["isup_after_en_release"]["fraction_nonpositive"], 1.0)
         chat = wave_doc(400)
         chat["points"] = [[i * 2.5e-5, 1.4 + (0.01 if (i > 30 and i % 2) else 0.0), 0.66, 0.66, 0.66, -7e-06, 3.3] for i in range(400)]
         s = rss.wave_shape(rss.sim_common.load_wave(_wave_file(chat)), "reltol2e-4")
