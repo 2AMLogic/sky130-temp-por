@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:1772599edca3dd8e53d6f853872860bab38cf79893c96c44efd2ba2cf52cb4c7"
+        "content_hash": "sha256:cb2ab2d255db53b8691ddb8ab8420dd918efd710ec2ad0dd59889af1e4029c4f"
       },
       {
         "check": "present",
@@ -248,14 +248,14 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_ramp_campaign.py",
         "passed": true,
-        "content_hash": "sha256:ab5da0e77e13ec488a3216d3f68eca56a17127fcef515b643a1d068cde5b2ce3"
+        "content_hash": "sha256:6df9f48268e50ca5def50fb3475320ad135883bf99dc384df1b10718e7f59316"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:86a1e89a9f30f1b7402c792076a515cc498cad4f522d624c40b41bb65663b2e8"
+        "content_hash": "sha256:8091f9c6837f25559cbbc3944862d4b1d0608dda077db2f33c7c3aaec491973c"
       },
       {
         "check": "present",
