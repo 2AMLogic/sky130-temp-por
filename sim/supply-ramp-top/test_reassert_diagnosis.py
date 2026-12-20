@@ -78,6 +78,40 @@ class SelectionTest(unittest.TestCase):
             self.assertIsNone(rd.prepared_mismatch(d, None, req))
 
 
+HISTORICAL_RECORD = "20261010-115058-392ad30-reassert-diagnosis"  # live-build: no archived_netlist
+FROZEN_RECORD = "20261220-041658-80b9dc0d-reassert-diagnosis"  # frozen decks: cites its source campaign's snapshot
+
+
+class ProvenanceHeaderTest(unittest.TestCase):
+    """The netlist-provenance header names the record's own snapshot directory (#718).
+
+    The live-build fallback was a plain string, so a historical record rendered the
+    literal `{rec['record_id']}` where its id belongs.
+    """
+
+    def _render(self, record_id):
+        rec = json.loads((rd.HERE / "records" / f"{record_id}.json").read_text())
+        header = next(l for l in rd.render_md(rec).splitlines() if l.startswith("- **Netlist provenance**"))
+        return rec, header
+
+    def test_historical_live_build_header_names_its_own_snapshot_dir(self):
+        rec, header = self._render(HISTORICAL_RECORD)
+        self.assertNotIn("archived_netlist", rec)
+        self.assertIn(f"`netlist-snapshots/{rec['record_id']}/`", header)
+        self.assertNotIn("{rec", header)
+        self.assertEqual(rec["links"]["netlist_snapshots"], f"sim/supply-ramp-top/netlist-snapshots/{rec['record_id']}/")
+        self.assertTrue((rd.HERE / "netlist-snapshots" / rec["record_id"]).is_dir())
+
+    def test_frozen_deck_header_names_source_and_own_snapshot_dirs(self):
+        rec, header = self._render(FROZEN_RECORD)
+        ar = rec["archived_netlist"]
+        self.assertIn(f"`{ar['snapshot']}`", header)
+        self.assertIn(f"`netlist-snapshots/{rec['record_id']}/`", header)
+        self.assertNotIn("{rec", header)
+        for d in (ar["snapshot"], rec["links"]["netlist_snapshots"]):
+            self.assertTrue((rd.HERE.parent.parent / d).is_dir(), d)
+
+
 class DeckSolverOptionsTest(unittest.TestCase):
     """A live-build record must not relabel the solver of a deck that was already submitted."""
 
