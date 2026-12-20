@@ -1923,15 +1923,27 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
         req = ((jobs.get(variant) or {}).get("split_by_process") or {}).get(process) or {}
         messages = [str(m) for m in req.get("failed_earlier_attempts") or []]
         outcome = req.get("outcome")
-        if not job and outcome and outcome != sim_common.NOT_SUBMITTED:
-            messages.append(str(outcome))
+        # the final outcome of a split that never got a job is its CURRENT state (what the recorder reads), not an archived attempt
+        final = str(outcome) if not job and outcome and outcome != sim_common.NOT_SUBMITTED else None
         attempts = [{"klt.stderr": json.dumps({"error": {"message": m}})} for m in messages]
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes,
-                    "attempts": attempts, "attempt_src": [rec["record_id"]] * len(attempts),
+                    "final": final, "final_src": rec["record_id"], "attempts": attempts, "attempt_src": [rec["record_id"]] * len(attempts),
                     "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out
+
+
+def _write_current_outcome(d: Path, outcome: str) -> None:
+    """Recreate the files whose triage (``sim_common.load_request_report``) yields exactly ``outcome``."""
+    nj, ke = "NO JSON (klt failed before a report existed): ", "klt error (no corners reported): "
+    if outcome.startswith(nj):
+        (d / "report.json").write_text("")
+        (d / "klt.stderr").write_text(outcome[len(nj):])
+    elif outcome.startswith(ke):
+        (d / "report.json").write_text(json.dumps({"error": {"message": outcome[len(ke):]}}))
+    else:
+        raise SystemExit(f"cannot replay the recorded outcome of {d}: {outcome[:80]!r}")
 
 
 def _splits_from_run(run_dir: Path) -> list[dict]:
@@ -2016,9 +2028,14 @@ def cmd_assemble(args) -> int:
         # every refusal is history of the split, whichever source supplies the job: all kept, in source order
         out["attempts"] = [*old["attempts"], *s["attempts"]]
         out["attempt_src"] = [*old["attempt_src"], *s["attempt_src"]]
+        for x in (old, s):  # a replacement got a job: the source's final failure is now history, kept once
+            if x.get("final") and out["job_id"]:
+                out["attempts"].append({"klt.stderr": json.dumps({"error": {"message": x["final"]}})})
+                out["attempt_src"].append(x["final_src"])
+                out["final"] = None
         merged[s["key"]] = out
     sources_all = sources
-    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["attempts"]]
+    sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["attempts"] or merged[k].get("final")]
     if not sources:
         raise SystemExit("no split request found in the given sources")
     for s in sources_all:  # every contributing source, merged or not: its saved inputs, its own recorded hashes and the split's expected ones agree
@@ -2109,6 +2126,8 @@ def cmd_assemble(args) -> int:
             tmp.rename(ad)
         if s["job_id"]:
             return sim_common.attach_submitted(d, s["job_id"])
+        if s.get("final") and not (d / "report.json").is_file() and not (d / "klt.stderr").is_file():
+            _write_current_outcome(d, s["final"])  # the source's final outcome stays this split's current one, in full
         return {"job_id": None, "exit": None, "status": sim_common.NOT_SUBMITTED}
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")

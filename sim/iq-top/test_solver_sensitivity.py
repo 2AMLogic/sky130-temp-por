@@ -994,11 +994,45 @@ class AssembledRecovery(unittest.TestCase):
         tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
         d = self.build / "rec" / key / "iq-total" / tag
         self.assertEqual(rs.sim_common.attempt_messages(d, self.build / "rec", self.root),
-                         ["refusal A", "refusal B", "NO JSON (klt failed before a report existed): refusal C"])
+                         ["refusal A", "refusal B"])  # the final outcome is the split's current one, not history
+        self.assertEqual(rs.sim_common.load_request_report(d, self.build / "rec", self.root),
+                         (None, "NO JSON (klt failed before a report existed): refusal C"))
         self.assertEqual((d / "attempt1" / rs.IMPORT_MARK).read_text().split("|")[1], "pred-record")
         self.assertNotIn("klt-sim-trtol7-fs", self.attached)  # no job: nothing attached
         self.assertEqual(rs.sim_common.attempt_messages(self.build / "rec/baseline/split-ff/iq-total" / tag, self.build / "rec", self.root), ["early A"])
         self.assertIn("klt-sim-baseline-ff", self.attached)  # a split with a job keeps its history too
+
+    def test_a_replayed_unsuccessful_split_keeps_its_final_outcome_until_replaced_then_once_in_history(self):
+        key = "trtol7/split-fs"
+        final = "NO JSON (klt failed before a report existed): " + "x" * 500 + " client terminated"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"failed_earlier_attempts": ["early"], "outcome": final}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = self.build / "rec" / key / "iq-total" / tag
+        self.assertEqual(rs.sim_common.load_request_report(d, self.build / "rec", self.root), (None, final))  # untruncated, not "NOT SUBMITTED"
+        self.assertEqual(rs.sim_common.attempt_messages(d, self.build / "rec", self.root), ["early"])
+        man = json.loads(self.manifest)
+        req = rs.rc.analyze_state("iq-total", self.build / "rec" / key, man, {})["requests"]
+        self.assertEqual(req["outcome"], final)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path),
+                                 "--variant", "trtol7", "--process", "fs"]), 0)  # re-import: unchanged
+        self.assertEqual(rs.sim_common.load_request_report(d, self.build / "rec", self.root), (None, final))
+        self.assertEqual(len(rs.sim_common.attempt_messages(d, self.build / "rec", self.root)), 1)
+        # a replacement with a job: the original final failure is archived exactly once
+        sib = self.root / "sib-final"
+        sd = sib / key / "iq-total" / tag
+        sd.mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        (sib / "run.json").write_text(json.dumps({"run_id": "sib", "hashes": {key: self.hashes[key]},
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        (sd / "netlist.spice").write_text("* deck trtol7\n")
+        (sd / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        (sd / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-fresh"}}}))
+        d2 = self.build / "rec2" / key / "iq-total" / tag
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec2", "--from-record", str(self.pred_path), "--from-run", str(sib)]), 0)
+        self.assertEqual(len(rs.sim_common.attempt_messages(d2, self.build / "rec2", self.root, cap=10**6)), 2)  # early + the final, once
 
     def test_an_interrupted_report_does_not_block_a_replacement_and_is_kept_as_an_attempt(self):
         tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
