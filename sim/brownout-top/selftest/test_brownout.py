@@ -3844,6 +3844,50 @@ class LostAttemptDisposition(RetryAfterInterruption):
         """Review of 3ed8b400 (interrupted within grace): no ``batch_job_interrupted`` and no fleet status past the grace, so no completed interruption."""
         self._assert_poll_timeout_keeps_the_job_outstanding("interrupted")
 
+    def test_a_blocking_launch_that_timed_out_polling_keeps_its_job_outstanding_through_restore_and_retry(self):
+        """Review of 46cc45ea: a BLOCKING run whose poll budget ran out (last observed state ``interrupted``) records no disposition, so the
+        fleet job stays outstanding: a retry, also from a fresh run directory after ``restore``, submits nothing.  Only a confirmed terminal
+        interruption (a collected ``interrupted`` state) makes the job retryable."""
+        submits = []
+
+        def klt(cmd):
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            if "--attach" not in cmd:
+                submits.append(cmd)
+            timed_out = "control__tt_-40c" in cmd[2] if "--attach" not in cmd else True
+            rep = {"status": "error" if timed_out else "pass", "environment": {"remote": {"job_id": f"klt-sim-blk-{len(submits)}", "state": "interrupted" if timed_out else "done"}},
+                   "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "error",
+                                "diagnostics": [{"severity": "error", "code": "batch_poll_timeout", "message": "poll budget exhausted"}]} for v in (2.97, 3.3, 3.63)]
+                   if timed_out else []}
+            return subprocess.CompletedProcess(cmd, 4 if timed_out else 0, json.dumps(rep), "")
+        retry = ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--wait-for-capacity", "600"]
+        with self._real_submit(klt):
+            self._blocking_run()
+            s = rb.ledger_jobs("r1")[self.KEY]
+            fid = s["fleet_job_id"]
+            launch = s["launched"][-1]
+            self.assertIsNone(launch["collect"]["state"], "a poll timeout is not a disposition")
+            self.assertEqual(launch["collect"]["observed_state"], "interrupted")
+            self.assertTrue(s["pending"])
+            self.assertIsNone(s["interrupted"])
+            before = len(submits)
+            with self.assertRaises(SystemExit):
+                self._main(retry)
+            self.assertEqual(len(submits), before, "a retry launched a second job beside the outstanding one")
+            shutil.rmtree(self.td / "r1")  # a fresh host: only the ledger survives
+            with mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD):
+                self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+            with self.assertRaises(SystemExit):
+                self._main(retry)
+            self.assertEqual(len(submits), before, "a retry after restore launched a second job")
+            self.assertEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], fid)
+            # a confirmed terminal interruption (collected state, past klt's grace) makes the job retryable
+            rb.ledger_append("r1", {"event": "collected", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "klt_exit": 1,
+                                    "state": "interrupted", "basis": rb.REPORT_BASIS})
+            self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["pending"])
+            self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["interrupted"])
+
     def test_a_failed_reattach_keeps_a_blocking_launchs_interruption(self):
         """Review of 3dcfeb95 (2), the blocking launch: its ``collect.state`` is the supported disposition a later stateless collection leaves."""
         def klt(cmd):

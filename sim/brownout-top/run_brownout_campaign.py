@@ -915,7 +915,11 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
           # (ledger_jobs' `uncertain`), so a restore cannot retry it.
           "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300],
                                          "definitive": answer_kept and refusal_from_answer(d, res, submit_only)},
-          "collect": None if submit_only else {"state": report_state(d / "report.json", remote), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
+          # a blocking run whose poll budget ran out holds the fleet's LAST OBSERVED state, not a disposition: it is kept as ``observed_state``
+          # (never ``state``), so the job stays outstanding and no retry can launch a second one beside it
+          "collect": None if submit_only else {"state": None if sim_common.body_poll_timeout(body) else report_state(d / "report.json", remote),
+                                               **({"poll_timeout": True, "observed_state": remote.get("state")} if sim_common.body_poll_timeout(body) else {}),
+                                               "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
     if deck_source is not None:  # a run netlisted from this tree keeps the event shape every earlier ledger carries
         ev["deck_source"] = deck_source
     if not fleet and attempt_started_utc:  # when this attempt began: only a job uploaded after it can be the lost one
