@@ -1545,6 +1545,89 @@ class AssembledRecovery(unittest.TestCase):
         files = rs._message_files(history[0])
         self.assertEqual(json.loads(files[rs.sim_common.SUBMISSION_NAME]), {"outcome": "returned", "exit": 1})
 
+    def refused_pair(self, where):
+        """A submitting run `pair` whose trtol7/fs was refused twice (A archived, B current), and a record made from it.
+
+        ``where`` is where klt's `batch_no_capacity` envelope sits in the current refusal: ``report.json`` or ``klt.stderr``."""
+        key, tag = "trtol7/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        pair = self.root / "pair"
+        shutil.rmtree(pair, ignore_errors=True)
+        d = pair / key / "iq-total" / tag
+        (d / "attempt1").mkdir(parents=True)
+        (pair / "experiment.json").write_text(self.manifest)
+        (pair / "run.json").write_text(json.dumps({"run_id": "pair", "hashes": {key: self.hashes[key]}, "capacity_wait_s": 600.0,
+                                                  "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        (d / "netlist.spice").write_text("* deck trtol7\n")
+        (d / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        env = lambda msg: json.dumps({"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity", "message": msg}})
+        (d / "attempt1/report.json").write_text("")
+        (d / "attempt1/klt.stderr").write_text(env("refusal A") + "\n")
+        if where == "report.json":
+            (d / "report.json").write_text(env("refusal B"))
+        else:
+            (d / "report.json").write_text("")
+            (d / "klt.stderr").write_text(env("refusal B") + "\n")
+        man = json.loads(self.manifest)
+        res = rs.analyze_variant("trtol7", pair, man, {})
+        pred = copy.deepcopy(self.pred)
+        pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": res["requests"]["split_by_process"]["fs"]}
+        self.pred_path.write_text(json.dumps(pred))
+        return pair, d
+
+    def test_a_record_and_the_run_it_was_recorded_from_count_each_refusal_once(self):
+        sel = ["--variant", "trtol7", "--process", "fs"]
+        for where in ("report.json", "klt.stderr"):
+            with self.subTest(where=where):
+                pair, _ = self.refused_pair(where)
+                for mode in ("combined", "incremental"):
+                    run = f"{where[:3]}-{mode}"
+                    if mode == "combined":
+                        argv = ["assemble", "--run-id", run, "--from-record", str(self.pred_path), "--from-run", str(pair), *sel]
+                        self.assertEqual(rs.main(argv), 0)
+                    else:
+                        self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), *sel]), 0)
+                        self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(pair), *sel]), 0)
+                    req, reasons, history, stderr = self.fs_state(run)
+                    self.assertEqual(history, ["refusal A"], (mode, history))  # A archived once
+                    self.assertIn("refusal B", req["outcome"])  # B is current, and not archived
+                    self.assertIn("refusal B", (stderr or "") + (self.build / run / "trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(
+                        json.loads(self.manifest)["measurement"]["rate_v_per_s"]) / "report.json").read_text())
+
+    def test_genuinely_repeated_refusals_with_the_same_text_are_all_kept_through_a_record(self):
+        pair, d = self.refused_pair("klt.stderr")
+        (d / "attempt2").mkdir()
+        for n in ("report.json", "klt.stderr"):
+            (d / "attempt2" / n).write_text((d / "attempt1" / n).read_text())  # the same refusal again, as its own attempt
+        man = json.loads(self.manifest)
+        res = rs.analyze_variant("trtol7", pair, man, {})
+        pred = json.loads(self.pred_path.read_text())
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": res["requests"]["split_by_process"]["fs"]}
+        self.pred_path.write_text(json.dumps(pred))
+        sel = ["--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "rep", "--from-record", str(self.pred_path), "--from-run", str(pair), *sel]), 0)
+        self.assertEqual(self.fs_state("rep")[2], ["refusal A", "refusal A"])
+
+    def test_a_confirmed_capacity_refusal_stays_confirmed_through_record_and_replay(self):
+        for where in ("report.json", "klt.stderr"):
+            with self.subTest(where=where):
+                pair, d = self.refused_pair(where)
+                pred = json.loads(self.pred_path.read_text())
+                recorded = pred["requests"]["trtol7"]["split_by_process"]["fs"]
+                self.assertEqual(recorded["outcome_error_code"], "batch_no_capacity")
+                self.assertEqual(recorded["failed_earlier_attempt_codes"], ["batch_no_capacity"])
+                run = f"code-{where[:3]}"
+                self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path),
+                                          "--variant", "trtol7", "--process", "fs"]), 0)
+                req, reasons, _, _ = self.fs_state(run)
+                self.assertEqual(req["outcome_error_code"], "batch_no_capacity")
+                self.assertTrue(reasons)
+                for r in reasons:
+                    self.assertIn("before any corner ran", r)
+                    self.assertNotIn("is unknown", r)
+                tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+                self.assertEqual(rs.sim_common.refused_attempt_count(self.build / run / "trtol7/split-fs/iq-total" / tag), 1)  # A, too
+
     def fs_state(self, run, key="trtol7/split-fs"):
         """The recorder's view of one split: request outcome, per-corner reasons, history, and the standing stderr."""
         man = json.loads(self.manifest)

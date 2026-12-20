@@ -1107,6 +1107,8 @@ NOT_SUBMITTED = "NOT SUBMITTED / no report"
 #: when klt returned, `{"outcome": "client_timeout", "timeout_s": N}` when the client gave up waiting.  A timeout leaves
 #: no `report.json`, which on its own reads as "never submitted"; this record is what tells the two apart.
 SUBMISSION_NAME = "submission.json"
+#: A replayed outcome's structured ``error.code`` where its reconstructed report/stderr cannot carry it verbatim (``assemble``).
+ERROR_CODE_NAME = "error-code.json"
 CLIENT_TIMEOUT = "CLIENT TIMEOUT"
 #: `{"outcome": "submitting"}` is written BEFORE klt is invoked and replaced when klt returns or times out.  Finding it
 #: with no report means the client was interrupted (or is still waiting) inside the call: a worker may have run.
@@ -1192,7 +1194,12 @@ def _error_code(d: Path) -> str | None:
         err = body.get("error") if isinstance(body, dict) else None
         if isinstance(err, dict) and isinstance(err.get("code"), str):
             return err["code"]
-    return None
+    f = d / ERROR_CODE_NAME  # a replayed outcome's recorded code, when the reconstructed files cannot hold the envelope
+    try:
+        body = json.loads(f.read_text()) if f.is_file() else None
+    except json.JSONDecodeError:
+        body = None
+    return body["code"] if isinstance(body, dict) and isinstance(body.get("code"), str) else None
 
 
 def _submission_record(d: Path) -> dict | None:
@@ -1288,6 +1295,15 @@ def attempt_messages(d: Path, run_dir: Path, repo_root: Path, cap: int = 400) ->
         return (int(n) if n.isdigit() else 0, p.name)
 
     return [scrub(attempt_message(ad), run_dir, repo_root)[:cap] for ad in sorted(d.glob("attempt*"), key=order)]
+
+
+def attempt_error_codes(d: Path) -> list[str | None]:
+    """The structured ``error.code`` of each ``attemptN/`` under ``d``, in `attempt_messages` order (None: klt printed none)."""
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    return [_error_code(ad) for ad in sorted(d.glob("attempt*"), key=order)]
 
 
 def refused_attempt_count(d: Path) -> int:

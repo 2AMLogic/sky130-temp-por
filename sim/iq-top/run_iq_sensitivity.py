@@ -897,6 +897,13 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
             res["requests"]["capacity_wait_s"] = cw
         pts.update(res["points"])
         reqs[pr] = res["requests"]
+        # which occurrence each refusal is (this run, this split, its attempt number), so a replay of the record and a
+        # replay of this run directory count one refusal once
+        ids, cur = _occurrence_ids(split_dir / STATE / rate_tag, f"{run_dir.name}/{n}/split-{pr}")
+        if reqs[pr].get("failed_earlier_attempts"):
+            reqs[pr]["failed_earlier_attempt_ids"] = ids
+        if "outcome" in reqs[pr]:
+            reqs[pr]["outcome_id"] = cur
     full = {}
     for p, t, v in rc.grid(man):
         cid = rc.corner_id(p, t, v)
@@ -1883,7 +1890,25 @@ def _check_split_bytes(key: str, deck: str, request_text: str, hashes: dict, who
 
 CURRENT_MARK = "current-imported-from.txt"  # beside a split's current report/stderr that `assemble` wrote from a source: that outcome's identity
 IMPORT_MARK = "imported-from.txt"  # inside an attemptN/ that `assemble` archived: the source identity it imported
-ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.SUBMISSION_NAME, sim_common.FLEET_STATUS_NAME)
+ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.SUBMISSION_NAME, sim_common.FLEET_STATUS_NAME, sim_common.ERROR_CODE_NAME)
+OUTCOME_FILES = ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME, sim_common.ERROR_CODE_NAME)  # what makes a split's current outcome
+OCC = "occ:"  # an occurrence identity: names the one attempt that happened (run, split, attempt number), whatever copy of it is read
+
+
+def _occurrence_ids(d: Path, origin: str) -> tuple[list[str], str]:
+    """The occurrence identity of each ``attemptN/`` under ``d`` (oldest first) and of the outcome that would be archived next.
+
+    An attempt `assemble` imported keeps the identity it was imported with (its mark); one a submitting run made itself is
+    named by ``origin`` (that run and split) and its attempt number.  The standing outcome is named by the number it takes
+    when archived, so it is the same occurrence before and after it becomes history.  A record carries these, so a record
+    and the run it was recorded from name every refusal alike."""
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    dirs = sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order)
+    return ([_mark_src(ad / IMPORT_MARK, f"{OCC}{origin}#{ad.name}") for ad in dirs],
+            _mark_src(d / CURRENT_MARK, f"{OCC}{origin}#{sim_common._next_attempt(d).name}"))
 
 
 def _mark_src(mark: Path, default: str) -> str:
@@ -1907,7 +1932,7 @@ def _source_attempts(d: Path, default_src: str | None = None) -> tuple[list[dict
 
     dirs = sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order)
     return ([{n: (ad / n).read_text() for n in ATTEMPT_FILES if (ad / n).is_file()} for ad in dirs],
-            [_mark_src(ad / IMPORT_MARK, default_src or str(d)) for ad in dirs])
+            [_mark_src(ad / IMPORT_MARK, f"{OCC}{default_src}#{ad.name}" if default_src else str(d)) for ad in dirs])
 
 
 def _split_submitted_utc(source: dict | None, key: str, process: str) -> str | None:
@@ -1952,17 +1977,24 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
         # is the refusal that ended it; each is archived as an attemptN/ naming this record as its source
         req = ((jobs.get(variant) or {}).get("split_by_process") or {}).get(process) or {}
         messages = [str(m) for m in req.get("failed_earlier_attempts") or []]
+        codes = list(req.get("failed_earlier_attempt_codes") or [None] * len(messages))
+        ids = list(req.get("failed_earlier_attempt_ids") or [])
+        if len(ids) != len(messages) or len(codes) != len(messages):
+            ids = [rec["record_id"]] * len(messages)  # an older record names no occurrences: told apart by content
+            codes = codes if len(codes) == len(messages) else [None] * len(messages)
         outcome = req.get("outcome")
+        out_id = req.get("outcome_id") or rec["record_id"]
+        out_code = req.get("outcome_error_code")
         # the final outcome of a split that never got a job is its CURRENT state (what the recorder reads), not an archived attempt
         final = str(outcome) if not job and outcome and outcome != sim_common.NOT_SUBMITTED else None
-        attempts = [_message_files(m) for m in messages]
+        attempts = [_message_files(m, c) for m, c in zip(messages, codes)]
         if job and outcome and str(outcome).startswith(_UNGRADEABLE_PREFIXES):
             # a split that HAS a job but whose recorded outcome is a triage line (not a report status): that is the failed
             # collection of this job.  The job is collected again, so the failure is history -- archived once, as the
             # run-directory import archives it -- and never lost because the job id was present
-            attempts.append(_outcome_files(str(outcome)))
+            attempts.append(_outcome_files(str(outcome), out_code))
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes,
-                    "finals": [{"outcome": final, "src": rec["record_id"]}] if final else [], "attempts": attempts, "attempt_src": [rec["record_id"]] * len(attempts),
+                    "finals": [{"outcome": final, "src": out_id, "code": out_code}] if final else [], "attempts": attempts, "attempt_src": ids + ([out_id] if len(attempts) > len(ids) else []),
                     "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
@@ -1987,24 +2019,27 @@ def _submission_from_text(text: str) -> dict | None:
     return None
 
 
-def _message_files(message: str) -> dict[str, str]:
-    """An archived attempt's files, rebuilt from the message a record kept for it (`sim_common.attempt_message`)."""
+def _message_files(message: str, code: str | None = None) -> dict[str, str]:
+    """An archived attempt's files, rebuilt from the message a record kept for it (`sim_common.attempt_message`) and the
+    structured ``error.code`` it recorded (None: klt printed none)."""
     sub = _submission_from_text(message)
     if sub is not None:
         return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n"}
-    return {"klt.stderr": json.dumps({"error": {"message": message}})}
+    return {"klt.stderr": json.dumps({"error": {"message": message, **({"code": code} if code else {})}})}
 
 
-def _outcome_files(outcome: str) -> dict[str, str]:
-    """The files whose triage (``sim_common.load_request_report``) yields exactly ``outcome``."""
+def _outcome_files(outcome: str, code: str | None = None) -> dict[str, str]:
+    """The files whose triage (``sim_common.load_request_report``) yields exactly ``outcome``, and whose
+    ``sim_common._error_code`` is ``code``: the envelope carries it where the outcome's wording leaves room, else a sidecar."""
     nj, ke = _NO_JSON, _KLT_ERROR
     sub = _submission_from_text(outcome)
     if sub is not None:  # the client's own record of the call is what yields this outcome (`sim_common.request_failure`)
         return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n"}
-    if outcome.startswith(nj):
-        return {"report.json": "", "klt.stderr": outcome[len(nj):]}
+    if outcome.startswith(nj):  # the stderr tail is the outcome's text verbatim, so the code cannot ride in it
+        return {"report.json": "", "klt.stderr": outcome[len(nj):],
+                **({sim_common.ERROR_CODE_NAME: json.dumps({"code": code})} if code else {})}
     if outcome.startswith(ke):
-        return {"report.json": json.dumps({"error": {"message": outcome[len(ke):]}})}
+        return {"report.json": json.dumps({"error": {"message": outcome[len(ke):], **({"code": code} if code else {})}})}
     raise SystemExit(f"cannot replay the recorded outcome {outcome[:80]!r}")
 
 
@@ -2016,15 +2051,21 @@ def _final_files(final: dict, *, current: bool) -> dict[str, str]:
     if final.get("files") is not None:
         return final["files"]
     try:
-        return _outcome_files(final["outcome"])
+        return _outcome_files(final["outcome"], final.get("code"))
     except SystemExit:
         if current:
             raise
-        return {"klt.stderr": json.dumps({"error": {"message": final["outcome"]}})}
+        return _message_files(final["outcome"], final.get("code"))
 
 
 def _import_ident(key: str, src: str, files: dict[str, str]) -> str:
-    """One imported refusal's identity: its split, its source and its content."""
+    """One imported refusal's identity: its split, its source and its content.
+
+    A source that names the occurrence itself (``OCC``: the run and attempt that made it) identifies it alone: the same
+    refusal read from a record and from the run it was recorded from is then one event, though the record kept only its
+    message.  Any other source (an older record) is told apart by its content."""
+    if src.startswith(OCC):
+        return f"{key}|{src}|"
     # the submission record joins the identity only when there is one: an outcome without it keeps the identity it had
     sub = files.get(sim_common.SUBMISSION_NAME)
     return f"{key}|{src}|{sha256(files.get('klt.stderr', '') + chr(0) + files.get('report.json', '') + (chr(0) + sub if sub else ''))}"
@@ -2037,7 +2078,7 @@ def _archive_current(d: Path, job_id: str | None) -> None:
     (``job.json``) naming any OTHER job -- or any job when the split has none -- is the superseded attempt's own: it
     moves into that attempt with its report, so the replacement (a refusal or another job) never inherits it."""
     mark = d / CURRENT_MARK
-    names = [n for n in ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME) if (d / n).is_file()]
+    names = [n for n in OUTCOME_FILES if (d / n).is_file()]
     old_receipt = sim_common.launch_receipt(d)
     if old_receipt and old_receipt["job_id"] and old_receipt["job_id"] != job_id:
         names.append("job.json")
@@ -2078,8 +2119,9 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         err = d / "klt.stderr"
         # its archived attempts are history; (a split that never got a job) its current report/stderr is its CURRENT
         # outcome, kept as such until a replacement arrives
-        attempts, attempt_srcs = _source_attempts(d, str(run_dir.resolve()))
-        files = {n: (d / n).read_text() for n in ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME) if (d / n).is_file()}
+        origin = f"{run_dir.name}/{key}"
+        attempts, attempt_srcs = _source_attempts(d, origin)
+        files = {n: (d / n).read_text() for n in OUTCOME_FILES if (d / n).is_file()}
         collected = bool(rep and remote.get("job_id"))  # a collected job's report is its log, not an outcome of this split
         # The job a split was given outlives a failed collection: a collected report names it, else the launch receipt
         # the run kept, else the job map of an assembled run.  A split with none never got a job.
@@ -2093,7 +2135,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
                     "job_id": job_id,
                     "submitted_utc": _split_submitted_utc(meta, key, process) if job_id else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
-                    "finals": [{"files": files, "src": _mark_src(d / CURRENT_MARK, str(run_dir.resolve()))}] if keep_final else [],
+                    "finals": [{"files": files, "src": _occurrence_ids(d, origin)[1]}] if keep_final else [],
                     "attempts": attempts, "attempt_src": attempt_srcs})
     return out
 
@@ -2326,7 +2368,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         cur_ident = None  # the outcome this import left as the split's current one: it stands at its own place in the order
         cur_mark = d / CURRENT_MARK
         if cur_mark.is_file():
-            if any((d / n).is_file() for n in ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME)):  # a receipt alone is an outcome
+            if any((d / n).is_file() for n in OUTCOME_FILES):  # a receipt alone is an outcome
                 cur_ident = cur_mark.read_text()
             else:
                 cur_mark.unlink()

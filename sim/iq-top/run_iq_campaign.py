@@ -471,12 +471,18 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
     attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
     if attempts:
         req["failed_earlier_attempts"] = attempts
+        codes = sim_common.attempt_error_codes(d)  # the structured refusal code of each, so a replay keeps a confirmed refusal confirmed
+        if any(codes):
+            req["failed_earlier_attempt_codes"] = codes
     rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
     if rep is None:
         # the client's own record of the submission (a timeout, an interrupted call) says why there is no report; a
         # bare "NOT SUBMITTED" is only for a request nothing was ever attempted for
         why = sim_common.request_failure(d, why)["outcome"]
         req["outcome"] = why
+        code = sim_common.request_failure(d, "")["error_code"]  # klt's `error.code` (report.json, else klt.stderr); the outcome text alone never carries it
+        if code:
+            req["outcome_error_code"] = code
         receipt = sim_common.launch_receipt(d)
         if receipt and receipt["job_id"]:
             req["job_id"] = receipt["job_id"]  # a known job whose report could not be collected keeps its id
