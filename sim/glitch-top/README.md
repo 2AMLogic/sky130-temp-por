@@ -92,8 +92,9 @@ current.
 | `experiment.json` | manifest: both classes, PVT axes, stimulus, grids, injection disclosure, grading |
 | `testbench/tb_temp_por_glitch.sch` | assembled-DUT testbench (BVDD + BGINJ from `.param`s) |
 | `glitch_checker.py` | pure-stdlib grader for both classes + synthetic cases (reuses `brownout_checker` primitives) |
-| `run_glitch_campaign.py` | `plan` / `run` / `probe` / `record` / `selftest` |
+| `run_glitch_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest`; `run --netlist-snapshot` is the like-for-like re-run of a superseded class record |
 | `selftest/test_glitch.py`, `selftest/*.wave.json.gz` | unit tests and committed synthetic fixtures |
+| `compare_records.py` | predecessor-to-successor mapping of two records of one class: verdict changes and old/new measured values per point |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence (one record per class) |
 
 ## Cold start
@@ -107,8 +108,39 @@ python3 sim/glitch-top/run_glitch_campaign.py probe --tag vdd_control --tstop 9e
 KLT_SIM_BACKEND=batch python3 sim/glitch-top/run_glitch_campaign.py run --run-id <id>
 python3 sim/glitch-top/run_glitch_campaign.py run --run-id <id> --retry-failed --wait-for-capacity 600
 python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id>    # writes both class records
+python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id> --only-class <class> --supersedes <that class's predecessor record>   # one class's successor record
 python3 sim/glitch-top/run_glitch_campaign.py selftest
 ```
+
+A blocking `run` submits two requests at a time and waits for each (about 5-30 min per
+request on the fleet). `run --submit-only` instead launches every selected request and
+returns at once, so the requests run on the fleet in parallel and outlive the session that
+launched them; `collect --run-id <id>` then attaches to each launched job (`klt sim
+--attach`, which never launches anything) and writes its report before `record`. A retry
+launches again only the requests that hold no report and no uncollected launch receipt: a
+request launched but not collected yet is kept for `collect`, never launched twice.
+
+### Like-for-like re-run of a superseded record
+
+```bash
+python3 sim/glitch-top/run_glitch_campaign.py run --netlist-snapshot <old-class-record-id> --submit-only --wait-for-capacity 600
+python3 sim/glitch-top/run_glitch_campaign.py collect --run-id <id>
+python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id> --supersedes <old-class-record-id>
+```
+
+`run --netlist-snapshot <record-id>` re-qualifies one class under a new PDK pin without
+mixing in a circuit change: every declared request of that record's class is submitted on
+the netlist the superseded record itself archived under
+`netlist-snapshots/<record-id>/<request>.netlist.spice`, and the live testbench and
+`design/netlist/temp_por_top.spice` are not netlisted. The predecessor's record, its
+snapshots and their requests are read from `HEAD` (never the index or the working copy,
+which must still equal that commit); the predecessor's own record must show it submitted
+exactly those bytes and had the fleet report them back; and the request built from today's
+`experiment.json` must equal the one it ran, apart from the two transport guards
+(`batch.capacity_wait_s`, `options.timeout_s`) -- otherwise nothing is submitted. A retry
+cannot change a run's netlist source, `record` refuses a like-for-like run recorded under
+any other `--supersedes` or as the class that was not run, and the record's **Netlist
+source** line states how many submitted netlists are byte-identical to the archived ones.
 
 The grid goes to the Spot fleet as `klt sim` requests; never hand-launch `ngspice -b`
 loops. A refused/failed submit is recorded and its points stay `NOT_COVERED`; there
@@ -147,4 +179,41 @@ All 18 declared requests / 810 points were submitted to the Spot fleet and grade
   unchanged. The record is a subset record (`NOT_COVERED` for every other request).
 * The 5 class-B FAILs and the class-A UNRESOLVED cells are per-point in the records; no
   numeric envelope is claimed.
+
+## Like-for-like re-qualification under open_pdks `f6eeac7` (records `20261220-003725-7dd3d970-por_raw_inject`, `20261220-010140-be5276e9-vdd_level`)
+
+Both October class records were re-run by `run --netlist-snapshot` on the decks they themselves
+committed, so the circuit revision is theirs (`design/netlist` at `25e2978`, before the #455
+`bias_core` OK-detector resize) and the live design was not simulated. Each successor: 9 requests
+/ 405 points, 9 fleet jobs, every runner stamp `open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`
+(`fleet_matches_pin: match`, `stamp_scope: executed`), 9 of 9 submitted netlists byte-identical to
+the archived ones, 9 of 9 requests equal to the archived ones apart from the capacity wait.
+
+| Class | Record | PASS | FAIL | ERROR | NONPHYSICAL | UNRESOLVED |
+|---|---|---|---|---|---|---|
+| `por_raw_inject` | predecessor `20261012-113515-25e2978-por_raw_inject` | 152 | 0 | 0 | 172 | 81 |
+| | successor `20261220-003725-7dd3d970-por_raw_inject` | 153 | 0 | 0 | 171 | 81 |
+| `vdd_level` | predecessor `20261012-113515-25e2978-vdd_level` | 67 | 5 | 45 | 288 | 0 |
+| | successor `20261220-010140-be5276e9-vdd_level` | 65 | 5 | 0 | 335 | 0 |
+
+* On the points PASS in both records of a class (130 class A, 57 class B) the graded
+  measurements agree: stimulus dwell and POR_RAW minimum within 0.41 % and 3 uV (A), VDD
+  dwell and minimum identical (B), baseline delivered bias within 2e-9 uA, release before t0
+  within 0.09 %, release after t0 within 0.04 % (A; one class-B point, `vdd_slew_v1.2_h0.0002_s20000`
+  `ss_-40c_2.97v`, moves 9.24 to 10.76 ms).
+* Verdicts move only between PASS, NONPHYSICAL and UNRESOLVED except one class-B point:
+  class A 22 PASS to NONPHYSICAL, 23 NONPHYSICAL to PASS, 3 NONPHYSICAL to UNRESOLVED, 3
+  UNRESOLVED to NONPHYSICAL; class B 9 PASS to NONPHYSICAL, 7 NONPHYSICAL to PASS, 1 PASS to FAIL
+  (`vdd_cube_v2_h2em05_s50000` `sf_-40c_3.30v`, `reassert_after_recovery`), 1 FAIL to PASS
+  (`vdd_slew_v1.2_h0.0002_s20000` `ff_-40c_2.97v`), and the 45 points the predecessor lost to the
+  fleet's whole-job ceiling are graded NONPHYSICAL. Every NONPHYSICAL point carries the default-deck
+  solver-landing signature (supply current reversed, a node outside the rails band); the moved sets
+  are per-point in the records and the `compare_records.py` mapping, with no immunity claim.
+* `vdd_slew_v1.2_h0.0002_s200000` ran to completion this time (555 s on the fleet) with the
+  predecessor's own `options.timeout_s` 7200, which klt flags as above the fleet's 3600 s job
+  ceiling.
+* The checker self-test successor `20261219-190111-c1be0003-checker-selftest` supersedes
+  `20261011-182542-8895cf0-checker-selftest`: the same 29 synthetic cases (no simulation) give the
+  same verdicts and failure codes after the checker's grading blocks were shared with
+  `brownout_checker`.
 

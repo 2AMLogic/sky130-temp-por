@@ -994,17 +994,7 @@ def interrupted_past_grace(status: dict, request: dict) -> bool:
     return isinstance(age, (int, float)) and not isinstance(age, bool) and age >= grace
 
 
-def report_interrupted(rp: Path) -> bool:
-    """A report that says the fleet reclaimed the job and no corner was observed: ``environment.remote.state`` ``interrupted``,
-    or every corner carrying klt's ``batch_job_interrupted`` diagnostic.  Such a report holds no result (the fleet's own
-    wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried."""
-    if not sim_common.report_usable(rp):
-        return False
-    rep = json.loads(rp.read_text())
-    if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
-        return True
-    corners = rep.get("corners") or []
-    return bool(corners) and all(any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics", [])) for c in corners)
+report_interrupted = sim_common.report_interrupted  # shared with the glitch driver
 
 
 def report_state(rp: Path, remote: dict) -> str | None:

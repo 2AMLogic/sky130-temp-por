@@ -1055,6 +1055,43 @@ def report_usable(report_path: Path, *, require_corner_result: bool = False) -> 
     )
 
 
+def report_interrupted(rp: Path) -> bool:
+    """A report that says the fleet reclaimed the job and no corner was observed: ``environment.remote.state`` ``interrupted``,
+    or every corner carrying klt's ``batch_job_interrupted`` diagnostic.  Such a report holds no result (the fleet's own
+    wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried."""
+    if not report_usable(rp):
+        return False
+    rep = json.loads(rp.read_text())
+    if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
+        return True
+    corners = rep.get("corners") or []
+    return bool(corners) and all(any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics", [])) for c in corners)
+
+
+def launch_receipt(d: Path) -> dict | None:
+    """What a ``--submit-only`` launch receipt (``job.json``) in ``d`` says, or None when ``d`` holds none.
+
+    ``{"job_id": <id or None>, "refusal": None | {"code", "message"}}``: a receipt naming a job id is a launch
+    that may still be running (collect it); one without is a refused launch, whose klt error is the diagnostic
+    (``batch_no_capacity`` ...), taken from the receipt, else from ``klt.stderr``."""
+    f = d / "job.json"
+    if not f.is_file():
+        return None
+    body = _json_document(f.read_text())
+    body = body if isinstance(body, dict) else {}
+    job_id = body.get("job_id")
+    if job_id:
+        return {"job_id": job_id, "refusal": None}
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    if not err:
+        e = d / "klt.stderr"
+        env = _json_document(e.read_text()) if e.is_file() else None
+        err = env.get("error") if isinstance(env, dict) and isinstance(env.get("error"), dict) else {}
+        if not err and e.is_file():
+            err = {"message": e.read_text()[-300:].strip()}
+    return {"job_id": None, "refusal": {"code": err.get("code"), "message": str(err.get("message") or "launch refused (no job id, no klt error)")[:300]}}
+
+
 TRIAGE_CAP = 600
 
 # The one wording for "this request never reached the fleet".  Named, because a
