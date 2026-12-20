@@ -76,5 +76,38 @@ class RecordCrosscheckTest(unittest.TestCase):
                         self.assertNotIn("## Local cross-check", markdown)
 
 
+class RefusedCampaignRecordTest(unittest.TestCase):
+    def test_a_wholly_refused_campaign_keeps_its_per_rate_refusals_with_null_artifact_links(self):
+        man = campaign.sim_common.load_manifest(campaign.MANIFEST)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = root / "run"
+            (run).mkdir()
+            (run / "run.json").write_text(json.dumps({"variants": ["as-drawn"]}))
+            for rate, _ in campaign.all_rates(man):
+                d = run / "as-drawn" / campaign.rate_tag(rate)
+                d.mkdir(parents=True)
+                (d / "report.json").write_text("")  # klt refused before printing a report
+                (d / "klt.stderr").write_text("batch_no_capacity: fleet vCPU budget exhausted")
+            pdk = SimpleNamespace(variant="sky130A", installed_commit="test", matches_pin=False)
+            tools = {"ngspice": "ngspice-46", "xschem": "test", "python": "test", "platform": "test"}
+            store = Mock(side_effect=AssertionError("nothing was staged; the store must not be asked"))
+            with (
+                patch.multiple(campaign, HERE=root, BUILD=root, REPO_ROOT=root),
+                patch.object(campaign.cr, "resolve_pdk", return_value=pdk),
+                patch.object(campaign.sim_common, "host_tool_versions", return_value=tools),
+                patch.multiple(campaign.evidence_store, STAGE_ROOT=root / "stage", MANIFEST_DIR=root / "manifests",
+                               preflight_or_exit=Mock(), store_or_exit=store),
+            ):
+                self.assertEqual(campaign.main(["record", "--run-id", "run", "--author", "test"]), 0)
+            (path,) = (root / "records").glob("*.json")
+            record = json.loads(path.read_text())
+            self.assertIsNone(record["links"]["artifact_manifest"])
+            self.assertIsNone(record["links"]["artifact_summary"])
+            self.assertEqual(len(record["requests"]), len(campaign.all_rates(man)))
+            self.assertTrue(all("batch_no_capacity" in r["outcome"] for r in record["requests"]))
+            store.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

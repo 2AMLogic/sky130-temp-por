@@ -36448,7 +36448,7 @@
   "platform": "Linux 7.0.0-1018-aws x86_64",
   "python": "3.12.3",
   "xschem": "XSCHEM V3.4.7",
-  "xschem_note": "only the testbench is netlisted by xschem here; the DUT is spliced from the committed design/netlist/temp_por_top.spice (host xschem leaves expr() parameters unevaluated)"
+  "xschem_note": "no DUT was spliced and no testbench netlisted for what the fleet ran: it executed the archived frozen decks. The live testbench was netlisted by host xschem only to compute the 'vs a live build today' comparison (host xschem leaves expr() parameters unevaluated); that live build was not executed."
  },
  "variant": {
   "description": "Unchanged assembled circuit exactly as committed in design/netlist/temp_por_top.spice. Since issue #101 that export carries por_output_chain.XMN1 at L=20 W=0.42, a legal sky130 nfet_g5v0d10v5 bin; #98 records of this variant predate that change and show model_not_found for the old L=25 W=0.5 card.",

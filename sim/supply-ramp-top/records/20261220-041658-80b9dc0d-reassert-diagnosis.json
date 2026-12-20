@@ -6,7 +6,9 @@
   "Solver variants change integration settings only; none changes the circuit, and none removes the temp_core startup nonphysical-branch behaviour of #86 by construction, so a 'no physical-branch run exists' outcome is possible and is reported as unresolved."
  ],
  "archived_netlist": {
-  "decks_submitted": 4,
+  "attempts_evidenced": 2,
+  "cases_measured": 0,
+  "decks_prepared": 4,
   "snapshot": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/",
   "snapshot_record": "20261220-033253-662609a0",
   "spliced_decks_match_frozen_base": true

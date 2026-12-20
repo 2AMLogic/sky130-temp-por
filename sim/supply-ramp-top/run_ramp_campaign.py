@@ -135,6 +135,14 @@ def load_replay(source_id: str, variants: list[str] | None, man: dict) -> dict:
         raise SystemExit(f"--netlist-snapshot: cannot read the snapshot link of record {source_id}") from None
     if recorded_dir.rstrip("/") != snapshot_dir_rel(source_id).rstrip("/"):
         raise SystemExit(f"--netlist-snapshot: record {source_id} names snapshot `{recorded_dir}`, not `{snapshot_dir_rel(source_id)}`")
+    try:
+        pred_grid = [(rate_tag(q["rate_v_per_s"]), rate_tag(q["primary_rate"]) if q.get("primary_rate") else None) for q in pred["requests"]]
+        pred_matrix = [rate_tag(r) for r in pred["matrix"]["rates_v_per_s"]]
+    except (KeyError, TypeError, ValueError):
+        raise SystemExit(f"--netlist-snapshot: cannot read the rate matrix of record {source_id}") from None
+    live_grid = [(rate_tag(r), rate_tag(p) if p else None) for r, p in all_rates(man)]
+    if pred_grid != live_grid or pred_matrix != [t for t, _ in live_grid]:
+        raise SystemExit(f"--netlist-snapshot: record {source_id} ran rates/half-rate guards {pred_grid}, but today's manifest declares {live_grid}; a like-for-like replay needs the full predecessor matrix, so a reduced or extended grid is refused")
     if variants is None:
         variants = pred_variants
     for v in variants:
@@ -161,6 +169,32 @@ def load_replay(source_id: str, variants: list[str] | None, man: dict) -> dict:
             decks[v][tag] = {"path": drel, "request_path": rrel, "text": blob.decode(),
                              "sha256": sim_common.file_sha256(REPO_ROOT / drel)}
     return {"source_record": source_id, "snapshot_dir": snapshot_dir_rel(source_id), "decks": decks}
+
+
+def retry_selection(saved: dict, variant_arg: list[str] | None, snapshot_arg: str | None) -> tuple[list[str], str | None]:
+    """What a ``--retry-failed`` run must resubmit: the saved run's own variants and replay source.
+
+    A retry never re-chooses the circuit: the saved ``run.json`` decides, and a command line that
+    names a different snapshot or variant set is refused before anything is submitted.
+    """
+    saved_variants = list(saved["variants"])
+    saved_snap = (saved.get("netlist_snapshot") or {}).get("source_record")
+    if snapshot_arg and snapshot_arg != saved_snap:
+        raise SystemExit(f"--retry-failed: the saved run {'replayed record ' + saved_snap if saved_snap else 'was a live build'}; --netlist-snapshot {snapshot_arg} would switch circuits")
+    if variant_arg and sorted(set(variant_arg)) != sorted(saved_variants):
+        raise SystemExit(f"--retry-failed: the saved run covered variants {saved_variants}; --variant {sorted(set(variant_arg))} would change the selection")
+    return saved_variants, saved_snap
+
+
+def verify_saved_replay(saved: dict, fresh: dict) -> None:
+    """Refuse to resume a replay whose committed decks no longer hash as the saved run recorded."""
+    for v, per_rate in saved["decks"].items():
+        for tag, d in per_rate.items():
+            f = fresh["decks"].get(v, {}).get(tag)
+            if f is None or f["sha256"] != d["sha256"] or f["path"] != d["path"]:
+                raise SystemExit(f"--retry-failed: frozen deck {d['path']} no longer matches the saved run (sha256 {d['sha256']}); refusing to resume a replay on different bytes")
+    if sorted(fresh["decks"]) != sorted(saved["decks"]):
+        raise SystemExit("--retry-failed: the replayed variant set differs from the saved run")
 
 
 def describe_live_build(replay: dict, head: str, man: dict) -> dict:
@@ -258,13 +292,26 @@ def cmd_run(args) -> int:
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="require" if args.retry_failed else None)
+    saved = None
+    sel_variants, snap = args.variant, args.netlist_snapshot
+    if args.retry_failed:
+        if not (run_dir / "run.json").is_file():
+            raise SystemExit(f"--retry-failed: {run_dir / 'run.json'} is missing; nothing to resume")
+        saved = json.loads((run_dir / "run.json").read_text())
+        sel_variants, snap = retry_selection(saved, args.variant, args.netlist_snapshot)
     head = tb_netlist_head(run_dir, pdk) if not args.retry_failed else tb_netlist_head(run_dir / "retry", pdk)
-    variants = args.variant or list(man["variants"])
+    variants = sel_variants or list(man["variants"])
     replay = None
-    if args.netlist_snapshot:
-        replay = describe_live_build(load_replay(args.netlist_snapshot, args.variant, man), head, man)
+    if snap:
+        if saved:
+            replay = saved["netlist_snapshot"]
+            verify_saved_replay(replay, load_replay(snap, sel_variants, man))
+        else:
+            replay = describe_live_build(load_replay(snap, sel_variants, man), head, man)
         variants = list(replay["decks"])
     work = [(v, r) for v in variants for r, _ in all_rates(man)]
+    if saved and saved.get("work"):
+        work = [(v, r) for v, r in saved["work"]]
     if args.retry_failed:
         work = [(v, r) for v, r in work if not sim_common.report_usable(run_dir / v / rate_tag(r) / "report.json")]
         say(f"retrying {len(work)} request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}")
@@ -502,7 +549,7 @@ def replay_netlist_lines(rec: dict) -> list[str]:
     else:
         vs_live = "; ".join(f"{t}: {replay_summary(d)}" for t, d in decks.items())
     return [
-        f"- **Netlist source**: archived netlist snapshot `{ar['snapshot']}` -- the superseded record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then), run byte-for-byte unchanged so the open_pdks pin is the only variable; the live testbench `{ar['live_testbench_not_netlisted']}` was not netlisted and the live DUT export `{ar['live_dut_not_spliced']}` was not spliced for this record",
+        f"- **Netlist source**: archived netlist snapshot `{ar['snapshot']}` -- the superseded record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then), resubmitted byte-for-byte; the deck bytes are therefore unchanged vs the predecessor, but the open_pdks pin is NOT the only variable: the runner toolchain also changed (see **Fleet runner** below for this record's klt/ngspice against the predecessor's). The live testbench `{ar['live_testbench_not_netlisted']}` and live DUT export `{ar['live_dut_not_spliced']}` are compared against (\"vs a live build today\") but are not what the fleet executed",
         f"- **Deck actually run**: `{decks[tags[0]]['xmn1']}`; the deck submitted for every request matches its snapshot bytes: {rp['replayed_decks_match_snapshot']}; vs a live build today: {vs_live}",
     ]
 
@@ -511,7 +558,11 @@ def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], rec["experiment"]["slug"], rec["experiment"]["title"])
     L.append(f"- **Claim**: {rec['experiment']['claim']}")
-    L.append(f"- **Variant**: `{rec['variant']['name']}` -- {rec['variant']['description']}")
+    if rec.get("archived_netlist_replay"):
+        rp0 = rec["archived_netlist_replay"]["decks"]
+        L.append(f"- **Variant**: `{rec['variant']['name']}` -- live-manifest description (NOT derived from the archived deck): {rec['variant']['description']}; the archived deck actually run carries `{next(iter(rp0.values()))['xmn1']}`")
+    else:
+        L.append(f"- **Variant**: `{rec['variant']['name']}` -- {rec['variant']['description']}")
     L.append(f"- **Netlist provenance**: {rec['experiment']['provenance']} (`{rec['experiment']['provenance_source']}`)")
     L += replay_netlist_lines(rec)
     L += sim_common.render_pdk_tools_repo_state(rec)
@@ -594,6 +645,10 @@ def render_md(rec: dict) -> str:
     return "\n".join(L)
 
 
+REPLAY_XSCHEM_NOTE = ("no DUT was spliced and no testbench netlisted for what the fleet ran: it executed the archived frozen decks. "
+                      "The live testbench was netlisted by host xschem only to compute the 'vs a live build today' comparison "
+                      "(host xschem leaves expr() parameters unevaluated); that live build was not executed.")
+
 ABSENT = [
     "The orthogonal passive-skew (`ll`/`hh`) resistor/capacitor axis is NOT crossed with the ramp-rate axis: this first increment is not the complete spec/porting-plan.md Sec3.1 x Sec3.3 grid.",
     "Rates below 500 V/s and above 1 MV/s are not simulated; the primary rate set is exploratory and no numeric ramp envelope is claimed or ratified (DR-003 Sec8).",
@@ -627,6 +682,12 @@ def cmd_record(args) -> int:
         corners_dir = evidence_store.stage_dir_for(SLUG, record_id)  # git-ignored scratch; stored below
         snap_dir = HERE / "netlist-snapshots" / record_id
         sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(SLUG, record_id)))
+        if replay:
+            bad = [d["path"] for tag, d in replay["decks"][variant].items()
+                   if not (run_dir / variant / tag / "netlist.spice").is_file()
+                   or sim_common.file_sha256(run_dir / variant / tag / "netlist.spice") != d["sha256"]]
+            if bad:
+                raise SystemExit(f"refusing to publish: the deck(s) submitted for {variant} disagree with the frozen snapshot bytes: {bad}")
         res = analyze_variant(variant, run_dir, man, corners_dir, write=True)
         pts = res["points"]
         pairs = grade_pairs(pts, man)
@@ -685,7 +746,13 @@ def cmd_record(args) -> int:
             }
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, pts, res["requests"])
         pdk_d.update(fleet_pdk)
-        art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir)
+        if replay:
+            tools_d["xschem_note"] = REPLAY_XSCHEM_NOTE
+        # A run whose every request was refused stages no report bytes: record the per-rate
+        # refusals (in `requests`) with null artifact links rather than tripping the store's
+        # fail-closed empty-manifest refusal, as run_reassert_diagnosis.py does.
+        staged = corners_dir.is_dir() and any(p.is_file() for p in corners_dir.rglob("*"))
+        art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir) if staged else (None, None)
         experiment = {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")}
         if replay:
             experiment["provenance_source"] = (
@@ -741,8 +808,8 @@ def cmd_record(args) -> int:
                 "driver": "sim/supply-ramp-top/run_ramp_campaign.py",
                 "checker": "sim/supply-ramp-top/ramp_checker.py",
                 "netlist_snapshots": f"sim/supply-ramp-top/netlist-snapshots/{record_id}/",
-                "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
-                "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
+                "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
+                "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None,
                 "json": f"sim/supply-ramp-top/records/{record_id}.json",
                 "record": f"sim/supply-ramp-top/records/{record_id}.md",
             },

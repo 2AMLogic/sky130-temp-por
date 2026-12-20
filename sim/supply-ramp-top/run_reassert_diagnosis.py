@@ -184,6 +184,25 @@ def submit_case(case, head, man, run_dir, capacity_wait_s=0, base=None):
     return out
 
 
+def retry_selection(saved: dict, snapshot_arg: str | None, only: list[str] | None, src: str) -> tuple[str | None, list[str]]:
+    """The replay source and case ids a ``--retry-failed`` run resumes: the saved run's own.
+
+    The saved ``run.json`` decides the circuit; a command line that names another snapshot, a
+    snapshot for a run that was a live build, or cases the saved run never declared is refused
+    before anything is submitted.
+    """
+    if saved.get("source_record") != src:
+        raise SystemExit(f"--retry-failed: the saved run diagnosed record {saved.get('source_record')}, but experiment.json now names {src}")
+    saved_snap = (saved.get("netlist_snapshot") or {}).get("snapshot_record")
+    if snapshot_arg and snapshot_arg != saved_snap:
+        raise SystemExit(f"--retry-failed: the saved run {'replayed record ' + saved_snap if saved_snap else 'was a live build'}; --netlist-snapshot {snapshot_arg} would switch circuits")
+    ids = list(saved["cases"])
+    stray = [o for o in (only or []) if o not in ids]
+    if stray:
+        raise SystemExit(f"--retry-failed: --only names case(s) the saved run never declared: {stray}")
+    return saved_snap, ids
+
+
 def cmd_run(args) -> int:
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     man = sim_common.load_manifest(MANIFEST)
@@ -197,8 +216,16 @@ def cmd_run(args) -> int:
         raise SystemExit(f"--netlist-snapshot {snap} is not the source campaign record {src} named by experiment.json")
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="require" if retry else None)
+    saved, saved_ids = None, None
+    if retry:
+        if not (run_dir / "run.json").is_file():
+            raise SystemExit(f"--retry-failed: {run_dir / 'run.json'} is missing; nothing to resume")
+        saved = json.loads((run_dir / "run.json").read_text())
+        snap, saved_ids = retry_selection(saved, snap, args.only, src)
     head = None if snap else camp.tb_netlist_head(run_dir / ("retry" if retry else "."), pdk)
     cases = build_matrix(man)
+    if saved_ids is not None:
+        cases = [c for c in cases if c["id"] in saved_ids]
     if args.only:
         cases = [c for c in cases if c["id"] in args.only]
     if retry:
@@ -207,6 +234,11 @@ def cmd_run(args) -> int:
     bases = {}
     if snap:
         bases = {c["id"]: frozen_base(snap, c["rate"], man["reassert_diagnosis"]["points"][c["point"]]["rate_v_per_s"]) for c in cases}
+    if saved and snap:
+        was = saved["netlist_snapshot"].get("base_sha256", {})
+        drift = [k for k, v in bases.items() if k in was and was[k] != hashlib.sha256(v.encode()).hexdigest()]
+        if drift:
+            raise SystemExit(f"--retry-failed: the frozen base deck for {drift} no longer hashes as the saved run recorded; refusing to resume on different bytes")
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
             "cases": [c["id"] for c in cases], "source_record": src}
@@ -447,8 +479,8 @@ def netlist_provenance_lines(rec: dict) -> list[str]:
     ar = rec.get("archived_netlist")
     if ar:
         return [
-            f"- **Netlist provenance**: archived netlist snapshot `{ar['snapshot']}` -- the source campaign record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then); each case's deck is that base byte-for-byte plus only the disclosed diagnostic additions, so the open_pdks pin is the only variable vs the campaign; decks under `netlist-snapshots/{rec['record_id']}/`",
-            f"- **Spliced decks match the snapshot base**: {ar['spliced_decks_match_frozen_base']} ({ar['decks_submitted']} of {len(rec['cases'])} declared cases were submitted; a case the fleet refused has no deck on disk)",
+            f"- **Netlist provenance**: archived netlist snapshot `{ar['snapshot']}` -- the source campaign record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then); each case's deck is that base byte-for-byte plus only the disclosed diagnostic additions (the deck bytes are the campaign's; the pin and the runner toolchain are not asserted to be the only differences); decks under `netlist-snapshots/{rec['record_id']}/`",
+            f"- **Spliced decks match the snapshot base**: {ar['spliced_decks_match_frozen_base']} (of {len(rec['cases'])} declared cases: {ar['decks_prepared']} deck(s) prepared on disk -- the submitter writes the deck before calling klt, so a prepared deck is not a submission; {ar['attempts_evidenced']} case(s) with a submission attempt evidenced by a klt result or klt failure; {ar['cases_measured']} case(s) measured, i.e. with a retrieved waveform)",
         ]
     return ["- **Netlist provenance**: schematic (`sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch`, DUT `design/netlist/temp_por_top.spice`, unchanged); decks under `netlist-snapshots/{rec['record_id']}/`"]
 
@@ -459,7 +491,8 @@ def render_md(rec):
          f"- **Experiment**: `supply-ramp-top` -- re-assertion diagnosis (issue #142); cites source record `{rec['cites']}`",
          "- **Claim**: " + rec["claim"],
          *netlist_provenance_lines(rec),
-         f"- **PDK**: sky130A @ open_pdks `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']})",
+         f"- **PDK**: client-resolved sky130A @ open_pdks `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}) -- this is the submitting client's own install, not a worker observation; worker PDK: "
+         + ("unobserved (no case returned a report from a worker, so no worker stamp was read)" if not any(c.get("check") for c in rec["cases"]) else "see the per-case reports"),
          f"- **Tools**: klt client `{rec['tools']['klt_client']}`; fleet runner klt `{rec['tools']['fleet_runner_klt']}`, `{rec['tools']['fleet_ngspice']}`; backend batch (explicit `--backend batch`; `KLT_SIM_BACKEND={rec['tools']['klt_sim_backend_env']}`)",
          f"- **Repo state**: `{rec['git']['sha']}` on `{rec['git']['branch']}` ({'DIRTY' if rec['git']['dirty'] else 'clean working tree'}); run id `{rec['run_id']}`",
          "- **Statistical convention**: N/A (diagnostic cases, not a distribution claim)",
@@ -554,7 +587,9 @@ def cmd_record(args) -> int:
         submitted = [c for c in matrix if (run_dir / c["id"] / "netlist.spice").is_file()]
         archived = {
             "snapshot": snap["snapshot_dir"], "snapshot_record": snap["snapshot_record"],
-            "decks_submitted": len(submitted),
+            "decks_prepared": len(submitted),
+            "attempts_evidenced": sum(1 for c in cases if not str(c.get("outcome")).startswith(sim_common.NOT_SUBMITTED)),
+            "cases_measured": sum(1 for c in cases if c.get("check") and "resetn" in c["check"]),
             "spliced_decks_match_frozen_base": all(
                 hashlib.sha256(netlist_for(None, man, c, frozen_base(src, c["rate"], pts[c["point"]]["rate_v_per_s"])).encode()).hexdigest()
                 == sim_common.file_sha256(run_dir / c["id"] / "netlist.spice") for c in submitted),

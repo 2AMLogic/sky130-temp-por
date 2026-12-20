@@ -31,7 +31,9 @@ class CommittedTree:
         self.root = root
         self.files = {}
         self.put(f"sim/supply-ramp-top/records/{SRC}.json", json.dumps(
-            {"variant": {"name": "as-drawn"}, "links": {"netlist_snapshots": SNAP}}).encode())
+            {"variant": {"name": "as-drawn"}, "links": {"netlist_snapshots": SNAP},
+             "matrix": {"rates_v_per_s": [r for r, _ in campaign.all_rates(man)]},
+             "requests": [{"rate_v_per_s": r, "primary_rate": p} for r, p in campaign.all_rates(man)]}).encode())
         for rate, _ in campaign.all_rates(man):
             tag = campaign.rate_tag(rate)
             req = campaign.build_request("netlist.spice", rate, man, "batch", 300)
@@ -139,6 +141,56 @@ class ReplayTest(unittest.TestCase):
                 self.assertRaises(SystemExit) as cm:
             campaign.main(["record", "--run-id", "run"])
         self.assertIn(f"record it with --supersedes {SRC}", str(cm.exception))
+
+
+class ReducedGridAndRetryTest(unittest.TestCase):
+    setUp = ReplayTest.setUp
+    tearDown = ReplayTest.tearDown
+
+
+    def test_a_reduced_primary_rate_grid_is_refused_not_silently_shrunk(self):
+        man = json.loads(json.dumps(self.man))
+        man["rates"]["primary_v_per_s"] = [r for r in man["rates"]["primary_v_per_s"] if r != 1000]
+        with self.assertRaises(SystemExit) as cm:
+            campaign.load_replay(SRC, None, man)
+        self.assertIn("full predecessor matrix", str(cm.exception))
+
+    def test_retry_takes_the_saved_run_selection_without_repeating_the_flags(self):
+        replay = campaign.load_replay(SRC, None, self.man)
+        saved = {"variants": ["as-drawn"], "netlist_snapshot": replay}
+        self.assertEqual(campaign.retry_selection(saved, None, None), (["as-drawn"], SRC))
+        self.assertEqual(campaign.retry_selection(saved, ["as-drawn"], SRC), (["as-drawn"], SRC))
+
+    def test_retry_refuses_a_conflicting_snapshot_or_variant(self):
+        saved = {"variants": ["as-drawn"], "netlist_snapshot": {"source_record": SRC}}
+        for args in ((None, "20000101-000000-other"), (["diag-mn1-l20"], None)):
+            with self.assertRaises(SystemExit):
+                campaign.retry_selection(saved, *args)
+        with self.assertRaises(SystemExit):  # a live-build run cannot be retried as a replay
+            campaign.retry_selection({"variants": ["as-drawn"]}, None, SRC)
+
+    def test_resuming_a_replay_on_changed_deck_bytes_is_refused(self):
+        saved = campaign.load_replay(SRC, None, self.man)
+        campaign.verify_saved_replay(saved, campaign.load_replay(SRC, None, self.man))
+        saved["decks"]["as-drawn"][campaign.rate_tag(1e4)]["sha256"] = "0" * 64
+        with self.assertRaises(SystemExit) as cm:
+            campaign.verify_saved_replay(saved, campaign.load_replay(SRC, None, self.man))
+        self.assertIn("no longer matches", str(cm.exception))
+
+
+class DiagnosisRetryTest(unittest.TestCase):
+    SAVED = {"source_record": SRC, "cases": ["a", "b"], "netlist_snapshot": {"snapshot_record": SRC}}
+
+    def test_retry_resumes_the_saved_snapshot_and_cases(self):
+        self.assertEqual(diag.retry_selection(self.SAVED, None, None, SRC), (SRC, ["a", "b"]))
+        self.assertEqual(diag.retry_selection(self.SAVED, SRC, ["a"], SRC), (SRC, ["a", "b"]))
+
+    def test_retry_refuses_a_switched_circuit_or_stray_case(self):
+        for args in (("20000101-000000-other", None), (None, ["zzz"])):
+            with self.assertRaises(SystemExit):
+                diag.retry_selection(self.SAVED, args[0], args[1], SRC)
+        with self.assertRaises(SystemExit):
+            diag.retry_selection({"source_record": SRC, "cases": ["a"]}, SRC, None, SRC)
 
 
 class FrozenBaseTest(unittest.TestCase):
