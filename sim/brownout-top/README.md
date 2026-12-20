@@ -281,7 +281,17 @@ writes nothing for it, so the job is submitted afresh by the next
 `run --retry-failed`. Each resolution belongs to the attempt it names: abandoning
 a job the ledger had already seen (the original a retry replaced) does not settle
 a later lost submit, and `adopt` accepts a job beside attempts the ledger has
-closed (collected or abandoned). A report or stored grade counts only for the
+closed (collected or abandoned). The uploaded request is validated before either
+disposition (a job whose request differs by one option is refused, adopted or
+abandoned), and a fleet job another run's ledger already records as launched or
+adopted is refused. An upload time inside a lost attempt's window cannot tell that
+attempt's job from a concurrent run's identical one, so a disposition settles a lost
+submit only when it names the attempt (`--lost-attempt <ledger seq of the refusal>`)
+and gives the record tying the job to it (`--attempt-evidence`); otherwise the
+attempt stays pending. A submit whose ledger write failed leaves
+`ledger-unrecorded.json` beside its receipt: the job stays pending, `restore` does
+not replace the receipt, and the next `restore` / `run --retry-failed` records the
+submit as the ledger event it was. A report or stored grade counts only for the
 fleet job of the current launch. Neither command launches anything. The record cites the
 ledger (path, sha256, event counts, each job's launch standing, refusals,
 abandoned fleet jobs). The run's committed pilot cost projections come back

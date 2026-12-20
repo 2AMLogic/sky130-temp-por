@@ -655,7 +655,10 @@ def ledger_jobs(run_id: str) -> dict:
             ended = _parse_utc(r.get("at_utc"))
             for e in [*s.get("adopted", []), *s.get("abandoned", {}).values()]:
                 up = _parse_utc(e.get("launched_at"))
-                if (e["seq"] > r["seq"] and e.get("fleet_job_id") not in before and up is not None
+                # the upload time only EXCLUDES a job (a time window cannot tell this attempt's upload from a concurrent run's identical one);
+                # settling needs the disposition itself to name this attempt and give its evidence (``adopt --lost-attempt SEQ --attempt-evidence``)
+                if (e["seq"] > r["seq"] and e.get("attempt_seq") == r["seq"] and str(e.get("attempt_evidence") or "").strip()
+                        and e.get("fleet_job_id") not in before and up is not None
                         and (began is None or up >= began) and (ended is None or up <= ended)):
                     return True
             return False
@@ -731,6 +734,47 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
     if not fleet and attempt_started_utc:  # when this attempt began: only a job uploaded after it can be the lost one
         ev["attempt_started_utc"] = attempt_started_utc
     return ledger_append(run_id, ev)
+
+
+# A submit's ledger event is written AFTER the fleet answered, so a failed write (full disk, read-only mount) would leave a receipt on disk that
+# the ledger does not account for -- and the older ledger would then override it (a lost response read as history, a restore replacing the
+# accepted replacement's receipt).  The call's own arguments are therefore kept beside the receipt until the event is recorded: an
+# unrecorded receipt holds its job pending, is never replaced by a restore, and is recorded as the event it is on the next reconcile.
+UNRECORDED_NAME = "ledger-unrecorded.json"
+
+
+def unrecorded_mark(d: Path, run_id: str, req: dict, job: dict, variant_key: str | None, capacity_wait_s: float, res: dict, gi: dict,
+                    submit_only: bool, deck_source: dict | None, attempt_started_utc: str | None) -> None:
+    (d / UNRECORDED_NAME).write_text(json.dumps(
+        {"run_id": run_id, "tag": req["tag"], "job": job["job"], "variant_key": variant_key, "capacity_wait_s": capacity_wait_s, "res": res, "gi": gi,
+         "submit_only": submit_only, "deck_source": deck_source, "attempt_started_utc": attempt_started_utc}, indent=2, default=str) + "\n")
+
+
+def unrecorded_launches(run_dir: Path) -> list[Path]:
+    """The job directories whose last submit is not in the ledger (``unrecorded_mark``), archived attempts excluded."""
+    return sorted(p.parent for p in [*run_dir.glob(f"*/{UNRECORDED_NAME}"), *run_dir.glob(f"*/*/{UNRECORDED_NAME}")])
+
+
+def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
+    """Record every unrecorded submit of this run directory as the ledger event it is (``ledger_launch`` reads the receipt and the
+    refusal evidence from the job directory, which nothing has touched since).  A write that still fails leaves the mark in place, so
+    the job stays pending.  Returns the keys recorded."""
+    done = []
+    for d in unrecorded_launches(run_dir):
+        try:
+            m = json.loads((d / UNRECORDED_NAME).read_text())
+        except (OSError, json.JSONDecodeError):
+            continue  # unreadable: it keeps holding the job
+        if m.get("run_id") != run_id:
+            continue
+        try:
+            ledger_launch(run_id, {"tag": m["tag"]}, {"job": m["job"]}, run_dir, m.get("variant_key"), m.get("capacity_wait_s") or 0, m.get("res") or {},
+                          m.get("gi") or {}, bool(m.get("submit_only")), m.get("deck_source"), m.get("attempt_started_utc"))
+        except OSError:
+            continue
+        (d / UNRECORDED_NAME).unlink()
+        done.append(str(d.relative_to(run_dir)))
+    return done
 
 
 def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> dict:
@@ -828,6 +872,8 @@ def restore_needed(run_id: str, run_dir: Path, man: dict, variant_key: str | Non
             raise SystemExit(f"launch ledger {ledger_path(run_id).name} names {key}, which the manifest does not declare -- refusing")
         req, job = declared[(s["tag"], s["job"])]
         d = job_dir(run_dir, req, job)
+        if (d / UNRECORDED_NAME).is_file():
+            continue  # this directory's receipt is a submit the ledger does not hold yet: the older ledger never replaces it
         if not ((d / "job.json").is_file() or (d / "report.json").is_file()) or stale_receipt(d, s):
             out.append((key, req, job, ev))
     return out
@@ -915,6 +961,7 @@ def restore_run(run_id: str, run_dir: Path, man: dict, variant_key: str, pdk=Non
     then ``restore_grades``: the stored grade caches and reports of jobs this run directory lacks, and
     ``restore_cost_projections``: the run's committed pilot cost projections."""
     refuse_ledger_variant_mismatch(run_id, variant_key, "restore it")
+    reconcile_unrecorded(run_id, run_dir)  # a submit whose ledger write failed is recorded before the ledger is read for anything
     plan = restore_needed(run_id, run_dir, man, variant_key)
     if not plan:
         # nothing to rebuild (e.g. only refusals): run.json still comes from the ledger so `run --retry-failed` can continue the run
@@ -1002,16 +1049,18 @@ def pending_launches(run_id: str, run_dir: Path) -> list[str]:
     nothing is in flight for them); the launch ledger adds the ones another host launched, unless a report
     for that job has arrived here since.
     """
+    reconcile_unrecorded(run_id, run_dir)
     standing = ledger_jobs(run_id)
+    unrecorded = {str(d.relative_to(run_dir)) for d in unrecorded_launches(run_dir)}
     # a receipt that names no fleet job is a lost or refused submit; once the ledger resolves that attempt (an abandonment or an adoption
     # bound to it) the receipt is history, so the ledger alone decides and a retry may submit the job again
     pending = [k for p in launched_receipts(run_dir) for k in [str(p.parent.relative_to(run_dir))]
                if not refused_launch(p.parent) and not (p.parent / "report.json").is_file()
-               and not (k in standing and not (_receipt_body(p.parent, "job.json") or {}).get("job_id") and not standing[k]["uncertain"])]
+               and not (k in standing and k not in unrecorded and not (_receipt_body(p.parent, "job.json") or {}).get("job_id") and not standing[k]["uncertain"])]
     # An uncertain submit (the fleet may hold a job whose launch response was lost) is resolved only by a later adoption or
     # abandonment in the ledger, never by a report.json on disk or another attempt's refusal.  A launched job is collected only
     # by a report that names ITS fleet job: a report left by an earlier attempt of the same job does not count.
-    return sorted(set(pending) | {k for k, s in standing.items()
+    return sorted(set(pending) | unrecorded | {k for k, s in standing.items()
                                   if s["uncertain"] or (s["pending"] and not report_of_job(run_dir / k / "report.json", s["fleet_job_id"]))})
 
 
@@ -1210,7 +1259,10 @@ def cmd_run(args) -> int:
     def launch(u):
         began = _utc()
         res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only, source)
+        d = job_dir(run_dir, u[0], u[1])
+        unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began)
         ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only, source, began)
+        (d / UNRECORDED_NAME).unlink()  # recorded: the ledger accounts for this receipt now
         return res
     results = sim_common.fan_out(launch, units, args.jobs, label=lambda u: job_label(u[1]))
     old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
@@ -1569,6 +1621,17 @@ def adopted_source(args) -> dict:
             "basis": "the commit named by --source-sha, resolved with git; the run refuses a dirty or unpushed tree at submit"}
 
 
+def fleet_job_other_run(fleet_job_id: str, run_id: str) -> str | None:
+    """The other run whose launch ledger already records ``fleet_job_id`` as launched or adopted, else None.  A fleet job belongs to the run
+    that launched it: another run must neither adopt nor abandon it, and it can never be the lost submit of this run's attempt."""
+    for p in sorted((HERE / LEDGER_NAME).glob("*.jsonl")):
+        if p.stem == run_id:
+            continue
+        if any(e.get("fleet_job_id") == fleet_job_id and e.get("event") in LAUNCH_EVENTS for e in ledger_read(p.stem)):
+            return p.stem
+    return None
+
+
 def cmd_adopt(args) -> int:
     """Register fleet jobs launched by a step whose run directory is gone (their receipts stranded on another host).
 
@@ -1607,6 +1670,8 @@ def cmd_adopt(args) -> int:
     ids = sorted(p.name for p in args.job_inputs.iterdir() if p.is_dir()) if args.job_inputs.is_dir() else []
     if not ids:
         raise SystemExit(f"--job-inputs {args.job_inputs} holds no <fleet job id>/ directory")
+    if args.lost_attempt is not None and not (args.attempt_evidence or "").strip():
+        raise SystemExit("--lost-attempt needs --attempt-evidence: the record that ties the fleet job to that submission attempt (e.g. the client's submit log naming the job id)")
     unknown = set(args.abandon or []) - set(ids)
     if unknown:
         raise SystemExit(f"--abandon names fleet job(s) absent from --job-inputs: {sorted(unknown)}")
@@ -1631,11 +1696,27 @@ def cmd_adopt(args) -> int:
             raise SystemExit(f"{fid}: its uploaded deck and corner matrix match {len(cands)} declared job(s) of the manifest, need exactly one -- refusing to guess")
         req, job = cands[0]
         key = ledger_key(req["tag"], job["job"])
+        # the uploaded request is validated BEFORE either disposition: an abandonment of a job whose request differs from the one this run
+        # would have sent (one option off) is not this run's job to dispose of
+        cap = (fleet_req.get("options") or {}).get("waveform_max_bytes")
+        request = build_job_request(job, req, man, "batch", args.wait_for_capacity, cap)
+        bad = [k for k in FLEET_REQUEST_KEYS if json.loads(json.dumps(request.get(k))) != fleet_req.get(k)]
+        if bad:
+            raise SystemExit(f"{fid}: its uploaded request differs from the regenerated one in {bad} -- refusing to adopt or abandon it as {key}")
+        owner = fleet_job_other_run(fid, args.run_id)
+        if owner:
+            raise SystemExit(f"{fid}: run {owner}'s launch ledger records it as that run's own fleet job -- refusing to adopt or abandon it under run {args.run_id}")
         info = index.get(fid) or {}
         base = {"tag": req["tag"], "job": job["job"], "fleet_job_id": fid, "solver_variant": variant_key, "source": source_sha,
                 "launched_at": info.get("uploaded_at") or args.launched_at, "evidence": args.evidence, "klt_client": sim_common.klt_version(),
                 "fleet_inputs": {"netlist_sha256": sha, "request_sha256": sim_common.file_sha256(rq), "index": info}}
         s = known.get(key) or {}
+        if args.lost_attempt is not None:
+            lost = [e for e in ledger_read(args.run_id) if e["seq"] == args.lost_attempt and e["event"] == "refused" and ledger_key(e["tag"], e.get("job")) == key
+                    and e.get("submit_mode") == "submit-only" and not refusal_definitive(e.get("refusal") or {})]
+            if not lost:
+                raise SystemExit(f"{fid}: --lost-attempt {args.lost_attempt} is not an unresolved lost submit (a non-definitive submit-only refusal) of {key} in run {args.run_id}")
+            base.update({"attempt_seq": args.lost_attempt, "attempt_evidence": args.attempt_evidence})
         if fid in (args.abandon or []):
             if fid in s.get("abandoned", {}):
                 kept.append(f"{key}: {fid} (already abandoned in the ledger)")
@@ -1653,11 +1734,6 @@ def cmd_adopt(args) -> int:
                          and e["fleet_job_id"] not in s.get("collected", {}) and e["fleet_job_id"] not in s.get("abandoned", {})})
         if others:
             raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
-        cap = (fleet_req.get("options") or {}).get("waveform_max_bytes")
-        request = build_job_request(job, req, man, "batch", args.wait_for_capacity, cap)
-        bad = [k for k in FLEET_REQUEST_KEYS if json.loads(json.dumps(request.get(k))) != fleet_req.get(k)]
-        if bad:
-            raise SystemExit(f"{fid}: its uploaded request differs from the regenerated one in {bad} -- refusing to adopt it as {key}")
         netlist = deck_of(source, head, req, man, variant_key)
         jd = job_dir(run_dir, req, job)
         held = (_receipt_body(jd, "job.json") or {}).get("job_id")
@@ -3192,6 +3268,9 @@ def main(argv: list[str]) -> int:
     a.add_argument("--abandon-reason", default="staged on the fleet but never launched; the client that staged it is gone")
     a.add_argument("--evidence", default="identity established from the job's uploaded inputs (netlist.cir + request.json read from its S3 prefix)")
     a.add_argument("--launched-at", help="launch time of the batch when index.json gives none")
+    a.add_argument("--lost-attempt", type=int, help="ledger seq of the lost submit (a non-definitive submit-only refusal) that every fleet job of this call -- adopted or "
+                   "abandoned -- answers; without it a disposition never settles a lost attempt, which stays pending")
+    a.add_argument("--attempt-evidence", help="with --lost-attempt: the record tying the fleet job to that submission attempt")
     add_decks_from_arg(a)
     sim_common.add_capacity_wait_arg(a)
     x = sub.add_parser("probe")
