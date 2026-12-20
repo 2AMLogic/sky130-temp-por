@@ -523,6 +523,7 @@ CAPACITY_WAIT_RUNNERS = {
     "por-bias-ok-early-assert/run_early_assert.py": [],
     "brownout-top/run_brownout_campaign.py": ["run"],
     "glitch-top/run_glitch_campaign.py": ["run"],
+    "glitch-top/run_glitch_solver.py": ["run"],
     "iq-top/run_iq_campaign.py": ["run"],
     "iq-top/run_iq_sensitivity.py": ["run"],
     "por-comparator-thresholds/run_thresholds_campaign.py": ["run"],
