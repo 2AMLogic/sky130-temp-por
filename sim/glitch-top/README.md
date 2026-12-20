@@ -92,7 +92,7 @@ current.
 | `experiment.json` | manifest: both classes, PVT axes, stimulus, grids, injection disclosure, grading |
 | `testbench/tb_temp_por_glitch.sch` | assembled-DUT testbench (BVDD + BGINJ from `.param`s) |
 | `glitch_checker.py` | pure-stdlib grader for both classes + synthetic cases (reuses `brownout_checker` primitives) |
-| `run_glitch_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest` |
+| `run_glitch_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest`; `run --netlist-snapshot` is the like-for-like re-run of a superseded class record |
 | `selftest/test_glitch.py`, `selftest/*.wave.json.gz` | unit tests and committed synthetic fixtures |
 | `compare_records.py` | predecessor-to-successor mapping of two records of one class: verdict changes and old/new measured values per point |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence (one record per class) |
@@ -119,6 +119,28 @@ launched them; `collect --run-id <id>` then attaches to each launched job (`klt 
 --attach`, which never launches anything) and writes its report before `record`. A retry
 launches again only the requests that hold no report and no uncollected launch receipt: a
 request launched but not collected yet is kept for `collect`, never launched twice.
+
+### Like-for-like re-run of a superseded record
+
+```bash
+python3 sim/glitch-top/run_glitch_campaign.py run --netlist-snapshot <old-class-record-id> --submit-only --wait-for-capacity 600
+python3 sim/glitch-top/run_glitch_campaign.py collect --run-id <id>
+python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id> --supersedes <old-class-record-id>
+```
+
+`run --netlist-snapshot <record-id>` re-qualifies one class under a new PDK pin without
+mixing in a circuit change: every declared request of that record's class is submitted on
+the netlist the superseded record itself archived under
+`netlist-snapshots/<record-id>/<request>.netlist.spice`, and the live testbench and
+`design/netlist/temp_por_top.spice` are not netlisted. The predecessor's record, its
+snapshots and their requests are read from `HEAD` (never the index or the working copy,
+which must still equal that commit); the predecessor's own record must show it submitted
+exactly those bytes and had the fleet report them back; and the request built from today's
+`experiment.json` must equal the one it ran, apart from the two transport guards
+(`batch.capacity_wait_s`, `options.timeout_s`) -- otherwise nothing is submitted. A retry
+cannot change a run's netlist source, `record` refuses a like-for-like run recorded under
+any other `--supersedes` or as the class that was not run, and the record's **Netlist
+source** line states how many submitted netlists are byte-identical to the archived ones.
 
 The grid goes to the Spot fleet as `klt sim` requests; never hand-launch `ngspice -b`
 loops. A refused/failed submit is recorded and its points stay `NOT_COVERED`; there
