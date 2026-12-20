@@ -1176,7 +1176,7 @@ class JudgeReview703Round3Test(unittest.TestCase):
             held.append(True)
             return real(a, mn)
         with tempfile.TemporaryDirectory() as td:
-            (Path(td) / "r").mkdir()
+            (Path(td) / "r" / "ideal-bias" / "r100").mkdir(parents=True)  # submitted work, no run.json: reaches predecessor resolution
             with self._run_env(td, man, lambda fn, work, jobs: []), mock.patch.object(m, "replay_of_run", side_effect=spy), \
                     self.assertRaises(SystemExit):  # no run.json: a retry has no original run
                 m.cmd_run(args)
@@ -1203,6 +1203,36 @@ class JudgeReview703Round3Test(unittest.TestCase):
             with mock.patch.object(m, "BUILD", Path(td)):
                 old, _units = m.replay_of_run(retry, man)
             self.assertEqual(old["record_id"], OCTOBER[0])
+
+    def test_a_stderr_only_refusal_stages_its_stderr_and_receipt_not_an_empty_report(self):
+        with tempfile.TemporaryDirectory() as t:
+            run_dir = Path(t) / "run"
+            d = run_dir / "v" / "r100"
+            d.mkdir(parents=True)
+            (d / "report.json").write_text("")  # what the submitter writes for klt's empty stdout
+            err = json.dumps({"error": {"code": "batch_no_capacity"}})
+            (d / "klt.stderr").write_text(err)
+            (d / "submission.json").write_text(json.dumps({"outcome": "returned", "exit": 1}))
+            dest = Path(t) / "stage" / "r100"
+            m.stage_rate_evidence(d, dest, run_dir)
+            self.assertEqual(sorted(p.name for p in dest.iterdir()), ["klt.stderr", "submission.json"])
+            self.assertIn("batch_no_capacity", (dest / "klt.stderr").read_text())
+            self.assertEqual(json.loads((dest / "submission.json").read_text())["exit"], 1)
+
+    def test_a_retry_with_no_original_run_is_refused_before_any_submit_and_leaves_no_directory(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        args = argparse.Namespace(replay_record=OCTOBER[0], retry_failed=True, run_id="fresh", axis="main", variant=None,
+                                  mc_process=None, mc_seed=None, allow_dirty=True, wait_for_capacity=600, jobs=1)
+        with tempfile.TemporaryDirectory() as td:
+            submitted = []
+            with self._run_env(td, man, lambda fn, work, jobs: submitted.append(work) or []):
+                for rr in (OCTOBER[0], None):  # an explicit replay retry, and an unbound one that would run live decks
+                    with self.subTest(replay_record=rr), self.assertRaises(SystemExit):
+                        m.cmd_run(argparse.Namespace(**{**vars(args), "replay_record": rr}))
+                    self.assertEqual(submitted, [])
+                    self.assertFalse((Path(td) / "fresh").exists())
+                m.cmd_run(argparse.Namespace(**{**vars(args), "retry_failed": False}))  # the corrected command now works
+                self.assertEqual(len(submitted), 1)
 
     def test_a_request_with_no_report_stages_its_receipt_and_stderr(self):
         with tempfile.TemporaryDirectory() as t:

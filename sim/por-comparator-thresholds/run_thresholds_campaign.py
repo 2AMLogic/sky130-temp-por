@@ -1038,6 +1038,7 @@ def cmd_run(args) -> int:
     pdk = cr.resolve_pdk(cr.load_pin())
     git_info = cr.git_state()
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
+    existed = bool(args.run_id) and (BUILD / args.run_id).exists()
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="allow" if args.retry_failed else None)
     try:
@@ -1045,10 +1046,31 @@ def cmd_run(args) -> int:
         # select the same unusable work and submit a queued rate twice, and a predecessor read before the lock can be
         # stale by the time the work is selected (run.json may appear in between)
         with sim_common.run_lock(run_dir):
+            if args.retry_failed and not (run_dir / "run.json").is_file() and not any(run_dir.glob("*/*")):
+                # A retry that finds its run directory empty has no original run to retry.  This is also the window in
+                # which an initial command (a replay included) has created the directory but not yet taken the lock or
+                # written run.json: selecting work now would submit live decks under a run ID the original is about to
+                # bind to archived ones.  Refuse before anything is submitted.
+                raise SystemExit(f"--retry-failed: run {run_id} has no run.json and no submitted work, so there is nothing to "
+                                 "retry (or its original command has not bound it yet); start the run without --retry-failed")
             old, replay = replay_of_run(args, man)  # (None, None) unless --replay-record, or a retry of one
             return _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now)
     except sim_common.SubmitInFlight as exc:
         raise SystemExit(f"run {run_id} is already being submitted by another command: {exc}")
+    except SystemExit:
+        if args.retry_failed and not existed:
+            _discard_empty_run_dir(run_dir)  # a refused retry must not leave behind the directory it created
+        raise
+
+
+def _discard_empty_run_dir(run_dir: Path) -> None:
+    """Remove a run directory holding nothing but its lock file, so the corrected (non-retry) command can create it."""
+    try:
+        if all(p.name == sim_common.RUN_LOCK_NAME for p in run_dir.iterdir()):
+            (run_dir / sim_common.RUN_LOCK_NAME).unlink(missing_ok=True)
+            run_dir.rmdir()
+    except OSError:
+        pass
 
 
 def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> int:
@@ -2028,11 +2050,13 @@ def mc_runner_pdks(reps) -> list[dict | None]:
 
 def stage_rate_evidence(d: Path, dest: Path, run_dir: Path) -> None:
     """Stage one request's evidence for the artifact store: its klt report, or -- when klt returned none (a client timeout,
-    a failure ahead of its report) -- the submission receipt and klt's stderr, so the record can publish the unknown
+    a failure ahead of its report, or a stderr-only refusal that left an EMPTY report.json) -- the submission receipt and klt's stderr, so the record can publish the unknown
     execution outcome instead of the store refusing an empty manifest."""
-    if (d / "report.json").is_file():
+    report = d / "report.json"
+    has_report = report.is_file() and bool(report.read_text().strip())  # the submitter writes an empty report for empty stdout
+    if has_report:
         dest.mkdir(parents=True, exist_ok=True)
-        (dest / "klt-report.json").write_text(scrub((d / "report.json").read_text(), run_dir))
+        (dest / "klt-report.json").write_text(scrub(report.read_text(), run_dir))
         return
     for diag in ("submission.json", "klt.stderr"):
         if (d / diag).is_file():
