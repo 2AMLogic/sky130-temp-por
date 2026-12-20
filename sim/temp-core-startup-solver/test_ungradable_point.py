@@ -400,12 +400,40 @@ class StoreTracesTest(unittest.TestCase):
                 got = {}
                 with mock.patch.object(rss.sim_common, "load_wave", return_value={"time": [0], "v(ptat)": [0]}), \
                      mock.patch.object(rss.sim_common, "decimate", return_value=rows), \
-                     mock.patch.object(rss.sim_common, "write_gz_rows", side_effect=lambda path, hdr, r: got.setdefault("rows", r)):
+                     mock.patch.object(rss.sim_common, "write_gz_rows", side_effect=lambda path, hdr, r, **kw: got.setdefault("rows", r)):
                     rss.store_traces(Path(tmp), "c", ent, ["v(ptat)"], Path(tmp))
             out = got["rows"]
             self.assertLessEqual(len(out), rss.TRACE_MAX_ROWS, n)
             self.assertEqual((out[0], out[-1]), (rows[0], rows[-1]), n)
             self.assertEqual(len({r[0] for r in out}), len(out), n)  # no timestamp twice
+
+
+class InterruptedRunAndTracePrecisionTest(unittest.TestCase):
+    def test_a_combo_that_finished_before_an_interruption_keeps_its_bounded_claim(self):
+        vec = ["v(vdd)", *rss.WAVE_SIGNALS]
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            for combo, v in (("c1", vec), ("c2", None)):
+                (run_dir / combo).mkdir()
+                opts = {"waveform_vectors": v} if v else {}
+                (run_dir / combo / "request.json").write_text(json.dumps({"options": opts}))
+            (run_dir / "c3").mkdir()  # no request.json: nothing claimed
+            meta = {"combos": []}  # submit_results never saved: the run was interrupted
+            self.assertEqual(rss.submitted_waveform_vectors(meta), {})
+            self.assertEqual(rss.submitted_waveform_vectors(meta, run_dir), {"c1": vec})
+            # a later real unbounded submission (its request.json) replaces an earlier saved bounded claim
+            meta = {"submit_results": [{"combo": "c2", "exit": 0, "waveform_vectors": vec}]}
+            self.assertEqual(rss.submitted_waveform_vectors(meta, run_dir), {"c1": vec})
+
+    def test_trace_times_a_nanosecond_apart_survive_serialization(self):
+        import gzip
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "t.csv.gz"
+            rss.sim_common.write_gz_rows(p, "time,v", [(0.009100000, 1.40), (0.009100001, 1.42)], time_fmt=".12g")
+            lines = gzip.open(p, "rt").read().split("\n")
+            self.assertEqual(lines[1:3], ["0.0091,1.4", "0.009100001,1.42"])
+            rss.sim_common.write_gz_rows(p, "time,v", [(0.009100001, 1.42)])  # default unchanged for other callers
+            self.assertEqual(gzip.open(p, "rt").read().split("\n")[1], "0.0091,1.42")
 
 
 class RecordWithReuseTest(unittest.TestCase):

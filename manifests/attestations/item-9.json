@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:de6e4bc051c4ccebd5141b58e03c73272a5ef4aca4c4b4a6c1954ea649722592"
+        "content_hash": "sha256:1772599edca3dd8e53d6f853872860bab38cf79893c96c44efd2ba2cf52cb4c7"
       },
       {
         "check": "present",
@@ -297,7 +297,7 @@
         "role": "testbench",
         "path": "sim/temp-core-startup-solver/run_solver_sweep.py",
         "passed": true,
-        "content_hash": "sha256:06f1a72b86dca505f671b6a08b84b231d65e89ed9cdc7fa0ce7d93f6fbb24af4"
+        "content_hash": "sha256:fc1bdb59910fce6ca80716399e67c54aee53b4942c178e1c4a0388629e5d0c97"
       },
       {
         "check": "present",

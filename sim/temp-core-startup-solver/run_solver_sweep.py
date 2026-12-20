@@ -743,9 +743,13 @@ def load_reuse(record_id, dut_info, pin=None):
     return {"record": record_id, "doc": doc, "origins": origins, "origin_docs": origin_docs}
 
 
-def submitted_waveform_vectors(meta):
+def submitted_waveform_vectors(meta, run_dir=None):
     """`{combo: [vectors]}` for every combo a run actually submitted with a bounded waveform artifact
-    (a skipped combo was not submitted by that invocation); the latest submission of a combo wins."""
+    (a skipped combo was not submitted by that invocation); the latest submission of a combo wins.
+
+    `submit_results` is saved only after every combo's submission returns, so a run interrupted part-way
+    leaves no entry for the combos that did finish. With `run_dir`, each combo's own `request.json` (written
+    before its submit, and the request of the attempt a resume keeps) is therefore the authority where present."""
     out = {}
     for inv in [meta, *meta.get("resumes", [])]:
         for r in inv.get("submit_results") or []:
@@ -755,6 +759,16 @@ def submitted_waveform_vectors(meta):
                 out[r["combo"]] = r["waveform_vectors"]
             else:
                 out.pop(r["combo"], None)  # a real unbounded submission replaces any earlier bounded one
+    if run_dir is not None:
+        for req_path in sorted(Path(run_dir).glob("*/request.json")):
+            try:
+                vec = (json.loads(req_path.read_text()).get("options") or {}).get("waveform_vectors")
+            except (OSError, ValueError):
+                continue  # unreadable request: keep whatever the saved results say
+            if vec:
+                out[req_path.parent.name] = list(vec)
+            else:
+                out.pop(req_path.parent.name, None)
     return out
 
 
@@ -813,7 +827,8 @@ def store_traces(cdir, combo, ent, wavevec, run_dir):
         if len(rows) > TRACE_MAX_ROWS:
             stride = -(-(len(rows) - 1) // (TRACE_MAX_ROWS - 1))  # room for the final row, emitted once
             rows = rows[:-1][::stride] + [rows[-1]]
-        sim_common.write_gz_rows(cdir / combo / f"{cid}.trace.csv.gz", ",".join(["time", *names]), rows)
+        sim_common.write_gz_rows(cdir / combo / f"{cid}.trace.csv.gz", ",".join(["time", *names]), rows,
+                                  time_fmt=".12g")  # distinct retained sample times (ns apart at ms offsets) must round-trip
 
 
 def cmd_record(args):
@@ -834,7 +849,7 @@ def cmd_record(args):
     reuse = load_reuse(args.reuse, meta.get("dut"), pdk.pin) if args.reuse else None
     res = load_results(run_dir, reuse)
     # a bounded export is a claim about a combo this record collected; a combo whose grades were reused has no waveform here
-    wavevec = {c: v for c, v in submitted_waveform_vectors(meta).items() if not res.get(c, {}).get("reused_from")}
+    wavevec = {c: v for c, v in submitted_waveform_vectors(meta, run_dir).items() if not res.get(c, {}).get("reused_from")}
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d-%H%M%S}-{git['sha']}"
     rec_dir = SIM_DIR / SLUG
