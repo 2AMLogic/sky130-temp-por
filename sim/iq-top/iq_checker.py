@@ -25,10 +25,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
+import sim_common  # noqa: E402
 from sim_common import load_wave, write_wave_fixture  # noqa: E402,F401  (shared hardened loader + fixture writer)
 
 SUBCELLS = {
@@ -246,6 +248,120 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
     out["unsettled_reasons"] = un
     out["status"] = "non-physical-branch" if bad else ("unsettled" if un else "ok")
     return out
+
+
+RAW_HEAD = 10  # first points kept for `grade`: `grade` refuses a waveform under 10 samples, so the reduced one must too
+
+
+def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | None = None) -> dict:
+    """Memory-bounded twin of ``grade(load_wave(json), ...)`` for a rawfile klt refused to convert.
+
+    klt converts ``waveform.raw`` to JSON fully in memory and, over ``options.waveform_max_bytes``,
+    skips the conversion and leaves the rawfile in place (issue #679: 15 E12 points).  This grades
+    that rawfile by streaming it once: every sample is parsed and validated (finite values,
+    strictly increasing time) exactly as ``load_wave`` + ``validate_wave`` would; the first
+    ``RAW_HEAD`` points, every point from ``prev_window_s[0]`` on and the last point are kept
+    and graded by ``grade`` itself, so every status-bearing number (both settling windows, the
+    physicality of every saved node, the settled current, the end of the timeline) is computed
+    from the same samples the JSON would have given; ``onset`` reads the whole timeline, so it
+    is tracked while streaming (a second pass over the trailing-out-of-bounds nodes only).
+    The result is ``grade``'s, plus ``graded_from``, ``raw_points``, ``raw_variables``,
+    ``raw_bytes`` and ``raw_sha256``; ``reduced``, when a dict is given, receives the reduced
+    waveform ``grade`` saw.
+    """
+    m = cfg["measurement"]
+    pw = m["prev_window_s"]
+    lo, hi = m["non_physical_branch"]["range_v"][0], vf + m["non_physical_branch"]["range_v"][1]
+    names, declared = sim_common.raw_header(path)
+    nv = len(names)
+    hasher = hashlib.sha256()
+    head: list[list[float]] = []
+    window: list[list[float]] = []
+    first: list[float] | None = None
+    last: list[float] | None = None
+    prev_t = None
+    npts = 0
+    bad = None
+    try:
+        for n, vals in sim_common.iter_raw_batches(path, hasher=hasher):
+            for k in range(n):
+                row = vals[k * nv:(k + 1) * nv]
+                t = row[0]
+                if prev_t is not None and not t > prev_t:
+                    bad = f"invalid input: time not strictly increasing at index {npts} ({prev_t!r} -> {t!r})"
+                    break
+                prev_t = t
+                npts += 1
+                last = row
+                if first is None:
+                    first = row
+                if npts <= RAW_HEAD and t < pw[0]:
+                    head.append(row)
+                elif t >= pw[0]:
+                    window.append(row)
+            if bad:
+                break
+    except ValueError as e:
+        if not str(e).startswith("invalid input:"):
+            raise  # a malformed rawfile is unreadable, the class `load_wave` raises for too
+        bad = str(e)      # a non-finite sample: `validate_wave`'s own verdict, kept verbatim
+    if not bad and npts != declared:  # the JSON would have carried exactly the points the engine wrote
+        raise ValueError(f"malformed rawfile: {npts} points read, No. Points declares {declared}")
+    prov = {"graded_from": "rawfile-stream", "raw_points": declared, "raw_variables": nv, "raw_bytes": path.stat().st_size,
+            "raw_sha256": None if bad else hasher.hexdigest()}
+    if bad:
+        return {"status": "nonconverged", "invalid_input": True, "reason": bad, **prov}
+    # A run that stops before the previous window keeps its last point too: `grade` reads the end of the
+    # timeline from it ("simulation ended at ..."), and the JSON path would have carried it.
+    if last is not None and not window and (not head or head[-1] is not last):
+        window.append(last)
+    rows = head + window
+    wave = {name: [r[i] for r in rows] for i, name in enumerate(names)}
+    if reduced is not None:  # the caller may thin this into the record's trace evidence
+        reduced.update(wave)
+    g = grade(wave, state, vf, cfg)
+    g.update(prov)
+    if str(g.get("reason", "")).startswith("waveform missing/short (samples="):  # quote the file's points, not the reduced waveform's
+        g["reason"] = re.sub(r"^waveform missing/short \(samples=\d+", f"waveform missing/short (samples={npts}", g["reason"])
+    if "onset" not in g:
+        return g
+
+    def inside(v: float) -> bool:
+        return lo <= v <= hi
+
+    nodes = sorted(name for name in names if is_node(name))  # `onset`'s own node order
+    first_nodes = dict(zip(nodes, (first[names.index(name)] for name in nodes)))
+    out_of_bounds = [name for name in nodes if not inside(first_nodes[name])]
+    worst = max(out_of_bounds, key=lambda name: abs(first_nodes[name])) if out_of_bounds else None
+    trailing = list(g["onset"]["trailing_out_of_bounds"])
+    last_in = {name: None for name in trailing}
+    after = {name: None for name in trailing}
+    if trailing:
+        sel = [(name, names.index(name)) for name in trailing]  # `onset` iterates `trailing_bad` in this order
+        idx = [i for _, i in sel]
+        for n, vals in sim_common.iter_raw_batches(path, columns=idx, batch_points=4096):
+            for k in range(n):
+                base = k * (len(idx) + 1)
+                t = vals[base]
+                for ci, (name, _) in enumerate(sel, 1):
+                    v = vals[base + ci]
+                    if inside(v):
+                        last_in[name] = (t, v)
+                        after[name] = None
+                    elif last_in[name] is not None and after[name] is None:
+                        after[name] = (t, v)
+    exits = [{"node": name, "t_s": after[name][0], "v": after[name][1]} for name in trailing if after[name] is not None]
+    g["onset"] = {
+        "first_sample_s": first[0],
+        "first_sample_out_of_bounds": out_of_bounds,
+        "first_sample_worst": {"node": worst, "v": first_nodes[worst]} if worst else None,
+        "first_sample_supply_current_a": -first[names.index(TOTAL_VEC)],
+        "first_sample_sha256": hashlib.sha256(json.dumps([[nm, first_nodes[nm]] for nm in nodes], separators=(",", ":")).encode()).hexdigest(),
+        "trailing_out_of_bounds": trailing,
+        "never_inside_bounds": [name for name in trailing if last_in[name] is None],
+        "first_exit": min(exits, key=lambda e: e["t_s"]) if exits else None,
+    }
+    return g
 
 
 # --------------------------------------------------------------------------

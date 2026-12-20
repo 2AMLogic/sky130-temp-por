@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -30,6 +31,8 @@ import run_iq_sensitivity as rs  # noqa: E402
 
 MAN = rc.sim_common.load_manifest(rc.MANIFEST)
 SNAP = next((rc.HERE / "netlist-snapshots").glob("20261009-191705-df85523")) / "iq-total.netlist.spice"
+RECORDS = rs.HERE / "records"  # the committed records, read before any test patches HERE
+REPO = rc.REPO_ROOT
 TOL = rs.sens(MAN)["comparison_criterion"]["agreement_rel_tol"]
 
 
@@ -262,6 +265,58 @@ class SplitCampaign(unittest.TestCase):
         same = {"sha256": rs.sha256(rc.DUT_NETLIST.read_text())}
         self.assertIn("equals the working tree's current export", rs.working_tree_dut_claim(same))
         self.assertIn("unknown", rs.working_tree_dut_claim({}))
+
+    def test_raw_only_corner_is_graded_from_the_rawfile_and_a_bare_one_stays_unknown(self):
+        self.start_pair()
+        meta = json.loads(self.meta_path.read_text())
+        meta["assembled"] = {"at_utc": "2026-12-20T03:17:10Z", "from_record": "pred", "from_runs": [], "jobs": {"baseline/split-ff": "klt-sim-a"}, "results": []}
+        self.meta_path.write_text(json.dumps(meta))
+        d = self.rd / "baseline/split-fs" / rs.STATE / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        c0, c1, c2, c3 = rep["corners"][:4]
+        raw0 = self.root / "c0.raw"  # klt kept the rawfile and converted nothing (issue #679: over options.waveform_max_bytes)
+        rc.sim_common.write_raw_fixture(raw0, qc.synth(rs.STATE, c0["supply_v"]["vset"], n=61))
+        c0["artifacts"] = {"raw": str(raw0)}
+        c1["artifacts"] = {}  # neither artifact: an explicit unknown, never a grade
+        bad = qc.synth(rs.STATE, c2["supply_v"]["vset"], n=61)
+        bad["i(bvdd)"][30] = float("nan")
+        raw2 = self.root / "c2.raw"
+        rc.sim_common.write_raw_fixture(raw2, bad)
+        c2["artifacts"] = {"raw": str(raw2)}  # a rawfile that cannot be graded says so, as the JSON would
+        raw3 = self.root / "c3.raw"  # converted AND rawfile kept: the live equivalence check of grade_raw
+        rc.sim_common.write_raw_fixture(raw3, qc.synth(rs.STATE, c3["supply_v"]["vset"], n=61))
+        c3["artifacts"] = {**c3["artifacts"], "raw": str(raw3)}
+        (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        pts = rec["points"]["baseline"]
+        cid = lambda c: rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+        p0 = pts[cid(c0)]
+        self.assertEqual((p0["status"], p0["graded_from"]), ("ok", "rawfile-stream"))
+        self.assertEqual((p0["raw_points"], p0["raw_variables"]), (61, len(bad)))
+        self.assertEqual(p0["raw_bytes"], raw0.stat().st_size)
+        self.assertEqual(p0["raw_sha256"], hashlib.sha256(raw0.read_bytes()).hexdigest())
+        self.assertIn("first_sample_sha256", p0["onset"])
+        self.assertNotIn("initial_sample", p0)  # reads the whole timeline; not claimed from the reduced waveform
+        json_sibling = next(p for i, p in pts.items() if i != cid(c0) and p["supply_v"] == c0["supply_v"]["vset"]
+                            and p["status"] == "ok" and p.get("graded_from") != "rawfile-stream")
+        for key in ("i_total_a", "prev_window_mean_a", "drift_rel", "pk_pk_rel", "subcell_a", "onset"):
+            self.assertEqual(p0[key], json_sibling[key], key)  # the same samples grade the same, JSON or rawfile
+        p1 = pts[cid(c1)]
+        self.assertEqual(p1["status"], "nonconverged")
+        self.assertTrue(p1["reason"].startswith("no waveform retrieved"), p1["reason"])
+        self.assertNotIn("i_total_a", p1)
+        p2 = pts[cid(c2)]
+        self.assertEqual((p2["status"], p2["invalid_input"]), ("nonconverged", True))
+        self.assertIn("non-finite", p2["reason"])
+        self.assertNotIn("onset", p2)
+        self.assertEqual(rec["recovery"]["raw_equivalence"], {"corners": 1, "equal": 1, "worst_rel": 0.0, "mismatches": []})
+        self.assertEqual(len(rec["recovery"]["raw_graded"]), 2)
+        self.assertEqual(rec["recovery"]["assembled"]["jobs"], {"baseline/split-ff": "klt-sim-a"})
+        text = rs.render_md(rec)
+        self.assertIn("Re-covered evidence (issue #679)", text)
+        self.assertIn("2 point(s) graded from the runner's ASCII rawfile", text)
+        self.assertIn("`baseline/split-ff` -> `klt-sim-a`", text)
+        self.assertTrue(any("graded from the runner's ASCII rawfile" in a for a in rec["limitations"]))
 
     def test_general_retry_recovers_one_split_from_a_later_revision(self):
         self.start_pair()
@@ -554,6 +609,239 @@ class SplitCampaign(unittest.TestCase):
         self.submit.assert_called_once()
         request = self.submit.call_args.args[4]
         self.assertEqual((request["corners"]["temperature_c"], request["batch"]["capacity_wait_s"]), ([27], 600))
+
+
+class RawfileGrading(unittest.TestCase):
+    """grade_raw() is grade(load_wave(json)) of the same samples, for a rawfile klt left unconverted."""
+
+    PROV = ("graded_from", "raw_points", "raw_variables", "raw_bytes", "raw_sha256")
+
+    def pair(self, wave):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        raw, js = d / "w.raw", d / "w.json"
+        rc.sim_common.write_raw_fixture(raw, wave)
+        rc.sim_common.write_wave_fixture(js, {"variables": [{"name": k} for k in wave], "points": list(zip(*wave.values()))})
+        return raw, js
+
+    def assert_same_grade(self, wave, state, vf, name=""):
+        raw, js = self.pair(wave)
+        want = qc.grade(qc.load_wave(js), state, vf, MAN)
+        got = qc.grade_raw(raw, state, vf, MAN)
+        prov = {k: got.pop(k) for k in self.PROV}
+        self.assertEqual(got, want, name)
+        self.assertEqual(prov["graded_from"], "rawfile-stream")
+        self.assertEqual((prov["raw_points"], prov["raw_variables"]), (len(wave["time"]), len(wave)))
+        self.assertEqual(prov["raw_bytes"], raw.stat().st_size)
+        if prov["raw_sha256"] is not None:  # None when the stream stopped at the first invalid sample
+            self.assertEqual(prov["raw_sha256"], hashlib.sha256(raw.read_bytes()).hexdigest())
+        return want, got
+
+    def test_every_selftest_case_grades_the_same_from_the_rawfile(self):
+        for name, wave, state, vf, want in qc.selftest_cases(MAN):
+            if name == "invalid_unequal_columns":  # a ragged JSON row has no rawfile spelling
+                continue
+            g, _ = self.assert_same_grade(wave, state, vf, name)
+            self.assertEqual(g["status"], want, name)
+
+    def test_a_ragged_rawfile_point_is_unreadable_as_a_ragged_json_row_is(self):
+        wave = qc.synth(rs.STATE, 3.3, n=30)
+        raw, js = self.pair(wave)
+        lines = raw.read_text().split("\n")
+        del lines[lines.index("Values:") + 1 + 29 * (len(wave) + 1) + 1]  # the last point's i(BVDD) line
+        raw.write_text("\n".join(lines))
+        self.assertEqual(qc.grade(qc.load_wave(js), rs.STATE, 3.3, MAN)["status"], "ok")  # the JSON twin is whole
+        with self.assertRaisesRegex(ValueError, "malformed waveform"):
+            qc.grade_raw(raw, rs.STATE, 3.3, MAN)
+
+    def test_onset_reads_the_whole_timeline_not_only_the_kept_points(self):
+        trim = "v(xdut.xtemp.ptat_trim)"
+        born = qc.synth(rs.STATE, 3.3)
+        born[trim] = [-7119.7] * len(born["time"])
+        departed = qc.synth(rs.STATE, 3.3)
+        t = departed["time"]
+        k = next(i for i, x in enumerate(t) if x >= 0.0029)
+        departed[trim] = [0.5 if i < k else 5.0 for i in range(len(t))]
+        returns = qc.synth(rs.STATE, 3.3)
+        k2 = len(t) // 2
+        returns[trim] = [(-1.0 if i == 0 else 0.5) if i < k2 else 4.4 for i in range(len(t))]
+        for name, w in (("born out of bounds", born), ("departs after the first sample", departed), ("returns inside, departs again", returns)):
+            want, got = self.assert_same_grade(w, rs.STATE, 3.3, name)
+            self.assertEqual(got["onset"]["first_exit"], want["onset"]["first_exit"], name)
+            self.assertEqual(got["onset"]["never_inside_bounds"], want["onset"]["never_inside_bounds"], name)
+        _, got = self.assert_same_grade(departed, rs.STATE, 3.3)
+        self.assertLess(got["onset"]["first_exit"]["t_s"], 0.02)  # dated at the departure (2.9 ms), not at the kept window (20 ms)
+
+    def test_non_uniform_grid_and_a_run_stopping_before_the_window(self):
+        self.assert_same_grade(qc.irregular_wave(), rs.STATE, 3.3, "irregular")
+        short = {k: v[:1500] for k, v in qc.synth("iq-total").items()}
+        want, _ = self.assert_same_grade(short, rs.STATE, 3.3, "short")
+        self.assertIn("simulation ended at", want["reason"])
+
+    def test_reduced_waveform_is_the_head_the_windows_and_the_last_point(self):
+        wave = qc.irregular_wave()
+        raw, _ = self.pair(wave)
+        reduced = {}
+        qc.grade_raw(raw, rs.STATE, 3.3, MAN, reduced=reduced)
+        t = reduced["time"]
+        pw = MAN["measurement"]["prev_window_s"]
+        self.assertEqual(t[-1], wave["time"][-1])
+        self.assertEqual(t[0], 0.0)
+        self.assertEqual(t, wave["time"][:qc.RAW_HEAD] + [x for x in wave["time"] if x >= pw[0]])
+
+    def test_oversized_input_is_streamed_in_bounded_batches(self):
+        wave = qc.synth(rs.STATE, 3.3, n=400)
+        raw, _ = self.pair(wave)
+        seen = []
+        for n, vals in rc.sim_common.iter_raw_batches(raw, batch_points=64):
+            seen.append((n, len(vals)))
+        self.assertEqual(sum(n for n, _ in seen), 400)
+        self.assertTrue(all(length == n * len(wave) for n, length in seen))
+        self.assertLessEqual(max(n for n, _ in seen), 64)
+
+
+class AssembledRecovery(unittest.TestCase):
+    """assemble: re-collect a finished split campaign's fleet jobs into one run directory; nothing is submitted."""
+
+    DUT = "19a74ebf016da641cb286890b50cfa1d174d2c69ff8128a0df2f6c2d72b74e11"
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.build = self.root / "build"
+        self.enterContext(patch.object(rs, "BUILD", self.build))
+        self.enterContext(patch.object(rs, "HERE", self.root))
+        self.enterContext(patch.object(rs.cr, "REPO_ROOT", self.root))
+        self.enterContext(patch.object(rs.rc, "REPO_ROOT", self.root))
+        self.enterContext(patch.object(rs.evidence_store, "preflight_or_exit"))
+        self.enterContext(patch.object(rs.cr, "git_state", return_value={"sha": "deadbee", "branch": "feature/x", "dirty": False}))
+        self.enterContext(patch.object(rs.sim_common, "klt_version", return_value="test"))
+        self.manifest = rc.MANIFEST.read_text()
+        (self.root / "exp.json").write_text(self.manifest)
+        snap = self.root / "snap"
+        snap.mkdir()
+        self.hashes, jobs = {}, {}
+        for variant in ("baseline", "trtol7"):
+            deck = f"* deck {variant}\n"
+            (snap / f"{variant}.netlist.spice").write_text(deck)
+            for pr in ("ff", "fs"):
+                req = {"backend": "batch", "corners": {"process": [pr]}, "batch": {"capacity_wait_s": 600}}
+                (snap / f"{variant}.split-{pr}.request.json").write_text(json.dumps(req, indent=2, sort_keys=True))
+                self.hashes[f"{variant}/split-{pr}"] = {"deck_sha256": rs.sha256(deck), "request_sha256": rs.request_hash(req)}
+                jobs.setdefault(variant, {"job_id": {}})["job_id"][pr] = f"klt-sim-{variant}-{pr}"
+        self.pred = {"record_id": "pred-record", "timestamp": "2026-12-19T21:24:41Z", "fresh_variants": ["baseline", "trtol7"],
+                     "variants": ["baseline", "trtol7", "old_baseline"], "dut_source": {"kind": "committed-revision", "revision": "df85523", "sha256": self.DUT},
+                     "run_git": {"sha": "5ef33d12", "branch": "feature/x", "dirty": False},
+                     "provenance": {"dut_sha256": self.DUT, "testbench_sha256": "tb", "manifest_sha256": rs.sha256(self.manifest),
+                                    "capacity_wait_s": 600.0, "hashes": self.hashes},
+                     "requests": jobs, "links": {"netlist_snapshots": "snap", "manifest": "exp.json"}}
+        self.pred_path = self.root / "pred.json"
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.attached = []
+
+        def fake_attach(d, job_id):
+            self.attached.append(job_id)
+            rs.sim_common._archive_attempt(d, keep_receipt=True)  # as the real attach does for a dead earlier attempt
+            (d / "out").mkdir()
+            (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job_id}}}))
+            return {"job_id": job_id, "exit": 0, "status": "pass"}
+
+        self.enterContext(patch.object(rs.sim_common, "attach_submitted", side_effect=fake_attach))
+        self.submit = self.enterContext(patch.object(rs.sim_common, "submit_request"))
+
+    def meta(self, run_id="rec"):
+        return json.loads((self.build / run_id / "run.json").read_text())
+
+    def test_record_splits_are_recollected_by_their_own_jobs_with_the_saved_inputs(self):
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        meta = self.meta()
+        self.assertEqual(sorted(self.attached), sorted(j for v in self.pred["requests"].values() for j in v["job_id"].values()))
+        self.assertEqual(meta["assembled"]["jobs"], {f"{v}/split-{p}": f"klt-sim-{v}-{p}" for v in ("baseline", "trtol7") for p in ("ff", "fs")})
+        self.assertEqual(meta["hashes"], self.hashes)
+        self.assertEqual((meta["dut_sha256"], meta["git"]), (self.DUT, self.pred["run_git"]))
+        self.assertEqual((self.build / "rec/experiment.json").read_text(), self.manifest)
+        d = self.build / "rec/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        self.assertEqual((d / "netlist.spice").read_text(), "* deck trtol7\n")
+        self.assertEqual(json.loads((d / "request.json").read_text())["corners"], {"process": ["fs"]})
+        self.assertEqual([r["status"] for r in meta["assembled"]["results"]], ["pass"] * 4)
+        self.submit.assert_not_called()
+
+    def test_add_refuses_a_split_already_in_the_run_and_a_selection_refills_a_dead_one(self):
+        rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        with self.assertRaisesRegex(SystemExit, "already in"):
+            rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        dead = self.build / "rec/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        (dead / "report.json").write_text("")  # an attach that was killed leaves an empty report behind
+        (dead / "klt.stderr").write_text("klt sim: batch job klt-sim-trtol7-fs: done\n")
+        self.attached.clear()
+        with self.assertRaisesRegex(SystemExit, "already in"):  # the selection still holds a split that is fine
+            rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path), "--variant", "trtol7"])
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertEqual(self.attached, ["klt-sim-trtol7-fs"])
+        self.assertEqual(len(self.meta()["assembled"]["results"]), 5)
+        self.assertEqual((dead / "attempt1/klt.stderr").read_text(), "klt sim: batch job klt-sim-trtol7-fs: done\n")  # the dead attempt kept
+
+    def test_a_split_whose_saved_inputs_moved_is_refused_before_any_attach(self):
+        (self.root / "snap/trtol7.netlist.spice").write_text("* edited deck\n")
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        self.assertEqual(self.attached, [])
+        self.assertFalse((self.build / "rec/trtol7").exists())
+
+    def test_sibling_run_splits_come_by_their_own_job_ids(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        sib = self.root / "sib-resubmitted"
+        (sib / "trtol7/split-fs/iq-total" / tag).mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        key = "trtol7/split-fs"
+        (sib / "run.json").write_text(json.dumps({"run_id": "sib", "hashes": {key: self.hashes[key]}, "capacity_wait_s": 600.0,
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        d = sib / key / "iq-total" / tag
+        (d / "netlist.spice").write_text("* deck trtol7\n")
+        (d / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-fresh"}}}))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        (self.build / "rec/trtol7/split-fs/iq-total" / tag / "report.json").write_text("")  # the record's split had no usable report
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(self.attached, ["klt-sim-fresh"])  # the sibling's own job, not the record's
+        meta = self.meta()
+        self.assertEqual(meta["assembled"]["jobs"][key], "klt-sim-fresh")
+        self.assertEqual([Path(r).name for r in meta["assembled"]["from_runs"]], ["sib-resubmitted"])
+
+    def test_committed_e12_record_yields_its_splits_with_the_hash_check(self):
+        rec = json.loads((RECORDS / "20261219-212441-5ef33d12-solver-sensitivity.json").read_text())
+        sources = rs._splits_from_record(rec, REPO / rec["links"]["netlist_snapshots"])
+        self.assertEqual(len(sources), 15)
+        self.assertEqual(sum(s["job_id"] is None for s in sources), 2)  # trtol7/fs and reltol2e-4/ff never returned a report
+        for s in sources:
+            rs._check_split_bytes(s["key"], s["deck"], s["request"], s["hashes"])
+        self.assertEqual(rs._split_key("baseline"), None)
+        self.assertEqual(rs._split_key("trtol7/split-fs"), ("trtol7", "fs"))
+
+    def test_supersession_separates_recovered_moved_and_still_unknown_points(self):
+        ids = ["a", "b", "c", "d", "e"]
+        old = {"a": pt("nonconverged", reason="no waveform retrieved: waveform_too_large"), "b": pt("ok", 2.0e-5), "c": pt("ok", 3.0e-5),
+               "d": pt("nonconverged", reason="NOT SUBMITTED / no report"), "e": pt("unsettled", 4.0e-5)}
+        new = {"a": pt("ok", 2.2e-5, graded_from="rawfile-stream"), "b": pt("ok", 2.0e-5), "c": pt("non-physical-branch", 3.03e-5),
+               "d": pt("nonconverged", reason="batch_no_capacity", klt_status=None), "e": pt("nonconverged", reason="simulation ended at 0.01 s")}
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old}}))
+        out = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": new}}, ["trtol7", "baseline"], 0.01)
+        v = out["per_variant"]["trtol7"]
+        self.assertEqual({k: x for k, x in v.items() if k != "max_rel_diff"}, {"points": 5, "graded_before": 3, "graded_now": 3, "graded_in_both": 2})
+        self.assertAlmostEqual(v["max_rel_diff"], 0.01)
+        self.assertEqual([x["id"] for x in out["recovered"]], ["a"])
+        self.assertEqual([(x["id"], x["from"], x["to"]) for x in out["verdict_changes"]], [("c", "ok", "non-physical-branch")])
+        self.assertEqual([x["id"] for x in out["still_unknown"]], ["d"])
+        self.assertEqual([x["id"] for x in out["no_longer_graded"]], ["e"])
+        self.assertEqual([x["id"] for x in out["beyond_tolerance"]], ["c"])
+        self.assertIsNone(rs.supersession_fields(None, {"trtol7": {"points": new}}, ["trtol7"], 0.01))
+        text = "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out}))
+        self.assertIn("| trtol7 | 5 | 3 | 3 | 2 | 1.00e-02 |", text)
+        self.assertIn("beyond the agreement rule: 1: `c` `trtol7` 1.00e-02", text)
+        self.assertIn("`a` `trtol7` -> ok 22.000 uA", text)
+        self.assertIn("`c` `trtol7` ok -> non-physical-branch", text)
+        self.assertIn("Still without a value (unknown, not a measured landing): 1: `d` `trtol7` (no report): batch_no_capacity", text)
 
 
 class InvalidWaveforms(unittest.TestCase):

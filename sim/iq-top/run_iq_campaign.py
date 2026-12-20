@@ -458,7 +458,10 @@ def saved_voltage_nodes(deck: Path) -> set[str] | None:
     return nodes
 
 
-def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=()) -> dict:
+RAW_PROV = ("graded_from", "raw_points", "raw_variables", "raw_bytes", "raw_sha256")  # what grade_raw adds to grade()
+
+
+def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=(), raw_check=None) -> dict:
     rate = man["measurement"]["rate_v_per_s"]
     d = run_dir / state / sim_common.rate_tag(rate)
     req = {"state": state}
@@ -497,27 +500,58 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
                    "meas": {m["name"]: m.get("value") for m in c.get("measurements", [])},
                    "diagnostics": [f"{dg.get('severity')}/{dg.get('code')}: {scrub(dg.get('message', ''), run_dir)[:300]}" for dg in c.get("diagnostics", [])]})
         wp = Path(art["waveform"]) if art.get("waveform") else None
-        if wp is None or not wp.is_file():
+        rawp = Path(art["raw"]) if art.get("raw") else None
+        if wp is not None and wp.is_file():
+            try:
+                wave = qc.load_wave(wp)
+            except (ValueError, OSError, EOFError) as e:  # malformed/unreadable waveform: fail this point only
+                pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
+                continue
+            g = qc.grade(wave, state, c["supply_v"]["vset"], man)
+            if raw_check is not None and rawp is not None and rawp.is_file():
+                raw_check.append(rawfile_equivalence(rawp, state, c["supply_v"]["vset"], man, g, cid))  # evidence only: the JSON grade stands
+        elif rawp is not None and rawp.is_file():
+            # The runner kept its rawfile but delivered no JSON (klt skips the conversion of a rawfile over
+            # options.waveform_max_bytes): grade the rawfile itself, streamed with bounded memory (issue #679).
+            reduced: dict = {}
+            try:
+                g = qc.grade_raw(rawp, state, c["supply_v"]["vset"], man, reduced=reduced)
+            except (ValueError, OSError, EOFError) as e:
+                pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
+                continue
+            wave = reduced or None  # the first points and the settling windows at full resolution
+        else:
             pt.update({"status": "nonconverged", "reason": "no waveform retrieved: " + sim_common.classify_error(c, log_text)})
             continue
-        try:
-            wave = qc.load_wave(wp)
-        except (ValueError, OSError, EOFError) as e:  # malformed/unreadable waveform: fail this point only
-            pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
-            continue
-        g = qc.grade(wave, state, c["supply_v"]["vset"], man)
         pt.pop("reason", None)
         pt.update(g)
-        if saved_nodes is not None and wave.get("time") and not g.get("invalid_input"):
+        if saved_nodes is not None and wave and wave.get("time") and not g.get("invalid_input") and pt.get("graded_from") != "rawfile-stream":
             pt["initial_sample"] = qc.startup_observation(wave, man, initial_nodes, saved_nodes, pt["supply_v"])
         if g["status"] != "nonconverged":
             iq_meas = pt["meas"].get("iq_trail_neg")
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None
-        if not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
+        if not wave or not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
             continue
         keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)", qc.POR_RAW_VEC, "v(xdut.bias_ok)"]
         traces.setdefault(state, {})[cid] = thin_uniform(wave, [*keep, *initial_nodes])
     return {"requests": req, "points": pts}
+
+
+def rawfile_equivalence(rawp: Path, state: str, vf: float, man: dict, g: dict, cid: str) -> dict:
+    """One corner that klt converted AND kept the rawfile for: is the rawfile-stream grade the JSON grade?
+
+    The live check of `iq_checker.grade_raw` on real runner output (issue #679): the whole grade dict
+    must be equal, `onset` included, except the provenance keys `grade_raw` adds.
+    """
+    try:
+        gr = qc.grade_raw(rawp, state, vf, man)
+    except (ValueError, OSError, EOFError) as e:
+        return {"id": cid, "equal": False, "error": f"rawfile unreadable: {e}", "status": g["status"]}
+    stripped = {k: v for k, v in gr.items() if k not in RAW_PROV}
+    i0, i1 = g.get("i_total_a"), gr.get("i_total_a")
+    return {"id": cid, "equal": stripped == g, "status": g["status"], "raw_status": gr.get("status"), "i_total_a": i0, "raw_i_total_a": i1,
+            "rel": (abs(i0 - i1) / abs(i0)) if i0 and i1 else None, "raw_sha256": gr.get("raw_sha256"), "raw_points": gr.get("raw_points"),
+            "differing_keys": sorted(k for k in set(stripped) | set(g) if stripped.get(k) != g.get(k)) if stripped != g else []}
 
 
 def stats(vals: list[float]):

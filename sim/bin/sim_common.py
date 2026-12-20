@@ -144,6 +144,7 @@ import gzip
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -2016,6 +2017,152 @@ def load_wave(path: Path) -> dict[str, list[float]]:
             except (TypeError, ValueError) as e:
                 raise ValueError(f"malformed waveform row {i}: non-numeric value {x!r} for {n}") from e
     return cols
+
+
+def write_raw_fixture(path: Path, cols: dict) -> None:
+    """Write a synthetic waveform as an ngspice ASCII rawfile (``set filetype=ascii`` + ``write``).
+
+    The twin of ``write_wave_fixture`` for the streaming reader: ``cols`` is ``{name: samples}``
+    with the scale (``time``) first; every value is written with ``repr`` so the reader recovers
+    the exact double.  Point indices are right-aligned as ngspice prints them.
+    """
+    names = list(cols)
+    n = len(cols[names[0]])
+    width = max(2, len(str(max(n - 1, 0))))
+    lines = ["Title: synthetic rawfile", "Plotname: Transient Analysis", "Flags: real",
+             f"No. Variables: {len(names)}", f"No. Points: {n}", "Variables:"]
+    lines += [f"\t{i}\t{nm}\t{'time' if i == 0 else 'voltage'}" for i, nm in enumerate(names)]
+    lines.append("Values:")
+    for k in range(n):
+        lines.append(f"{k:>{width}}\t{cols[names[0]][k]!r}")
+        lines += [f"\t{cols[nm][k]!r}" for nm in names[1:]]
+        lines.append("")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+
+
+def raw_header(path: Path) -> tuple[list[str], int]:
+    """Header of an ngspice ASCII rawfile: ``(lowercased variable names, declared point count)``.
+
+    The first variable is the scale (``time`` for a transient).  Raises ValueError when the
+    header carries no ``No. Variables``, ``No. Points``, ``Variables`` or ``Values`` card, or
+    declares no variables.
+    """
+    nvars = npts = None
+    names: list[str] = []
+    in_vars = False
+    with open(path, "rb") as fh:
+        for raw in fh:
+            line = raw.decode("ascii", "replace").strip()
+            if in_vars:
+                if not line:
+                    continue
+                fields = line.split("\t")
+                if len(fields) < 3:
+                    in_vars = False
+                else:
+                    names.append(fields[1].lower())
+                    continue
+            if line.startswith("No. Variables:"):
+                nvars = int(line.split(":", 1)[1])
+            elif line.startswith("No. Points:"):
+                npts = int(line.split(":", 1)[1])
+            elif line == "Variables:":
+                in_vars = True
+            elif line == "Values:":
+                break
+    if not nvars or npts is None or len(names) != nvars:
+        raise ValueError(f"malformed rawfile header: {len(names)} variable names for No. Variables {nvars}, No. Points {npts}")
+    return names, npts
+
+
+def iter_raw_batches(path: Path, batch_points: int = 2048, hasher=None, columns=None):
+    """Stream an ngspice ASCII rawfile's ``Values:`` section as flat row-major batches.
+
+    Yields ``(n_points, values)`` with ``len(values) == n_points * n_columns``; memory is
+    bounded by one batch however large the file (a multi-gigabyte rawfile klt refused to
+    convert).  Without ``columns`` every value line is parsed with ``float``, so a
+    non-numeric token raises ValueError with the wording ``load_wave`` uses and a non-finite
+    sample raises ValueError with the wording ``validate_wave`` uses -- the two things that
+    make a JSON waveform ungradeable; a point with fewer than ``No. Variables`` values is
+    refused wherever it sits, inside a batch already yielded or not.  ``columns`` (variable
+    indices; the scale is always kept) restricts what is parsed and returned, for a reader
+    that no longer needs to validate.  ``hasher`` (a ``hashlib`` object) is fed the file's
+    bytes as they are read.
+    """
+    names, _ = raw_header(path)
+    nv = len(names)
+    keep = list(range(nv)) if columns is None else [0, *sorted({int(c) for c in columns if 0 < int(c) < nv})]
+    keepset = set(keep)
+    full = columns is None
+    with open(path, "rb") as fh:
+        buf = b""
+        while b"Values:\n" not in buf:
+            chunk = fh.read(32 << 20)
+            if not chunk:
+                raise ValueError("malformed rawfile: no Values section")
+            if hasher is not None:
+                hasher.update(chunk)
+            buf += chunk
+        at = 0 if buf.startswith(b"Values:\n") else buf.index(b"\nValues:\n") + 1
+        pending = buf[at + len(b"Values:\n"):]
+        batch: list[float] = []
+        n = 0            # complete points in `batch`
+        pos = 0          # the column the next value line belongs to (0: a point's first line)
+        counted = 0      # points yielded so far (for the error wording)
+        while True:
+            chunk = fh.read(64 << 20)
+            if hasher is not None:
+                hasher.update(chunk)
+            data = pending + chunk if chunk else pending
+            if chunk:
+                cut = data.rfind(b"\n")
+                if cut < 0:
+                    pending = data
+                    continue
+                pending = data[cut + 1:]
+                lines = data[:cut].split(b"\n")
+            else:
+                lines = data.split(b"\n") if data else []
+            for ln in lines:
+                if not ln:
+                    continue
+                if ln[0:1] == b"\t":
+                    col = pos
+                    pos += 1
+                    if col >= nv:
+                        raise ValueError(f"malformed waveform row {counted + n}: more than {nv} values")
+                    if col == 0:
+                        raise ValueError(f"malformed waveform row {counted + n}: a point does not start with the scale {names[0]}")
+                else:
+                    if pos:  # the previous point ended short: a row of the wrong length, wherever it sits in a batch
+                        raise ValueError(f"malformed waveform row {counted + n}: {pos} value(s) for {nv} variables")
+                    _, sep, val = ln.rpartition(b"\t")
+                    if not sep:
+                        raise ValueError(f"malformed waveform row {counted + n}: non-numeric value {ln!r} for {names[0]}")
+                    ln = val
+                    col, pos = 0, 1  # the first line holds the scale; the next value line is column 1
+                if col in keepset:
+                    try:
+                        x = float(ln)
+                    except ValueError:
+                        raise ValueError(f"malformed waveform row {counted + n}: non-numeric value {ln.strip()!r} for {names[col]}") from None
+                    if full and not math.isfinite(x):  # every spelling, and an overflowing exponent too (`1e999`)
+                        raise ValueError(f"invalid input: non-finite or non-numeric sample {x!r} in {names[col]} at index {counted + n}")
+                    batch.append(x)
+                if pos == nv:
+                    n += 1
+                    pos = 0
+                    if n == batch_points:
+                        yield n, batch
+                        counted += n
+                        batch, n = [], 0
+            if not chunk:
+                break
+    if n or pos:
+        if pos or len(batch) != n * len(keep):
+            raise ValueError(f"malformed waveform: {len(batch)} values for {n} points of {nv} variables")
+        yield n, batch
 
 
 # --------------------------------------------------------------------------
