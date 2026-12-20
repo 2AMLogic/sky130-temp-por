@@ -472,7 +472,7 @@ def waveform_cap_of(man: dict, variant_key: str | None) -> int | None:
 
 
 def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None,
-               submit_only: bool = False, source: dict | None = None, before_launch=None) -> dict:
+               submit_only: bool = False, source: dict | None = None, before_launch=None, on_not_started=None) -> dict:
     """Submit one declared job; klt waits out a fleet capacity refusal itself (``batch.capacity_wait_s``).
 
     An earlier attempt's report is archived (attemptN/), never overwritten or hidden.  With
@@ -482,7 +482,7 @@ def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capaci
     inputs are archived and written and immediately before klt is called (see ``sim_common.submit_prepared``).
     """
     d = job_dir(run_dir, req, job)
-    extra = {"before_launch": before_launch} if before_launch is not None else {}
+    extra = {k: v for k, v in (("before_launch", before_launch), ("on_not_started", on_not_started)) if v is not None}
     res = sim_common.submit_prepared(
         d, deck_of(source, head, req, man, variant_key),
         build_job_request(job, req, man, "batch", capacity_wait_s, waveform_cap_of(man, variant_key)),
@@ -965,8 +965,12 @@ def stale_receipt(d: Path, s: dict) -> bool:
     another host already collected it.  Its receipt (and the earlier attempt's report beside it) hides the current fleet job from
     ``collect`` and from the retry decision, so the restore archives the earlier attempt and writes the ledger's receipt."""
     fid, ev = s.get("fleet_job_id"), s.get("receipt_event")
-    if not fid or ev is None or ev["event"] not in LAUNCH_EVENTS or not (d / "job.json").is_file() or report_of_job(d / "report.json", fid):
+    if not fid or ev is None or ev["event"] not in LAUNCH_EVENTS or report_of_job(d / "report.json", fid):
         return False  # a collected launch whose later retry was refused or lost leaves that later attempt's receipt where it is
+    if not (d / "job.json").is_file():
+        # no receipt at all: a blocking submit leaves none, so what is here is that attempt's own answer (empty, or a generic failure) beside
+        # the fleet job an adoption (or another host's restore) has since recorded -- not the current job's report
+        return report_of_earlier_attempt(d / "report.json", fid)
     return (_receipt_body(d, "job.json") or {}).get("job_id") != fid
 
 
@@ -992,7 +996,7 @@ def restore_apply(run_id: str, run_dir: Path, man: dict, variant_key: str, head:
     created = []
     for key, d, netlist, request, receipt in built:
         d.mkdir(parents=True, exist_ok=True)
-        if (d / "job.json").is_file():  # a stale receipt of an earlier attempt (restore_needed): kept as attemptN/, never overwritten
+        if (d / "job.json").is_file() or (d / "report.json").is_file():  # an earlier attempt's receipt or report (restore_needed): kept as attemptN/, never overwritten
             sim_common._archive_attempt(d)
         (d / "netlist.spice").write_text(netlist)
         (d / "request.json").write_text(request)
@@ -1162,6 +1166,22 @@ def report_of_job(rp: Path, fleet_job_id: str | None) -> bool:
     except (OSError, json.JSONDecodeError):
         return False
     return (((rep.get("environment") or {}).get("remote") or {}).get("job_id")) == fleet_job_id
+
+
+def report_of_earlier_attempt(rp: Path, fleet_job_id: str | None) -> bool:
+    """A ``report.json`` that is not the fleet job ``fleet_job_id``'s: unreadable or empty (a blocking submit whose answer was lost or was a
+    generic failure, which klt printed as nothing or as an error envelope) or naming another fleet job.  False when there is no file, or
+    when the report names ``fleet_job_id`` itself, usable or not.  Such a file belongs to an attempt that is over; it hides the current
+    fleet job from ``collect`` and from the retry decision, so it is archived as the attempt it was."""
+    if not rp.is_file():
+        return False
+    try:
+        rep = json.loads(rp.read_text())
+    except (OSError, json.JSONDecodeError):
+        return True
+    if not isinstance(rep, dict):
+        return True
+    return (((rep.get("environment") or {}).get("remote") or {}).get("job_id")) != fleet_job_id
 
 
 def report_of_other_job(rp: Path, fleet_job_id: str | None) -> bool:
@@ -1360,8 +1380,17 @@ def cmd_run(args) -> int:
             # and a retry would launch the job twice
             unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, None, gi, args.submit_only, source, began, attempt)
             _inflight.add(d)
+        def withdraw_in_flight():
+            # the operating system could not start the klt client: no process existed, so nothing reached the fleet and the marker written a
+            # moment ago would only make a retry read an attempt that never happened as a lost one.  A client that started and then timed out
+            # or died never comes here: its marker stays and the job stays pending.  A marker that cannot be removed keeps holding the job
+            try:
+                (d / UNRECORDED_NAME).unlink(missing_ok=True)
+            except OSError:
+                pass
         try:
-            res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only, source, before_launch=mark_in_flight)
+            res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only, source, before_launch=mark_in_flight,
+                             on_not_started=withdraw_in_flight)
         finally:
             _inflight.discard(d)
         try:
@@ -1430,7 +1459,8 @@ def job_timed_out(rep: dict) -> bool:
 
 
 def launched_receipts(run_dir: Path) -> list[Path]:
-    """The launch receipts (``job.json``) of a ``--submit-only`` run: one per job directory, archived attempts excluded."""
+    """The launch receipts (``job.json``) of a run: one per job directory, archived attempts excluded.  A ``--submit-only`` launch writes
+    one, and so does an adoption of a fleet job a blocking run's lost submit left."""
     return sorted([*run_dir.glob("*/job.json"), *run_dir.glob("*/*/job.json")])
 
 
@@ -1465,11 +1495,11 @@ def cmd_collect(args) -> int:
     if restored["projections"]:
         say(f"restored {len(restored['projections'])} pilot cost projection(s) of run {args.run_id} from its records' netlist snapshots")
     meta = json.loads(rp.read_text())
-    if meta.get("submit_mode") != "submit-only":
-        raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
+    # eligibility is by receipt, not by the run's submit mode: a blocking run's lost submit that an adoption resolved holds a receipt too
     receipts = launched_receipts(run_dir)
     if not receipts:
-        raise SystemExit(f"no launch receipt (job.json) under {run_dir}")
+        raise SystemExit(f"no launch receipt (job.json) under {run_dir}"
+                         + ("" if meta.get("submit_mode") == "submit-only" else f"; run {args.run_id} was launched blocking, so only a job adopted from the fleet has one"))
     declared = {ledger_key(r["tag"], j["job"]): (r, j) for (r, j) in declared_units(man, meta.get("solver_variant")).values()}
     if args.only_job and set(args.only_job) - {j["job"] for _, j in declared.values()}:
         raise SystemExit(f"--only-job names no declared job of this manifest: {sorted(set(args.only_job) - {j['job'] for _, j in declared.values()})}")
@@ -1858,9 +1888,12 @@ def cmd_adopt(args) -> int:
         netlist = deck_of(source, head, req, man, variant_key)
         jd = job_dir(run_dir, req, job)
         held = (_receipt_body(jd, "job.json") or {}).get("job_id")
-        if (jd / "job.json").is_file() and (not held or held in s.get("collected", {}) or held in s.get("abandoned", {})):
+        if ((jd / "job.json").is_file() and (not held or held in s.get("collected", {}) or held in s.get("abandoned", {}))
+                or (not (jd / "job.json").is_file() and report_of_earlier_attempt(jd / "report.json", fid))):
             # a receipt that names no fleet job (a refused or lost submit), or a fleet job the ledger already closed, is an earlier
-            # attempt of this job, not the adopted one: archived as attemptN/ (with its report) so the adopted job's receipt can take its place
+            # attempt of this job, not the adopted one: archived as attemptN/ (with its report) so the adopted job's receipt can take its place.
+            # A blocking submit leaves no receipt, only its own answer (empty, or a generic failure): that report is the lost attempt's, kept
+            # in the archive beside the evidence, and never stands in for the adopted job's.  A report that names the adopted job stays
             sim_common._archive_attempt(jd)
         if (jd / "job.json").is_file() or (jd / "report.json").is_file():
             kept.append(f"{key}: {jd.name} already has a receipt or a report here")

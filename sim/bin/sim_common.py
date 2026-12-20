@@ -1317,7 +1317,7 @@ def _klt_report_status(stdout: str) -> str:
 
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                    files: dict[str, str] | None = None, submit_only: bool = False, before_launch=None) -> dict:
+                    files: dict[str, str] | None = None, submit_only: bool = False, before_launch=None, on_not_started=None) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
     An earlier attempt's report.json/klt.stderr is archived to attemptN/, never
@@ -1343,6 +1343,11 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     `before_launch`, when given, is called once everything is on disk and immediately before klt runs: a caller that must record
     "the fleet may now hold a job" does so there, so a local failure while preparing (full disk, bad input) proves nothing reached
     the fleet.  An exception from it stops the submit before klt is invoked.
+
+    `on_not_started`, when given, is called when the operating system could not start the klt client at all (`subprocess.run` raised
+    `OSError`: no process, so nothing reached the fleet), just before that error propagates: a caller that recorded "the fleet may now
+    hold a job" in `before_launch` withdraws it there.  A client that did start and then timed out or died raises no `OSError` and
+    leaves the attempt in flight -- the fleet may hold its job.
     """
     d.mkdir(parents=True, exist_ok=True)
     _archive_attempt(d)
@@ -1359,7 +1364,12 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     say(f"[submit] {submit_msg}")
     if before_launch is not None:
         before_launch()
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
+    except OSError:
+        if on_not_started is not None:
+            on_not_started()
+        raise
     (d / "klt.stderr").write_text(p.stderr)
     if submit_only:
         (d / "job.json").write_text(p.stdout)

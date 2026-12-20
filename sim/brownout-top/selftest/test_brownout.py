@@ -820,7 +820,7 @@ class JobSplit(unittest.TestCase):
         j = next(x for x in rb.plan_jobs(MAN, r) if x["pilot"])
         seen = {}
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
             seen.update(request=request, netlist=netlist)
             return {"exit": 0, "status": "submitted", "job_id": "klt-sim-x"}
         head = "* head\n.options method=gear trtol=50\n"
@@ -837,7 +837,7 @@ class JobSplit(unittest.TestCase):
         """cmd_run with the fleet replaced by a recorder; ``reports`` maps job label -> report klt would have written."""
         calls = []
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
             jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
             calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
             d.mkdir(parents=True, exist_ok=True)
@@ -1230,7 +1230,7 @@ class LaunchLedger(unittest.TestCase):
         self.assertTrue(all(s["pending"] and s["launches"][0] is s["receipt_event"] for s in jobs.values()))  # launched, not collected
 
     def test_a_refused_launch_is_a_refused_event_without_a_job_id(self):
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
             d.mkdir(parents=True, exist_ok=True)
             if before_launch:
                 before_launch()
@@ -2222,7 +2222,7 @@ class FrozenDecks(unittest.TestCase):
         """``cmd_run`` with the fleet replaced by a recorder; ``netlisted`` is what a (wrongly netlisted) live head would return."""
         calls = []
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
             jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
             calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
             d.mkdir(parents=True, exist_ok=True)
@@ -2460,7 +2460,7 @@ class RefusedLaunchRetry(unittest.TestCase):
         self.refuse = True
         self.calls = []
 
-    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
+    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
         self.calls.append(done)
         d.mkdir(parents=True, exist_ok=True)
         rb.sim_common._archive_attempt(d)  # as submit_prepared does: an earlier attempt is archived, never overwritten
@@ -2550,7 +2550,7 @@ class RetryAfterInterruption(unittest.TestCase):
     setUp = RefusedLaunchRetry.setUp
     _main = RefusedLaunchRetry._main
 
-    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None):
+    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
         """``self.mode``: ``ok`` launches (``klt-sim-retry-N``), ``cap`` is a definitive capacity refusal, ``lost`` a lost launch response."""
         d.mkdir(parents=True, exist_ok=True)
         rb.sim_common._archive_attempt(d)
@@ -2955,6 +2955,127 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(len(fleet), 3)
         self.assertEqual(sorted(e["event"] for e in rb.ledger_read("r1")), ["launched"] * 3)
         self.assertEqual(sorted(len(j["launches"]) for j in rb.ledger_jobs("r1").values()), [1, 1, 1])
+
+    # -- Judge findings on #691 (sixth review): a lost BLOCKING response is recovered through adoption, collection and retry on its own host --
+    def _recover_a_lost_blocking_response(self, answer):
+        """Three blocking pilots against a fleet that accepts every one; ``control__tt_-40c`` loses its response to ``answer`` (an exception to
+        raise, or ``(stdout, stderr)``) and the other two are answered with their reports.  Returns ``(accepted, attached, fid, inputs, d)``
+        with the run still lost: nothing adopted yet."""
+        real_run, accepted, attached = subprocess.run, [], []
+
+        def klt(cmd, **kw):
+            if cmd[0] != "klt":
+                return real_run(cmd, **kw)
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            if "--attach" in cmd:
+                jid = cmd[cmd.index("--attach") + 1]
+                attached.append(jid)
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": jid, "state": "done"}}}), "")
+            accepted.append(cmd)  # the fleet took the job whatever klt then says
+            if "control__tt_-40c" in cmd[2]:
+                if isinstance(answer, BaseException):
+                    raise answer
+                return subprocess.CompletedProcess(cmd, 1, answer[0], answer[1])
+            jid = f"klt-sim-blocking-{len(accepted)}"
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": jid, "state": "done"}}}), "")
+        self._klt = klt
+        with self._real_submit(klt):
+            self._blocking_run()
+        self.assertEqual(len(accepted), 3)
+        rb.reconcile_unrecorded("r1", self.td / "r1")  # a response that never came leaves its marker; the ledger learns of it here
+        self.assertEqual([k for k, j in rb.ledger_jobs("r1").items() if j["uncertain"]], [self.KEY])
+        inputs, fid = self._staged()
+        return accepted, attached, fid, inputs, self.td / "r1" / "control" / "control__tt_-40c"
+
+    def _adopted_then_collected_then_retried(self, answer):
+        accepted, attached, fid, inputs, d = self._recover_a_lost_blocking_response(answer)
+        self.assertEqual(sorted(p.name for p in d.glob("attempt*")), [])
+        self._adopt(inputs, "--lost-attempt", str(_bind("r1", self.KEY)["attempt_seq"]), "--attempt-evidence", "the submitting client's log names this job id")
+        job = rb.ledger_jobs("r1")[self.KEY]
+        self.assertEqual((job["uncertain"], job["pending"], job["fleet_job_id"]), (False, True, fid))
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], fid, "the adopted job's receipt is installed")
+        self.assertFalse((d / "report.json").exists(), "the failed answer no longer stands in for the adopted job's report")
+        if isinstance(answer, tuple):  # the failed blocking answer is kept as the attempt it was
+            kept = [p for p in d.glob("attempt*/report.json")]
+            self.assertEqual(len(kept), 1)
+            self.assertEqual(kept[0].read_text(), answer[0])
+            self.assertEqual(list(d.glob("attempt*/klt.stderr"))[0].read_text(), answer[1])
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.KEY])
+        with self._real_submit(self._klt):
+            self._main(["collect", "--run-id", "r1"])  # the run was launched blocking: eligibility is the receipt, not the run's mode
+            self.assertEqual(attached, [fid])
+            self.assertTrue(rb.report_of_job(d / "report.json", fid))
+            self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])
+            self.assertEqual(sum(1 for e in rb.ledger_read("r1") if e["event"] == "collected" and e["fleet_job_id"] == fid), 1)
+            self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--wait-for-capacity", "600"])
+        self.assertEqual(len(accepted), 3, "recovery and the retry submitted nothing: one fleet submission per pilot")
+
+    def test_a_lost_blocking_response_answered_by_a_failure_is_adopted_collected_and_not_retried(self):
+        self._adopted_then_collected_then_retried(("", self.LOST))
+
+    def test_a_lost_blocking_response_that_timed_out_is_adopted_collected_and_not_retried(self):
+        self._adopted_then_collected_then_retried(subprocess.TimeoutExpired(["klt"], 4 * 3600))
+
+    def test_a_restore_on_the_original_host_replaces_the_failed_blocking_report_with_the_adopted_receipt(self):
+        accepted, attached, fid, inputs, d = self._recover_a_lost_blocking_response(("", self.LOST))
+        failed = (d / "report.json").read_text()
+        self.assertTrue((d / "report.json").is_file())
+        # another host adopted the job and the ledger came back here: this directory still holds the lost attempt's own answer
+        rb.ledger_append("r1", {"event": "adopted", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "solver_variant": "reltol2e-4-klu",
+                                "source": self.GI, "launched_at": _lost_at("r1", self.KEY), "capacity_wait_s": 600,
+                                "receipt": {"schema_version": 1, "status": "submitted", "job_id": fid}, **_bind("r1", self.KEY)})
+        self.assertEqual([k for k, *_ in rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu")], [self.KEY])
+        self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], fid)
+        self.assertFalse((d / "report.json").exists())
+        self.assertEqual([p.read_text() for p in d.glob("attempt*/report.json")], [failed])
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.KEY])
+        self.assertEqual([k for k, *_ in rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu")], [], "restoring twice changes nothing")
+
+    def test_a_report_of_the_adopted_job_itself_is_never_archived(self):
+        accepted, attached, fid, inputs, d = self._recover_a_lost_blocking_response(("", self.LOST))
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": fid, "state": "done"}}}))
+        self._adopt(inputs, "--lost-attempt", str(_bind("r1", self.KEY)["attempt_seq"]), "--attempt-evidence", "log")
+        self.assertTrue(rb.report_of_job(d / "report.json", fid))
+        self.assertEqual(list(d.glob("attempt*")), [])
+
+    # -- a client the operating system could not start proves nothing reached the fleet, in either submit mode --
+    def test_a_client_that_could_not_be_started_leaves_no_attempt_and_the_retry_submits_once(self):
+        for submit_only in (False, True):
+            run_id = "r-sub" if submit_only else "r-blk"
+            with self.subTest(submit_only=submit_only):
+                fleet = []
+
+                def klt(cmd, **kw):
+                    fleet.append(cmd)
+                    jid = f"klt-sim-{run_id}-{len(fleet)}"
+                    return subprocess.CompletedProcess(cmd, 0, json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid, "corners": [],
+                                                                           "environment": {"remote": {"job_id": jid}}}), "")
+                argv = ["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, "--pilot", *(["--submit-only"] if submit_only else []), "--wait-for-capacity", "600"]
+                real = rb.sim_common.submit_prepared
+                self._submit = lambda *a, **k: real(*a, **k)
+                with mock.patch.object(subprocess, "Popen", side_effect=BlockingIOError(11, "Resource temporarily unavailable")):
+                    self._main(argv)  # klt could not even be started
+                self.assertEqual(rb.ledger_read(run_id), [], "a client that never started records no attempt")
+                self.assertEqual(list((self.td / run_id).glob(f"*/*/{rb.UNRECORDED_NAME}")), [])
+                with self._real_submit(klt):
+                    self._main(argv[:5] + ["--retry-failed"] + argv[5:])
+                self.assertEqual(len(fleet), 3, "each pilot is submitted exactly once")
+                self.assertFalse(any(j["uncertain"] for j in rb.ledger_jobs(run_id).values()))
+                self.assertEqual(sorted(e["event"] for e in rb.ledger_read(run_id)), ["launched"] * 3)
+
+    def test_a_client_that_started_and_then_died_still_holds_its_job(self):
+        accepted = []
+
+        def klt(cmd, **kw):
+            accepted.append(cmd)
+            raise subprocess.TimeoutExpired(cmd, 1)
+        with self._real_submit(klt):
+            self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.assertEqual(len(accepted), 3)
+        rb.reconcile_unrecorded("r1", self.td / "r1")
+        self.assertEqual(sorted(j["uncertain"] for j in rb.ledger_jobs("r1").values()), [True] * 3)
 
     def test_a_lost_response_whose_answer_mark_and_ledger_both_failed_still_holds_the_retry(self):
         self._interrupted_pilot()
