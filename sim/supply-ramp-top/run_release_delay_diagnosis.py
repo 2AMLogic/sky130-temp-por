@@ -612,21 +612,21 @@ def same_build(a, b):
     return None if not x or not y else x == y
 
 
-def build_status(hashes, same):
-    """Classify a build comparison for prose: 'changed' only when recorded hashes establish it, 'same', 'unavailable' when no
-    executable was recorded for any member (no pair ran), 'unknown' when some identity is missing and no change is established."""
+def build_status(hashes, same, n_ran):
+    """Classify a build comparison for prose: 'changed' only when recorded hashes establish it, 'same', 'unavailable' when no member
+    ran (n_ran == 0: nothing to compare), 'unknown' when members ran but some identity is missing and no change is established."""
     if same is False:
         return "changed"
     if same is True:
         return "same"
-    return "unknown" if any(hashes) else "unavailable"
+    return "unknown" if n_ran else "unavailable"
 
 
 def range_build_note(s):
     """Build qualification of a delay range, derived only from the rows that supplied the delays (archived rows lack the field: no note)."""
     if "delay_same_build" not in s:
         return ""
-    st = build_status(s["delay_engine_build_sha256"], s["delay_same_build"])
+    st = build_status(s["delay_engine_build_sha256"], s["delay_same_build"], s.get("delay_n", 0))
     if st == "changed":
         return (f" [CROSS-BUILD: the rows that supplied these delays recorded more than one ngspice executable ({', '.join(h[:12] for h in s['delay_engine_build_sha256'])}); "
                 "the spread mixes the solver setting with the build]")
@@ -1010,6 +1010,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         sol[eng] = {"engine_build_sha256": sorted({h for h in shas if h}),
                     "same_build": False if len({h for h in shas if h}) > 1 else None if not shas or not all(shas) else True,  # True = one executable ran every graded variant; False = recorded hashes show the executable changed across variants (even if another is unrecorded); None = not established
                     "delay_engine_build_sha256": sorted({r["engine_build_sha256"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None and r["engine_build_sha256"]}),
+                    "delay_n": sum(1 for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None),
                     "delay_same_build": (lambda ds: False if len({h for h in ds if h}) > 1 else None if not ds or not all(ds) else True)(
                         [r["engine_build_sha256"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None]),  # same question, asked only of the rows that supplied the delay range
                     "variants": rows, "n_graded": sum(1 for r in rows.values() if r["measured"]),
@@ -1089,10 +1090,19 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
         return "unresolved", (f"reproduction cell(s) {', '.join(missing)} returned no graded release_delay_s (no waveform, no RESETn release, or a trace that does not cover the start of the window), so the "
                               f"{'/'.join(d['engines'])} x {'/'.join(d['pdks'])} comparison is incomplete: the exact missing comparison is each named cell against both records")
     mixed = [e for e, r in cmp["pdk_effect"].items() if r.get("same_build") is not True]
-    if mixed:  # a pin-vs-pin ratio only isolates the pin when one executable ran both; otherwise pin and binary change together
-        return "unresolved", ("mixed-build comparison: under " + ", ".join(f"ngspice {e[2:]}" for e in mixed) + " the old-pin and new-pin cells did not both run the same ngspice executable "
-                              "(recorded binary hashes " + "; ".join(f"{e[2:]}: {'/'.join(str(h)[:12] if h else 'unrecorded' for h in cmp['pdk_effect'][e]['engine_build_sha256'])}" for e in mixed)
-                              + "), so the pin ratio changes pin and executable together and supports neither a pin-only nor an engine-only statement; "
+    if mixed:  # a pin-vs-pin ratio only isolates the pin when one executable ran both; a confirmed change needs two different observed hashes
+        def hs(e):
+            return "/".join(str(h)[:12] if h else "unrecorded" for h in cmp["pdk_effect"][e]["engine_build_sha256"])
+        changed = [e for e in mixed if cmp["pdk_effect"][e].get("same_build") is False]
+        unknown = [e for e in mixed if e not in changed]
+        parts = []
+        if changed:
+            parts.append("under " + ", ".join(f"ngspice {e[2:]}" for e in changed) + " the old-pin and new-pin cells ran different ngspice executables (recorded binary hashes "
+                         + "; ".join(f"{e[2:]}: {hs(e)}" for e in changed) + "), so the pin ratio changes pin and executable together")
+        if unknown:
+            parts.append("under " + ", ".join(f"ngspice {e[2:]}" for e in unknown) + " the executable identity is unrecorded for at least one of the old-pin and new-pin cells (recorded binary hashes "
+                         + "; ".join(f"{e[2:]}: {hs(e)}" for e in unknown) + "), so only the pin change is established and whether the executable also changed is not")
+        return "unresolved", ("mixed-build comparison: " + "; ".join(parts) + "; the pin ratio supports neither a pin-only nor an engine-only statement; "
                               "a same-build pair (or a documented control establishing equivalence for the point) is needed")
     pdk_ok = all(r["rel_new_over_old"] is not None and r["rel_new_over_old"] <= tol for r in cmp["pdk_effect"].values())
     pred_ok = all(r["matches_predecessor"] for k, r in rep.items() if k.endswith("__ng46"))
@@ -1481,7 +1491,7 @@ def render_md(rec):
         how = "BIT-IDENTICAL" if wi.get("identical") else "differ" if wi else "not compared (no graded waveform pair)"
         xb = ""
         if "same_build" in v:  # archived records predate the field and keep their committed wording
-            st = build_status(v["engine_build_sha256"], v["same_build"])
+            st = build_status(v["engine_build_sha256"], v["same_build"], 2 if v.get("measured") else 0)
             if st == "changed":
                 xb = (" [CROSS-BUILD: the two runs recorded different ngspice executables (" + " / ".join(str(h)[:12] if h else "unrecorded" for h in v["engine_build_sha256"])
                       + "); this is not a repeat of the same inputs on one build]")
@@ -1489,7 +1499,7 @@ def render_md(rec):
                 xb = (" [build identity unrecorded for at least one run (" + " / ".join(str(h)[:12] if h else "unrecorded" for h in v["engine_build_sha256"])
                       + "); whether the executable changed between the runs is not established]")
             elif st == "unavailable":
-                xb = " [no ngspice executable recorded for either run: the build comparison is unavailable]"
+                xb = " [no graded pair ran: the build comparison is unavailable]"
         L.append(f"- {k.replace('__', ' / ')}: second run {ms(v['release_delay_s'], '.6f')} ms, {xr(v['ratio_vs_first_run'], '.9f')} the first run ({pct(v['rel_vs_first_run'])} relative difference); waveforms {how}{xb}")
     L += ["", "## Solver sensitivity (new pin)", "",
           "| variant | ng46 delay (ms) | ng46 physical | ng47 delay (ms) | ng47 physical | ng47 / ng46 |", "|---|---:|---|---:|---|---:|"]
@@ -1518,7 +1528,7 @@ def render_md(rec):
         L.append(f"| {v} | {cell(a)} | {ph(a)} | {cell(b)} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
     for e, sv in sorted(cmp["solver"].items()):
         if "same_build" in sv:  # archived records predate the field and keep their committed wording
-            st = build_status(sv["engine_build_sha256"], sv["same_build"])
+            st = build_status(sv["engine_build_sha256"], sv["same_build"], sv.get("n_graded", 0))
             if st == "changed":
                 L.append(f"- ngspice {e[2:]}: CROSS-BUILD solver comparison: the graded variants recorded more than one ngspice executable "
                          f"({', '.join(h[:12] for h in sv['engine_build_sha256'])}), so differences between variants mix the solver setting with the build")
@@ -1579,7 +1589,7 @@ def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
                          "version": next((s.get("version") for s in seen if s.get("version")), None),
                          "binary_sha256": builds[0][0] if len(builds) == 1 else None,
                          "version_banner": builds[0][1] if len(builds) == 1 else None,
-                         "distinct_builds_observed": len(builds), "cases_without_binary_sha256": incomplete, "observed_in": [c["id"] for c in cases if c.get("engine_observed") and c["engine"] == name],
+                         "distinct_builds_observed": len({b[0] for b in builds if b[0]}), "cases_without_binary_sha256": incomplete, "observed_in": [c["id"] for c in cases if c.get("engine_observed") and c["engine"] == name],
                          "resolved_at_submit": (meta.get("identities") or {}).get("engines", {}).get(name)}
     return engines
 

@@ -1027,6 +1027,38 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("CROSS-BUILD", md)
         self.assertIn("identity unrecorded", md)
 
+    def test_graded_runs_stay_visible_when_every_hash_is_missing(self):
+        rec = self.record()
+        for c in rec["cases"]:
+            if c["engine"] == "ng47":
+                c["engine_observed"] = {"version": "47"}  # banner only: no binary hash
+            else:
+                c["engine_observed"], c["outcome"], c["check"] = {}, "NOT RUN", None
+        md = self._recompute(rec)
+        s47 = rec["comparison"]["solver"]["ng47"]
+        self.assertGreater(s47["n_graded"], 0)
+        self.assertGreater(s47["delay_n"], 0)
+        self.assertNotIn("ngspice 47: no graded run under this engine", md)
+        self.assertIn("ngspice 47: solver comparison build identity unrecorded", md)
+        self.assertIn("build identity unrecorded for at least one row that supplied these delays", md)
+        self.assertIn("ngspice 46: no graded run under this engine", md)  # zero executions stay unavailable
+        eng = rd.engine_summary(rd.sim_common.load_manifest(rd.MANIFEST), rec["cases"], {})
+        self.assertEqual(eng["ng47"]["distinct_builds_observed"], 0)
+
+    def test_a_pin_pair_with_one_missing_hash_reports_an_unknown_executable(self):
+        rec = self.record()
+        by = {c["id"]: c for c in rec["cases"]}
+        by["reproduce__old__ng47__base"]["engine_observed"]["binary_sha256"] = "12" * 32
+        by["reproduce__new__ng47__base"]["engine_observed"] = {}
+        rec["comparison"] = rd.compare(rd.sim_common.load_manifest(rd.MANIFEST), rec["cases"], rec["records"]["predecessor"], rec["records"]["successor"])
+        verdict, basis = rd.attribute(rd.sim_common.load_manifest(rd.MANIFEST), rec["comparison"])
+        self.assertEqual(verdict, "unresolved")
+        self.assertIn("identity is unrecorded", basis)
+        self.assertNotIn("ran different ngspice executables", basis)
+        by["reproduce__new__ng47__base"]["engine_observed"] = {"binary_sha256": "34" * 32}
+        rec["comparison"] = rd.compare(rd.sim_common.load_manifest(rd.MANIFEST), rec["cases"], rec["records"]["predecessor"], rec["records"]["successor"])
+        self.assertIn("ran different ngspice executables", rd.attribute(rd.sim_common.load_manifest(rd.MANIFEST), rec["comparison"])[1])
+
     def test_the_delay_range_is_qualified_by_the_rows_that_supplied_it(self):
         rec = self.record()
         by = {c["id"]: c for c in rec["cases"]}
