@@ -732,7 +732,8 @@ class LikeForLike(unittest.TestCase):
                 return {"exit": 0, "status": "submitted", "job_id": "klt-sim-1"}
 
             for p in [*self._as_repo(root), mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
-                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg.sim_common, "submit_prepared", side_effect=submit),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg.sim_common, "klt_version", return_value="test"),
+                      mock.patch.object(rg.sim_common, "submit_prepared", side_effect=submit),
                       self._no_live_netlist()]:
                 stack.enter_context(p)
             archived = rg.archived_netlists(self.PRED)
@@ -783,7 +784,7 @@ class LikeForLike(unittest.TestCase):
                                                                                      "netlist_sha256": archived["sha256"], "paths": archived["paths"]}}))
             first = rg.plan_requests(MAN, B)[0]["tag"]
             for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
-                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), self._no_live_netlist(),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), self._no_live_netlist(), mock.patch.object(rg.sim_common, "klt_version", return_value="test"),
                       mock.patch.object(rg.sim_common, "submit_prepared", return_value={"exit": 0, "status": "submitted", "job_id": "klt-sim-2"}),
                       contextlib.redirect_stdout(io.StringIO())]:
                 stack.enter_context(p)
@@ -832,6 +833,7 @@ class LikeForLike(unittest.TestCase):
                           mock.patch.object(rg, "source_state", return_value=self.GI), mock.patch.object(rg, "analyze_request", side_effect=an),
                           mock.patch.object(rg, "archived_netlists", return_value=archived),
                           mock.patch.object(rg.evidence_store, "stage_dir_for", side_effect=lambda bench, rid: td / "stage" / rid),
+                          mock.patch.object(rg.evidence_store, "preflight_or_exit"),
                           contextlib.redirect_stdout(io.StringIO())]:
                     stack.enter_context(p)
                 return rg.cmd_record(ns)

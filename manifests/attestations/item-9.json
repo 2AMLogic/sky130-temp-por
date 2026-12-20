@@ -101,7 +101,7 @@
         "role": "testbench",
         "path": "sim/glitch-top/run_glitch_campaign.py",
         "passed": true,
-        "content_hash": "sha256:0149707cc40d6ee5bd43161730d3b60213f5066a9045f286963cec5f17990524"
+        "content_hash": "sha256:b6fbabd69ce4ccd36490a93c198498487259d953d950655763da2d21dcce5a10"
       },
       {
         "check": "present",
