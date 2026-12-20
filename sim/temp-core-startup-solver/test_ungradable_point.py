@@ -1484,6 +1484,67 @@ class TargetedCornerRecordTest(unittest.TestCase):
         self.assertIn(TARGET, str(cm.exception))
         self.assertIn("did not declare", str(cm.exception))
 
+    def _reuse_whole(self, prev):
+        """A record of a run whose report is gone, so the combo is reused whole from `prev`."""
+        shutil.rmtree(self.build / "corner-run", ignore_errors=True)
+        time.sleep(1.1)  # a record id is stamped to the second
+        run = self._corner_run("pass")
+        (run / self.COMBO / "report.json").unlink()
+        return self._rec(run, reuse=prev)
+
+    def test_two_whole_combo_reuses_keep_an_omitted_corner_uncovered(self):
+        run = self._corner_run("pass")
+        self._widen_request(run, temperature_c=[-40, 27])
+        omitted = "ff_27c_2.97v"
+        rid_a, _, _ = self._rec(run)
+        rid_b, rec_b, _ = self._reuse_whole(rid_a)
+        rid_c, rec_c, md_c = self._reuse_whole(rid_b)
+        for rec in (rec_b, rec_c):
+            pt = rec["summary"][self.COMBO]["points"][omitted]
+            self.assertEqual(pt["status"], "missing")
+            self.assertNotIn("reused_from", pt)
+        self.assertEqual(rec_c["reuse"]["n_points"], rec_b["reuse"]["n_points"])  # the omitted corner is never counted as inherited
+        self.assertEqual(rec_c["summary"][self.COMBO]["reused_by_origin"], rec_b["summary"][self.COMBO]["reused_by_origin"])
+        self.assertNotIn(omitted, sum(rec_c["summary"][self.COMBO]["reused_by_origin"].values(), []))
+
+    def test_a_retry_that_returned_no_rows_is_not_named_as_the_job_behind_the_inherited_grades(self):
+        src = json.loads((self.exp / "records" / f"{SRC}.json").read_text())
+        run = self._corner_run("pass")
+        rp = run / self.COMBO / "report.json"
+        rep = json.loads(rp.read_text())
+        rep["corners"] = []
+        rp.write_text(json.dumps(rep))
+        rid_a, rec_a, _ = self._rec(run)
+        self.assertEqual(rec_a["summary"][self.COMBO]["reused_points"]["n"], 44)
+        _, rec_b, md_b = self._reuse_whole(rid_a)
+        s = rec_b["summary"][self.COMBO]
+        job = src["summary"][self.COMBO]["fleet"]["job_id"]
+        self.assertEqual(s["fleet_by_origin"][SRC]["job_id"], job)  # the record that collected the 44 grades, not the empty retry
+        self.assertNotIn("klt-sim-corner", md_b)
+        self.assertIn(job, md_b)
+
+    def test_a_missing_request_is_recovered_from_the_run_history(self):
+        run = self._corner_run("pass")
+        (run / self.COMBO / "request.json").unlink()
+        _, rec, _ = self._rec(run)
+        s = rec["summary"][self.COMBO]
+        self.assertEqual(s["reused_points"]["n"], 44)  # the one-corner target is still one corner, not the whole grid
+        self.assertEqual(s["targeted"]["requested"], [TARGET])
+
+    def test_a_targeted_run_whose_selection_cannot_be_recovered_is_refused(self):
+        run = self._corner_run("pass")
+        (run / self.COMBO / "request.json").unlink()
+        meta = json.loads((run / "run.json").read_text())
+        meta.pop("submit_results")
+        (run / "run.json").write_text(json.dumps(meta))
+        with self.assertRaises(SystemExit) as cm:
+            self._record(run)
+        self.assertIn("targeted specific corners", str(cm.exception))
+
+    def test_a_full_grid_run_with_no_saved_request_is_still_read_as_the_whole_grid(self):
+        self.assertIsNone(rss.history_corners(self.build / "nowhere", self.COMBO))
+        self.assertFalse(rss.unrecoverable_target(self.build / "nowhere", self.COMBO))
+
 
 if __name__ == "__main__":
     unittest.main()

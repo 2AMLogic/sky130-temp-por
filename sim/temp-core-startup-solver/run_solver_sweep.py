@@ -302,7 +302,47 @@ def requested_corners(run_dir, combo):
         axes = json.loads((run_dir / combo / "request.json").read_text())["corners"]
         return {corner_id(p, t, v) for p in axes["process"] for t in axes["temperature_c"] for v in axes["supply_v"]["vset"]}
     except (OSError, ValueError, KeyError, TypeError):
+        return history_corners(run_dir, combo)  # no readable request: what the run's own history says it submitted, if it says
+
+
+def _run_invocations(run_dir):
+    """The run's invocations (`run.json` and each resume), or [] when its history cannot be read."""
+    try:
+        meta = json.loads((run_dir / "run.json").read_text())
+        return [meta, *meta.get("resumes", [])]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _real_submission(r, combo):
+    return isinstance(r, dict) and r.get("combo") == combo and "skipped" not in r and "error" not in r
+
+
+def history_corners(run_dir, combo):
+    """The grid corners the run's saved history says the combo's latest real submission asked for (the cross product of the
+    corner ids it recorded), or None when that submission was the whole grid or the history holds none for the combo.
+    A run saved before targeted submissions recorded no corners, which reads as the whole grid, as it always did."""
+    sub = None
+    for inv in _run_invocations(run_dir):
+        for r in inv.get("submit_results") or []:
+            if _real_submission(r, combo):
+                sub = r  # the latest submission of the combo wins
+    if sub is None or not sub.get("corners"):
         return None
+    return {corner_id(p, t, v) for p, t, v in itertools.product(*corner_axes(parse_corners(list(sub["corners"]))))}
+
+
+def unrecoverable_target(run_dir, combo):
+    """True when the combo has no readable request and no submission in the run's history, yet an invocation that included it
+    was targeted: the selection cannot be recovered, so the run is ambiguous and is not to be read as the whole grid."""
+    if saved_axes(run_dir, combo) is not None:
+        return False
+    invs = _run_invocations(run_dir)
+    if any(_real_submission(r, combo) for inv in invs for r in inv.get("submit_results") or []):
+        return False
+    pair = combo.split("__")
+    return any((inv.get("inherited_corners") or {}).get(combo)
+               or (inv.get("corners") and pair in [list(c) for c in inv.get("combos") or []]) for inv in invs)
 
 
 def saved_axes(run_dir, combo):
@@ -359,7 +399,9 @@ def cmd_run(args):
         for s_, v_ in combos:
             d_ = run_dir / f"{s_}__{v_}"
             had = requested_corners(run_dir, f"{s_}__{v_}")
-            if sim_common.report_usable(d_ / "report.json") and had is not None and had != want:
+            if sim_common.report_usable(d_ / "report.json") and unrecoverable_target(run_dir, f"{s_}__{v_}"):
+                clash.append(f"{s_}__{v_} (its earlier target is not recoverable from the run's history)")
+            elif sim_common.report_usable(d_ / "report.json") and had is not None and had != want:
                 clash.append(f"{s_}__{v_} (saved request: {len(had)} corner(s), --corner: {len(want)})")
         if clash:
             raise SystemExit("a resume keeps a usable report, and its saved request names other corners than --corner: "
@@ -559,7 +601,9 @@ def reused_entry(doc, record_id, scen, var):
     for cid, gp in s["points"].items():
         # a point its record itself took from an earlier one keeps naming that one: a second reuse never re-attributes it
         g = {"reused_from": gp.get("reused_from") or record_id, "klt_status": None, "log": None, "deck": None}
-        if is_not_requested(gp) or (is_omitted(gp) and s.get("targeted")):  # a gap in its record, not a grade it collected: no job to credit, so none is named
+        # a gap in its record, not a grade it collected: no job to credit, so none is named.  A combo that record itself reused
+        # whole (`reused_from`) drops `targeted` but leaves an omitted point unnamed, so that too stays a gap on every later reuse
+        if is_not_requested(gp) or (is_omitted(gp) and (s.get("targeted") or (s.get("reused_from") and not gp.get("reused_from")))):
             g["reused_from"] = None
         if gp["status"] in ("pass", "fail"):
             m = {k: float(v) for k, v in GRADED_RE.findall(gp["graded"])}
@@ -634,6 +678,10 @@ def load_results(run_dir, reuse=None):
             if sim_common.report_usable(rp):
                 rep = json.loads(rp.read_text())
                 ent["report"] = rep
+                if unrecoverable_target(run_dir, combo):
+                    raise SystemExit(f"{combo}: the run targeted specific corners but neither its saved request nor its submission "
+                                     f"history says which; recording it would read a one-corner run as the whole grid. "
+                                     f"Restore {combo}/request.json or use a new --run-id")
                 asked = requested_corners(run_dir, combo)
                 if asked is not None:
                     # a row for a corner the saved request never declared is not this run's answer: it must not replace the
@@ -1374,7 +1422,7 @@ def cmd_record(args):
         if ent.get("reused_from"):
             summary[combo]["reused_from"] = ent["reused_from"]
             srcs = point_sources(ent)
-            if len(srcs) > 1:  # grades of several records: each one's own fleet job, not the republishing record's alone
+            if len(srcs) > 1 or (srcs and set(srcs) != {ent["reused_from"]}):  # grades of several records, or of one that is not the republished record: each one's own fleet job, not the republishing record's alone
                 summary[combo]["reused_by_origin"] = srcs
                 summary[combo]["fleet_by_origin"] = {
                     o: (((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("fleet") or {}) for o in srcs}
