@@ -1357,6 +1357,39 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual([r["status"] for r in meta["assembled"]["results"]], ["pass"] * 4)
         self.submit.assert_not_called()
 
+    def _legacy_snapshots(self):
+        """Make the record a legacy one: one whole-grid request per variant, no split snapshots."""
+        snap = self.root / "snap"
+        for variant in ("baseline", "trtol7"):
+            whole = {"backend": "batch", "corners": {"process": ["ff", "fs"]}, "batch": {"capacity_wait_s": 600}}
+            (snap / f"{variant}.request.json").write_text(json.dumps(whole, indent=2))
+            for pr in ("ff", "fs"):
+                (snap / f"{variant}.split-{pr}.request.json").unlink()
+
+    def test_a_legacy_record_with_only_whole_grid_requests_replays_its_splits_by_narrowing_the_process_axis(self):
+        self._legacy_snapshots()
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        meta = self.meta()
+        self.assertEqual(meta["hashes"], self.hashes)
+        self.assertEqual(len(self.attached), 4)
+
+    def test_a_legacy_whole_grid_that_does_not_reproduce_the_split_hash_is_refused(self):
+        self._legacy_snapshots()
+        bad = {"backend": "batch", "corners": {"process": ["ff", "fs"]}, "batch": {"capacity_wait_s": 30}}
+        (self.root / "snap" / "baseline.request.json").write_text(json.dumps(bad))
+        with self.assertRaises(SystemExit) as cm:
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        self.assertIn("does not reproduce the split's recorded request hash", str(cm.exception))
+        self.assertEqual(self.attached, [])
+
+    def test_a_record_whose_linked_manifest_moved_on_is_graded_with_the_manifest_of_its_run_revision(self):
+        (self.root / "exp.json").write_text(self.manifest.replace("{", "{ ", 1))  # the linked file no longer hashes to the record's
+        with patch.object(rs, "submitted_manifest", return_value=self.manifest) as recovered:
+            self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        recovered.assert_called_once()
+        self.assertEqual(recovered.call_args.args[1], {"manifest_sha256": rs.sha256(self.manifest), "git": {"sha": "5ef33d12"}})
+        self.assertEqual((self.build / "rec/experiment.json").read_text(), self.manifest)
+
     def test_a_record_of_one_variant_replays_its_selection_without_the_omitted_variants_snapshots(self):
         # `record --variant baseline` snapshots only baseline but keeps every split's hashes in provenance
         for pr in ("ff", "fs"):

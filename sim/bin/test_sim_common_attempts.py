@@ -37,6 +37,43 @@ def _attempt(d: Path, n: int, report: str | None = None, stderr: str | None = No
     return ad
 
 
+class OnLockedRunsOnlyOncePreparedTest(unittest.TestCase):
+    """`on_locked` publishes "this request was submitted" only after the request is in place (issue #679)."""
+
+    def test_a_preparation_failure_never_publishes_the_request_and_never_launches_klt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "request.json").write_text('{"old": true}')
+            (d / "report.json").write_text("{}")
+            published = []
+            with mock.patch.object(sc, "_archive_attempt", side_effect=PermissionError("read-only")), \
+                    mock.patch.object(sc.subprocess, "run") as run:
+                with self.assertRaises(PermissionError):
+                    sc.submit_prepared(d, "* deck\n", {"new": True}, "s", "done", on_locked=lambda: published.append(1))
+            self.assertEqual(published, [])  # the previous job's recorded hash is never replaced by a request that was not placed
+            run.assert_not_called()
+            self.assertEqual(json.loads((d / "request.json").read_text()), {"old": True})
+
+    def test_the_callback_runs_with_the_new_request_in_place_before_klt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            seen = []
+            done = subprocess.CompletedProcess([], 0, stdout='{"status": "pass"}', stderr="")
+            def on_locked():
+                seen.append((json.loads((d / "request.json").read_text()), sc.subprocess.run.call_count))
+            with mock.patch.object(sc.subprocess, "run", return_value=done):
+                sc.submit_prepared(d, "* deck\n", {"new": True}, "s", "done", on_locked=on_locked)
+            self.assertEqual(seen, [({"new": True}, 0)])
+
+    def test_a_raising_callback_stops_the_submit_before_klt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            with mock.patch.object(sc.subprocess, "run") as run:
+                with self.assertRaises(OSError):
+                    sc.submit_prepared(d, "* deck\n", {"new": True}, "s", "done", on_locked=mock.Mock(side_effect=OSError("meta")))
+            run.assert_not_called()
+
+
 class RetryKeepsArchivedRefusalIdentityTest(unittest.TestCase):
     """A retry archives a replayed refusal with the code and occurrence mark it carries (issue #679)."""
 

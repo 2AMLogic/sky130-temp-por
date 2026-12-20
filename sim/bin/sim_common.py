@@ -1604,18 +1604,18 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     (klt failed ahead of its report; the diagnostic is the saved `klt.stderr`).
     A `--submit-only` run adds `"job_id"` (None when the launch was refused).
 
-    `on_locked()`, when given, runs once the submit lock is held and before anything in `d` changes: a caller that records
-    "this request was submitted" in its own metadata does it there, so a refused lock (`SubmitInFlight`) leaves that
-    metadata describing the attempt that actually ran.
+    `on_locked()`, when given, runs once the submit lock is held AND the request has been durably prepared (the previous
+    attempt archived, `request.json` written), immediately before klt is invoked: a caller that records "this request was
+    submitted" in its own metadata does it there.  A refused lock (`SubmitInFlight`) or a preparation failure (an archive
+    or write that raises) therefore leaves that metadata describing the attempt that actually holds the directory, never a
+    request that was not put in place.  A raising callback stops the submit before klt runs.
     """
     with submit_lock(d):
-        if on_locked is not None:
-            on_locked()
-        return _submit_prepared_locked(d, netlist, request, submit_msg, done_label, files, submit_only, return_client_timeout)
+        return _submit_prepared_locked(d, netlist, request, submit_msg, done_label, files, submit_only, return_client_timeout, on_locked)
 
 
 def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                            files: dict[str, str] | None, submit_only: bool, return_client_timeout: bool) -> dict:
+                            files: dict[str, str] | None, submit_only: bool, return_client_timeout: bool, on_locked=None) -> dict:
     _archive_attempt(d)
     if netlist is not None:
         (d / "netlist.spice").write_text(netlist)
@@ -1623,7 +1623,9 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
         unit_file = d / rel
         unit_file.parent.mkdir(parents=True, exist_ok=True)
         unit_file.write_text(text)
-    (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+    _write_atomic(d / "request.json", json.dumps(request, indent=2) + "\n")
+    if on_locked is not None:
+        on_locked()
     (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "submitting"}, indent=2) + "\n")
     cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "-o", str(d / "out"), "--format", "json"]
     if submit_only:

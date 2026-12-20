@@ -2299,9 +2299,31 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
                     "legacy_map": _record_legacy_map(rec, key, variant, legacy),
                     "finals": [{"outcome": final, "src": out_id, "code": out_code}] if final else [], "attempts": attempts, "attempt_src": ids + ([out_id] if len(attempts) > len(ids) else []),
                     "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
-                    "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
+                    "request": _snapshot_split_request(snap_dir, key, variant, process, hashes),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out
+
+
+def _snapshot_split_request(snap_dir: Path, key: str, variant: str, process: str, hashes: dict) -> str:
+    """A split's request as the record's snapshot kept it.
+
+    A record made with split snapshots has ``{variant}.split-{process}.request.json``.  A legacy record saved one
+    whole-grid ``{variant}.request.json`` per variant: the split is that request narrowed to its process axis -- exactly how
+    the runner built it (`build_variant_request`) -- and is accepted only when it reproduces the split's recorded request
+    hash, so the reconstruction is verified, never assumed."""
+    split_file = snap_dir / f"{variant}.split-{process}.request.json"
+    if split_file.is_file():
+        return split_file.read_text()
+    whole = snap_dir / f"{variant}.request.json"
+    if not whole.is_file():
+        return split_file.read_text()  # neither snapshot exists: the missing split file is the error (FileNotFoundError)
+    req = json.loads(whole.read_text())
+    if process not in (req.get("corners") or {}).get("process", []):
+        raise SystemExit(f"{key}: the whole-grid snapshot {whole.name} has no process corner {process!r}")
+    req["corners"]["process"] = [process]
+    if request_hash(req) != hashes.get("request_sha256"):
+        raise SystemExit(f"{key}: {whole.name} narrowed to process {process!r} does not reproduce the split's recorded request hash; refusing to assemble")
+    return json.dumps(req, indent=2) + "\n"
 
 
 _NO_JSON, _KLT_ERROR = "NO JSON (klt failed before a report existed): ", "klt error (no corners reported): "
@@ -2408,6 +2430,20 @@ def _run_manifest(run_dir: Path, meta: dict) -> str:
     if meta.get("manifest_sha256") and (meta.get("git") or {}).get("sha"):
         return submitted_manifest(run_dir, meta)
     return (run_dir / "experiment.json").read_text()
+
+
+def _record_manifest(rec: dict, prov: dict) -> str:
+    """The grading manifest a committed record names: the linked working-tree file when it still hashes to the record's
+    ``manifest_sha256``, else the one recovered from the record's run revision by the same hash-verified fallback a run
+    uses (`submitted_manifest`) -- a legacy record's link may have moved on since it was made."""
+    linked = rc.REPO_ROOT / rec["links"]["manifest"]
+    expected = prov.get("manifest_sha256")
+    if linked.is_file() and (not expected or sha256(linked.read_text()) == expected):
+        return linked.read_text()
+    rev = ((rec.get("run_git") or rec.get("git") or {}).get("sha"))
+    if expected and rev:
+        return submitted_manifest(rc.REPO_ROOT / "build-absent", {"manifest_sha256": expected, "git": {"sha": rev}})
+    return linked.read_text()
 
 
 def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
@@ -2604,7 +2640,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         raise SystemExit(f"the sources are not one campaign (dut/manifest sha256 differ): {identity}")
     base = existing or pred or runs_meta[0]
     prov = base.get("provenance") or base
-    manifest_text = (rc.REPO_ROOT / pred["links"]["manifest"]).read_text() if pred else _run_manifest(Path(args.from_run[0]).resolve(), runs_meta[0])
+    manifest_text = _record_manifest(pred, prov) if pred else _run_manifest(Path(args.from_run[0]).resolve(), runs_meta[0])
     if sha256(manifest_text) != prov["manifest_sha256"]:
         raise SystemExit("the submitted experiment.json does not reproduce the campaign's recorded manifest hash")
     gi = cr.git_state()
