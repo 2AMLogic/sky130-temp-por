@@ -797,11 +797,38 @@ def observed_vectors(ent, requested):
     return [n for n in requested if n in seen]
 
 
+OMITTED_REASON = "corner requested but absent from the returned report"
+
+
+def waveform_outcomes(ent):
+    """`{kind: [corners]}` for the corners of a combo that have no gradable waveform, by what happened to them:
+    `omitted` (the report carries no row for a requested corner), `no_artifact` (the runner supplied no waveform file)
+    and `unreadable` (a file arrived and failed to load).  Three different facts, so a reader can tell a short report
+    from a runner that exported nothing from a file that was corrupt.  Reads the graded points only, so it also
+    classifies the corners of a record written before the distinction was published."""
+    out = {"omitted": [], "no_artifact": [], "unreadable": []}
+    for cid, g in sorted(((ent or {}).get("points") or {}).items()):
+        reason = str((g or {}).get("reason") or "")
+        if (g or {}).get("status") == "missing" and reason.startswith(OMITTED_REASON):
+            out["omitted"].append(cid)
+        elif reason.startswith("waveform unreadable"):
+            out["no_artifact" if "no waveform artifact" in reason else "unreadable"].append(cid)
+    return {k: v for k, v in out.items() if v}
+
+
 def missing_waveforms(ent):
-    """The corners of a combo whose klt report carried no usable waveform artifact (graded `nonconverged`, reason
-    `waveform unreadable: ...`): export evidence that is absent, which is not the same as an export that was full."""
-    return sorted(cid for cid, g in ((ent or {}).get("points") or {}).items()
-                  if str((g or {}).get("reason") or "").startswith("waveform unreadable"))
+    """The corners whose klt report carried no waveform artifact at all (`waveform_outcomes()["no_artifact"]`): export
+    evidence the runner never supplied, which is not the same as an export that was full."""
+    return waveform_outcomes(ent).get("no_artifact", [])
+
+
+def outcome_counts(ent):
+    """`{kind: n}` plus `reported` (corners the report carried a row for) and `of` (the declared grid) when any corner lacks a waveform."""
+    oc = waveform_outcomes(ent)
+    if not oc:
+        return {}
+    n = len((ent or {}).get("points") or {})
+    return {**{k: v for k, v in oc.items()}, "reported": n - len(oc.get("omitted", [])), "of": n}
 
 
 def trace_columns_of(ent, vectors):
@@ -815,20 +842,44 @@ def trace_columns_of(ent, vectors):
 
 def reused_export(od, combo):
     """How the record `od` that collected a reused combo exported its waveforms: `"full"` when nothing was asked for and
-    every corner returned one, else a dict that keeps the request (`requested`), the bounded export observed (`bounded`)
-    and the corners that returned no waveform at all (`missing_waveforms`) apart.  Older records carry no
-    `bounded_waveforms` block, so their missing corners are read from the combo's own graded points."""
+    every corner returned one, else a dict that keeps the request (`requested`), the bounded export observed (`bounded`),
+    the column count of a full export the runner returned despite a request (`observed_columns`) and the corners
+    without a waveform by cause (`omitted_corners`, `missing_waveforms` = no artifact supplied, `unreadable_waveforms`)
+    with the number of corners the report carried (`reported_corners` of `grid_corners`).  Older records carry no
+    `bounded_waveforms` block, so their gaps are read from the combo's own graded points."""
     bw = od.get("bounded_waveforms") or {}
     vec = (bw.get("combos") or {}).get(combo)
     asked = (bw.get("requested") or {}).get(combo)
-    miss = missing_waveforms((od.get("summary") or {}).get(combo))
-    if not (vec or asked or miss):
+    full = (bw.get("full_despite_request") or {}).get(combo)
+    oc = waveform_outcomes((od.get("summary") or {}).get(combo))
+    if not (vec or asked or full or oc):
         return "full"
     out = {"bounded": vec} if vec else {}
     if asked and not vec:
         out["requested"] = asked
-    if miss:
-        out["missing_waveforms"] = miss
+    if full and not vec:
+        out["observed_columns"] = full
+    if oc:
+        n = len(((od.get("summary") or {}).get(combo) or {}).get("points") or {})
+        for key, kind in (("omitted_corners", "omitted"), ("missing_waveforms", "no_artifact"), ("unreadable_waveforms", "unreadable")):
+            if oc.get(kind):
+                out[key] = oc[kind]
+        out["reported_corners"] = n - len(oc.get("omitted", []))
+        out["grid_corners"] = n
+    return out
+
+
+def outcome_sentences(omitted=(), none=(), unreadable=(), reported=None, grid_n=None):
+    """The clauses naming corners that have no gradable waveform, one per cause (shared by the notes and the reuse sentence)."""
+    fmt = lambda xs: ", ".join(f"`{c}`" for c in xs)
+    out = []
+    if omitted:
+        out.append(f"{len(omitted)} corner(s) the report omitted entirely"
+                   + (f" (it carried {reported} of {grid_n})" if reported is not None else "") + " (ungraded): " + fmt(omitted))
+    if none:
+        out.append(f"{len(none)} corner(s) for which the runner supplied no waveform artifact (ungraded): " + fmt(none))
+    if unreadable:
+        out.append(f"{len(unreadable)} corner(s) whose waveform file arrived but failed to load (ungraded): " + fmt(unreadable))
     return out
 
 
@@ -839,13 +890,15 @@ def export_phrase(e):
     parts = []
     if e.get("bounded"):
         parts.append("bounded to " + ", ".join(f"`{v}`" for v in e["bounded"]))
+    elif e.get("requested") and e.get("observed_columns"):
+        parts.append("asked to bound to " + ", ".join(f"`{v}`" for v in e["requested"])
+                     + f" but the runner returned every column ({e['observed_columns']} columns), so not recorded as bounded")
     elif e.get("requested"):
         parts.append("asked to bound to " + ", ".join(f"`{v}`" for v in e["requested"]) + " but not recorded as bounded")
     else:
         parts.append("no bounded export was recorded for the corners that returned a waveform")
-    if e.get("missing_waveforms"):
-        n = len(e["missing_waveforms"])
-        parts.append(f"{n} corner(s) returned no waveform artifact (ungraded): " + ", ".join(f"`{c}`" for c in e["missing_waveforms"]))
+    parts += outcome_sentences(e.get("omitted_corners", ()), e.get("missing_waveforms", ()), e.get("unreadable_waveforms", ()),
+                               e.get("reported_corners"), e.get("grid_corners"))
     return "; ".join(parts)
 
 
@@ -859,9 +912,12 @@ def unbounded_notes(bounded):
     none = bounded.get("no_waveform_returned") or {}
     if none:
         notes.append("the runner returned no waveform for any corner of " + ", ".join(f"`{c}` ({n} corners)" for c, n in sorted(none.items())))
-    part = {c: m for c, m in (bounded.get("missing_waveforms") or {}).items() if c not in none}
-    if part:
-        notes.append("some corners returned no waveform (ungraded, no trace) in " + "; ".join(f"`{c}`: " + ", ".join(f"`{x}`" for x in m) for c, m in sorted(part.items())))
+    for c, o in sorted((bounded.get("waveform_outcomes") or {}).items()):
+        if c in none:
+            continue
+        cl = outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of"))
+        if cl:
+            notes.append(f"`{c}`: " + "; ".join(cl))
     return notes
 
 
@@ -1122,7 +1178,12 @@ def cmd_record(args):
                               "missing_waveforms": {c: m for c in requested if c in summary and summary[c]["status"] == "ran"
                                                     and (m := missing_waveforms(res[c]))},
                               "no_waveform_returned": {c: len(res[c]["points"]) for c in requested if c in summary and summary[c]["status"] == "ran"
-                                                       and not res[c].get("wave_columns") and missing_waveforms(res[c])},
+                                                       and not res[c].get("wave_columns") and res[c]["points"]
+                                                       and len(missing_waveforms(res[c])) == len(res[c]["points"])},
+                              # every requested combo's gaps by cause (report omitted the corner / runner supplied no artifact /
+                              # the file failed to load) with the corner count the report carried
+                              "waveform_outcomes": {c: oc for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                    and (oc := outcome_counts(res[c]))},
                               # each trace's own columns (`combos` is their union over the corners)
                               "trace_columns": {c: trace_columns_of(res[c], v) for c, v in wavevec.items() if c in summary and summary[c]["status"] == "ran"},
                               "sampling": sampling},
@@ -1291,10 +1352,25 @@ def sampling_lines(bounded, reuse_block):
     its run and what the graded signals held at the end and 1 ms earlier -- the evidence a chattering reading rests on."""
     combos = bounded["combos"]
     notes = unbounded_notes(bounded)
+    reused_lines = []
+    if reuse_block:
+        reused_lines = ["The other combos' grades are reused (see Coverage); the waveform export of each is that of the record that collected it:", ""]
+        for oid, o in reuse_block["by_origin"].items():
+            reused_lines += [f"- `{oid}`: " + "; ".join(f"`{c}` " + export_phrase(e) for c, e in o["waveform_export"].items())]
+        reused_lines.append("")
     if not combos:
-        return ["## Bounded waveform artifacts and sampling", "",
-                "`options.waveform_vectors` was requested for " + ", ".join(f"`{c}`" for c in sorted(bounded.get("requested") or {})) + " but no combo "
-                "is recorded as bounded: " + "; ".join(notes) + ".", ""] if notes else []
+        # no bounded combo of this run's own: still say what was asked, and what each reused combo's source exported
+        # (a reused combo's missing corners and unbounded export are evidence whether or not this run bounded anything)
+        reused_has_claim = any(e != "full" for o in (reuse_block or {"by_origin": {}})["by_origin"].values() for e in o["waveform_export"].values())
+        if not notes and not reused_has_claim:
+            return []
+        L = ["## Bounded waveform artifacts and sampling", ""]
+        if notes:
+            L += ["`options.waveform_vectors` was requested for " + ", ".join(f"`{c}`" for c in sorted(bounded.get("requested") or {})) + " but no combo "
+                  "is recorded as bounded: " + "; ".join(notes) + ".", ""]
+        else:
+            L += ["No combo of this record's own jobs is recorded as a bounded export.", ""]
+        return L + reused_lines
     L = ["## Bounded waveform artifacts and sampling", "",
          "These combos were submitted with `options.waveform_vectors` so the runner exports only the vectors below "
          "(`waveform.raw.json`); the full `save all` rawfile of such a corner ran to gigabytes and was never converted. "
@@ -1320,8 +1396,9 @@ def sampling_lines(bounded, reuse_block):
         differ = {cid: c for cid, c in own.items() if c != combos[combo]}
         L += [("- the corners' traces differ in their columns; each carries: " + "; ".join(f"`{cid}`: " + ", ".join(f"`{v}`" for v in c) for cid, c in sorted(own.items()))
                if differ else "- every graded corner's trace carries all of those columns"), ""]
-        if (bounded.get("missing_waveforms") or {}).get(combo):
-            L += ["- corners with no waveform returned (ungraded, no trace staged): " + ", ".join(f"`{c}`" for c in bounded["missing_waveforms"][combo]), ""]
+        o = (bounded.get("waveform_outcomes") or {}).get(combo) or {}
+        for sent in outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of")):
+            L += [f"- no trace staged for {sent}", ""]
         L += [
               "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) | isup after EN release: min / max (A), fraction <= 0 |",
               "|---|---|---:|---:|---:|---|---|---|---|---|"]
@@ -1341,14 +1418,7 @@ def sampling_lines(bounded, reuse_block):
             L.append(f"| `{cid}` | {fin['ptat']:.5g} / {fin['ctat']:.5g} / {fin['na']:.5g} / {fin['nb']:.5g} | {fin['isup']:.4g} | {fin['bias_ok']:.4g} | "
                      f"{ear['ptat']:.5g} / {ear['ctat']:.5g} / {ear['na']:.5g} / {ear['nb']:.5g} | {ear['isup']:.4g} / {ear['bias_ok']:.4g} |")
         L.append("")
-    if reuse_block:
-        L += ["The other combos' grades are reused (see Coverage); the waveform export of each is that of the record that collected it:", ""]
-        for oid, o in reuse_block["by_origin"].items():
-            L += [f"- `{oid}`: " + "; ".join(
-                f"`{c}` " + export_phrase(e)
-                for c, e in o["waveform_export"].items())]
-        L.append("")
-    return L
+    return L + reused_lines
 
 
 def main():
