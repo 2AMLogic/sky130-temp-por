@@ -628,8 +628,10 @@ def ledger_jobs(run_id: str) -> dict:
         s["launches"] = sorted([*s.get("launched", []), *s.get("adopted", [])], key=lambda e: (e.get("launched_at") or e["at_utc"], e["seq"]))
         cur = s["launches"][-1] if s["launches"] else None
         fid = cur.get("fleet_job_id") if cur else None
+        s["abandoned_current"] = False
         if fid in s.get("abandoned", {}):
             cur, fid = None, None
+            s["abandoned_current"] = True
         s["fleet_job_id"] = fid
         # a blocking launch carries the fleet's final state it was answered with (``collect.state``).  A Spot-reclaimed job it names is
         # already collected on that word: the same per-job state a later ``collected`` event gives restore, retry and adoption, so the
@@ -643,7 +645,11 @@ def ledger_jobs(run_id: str) -> dict:
         s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
         # a launch that is already collected needs no receipt of its own: a refusal recorded AFTER it is the later attempt (a retry
         # the fleet turned away) and its receipt is the one that belongs in the working directory, never the collected launch's
-        if cur and not s["pending"]:
+        if s["abandoned_current"]:
+            # the abandoned job's receipt is history kept in the ledger: no restore rebuilds it as the job's receipt (a later refusal's still may)
+            later = [e for e in s.get("refused", []) if e["seq"] > max((l["seq"] for l in s["launches"]), default=0)]
+            s["receipt_event"] = max(later, key=lambda e: e["seq"]) if later else None
+        elif cur and not s["pending"]:
             later = [e for e in s.get("refused", []) if e["seq"] > cur["seq"]]
             if later:
                 s["receipt_event"] = max(later, key=lambda e: e["seq"])
@@ -743,7 +749,7 @@ def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key:
           # (ledger_jobs' `uncertain`), so a restore cannot retry it.
           "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300],
                                          "definitive": refused_launch(d, "job.json" if submit_only else "report.json")},
-          "collect": None if submit_only else {"state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
+          "collect": None if submit_only else {"state": report_state(d / "report.json", remote), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
     if deck_source is not None:  # a run netlisted from this tree keeps the event shape every earlier ledger carries
         ev["deck_source"] = deck_source
     if not fleet and attempt_started_utc:  # when this attempt began: only a job uploaded after it can be the lost one
@@ -876,8 +882,8 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
     sub = sim_common.file_sha256(d / "netlist.spice")
     reported = (rep.get("environment") or {}).get("netlist_sha256")
     return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": res.get("job_id"), "klt_exit": res.get("exit"),
-                                  "status": res.get("status"), "state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"),
-                                  "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
+                                  "status": res.get("status"), "state": report_state(d / "report.json", remote),
+                                  "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
                                   "netlist_matches_report": sub is not None and sub == reported,
                                   "corners_match": (got == mine) if got else None, "basis": REPORT_BASIS})
 
@@ -933,6 +939,13 @@ def report_interrupted(rp: Path) -> bool:
         return True
     corners = rep.get("corners") or []
     return bool(corners) and all(any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics", [])) for c in corners)
+
+
+def report_state(rp: Path, remote: dict) -> str | None:
+    """The fleet state a report records for its job: ``environment.remote.state``, or ``interrupted`` when the report itself says the job was
+    reclaimed (``report_interrupted``: every corner carries ``batch_job_interrupted``) though it names no top-level state.  The ledger keeps
+    the same word the retry decision reads from the report, so the interruption survives the report being archived by a refused retry."""
+    return "interrupted" if report_interrupted(rp) else remote.get("state")
 
 
 def declared_units(man: dict, variant_key: str | None) -> dict:
@@ -1141,6 +1154,13 @@ def _refusal_code(err) -> str | None:
     return err if isinstance(err, str) else None
 
 
+def receipt_abandoned(p: Path, standing: dict | None) -> bool:
+    """A local launch receipt (``job.json``) naming a fleet job the ledger records as abandoned: history, kept as evidence, never attached,
+    never pending, never rebuilt by a restore."""
+    jid = (_receipt_body(p.parent, p.name) or {}).get("job_id")
+    return bool(jid) and jid in ((standing or {}).get("abandoned") or {})
+
+
 def pending_launches(run_id: str, run_dir: Path) -> list[str]:
     """Jobs launched (``--submit-only``, here or on another host) and not collected: a retry would launch them twice.
 
@@ -1160,6 +1180,7 @@ def pending_launches(run_id: str, run_dir: Path) -> list[str]:
         return bool(gone) and gone["fleet_job_id"] == (_receipt_body(p.parent, "job.json") or {}).get("job_id")
     pending = [k for p in launched_receipts(run_dir) for k in [str(p.parent.relative_to(run_dir))]
                if not refused_launch(p.parent) and not (p.parent / "report.json").is_file() and not reclaimed(p, k)
+               and not receipt_abandoned(p, standing.get(k))
                and not (k in standing and k not in unrecorded and not (_receipt_body(p.parent, "job.json") or {}).get("job_id") and not standing[k]["uncertain"])]
     # An uncertain submit (the fleet may hold a job whose launch response was lost) is resolved only by a later adoption or
     # abandonment in the ledger, never by a report.json on disk or another attempt's refusal.  A launched job is collected only
@@ -1514,6 +1535,7 @@ def cmd_collect(args) -> int:
     declared = {ledger_key(r["tag"], j["job"]): (r, j) for (r, j) in declared_units(man, meta.get("solver_variant")).values()}
     if args.only_job and set(args.only_job) - {j["job"] for _, j in declared.values()}:
         raise SystemExit(f"--only-job names no declared job of this manifest: {sorted(set(args.only_job) - {j['job'] for _, j in declared.values()})}")
+    standing = ledger_jobs(args.run_id)
     units = []
     for rpath in receipts:
         d = rpath.parent
@@ -1524,6 +1546,8 @@ def cmd_collect(args) -> int:
         name = str(d.relative_to(run_dir))
         if not job_id:
             say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
+        elif receipt_abandoned(rpath, standing.get(name)):
+            say(f"[skip]   {name}: fleet job {job_id} is recorded as abandoned in the launch ledger (receipt kept as history; never attached)")
         elif report_of_job(d / "report.json", job_id) and not args.reattach:
             say(f"[skip]   {name}: already collected (--reattach attaches again)")
         elif name not in declared:

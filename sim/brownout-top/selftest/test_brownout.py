@@ -2621,6 +2621,35 @@ class RetryAfterInterruption(unittest.TestCase):
         rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost", "reason": "never launched", "launched_at": _lost_at("r1", "control/control__tt_-40c"), **_bind("r1", "control/control__tt_-40c")})
         self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
 
+    def test_an_interruption_the_corners_report_is_kept_in_the_ledger(self):
+        """A report with every corner ``batch_job_interrupted`` and no top-level state: the ledger records the interruption itself, so a retry
+        the fleet refuses (which archives that report) leaves the next retry free to submit the replacement."""
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        d.joinpath("report.json").write_text(json.dumps({"status": "error", "environment": {"remote": {"job_id": fid}},
+                                                         "corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}))
+        rb.ledger_collected("r1", {"tag": "control"}, {"job": "control__tt_-40c", "corners": []}, d, {"job_id": fid, "exit": 1, "status": "error"})
+        s = rb.ledger_jobs("r1")[self.KEY]
+        self.assertTrue(s["interrupted"])
+        self.assertFalse(s["pending"])
+        shutil.rmtree(self.td / "r1")  # a fresh host's restore rebuilds the receipt; the ledger still says it ended by reclamation
+        self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        self.assertNotIn(self.KEY, rb.pending_launches("r1", self.td / "r1"))
+
+    def test_an_abandoned_job_with_a_receipt_is_history_everywhere(self):
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "reason": "never wanted"})
+        run_dir = self.td / "r1"
+        p = run_dir / "control" / "control__tt_-40c" / "job.json"
+        self.assertTrue(rb.receipt_abandoned(p, rb.ledger_jobs("r1")[self.KEY]))
+        self.assertNotIn(self.KEY, rb.pending_launches("r1", run_dir))
+        self.assertIsNone(rb.ledger_jobs("r1")[self.KEY]["receipt_event"])
+        shutil.rmtree(run_dir)  # a fresh host's restore does not recreate the abandoned receipt
+        self.assertNotIn(self.KEY, [k for k, *_ in rb.restore_needed("r1", run_dir, MAN, "reltol2e-4-klu")])
+
     def test_a_definitive_refusal_after_an_interrupted_job_is_not_undone_by_restore(self):
         self._interrupted_pilot()
         self.mode = "cap"
@@ -3156,6 +3185,27 @@ class LostAttemptDisposition(RetryAfterInterruption):
                     with self.assertRaises(SystemExit):
                         self._main(argv[:5] + ["--retry-failed"] + argv[5:])
                 self.assertEqual(len(Path(accepted.name).read_text().split()), 3, "the retry resubmitted a job the fleet already holds")
+
+    def test_a_post_exec_pipe_error_in_the_parent_keeps_the_attempt_pending(self):
+        """The parent's read of the exec-status pipe failing (EIO) says nothing about whether the child executed: only an exec failure or a
+        failure to spawn proves nothing reached the fleet."""
+        import errno as _errno
+        for exc, never_started in ((OSError(_errno.EIO, "Input/output error"), False),
+                                   (OSError(_errno.ENOENT, "No such file or directory", "klt"), True),
+                                   (PermissionError(_errno.EACCES, "Permission denied", "klt"), True),
+                                   (BlockingIOError(_errno.EAGAIN, "Resource temporarily unavailable"), True),
+                                   (OSError(_errno.ENOSPC, "No space left on device"), False)):
+            with self.subTest(errno=exc.errno):
+                self.assertEqual(rb.sim_common._client_never_started(exc, "klt"), never_started)
+        for submit_only in (False, True):
+            run_id = "r-sub" if submit_only else "r-blk"
+            with self.subTest(submit_only=submit_only):
+                real = rb.sim_common.submit_prepared
+                self._submit = lambda *a, **k: real(*a, **k)
+                argv = ["run", "--variant", "reltol2e-4-klu", "--run-id", run_id, "--pilot", *(["--submit-only"] if submit_only else []), "--wait-for-capacity", "600"]
+                with mock.patch.object(subprocess, "Popen", side_effect=OSError(5, "Input/output error")):
+                    self._main(argv)
+                self.assertGreaterEqual(len(list((self.td / run_id).glob(f"*/*/{rb.UNRECORDED_NAME}"))), 1, "the attempt stays pending")
 
     def test_a_client_that_started_and_then_died_still_holds_its_job(self):
         accepted = []

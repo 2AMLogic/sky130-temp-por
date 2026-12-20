@@ -139,6 +139,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import errno
 import functools
 import gzip
 import hashlib
@@ -1316,6 +1317,12 @@ def _klt_report_status(stdout: str) -> str:
     return body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
 
 
+# errno values that prove the client process never existed: the child could not exec the program (it reports the failure over the
+# exec-status pipe, with the program as `filename`) or the parent could not create the process / its pipes at all.
+_EXEC_FAILED = frozenset({errno.ENOENT, errno.EACCES, errno.ENOEXEC, errno.ENOTDIR, errno.ETXTBSY})
+_SPAWN_FAILED = frozenset({errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE})
+
+
 def _raised_after_start(exc: BaseException) -> bool:
     """True when `exc` was raised by a client process that already existed: from `communicate`/`wait` (reading its output, reaping it)."""
     tb = exc.__traceback__
@@ -1324,6 +1331,21 @@ def _raised_after_start(exc: BaseException) -> bool:
             return True
         tb = tb.tb_next
     return False
+
+
+def _client_never_started(exc: OSError, program: str) -> bool:
+    """True only when `exc` establishes that the klt client was never executed, so nothing can have reached the fleet.
+
+    Everything else stays in flight: an I/O error on the parent's read of the exec-status pipe (`EIO`) arrives *after* a successful
+    exec, so the child may already have submitted its job.  Positive evidence is required: the child's own exec failure (an exec-type
+    errno naming `program`), or the parent failing to fork / open pipes (a spawn-type errno).  A traceback through
+    `communicate`/`wait` is also proof of a started child, whatever the errno.
+    """
+    if _raised_after_start(exc):
+        return False
+    if exc.errno in _EXEC_FAILED:
+        return exc.filename in (program, None)
+    return exc.errno in _SPAWN_FAILED
 
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
@@ -1379,7 +1401,7 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     except OSError as exc:
         # Only a failure to create the process proves nothing reached the fleet.  An OSError raised while reading a started child's output
         # (or waiting for it) comes from communicate()/wait(): the client existed, so its job may be held and the attempt stays in flight.
-        if on_not_started is not None and not _raised_after_start(exc):
+        if on_not_started is not None and _client_never_started(exc, cmd[0]):
             on_not_started()
         raise
     (d / "klt.stderr").write_text(p.stderr)
