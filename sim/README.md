@@ -203,6 +203,36 @@ and the `.json` twin carries both under `experiment.archived_netlist`
 (`snapshot`, `live_testbench_not_netlisted`); `links.archived_netlist` points
 at the same file. Combine it with `--supersedes <that record-id>`.
 
+**A campaign record whose decks live per request.** `corner-run.py`'s
+snapshot is one deck; a fleet campaign such as `sim/por-comparator-thresholds`
+commits one deck and request per sweep rate under
+`netlist-snapshots/<record-id>/`. Its driver's `run --replay-record <id>`
+re-submits those archived decks instead of netlisting the live tree, and
+`record --supersedes <id>` writes a `predecessor` block (the archived deck's sha256
+against each worker's own verified netlist closure -- unverified, not assumed, when
+the worker returns none -- request equivalence, what held, what
+changed, per-corner old / new / delta) that the Markdown renders as a
+Predecessor comparison -- the same one-thing-changes rule, at campaign scope
+(issue #678).
+
+**The supply-ramp campaign replays the same way** (one deck per ramp rate, so
+the flag names the record, not a file). `sim/supply-ramp-top/run_ramp_campaign.py
+run --netlist-snapshot <record-id>` resubmits that committed record's own
+`netlist-snapshots/<record-id>/<variant>_<rate>.spice` decks byte-for-byte instead of
+netlisting the live testbench and splicing the live DUT export; without `--variant` it
+replays exactly the variant(s) that record ran. Every deck and request is read from
+HEAD, the predecessor's record must name that snapshot directory and variant, and each
+frozen request must equal what the live manifest builds minus `batch.capacity_wait_s`
+-- a drifted manifest refuses the replay rather than silently re-grading. `record`
+then refuses to be written without `--supersedes <record-id>`. The record's
+`experiment.archived_netlist` names the snapshot, and `archived_netlist_replay`
+carries each deck's sha256, whether the submitted deck matched it, the XMN1 line
+actually run and that deck's diff against a live build today (so a reader sees the
+circuit revision difference the PDK comparison is made against).
+`run_reassert_diagnosis.py run --netlist-snapshot <record-id>` splices each case's
+diagnostic additions into the source campaign's frozen deck the same way; its source
+record is `experiment.json`'s `reassert_diagnosis.source_record`.
+
 `run_accuracy_mc.py` builds one deck per term instead of netlisting one testbench,
 so it carries the same switch in its own layout: `run --netlist-snapshot
 <record-id>` ships that record's committed decks, and `record --supersedes
