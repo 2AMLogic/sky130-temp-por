@@ -968,6 +968,8 @@ def _follow_retry_in_job_map(asm: dict, run_dir: Path, d: Path, key: str, retry_
     kept = job is not None and job == (asm.get("jobs") or {}).get(key)
     asm.setdefault("jobs", {})[key] = job
     asm.setdefault("submitted_utc", {})[key] = (asm.get("submitted_utc") or {}).get(key) if kept else (retry_at if job else None)
+    if not kept:  # the job's source record cites the job it imported: a retry's job (or none) is in no committed record
+        (asm.get("job_records") or {}).pop(key, None)
 
 
 def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
@@ -998,6 +1000,11 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
             if (asm.get("jobs") or {}).get(key) != held:
                 asm["jobs"][key] = held
                 asm.setdefault("submitted_utc", {})[key] = old.get("submitted_utc")
+                jr = asm.setdefault("job_records", {})  # the superseded job's own source record goes back with it
+                if old.get("record_id"):
+                    jr[key] = old["record_id"]
+                else:
+                    jr.pop(key, None)
         elif (not held and (asm.get("jobs") or {}).get(key) == old.get("job_id")
               and any((d / n).is_file() for n in OUTCOME_FILES)):
             # A source with no job (a client timeout, a capacity refusal) replaced the job this split held: its worker
@@ -1005,6 +1012,7 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
             # parent saved its results.  The map follows the directory: no job, and no submission time.
             asm["jobs"][key] = None
             asm.setdefault("submitted_utc", {})[key] = None
+            (asm.get("job_records") or {}).pop(key, None)
     if not unfinished:
         return meta
     latest: dict[str, dict] = {}
@@ -2754,6 +2762,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     held = {k for k, j in assembled["jobs"].items() if j}
     prior_jobs = dict(assembled["jobs"])
     prior_times = dict(assembled.get("submitted_utc") or {})
+    prior_records = dict(assembled.get("job_records") or {})
     assembled["jobs"].update({s["key"]: s["job_id"] for s in sources if s["job_id"] or s["key"] not in held})
     job_records = assembled.setdefault("job_records", {})  # split key -> the committed record its job was imported from
     for s in sources:
@@ -2773,7 +2782,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     # that is actually on disk under its own submission time (`_splits_from_run`); cleared once this command completes.
     # (a source with no job over a split that holds one is pending too: its worker may archive the held job's receipt and
     # leave a no-receipt outcome before the map is saved, which `reconcile_unfinished_retries` then follows)
-    superseded = {k: {"job_id": j, "submitted_utc": prior_times.get(k)} for k, j in prior_jobs.items()
+    superseded = {k: {"job_id": j, "submitted_utc": prior_times.get(k), "record_id": prior_records.get(k)} for k, j in prior_jobs.items()
                   if j and (assembled["jobs"].get(k) != j or any(s["key"] == k and not s["job_id"] for s in sources))}
     if superseded:
         assembled["superseded"] = {**(assembled.get("superseded") or {}), **superseded}
@@ -2907,6 +2916,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             meta["assembled"]["jobs"][s["key"]] = r.get("job_id")
             if not r.get("job_id"):
                 meta["assembled"].setdefault("submitted_utc", {})[s["key"]] = None
+                meta["assembled"].setdefault("job_records", {}).pop(s["key"], None)
     for s, r in zip(sources, results):
         if "error" in r:
             # the split's preparation raised: its directory still holds whatever receipt it held, so the job map and the
@@ -2919,10 +2929,16 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             job = cur or prior_jobs.get(k)
             meta["assembled"]["jobs"][k] = job
             times = meta["assembled"].setdefault("submitted_utc", {})
+            records = meta["assembled"].setdefault("job_records", {})
             if job and job == prior_jobs.get(k):
                 times[k] = prior_times.get(k)
+                if prior_records.get(k):  # the job and its source record come back together
+                    records[k] = prior_records[k]
+                else:
+                    records.pop(k, None)
             else:
                 times[k] = None
+                records.pop(k, None)
     meta["assembled"]["results"].extend(results)
     for s in sources:  # the job map now follows each split's receipt: no superseded pair is needed any more
         (meta["assembled"].get("superseded") or {}).pop(s["key"], None)

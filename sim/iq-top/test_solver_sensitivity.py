@@ -564,6 +564,7 @@ class SplitCampaign(unittest.TestCase):
         at = meta["retries"][-1]["at_utc"]
         self.assertEqual(meta["assembled"]["jobs"][key], "job-B")
         self.assertEqual(meta["assembled"]["submitted_utc"][key], at)
+        self.assertNotIn(key, meta["assembled"].get("job_records") or {})  # job-B is in no source record
         self.assertEqual(rs._assembly_source_fields(meta, "baseline")["split_submitted_utc"]["fs"], at)
         (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
         self.assertEqual((split["job_id"], split["submitted_utc"]), ("job-B", at))
@@ -1197,6 +1198,20 @@ class RawfileGrading(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "malformed waveform"):
             qc.grade_raw(raw, rs.STATE, 3.3, MAN)
 
+    def test_a_saved_column_named_itot_does_not_feed_the_derived_total_current(self):
+        wave = qc.synth(rs.STATE, 3.3)
+        wave["itot"] = [2e-3] * len(wave["time"])
+        want, _ = self.assert_same_grade(wave, rs.STATE, 3.3, "itot column")
+        self.assertEqual(want["status"], "ok")
+
+    def test_vectors_that_collide_once_normalized_are_refused_as_the_json_twin_refuses_them(self):
+        for upper in ("V(VDD)", "I(BVDD)"):
+            wave = qc.synth(rs.STATE, 3.3)
+            wave[upper] = list(wave[upper.lower()])
+            want, got = self.assert_same_grade(wave, rs.STATE, 3.3, upper)
+            self.assertEqual(want["status"], "nonconverged", upper)
+            self.assertTrue(want["invalid_input"], upper)
+
     def test_onset_reads_the_whole_timeline_not_only_the_kept_points(self):
         trim = "v(xdut.xtemp.ptat_trim)"
         born = qc.synth(rs.STATE, 3.3)
@@ -1501,6 +1516,7 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-trtol7-fs")
         self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]),
                          ("klt-sim-trtol7-fs", "2026-12-19T18:55:43Z"))  # the receipt's job with its own time, never B's
+        self.assertEqual(meta["assembled"]["job_records"][key], "pred-record")  # and the record that names that job, never B's source
 
     def test_disjoint_process_splits_of_one_variant_must_share_one_deck(self):
         # two sibling runs of one campaign, one split each: each matches its own hashes, but built on different testbench loads

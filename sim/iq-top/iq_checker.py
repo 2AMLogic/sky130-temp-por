@@ -40,6 +40,7 @@ SUBCELLS = {
     "temp_core": "i(v.xdut.vstemp)",
 }
 TOTAL_VEC = "i(bvdd)"  # supply current = -i(BVDD)
+ITOT_KEY = "<itot>"  # `grade`'s stats key for the derived total current; no saved vector can be named so
 FORCE_VEC = "i(vrst)"  # the forced bench only: current into the RESETn forcing source
 POR_RAW_VEC = "v(xdut.por_raw)"  # comparator decision; descriptive in natural reset
 
@@ -205,7 +206,7 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict, *, sta
     """Grade one point's waveform.  Returns a dict with ``status`` and the evidence.
 
     ``stats``, when given, is ``stats(key, which)`` -> the ``wstats`` result of that vector over the
-    trailing (``"tw"``) or previous (``"pw"``) window; ``key`` is the vector's name, ``"itot"`` for
+    trailing (``"tw"``) or previous (``"pw"``) window; ``key`` is the vector's name, ``ITOT_KEY`` for
     the negated total supply current.  ``grade_raw`` passes the statistics it accumulated over the whole
     stream, so ``wave`` need only carry the first points and the last point.
     """
@@ -229,7 +230,7 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict, *, sta
     def ws(key, y, which):
         return stats(key, which) if stats is not None else wstats(t, y, tw if which == "tw" else pw)
 
-    s_t, s_p = ws("itot", itot, "tw"), ws("itot", itot, "pw")
+    s_t, s_p = ws(ITOT_KEY, itot, "tw"), ws(ITOT_KEY, itot, "pw")
     if s_t is None or s_p is None:
         return {"status": "nonconverged", "reason": "too few samples in the settling windows"}
     mean_t = s_t["mean"]
@@ -325,6 +326,15 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
     lo, hi = m["non_physical_branch"]["range_v"][0], vf + m["non_physical_branch"]["range_v"][1]
     names, declared = sim_common.raw_header(path)
     nv = len(names)
+    if len(set(names)) != nv:  # the JSON twin merges same-named columns and refuses the ragged result; so does this
+        counts: dict[str, int] = {}
+        for nm in names:
+            counts[nm] = counts.get(nm, 0) + 1
+        t_len = counts.get("time", 1) * declared
+        why = next((f"invalid input: column {nm} has {c * declared} samples, time has {t_len}" for nm, c in counts.items() if c * declared != t_len),
+                   "invalid input: duplicate vector names")
+        return {"status": "nonconverged", "invalid_input": True, "reason": why, "graded_from": "rawfile-stream", "raw_points": declared,
+                "raw_variables": nv, "raw_bytes": path.stat().st_size, "raw_sha256": None}
     hasher = hashlib.sha256()
     head: list[list[float]] = []
     window: list[list[float]] = []
@@ -334,7 +344,7 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
     acc_pw = {}
     itot_i = names.index(TOTAL_VEC) if TOTAL_VEC in names else None
     if itot_i is not None:
-        acc_tw["itot"], acc_pw["itot"] = WStat(), WStat()
+        acc_tw[ITOT_KEY], acc_pw[ITOT_KEY] = WStat(), WStat()
     first: list[float] | None = None
     last: list[float] | None = None
     prev_t = None
@@ -357,9 +367,9 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
                     for i in range(1, nv):
                         acc_tw[names[i]].add(t, row[i])
                     if itot_i is not None:
-                        acc_tw["itot"].add(t, -row[itot_i])
+                        acc_tw[ITOT_KEY].add(t, -row[itot_i])
                 if itot_i is not None and pw[0] <= t <= pw[1]:
-                    acc_pw["itot"].add(t, -row[itot_i])
+                    acc_pw[ITOT_KEY].add(t, -row[itot_i])
                 if npts <= RAW_HEAD:
                     head.append(row)
                 elif t >= pw[0]:
