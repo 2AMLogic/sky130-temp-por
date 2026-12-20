@@ -313,6 +313,14 @@ def load_predecessor(record_id: str) -> dict:
     return old
 
 
+def predecessor_guard_tolerances(old: dict) -> list[float]:
+    """The numeric half-rate guard tolerance(s) the predecessor's own rows were graded with (`guard.tolerance_v`).
+
+    The definition TEXT states the tolerance, but the number that graded the rows is the one stored beside each grade;
+    a successor graded with another number is not the same grading even when every text matches."""
+    return sorted({g["tolerance_v"] for r in old.get("table") or [] if (g := r.get("guard") or {}).get("tolerance_v") is not None})
+
+
 def replay_agrees_with_manifest(old: dict, man: dict) -> None:
     """Refuse a replay whose predecessor grid the live manifest no longer carries.
 
@@ -328,6 +336,10 @@ def replay_agrees_with_manifest(old: dict, man: dict) -> None:
         if m.get(key) != value:
             raise SystemExit(f"--replay-record {old['record_id']}: the live manifest's {key} {value!r} differs from the "
                              f"predecessor's {m.get(key)!r}; the replay would not be graded on the predecessor's grid")
+    old_tol, live_tol = predecessor_guard_tolerances(old), man["grading"]["rate_guard_tolerance_v"]
+    if old_tol and old_tol != [live_tol]:
+        raise SystemExit(f"--replay-record {old['record_id']}: the live manifest's grading.rate_guard_tolerance_v {live_tol!r} V differs from the "
+                         f"half-rate guard tolerance the predecessor's rows were graded with ({old_tol!r} V); the replay would not be graded like-for-like")
 
 
 def replay_units(old: dict) -> list[dict]:
@@ -542,10 +554,17 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
         top = max(vals, key=lambda t: t[0])
         return {"max_abs_delta_v": top[0], "corner": top[1], "rate_v_per_s": top[2]}
 
+    # The exceedance reference is the guard the PREDECESSOR was graded with (its rows store the number); only when the
+    # predecessor stored none is this record's tolerance used, and then it is flagged as unverified.
+    old_tols = predecessor_guard_tolerances(old)
+    guard_tolerance = {"predecessor_v": old_tols, "this_record_v": rate_guard_tolerance_v,
+                       "held": (old_tols == [rate_guard_tolerance_v]) if old_tols else None,
+                       "edge_resolution_limit_v": tx.MAX_BRACKET_V}
+    reference_tol = old_tols[0] if len(old_tols) == 1 else rate_guard_tolerance_v
     beyond = []
     for r in rate_rows:
         over = {k: r[f"{k}_delta_v"] for k, _ in METRICS
-                if r[f"{k}_delta_v"] is not None and abs(r[f"{k}_delta_v"]) > rate_guard_tolerance_v}
+                if r[f"{k}_delta_v"] is not None and abs(r[f"{k}_delta_v"]) > reference_tol}
         if over:
             beyond.append({"id": r["id"], "rate_v_per_s": r["rate_v_per_s"], **over})
 
@@ -611,16 +630,17 @@ def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: d
         old_fleet = None
     return {
         "record_id": old["record_id"],
-        "deck_source": "archived snapshot replayed byte-for-byte; the live testbench and DUT exports were not netlisted",
+        "deck_source": "archived snapshot selected for replay; the live testbench and DUT exports were not netlisted",
         "archived_netlist": {"snapshot_dir": f"sim/{SLUG}/netlist-snapshots/{old['record_id']}/",
                              "live_testbench_not_netlisted": new["variant"]["schematic"]},
         "decks": decks,
+        "decks_ran_other_bytes": any(d["runner_ran_archived_deck"] is False for d in decks),
         "decks_all_ran_as_archived": bool(decks) and all(d["runner_ran_archived_deck"] is True for d in decks),
         "decks_execution_verified": bool(decks) and all(d["runner_ran_archived_deck"] is not None for d in decks),
         "decks_execution_unverified": sum(1 for d in decks if d["runner_ran_archived_deck"] is None),
         "requests_all_equivalent": all(d["request"]["simulation_inputs_identical"] for d in decks),
         "matrix": matrix, "definitions": definitions,
-        "rate_guard_tolerance_v": rate_guard_tolerance_v,
+        "rate_guard_tolerance_v": reference_tol, "guard_tolerance": guard_tolerance,
         "corners": rows, "rate_points": rate_rows, "corners_missing_from_successor": sorted(set(ot) - {r["id"] for r in rows}),
         "max_abs_delta": {k: widest(k) for k, _ in METRICS},
         "status_changes": status_changes, "guard_grade_changes": guard_changes,
@@ -639,7 +659,7 @@ def _runner_lib_clause(c: dict) -> str:
     if c["differed"]:
         parts.append(f"{c['differed']} DIFFER from their client's")
     if c["missing"]:
-        parts.append(f"{c['missing']} reported no runner hash (no evidence either way)")
+        parts.append(f"{c['missing']} lacked a comparable runner/client hash pair (no evidence either way)")
     return ", ".join(parts)
 
 
@@ -714,6 +734,16 @@ def _or_unknown(x) -> str:
     return "unknown" if x is None else str(x)
 
 
+def replay_deck_source(p: dict) -> str:
+    """The deck-source sentence, its execution claim gated on the worker evidence of every rate."""
+    base = "archived snapshot selected for replay; the live testbench and DUT exports were not netlisted"
+    if p.get("decks_ran_other_bytes"):
+        return base + "; NOT every job ran the archived bytes (worker-verified closure differs)"
+    if p["decks_all_ran_as_archived"]:
+        return "archived snapshot replayed byte-for-byte; the live testbench and DUT exports were not netlisted"
+    return base + f"; execution identity is unverified for {p['decks_execution_unverified']} of {len(p['decks'])} job(s)"
+
+
 def render_predecessor(rec: dict) -> list[str]:
     """The `Predecessor comparison` section of a replay record, every line read from `rec['predecessor']`."""
     p = rec.get("predecessor")
@@ -723,12 +753,20 @@ def render_predecessor(rec: dict) -> list[str]:
     tol = p["rate_guard_tolerance_v"]
     an = p["archived_netlist"]
     L = [f"## Predecessor comparison (replay of `{rid}`)", ""]
-    L.append(f"- **Deck source**: {p['deck_source']}. Each request re-submitted one deck of `{rid}` from "
+    like = bool(p["requests_all_equivalent"] and p["decks_all_ran_as_archived"])
+    # Source and execution are separate claims: "replayed byte-for-byte" / "like-for-like" hold only on worker evidence.
+    L.append(f"- **Deck source**: {replay_deck_source(p)}. Each request re-submitted one deck of `{rid}` from "
              f"`{an['snapshot_dir']}` (sha256 below); the live testbench `{an['live_testbench_not_netlisted']}` and the DUT "
-             "exports were NOT netlisted, so the circuit revision is the predecessor's own and the comparison below is "
-             "like-for-like. What differs is stated under Provenance -- the PDK and the tool versions, never claimed to be the PDK alone.")
+             "exports were NOT netlisted, so the circuit revision is the predecessor's own"
+             + (" and the comparison below is like-for-like. What differs is stated under Provenance -- the PDK and the tool "
+                "versions, never claimed to be the PDK alone."
+                if like else
+                ". Like-for-like is NOT established -- see `Decks the fleet ran` below. What differs is stated under Provenance, "
+                "and is not claimed to be the PDK alone."))
     if not p["requests_all_equivalent"]:
         ran = "NOT every request is the predecessor's own simulation inputs -- see the table; the comparison below is not like-for-like where they differ."
+    elif p.get("decks_ran_other_bytes"):
+        ran = "NOT every job ran the archived bytes (worker-verified closure differs) -- see the table; the comparison below is not like-for-like where they differ."
     elif p["decks_all_ran_as_archived"]:
         ran = ("every job's worker-verified netlist closure (`remote.runner_netlist_closure`, `netlist_closure_verified_by: worker`) "
                "equals the archived deck's sha256, and every request is the predecessor's own simulation inputs.")
@@ -738,7 +776,7 @@ def render_predecessor(rec: dict) -> list[str]:
                "so the submitted bytes equal the archived deck (client-side) but what the worker executed is not evidenced; "
                "every request is the predecessor's own simulation inputs.")
     else:
-        ran = "NOT every job ran the archived bytes (worker-verified closure differs) -- see the table; the comparison below is not like-for-like where they differ."
+        ran = "NOT every job ran the archived bytes (worker-verified closure differs) -- see the table; the comparison below is not like-for-like where they differ."  # pragma: no cover - unreachable
     L.append("- **Decks the fleet ran**: " + ran)
     L.append("")
     L.append("| rate (V/s) | archived deck (sha256) | submitted = archived | runner ran archived | job id | outcome | request vs predecessor |")
@@ -757,13 +795,26 @@ def render_predecessor(rec: dict) -> list[str]:
     L.append("- **Corner matrix**: " + ("held -- axis, process list, temperatures, sweep peak, rates and point count equal the predecessor's."
                                        if mx["identical"] else "DIFFERS in " + ", ".join(mx["differing_keys"]) + "."))
     df = p["definitions"]
-    if df["identical"]:
+    # a twin written before this block existed carries no numeric comparison: it renders as it was written, without a new claim
+    gt = p.get("guard_tolerance") or {"predecessor_v": [], "this_record_v": tol, "held": True, "edge_resolution_limit_v": None}
+    if df["identical"] and gt["held"] is not False:
         L.append(f"- **Definitions and tolerances**: held -- every measurement-definition text (which states the {tol * 1e3:g} mV "
                  "edge-resolution and half-rate-guard tolerances) equals the predecessor's, and the same extractor and grading code "
                  "graded both records.")
+        if gt["held"] is None:
+            L.append(f"- **Half-rate guard tolerance**: the predecessor's rows store no numeric `guard.tolerance_v`, so this record's "
+                     f"{gt['this_record_v'] * 1e3:g} mV is the exceedance reference and its equality with the predecessor's grading is NOT verified.")
+    elif gt["held"] is False:
+        L.append("- **Definitions and tolerances**: the half-rate guard tolerance DIFFERS -- the predecessor's rows were graded with "
+                 + ", ".join(f"{x * 1e3:g} mV" for x in gt["predecessor_v"]) + f" (`guard.tolerance_v`), this record with {gt['this_record_v'] * 1e3:g} mV; "
+                 "its guard grades are not like-for-like, and the exceedance list below uses the predecessor's tolerance"
+                 + ("; the measurement-definition texts also DIFFER for " + ", ".join(f"`{k}`" for k in df["differing_keys"]) if not df["identical"] else "") + ".")
     else:
         L.append("- **Definitions and tolerances**: DIFFER for " + ", ".join(f"`{k}`" for k in df["differing_keys"])
                  + " (old and new text in the `.json` twin).")
+    if gt.get("edge_resolution_limit_v") is not None:
+        L.append(f"- **Edge-resolution limit** (extractor `MAX_BRACKET_V`, a separate quantity from the guard tolerance): {gt['edge_resolution_limit_v'] * 1e3:g} mV "
+                 "of VDD between the samples bracketing an edge.")
     oa = p["provenance"]["open_pdks"]
     L.append(f"- **Provenance, open_pdks**: client-resolved pin `{_or_unknown(oa['predecessor_client'])}` -> "
              f"`{_or_unknown(oa['successor_client'])}`; this record's runners: "
@@ -1455,8 +1506,11 @@ def render_md(rec: dict) -> str:
     L.append(f"- **Netlist provenance**: {rec['variant'].get('provenance') or 'schematic'} (testbench `{rec['variant']['schematic']}`; DUT spliced from {duts})")
     pre = rec.get("predecessor")
     if pre:
+        ran = ("ran unchanged" if pre["decks_all_ran_as_archived"] else
+               "were selected for replay but NOT every job ran the archived bytes (worker-verified closure differs)" if pre.get("decks_ran_other_bytes") else
+               f"were selected for replay; execution identity is unverified for {pre['decks_execution_unverified']} of {len(pre['decks'])} job(s)")
         L.append(f"- **Netlist source**: REPLAY of `{pre['archived_netlist']['snapshot_dir']}` -- the archived decks of `{pre['record_id']}` "
-                 f"ran unchanged; the live testbench `{pre['archived_netlist']['live_testbench_not_netlisted']}` was NOT netlisted "
+                 f"{ran}; the live testbench `{pre['archived_netlist']['live_testbench_not_netlisted']}` was NOT netlisted "
                  "(see Predecessor comparison)")
     L += sim_common.render_pdk_tools_repo_state(rec)
     rg = rec.get("run_git") or {}

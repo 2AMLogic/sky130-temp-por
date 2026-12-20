@@ -82,9 +82,9 @@ def committed(record_id: str) -> dict:
 # --------------------------------------------------------------------------
 
 
-def table_row(cid, vup, vdn, status="OK", grade="consistent"):
+def table_row(cid, vup, vdn, status="OK", grade="consistent", guard_tol=TOL):
     return {"id": cid, "vup": vup, "vdn": vdn, "hys": None if vup is None or vdn is None else vup - vdn, "status": status,
-            "up_res": "edge", "down_res": "edge", "guard": {"grade": grade}}
+            "up_res": "edge", "down_res": "edge", "guard": {"grade": grade, "tolerance_v": guard_tol}}
 
 
 def binding(rows):
@@ -457,6 +457,64 @@ class RenderTest(unittest.TestCase):
         # the section sits before the Absent coverage / Links trailer
         self.assertLess(text.index("## Predecessor comparison"), text.index("## Absent coverage"))
 
+    # -- review of 15a4a295: claims about execution and tolerances follow the evidence ---------------------------
+    def test_execution_claims_in_the_full_record_follow_the_worker_evidence(self):
+        verified = m.render_md(self.doc())
+        self.assertIn("the archived decks of `20261009-054322-10d3e9f-ideal-bias` ran unchanged", verified)
+        self.assertIn("archived snapshot replayed byte-for-byte", verified)
+        self.assertIn("and the comparison below is like-for-like", verified)
+        # a missing worker closure (client digest kept) and a verified mismatch: neither may read as "ran unchanged"
+        for kw, expect in (({"netlist_closure_verified_by": None, "runner_netlist_closure_sha256": []}, "execution identity is unverified for 2 of 2 job(s)"),
+                           ({"reported_sha": "0" * 64}, "NOT every job ran the archived bytes")):
+            with self.subTest(kw=kw):
+                text = m.render_md(self.doc(**kw))
+                self.assertNotIn("ran unchanged", text)
+                self.assertNotIn("byte-for-byte", text)
+                self.assertNotIn("the comparison below is like-for-like", text)
+                self.assertIn("Like-for-like is NOT established", text)
+                self.assertIn(expect, text)
+        # one rate verified, the other mismatching: the mismatch is named, never masked as "unverified"
+        doc = self.doc()
+        doc["predecessor"]["decks"][0]["runner_ran_archived_deck"] = None
+        doc["predecessor"].update(decks_all_ran_as_archived=False, decks_execution_verified=False, decks_execution_unverified=1, decks_ran_other_bytes=False)
+        doc["predecessor"]["decks"][1]["runner_ran_archived_deck"] = False
+        doc["predecessor"]["decks_ran_other_bytes"] = True
+        self.assertIn("NOT every job ran the archived bytes", "\n".join(m.render_predecessor(doc)))
+
+    def test_the_numeric_half_rate_guard_is_compared_with_the_predecessors(self):
+        rows = [table_row("tt_-40c", 2.6900, 2.5400), table_row("tt_27c", 2.7000, 2.5500),
+                table_row("ss_-40c", 2.7100, 2.5600), table_row("ss_27c", 2.7050, 2.5550)]
+        # predecessor graded with 10 mV, this record with 1 mV: reported as a difference, never "held"
+        p, new = run_comparison(rows, tol=0.001)
+        self.assertIs(p["guard_tolerance"]["held"], False)
+        self.assertEqual(p["rate_guard_tolerance_v"], TOL)  # the exceedance reference is the predecessor's own guard
+        new["predecessor"] = p
+        text = "\n".join(m.render_predecessor(new))
+        self.assertIn("the half-rate guard tolerance DIFFERS", text)
+        self.assertIn("10 mV", text)
+        self.assertNotIn("**Definitions and tolerances**: held", text)
+        self.assertIn("Edge-resolution limit", text)  # reported separately from the guard
+        # same number: held; predecessor stored none: not claimed as verified
+        p, _ = run_comparison(rows)
+        self.assertIs(p["guard_tolerance"]["held"], True)
+        old = old_record()
+        for r in old["table"]:
+            r["guard"].pop("tolerance_v")
+        p, new = run_comparison(rows, old=old)
+        self.assertIsNone(p["guard_tolerance"]["held"])
+        new["predecessor"] = p
+        self.assertIn("NOT verified", "\n".join(m.render_predecessor(new)))
+
+    def test_a_manifest_with_another_guard_tolerance_is_refused_before_replay(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        old = m.load_predecessor(OCTOBER[0])
+        self.assertEqual(m.predecessor_guard_tolerances(old), [0.01])
+        changed = copy.deepcopy(man)
+        changed["grading"]["rate_guard_tolerance_v"] = 0.001
+        with self.assertRaises(SystemExit) as ctx:
+            m.replay_agrees_with_manifest(old, changed)
+        self.assertIn("rate_guard_tolerance_v", str(ctx.exception))
+
     def test_a_record_without_a_predecessor_renders_without_the_section_or_the_fleet_block(self):
         doc = self.doc()
         doc.pop("predecessor")
@@ -505,8 +563,8 @@ class RenderTest(unittest.TestCase):
 
     # -- review of feb877fb: no evidence is not a mismatch --------------------------------------------------
     def test_runner_library_hashes_are_compared_per_job_and_a_missing_one_is_not_an_assertion_of_equality(self):
-        for runner, expect in (((LIB, None), "1 of 2 jobs' runner library sha256 equal their client's, 1 reported no runner hash"),
-                               ((None, None), "0 of 2 jobs' runner library sha256 equal their client's, 2 reported no runner hash"),
+        for runner, expect in (((LIB, None), "1 of 2 jobs' runner library sha256 equal their client's, 1 lacked a comparable runner/client hash pair"),
+                               ((None, None), "0 of 2 jobs' runner library sha256 equal their client's, 2 lacked a comparable runner/client hash pair"),
                                ((LIB, "f" * 64), "1 of 2 jobs' runner library sha256 equal their client's, 1 DIFFER from their client's")):
             with self.subTest(runner=runner):
                 doc = RenderTest.doc(RenderTest())
