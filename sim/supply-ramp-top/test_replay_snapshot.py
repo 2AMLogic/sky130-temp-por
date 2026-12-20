@@ -229,6 +229,63 @@ class DiagnosisRetryTest(unittest.TestCase):
             diag.retry_selection({"source_record": SRC, "cases": ["a"]}, SRC, None, SRC)
 
 
+class LegacyRunTest(unittest.TestCase):
+    """Runs saved by the drivers before this PR carry no signature or source record; the recorded revision recovers them."""
+    REV = "abcdef12"
+
+    def setUp(self):
+        self.man = campaign.sim_common.load_manifest(campaign.MANIFEST)
+
+    def _saved(self, man=None):
+        man = man or self.man
+        return {"run_id": f"20261001-000000-{self.REV}", "variants": ["as-drawn"],
+                "work": [["as-drawn", r] for r, _ in campaign.all_rates(man)]}
+
+    def _blob(self, man):
+        return lambda rel, rev="HEAD": json.dumps(man).encode() if rev == self.REV else None
+
+    def test_a_legacy_live_run_recovers_its_signature_from_the_submission_revision(self):
+        with patch.object(campaign.cr, "committed_blob", self._blob(self.man)):
+            self.assertEqual(campaign.recovered_signature(self._saved()), campaign.run_signature(self.man))
+
+    def test_a_work_list_that_does_not_match_the_revision_manifest_is_ambiguous(self):
+        saved = self._saved()
+        saved["work"] = saved["work"][:-1]
+        with patch.object(campaign.cr, "committed_blob", self._blob(self.man)):
+            self.assertIsNone(campaign.recovered_signature(saved))
+        with patch.object(campaign.cr, "committed_blob", lambda rel, rev="HEAD": None):
+            self.assertIsNone(campaign.recovered_signature(self._saved()))
+
+    def test_a_manifest_changed_since_the_legacy_run_is_still_refused(self):
+        old = json.loads(json.dumps(self.man))
+        old["rates"]["primary_v_per_s"] = [r for r in old["rates"]["primary_v_per_s"] if r != 1000]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(campaign.cr, "committed_blob", self._blob(old)):
+            with self.assertRaises(SystemExit) as cm:
+                campaign.verify_run_signature(self._saved(old), self.man, "record", Path(tmp))
+        self.assertIn("matrix", str(cm.exception))
+
+    def test_a_legacy_diagnosis_run_names_its_source_record_from_its_revision(self):
+        man = {"reassert_diagnosis": {"source_record": SRC}}
+        blob = lambda rel, rev="HEAD": json.dumps(man).encode() if rev == self.REV else None
+        with patch.object(diag.cr, "committed_blob", blob):
+            self.assertEqual(diag.saved_source_record({"git": {"sha": self.REV}}), SRC)
+            self.assertIsNone(diag.saved_source_record({"git": {"sha": "00000000"}}))
+        self.assertEqual(diag.saved_source_record({"source_record": SRC}), SRC)
+
+
+class IncompleteEvidenceTest(unittest.TestCase):
+    def test_a_report_or_half_a_pair_without_the_other_inputs_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            for name, files in {"ok": ("netlist.spice", "request.json", "report.json"), "report_only": ("report.json",),
+                                "deck_only": ("netlist.spice",), "request_only": ("request.json",), "none": ()}.items():
+                (run / name).mkdir()
+                for f in files:
+                    (run / name / f).write_text("{}")
+            got = diag.incomplete_cases([{"id": n} for n in ("ok", "report_only", "deck_only", "request_only", "none")], run)
+        self.assertEqual(sorted(got), ["deck_only", "report_only", "request_only"])
+
+
 class PreparedInputsTest(unittest.TestCase):
     REQ = {"batch": {"capacity_wait_s": 600, "x": 1}, "analysis": {"kind": "tran"}}
 

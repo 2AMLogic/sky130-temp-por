@@ -234,6 +234,36 @@ def undeclared_cases(ids: list[str], man: dict) -> list[str]:
     return [i for i in ids if i not in have]
 
 
+def saved_source_record(saved: dict) -> str | None:
+    """The campaign record a saved run diagnosed: its own ``source_record``, or for a run saved before that
+    field existed, the one named by the manifest committed at its recorded submission revision."""
+    if saved.get("source_record"):
+        return saved["source_record"]
+    rev = (saved.get("git") or {}).get("sha")
+    blob = cr.committed_blob("sim/supply-ramp-top/experiment.json", rev) if rev else None
+    if blob is None:
+        return None
+    try:
+        return json.loads(blob)["reassert_diagnosis"]["source_record"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def incomplete_cases(matrix: list[dict], run_dir: Path) -> dict[str, str]:
+    """Cases that left a report or one prepared input but not both the deck and the request.
+
+    A case with none of the three is genuinely unsubmitted and is not listed.
+    """
+    out = {}
+    for c in matrix:
+        d = run_dir / c["id"]
+        have = {n: (d / n).is_file() for n in ("netlist.spice", "request.json")}
+        reported = (d / "report.json").is_file() and (d / "report.json").stat().st_size > 0
+        if (reported or any(have.values())) and not all(have.values()):
+            out[c["id"]] = "missing " + " and ".join(n for n, ok in have.items() if not ok)
+    return out
+
+
 def retry_selection(saved: dict, snapshot_arg: str | None, only: list[str] | None, src: str) -> tuple[str | None, list[str]]:
     """The replay source and case ids a ``--retry-failed`` run resumes: the saved run's own.
 
@@ -241,8 +271,8 @@ def retry_selection(saved: dict, snapshot_arg: str | None, only: list[str] | Non
     snapshot for a run that was a live build, or cases the saved run never declared is refused
     before anything is submitted.
     """
-    if saved.get("source_record") != src:
-        raise SystemExit(f"--retry-failed: the saved run diagnosed record {saved.get('source_record')}, but experiment.json now names {src}")
+    if saved_source_record(saved) != src:
+        raise SystemExit(f"--retry-failed: the saved run diagnosed record {saved_source_record(saved)}, but experiment.json now names {src}")
     saved_snap = (saved.get("netlist_snapshot") or {}).get("snapshot_record")
     if snapshot_arg and snapshot_arg != saved_snap:
         raise SystemExit(f"--retry-failed: the saved run {'replayed record ' + saved_snap if saved_snap else 'was a live build'}; --netlist-snapshot {snapshot_arg} would switch circuits")
@@ -306,10 +336,10 @@ def cmd_run(args) -> int:
             why = prepared_mismatch(run_dir / c["id"], deck, req)
             if not why:
                 d = run_dir / c["id"]
-                legacy_ok = (not (saved.get("case_inputs") or {}) and snap
+                legacy_ok = (not (saved.get("case_inputs") or {})
                              and (d / "netlist.spice").is_file() and (d / "request.json").is_file())
                 # A run saved before input freezing is resumable only for a case whose prepared
-                # deck/request just matched today's assembly on top of the verified frozen base.
+                # deck/request just matched today's assembly (on the verified frozen base, when replayed).
                 why = None if legacy_ok else saved_inputs_mismatch(saved, c["id"], deck, req)
             if why:
                 bad[c["id"]] = why
@@ -563,7 +593,7 @@ def netlist_provenance_lines(rec: dict) -> list[str]:
     if ar:
         return [
             f"- **Netlist provenance**: archived netlist snapshot `{ar['snapshot']}` -- the source campaign record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then); each case's deck is that base byte-for-byte plus only the disclosed diagnostic additions (the deck bytes are the campaign's; the pin and the runner toolchain are not asserted to be the only differences); decks under `netlist-snapshots/{rec['record_id']}/`",
-            f"- **Spliced decks match the snapshot base**: {ar['spliced_decks_match_frozen_base']} (of {len(rec['cases'])} declared cases: {ar['decks_prepared']} deck(s) prepared on disk -- the submitter writes the deck before calling klt, so a prepared deck is not a submission; {ar['attempts_evidenced']} case(s) with a submission attempt evidenced by a klt result or klt failure; {ar['cases_measured']} case(s) measured, i.e. with a retrieved waveform)",
+            f"- **Spliced decks match the snapshot base**: {ar['spliced_decks_match_frozen_base']} (of {len(rec['cases'])} cases this run declared{'' if ar.get('planned_cases', len(rec['cases'])) == len(rec['cases']) else ' -- the manifest plans ' + str(ar['planned_cases']) + ', the rest were not part of this run'}: {ar['decks_prepared']} deck(s) prepared on disk -- the submitter writes the deck before calling klt, so a prepared deck is not a submission; {ar['attempts_evidenced']} case(s) with a submission attempt evidenced by a klt result or klt failure; {ar['cases_measured']} case(s) measured, i.e. with a retrieved waveform)",
         ]
     return ["- **Netlist provenance**: schematic (`sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch`, DUT `design/netlist/temp_por_top.spice`, unchanged); decks under `netlist-snapshots/{rec['record_id']}/`"]
 
@@ -668,8 +698,8 @@ def cmd_record(args) -> int:
         raise SystemExit("working tree is dirty: commit the driver/manifest before recording")
     now = datetime.now(timezone.utc)
     src = source_record(man)
-    if meta.get("source_record") != src:
-        raise SystemExit(f"this run diagnosed the re-assertions of record {meta.get('source_record')}, but experiment.json now names {src}: restore the manifest this run was submitted under")
+    if saved_source_record(meta) != src:
+        raise SystemExit(f"this run diagnosed the re-assertions of record {saved_source_record(meta)}, but experiment.json now names {src}: restore the manifest this run was submitted under")
     snap = meta.get("netlist_snapshot")
     record_id = f"{now:%Y%m%d-%H%M%S}-{git_info['sha']}-reassert-diagnosis"
     rec_dir = HERE / "records"
@@ -677,10 +707,20 @@ def cmd_record(args) -> int:
     snap_dir = HERE / "netlist-snapshots" / record_id
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir,
                                 evidence_store.manifest_path(SLUG, record_id)))
-    matrix = build_matrix(man)
+    planned = build_matrix(man)
     declared_gone = undeclared_cases(meta.get("cases", []), man)
     if declared_gone:
         raise SystemExit(f"refusing to record: the run declared case(s) the manifest no longer builds: {declared_gone}; restore the manifest this run was submitted under")
+    # The cases this run saved at submission are the experiment: a case added to the manifest
+    # since, or left out by --only, is planned coverage, not part of this run's grading.
+    saved_ids = set(meta["cases"]) if meta.get("cases") else None
+    matrix = [c for c in planned if saved_ids is None or c["id"] in saved_ids]
+    # Every case that left evidence (a report, a deck or a request) needs the complete verified
+    # deck/request pair before anything is graded or written; only a case with none of them is
+    # genuinely unsubmitted.
+    incomplete = incomplete_cases(matrix, run_dir)
+    if incomplete:
+        raise SystemExit(f"refusing to record: case(s) with a report or a prepared input but no complete deck/request pair, nothing published: {incomplete}")
     if snap:
         pts0 = man["reassert_diagnosis"]["points"]
         bad = {}
@@ -700,7 +740,7 @@ def cmd_record(args) -> int:
         submitted = [c for c in matrix if (run_dir / c["id"] / "netlist.spice").is_file()]
         archived = {
             "snapshot": snap["snapshot_dir"], "snapshot_record": snap["snapshot_record"],
-            "decks_prepared": len(submitted),
+            "decks_prepared": len(submitted), "planned_cases": len(planned),
             "attempts_evidenced": sum(1 for c in cases if not str(c.get("outcome")).startswith(sim_common.NOT_SUBMITTED)),
             "cases_measured": sum(1 for c in cases if c.get("check") and "resetn" in c["check"]),
             "spliced_decks_match_frozen_base": all(

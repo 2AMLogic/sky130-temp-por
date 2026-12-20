@@ -35,6 +35,7 @@ import difflib
 import functools
 import json
 import os
+import re
 import shutil
 import sys
 from datetime import datetime, timezone
@@ -123,6 +124,39 @@ def verify_prepared_requests(run_dir: Path, variants: list[str], man: dict, what
     return checked
 
 
+def submission_revision(saved: dict) -> str | None:
+    """The commit a pre-signature run was submitted from: ``git.sha`` if recorded, else the run id's ``-<sha>`` suffix."""
+    sha = (saved.get("git") or {}).get("sha")
+    if not sha:
+        m = re.search(r"-([0-9a-f]{7,40})$", str(saved.get("run_id", "")))
+        sha = m.group(1) if m else None
+    return sha
+
+
+def recovered_signature(saved: dict) -> dict | None:
+    """The signature a pre-signature live run froze, rebuilt from the manifest committed at its submission revision.
+
+    Accepted only when the revision resolves, carries a readable manifest, and the run's saved
+    ``work`` list is exactly that manifest's variants x rates for the saved variants (so the
+    saved list establishes what was submitted).  Anything else returns None: the run is ambiguous.
+    """
+    rev = submission_revision(saved)
+    blob = cr.committed_blob("sim/supply-ramp-top/experiment.json", rev) if rev else None
+    if blob is None:
+        return None
+    try:
+        old = json.loads(blob)
+        sig = run_signature(old)
+        want = [[v, r] for v in saved["variants"] for r, _ in all_rates(old)]
+        if not saved.get("work") or [list(w) for w in saved["work"]] != want:
+            return None
+        if any(v not in old["variants"] for v in saved["variants"]):
+            return None
+    except (ValueError, KeyError, TypeError):
+        return None
+    return sig
+
+
 def verify_run_signature(saved: dict, man: dict, what: str, run_dir: Path | None = None) -> None:
     """Refuse when the manifest's rate matrix, corners or grading changed since the run was submitted.
 
@@ -131,6 +165,12 @@ def verify_run_signature(saved: dict, man: dict, what: str, run_dir: Path | None
     that predecessor) and every prepared request matches today's manifest.
     """
     sig = saved.get("signature")
+    recovered = False
+    if not sig and not saved.get("netlist_snapshot") and run_dir is not None:
+        # A live run from before signatures existed: its submission revision and saved work
+        # list can establish the experiment; anything less is ambiguous and refused below.
+        sig = recovered_signature(saved)
+        recovered = bool(sig)
     if not sig:
         replay = saved.get("netlist_snapshot")
         if not (replay and run_dir is not None):
@@ -144,6 +184,8 @@ def verify_run_signature(saved: dict, man: dict, what: str, run_dir: Path | None
     for k in ("matrix", "grading", "corners"):
         if k in sig and sig[k] != live[k]:
             raise SystemExit(f"{what}: the manifest's {k} changed since the run was submitted (saved {sig.get(k)}, now {live[k]}); refusing to publish or resume on a different experiment")
+    if recovered and not verify_prepared_requests(run_dir, list(saved["variants"]), man, what):
+        raise SystemExit(f"{what}: no prepared request to verify a signature-less run against")
 
 
 # --------------------------------------------------------------------------
