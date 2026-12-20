@@ -1701,10 +1701,13 @@ def supersession_fields(pred_id: str | None, per_fresh: dict, fresh_names: list[
             had, has = p0.get("i_total_a") is not None, p1.get("i_total_a") is not None
             if had and has:
                 both += 1
-                rel = abs(p0["i_total_a"] - p1["i_total_a"]) / abs(p0["i_total_a"])
-                worst = max(worst, rel)
-                if rel > tol:
-                    out["beyond_tolerance"].append({"id": cid, "variant": n, "rel": rel})
+                # The predeclared agreement rule (experiment.json comparison_criterion) is defined on two physical
+                # `ok` currents with the smaller one as the denominator; any other pair has no agreement verdict.
+                if usable(p0) and usable(p1):
+                    rel = rel_diff(p0["i_total_a"], p1["i_total_a"])
+                    worst = max(worst, rel)
+                    if rel > tol:
+                        out["beyond_tolerance"].append({"id": cid, "variant": n, "rel": rel})
                 if p0["status"] != p1["status"]:
                     out["verdict_changes"].append({"id": cid, "variant": n, "from": p0["status"], "to": p1["status"]})
             elif has:
@@ -1826,7 +1829,8 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes,
                     "job_id": remote.get("job_id") if rep else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
-                    "stderr": err.read_text() if err.is_file() else None,
+                    # a refusal is the stderr of a split that never got a job; a collected job's stderr is only its log
+                    "stderr": err.read_text() if err.is_file() and not (rep and remote.get("job_id")) else None,
                     "report": (d / "report.json").read_text() if (d / "report.json").is_file() else ""})
     return out
 
@@ -1859,20 +1863,40 @@ def cmd_assemble(args) -> int:
     snap_dir = rc.REPO_ROOT / pred["links"]["netlist_snapshots"] if pred else None
     sources = (_splits_from_record(pred, snap_dir) if pred else []) + \
               [s for r in args.from_run for s in _splits_from_run(Path(r).resolve())]
+    # The hashes a split MUST reproduce: what the run being continued already holds, else the predecessor record's,
+    # else (a split no earlier source knew) the source's own.  A replacement is bound to these, never only to
+    # hashes it carries itself, so a changed deck or request cannot be attached under the original split key.
+    expected: dict[str, dict] = {}
+    for k, h in {**((existing or {}).get("hashes") or {}), **((existing or {}).get("expected_hashes") or {})}.items():
+        expected[k] = h
+    for s in (x for x in sources if pred and x["key"] in ((pred.get("provenance") or {}).get("hashes") or {})):
+        expected.setdefault(s["key"], s["hashes"])
+    for s in sources:
+        expected.setdefault(s["key"], s["hashes"])
     merged: dict[str, dict] = {}
-    for s in sources:  # a sibling run's split fills the record's own gap (no job id); two jobs for one split is an error
+    for s in sources:  # a sibling run's split fills the record's own gap (job id); two jobs for one split is an error
         old = merged.get(s["key"])
-        if old is None or (s["job_id"] and not old["job_id"]):
-            merged[s["key"]] = s
-        elif s["job_id"] and old["job_id"]:
+        if old is None:
+            merged[s["key"]] = dict(s)
+            continue
+        if s["job_id"] and old["job_id"]:
             raise SystemExit(f"split {s['key']} appears in two sources, both with a job")
+        base, other = (s, old) if (s["job_id"] and not old["job_id"]) else (old, s)
+        out = dict(base)
+        if not out.get("stderr") and other.get("stderr"):  # a refusal is history of the split, whichever source supplies the job
+            out["stderr"], out["report"] = other["stderr"], other.get("report", "")
+        merged[s["key"]] = out
+    sources_all = sources
     sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k].get("stderr")]
     if args.variant or args.process:  # re-collect a selection: one re-submitted split, or the dead splits of an assembled run
-        sources = [s for s in sources if (not args.variant or s["variant"] in args.variant) and (not args.process or s["process"] in args.process)]
+        def selected(s: dict) -> bool:
+            return (not args.variant or s["variant"] in args.variant) and (not args.process or s["process"] in args.process)
+        sources = [s for s in sources if selected(s)]
+        sources_all = [s for s in sources_all if selected(s)]
     if not sources:
         raise SystemExit("no split request found in the given sources")
-    for s in sources:
-        _check_split_bytes(s["key"], s["deck"], s["request"], s["hashes"])
+    for s in sources_all:  # every contributing source, merged or not, against the split's expected hashes
+        _check_split_bytes(s["key"], s["deck"], s["request"], expected[s["key"]])
     runs_meta = [json.loads((Path(r).resolve() / "run.json").read_text()) for r in args.from_run]
     identity = [(m.get("dut_sha256") or (m.get("provenance") or {}).get("dut_sha256"), m.get("manifest_sha256") or (m.get("provenance") or {}).get("manifest_sha256"))
                 for m in ([e for e in (existing, pred) if e] + runs_meta)]
@@ -1910,7 +1934,8 @@ def cmd_assemble(args) -> int:
         "manifest_sha256": prov["manifest_sha256"],
     }
     meta.update({"variants": variants, "klt_client": sim_common.klt_version(), "assembled": assembled})
-    meta.setdefault("hashes", {}).update({s["key"]: s["hashes"] for s in sources})
+    meta.setdefault("hashes", {}).update({s["key"]: expected[s["key"]] for s in sources})
+    meta["expected_hashes"] = {**(meta.get("expected_hashes") or {}), **expected}  # also the splits no job came back for yet
     (run_dir / "experiment.json").write_text(manifest_text)
     (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
 
@@ -1919,13 +1944,14 @@ def cmd_assemble(args) -> int:
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(s["deck"])
         (d / "request.json").write_text(s["request"])
-        if s["job_id"]:
-            return sim_common.attach_submitted(d, s["job_id"])
-        if s.get("stderr"):  # a refused attempt: archived as attempt1/, the shape `attempt_messages` reads
+        if s.get("stderr"):
+            # a refused attempt: archived as attemptN/, the shape `attempt_messages` reads (before any attach)
             ad = sim_common._next_attempt(d)
             ad.mkdir()
             (ad / "klt.stderr").write_text(s["stderr"])
             (ad / "report.json").write_text(s.get("report") or "")
+        if s["job_id"]:
+            return sim_common.attach_submitted(d, s["job_id"])
         return {"job_id": None, "exit": None, "status": sim_common.NOT_SUBMITTED}
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")

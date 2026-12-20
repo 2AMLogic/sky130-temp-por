@@ -690,6 +690,30 @@ class RawfileGrading(unittest.TestCase):
         self.assertEqual(t[0], 0.0)
         self.assertEqual(t, wave["time"][:qc.RAW_HEAD] + [x for x in wave["time"] if x >= pw[0]])
 
+    def test_samples_clustered_in_the_settling_windows_keep_bounded_rows_and_the_same_grade(self):
+        pw = MAN["measurement"]["prev_window_s"]
+        tw = MAN["measurement"]["trail_window_s"]
+        cap = qc.RAW_TRACE_ROWS
+        with patch.object(qc, "RAW_TRACE_ROWS", 40):
+            for n in (101, 1001, 3001):
+                wave = qc.synth(rs.STATE, 3.3, n=n)
+                lo, hi = pw[0], tw[1]
+                wave["time"] = [0.0] + [lo + (hi - lo) * k / (n - 1) for k in range(1, n - 1)] + [tw[1] + 1e-4]  # all but the first in the windows
+                for name in list(wave):
+                    if name != "time":
+                        wave[name] = [x * (1 + 1e-3 * (k % 7)) for k, x in enumerate(wave[name])]  # not constant: real extremes
+                raw, js = self.pair(wave)
+                reduced = {}
+                got = qc.grade_raw(raw, rs.STATE, 3.3, MAN, reduced=reduced)
+                want = qc.grade(qc.load_wave(js), rs.STATE, 3.3, MAN)
+                for k in self.PROV:
+                    got.pop(k)
+                self.assertEqual({k: v for k, v in got.items() if k != "onset"}, {k: v for k, v in want.items() if k != "onset"}, n)
+                self.assertLessEqual(len(reduced["time"]), qc.RAW_HEAD + 40 + 1, n)  # head + capped trace + the last point
+                self.assertEqual(reduced["time"][-1], wave["time"][-1])
+                self.assertEqual(reduced["time"][:qc.RAW_HEAD], wave["time"][:qc.RAW_HEAD])
+        self.assertGreater(cap, 40)
+
     def test_a_rawfile_is_graded_once_per_content_and_reused_afterwards(self):
         wave = qc.irregular_wave()
         raw, _ = self.pair(wave)
@@ -866,6 +890,63 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(self.attached, [])  # no job to collect: nothing was attached
         self.assertFalse((target / "report.json").exists())
 
+    def sibling(self, name, key, deck, request_text, *, job=None, refusal=None):
+        """A sibling run directory with one split: a collected job, or a refused attempt's stderr."""
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        sib = self.root / name
+        d = sib / key / "iq-total" / tag
+        d.mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        own = {"deck_sha256": rs.sha256(deck), "request_sha256": rs.request_hash(json.loads(request_text))}  # its OWN, regenerated hashes
+        (sib / "run.json").write_text(json.dumps({"run_id": name, "hashes": {key: own},
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        (d / "netlist.spice").write_text(deck)
+        (d / "request.json").write_text(request_text)
+        if job:
+            (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job}}}))
+        else:
+            (d / "report.json").write_text("")
+            (d / "klt.stderr").write_text(refusal)
+        return sib
+
+    def test_a_replacement_with_other_inputs_is_not_attached_under_the_original_split(self):
+        key = "trtol7/split-fs"
+        request = json.loads((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        request["solver"] = {"reltol": 1e-2}  # another solver option, hashes regenerated to match itself
+        sib = self.sibling("sib-moved", key, "* deck trtol7\n", json.dumps(request, indent=2, sort_keys=True), job="klt-sim-other")
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None  # the record never got this split back
+        self.pred_path.write_text(json.dumps(self.pred))
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # combined import
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(sib)])
+        self.assertEqual(self.attached, [])
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec2", "--from-record", str(self.pred_path)]), 0)
+        before = self.meta("rec2")
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # a later --add
+            rs.main(["assemble", "--add", "--run-id", "rec2", "--from-run", str(sib)])
+        self.assertEqual(self.meta("rec2")["hashes"], before["hashes"])
+        self.assertNotIn("klt-sim-other", self.attached)
+
+    def test_a_refusal_survives_a_combined_import_with_the_predecessor_and_a_replacement(self):
+        key = "trtol7/split-fs"
+        refusal = '{"error": {"code": "batch_no_capacity", "message": "no capacity"}}\n'
+        deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        refused = self.sibling("sib-refused", key, deck, request, refusal=refusal)
+        good = self.sibling("sib-good", key, deck, request, job="klt-sim-replacement")
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None  # the predecessor holds the split without a job
+        self.pred_path.write_text(json.dumps(self.pred))
+        target = self.build / "rec/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        # refused attempt alone (with the predecessor): the refusal is kept as the split's attempt, nothing attached for it
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(refused)]), 0)
+        self.assertEqual((target / "attempt1/klt.stderr").read_text(), refusal)
+        self.assertNotIn("klt-sim-replacement", self.attached)
+        # predecessor + refused attempt + successful replacement in one invocation: the refusal is kept AND the job is collected
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec3", "--from-record", str(self.pred_path), "--from-run", str(refused), "--from-run", str(good)]), 0)
+        t3 = self.build / "rec3/trtol7/split-fs/iq-total" / target.name
+        self.assertEqual((t3 / "attempt1/klt.stderr").read_text(), refusal)
+        self.assertIn("klt-sim-replacement", self.attached)
+        self.assertEqual(self.meta("rec3")["assembled"]["jobs"][key], "klt-sim-replacement")
+
     def test_committed_e12_record_yields_its_splits_with_the_hash_check(self):
         rec = json.loads((RECORDS / "20261219-212441-5ef33d12-solver-sensitivity.json").read_text())
         sources = rs._splits_from_record(rec, REPO / rec["links"]["netlist_snapshots"])
@@ -900,26 +981,29 @@ class AssembledRecovery(unittest.TestCase):
         self.assertEqual(real["corrections"], ["20261219-224000-5ef33d12-correction", "20261219-224001-5ef33d12-solver-sensitivity-correction"])
 
     def test_supersession_separates_recovered_moved_and_still_unknown_points(self):
-        ids = ["a", "b", "c", "d", "e"]
         old = {"a": pt("nonconverged", reason="no waveform retrieved: waveform_too_large"), "b": pt("ok", 2.0e-5), "c": pt("ok", 3.0e-5),
-               "d": pt("nonconverged", reason="NOT SUBMITTED / no report"), "e": pt("unsettled", 4.0e-5)}
+               "d": pt("nonconverged", reason="NOT SUBMITTED / no report"), "e": pt("unsettled", 4.0e-5),
+               "f": pt("ok", 2.0e-5), "g": pt("non-physical-branch", 0.0), "h": pt("unsettled", 5.0e-5)}
         new = {"a": pt("ok", 2.2e-5, graded_from="rawfile-stream"), "b": pt("ok", 2.0e-5), "c": pt("non-physical-branch", 3.03e-5),
-               "d": pt("nonconverged", reason="batch_no_capacity", klt_status=None), "e": pt("nonconverged", reason="simulation ended at 0.01 s")}
+               "d": pt("nonconverged", reason="batch_no_capacity", klt_status=None), "e": pt("nonconverged", reason="simulation ended at 0.01 s"),
+               "f": pt("ok", 1.9801e-5), "g": pt("ok", 1.0e-5), "h": pt("non-physical-branch", 2.0e-5)}
         (rs.HERE / "records").mkdir(parents=True)
         (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old}}))
         out = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": new}}, ["trtol7", "baseline"], 0.01)
         v = out["per_variant"]["trtol7"]
-        self.assertEqual({k: x for k, x in v.items() if k != "max_rel_diff"}, {"points": 5, "graded_before": 3, "graded_now": 3, "graded_in_both": 2})
-        self.assertAlmostEqual(v["max_rel_diff"], 0.01)
+        self.assertEqual({k: x for k, x in v.items() if k != "max_rel_diff"}, {"points": 8, "graded_before": 6, "graded_now": 6, "graded_in_both": 5})
+        self.assertAlmostEqual(v["max_rel_diff"], 1.0 / 99.01 + 0.0, places=4)  # f: |20 - 19.801| / min = 1.005 % (smaller current)
         self.assertEqual([x["id"] for x in out["recovered"]], ["a"])
-        self.assertEqual([(x["id"], x["from"], x["to"]) for x in out["verdict_changes"]], [("c", "ok", "non-physical-branch")])
+        self.assertEqual([(x["id"], x["from"], x["to"]) for x in out["verdict_changes"]], [("c", "ok", "non-physical-branch"), ("g", "non-physical-branch", "ok"), ("h", "unsettled", "non-physical-branch")])
         self.assertEqual([x["id"] for x in out["still_unknown"]], ["d"])
         self.assertEqual([x["id"] for x in out["no_longer_graded"]], ["e"])
-        self.assertEqual([x["id"] for x in out["beyond_tolerance"]], ["c"])
+        # the 1 % rule is for two physical `ok` currents with the smaller as denominator: f is beyond it; c, g (zero
+        # predecessor, no ZeroDivisionError) and h (unsettled -> non-physical) have no agreement verdict
+        self.assertEqual([x["id"] for x in out["beyond_tolerance"]], ["f"])
         self.assertIsNone(rs.supersession_fields(None, {"trtol7": {"points": new}}, ["trtol7"], 0.01))
         text = "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out}))
-        self.assertIn("| trtol7 | 5 | 3 | 3 | 2 | 1.00e-02 |", text)
-        self.assertIn("beyond the agreement rule: 1: `c` `trtol7` 1.00e-02", text)
+        self.assertIn("| trtol7 | 8 | 6 | 6 | 5 | 1.00e-02 |", text)
+        self.assertIn("beyond the agreement rule: 1: `f` `trtol7` 1.00e-02", text)
         self.assertIn("`a` `trtol7` -> ok 22.000 uA", text)
         self.assertIn("`c` `trtol7` ok -> non-physical-branch", text)
         self.assertIn("Still without a value (unknown, not a measured landing): 1: `d` `trtol7` (no report): batch_no_capacity", text)
