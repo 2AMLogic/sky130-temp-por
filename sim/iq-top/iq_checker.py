@@ -25,10 +25,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
+import sim_common  # noqa: E402
 from sim_common import load_wave, write_wave_fixture  # noqa: E402,F401  (shared hardened loader + fixture writer)
 
 SUBCELLS = {
@@ -38,6 +40,7 @@ SUBCELLS = {
     "temp_core": "i(v.xdut.vstemp)",
 }
 TOTAL_VEC = "i(bvdd)"  # supply current = -i(BVDD)
+ITOT_KEY = "<itot>"  # `grade`'s stats key for the derived total current; no saved vector can be named so
 FORCE_VEC = "i(vrst)"  # the forced bench only: current into the RESETn forcing source
 POR_RAW_VEC = "v(xdut.por_raw)"  # comparator decision; descriptive in natural reset
 
@@ -161,8 +164,52 @@ def onset(wave: dict, vf: float, cfg: dict, trailing_bad: list[str]) -> dict:
     }
 
 
-def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dict:
-    """Grade one point's waveform.  Returns a dict with ``status`` and the evidence."""
+class WStat:
+    """Streaming twin of ``wstats``: the same values, bit for bit, from samples fed in time order in O(1) memory."""
+
+    __slots__ = ("n", "t0", "tp", "yp", "area", "comp", "mn", "mx", "gap")
+
+    def __init__(self):
+        self.n, self.t0, self.tp, self.yp, self.area, self.comp, self.mn, self.mx, self.gap = 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+
+    def _sum(self, x: float) -> None:
+        """One term of the builtin ``sum`` of floats: Neumaier-compensated from CPython 3.12, plain before."""
+        if sys.version_info < (3, 12):
+            self.area += x
+            return
+        r = self.area + x
+        if not math.isfinite(r):
+            self.area = r
+            self.comp = 0.0
+            return
+        self.comp += ((self.area - r) + x) if abs(self.area) >= abs(x) else ((x - r) + self.area)
+        self.area = r
+
+    def add(self, t: float, y: float) -> None:
+        if self.n == 0:
+            self.t0, self.mn, self.mx, self.gap = t, y, y, None
+        else:
+            self._sum((t - self.tp) * (y + self.yp) / 2)  # `tmean`'s own terms, summed in the same order
+            self.mn, self.mx = min(self.mn, y), max(self.mx, y)
+            d = t - self.tp
+            self.gap = d if self.gap is None else max(self.gap, d)
+        self.n, self.tp, self.yp = self.n + 1, t, y
+
+    def result(self) -> dict | None:
+        if self.n < 3:
+            return None
+        area = self.area + self.comp if (sys.version_info >= (3, 12) and self.comp and math.isfinite(self.comp)) else self.area
+        return {"mean": area / (self.tp - self.t0), "min": self.mn, "max": self.mx, "n": self.n, "max_gap_s": self.gap}
+
+
+def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict, *, stats=None) -> dict:
+    """Grade one point's waveform.  Returns a dict with ``status`` and the evidence.
+
+    ``stats``, when given, is ``stats(key, which)`` -> the ``wstats`` result of that vector over the
+    trailing (``"tw"``) or previous (``"pw"``) window; ``key`` is the vector's name, ``ITOT_KEY`` for
+    the negated total supply current.  ``grade_raw`` passes the statistics it accumulated over the whole
+    stream, so ``wave`` need only carry the first points and the last point.
+    """
     m = cfg["measurement"]
     bad_input = validate_wave(wave)
     if bad_input:
@@ -178,9 +225,12 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
         return {"status": "nonconverged", "reason": f"simulation ended at {t[-1]:.6g} s, before the trailing window end {m['trail_window_s'][1]} s"}
     tw, pw = m["trail_window_s"], m["prev_window_s"]
     itot = [-x for x in wave[TOTAL_VEC]]
-    sub = {k: wave[v] for k, v in SUBCELLS.items()}
+    sub = {k: (v, wave[v]) for k, v in SUBCELLS.items()}
     out: dict = {"status": None, "reasons": []}
-    s_t, s_p = wstats(t, itot, tw), wstats(t, itot, pw)
+    def ws(key, y, which):
+        return stats(key, which) if stats is not None else wstats(t, y, tw if which == "tw" else pw)
+
+    s_t, s_p = ws(ITOT_KEY, itot, "tw"), ws(ITOT_KEY, itot, "pw")
     if s_t is None or s_p is None:
         return {"status": "nonconverged", "reason": "too few samples in the settling windows"}
     mean_t = s_t["mean"]
@@ -191,30 +241,30 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
     out["trail_samples"] = s_t["n"]
     out["trail_max_gap_s"] = s_t["max_gap_s"]
     attrib = {}
-    for k, y in sub.items():
-        st = wstats(t, y, tw)
+    for k, (vec, y) in sub.items():
+        st = ws(vec, y, "tw")
         attrib[k] = st["mean"] if st else float("nan")
     out["subcell_a"] = attrib
     out["subcell_sum_a"] = sum(attrib.values())
     out["sum_minus_direct_rel"] = (out["subcell_sum_a"] - mean_t) / abs(mean_t) if mean_t else float("inf")
-    vdd = wstats(t, wave["v(vdd)"], tw)
-    rst = wstats(t, wave["v(resetn)"], tw)
+    vdd = ws("v(vdd)", wave["v(vdd)"], "tw")
+    rst = ws("v(resetn)", wave["v(resetn)"], "tw")
     out["vdd_trail_v"] = vdd["mean"]
     out["resetn_trail_v"] = rst["mean"]
     out["resetn_trail_max_v"] = rst["max"]
     if state == FORCED:
-        f = wstats(t, wave[FORCE_VEC], tw)
+        f = ws(FORCE_VEC, wave[FORCE_VEC], "tw")
         out["contention_a"] = f["mean"]  # current the DUT pushes into the forcing source
         out["i_total_less_contention_a"] = mean_t - f["mean"]
     if POR_RAW_VEC in wave:  # descriptive: the comparator's own decision over the window
-        out["por_raw_trail_max_v"] = wstats(t, wave[POR_RAW_VEC], tw)["max"]
+        out["por_raw_trail_max_v"] = ws(POR_RAW_VEC, wave[POR_RAW_VEC], "tw")["max"]
     # ---- physicality (non-physical-branch signature)
     lo, hi = m["non_physical_branch"]["range_v"][0], vf + m["non_physical_branch"]["range_v"][1]
     bad = []
     bad_nodes = []
     for name, y in wave.items():
         if is_node(name):
-            st = wstats(t, y, tw)
+            st = ws(name, y, "tw")
             if st and (st["min"] < lo or st["max"] > hi):
                 bad.append(f"{name} in [{st['min']:.4g}, {st['max']:.4g}] V outside [{lo:.2f}, {hi:.2f}]")
                 bad_nodes.append(name)
@@ -246,6 +296,151 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
     out["unsettled_reasons"] = un
     out["status"] = "non-physical-branch" if bad else ("unsettled" if un else "ok")
     return out
+
+
+RAW_HEAD = 10  # first points kept for `grade`: `grade` refuses a waveform under 10 samples, so the reduced one must too
+RAW_TRACE_ROWS = 8192  # most window points the reduced trace keeps; the window STATISTICS are exact over every point
+
+
+def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | None = None) -> dict:
+    """Memory-bounded twin of ``grade(load_wave(json), ...)`` for a rawfile klt refused to convert.
+
+    klt converts ``waveform.raw`` to JSON fully in memory and, over ``options.waveform_max_bytes``,
+    skips the conversion and leaves the rawfile in place (issue #679: 15 E12 points).  This grades
+    that rawfile by streaming it once: every sample is parsed and validated (finite values,
+    strictly increasing time) exactly as ``load_wave`` + ``validate_wave`` would; the first
+    ``RAW_HEAD`` points and the last point are kept and graded by ``grade`` itself, with the
+    statistics of both settling windows (trapezoid mean, extremes, count, widest gap, of every
+    saved vector) accumulated while streaming, bit-identical to ``wstats`` over all the window
+    samples; so every status-bearing number is the one the JSON would have given in memory bounded
+    by ``RAW_TRACE_ROWS`` whatever the sample distribution.  The reduced trace holds the head, at
+    most ``RAW_TRACE_ROWS`` evenly strided points from ``prev_window_s[0]`` on, and the last point
+    (every window point when there are fewer).  ``onset`` reads the whole timeline, so it
+    is tracked while streaming (a second pass over the trailing-out-of-bounds nodes only).
+    The result is ``grade``'s, plus ``graded_from``, ``raw_points``, ``raw_variables``,
+    ``raw_bytes`` and ``raw_sha256``; ``reduced``, when a dict is given, receives the reduced
+    waveform ``grade`` saw.
+    """
+    m = cfg["measurement"]
+    pw = m["prev_window_s"]
+    lo, hi = m["non_physical_branch"]["range_v"][0], vf + m["non_physical_branch"]["range_v"][1]
+    names, declared = sim_common.raw_header(path)
+    nv = len(names)
+    if len(set(names)) != nv:  # the JSON twin merges same-named columns and refuses the ragged result; so does this
+        counts: dict[str, int] = {}
+        for nm in names:
+            counts[nm] = counts.get(nm, 0) + 1
+        t_len = counts.get("time", 1) * declared
+        why = next((f"invalid input: column {nm} has {c * declared} samples, time has {t_len}" for nm, c in counts.items() if c * declared != t_len),
+                   "invalid input: duplicate vector names")
+        return {"status": "nonconverged", "invalid_input": True, "reason": why, "graded_from": "rawfile-stream", "raw_points": declared,
+                "raw_variables": nv, "raw_bytes": path.stat().st_size, "raw_sha256": None}
+    hasher = hashlib.sha256()
+    head: list[list[float]] = []
+    window: list[list[float]] = []
+    stride, seen = 1, 0
+    tw = m["trail_window_s"]
+    acc_tw = {name: WStat() for name in names[1:]}
+    acc_pw = {}
+    itot_i = names.index(TOTAL_VEC) if TOTAL_VEC in names else None
+    if itot_i is not None:
+        acc_tw[ITOT_KEY], acc_pw[ITOT_KEY] = WStat(), WStat()
+    first: list[float] | None = None
+    last: list[float] | None = None
+    prev_t = None
+    npts = 0
+    bad = None
+    try:
+        for n, vals in sim_common.iter_raw_batches(path, hasher=hasher):
+            for k in range(n):
+                row = vals[k * nv:(k + 1) * nv]
+                t = row[0]
+                if prev_t is not None and not t > prev_t:
+                    bad = f"invalid input: time not strictly increasing at index {npts} ({prev_t!r} -> {t!r})"
+                    break
+                prev_t = t
+                npts += 1
+                last = row
+                if first is None:
+                    first = row
+                if tw[0] <= t <= tw[1]:
+                    for i in range(1, nv):
+                        acc_tw[names[i]].add(t, row[i])
+                    if itot_i is not None:
+                        acc_tw[ITOT_KEY].add(t, -row[itot_i])
+                if itot_i is not None and pw[0] <= t <= pw[1]:
+                    acc_pw[ITOT_KEY].add(t, -row[itot_i])
+                if npts <= RAW_HEAD:
+                    head.append(row)
+                elif t >= pw[0]:
+                    if seen % stride == 0:
+                        window.append(row)
+                        if len(window) > RAW_TRACE_ROWS:
+                            window, stride = window[::2], stride * 2
+                    seen += 1
+            if bad:
+                break
+    except ValueError as e:
+        if not str(e).startswith("invalid input:"):
+            raise  # a malformed rawfile is unreadable, the class `load_wave` raises for too
+        bad = str(e)      # a non-finite sample: `validate_wave`'s own verdict, kept verbatim
+    if not bad and npts != declared:  # the JSON would have carried exactly the points the engine wrote
+        raise ValueError(f"malformed rawfile: {npts} points read, No. Points declares {declared}")
+    prov = {"graded_from": "rawfile-stream", "raw_points": declared, "raw_variables": nv, "raw_bytes": path.stat().st_size,
+            "raw_sha256": None if bad else hasher.hexdigest()}
+    if bad:
+        return {"status": "nonconverged", "invalid_input": True, "reason": bad, **prov}
+    # The last point is always kept: `grade` reads the end of the timeline from it ("simulation ended at ..."),
+    # and the JSON path would have carried it.
+    rows = head + window
+    if last is not None and (not rows or rows[-1] is not last):
+        rows.append(last)
+    wave = {name: [r[i] for r in rows] for i, name in enumerate(names)}
+    if reduced is not None:  # the caller may thin this into the record's trace evidence
+        reduced.update(wave)
+    g = grade(wave, state, vf, cfg, stats=lambda key, which: (acc_tw if which == "tw" else acc_pw)[key].result())
+    g.update(prov)
+    if str(g.get("reason", "")).startswith("waveform missing/short (samples="):  # quote the file's points, not the reduced waveform's
+        g["reason"] = re.sub(r"^waveform missing/short \(samples=\d+", f"waveform missing/short (samples={npts}", g["reason"])
+    if "onset" not in g:
+        return g
+
+    def inside(v: float) -> bool:
+        return lo <= v <= hi
+
+    nodes = sorted(name for name in names if is_node(name))  # `onset`'s own node order
+    first_nodes = dict(zip(nodes, (first[names.index(name)] for name in nodes)))
+    out_of_bounds = [name for name in nodes if not inside(first_nodes[name])]
+    worst = max(out_of_bounds, key=lambda name: abs(first_nodes[name])) if out_of_bounds else None
+    trailing = list(g["onset"]["trailing_out_of_bounds"])
+    last_in = {name: None for name in trailing}
+    after = {name: None for name in trailing}
+    if trailing:
+        sel = [(name, names.index(name)) for name in trailing]  # `onset` iterates `trailing_bad` in this order
+        idx = [i for _, i in sel]
+        for n, vals in sim_common.iter_raw_batches(path, columns=idx, batch_points=4096):
+            for k in range(n):
+                base = k * (len(idx) + 1)
+                t = vals[base]
+                for ci, (name, _) in enumerate(sel, 1):
+                    v = vals[base + ci]
+                    if inside(v):
+                        last_in[name] = (t, v)
+                        after[name] = None
+                    elif last_in[name] is not None and after[name] is None:
+                        after[name] = (t, v)
+    exits = [{"node": name, "t_s": after[name][0], "v": after[name][1]} for name in trailing if after[name] is not None]
+    g["onset"] = {
+        "first_sample_s": first[0],
+        "first_sample_out_of_bounds": out_of_bounds,
+        "first_sample_worst": {"node": worst, "v": first_nodes[worst]} if worst else None,
+        "first_sample_supply_current_a": -first[names.index(TOTAL_VEC)],
+        "first_sample_sha256": hashlib.sha256(json.dumps([[nm, first_nodes[nm]] for nm in nodes], separators=(",", ":")).encode()).hexdigest(),
+        "trailing_out_of_bounds": trailing,
+        "never_inside_bounds": [name for name in trailing if last_in[name] is None],
+        "first_exit": min(exits, key=lambda e: e["t_s"]) if exits else None,
+    }
+    return g
 
 
 # --------------------------------------------------------------------------

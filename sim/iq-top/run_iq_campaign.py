@@ -458,7 +458,10 @@ def saved_voltage_nodes(deck: Path) -> set[str] | None:
     return nodes
 
 
-def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=()) -> dict:
+RAW_PROV = ("graded_from", "raw_points", "raw_variables", "raw_bytes", "raw_sha256")  # what grade_raw adds to grade()
+
+
+def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=(), raw_check=None) -> dict:
     rate = man["measurement"]["rate_v_per_s"]
     d = run_dir / state / sim_common.rate_tag(rate)
     req = {"state": state}
@@ -468,16 +471,42 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
     attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
     if attempts:
         req["failed_earlier_attempts"] = attempts
+        codes = sim_common.attempt_error_codes(d)  # the structured refusal code of each, so a replay keeps a confirmed refusal confirmed
+        if any(codes):
+            req["failed_earlier_attempt_codes"] = codes
     rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
     if rep is None:
+        # the client's own record of the submission (a timeout, an interrupted call) says why there is no report; a
+        # bare "NOT SUBMITTED" is only for a request nothing was ever attempted for
+        why = sim_common.request_failure(d, why)["outcome"]
         req["outcome"] = why
-        # A request that never reached the fleet leaves the pre-seeded "NOT SUBMITTED"
-        # per-point reason; one that was refused or failed after submission says so.
-        if why != sim_common.NOT_SUBMITTED:
+        code = sim_common.request_failure(d, "")["error_code"]  # klt's `error.code` (report.json, else klt.stderr); the outcome text alone never carries it
+        if code:
+            req["outcome_error_code"] = code
+        receipt = sim_common.launch_receipt(d)
+        if receipt and receipt["job_id"]:
+            req["job_id"] = receipt["job_id"]  # a known job whose report could not be collected keeps its id
+        # A request that never reached the fleet leaves the pre-seeded "NOT SUBMITTED" per-point reason.  Only an
+        # ESTABLISHED refusal (the fleet's own structured `batch_no_capacity`) says no corner ran.  Anything else
+        # without a report -- a client interrupted while waiting, a timeout, a job that exists but whose report could
+        # not be collected -- is inconclusive about whether any corner ran, so its points say exactly that.
+        if req.get("job_id") and why == sim_common.NOT_SUBMITTED:
+            # a receipt names a job but no report file exists at all (collection interrupted before it wrote one): the
+            # job is known, so the request is not "NOT SUBMITTED"; its current stays unknown and the record names the job
+            req["outcome"] = f"no report collected for job {req['job_id']} (receipt present, report file missing)"
+        if why != sim_common.NOT_SUBMITTED or req.get("job_id"):
+            if req.get("job_id"):
+                reason = f"report of job {req['job_id']} could not be collected (see request outcome); whether any corner ran is unknown"
+            elif sim_common._error_code(d) == "batch_no_capacity":
+                reason = "fleet refused/failed before any corner ran (see request outcome)"
+            else:
+                reason = "no report was collected for this request (see request outcome: the report is missing or its collection was interrupted); whether any corner ran is unknown"
             for pt in pts.values():
-                pt["reason"] = "fleet refused/failed before any corner ran (see request outcome)"
+                pt["reason"] = reason
         return {"requests": req, "points": pts}
     req.update(sim_common.fleet_job_fields(rep))
+    if sim_common.report_dict_interrupted(rep):
+        req["state"] = "interrupted"  # an interruption the corners report (no remote state) is the same event: the record must name it
     # Both PDK values this job's report carries, each under a key that says whose it is:
     # the stamp of the machine that RAN the corners (`sim_common.runner_pdk()`, the repo's
     # one reader of it) and, separately, the PDK the submitting CLIENT resolved for itself.
@@ -497,27 +526,101 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
                    "meas": {m["name"]: m.get("value") for m in c.get("measurements", [])},
                    "diagnostics": [f"{dg.get('severity')}/{dg.get('code')}: {scrub(dg.get('message', ''), run_dir)[:300]}" for dg in c.get("diagnostics", [])]})
         wp = Path(art["waveform"]) if art.get("waveform") else None
-        if wp is None or not wp.is_file():
+        rawp = Path(art["raw"]) if art.get("raw") else None
+        if wp is not None and wp.is_file():
+            try:
+                wave = qc.load_wave(wp)
+            except (ValueError, OSError, EOFError) as e:  # malformed/unreadable waveform: fail this point only
+                pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
+                continue
+            g = qc.grade(wave, state, c["supply_v"]["vset"], man)
+            if raw_check is not None and rawp is not None and rawp.is_file():
+                raw_check.append(rawfile_equivalence(rawp, state, c["supply_v"]["vset"], man, g, cid))  # evidence only: the JSON grade stands
+        elif rawp is not None and rawp.is_file():
+            # The runner kept its rawfile but delivered no JSON (klt skips the conversion of a rawfile over
+            # options.waveform_max_bytes): grade the rawfile itself, streamed with bounded memory (issue #679).
+            reduced: dict = {}
+            try:
+                g = grade_raw_cached(rawp, d.parent / "grade-cache", cid, state, c["supply_v"]["vset"], man)
+                reduced.update(g.pop("_reduced", {}))
+            except (ValueError, OSError, EOFError) as e:
+                # the attempt stays visible as a refused rawfile (graded_from + size), with its reason, never a grade
+                pt.update({"status": "nonconverged", "invalid_input": True, "graded_from": "rawfile-stream",
+                           "raw_bytes": rawp.stat().st_size, "reason": f"invalid input: waveform unreadable: {e}"})
+                continue
+            wave = reduced or None  # the first points and the settling windows at full resolution
+        else:
             pt.update({"status": "nonconverged", "reason": "no waveform retrieved: " + sim_common.classify_error(c, log_text)})
             continue
-        try:
-            wave = qc.load_wave(wp)
-        except (ValueError, OSError, EOFError) as e:  # malformed/unreadable waveform: fail this point only
-            pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
-            continue
-        g = qc.grade(wave, state, c["supply_v"]["vset"], man)
         pt.pop("reason", None)
         pt.update(g)
-        if saved_nodes is not None and wave.get("time") and not g.get("invalid_input"):
+        if saved_nodes is not None and wave and wave.get("time") and not g.get("invalid_input") and pt.get("graded_from") != "rawfile-stream":
             pt["initial_sample"] = qc.startup_observation(wave, man, initial_nodes, saved_nodes, pt["supply_v"])
         if g["status"] != "nonconverged":
             iq_meas = pt["meas"].get("iq_trail_neg")
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None
-        if not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
+        if not wave or not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
             continue
         keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)", qc.POR_RAW_VEC, "v(xdut.bias_ok)"]
         traces.setdefault(state, {})[cid] = thin_uniform(wave, [*keep, *initial_nodes])
     return {"requests": req, "points": pts}
+
+
+def grade_raw_cached(rawp: Path, cache_dir: Path, cid: str, state: str, vf: float, man: dict) -> dict:
+    """``iq_checker.grade_raw`` of ``rawp``, kept per rawfile under ``cache_dir`` once it has been streamed.
+
+    A multi-gigabyte rawfile takes minutes to grade, and a run directory is recorded more than once
+    (a second ``record`` after a late split was added).  The cache key is the rawfile's path, size and
+    content sha256 (never its mtime: a restore can preserve the timestamp of a different waveform), the
+    grading inputs (state, supply, the manifest) and the bytes of the two grading modules, so a
+    re-downloaded or replaced file, a changed manifest or a changed checker grades again.  Hashing the
+    bytes is a sequential read, far cheaper than streaming the waveform through the grader.  The returned dict
+    carries the reduced waveform under ``_reduced`` for the caller; nothing is cached for a rawfile
+    that could not be read.  A cache that cannot be read or written only costs a re-grade: the
+    grade is returned either way.
+    """
+    h = hashlib.sha256()
+    with rawp.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    key = {"path": str(rawp), "size": rawp.stat().st_size, "raw_sha256": h.hexdigest(), "state": state, "vf": vf,
+           "manifest_sha256": hashlib.sha256(json.dumps(man, sort_keys=True).encode()).hexdigest(),
+           "grader_sha256": [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (qc, sim_common)]}
+    cf = cache_dir / (cid.replace("/", "_") + ".json")  # corner ids carry the fleet's "p/t/v" spelling
+    try:  # the whole lookup, the existence test included: an inaccessible cache directory raises from is_file()
+        cached = json.loads(cf.read_text()) if cf.is_file() else None
+    except (ValueError, OSError):  # corrupt or unreadable cache: grade the rawfile again (a cache is never evidence)
+        cached = None
+    if isinstance(cached, dict) and cached.get("key") == key and isinstance(cached.get("grade"), dict):
+        return {**cached["grade"], "_reduced": cached["reduced"]}
+    reduced: dict = {}
+    g = qc.grade_raw(rawp, state, vf, man, reduced=reduced)
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cf.write_text(json.dumps({"key": key, "grade": g, "reduced": reduced}, default=float))
+    except OSError:  # e.g. ENOSPC: the grade is already computed; failing to cache it must not reject the waveform
+        try:
+            cf.unlink()  # never leave a truncated entry behind
+        except OSError:
+            pass
+    return {**g, "_reduced": reduced}
+
+
+def rawfile_equivalence(rawp: Path, state: str, vf: float, man: dict, g: dict, cid: str) -> dict:
+    """One corner that klt converted AND kept the rawfile for: is the rawfile-stream grade the JSON grade?
+
+    The live check of `iq_checker.grade_raw` on real runner output (issue #679): the whole grade dict
+    must be equal, `onset` included, except the provenance keys `grade_raw` adds.
+    """
+    try:
+        gr = qc.grade_raw(rawp, state, vf, man)
+    except (ValueError, OSError, EOFError) as e:
+        return {"id": cid, "equal": False, "error": f"rawfile unreadable: {e}", "status": g["status"]}
+    stripped = {k: v for k, v in gr.items() if k not in RAW_PROV}
+    i0, i1 = g.get("i_total_a"), gr.get("i_total_a")
+    return {"id": cid, "equal": stripped == g, "status": g["status"], "raw_status": gr.get("status"), "i_total_a": i0, "raw_i_total_a": i1,
+            "rel": (abs(i0 - i1) / abs(i0)) if i0 and i1 else None, "raw_sha256": gr.get("raw_sha256"), "raw_points": gr.get("raw_points"),
+            "differing_keys": sorted(k for k in set(stripped) | set(g) if stripped.get(k) != g.get(k)) if stripped != g else []}
 
 
 def stats(vals: list[float]):
