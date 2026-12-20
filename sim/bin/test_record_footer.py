@@ -69,6 +69,7 @@ import sim_common  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
 import run_early_assert as rea  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
+import run_glitch_solver as rgs  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
 import run_op_branch as rob  # noqa: E402
@@ -91,6 +92,7 @@ RENDERERS = {
     "sim/bias-core-op-branch/run_op_branch.py": rob.render_record,
     "sim/brownout-top/run_brownout_campaign.py": rb.render_md,
     "sim/glitch-top/run_glitch_campaign.py": rg.render_md,
+    "sim/glitch-top/run_glitch_solver.py": rgs.render_md,
     "sim/iq-top/run_iq_campaign.py": riq.render_md,
     "sim/iq-top/run_iq_sensitivity.py": ris.render_md,
     "sim/pnp-mismatch/run_pnp_mismatch.py": rpnp.render_record,
@@ -408,7 +410,7 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
 
     def renderer_sources(self) -> dict[str, str]:
         found = {name: path.read_text() for name, path in SOURCES.items()}
-        self.assertEqual(len(found), 12, "the table must name all twelve renderers")
+        self.assertEqual(len(found), 13, "the table must name all thirteen renderers")
         return found
 
     def runner_scripts(self) -> dict[str, str]:

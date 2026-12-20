@@ -4312,7 +4312,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         real_write = Path.write_text
 
         def write(p, text, *a, **k):
-            if p.name == "report.json":
+            if p.name.removesuffix(".tmp") == "report.json":  # `_write_atomic` writes `<name>.tmp` then renames
                 raise OSError(28, "No space left on device")
             return real_write(p, text, *a, **k)
 

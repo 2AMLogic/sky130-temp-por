@@ -33,7 +33,6 @@ Run: python3 -I sim/bin/test_deck_transport.py
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import re
@@ -49,11 +48,8 @@ REPO = BIN.parent.parent
 sys.path.insert(0, str(BIN))
 
 import sim_common  # noqa: E402
-from klt_fixture import FixtureSelectionTests, klt_first  # noqa: E402
-
-cr = sim_common.load_corner_run()
-PIN = cr.load_pin()
-PINNED = PIN["open_pdks_commit"]
+from klt_fixture import (FixtureSelectionTests, SharedHelperDefinitionsTests,  # noqa: E402
+                         klt_first, load, make_pdk)
 
 # The stub writes its argv to STUB_KLT_LOG and replays a canned report, so a test can
 # assert BOTH what was submitted (one request, never one per point) and what came back.
@@ -78,24 +74,9 @@ TRIPWIRE_KLT = BIN / "fixtures" / "deck-tripwire" / "klt"
 BEHIND_KLT = BIN / "fixtures" / "deck-tripwire-behind" / "klt"
 
 
-def load(path: Path, name: str):
-    """Import a `run_*.py` whose filename is not an identifier-friendly module name."""
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
 OP = load(REPO / "sim" / "bias-core-op-branch" / "run_op_branch.py", "run_op_branch_mod")
 PNP = load(REPO / "sim" / "pnp-mismatch" / "run_pnp_mismatch.py", "run_pnp_mismatch_mod")
 EA = load(REPO / "sim" / "por-bias-ok-early-assert" / "run_early_assert.py", "run_early_assert_mod")
-
-
-def make_pdk() -> "cr.Pdk":
-    root = Path("/nonexistent/pdk-root")
-    return cr.Pdk(pin=PIN, root=root, variant="sky130A", dir=root / "sky130A",
-                  installed_commit=PINNED, lib_file=root / "sky130A" / PIN["ngspice_lib"])
 
 
 def op_args(**kw) -> argparse.Namespace:
@@ -487,7 +468,7 @@ class SubmitWithStubbedKlt(unittest.TestCase):
     def test_a_receipt_write_failure_is_raised_unless_the_caller_keeps_the_answer(self):
         real = Path.write_text
         def failing(self, *a, **k):
-            if self.name == "report.json":
+            if self.name.removesuffix(".tmp") == "report.json":  # `_write_atomic` writes `<name>.tmp` then renames
                 raise OSError(28, "No space left on device")
             return real(self, *a, **k)
         with unittest.mock.patch.object(Path, "write_text", failing), self.assertRaises(OSError):
@@ -537,6 +518,7 @@ CAPACITY_WAIT_RUNNERS = {
     "por-bias-ok-early-assert/run_early_assert.py": [],
     "brownout-top/run_brownout_campaign.py": ["run"],
     "glitch-top/run_glitch_campaign.py": ["run"],
+    "glitch-top/run_glitch_solver.py": ["run"],
     "iq-top/run_iq_campaign.py": ["run"],
     "iq-top/run_iq_sensitivity.py": ["run"],
     "por-comparator-thresholds/run_thresholds_campaign.py": ["run"],

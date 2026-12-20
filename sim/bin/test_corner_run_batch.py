@@ -29,7 +29,7 @@ sys.path.insert(0, str(BIN))
 
 import sim_common  # noqa: E402
 import evidence_store  # noqa: E402
-from klt_fixture import FixtureSelectionTests, klt_first  # noqa: E402
+from klt_fixture import FixtureSelectionTests, SharedHelperDefinitionsTests, klt_first, make_pdk  # noqa: E402
 
 cr = sim_common.load_corner_run()
 
@@ -39,18 +39,6 @@ LOCAL_COMMIT = "e" * 40          # this host's own install, parked on a batch re
 EXPERIMENT = REPO / "sim" / "bias-core-smoke"
 
 STUB_KLT = BIN / "fixtures" / "corner-batch" / "klt"
-
-
-def make_pdk() -> "cr.Pdk":
-    root = Path("/nonexistent/pdk-root")
-    return cr.Pdk(
-        pin=PIN,
-        root=root,
-        variant="sky130A",
-        dir=root / "sky130A",
-        installed_commit=PINNED,
-        lib_file=root / "sky130A" / PIN["ngspice_lib"],
-    )
 
 
 class FixedDatetime(datetime):
