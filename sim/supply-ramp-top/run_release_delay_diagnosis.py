@@ -1221,6 +1221,8 @@ def cmd_correct(args) -> int:
     evidence_store.preflight_or_exit()
     man = sim_common.load_manifest(MANIFEST)
     d = block(man)
+    if args.supersedes not in (None, args.from_record):
+        raise SystemExit("--supersedes: a correction supersedes exactly the record it is made from (--from-record)")
     old = json.loads((HERE / "records" / f"{args.from_record}.json").read_text())
     arts = Path(args.artifacts)
     git_info = cr.git_state()
@@ -1299,7 +1301,7 @@ def main(argv):
     k = sub.add_parser("correct", help="append a corrected successor to a committed record from its JSON and its archived klt reports")
     k.add_argument("--from-record", required=True)
     k.add_argument("--artifacts", required=True, help="directory the record's artifact manifest was restored into (klt artifact get --all)")
-    k.add_argument("--author")
+    sim_common.add_record_args(k)
     a = ap.parse_args(argv)
     return {"matrix": cmd_matrix, "run": cmd_run, "record": cmd_record, "correct": cmd_correct}[a.cmd](a)
 
