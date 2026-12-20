@@ -999,6 +999,54 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(md.count("CROSS-BUILD: the two runs"), 1)
         self.assertIn("CROSS-BUILD solver comparison", md)
 
+    def _recompute(self, rec):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        rec["comparison"] = rd.compare(man, rec["cases"], rec["records"]["predecessor"], rec["records"]["successor"])
+        bv, bl = rd.branch_statement(man, rec["comparison"])
+        rec["branch"] = {"verdict": bv, "basis": bl}
+        return rd.render_md(rec)
+
+    def test_a_missing_comparison_or_missing_hash_is_not_called_a_build_change(self):
+        rec = self.record()
+        # no ng46 executed at all: no hash recorded for any ng46 case
+        for c in rec["cases"]:
+            if c["engine"] == "ng46":
+                c["engine_observed"] = {}
+                c["outcome"] = "NOT RUN"
+                c["check"] = None
+        md = self._recompute(rec)
+        self.assertIsNone(rec["comparison"]["solver"]["ng46"]["same_build"])
+        self.assertNotIn("CROSS-BUILD", md)
+        self.assertIn("comparison is unavailable", md)
+        # one missing hash with no recorded change: unknown identity, still not CROSS-BUILD
+        rec = self.record()
+        by = {c["id"]: c for c in rec["cases"]}
+        by["repeat__new__ng47__base"]["engine_observed"] = {}
+        by["solver__new__ng47__trtol7"]["engine_observed"] = {}
+        md = self._recompute(rec)
+        self.assertNotIn("CROSS-BUILD", md)
+        self.assertIn("identity unrecorded", md)
+
+    def test_the_delay_range_is_qualified_by_the_rows_that_supplied_it(self):
+        rec = self.record()
+        by = {c["id"]: c for c in rec["cases"]}
+        # one variant on another build that supplies no delay (no release): the other delays share one executable
+        victim = by["solver__new__ng47__trtol7"]
+        victim["engine_observed"]["binary_sha256"] = "34" * 32
+        victim["check"].update(release_delay_s=None)
+        victim["check"]["resetn"].update(t_release_s=None, n_release=0)
+        victim["outcome"] = "FAIL (no_release)"
+        md = self._recompute(rec)
+        s = rec["comparison"]["solver"]["ng47"]
+        self.assertIs(s["same_build"], False)  # the sweep still shows the build change
+        self.assertIn("CROSS-BUILD solver comparison", md)
+        self.assertEqual(len(s["delay_engine_build_sha256"]), 1)
+        self.assertNotIn("the spread mixes the solver setting with the build", md)
+        # a delay-supplying row on a second build does mix them
+        by["solver__new__ng47__reltol1e-4"]["engine_observed"]["binary_sha256"] = "56" * 32
+        md = self._recompute(rec)
+        self.assertIn("the spread mixes the solver setting with the build", md)
+
     def test_an_unreadable_waveform_loses_only_its_own_case(self):
         import tempfile
         from unittest import mock

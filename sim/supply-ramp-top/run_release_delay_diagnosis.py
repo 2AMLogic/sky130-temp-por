@@ -612,6 +612,29 @@ def same_build(a, b):
     return None if not x or not y else x == y
 
 
+def build_status(hashes, same):
+    """Classify a build comparison for prose: 'changed' only when recorded hashes establish it, 'same', 'unavailable' when no
+    executable was recorded for any member (no pair ran), 'unknown' when some identity is missing and no change is established."""
+    if same is False:
+        return "changed"
+    if same is True:
+        return "same"
+    return "unknown" if any(hashes) else "unavailable"
+
+
+def range_build_note(s):
+    """Build qualification of a delay range, derived only from the rows that supplied the delays (archived rows lack the field: no note)."""
+    if "delay_same_build" not in s:
+        return ""
+    st = build_status(s["delay_engine_build_sha256"], s["delay_same_build"])
+    if st == "changed":
+        return (f" [CROSS-BUILD: the rows that supplied these delays recorded more than one ngspice executable ({', '.join(h[:12] for h in s['delay_engine_build_sha256'])}); "
+                "the spread mixes the solver setting with the build]")
+    if st == "unknown":
+        return " [build identity unrecorded for at least one row that supplied these delays; the spread cannot be attributed to the solver setting alone]"
+    return ""
+
+
 def released(c) -> bool:
     """RESETn released per the checker's Schmitt crossing count (a midpoint delay alone is not a confirmed release)."""
     return bool(c) and (((c.get("check") or {}).get("resetn") or {}).get("n_release") or 0) >= 1
@@ -985,7 +1008,10 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             r["engine_build_sha256"] = build_sha(by.get(r["case"]))
         shas = [r["engine_build_sha256"] for r in rows.values() if r["measured"]]
         sol[eng] = {"engine_build_sha256": sorted({h for h in shas if h}),
-                    "same_build": None if not shas or not all(shas) else len(set(shas)) == 1,  # True = one executable ran every graded variant; False = the executable also changed across variants; None = not established
+                    "same_build": False if len({h for h in shas if h}) > 1 else None if not shas or not all(shas) else True,  # True = one executable ran every graded variant; False = recorded hashes show the executable changed across variants (even if another is unrecorded); None = not established
+                    "delay_engine_build_sha256": sorted({r["engine_build_sha256"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None and r["engine_build_sha256"]}),
+                    "delay_same_build": (lambda ds: False if len({h for h in ds if h}) > 1 else None if not ds or not all(ds) else True)(
+                        [r["engine_build_sha256"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None]),  # same question, asked only of the rows that supplied the delay range
                     "variants": rows, "n_graded": sum(1 for r in rows.values() if r["measured"]),
                     "n_no_release": sum(1 for r in rows.values() if r["measured"] and r["released"] is False),
                     "n_release_unknown": sum(1 for r in rows.values() if r["measured"] and r["released"] is None),
@@ -1118,8 +1144,7 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
             bits.append(f"{nunk} run(s) of unknown physicality (partial coverage)")
         if s["spread_ms"]:
             bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s.get('n_with_delay', s['n_released'])} released run(s){' with a delay' if s.get('n_with_delay', s['n_released']) != s['n_released'] else ''} (max/min x{und(s['max_over_min'], '.4f')})"
-                        + (f" [CROSS-BUILD: the graded variants did not all record one ngspice executable ({', '.join(h[:12] for h in s['engine_build_sha256']) or 'unrecorded'}); "
-                           "the spread mixes the solver setting with the build]" if "same_build" in s and s["same_build"] is not True else ""))
+                        + range_build_note(s))
         lines.append(f"under ngspice {eng[2:]}: " + ", ".join(bits))
     if pb["n"] == 0:
         ph = cmp["physicality"]
@@ -1455,9 +1480,16 @@ def render_md(rec):
             continue
         how = "BIT-IDENTICAL" if wi.get("identical") else "differ" if wi else "not compared (no graded waveform pair)"
         xb = ""
-        if "same_build" in v and v["same_build"] is not True:  # archived records predate the field and keep their committed wording
-            xb = (" [CROSS-BUILD: the two runs did not both record the same ngspice executable (" + " / ".join(str(h)[:12] if h else "unrecorded" for h in v["engine_build_sha256"])
-                  + "); this is not a repeat of the same inputs on one build]")
+        if "same_build" in v:  # archived records predate the field and keep their committed wording
+            st = build_status(v["engine_build_sha256"], v["same_build"])
+            if st == "changed":
+                xb = (" [CROSS-BUILD: the two runs recorded different ngspice executables (" + " / ".join(str(h)[:12] if h else "unrecorded" for h in v["engine_build_sha256"])
+                      + "); this is not a repeat of the same inputs on one build]")
+            elif st == "unknown":
+                xb = (" [build identity unrecorded for at least one run (" + " / ".join(str(h)[:12] if h else "unrecorded" for h in v["engine_build_sha256"])
+                      + "); whether the executable changed between the runs is not established]")
+            elif st == "unavailable":
+                xb = " [no ngspice executable recorded for either run: the build comparison is unavailable]"
         L.append(f"- {k.replace('__', ' / ')}: second run {ms(v['release_delay_s'], '.6f')} ms, {xr(v['ratio_vs_first_run'], '.9f')} the first run ({pct(v['rel_vs_first_run'])} relative difference); waveforms {how}{xb}")
     L += ["", "## Solver sensitivity (new pin)", "",
           "| variant | ng46 delay (ms) | ng46 physical | ng47 delay (ms) | ng47 physical | ng47 / ng46 |", "|---|---:|---|---:|---|---:|"]
@@ -1485,9 +1517,16 @@ def render_md(rec):
             return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if rel(r) is False else " (release unconfirmed)" if rel(r) is None else "")
         L.append(f"| {v} | {cell(a)} | {ph(a)} | {cell(b)} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
     for e, sv in sorted(cmp["solver"].items()):
-        if "same_build" in sv and sv["same_build"] is not True:  # archived records predate the field and keep their committed wording
-            L.append(f"- ngspice {e[2:]}: CROSS-BUILD solver comparison: the graded variants did not all record one ngspice executable "
-                     f"({', '.join(h[:12] for h in sv['engine_build_sha256']) or 'unrecorded'}), so differences between variants mix the solver setting with the build")
+        if "same_build" in sv:  # archived records predate the field and keep their committed wording
+            st = build_status(sv["engine_build_sha256"], sv["same_build"])
+            if st == "changed":
+                L.append(f"- ngspice {e[2:]}: CROSS-BUILD solver comparison: the graded variants recorded more than one ngspice executable "
+                         f"({', '.join(h[:12] for h in sv['engine_build_sha256'])}), so differences between variants mix the solver setting with the build")
+            elif st == "unknown":
+                L.append(f"- ngspice {e[2:]}: solver comparison build identity unrecorded for at least one graded variant "
+                         f"(recorded: {', '.join(h[:12] for h in sv['engine_build_sha256'])}); whether the executable changed across variants is not established")
+            elif st == "unavailable":
+                L.append(f"- ngspice {e[2:]}: no graded run under this engine, so the solver build comparison is unavailable")
     div = cmp.get("engine_divergence")
     if div:
         tg, fd, (la, lb) = div["time_grid"], div["first_node_divergence"], div["labels"]
