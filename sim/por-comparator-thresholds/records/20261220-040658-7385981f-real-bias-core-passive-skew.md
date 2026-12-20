@@ -18,14 +18,14 @@
 
 ## Measurement definitions (this campaign; none is a ratified bound)
 - **VPOR-up / VPOR-down**: interpolated VDD at which POR_RAW crosses 0.5*VDD (POR_RAW high = above half the instantaneous supply) during the UP / DOWN segment; segments split at the VDD maximum; state evaluated only for VDD >= 1.0 V
+- **binding corner**: the process/temperature point that sets the minimum or maximum of each metric over the corners with a clean, rate-consistent result
+- **edge extraction**: VDD sample step <= 10 mV around an edge, linear interpolation inside the bracket; POR_RAW state evaluated for VDD >= 1 V only
 - **hysteresis**: VPOR-up - VPOR-down at the same process/temperature
 - **no transition**: a segment in which POR_RAW does not change state is reported as no_transition (with the state it stayed in), not omitted; hysteresis is then NO_RESULT
-- **resolution**: an edge is accepted only if the two samples bracketing it differ by <= 10 mV of VDD; otherwise UNRESOLVED
 - **quasi-static guard**: VPOR-up and VPOR-down at the primary rate must agree with the half-rate sweep within 10 mV (stated tolerance, chosen for this campaign, not ratified); otherwise the corner is reported RATE-DEPENDENT and excluded from the binding-corner table
-- **binding corner**: the process/temperature point that sets the minimum or maximum of each metric over the corners with a clean, rate-consistent result
-- **sweep**: V(VDD) = min(peak, rate*t, max(0, 2*peak - rate*t)): UP from a physical 0 V start at +rate V/s to the 3.63 V peak (the DR-001 high rail), then DOWN at -rate V/s to 0 V. Total sweep time 2*peak/rate is derived from the rate, never a fixed duration (gf180 DR-021 confound). VDD is the swept variable, so there is no separate supply axis; the klt corners.supply_v axis carries only the single sweep-peak value. Maximum time step 20 us = 2 mV of VDD at 100 V/s (1 mV at the 50 V/s half-rate guard).
 - **rates**: dVDD/dt is constant and derived from the rate; each rate gets one klt request covering all 15 process x temperature points.
-- **edge extraction**: VDD sample step <= 10 mV around an edge, linear interpolation inside the bracket; POR_RAW state evaluated for VDD >= 1 V only
+- **resolution**: an edge is accepted only if the two samples bracketing it differ by <= 10 mV of VDD; otherwise UNRESOLVED
+- **sweep**: V(VDD) = min(peak, rate*t, max(0, 2*peak - rate*t)): UP from a physical 0 V start at +rate V/s to the 3.63 V peak (the DR-001 high rail), then DOWN at -rate V/s to 0 V. Total sweep time 2*peak/rate is derived from the rate, never a fixed duration (gf180 DR-021 confound). VDD is the swept variable, so there is no separate supply axis; the klt corners.supply_v axis carries only the single sweep-peak value. Maximum time step 20 us = 2 mV of VDD at 100 V/s (1 mV at the 50 V/s half-rate guard).
 
 ## Fleet submissions
 | rate (V/s) | tstop (ms) | outcome | job id | runner klt | state | submitted at commit | refused earlier attempts |
@@ -70,7 +70,7 @@ Margin vs the DR-001 low rail (2.97 V): VPOR-up,max = 2.7110 V (hh_27c) -> margi
 - **Definitions and tolerances**: held -- every measurement-definition text (which states the 10 mV edge-resolution and half-rate-guard tolerances) equals the predecessor's, and the same extractor and grading code graded both records.
 - **Provenance, open_pdks**: client-resolved pin `c6d73a35f524070e85faff4a6a9eef49553ebc2b` -> `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`; this record's runners: The fleet runners that executed the grid reported PDK `open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (verdict: matches sim/pdk.json pin).
 - **Provenance, tools**: changed -- fleet_ngspice `ngspice-46` -> `ngspice-47`; fleet_runner_klt `0.5.0` -> `0.10.0`; klt_client `klt 0.7.0+g4cbdfa769875` -> `klt 0.10.8.dev231+g8dc62a87db67`.
-- **Provenance, model library**: the model library file (`sky130.lib.spice`) the two submitting clients resolved is byte-identical (sha256 `48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84` in both records' klt reports); this record's runners' library sha256 equals the client's (klt's `models_lib_comparison` per request is in the `.json` twin). The per-device include files carry no hash in either report: for them the reproduction below is the evidence.
+- **Provenance, model library**: the model library file (`sky130.lib.spice`) the two submitting clients resolved is byte-identical (sha256 `48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84` in both records' klt reports); every job's runner library sha256 equals its client's (klt's `models_lib_comparison` per request is in the `.json` twin). The per-device include files carry no hash in either report: for them the reproduction below is the evidence.
 - **Predecessor's own fleet PDK**: The fleet runners that executed the grid reported no PDK stamp (verdict: no open_pdks commit reported, so not compared with sim/pdk.json pin), derived from the per-job reports committed under `sim/por-comparator-thresholds/corners/20261009-062845-bf30f6c-real-bias-core-passive-skew/`.
 
 ### Per-corner old / new (primary rate 100 V/s; delta = successor - predecessor, mV)
@@ -84,10 +84,10 @@ Margin vs the DR-001 low rail (2.97 V): VPOR-up,max = 2.7110 V (hh_27c) -> margi
 | hh_125c | 2.7050 | 2.7050 | +0.00 | 2.5512 | 2.5512 | +0.00 | 153.8 | 153.8 | +0.00 | consistent | consistent | OK | OK |
 
 ### Deltas, verdicts and tolerance
-- **Largest absolute delta** (over corners with a value in both records): VPOR-up 0.00 mV at ll_-40c, VPOR-down 0.11 mV at hh_-40c, hysteresis 0.11 mV at hh_-40c.
+- **Largest absolute delta** (over the corner-and-rate points with a value in both records): VPOR-up 0.00 mV at ll_-40c (50 V/s), VPOR-down 0.11 mV at hh_-40c (100 V/s), hysteresis 0.11 mV at hh_-40c (100 V/s).
 - **Status changes**: none -- every corner carries the predecessor's status.
 - **Half-rate guard grade changes**: none.
-- **Against the campaign's stated tolerance** (10 mV, the half-rate guard's -- the one tolerance this campaign states, quoted here as the reference scale of the cross-PDK delta, not a ratified VPOR window): **none** -- no corner's old-to-new delta of VPOR-up, VPOR-down or hysteresis exceeds it.
+- **Against the campaign's stated tolerance** (10 mV, the half-rate guard's -- the one tolerance this campaign states, quoted here as the reference scale of the cross-PDK delta, not a ratified VPOR window): **none** -- no (corner, rate) point's old-to-new delta of VPOR-up, VPOR-down or hysteresis, at either swept rate, exceeds it.
 
 ### Binding corners and low-rail margin, old / new
 Clean, rate-consistent corners: 6 of 6 (predecessor) -> 6 of 6 (successor).
@@ -108,16 +108,16 @@ Margin vs the DR-001 low rail (2.97 V): +259 mV (hh_27c) -> +259 mV (hh_27c), de
 - The ideal-bias variant uses a constant 1 uA IBIAS and a 1.25 V VREF at every corner; real bias_core spread is only shown by the separately-reported real-bias-core variant.
 
 ## Links
-- testbench: `sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds_realbias.sch`
-- manifest: `sim/por-comparator-thresholds/experiment.json`
-- driver: `sim/por-comparator-thresholds/run_thresholds_campaign.py`
-- extractor: `sim/por-comparator-thresholds/threshold_extractor.py`
-- netlist_snapshots: `sim/por-comparator-thresholds/netlist-snapshots/20261220-040658-7385981f-real-bias-core-passive-skew/`
+- archived_netlist: `sim/por-comparator-thresholds/netlist-snapshots/20261009-062845-bf30f6c-real-bias-core-passive-skew/`
 - artifact_manifest: `manifests/artifacts/por-comparator-thresholds-20261220-040658-7385981f-real-bias-core-passive-skew.manifest.json`
 - artifact_summary: `manifests/artifacts/por-comparator-thresholds-20261220-040658-7385981f-real-bias-core-passive-skew.summary.md`
+- driver: `sim/por-comparator-thresholds/run_thresholds_campaign.py`
+- extractor: `sim/por-comparator-thresholds/threshold_extractor.py`
 - json: `sim/por-comparator-thresholds/records/20261220-040658-7385981f-real-bias-core-passive-skew.json`
+- manifest: `sim/por-comparator-thresholds/experiment.json`
+- netlist_snapshots: `sim/por-comparator-thresholds/netlist-snapshots/20261220-040658-7385981f-real-bias-core-passive-skew/`
 - record: `sim/por-comparator-thresholds/records/20261220-040658-7385981f-real-bias-core-passive-skew.md`
-- archived_netlist: `sim/por-comparator-thresholds/netlist-snapshots/20261009-062845-bf30f6c-real-bias-core-passive-skew/`
+- testbench: `sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds_realbias.sch`
 - **Timestamp / author**: 2026-12-20T04:06:58Z, loom-fleet-dispatch
 - **Supersedes**: 20261009-062845-bf30f6c-real-bias-core-passive-skew
 
