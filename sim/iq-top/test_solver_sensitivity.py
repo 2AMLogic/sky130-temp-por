@@ -1471,6 +1471,59 @@ class AssembledRecovery(unittest.TestCase):
         md = rs.recovery_lines({"assembled": self.meta("to")["assembled"]})
         self.assertTrue(any("`klt-sim-trtol7-fs`" in l and "TimeoutExpired" in l for l in md))
 
+    def exit1_attach(self, calls=None):
+        """The real attach, its klt subprocess exiting 1 with empty stdout and a diagnostic on stderr."""
+        def run(cmd, *a, **kw):
+            if calls is not None:
+                calls.append(cmd[cmd.index("--attach") + 1])
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="attach failed: job vanished")
+        return patch.object(rs.sim_common, "attach_submitted", new=REAL_ATTACH), patch.object(rs.sim_common.subprocess, "run", side_effect=run)
+
+    def test_a_failed_collection_keeps_its_job_and_a_failed_replacement_does_not_inherit_it(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        req, _, _, _ = self.fs_state("fx")
+        self.assertEqual(req["job_id"], "klt-sim-trtol7-fs")  # first failure: the job is the receipt's, not lost
+        # a replacement job B whose collection fails the same way
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        deck = "* deck trtol7\n"
+        request = (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        sib = self.sibling("sib-b", key, deck, request, job="klt-sim-replacement-b")
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs]), 0)
+        d = self.build / "fx" / key / "iq-total" / tag
+        req, _, _, _ = self.fs_state("fx")
+        self.assertEqual(req["job_id"], "klt-sim-replacement-b")
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-replacement-b")
+        self.assertTrue(any(json.loads((ad / "job.json").read_text())["job_id"] == "klt-sim-trtol7-fs"
+                            for ad in d.glob("attempt*") if (ad / "job.json").is_file()))  # A's receipt travelled with A's attempt
+
+    def test_replaying_a_failed_collection_recovers_its_job_and_retries_it(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        for failure in ("exit1", "timeout"):
+            if failure == "exit1":
+                a, b = self.exit1_attach()
+            else:
+                a, b = patch.object(rs.sim_common, "attach_submitted", new=REAL_ATTACH), patch.object(
+                    rs.sim_common.subprocess, "run", side_effect=subprocess.TimeoutExpired("klt", 4 * 3600))
+            with a, b:
+                self.assertEqual(rs.main(["assemble", "--run-id", f"src-{failure}", "--from-record", str(self.pred_path), *fs]), 0)
+            self.attached.clear()
+            self.assertEqual(rs.main(["assemble", "--run-id", f"re-{failure}", "--from-run", str(self.build / f"src-{failure}"), *fs]), 0, failure)
+            self.assertEqual(self.attached, ["klt-sim-trtol7-fs"], failure)  # the known job is collected again
+            self.assertEqual(self.meta(f"re-{failure}")["assembled"]["jobs"][key], "klt-sim-trtol7-fs", failure)
+            tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+            history = rs.sim_common.attempt_messages(self.build / f"re-{failure}" / key / "iq-total" / tag, self.build / f"re-{failure}", self.root, cap=10**6)
+            self.assertTrue(any("attach failed: job vanished" in m or "TimeoutExpired" in m for m in history), (failure, history))
+            self.assertFalse(any(rs.sim_common.NOT_SUBMITTED in m for m in history), failure)
+
     def test_refusal_order_survives_an_incremental_import_of_an_advancing_sibling(self):
         key, tag, deck, request = self.order_fixture()
         sib = self.sibling("sib-adv", key, deck, request, refusal=self.refusal_text("refusal A"))

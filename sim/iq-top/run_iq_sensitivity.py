@@ -1965,10 +1965,16 @@ def _import_ident(key: str, src: str, files: dict[str, str]) -> str:
     return f"{key}|{src}|{sha256(files.get('klt.stderr', '') + chr(0) + files.get('report.json', ''))}"
 
 
-def _archive_current(d: Path) -> None:
-    """Archive the split's current report/stderr as the next ``attemptN/``, carrying the import identity it was written with."""
+def _archive_current(d: Path, job_id: str | None = None) -> None:
+    """Archive the split's current report/stderr as the next ``attemptN/``, carrying the import identity it was written with.
+
+    With ``job_id`` (the job about to be collected) a launch receipt (``job.json``) naming a DIFFERENT job is the
+    superseded attempt's own: it moves into that attempt with its report, so the replacement never inherits it."""
     mark = d / CURRENT_MARK
     names = [n for n in ("report.json", "klt.stderr") if (d / n).is_file()]
+    old_receipt = sim_common.launch_receipt(d) if job_id else None
+    if old_receipt and old_receipt["job_id"] and old_receipt["job_id"] != job_id:
+        names.append("job.json")
     if names:
         ad = sim_common._next_attempt(d)
         tmp = d / f".import-{ad.name}"
@@ -2002,12 +2008,20 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
         # outcome, kept as such until a replacement arrives
         attempts = _source_attempts(d)
         files = {n: (d / n).read_text() for n in ("report.json", "klt.stderr") if (d / n).is_file()}
-        refused = bool(files) and not (rep and remote.get("job_id"))  # a refusal is the output of a split that never got a job; a collected job's is its log
+        collected = bool(rep and remote.get("job_id"))  # a collected job's report is its log, not an outcome of this split
+        # The job a split was given outlives a failed collection: a collected report names it, else the launch receipt
+        # the run kept, else the job map of an assembled run.  A split with none never got a job.
+        job_id = remote.get("job_id") if rep else None
+        if not job_id:
+            job_id = (sim_common.launch_receipt(d) or {}).get("job_id") or ((meta.get("assembled") or {}).get("jobs") or {}).get(key)
+        # a refusal is the output of a split that never got a job; a failed collection of a known job is kept as history
+        # (its diagnostic), and the job is collected again -- the corners stay unknown until a gradeable artifact arrives
+        keep_final = bool(files) and not collected
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes,
-                    "job_id": remote.get("job_id") if rep else None,
-                    "submitted_utc": _split_submitted_utc(meta, key, process) if rep and remote.get("job_id") else None,
+                    "job_id": job_id,
+                    "submitted_utc": _split_submitted_utc(meta, key, process) if job_id else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
-                    "finals": [{"files": files, "src": str(run_dir.resolve())}] if refused else [],
+                    "finals": [{"files": files, "src": str(run_dir.resolve())}] if keep_final else [],
                     "attempts": attempts, "attempt_src": [str(run_dir.resolve())] * len(attempts)})
     return out
 
@@ -2065,7 +2079,7 @@ def cmd_assemble(args) -> int:
         if old is None:
             merged[s["key"]] = dict(s)
             continue
-        if s["job_id"] and old["job_id"]:
+        if s["job_id"] and old["job_id"] and s["job_id"] != old["job_id"]:
             raise SystemExit(f"split {s['key']} appears in two sources, both with a job")
         base, other = (s, old) if (s["job_id"] and not old["job_id"]) else (old, s)
         out = dict(base)
@@ -2203,7 +2217,9 @@ def cmd_assemble(args) -> int:
             (tmp / IMPORT_MARK).write_text(ident)
             tmp.rename(ad)
         if s["job_id"]:
-            _archive_current(d)  # an outcome this import left standing is replaced by the job: history, once (attach archives any other)
+            _archive_current(d, s["job_id"])  # an outcome this import left standing is replaced by the job: history, once (attach archives any other)
+            if not (sim_common.launch_receipt(d) or {}).get("job_id"):
+                (d / "job.json").write_text(json.dumps({"job_id": s["job_id"]}))  # the current job's receipt, before any collection can fail
             try:
                 return sim_common.attach_submitted(d, s["job_id"])
             except Exception as err:  # noqa: BLE001 -- the job is known: keep its id and the collection error as the split's outcome
