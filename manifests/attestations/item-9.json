@@ -297,7 +297,7 @@
         "role": "testbench",
         "path": "sim/temp-core-startup-solver/run_solver_sweep.py",
         "passed": true,
-        "content_hash": "sha256:db1f57a4522899151422dbb56d572863fb7d873c8536c1d3368e3f3797220c56"
+        "content_hash": "sha256:b1049a129bd6d780c3942feb24596987bcefeb8926f14981b7d17622bc247afa"
       },
       {
         "check": "present",
