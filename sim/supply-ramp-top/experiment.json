@@ -187,7 +187,7 @@
       },
       "ng47": {
         "engine_version": "47",
-        "role": "the successor record's fleet engine major (the batch image's IHP artifact, ngspice-47p1, the same build the dispatch workers carry)"
+        "role": "the successor record's fleet engine major (the batch image's IHP artifact, ngspice-47p1; the dispatch workers carry this major, but a locally run ng47 is a different executable build than the fleet's -- each case's observed binary hash, not this description, says which ran)"
       }
     },
     "solver_variants": {

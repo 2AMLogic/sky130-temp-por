@@ -602,6 +602,16 @@ def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | No
     return None
 
 
+def build_sha(c):
+    return ((c or {}).get("engine_observed") or {}).get("binary_sha256")
+
+
+def same_build(a, b):
+    """True when both cases record the same ngspice binary hash, False when they record different ones, None when either is missing."""
+    x, y = build_sha(a), build_sha(b)
+    return None if not x or not y else x == y
+
+
 def released(c) -> bool:
     """RESETn released per the checker's Schmitt crossing count (a midpoint delay alone is not a confirmed release)."""
     return bool(c) and (((c.get("check") or {}).get("resetn") or {}).get("n_release") or 0) >= 1
@@ -655,6 +665,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         res["ramp_slope_evidenced"] = ramp_slope_evidenced(w, pt["supply_v"], pt["rate_v_per_s"])
         res["ramp_ok"] = bool(res["ramp_ok"]) and res["ramp_slope_evidenced"]
     rec["check"], rec["outcome"] = res, res["verdict"]
+    rec["checker_outcome"] = res["verdict"]  # the checker's own verdict, kept for audit; the published outcome below is derived from the evidence
     rec["n_nodes"] = len(w) - 1
     tstep, tstop, tstart = requested_window(man)
     rec["coverage_problems"] = coverage_problems(w, tstop, tstart, tstep)
@@ -671,8 +682,14 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         rec["end_state"] = {k: w[k][-1] for k in END_NODES if k in w}
         rec["_wave"] = w
         if res["release_delay_s"] is None:
-            none = "no RESETn release observed (window not fully covered: release status unknown)" if rec["release_window_unknown"] else "no RESETn release in the window"
+            none = "no RESETn release in the window"
             rec["outcome"] = f"{res['verdict']} ({', '.join(res.get('transition_fail_codes') or [none])})"
+            if rec["release_window_unknown"]:  # a zero count over an uncovered window is not a no-release finding: do not publish the checker's code as one
+                rec["outcome"] = (f"UNRESOLVED (no RESETn release observed; release status unknown: {rec['release_window_unknown']}; "
+                                  f"checker: {res['verdict']})")
+    if "ramp_ok" in res and not res["ramp_ok"]:  # ramp not evidenced at the requested rate: excluded from comparison, so the case does not read PASS/FAIL
+        why = "no mid-edge sample establishes the slope" if res.get("ramp_ok_checker") else "ramp error beyond the checker's tolerance"
+        rec["outcome"] = f"EXCLUDED (supply ramp not evidenced at the requested rate: {why}; checker: {res['verdict']})"
     if write and "resetn" in res:
         rc.write_trace(stage_dir / f"{case['id']}.trace.csv.gz", rc.compress(w))
     return rec
@@ -905,6 +922,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                                   "ratio_new_over_old": mult(b["release_delay_s"], a["release_delay_s"]),
                                   "waveform": waveform_identity(wave(ca), wave(cb)) if (wave(ca) and wave(cb)) else None,
                                   "identity_problems": unverified(ca, cb),
+                                  "engine_build_sha256": [build_sha(ca), build_sha(cb)],
+                                  "same_build": same_build(ca, cb),  # True = one executable ran both pins (a pin-only pair); False = the executable also changed; None = not established
                                   "waveform_order": [a["case"], b["case"]]}
     out["engine_effect"] = {}
     for pdk in d["pdks"]:
@@ -1030,6 +1049,12 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
     if missing:
         return "unresolved", (f"reproduction cell(s) {', '.join(missing)} returned no graded release_delay_s (no waveform, no RESETn release, or a trace that does not cover the start of the window), so the "
                               f"{'/'.join(d['engines'])} x {'/'.join(d['pdks'])} comparison is incomplete: the exact missing comparison is each named cell against both records")
+    mixed = [e for e, r in cmp["pdk_effect"].items() if r.get("same_build") is not True]
+    if mixed:  # a pin-vs-pin ratio only isolates the pin when one executable ran both; otherwise pin and binary change together
+        return "unresolved", ("mixed-build comparison: under " + ", ".join(f"ngspice {e[2:]}" for e in mixed) + " the old-pin and new-pin cells did not both run the same ngspice executable "
+                              "(recorded binary hashes " + "; ".join(f"{e[2:]}: {'/'.join(str(h)[:12] if h else 'unrecorded' for h in cmp['pdk_effect'][e]['engine_build_sha256'])}" for e in mixed)
+                              + "), so the pin ratio changes pin and executable together and supports neither a pin-only nor an engine-only statement; "
+                              "a same-build pair (or a documented control establishing equivalence for the point) is needed")
     pdk_ok = all(r["rel_new_over_old"] is not None and r["rel_new_over_old"] <= tol for r in cmp["pdk_effect"].values())
     pred_ok = all(r["matches_predecessor"] for k, r in rep.items() if k.endswith("__ng46"))
     succ_ok = all(r["matches_successor"] for k, r in rep.items() if k.endswith("__ng47"))

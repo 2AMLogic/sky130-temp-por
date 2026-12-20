@@ -11,6 +11,7 @@ import hashlib
 import json
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -38,6 +39,7 @@ def cases_from(man, delays, physical=None):
         rec = dict(c)
         rec["check"] = None if d is None else check(d, physical=(physical or {}).get(c["id"], False))
         rec["report_loaded"] = d is not None
+        rec["engine_observed"] = {"version": c["engine"][2:], "binary_sha256": f"bin-{c['engine']}"}  # one executable per major, as on a single backend
         rec["outcome"] = "NO JSON" if d is None else ("PASS" if rec["check"]["physical"]["ok"] else "FAIL")
         out.append(rec)
     return out
@@ -621,9 +623,18 @@ class ObservedIdentityTest(unittest.TestCase):
         cmp = rd.compare(self.man, self.cases, self.pred, self.succ)
         return cmp, rd.attribute(self.man, cmp)
 
-    def test_matching_identities_attribute_as_before(self):
+    def test_matching_identities_on_one_build_attribute_as_before(self):
+        for c in self.cases:
+            c["engine_observed"]["binary_sha256"] = f"bin-{c['engine']}"  # one executable per major, whichever backend ran it
         cmp, (verdict, _) = self.grade()
+        self.assertTrue(all(r["same_build"] for r in cmp["pdk_effect"].values()))
         self.assertEqual(verdict, "runner_toolchain")
+
+    def test_a_pin_pair_split_across_local_and_fleet_binaries_is_a_mixed_build_not_a_pin_statement(self):
+        cmp, (verdict, why) = self.grade()  # default routing: the new-pin ng47 cell runs on the fleet binary, the old-pin one locally
+        self.assertIs(cmp["pdk_effect"]["ng47"]["same_build"], False)
+        self.assertEqual(verdict, "unresolved")
+        self.assertIn("mixed-build", why)
 
     def test_old_pin_cells_that_observed_the_new_pin_leave_the_attribution_unresolved(self):
         # the duplicated-pin case: old-pin cells carry the new pin's measurements AND observed provenance
@@ -1256,6 +1267,42 @@ class UnmeasuredCellWordingTest(RenderTest):
         e = rd.engine_summary(man, cases, {})["ng46"]
         self.assertNotIn("this cell runs a build", e["provenance_limit"] or "")
         self.assertIn(rd.LOCAL_RECORD, e["provenance_limit"])
+
+
+class PublishedOutcomeTest(unittest.TestCase):
+    """The matrix outcome follows the evidence the solver table uses, not the checker's earlier verdict."""
+    def case_for(self, wave):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        report = {"status": "pass", "environment": {}, "corners": [{"status": "pass", "artifacts": {"waveform": "w.json"}}]}
+        orig = (rd.sim_common.load_request_report, rd.rc.load_wave)
+        rd.sim_common.load_request_report = lambda *a, **k: (report, None)
+        rd.rc.load_wave = lambda *_: wave
+        try:
+            with unittest.mock.patch.object(Path, "is_file", return_value=True):
+                c = rd.build_matrix(man)[0]
+                return rd.load_case(c, Path("."), man, Path("."), False), pt
+        finally:
+            rd.sim_common.load_request_report, rd.rc.load_wave = orig
+
+    def test_truncated_trace_is_unresolved_not_no_release(self):
+        pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [], hold=1e-3)
+        rec, _ = self.case_for(w)
+        self.assertTrue(rec["outcome"].startswith("UNRESOLVED"), rec["outcome"])
+        self.assertTrue(rec["checker_outcome"].startswith("FAIL"))
+
+    def test_full_window_without_release_stays_a_no_release_fail(self):
+        pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [], hold=15.1e-3)
+        rec, _ = self.case_for(w)
+        self.assertNotIn("UNRESOLVED", rec["outcome"].split("[")[0])
+
+    def test_unevidenced_ramp_is_excluded_not_pass(self):
+        pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"] * 2, [(1e-3, None)])
+        rec, _ = self.case_for(w)
+        self.assertTrue(rec["outcome"].startswith("EXCLUDED"), rec["outcome"])
 
 
 if __name__ == "__main__":
