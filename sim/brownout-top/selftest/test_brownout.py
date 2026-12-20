@@ -3821,6 +3821,35 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self._adopt(inputs)
         self.assertTrue([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "once it is done it is accounted for")
 
+    def test_an_interrupted_upload_inside_its_grace_is_not_adopted_as_history(self):
+        """Review of 9e035f87 (1): ``interrupted`` is final only past the request's interruption grace.  A fresh interruption may still be
+        restarted by the fleet, so it is not recorded as history; one old enough to retry is."""
+        d, new, inputs, old = self._replacement_collected_at("2026-12-20T08:27:05Z")
+        fresh = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "interrupted", "updated_at": fresh}}))
+        self._adopt(inputs)
+        self.assertFalse([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "a fresh interruption is not history")
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], new)
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "interrupted", "updated_at": "2020-01-01T00:00:00Z"}}))
+        self._adopt(inputs)
+        self.assertTrue([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old], "past the grace it is accounted for")
+
+    def test_a_finished_historical_adoption_does_not_block_adopting_a_later_replacement(self):
+        """Review of 9e035f87 (2): an older upload recorded as history (``done``) already has its disposition, so a later adoption of the
+        replacement for the same job is not refused as 'beside' it."""
+        d, new, inputs, old = self._replacement_collected_at("2026-12-20T08:27:05Z")
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "done"}}))
+        self._adopt(inputs)
+        ev = [e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == old]
+        self.assertTrue(ev and ev[0].get("history_only"))
+        later = "klt-sim-later-upload"  # a third upload of the same job, newer than the collected replacement
+        shutil.copytree(inputs / old, inputs / later)
+        (inputs / "index.json").write_text(json.dumps({old: {"uploaded_at": "2026-12-20T08:27:00Z", "state": "done"},
+                                                       later: {"uploaded_at": "2026-12-20T09:00:00Z", "state": "done"}}))
+        self._adopt(inputs)
+        self.assertTrue([e for e in rb.ledger_read("r1") if e["event"] == "adopted" and e["fleet_job_id"] == later],
+                        "the finished historical adoption does not block adopting the later upload")
+
     def test_adoption_and_restore_order_an_offset_upload_time_chronologically(self):
         """Review of fd2911f0 (2): the replacement launched at 08:27:05Z; an upload stamped 10:27:00+02:00 (08:27:00Z) is five seconds older.
         Adoption keeps the passing receipt and so does the ledger, which a later ``restore`` rebuilds the directory from."""

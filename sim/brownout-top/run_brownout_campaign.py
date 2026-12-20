@@ -1109,6 +1109,16 @@ def interrupted_past_grace(status: dict, request: dict) -> bool:
     return isinstance(age, (int, float)) and not isinstance(age, bool) and age >= grace
 
 
+def fleet_job_finished(info: dict, request: dict) -> bool:
+    """Whether a fleet index entry shows a job that can no longer produce a report.  ``interrupted`` is final only past klt's interrupted
+    grace (``interrupted_past_grace``): inside that window the fleet may still restart the job, so it is not finished.  An entry with
+    no usable age is not finished either."""
+    state = (info or {}).get("state")
+    if state not in TERMINAL_FLEET_STATES:
+        return False
+    return state != "interrupted" or interrupted_past_grace(info, request)
+
+
 report_interrupted = sim_common.report_interrupted  # shared with the glitch driver
 
 
@@ -2233,7 +2243,8 @@ def cmd_adopt(args) -> int:
             # one still in flight is not
             others = sorted({e["fleet_job_id"] for e in s.get("launches", [])
                              if e.get("fleet_job_id") and e.get("fleet_job_id") != fid
-                             and e["fleet_job_id"] not in s.get("collected", {}) and e["fleet_job_id"] not in s.get("abandoned", {})})
+                             and e["fleet_job_id"] not in s.get("collected", {}) and e["fleet_job_id"] not in s.get("abandoned", {})
+                             and not e.get("history_only")})
             if others:
                 raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
             netlist = deck_of(source, head, req, man, variant_key)
@@ -2245,7 +2256,7 @@ def cmd_adopt(args) -> int:
             mine_at = _parse_utc(base["launched_at"])
             newer = [e["fleet_job_id"] for e in s.get("launches", []) if mine_at is None or ((launch_time(e) or _EPOCH) > mine_at)]
             if newer:
-                if info.get("state") not in TERMINAL_FLEET_STATES:
+                if not fleet_job_finished(info, request):
                     # a job that may still be running has no collection or retry guard once it is only history: recording it would let
                     # ``run --retry-failed`` submit the job again beside it.  Its disposition has to be known first
                     kept.append(f"{key}: {fid} (not adopted: its upload is older than launch {newer[-1]} the ledger holds, but the fleet reports it "
@@ -2254,7 +2265,8 @@ def cmd_adopt(args) -> int:
                 history = {"schema_version": 1, "status": "submitted", "job_id": fid, "unit_count": len(job["corners"]), "launched_at": base["launched_at"],
                            "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
                 adopted_ev = {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
-                              "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": history}
+                              "netlist_sha256": _sha(netlist), "request_sha256": _sha(_json_text(request)), "receipt": history,
+                              "history_only": True, "fleet_final_state": info.get("state")}
                 if source is not None:
                     adopted_ev["deck_source"] = source
                 ledger_append(args.run_id, adopted_ev)
