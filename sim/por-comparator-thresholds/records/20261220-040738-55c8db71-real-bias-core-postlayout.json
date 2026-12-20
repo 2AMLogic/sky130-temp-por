@@ -2439,6 +2439,7 @@
    "outcome": "pass",
    "primary_rate": null,
    "rate_v_per_s": 100.0,
+   "refused_earlier_attempts": 1,
    "runner_klt_version": "0.10.0",
    "runner_netlist_closure_sha256": [
     "ed9d39a7c060693b09d28bbfd503cba7997870903040f9bd89dec9984dce2f4b"

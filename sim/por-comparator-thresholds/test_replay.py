@@ -1040,6 +1040,85 @@ class JudgeReview703Round3Test(unittest.TestCase):
             self.assertEqual((d / "klt.stderr").read_text(), "submitted, waiting")
             self.assertFalse((d / "report.json").exists())
 
+    def test_an_overlapping_submit_of_the_same_request_is_refused_and_loses_nothing(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = tmp / "v" / "r100"
+            seen = {}
+
+            def during(*a, **k):  # the first call is held open: a retry of the same run ID arrives now
+                with self.assertRaises(m.sim_common.SubmitInFlight):
+                    self.submit(d)
+                seen["receipt"] = json.loads((d / "submission.json").read_text())
+                return subprocess.CompletedProcess([], 0, stdout=json.dumps({"corners": [{}]}), stderr="")
+
+            self.submit(d, effect=during)
+            self.assertEqual(seen["receipt"], {"outcome": "submitting"})  # the intruder archived nothing
+            self.assertFalse(list(d.glob("attempt*")))
+            self.assertEqual(json.loads((d / "report.json").read_text()), {"corners": [{}]})
+            self.submit(d, stdout=self.CAPACITY)  # the lock died with its holder: a later retry is the normal path
+            self.assertEqual(len(list(d.glob("attempt*"))), 1)
+
+    def test_an_interrupted_result_publication_reads_unknown_not_not_submitted(self):
+        import subprocess
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            d = tmp / "v" / "r100"
+            real = m.sim_common._write_atomic
+
+            def die_on_report(path, text):
+                if path.name == "report.json":
+                    raise KeyboardInterrupt
+                real(path, text)
+
+            ok = subprocess.CompletedProcess([], 0, stdout=json.dumps({"corners": [{}]}), stderr="")
+            with mock.patch.object(m.sim_common, "_write_atomic", die_on_report), self.assertRaises(KeyboardInterrupt):
+                self.submit(d, effect=lambda *a, **k: ok)
+            q = self.read(d, tmp)
+            self.assertEqual(q["submission"]["outcome"], "submitting")  # never `returned` ahead of its result
+            self.assertFalse(m.confirmed_not_executed(q))
+            self.assertTrue(q["outcome"].startswith(m.sim_common.SUBMIT_UNRESOLVED))
+            # a `returned` receipt whose result is missing (older writer) is unknown too, unless klt printed the refusal
+            (d / "submission.json").write_text(json.dumps({"outcome": "returned", "exit": 0}))
+            q = self.read(d, tmp)
+            self.assertFalse(m.confirmed_not_executed(q))
+            self.assertTrue(q["outcome"].startswith(m.sim_common.SUBMIT_UNRESOLVED))
+            (d / "klt.stderr").write_text(self.CAPACITY)
+            self.assertTrue(m.confirmed_not_executed(self.read(d, tmp)))
+
+    def test_a_submit_only_receipt_is_saved_before_the_launch_is_marked_returned(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "batch"
+            seen = {}
+            real = m.sim_common._write_atomic
+
+            def spy(path, text):
+                seen.setdefault("order", []).append(path.name)
+                real(path, text)
+
+            from unittest import mock
+            ok = subprocess.CompletedProcess([], 0, stdout=json.dumps({"job_id": "klt-sim-1"}), stderr="")
+            with mock.patch.object(m.sim_common, "_write_atomic", spy):
+                res = self.submit(d, effect=lambda *a, **k: ok, submit_only=True)
+            self.assertEqual(res["job_id"], "klt-sim-1")
+            self.assertLess(seen["order"].index("job.json"), seen["order"].index("submission.json"))
+
+    def test_every_committed_replay_twin_rerenders_its_markdown_and_keeps_its_refusals(self):
+        recs = sorted((Path(m.__file__).parent / "records").glob("*.json"))
+        replays = [(f, json.loads(f.read_text())) for f in recs]
+        replays = [(f, r) for f, r in replays if r.get("predecessor")]
+        self.assertEqual(len(replays), 6)
+        for f, r in replays:
+            with self.subTest(record=f.name):
+                for q in r["requests"]:
+                    if q.get("failed_earlier_attempts"):
+                        self.assertIn("refused_earlier_attempts", q)
+                        self.assertLessEqual(q["refused_earlier_attempts"], len(q["failed_earlier_attempts"]))
+                self.assertEqual(m.render_md(r), f.with_suffix(".md").read_text())
+
 
 # --------------------------------------------------------------------------
 # the CLI surface

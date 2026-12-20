@@ -28,10 +28,10 @@
 - **sweep**: V(VDD) = min(peak, rate*t, max(0, 2*peak - rate*t)): UP from a physical 0 V start at +rate V/s to the 3.63 V peak (the DR-001 high rail), then DOWN at -rate V/s to 0 V. Total sweep time 2*peak/rate is derived from the rate, never a fixed duration (gf180 DR-021 confound). VDD is the swept variable, so there is no separate supply axis; the klt corners.supply_v axis carries only the single sweep-peak value. Maximum time step 20 us = 2 mV of VDD at 100 V/s (1 mV at the 50 V/s half-rate guard).
 
 ## Fleet submissions
-| rate (V/s) | tstop (ms) | outcome | job id | runner klt | state | submitted at commit | refused earlier attempts |
+| rate (V/s) | tstop (ms) | outcome | job id | runner klt | state | submitted at commit | earlier attempts (refused / not established) |
 |---|---|---|---|---|---|---|---|
-| 100 | 72.6 | pass | klt-sim-847b847400b0 | 0.10.0 | done | 1aa9b57b (clean) | 0 |
-| 50 | 145.2 | pass | klt-sim-899a0cb3cbb2 | 0.10.0 | done | 1aa9b57b (clean) | 1 |
+| 100 | 72.6 | pass | klt-sim-847b847400b0 | 0.10.0 | done | 1aa9b57b (clean) | 0 / 0 |
+| 50 | 145.2 | pass | klt-sim-899a0cb3cbb2 | 0.10.0 | done | 1aa9b57b (clean) | 1 / 0 |
 
 ## Fleet PDK provenance (the machines that executed this grid)
 - The fleet runners that executed the grid reported PDK `open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (verdict: matches sim/pdk.json pin); the verdict is recorded as `pdk.fleet_matches_pin`. That comparison is of commits only, so an equal open_pdks commit is not proof that the runner's model library is byte-identical to this host's -- it identifies the open_pdks build, not a hash of the `sky130.lib.spice` the runner loaded, and the report-level hash (`environment.models_lib_sha256`) is client-scope (`models_lib_sha256_scope: "client"`), taken on the submitting host, so it is not fleet-side evidence about the runner's library; 2 of 2 fleet jobs reported the runner's own hash of the model library it loaded; klt's runner-vs-client library comparison was reported on 2 of 2 fleet jobs: `match` (`runner_pdk`, `models_lib_comparison` and `runner_models_lib_sha256` per job in the twin).

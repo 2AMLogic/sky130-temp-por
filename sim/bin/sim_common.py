@@ -139,6 +139,8 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
+import fcntl
 import functools
 import gzip
 import hashlib
@@ -1172,6 +1174,12 @@ def request_failure(d: Path, why: str) -> dict:
     elif sub and sub.get("outcome") == "submitting" and not (d / "report.json").is_file():
         why = (f"{SUBMIT_UNRESOLVED} (klt was launched and never recorded a result: still running or interrupted; "
                "no report was written, so whether a worker ran is not established)")
+    elif (sub and sub.get("outcome") == "returned" and not (d / "report.json").is_file()
+          and not (d / "job.json").is_file() and code != "batch_no_capacity"):
+        # klt returned but its result is not on disk (the write was interrupted, or the directory was copied without
+        # it): an attempted submission with no result and no affirmative refusal is unknown, never "not submitted"
+        why = (f"{SUBMIT_UNRESOLVED} (klt returned exit {sub.get('exit')} but no result was published; "
+               "whether a worker ran is not established)")
     return {"outcome": why, "error_code": code, "submission": sub}
 
 
@@ -1464,6 +1472,42 @@ def _klt_report_status(stdout: str) -> str:
 SUBMIT_TIMEOUT_S = 4 * 3600
 
 
+SUBMIT_LOCK_NAME = ".submit.lock"
+
+
+class SubmitInFlight(RuntimeError):
+    """Another process holds the submit lock of this request directory (an initial submit, a retry or an attach)."""
+
+
+@contextlib.contextmanager
+def submit_lock(d: Path):
+    """Exclusive, non-blocking lock on a request directory for the whole archive -> submit -> publish sequence.
+
+    A second writer of the same run/request (an overlapping `run --retry-failed`, an attach) would archive the first
+    writer's receipt, submit the same work twice and replace its report.  It is refused here instead, loudly.  The lock
+    is an OS `flock`, so it dies with its holder: a process that exited (or was killed) leaves nothing to clear, and
+    a retry after that is the normal recovery path.
+    """
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / SUBMIT_LOCK_NAME, "a") as fh:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SubmitInFlight(f"{d}: another process is submitting or collecting this request; "
+                                 "wait for it to exit, then retry") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Write `text` so `path` holds either its old content or all of the new, never a truncated file."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
                     files: dict[str, str] | None = None, submit_only: bool = False,
                     return_client_timeout: bool = False) -> dict:
@@ -1495,7 +1539,12 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     (klt failed ahead of its report; the diagnostic is the saved `klt.stderr`).
     A `--submit-only` run adds `"job_id"` (None when the launch was refused).
     """
-    d.mkdir(parents=True, exist_ok=True)
+    with submit_lock(d):
+        return _submit_prepared_locked(d, netlist, request, submit_msg, done_label, files, submit_only, return_client_timeout)
+
+
+def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
+                            files: dict[str, str] | None, submit_only: bool, return_client_timeout: bool) -> dict:
     _archive_attempt(d)
     if netlist is not None:
         (d / "netlist.spice").write_text(netlist)
@@ -1522,18 +1571,20 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
             raise
         res = {"exit": None, "status": "CLIENT-TIMEOUT"}
         return {**res, "job_id": None} if submit_only else res
-    (d / "klt.stderr").write_text(p.stderr)
-    (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "returned", "exit": p.returncode}, indent=2) + "\n")
+    # Publish the result BEFORE the receipt says it was returned: an interruption between the two leaves `submitting`
+    # (unresolved: a worker may have run), never a `returned` receipt with no result behind it.
+    _write_atomic(d / "klt.stderr", p.stderr)
     if submit_only:
-        (d / "job.json").write_text(p.stdout)
+        _write_atomic(d / "job.json", p.stdout)
         try:
             body = json.loads(p.stdout)
         except json.JSONDecodeError:
             body = None
         res = {"exit": p.returncode, "status": _klt_report_status(p.stdout), "job_id": body.get("job_id") if isinstance(body, dict) else None}
     else:
-        (d / "report.json").write_text(p.stdout)
+        _write_atomic(d / "report.json", p.stdout)
         res = {"exit": p.returncode, "status": _klt_report_status(p.stdout)}
+    _write_atomic(d / SUBMISSION_NAME, json.dumps({"outcome": "returned", "exit": p.returncode}, indent=2) + "\n")
     say(f"[done]   {done_label}: exit {p.returncode}, report status {res['status']}")
     return res
 
@@ -1545,12 +1596,13 @@ def attach_submitted(d: Path, job_id: str) -> dict:
     `report.json` exactly as the blocking submit would have; an earlier report of the job is archived
     like a retry's; the launch receipt (`job.json`) stays in place. Returns `{"job_id", "exit", "status"}`.
     """
-    _archive_attempt(d, keep_receipt=True)
-    cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
-    say(f"[attach] {d.name}: fleet job {job_id}")
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
-    (d / "report.json").write_text(p.stdout)
-    (d / "klt.stderr").write_text(p.stderr)
+    with submit_lock(d):
+        _archive_attempt(d, keep_receipt=True)
+        cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
+        say(f"[attach] {d.name}: fleet job {job_id}")
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
+        _write_atomic(d / "klt.stderr", p.stderr)
+        _write_atomic(d / "report.json", p.stdout)
     res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout)}
     say(f"[done]   {d.name}: exit {p.returncode}, report status {res['status']}")
     return res
