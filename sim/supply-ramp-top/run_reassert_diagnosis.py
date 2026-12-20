@@ -564,7 +564,7 @@ def cmd_record(args) -> int:
         if (d / "netlist.spice").is_file():
             shutil.copyfile(d / "netlist.spice", snap_dir / f"{c['id']}.spice")
             shutil.copyfile(d / "request.json", snap_dir / f"{c['id']}.request.json")
-        if (d / "report.json").is_file():
+        if (d / "report.json").is_file() and (d / "report.json").stat().st_size:  # a refused submit leaves klt's stdout empty
             (corners_dir / f"{c['id']}.klt-report.json").write_text(camp.scrub((d / "report.json").read_text(), run_dir))
     verdicts = {}
     for pname in man["reassert_diagnosis"]["points"]:

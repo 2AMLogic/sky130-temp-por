@@ -29,8 +29,9 @@ class MatrixTest(unittest.TestCase):
         cases = rd.build_matrix(man)
         ids = [c["id"] for c in cases]
         self.assertEqual(len(ids), len(set(ids)))
-        for rate, pt in ((5e5, "A_ss_m40c_3p63v_500kVs"), (5e3, "B_fs_27c_2p97v_5kVs")):
-            base = [c for c in cases if c["point"] == pt and c["variant"] == "base" and c["rate"] == rate]
+        for pname, pt in man["reassert_diagnosis"]["points"].items():
+            rate = pt["rate_v_per_s"]
+            base = [c for c in cases if c["point"] == pname and c["variant"] == "base" and c["rate"] == rate]
             self.assertEqual(len(base), 1)
             self.assertGreaterEqual(len([c for c in cases if c["point"] == pt and c["role"] == "solver"]), 1)
             self.assertGreaterEqual(len({c["rate"] for c in cases if c["point"] == pt and c["role"] == "adjacent-rate"}), 1)
