@@ -1065,7 +1065,7 @@
    "tag": "vdd_cube_v2_h2em05_s50000"
   },
   {
-   "basis": "physical in klu, PASSing and within the agreement bands of the predecessor's PASS reading; non-physical in default, trap: default [non-physical; supply current reversed at end (-0.00155 A)]; trap [non-physical; pre-dip: v(ptat) [3.82, 4.98] V, v(ctat) [-0.675, -0.349] V, v(xdut.xtemp.na) [-1.48, -0.366] V, v(xdut.xtemp.nb) [-3.36e+03, 4.84] V; supply current reversed at end (-0.0141 A); reversed at baseline (-0.0101 A)]",
+   "basis": "physical in klu, PASSing and within the agreement bands of the predecessor's PASS reading; non-physical in default, trap: default [non-physical; supply current reversed at end (-0.00155 A)]; trap [non-physical; pre-dip: v(ctat) [-0.675, -0.349] V, v(ptat) [3.82, 4.98] V, v(xdut.xtemp.na) [-1.48, -0.366] V, v(xdut.xtemp.nb) [-3.36e+03, 4.84] V; supply current reversed at end (-0.0141 A); reversed at baseline (-0.0101 A)]",
    "disposition": "SOLVER-ARTIFACT",
    "id": "tt_27c_3.30v",
    "move": "PASS->NONPHYSICAL",
@@ -2307,7 +2307,7 @@
    "tag": "vdd_slew_v1.2_h0.0002_s200000"
   },
   {
-   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(ptat) [3.51, 4.65] V, v(ctat) [-1.03, 1.72e+04] V, v(xdut.xbias.na) [-0.45, -0.307] V, v(xdut.xtemp.na) [-2.73e+03, -171] V, v(xdut.xtemp.nb) [-0.822, -0.325] V; supply current reversed at end (-0.00621 A); reversed at baseline (-0.00621 A)]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.445, -0.305] V]; trap [non-physical; pre-dip: v(ptat) [3.52, 4.65] V, v(ctat) [-1.24, 1.72e+04] V, v(xdut.xbias.na) [-0.463, -0.323] V, v(xdut.xtemp.na) [-2.76e+03, -0.518] V, v(xdut.xtemp.nb) [-1.55, -0.324] V; supply current reversed at end (-0.00954 A); reversed at baseline (-0.00954 A)]; the solver-artifact reading is NOT established at this point",
+   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(ctat) [-1.03, 1.72e+04] V, v(ptat) [3.51, 4.65] V, v(xdut.xbias.na) [-0.45, -0.307] V, v(xdut.xtemp.na) [-2.73e+03, -171] V, v(xdut.xtemp.nb) [-0.822, -0.325] V; supply current reversed at end (-0.00621 A); reversed at baseline (-0.00621 A)]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.445, -0.305] V]; trap [non-physical; pre-dip: v(ctat) [-1.24, 1.72e+04] V, v(ptat) [3.52, 4.65] V, v(xdut.xbias.na) [-0.463, -0.323] V, v(xdut.xtemp.na) [-2.76e+03, -0.518] V, v(xdut.xtemp.nb) [-1.55, -0.324] V; supply current reversed at end (-0.00954 A); reversed at baseline (-0.00954 A)]; the solver-artifact reading is NOT established at this point",
    "disposition": "NONPHYSICAL-IN-EVERY-RUN",
    "id": "ff_27c_2.97v",
    "move": "ERROR->NONPHYSICAL",
@@ -2526,7 +2526,7 @@
    "tag": "vdd_slew_v1.2_h0.0002_s200000"
   },
   {
-   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(ptat) [3.8, 4.97] V, v(ctat) [-1.03, 1.72e+04] V, v(xdut.xbias.na) [-0.625, -0.303] V, v(xdut.xtemp.na) [-2.73e+03, -171] V, v(xdut.xtemp.nb) [-0.822, -0.465] V; supply current reversed at end (-0.0062 A); reversed at baseline (-0.0062 A)]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.604, -0.342] V]; trap [non-physical; pre-dip: v(ptat) [3.81, 4.98] V, v(ctat) [-1.24, 1.93e+04] V, v(xdut.xbias.na) [-0.635, -0.332] V, v(xdut.xtemp.na) [-2.96e+03, -0.422] V, v(xdut.xtemp.nb) [-3.43, -0.324] V; supply current reversed at end (-0.00774 A); reversed at baseline (-0.00261 A)]; the solver-artifact reading is NOT established at this point",
+   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(ctat) [-1.03, 1.72e+04] V, v(ptat) [3.8, 4.97] V, v(xdut.xbias.na) [-0.625, -0.303] V, v(xdut.xtemp.na) [-2.73e+03, -171] V, v(xdut.xtemp.nb) [-0.822, -0.465] V; supply current reversed at end (-0.0062 A); reversed at baseline (-0.0062 A)]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.604, -0.342] V]; trap [non-physical; pre-dip: v(ctat) [-1.24, 1.93e+04] V, v(ptat) [3.81, 4.98] V, v(xdut.xbias.na) [-0.635, -0.332] V, v(xdut.xtemp.na) [-2.96e+03, -0.422] V, v(xdut.xtemp.nb) [-3.43, -0.324] V; supply current reversed at end (-0.00774 A); reversed at baseline (-0.00261 A)]; the solver-artifact reading is NOT established at this point",
    "disposition": "NONPHYSICAL-IN-EVERY-RUN",
    "id": "ff_27c_3.30v",
    "move": "ERROR->NONPHYSICAL",
@@ -2745,7 +2745,7 @@
    "tag": "vdd_slew_v1.2_h0.0002_s200000"
   },
   {
-   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(ptat) [4.16, 5.3] V, v(ctat) [-1.03, 1.72e+04] V, v(xdut.xbias.na) [-0.79, -0.352] V, v(xdut.xtemp.na) [-2.73e+03, -171] V, v(xdut.xtemp.nb) [-0.822, -0.45] V; supply current reversed at end (-0.0062 A); reversed at baseline (-0.0062 A)]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.795, -0.307] V]; trap [non-physical; pre-dip: v(ptat) [-3.56, 5.31] V, v(ctat) [-1.24, 1.72e+04] V, v(xdut.xbias.na) [-0.805, -0.303] V, v(xdut.xtemp.na) [-2.76e+03, -0.367] V, v(xdut.xtemp.nb) [-1.55, 5.18] V; supply current reversed at end (-0.00774 A); reversed at baseline (-0.00774 A)]; the solver-artifact reading is NOT established at this point",
+   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(ctat) [-1.03, 1.72e+04] V, v(ptat) [4.16, 5.3] V, v(xdut.xbias.na) [-0.79, -0.352] V, v(xdut.xtemp.na) [-2.73e+03, -171] V, v(xdut.xtemp.nb) [-0.822, -0.45] V; supply current reversed at end (-0.0062 A); reversed at baseline (-0.0062 A)]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.795, -0.307] V]; trap [non-physical; pre-dip: v(ctat) [-1.24, 1.72e+04] V, v(ptat) [-3.56, 5.31] V, v(xdut.xbias.na) [-0.805, -0.303] V, v(xdut.xtemp.na) [-2.76e+03, -0.367] V, v(xdut.xtemp.nb) [-1.55, 5.18] V; supply current reversed at end (-0.00774 A); reversed at baseline (-0.00774 A)]; the solver-artifact reading is NOT established at this point",
    "disposition": "NONPHYSICAL-IN-EVERY-RUN",
    "id": "ff_27c_3.63v",
    "move": "ERROR->NONPHYSICAL",
@@ -3610,7 +3610,7 @@
    "tag": "vdd_slew_v1.2_h0.0002_s200000"
   },
   {
-   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(ctat) [-0.434, -0.434] V, v(xdut.xbias.na) [-0.691, -0.304] V, v(xdut.xtemp.na) [-0.541, -0.541] V, v(xdut.xtemp.nb) [-3.19e+03, -180] V]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.694, -0.301] V]; trap [non-physical; pre-dip: v(ptat) [3.85, 4.96] V, v(ctat) [-0.49, -0.304] V, v(xdut.xbias.na) [-0.698, -0.307] V, v(xdut.xtemp.na) [-0.977, -0.4] V, v(xdut.xtemp.nb) [-3.19e+03, -0.39] V; supply current reversed at end (-0.00969 A); reversed at baseline (-0.00969 A)]; the solver-artifact reading is NOT established at this point",
+   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(ctat) [-0.434, -0.434] V, v(xdut.xbias.na) [-0.691, -0.304] V, v(xdut.xtemp.na) [-0.541, -0.541] V, v(xdut.xtemp.nb) [-3.19e+03, -180] V]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.694, -0.301] V]; trap [non-physical; pre-dip: v(ctat) [-0.49, -0.304] V, v(ptat) [3.85, 4.96] V, v(xdut.xbias.na) [-0.698, -0.307] V, v(xdut.xtemp.na) [-0.977, -0.4] V, v(xdut.xtemp.nb) [-3.19e+03, -0.39] V; supply current reversed at end (-0.00969 A); reversed at baseline (-0.00969 A)]; the solver-artifact reading is NOT established at this point",
    "disposition": "NONPHYSICAL-IN-EVERY-RUN",
    "id": "fs_125c_3.30v",
    "move": "ERROR->NONPHYSICAL",
@@ -5458,7 +5458,7 @@
    "tag": "vdd_slew_v1.2_h0.0002_s200000"
   },
   {
-   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(xdut.xbias.na) [-0.478, -0.332] V, v(xdut.xtemp.nb) [-3.19e+03, -183] V]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.472, -0.353] V]; trap [non-physical; pre-dip: v(ptat) [3.82, 3.82] V, v(ctat) [-0.678, -0.337] V, v(xdut.xbias.na) [-0.483, -0.314] V, v(xdut.xtemp.na) [-1.75, -0.338] V, v(xdut.xtemp.nb) [-3.19e+03, 4.53] V; supply current reversed at end (-0.00636 A); reversed at baseline (-0.00636 A)]; the solver-artifact reading is NOT established at this point",
+   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(xdut.xbias.na) [-0.478, -0.332] V, v(xdut.xtemp.nb) [-3.19e+03, -183] V]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.472, -0.353] V]; trap [non-physical; pre-dip: v(ctat) [-0.678, -0.337] V, v(ptat) [3.82, 3.82] V, v(xdut.xbias.na) [-0.483, -0.314] V, v(xdut.xtemp.na) [-1.75, -0.338] V, v(xdut.xtemp.nb) [-3.19e+03, 4.53] V; supply current reversed at end (-0.00636 A); reversed at baseline (-0.00636 A)]; the solver-artifact reading is NOT established at this point",
    "disposition": "NONPHYSICAL-IN-EVERY-RUN",
    "id": "sf_27c_2.97v",
    "move": "ERROR->NONPHYSICAL",
@@ -5641,7 +5641,7 @@
    "tag": "vdd_slew_v1.2_h0.0002_s200000"
   },
   {
-   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(xdut.xbias.na) [-0.651, -0.319] V, v(xdut.xtemp.nb) [-3.19e+03, -183] V]; klu [non-physical; post-dip: v(ptat) [4.49, 4.98] V, v(xdut.xbias.na) [-0.655, -0.339] V; supply current reversed at end (-0.0062 A)]; trap [non-physical; pre-dip: v(ptat) [-2.22, 4.16] V, v(ctat) [-0.682, -0.364] V, v(xdut.xbias.na) [-0.665, -0.365] V, v(xdut.xtemp.na) [-1.9, -0.4] V, v(xdut.xtemp.nb) [-3.19e+03, 4.41] V; supply current reversed at end (-0.00318 A); reversed at baseline (-0.00318 A)]; the solver-artifact reading is NOT established at this point",
+   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(xdut.xbias.na) [-0.651, -0.319] V, v(xdut.xtemp.nb) [-3.19e+03, -183] V]; klu [non-physical; post-dip: v(ptat) [4.49, 4.98] V, v(xdut.xbias.na) [-0.655, -0.339] V; supply current reversed at end (-0.0062 A)]; trap [non-physical; pre-dip: v(ctat) [-0.682, -0.364] V, v(ptat) [-2.22, 4.16] V, v(xdut.xbias.na) [-0.665, -0.365] V, v(xdut.xtemp.na) [-1.9, -0.4] V, v(xdut.xtemp.nb) [-3.19e+03, 4.41] V; supply current reversed at end (-0.00318 A); reversed at baseline (-0.00318 A)]; the solver-artifact reading is NOT established at this point",
    "disposition": "NONPHYSICAL-IN-EVERY-RUN",
    "id": "sf_27c_3.30v",
    "move": "ERROR->NONPHYSICAL",
@@ -5830,7 +5830,7 @@
    "tag": "vdd_slew_v1.2_h0.0002_s200000"
   },
   {
-   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(xdut.xbias.na) [-0.827, -0.322] V, v(xdut.xtemp.nb) [-3.19e+03, -183] V]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.837, -0.382] V]; trap [non-physical; pre-dip: v(ptat) [4.5, 4.5] V, v(ctat) [-0.694, -0.332] V, v(xdut.xbias.na) [-0.852, -0.33] V, v(xdut.xtemp.na) [-2.39, -0.333] V, v(xdut.xtemp.nb) [-3.19e+03, 5.18] V; supply current reversed at end (-0.00603 A); reversed at baseline (-0.00603 A)]; the solver-artifact reading is NOT established at this point",
+   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; pre-dip: v(xdut.xbias.na) [-0.827, -0.322] V, v(xdut.xtemp.nb) [-3.19e+03, -183] V]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.837, -0.382] V]; trap [non-physical; pre-dip: v(ctat) [-0.694, -0.332] V, v(ptat) [4.5, 4.5] V, v(xdut.xbias.na) [-0.852, -0.33] V, v(xdut.xtemp.na) [-2.39, -0.333] V, v(xdut.xtemp.nb) [-3.19e+03, 5.18] V; supply current reversed at end (-0.00603 A); reversed at baseline (-0.00603 A)]; the solver-artifact reading is NOT established at this point",
    "disposition": "NONPHYSICAL-IN-EVERY-RUN",
    "id": "sf_27c_3.63v",
    "move": "ERROR->NONPHYSICAL",
@@ -6808,7 +6808,7 @@
    "tag": "vdd_slew_v1.2_h0.0002_s200000"
   },
   {
-   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; post-dip: v(xdut.xbias.na) [-0.905, -0.307] V]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.905, -0.307] V]; trap [non-physical; pre-dip: v(ptat) [4.2, 5.19] V, v(ctat) [-0.398, -0.398] V, v(xdut.xbias.na) [-0.92, -0.335] V, v(xdut.xtemp.na) [-0.468, -0.468] V, v(xdut.xtemp.nb) [-0.43, 5.07] V; supply current reversed at end (-0.0126 A); reversed at baseline (-0.0126 A)]; the solver-artifact reading is NOT established at this point",
+   "basis": "no setting that produced a result landed this point physical (default, klu, trap); non-physical in default, klu, trap: default [non-physical; post-dip: v(xdut.xbias.na) [-0.905, -0.307] V]; klu [non-physical; post-dip: v(xdut.xbias.na) [-0.905, -0.307] V]; trap [non-physical; pre-dip: v(ctat) [-0.398, -0.398] V, v(ptat) [4.2, 5.19] V, v(xdut.xbias.na) [-0.92, -0.335] V, v(xdut.xtemp.na) [-0.468, -0.468] V, v(xdut.xtemp.nb) [-0.43, 5.07] V; supply current reversed at end (-0.0126 A); reversed at baseline (-0.0126 A)]; the solver-artifact reading is NOT established at this point",
    "disposition": "NONPHYSICAL-IN-EVERY-RUN",
    "id": "ss_125c_3.63v",
    "move": "ERROR->NONPHYSICAL",
@@ -9187,7 +9187,7 @@
   "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
   "title": "Assembled temp_por_top glitch immunity as two separately reported classes: POR_RAW-domain pulse injection (instrumented) and VDD-level supply glitches (unmodified), over the PVT grid"
  },
- "follow_on": "Scope (issue #698): the 76 points whose saved verdict moved PASS->NONPHYSICAL (22 class A, 9 class B) or ERROR->NONPHYSICAL (45 class B, all of `vdd_slew_v1.2_h0.0002_s200000`) between the October predecessor records (open_pdks c6d73a35) and their f6eeac7 successors, re-submitted today on the successors' own committed decks at the pinned PDK: the archived deck unchanged (`default`, the control) and two numerical variants that differ from it in the deck's single `.options` line only (`klu`: the linear solver; `trap`: the integration method). 11 request tags x 3 settings = 33 fleet jobs, each covering all 45 PVT corners of its tag; the investigation points are reported by exact (request tag, corner id) key. Stimulus, circuit, corner matrix, tstop/tmax and grading are unchanged within every comparison.\n\n`reltol2e-4-klu` is declared but NOT submitted: the driver's local single-corner probe puts `reltol2e-4` at 48x the default runtime (417.6 s against 8.6 s, 17x the time steps), and the `sim/brownout-top` issue-#153 `reltol2e-4-klu` pilots hit the fleet's 3600 s whole-job ceiling, so a 45-corner unit at that tolerance is expected to be killed rather than graded. A split-job tightened re-run of the points left unresolved here is a follow-up, not this record.\n\nReading of the comparison rows:\n- Control: under the default solver every one of the 76 points re-lands NONPHYSICAL today, so each move is stable run-to-run on the pinned execution path (open_pdks f6eeac7, klt 0.10.0 runner, ngspice-47), not run-to-run noise.\n- Class A: KLU alone (a linear-solver change only) lands 20 of the 22 points physical and PASSing within the agreement bands of the predecessor's PASS reading: SOLVER-ARTIFACT. The other 2 are non-physical under all three settings and stay unresolved.\n- Class B: 3 SOLVER-ARTIFACT (`vdd_control` `fs_-40c_3.30v` and `ss_-40c_3.30v`, `vdd_cube_v2_h2em05_s50000` `tt_27c_3.30v`); 2 PHYSICAL-LANDING-DISAGREES (`vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v`: PASS under `klu` but with no release after t0 where the predecessor read 8.537 ms; `vdd_slew_v1.2_h0.0002_s20000` `sf_125c_3.63v`: PASS under `klu` but its release before t0 reads 2.147 ms against the predecessor's 2.176 ms, outside the 1 % band); 49 NONPHYSICAL-IN-EVERY-RUN. The 45 formerly-ERROR corners of `vdd_slew_v1.2_h0.0002_s200000` are non-physical under `default`, `klu` AND `trap` (settled supply current reversed, or a saved node outside the rails band, per point in the table): the October ERROR hid a non-physical landing, not a PASS. The cause at those points is unresolved.\n- `trap` lands non-physical on nearly every corner of both classes (262 of 270 class A, 204 of 225 class B): trapezoidal integration at the default `reltol` is not a usable discriminator on this stiff deck and is reported, not interpreted.\n- One unit returned klt status `error`: `por_raw_edge_r1000_w0.0002_e0.0002` under `klu`, where corner `ss_-40c_2.97v` aborted with `timestep_too_small` at 12.64 ms (node `xdut.ibias`); its other 44 corners are graded.\n\nNamed class-B points (the two fleet records of this change are set beside the sweep):\n- `vdd_cube_v2_h2em05_s50000` `sf_-40c_3.30v`: the saved FAIL `reassert_after_recovery` reproduces on every default-solver run of the historical deck (the saved successor, the independent deck repeat and the sweep control: three fleet jobs, RESETn asserting 0.92 us after VDD recovered at 8.0707 ms). It does NOT reproduce under `klu` on the same deck (PASS, no assertion), nor on the current design including the #455 resize under the default solver (PASS, no assertion). The late assertion is a numerically fragile landing of the historical deck under the default solver, not a behaviour of the current design.\n- `vdd_slew_v1.2_h0.0002_s20000` `ss_-40c_2.97v`: release after t0 10.762 ms on every default-solver run of the historical deck (three fleet jobs, equal to the saved successor value to the printed digit); the predecessor's 9.235 ms has not been reproduced on the pinned PDK in any run. Under `klu` on the same deck the point lands NONPHYSICAL (RESETn asserts at 8.0028 ms, before VDD recovered, and never releases), so the predecessor's value is not recovered by changing the linear solver either. On the current design the point is NONPHYSICAL (two assertions) and carries no release value, so no reproduction call can be made there.\n\nFollow-ups (not this record): a tightened-tolerance (`reltol` 2e-4) run split into fleet jobs small enough to stay under the ceiling, for the points left NONPHYSICAL-IN-EVERY-RUN; #683 owns the shared report and signoff-manifest reconciliation.",
+ "follow_on": "Scope (issue #698): the 76 points whose saved verdict moved PASS->NONPHYSICAL (22 class A, 9 class B) or ERROR->NONPHYSICAL (45 class B, all of `vdd_slew_v1.2_h0.0002_s200000`) between the October predecessor records (open_pdks c6d73a35) and their f6eeac7 successors, re-submitted today on the successors' own committed decks at the pinned PDK: the archived deck unchanged (`default`, the control) and two numerical variants that differ from it in the deck's single `.options` line only (`klu`: the linear solver; `trap`: the integration method). 11 request tags x 3 settings = 33 fleet jobs, each covering all 45 PVT corners of its tag; the investigation points are reported by exact (request tag, corner id) key. Stimulus, circuit, corner matrix, tstop/tmax and grading are unchanged within every comparison.\n\n`reltol2e-4-klu` is declared but NOT submitted: the driver's local single-corner probe puts `reltol2e-4` at 48x the default runtime (417.6 s against 8.6 s, 17x the time steps), and the `sim/brownout-top` issue-#153 `reltol2e-4-klu` pilots hit the fleet's 3600 s whole-job ceiling, so a 45-corner unit at that tolerance is expected to be killed rather than graded. A split-job tightened re-run of the points left unresolved here is a follow-up, not this record.\n\nReading of the comparison rows:\n- Control: under the default solver every one of the 76 points re-lands NONPHYSICAL today, so each move is stable run-to-run on the pinned execution path (open_pdks f6eeac7, klt 0.10.0 runner, ngspice-47), not run-to-run noise.\n- Class A: KLU alone (a linear-solver change only) lands 20 of the 22 points physical and PASSing within the agreement bands of the predecessor's PASS reading: SOLVER-ARTIFACT. The other 2 are non-physical under all three settings and stay unresolved.\n- Class B: 3 SOLVER-ARTIFACT (`vdd_control` `fs_-40c_3.30v` and `ss_-40c_3.30v`, `vdd_cube_v2_h2em05_s50000` `tt_27c_3.30v`); 2 PHYSICAL-LANDING-DISAGREES (`vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v`: PASS under `klu` but with no release after t0 where the predecessor read 8.537 ms; `vdd_slew_v1.2_h0.0002_s20000` `sf_125c_3.63v`: PASS under `klu` but its release before t0 reads 2.147 ms against the predecessor's 2.176 ms, outside the 1 % band); 49 NONPHYSICAL-IN-EVERY-RUN. The 45 formerly-ERROR corners of `vdd_slew_v1.2_h0.0002_s200000` are non-physical under `default`, `klu` AND `trap` (settled supply current reversed, or a saved node outside the rails band, per point in the table): the October outcome at those points was ERROR with no physicality result, so what the October runs would have landed is unknown; today's landing is non-physical under all three settings and its cause is unresolved.\n- `trap` lands non-physical on nearly every corner of both classes (262 of 270 class A, 204 of 225 class B): trapezoidal integration at the default `reltol` is not a usable discriminator on this stiff deck and is reported, not interpreted.\n- One unit returned klt status `error`: `por_raw_edge_r1000_w0.0002_e0.0002` under `klu`, where corner `ss_-40c_2.97v` aborted with `timestep_too_small` at 12.64 ms (node `xdut.ibias`); its other 44 corners are graded.\n\nNamed class-B points (the two fleet records of this change are set beside the sweep):\n- `vdd_cube_v2_h2em05_s50000` `sf_-40c_3.30v`: the saved FAIL `reassert_after_recovery` reproduces on every default-solver run of the historical deck (the saved successor, the independent deck repeat and the sweep control: three fleet jobs, RESETn asserting 0.92 us after VDD recovered at 8.0707 ms). In the runs observed it did not reproduce at this corner under `klu` on the same deck (PASS, no assertion) nor on the current-design deck (#455 resize included) under the default solver (PASS, no assertion); the `trap` run is NONPHYSICAL and inconclusive. The assertion is seen only on the historical deck under the default solver; this record does not show it to be a numerical artifact in general, nor rule it out for the current design at other corners or settings.\n- `vdd_slew_v1.2_h0.0002_s20000` `ss_-40c_2.97v`: release after t0 10.762 ms on every default-solver run of the historical deck (three fleet jobs, equal to the saved successor value to the printed digit); the predecessor's 9.235 ms has not been reproduced on the pinned PDK in any run. Under `klu` on the same deck the point lands NONPHYSICAL (RESETn asserts at 8.0028 ms, before VDD recovered, and never releases), a non-physical landing, so inconclusive rather than a negative result; the predecessor's value is not recovered by that run. On the current design the point is NONPHYSICAL (two assertions); its first release after t0 measures 8.361181 ms (-0.874027 ms from the predecessor, -2.400847 ms from the successor), recorded as measured, and the reproduction call there is inconclusive because the waveform is non-physical.\n\nFollow-ups (not this record): a tightened-tolerance (`reltol` 2e-4) run split into fleet jobs small enough to stay under the ceiling, for the points left NONPHYSICAL-IN-EVERY-RUN; #683 owns the shared report and signoff-manifest reconciliation.",
  "git": {
   "branch": "feature/issue-698",
   "dirty": false,
@@ -9345,10 +9345,10 @@
     {
      "assert_minus_recovery_us": null,
      "deck_condition": "live testbench + design/netlist at 25e2978dd7ea",
-     "deck_sha256": null,
+     "deck_sha256": "30da339cad8256b65a4736086c51d0835127f5b75c13edfc45f88f05cb6b87c4",
      "fail_codes": [],
      "id": "sf_-40c_3.30v",
-     "job_id": null,
+     "job_id": "klt-sim-ef0f78df919a",
      "n_assert": 0,
      "observation_reproduces": "no reassert_after_recovery",
      "reassert_after_recovery_reproduces": false,
@@ -9369,12 +9369,12 @@
     {
      "assert_minus_recovery_us": 0.9218296256972153,
      "deck_condition": "archived decks of record 20261012-113515-25e2978-vdd_level (byte-identical repeat; 9 of 9 decks identical)",
-     "deck_sha256": null,
+     "deck_sha256": "30da339cad8256b65a4736086c51d0835127f5b75c13edfc45f88f05cb6b87c4",
      "fail_codes": [
       "reassert_after_recovery"
      ],
      "id": "sf_-40c_3.30v",
-     "job_id": null,
+     "job_id": "klt-sim-f768d921976b",
      "n_assert": 1,
      "observation_reproduces": "reassert_after_recovery",
      "reassert_after_recovery_reproduces": true,
@@ -9402,7 +9402,7 @@
       "reassert_after_recovery"
      ],
      "id": "sf_-40c_3.30v",
-     "job_id": null,
+     "job_id": "klt-sim-16ca3b667bb0",
      "n_assert": 1,
      "observation_reproduces": "reassert_after_recovery",
      "reassert_after_recovery_reproduces": true,
@@ -9428,7 +9428,7 @@
      "deck_sha256": "687b2e41cf5be3d5c53ac57e1e01d15b7ba7e604d7cf944427f274020491da40",
      "fail_codes": [],
      "id": "sf_-40c_3.30v",
-     "job_id": null,
+     "job_id": "klt-sim-f164c2c4ece9",
      "n_assert": 0,
      "observation_reproduces": "no reassert_after_recovery",
      "reassert_after_recovery_reproduces": false,
@@ -9449,7 +9449,7 @@
     {
      "assert_minus_recovery_us": 0.9218296256972153,
      "deck_condition": "archived decks of record 20261220-010140-be5276e9-vdd_level with .options method=gear trtol=50",
-     "deck_sha256": null,
+     "deck_sha256": "30da339cad8256b65a4736086c51d0835127f5b75c13edfc45f88f05cb6b87c4",
      "fail_codes": [
       "reassert_after_recovery"
      ],
@@ -9477,7 +9477,7 @@
     {
      "assert_minus_recovery_us": null,
      "deck_condition": "archived decks of record 20261220-010140-be5276e9-vdd_level with .options method=gear trtol=50 klu",
-     "deck_sha256": null,
+     "deck_sha256": "0eb858dad1ef872e6c7d3ec5257f1340bb99f2e42682506e0e9de6e068ee9555",
      "fail_codes": [],
      "id": "sf_-40c_3.30v",
      "job_id": "klt-sim-c09d74e15d71",
@@ -9501,12 +9501,12 @@
     {
      "assert_minus_recovery_us": -69.20683763788314,
      "deck_condition": "archived decks of record 20261220-010140-be5276e9-vdd_level with .options method=trap trtol=50",
-     "deck_sha256": null,
+     "deck_sha256": "c04b37afdd16ff96ca55285472fa4e7d1e838ef46df50baca56bbe7c6a0a3bd0",
      "fail_codes": [],
      "id": "sf_-40c_3.30v",
      "job_id": "klt-sim-335aca89a670",
      "n_assert": 1,
-     "observation_reproduces": "no reassert_after_recovery",
+     "observation_reproduces": "inconclusive (NONPHYSICAL landing, not a physical reading; as measured: no reassert_after_recovery)",
      "reassert_after_recovery_reproduces": false,
      "record_id": null,
      "release_after_t0_ms": null,
@@ -9537,10 +9537,10 @@
     {
      "assert_minus_recovery_us": -298.31895019379573,
      "deck_condition": "live testbench + design/netlist at 25e2978dd7ea",
-     "deck_sha256": null,
+     "deck_sha256": "1f6ba470aab350a9840aa4470c43d7adcfd279d1dcac5f056e671812d7a9e182",
      "fail_codes": [],
      "id": "ss_-40c_2.97v",
-     "job_id": null,
+     "job_id": "klt-sim-90404c2944c9",
      "n_assert": 1,
      "observation_reproduces": "the saved predecessor value",
      "reassert_after_recovery_reproduces": false,
@@ -9563,10 +9563,10 @@
     {
      "assert_minus_recovery_us": -298.0119360994817,
      "deck_condition": "archived decks of record 20261012-113515-25e2978-vdd_level (byte-identical repeat; 9 of 9 decks identical)",
-     "deck_sha256": null,
+     "deck_sha256": "1f6ba470aab350a9840aa4470c43d7adcfd279d1dcac5f056e671812d7a9e182",
      "fail_codes": [],
      "id": "ss_-40c_2.97v",
-     "job_id": null,
+     "job_id": "klt-sim-6ad25c3f4eed",
      "n_assert": 1,
      "observation_reproduces": "the saved successor value",
      "reassert_after_recovery_reproduces": false,
@@ -9592,7 +9592,7 @@
      "deck_sha256": "1f6ba470aab350a9840aa4470c43d7adcfd279d1dcac5f056e671812d7a9e182",
      "fail_codes": [],
      "id": "ss_-40c_2.97v",
-     "job_id": null,
+     "job_id": "klt-sim-41fc87c1d199",
      "n_assert": 1,
      "observation_reproduces": "the saved successor value",
      "reassert_after_recovery_reproduces": false,
@@ -9618,9 +9618,9 @@
      "deck_sha256": "b872b5f0e16b4b29e8965e529b0eb64eede2e8744a330943a318460d6584b65a",
      "fail_codes": [],
      "id": "ss_-40c_2.97v",
-     "job_id": null,
+     "job_id": "klt-sim-567c01465408",
      "n_assert": 2,
-     "observation_reproduces": "neither saved value",
+     "observation_reproduces": "inconclusive (NONPHYSICAL landing, not a physical reading; as measured: neither saved value)",
      "reassert_after_recovery_reproduces": false,
      "record_id": "20261220-051959-7c13b5bc-vdd_level-current-design-698",
      "release_after_t0_ms": 8.361180602932544,
@@ -9639,7 +9639,7 @@
     {
      "assert_minus_recovery_us": -298.0119360994817,
      "deck_condition": "archived decks of record 20261220-010140-be5276e9-vdd_level with .options method=gear trtol=50",
-     "deck_sha256": null,
+     "deck_sha256": "1f6ba470aab350a9840aa4470c43d7adcfd279d1dcac5f056e671812d7a9e182",
      "fail_codes": [],
      "id": "ss_-40c_2.97v",
      "job_id": "klt-sim-2651ea42a812",
@@ -9665,12 +9665,12 @@
     {
      "assert_minus_recovery_us": -371.247656324538,
      "deck_condition": "archived decks of record 20261220-010140-be5276e9-vdd_level with .options method=gear trtol=50 klu",
-     "deck_sha256": null,
+     "deck_sha256": "de864e5dd7102b90f9380c1aae34a61ecd7dfcf3d39be83393b8787ce716075b",
      "fail_codes": [],
      "id": "ss_-40c_2.97v",
      "job_id": "klt-sim-ca3f5c9cec6b",
      "n_assert": 1,
-     "observation_reproduces": "no release recorded",
+     "observation_reproduces": "inconclusive (NONPHYSICAL landing, not a physical reading; as measured: no release recorded)",
      "reassert_after_recovery_reproduces": false,
      "record_id": null,
      "release_after_t0_ms": null,
@@ -9689,12 +9689,12 @@
     {
      "assert_minus_recovery_us": -372.45012085380773,
      "deck_condition": "archived decks of record 20261220-010140-be5276e9-vdd_level with .options method=trap trtol=50",
-     "deck_sha256": null,
+     "deck_sha256": "63a3438ccfddf7901756b454c2968d51735e865943456963e7036c95f7738cc9",
      "fail_codes": [],
      "id": "ss_-40c_2.97v",
      "job_id": "klt-sim-a2cfedb00c9d",
      "n_assert": 1,
-     "observation_reproduces": "no release recorded",
+     "observation_reproduces": "inconclusive (NONPHYSICAL landing, not a physical reading; as measured: no release recorded)",
      "reassert_after_recovery_reproduces": false,
      "record_id": null,
      "release_after_t0_ms": null,

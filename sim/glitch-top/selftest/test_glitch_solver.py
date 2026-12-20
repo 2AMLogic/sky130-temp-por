@@ -257,7 +257,22 @@ class Disposition(unittest.TestCase):
         self.assertIn("POR_RAW min 0.4 -> n/a", rs.disagreements(ref, {"POR_RAW min": None}))
         self.assertEqual(rs.disagreements(ref, {"VDD min after t0": 2.5, "other": 1.0}), "POR_RAW min 0.4 -> n/a; VDD min after t0 2 -> 2.5; release after t0 9 -> n/a")
         self.assertEqual(rs.disagreements(ref, {**ref, "VDD min after t0": 2.5, "other": 1.0}), "VDD min after t0 2 -> 2.5")
-        self.assertEqual(rs.disagreements({}, {"VDD min after t0": 2.5}), "")
+        self.assertEqual(rs.disagreements({}, {"VDD min after t0": 2.5}), "VDD min after t0 n/a -> 2.5")
+        self.assertEqual(rs.disagreements({}, {}), "")
+
+    def test_an_extra_release_is_a_disagreement_in_either_order(self):
+        with_rel, without = {"release after t0": 8.537}, {}
+        self.assertEqual(rs.disagreements(with_rel, without), "release after t0 8.537 -> n/a")
+        self.assertEqual(rs.disagreements(without, with_rel), "release after t0 n/a -> 8.537")
+
+    def test_a_physical_waveform_without_a_grade_keeps_its_unresolved_reason(self):
+        unres = _run_entry("UNRESOLVED")
+        unres["physical"] = {"ok": True, "isup_end_a": -4e-4}
+        unres["unresolved_reasons"] = ["baseline: RESETn not settled high over the baseline window"]
+        d, why = rs.disposition(PRED_PASS, SUCC_NONPHYS, {"trap": unres})
+        self.assertEqual(d, "UNRESOLVED")
+        self.assertIn("RESETn not settled high", why)
+        self.assertNotIn("NONPHYSICAL-IN-EVERY-RUN", d)
 
 
 class NamedPoints(unittest.TestCase):
@@ -285,7 +300,7 @@ class NamedPoints(unittest.TestCase):
         results = {"default": [{"tag": tag, "id": cid, "outcome": "PASS", "check": today, "job_id": "j1"}],
                    "trap": [{"tag": tag, "id": cid, "outcome": "FAIL", "check": {"resetn": {"t_release_s": None}, "fail_codes": []}, "job_id": "j2"}]}
         extras = [{"label": "repeat", "record_id": "rep", "deck_condition": "archived decks",
-                   "record": {"requests": [{"tag": tag, "netlist_sha256_submitted": "ab"}], "points": [{"tag": tag, "id": cid, "outcome": "PASS", "check": check}]}}]
+                   "record": {"requests": [{"tag": tag, "netlist_sha256_submitted": "ab", "job_id": "jr"}], "points": [{"tag": tag, "id": cid, "outcome": "PASS", "check": check}]}}]
         out = rs.named_points(old, new, results, extras)
         self.assertEqual([(x["tag"], x["id"]) for x in out], [(cube[0], cube[1]), (tag, cid)])
         slew = out[1]
@@ -298,11 +313,29 @@ class NamedPoints(unittest.TestCase):
         self.assertEqual(rows["repeat"]["deck_sha256"], "ab")
         self.assertEqual(rows["sweep: default"]["job_id"], "j1")
         self.assertEqual(rows["sweep: trap"]["observation_reproduces"], "no release recorded")
+        self.assertEqual(rows["repeat"]["job_id"], "jr")
         cube_rows = {r["source"]: r for r in out[0]["rows"]}
         self.assertEqual(cube_rows["saved successor"]["observation_reproduces"], "reassert_after_recovery")
         self.assertEqual(cube_rows["saved successor"]["assert_minus_recovery_us"], (8.072e-3 - 8.06e-3) * 1e6)
         self.assertEqual(cube_rows["saved predecessor"]["observation_reproduces"], "no reassert_after_recovery")
         self.assertEqual(rows["sweep: trap"]["observation_reproduces"], "no release recorded")
+
+    def test_a_nonphysical_landing_is_inconclusive_and_sweep_rows_join_their_unit(self):
+        tag, cid, _ = rs.NAMED_POINTS[1]
+        chk = {"resetn": {"t_release_s": 8.361e-3, "n_assert": 2}, "vdd": {"t_recovered_s": 8.37e-3}}
+        old = {"record_id": "old", "points": [{"tag": tag, "id": cid, "outcome": "PASS", "check": {"resetn": {"t_release_s": 9.235e-3}}}]}
+        new = {"record_id": "new", "points": [{"tag": tag, "id": cid, "outcome": "PASS", "check": {"resetn": {"t_release_s": 10.762e-3}}}]}
+        results = {"klu": [{"tag": tag, "id": cid, "outcome": "NONPHYSICAL", "check": chk, "job_id": "jk"}]}
+        units = [{"tag": tag, "variant": "klu", "job_id": "jk", "netlist_sha256_submitted": "cd"}]
+        row = next(r for r in rs.named_points(old, new, results, [], units)[1]["rows"] if r["source"] == "sweep: klu")
+        self.assertTrue(row["observation_reproduces"].startswith("inconclusive (NONPHYSICAL"))
+        self.assertAlmostEqual(row["release_after_t0_ms"], 8.361)
+        self.assertEqual((row["job_id"], row["deck_sha256"]), ("jk", "cd"))
+
+    def test_plan_only_is_validated_across_classes_and_counts_the_selection(self):
+        sel = rs.plan_units(SimpleNamespace(variant=["klu"], only=["vdd_control"], only_class=None), HEAD)
+        self.assertEqual(list(sel["classes"]), [B])
+        self.assertEqual(sel["classes"][B]["moved_counts"], {"PASS->NONPHYSICAL": 2})
 
     def test_the_two_named_points_are_investigation_or_named_members_of_the_committed_successor(self):
         new = rs.committed_record(rs.PAIRS[B]["successor"], HEAD)

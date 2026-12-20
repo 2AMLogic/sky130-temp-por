@@ -182,20 +182,24 @@ def plan_units(args, head: str | None = None) -> dict:
         raise SystemExit(f"undeclared numerical variant(s) {unknown}; declared: {list(VARIANTS)}")
     man = sim_common.load_manifest(MANIFEST)
     plan: dict = {"head": head, "variants": variants, "classes": {}}
+    seen: set = set()
     for cls in ([args.only_class] if args.only_class else CLASSES):
         old = committed_record(PAIRS[cls]["predecessor"], head)
         new = committed_record(PAIRS[cls]["successor"], head)
         if old.get("class") != cls or new.get("class") != cls:
             raise SystemExit(f"the saved pair of class {cls} is not two {cls} records")
         moved, matrix = moved_points(old, new)
-        if args.only and (miss := sorted(set(args.only) - set(moved))):
-            raise SystemExit(f"--only names request(s) that hold no moved point of class {cls}: {miss}")
         tags = [t for t in moved if not args.only or t in args.only]
+        if args.only and not tags:
+            continue  # nothing of this class selected; the selection is validated across the classes below
         units = [{"name": f"{t}__{v}", "dir": f"{t}/{v}", "tag": t, "variant": v, "class": cls} for v in variants for t in tags]
         plan["classes"][cls] = {"predecessor": PAIRS[cls]["predecessor"], "successor": PAIRS[cls]["successor"],
-                                "moved": {t: moved[t] for t in tags}, "moved_counts": count_moved(moved),
+                                "moved": {t: moved[t] for t in tags}, "moved_counts": count_moved({t: moved[t] for t in tags}),
                                 "verdict_matrix": matrix, "n_points": len(new.get("points", [])),
                                 "points_per_tag": len(rg.corners_of(man)), "units": units}
+        seen.update(moved)
+    if args.only and (miss := sorted(set(args.only) - seen)):
+        raise SystemExit(f"--only names request(s) that hold no moved point of the selected class(es): {miss}")
     return plan
 
 
@@ -518,13 +522,13 @@ def run_entry(p: dict | None, job_id: str | None = None) -> dict:
 
 
 def disagreements(ref: dict, got: dict) -> str:
-    """The measured values of `got` outside the agreement bands of `ref` (empty = the same reading).
+    """The measured values on which two readings of one point differ beyond the agreement bands (empty = the same reading).
 
-    Only labels `ref` carries are compared; a value present on one side and absent on the other (an assertion
-    pattern that changed) is a disagreement."""
+    Symmetric in presence: a measurement either side carries is compared, so a value that appears on one side only (an
+    assertion pattern that changed, in either direction) is a disagreement and the result does not depend on argument order."""
     out = []
     for label, (rel, ab) in AGREE_BANDS.items():
-        if label not in ref:
+        if label not in ref and label not in got:
             continue
         a, b = ref.get(label), got.get(label)
         if a is None and b is None:
@@ -542,6 +546,8 @@ def disposition(pred: dict, succ: dict, runs: dict) -> tuple[str, str]:
     PHYSICAL-LANDING-DISAGREES   a landing is physical but FAILs, or reads differently than the saved PASS reading
                                  or than another physical landing.  Unresolved; the basis names what disagrees.
     NONPHYSICAL-IN-EVERY-RUN     no setting that produced a result landed a physical point.  Unresolved.
+    UNRESOLVED                   no graded physical landing, and a physical waveform lacks a grade (the checker's
+                                 unresolved reasons are kept in the basis).  Unresolved.
     UNGRADED                     no setting produced a gradeable result.  Unresolved."""
     graded = {v: r for v, r in runs.items() if r.get("verdict") in GRADED}
     if not graded:
@@ -557,6 +563,11 @@ def disposition(pred: dict, succ: dict, runs: dict) -> tuple[str, str]:
                     + "; ".join(f"{v} [{physical_text(r['physical'])}]" for v, r in nonphys.items()))
     if unres:
         tail.append("also UNRESOLVED: " + "; ".join(f"{v} ({' / '.join(r['unresolved_reasons'])[:120]})" for v, r in unres.items()))
+    ungraded_physical = {v: r for v, r in unres.items() if (r.get("physical") or {}).get("ok")}
+    if not physical and ungraded_physical:
+        return "UNRESOLVED", ("no setting produced a graded physical landing, and a physical waveform lacks a grade (" + "; ".join(
+            f"{v}: {' / '.join(r['unresolved_reasons'])[:160] or 'no reason recorded'}" for v, r in ungraded_physical.items()) + ")"
+            + "".join("; " + t for t in tail) + "; neither the solver-artifact nor the non-physical reading is established at this point")
     if not physical:
         return "NONPHYSICAL-IN-EVERY-RUN", ("no setting that produced a result landed this point physical (" + ", ".join(graded) + ")"
                                             + "".join("; " + t for t in tail) + "; the solver-artifact reading is NOT established at this point")
@@ -657,25 +668,36 @@ def deck_condition_of(rec: dict) -> str:
     return f"live testbench + design/netlist at {_short((rec.get('run_source') or {}).get('sha_full'))}"
 
 
-def named_points(old: dict, new: dict, results: dict, extras: list[dict]) -> list[dict]:
+def request_of(rec: dict, tag: str) -> dict:
+    """The request entry of a class record for one request tag (empty when the record carries none)."""
+    return next((q for q in rec.get("requests") or [] if q.get("tag") == tag), {})
+
+
+def named_points(old: dict, new: dict, results: dict, extras: list[dict], units: list[dict] | None = None) -> list[dict]:
     """For each named class-B point: the saved readings, every extra record's reading and today's under each setting,
     with the reproduction calls against the saved predecessor and successor values.
 
     `extras` are `{label, record_id, deck_condition, record}` entries for class-B records the campaign driver wrote
-    (the like-for-like repeat and the current-design run); `results` maps a variant to the union of its units' points."""
+    (the like-for-like repeat and the current-design run); `results` maps a variant to the union of its units' points.
+    Every row carries the fleet job and the submitted deck hash of the request it came from: a campaign row joins its record's
+    request by tag, a sweep row joins its unit (`units`, as the record carries them) by tag and variant."""
     oi, ni = cmp.index(old), cmp.index(new)
     out = []
     for tag, cid, what in NAMED_POINTS:
         saved = {"predecessor": oi.get((tag, cid)), "successor": ni.get((tag, cid))}
         saved_ms = {k: _ms(cmp.dig(p.get("check"), ("resetn", "t_release_s"))) for k, p in saved.items() if p}
-        rows = [named_row("saved predecessor", deck_condition_of(old), saved["predecessor"], record_id=old["record_id"]),
-                named_row("saved successor", deck_condition_of(new), saved["successor"], record_id=new["record_id"])]
+        rows = [named_row("saved predecessor", deck_condition_of(old), saved["predecessor"], record_id=old["record_id"],
+                          job_id=request_of(old, tag).get("job_id"), deck_sha256=request_of(old, tag).get("netlist_sha256_submitted")),
+                named_row("saved successor", deck_condition_of(new), saved["successor"], record_id=new["record_id"],
+                          job_id=request_of(new, tag).get("job_id"), deck_sha256=request_of(new, tag).get("netlist_sha256_submitted"))]
         for x in extras:
-            deck = next((q.get("netlist_sha256_submitted") for q in x["record"].get("requests", []) if q.get("tag") == tag), None)
+            rq = request_of(x["record"], tag)
             rows.append(named_row(x["label"], x["deck_condition"], index_points(x["record"].get("points")).get((tag, cid)),
-                                  record_id=x["record_id"], deck_sha256=deck))
+                                  record_id=x["record_id"], job_id=rq.get("job_id"), deck_sha256=rq.get("netlist_sha256_submitted")))
         for v, pts in results.items():
-            rows.append(named_row(f"sweep: {v}", f"archived decks of record {new['record_id']} with {VARIANTS[v][0]}", index_points(pts).get((tag, cid))))
+            unit = next((u for u in units or [] if u.get("tag") == tag and u.get("variant") == v), {})
+            rows.append(named_row(f"sweep: {v}", f"archived decks of record {new['record_id']} with {VARIANTS[v][0]}", index_points(pts).get((tag, cid)),
+                                  job_id=unit.get("job_id"), deck_sha256=unit.get("netlist_sha256_submitted")))
         for r in rows:
             rel = r["release_after_t0_ms"]
             r["tag"], r["id"] = tag, cid
@@ -685,11 +707,18 @@ def named_points(old: dict, new: dict, results: dict, extras: list[dict]) -> lis
             if r["verdict"] not in GRADED:
                 r["observation_reproduces"] = f"not graded ({r['verdict']})"
             elif what == RELEASE_OBSERVATION:
-                r["observation_reproduces"] = release_call(r)
+                r["observation_reproduces"] = qualify_call(r, release_call(r))
             else:
-                r["observation_reproduces"] = "reassert_after_recovery" if r["reassert_after_recovery_reproduces"] else "no reassert_after_recovery"
+                r["observation_reproduces"] = qualify_call(r, "reassert_after_recovery" if r["reassert_after_recovery_reproduces"] else "no reassert_after_recovery")
         out.append({"tag": tag, "id": cid, "observation": what, "saved_release_after_t0_ms": saved_ms, "band": NAMED_RELEASE_BAND, "rows": rows})
     return out
+
+
+def qualify_call(r: dict, call: str) -> str:
+    """A reproduction call, qualified when the waveform is not a physical landing: the measured timing is kept, the call is inconclusive."""
+    if r["verdict"] in RESOLVED:
+        return call
+    return f"inconclusive ({r['verdict']} landing, not a physical reading; as measured: {call})"
 
 
 def release_call(r: dict) -> str:
@@ -1000,7 +1029,7 @@ def cmd_record(args) -> int:
             "context_matrices": {v: context_matrix(new, results[v]) for v in vs},
             "comparison": comparison, "disposition_totals": disposition_totals(comparison),
             "named_band": NAMED_RELEASE_BAND,
-            "named_points": named_points(old, new, results, extras) if cls == gc.CLASS_B else [],
+            "named_points": named_points(old, new, results, extras, units) if cls == gc.CLASS_B else [],
             "absent_coverage": absent(vs),
             "follow_on": Path(args.notes_file).read_text().strip() if args.notes_file else "",
             "links": {"testbench": "sim/glitch-top/testbench/tb_temp_por_glitch.sch", "manifest": "sim/glitch-top/experiment.json",

@@ -251,8 +251,8 @@ re-run of the points left unresolved here is a follow-up. No measurement definit
   unresolved.
 * **Class B: 3 solver artifacts, 2 disagreeing physical landings, 49 non-physical under every setting.**
   The 45 formerly-ERROR corners of `vdd_slew_v1.2_h0.0002_s200000` are non-physical under `default`, `klu`
-  and `trap` alike: the October ERROR (the fleet's whole-job ceiling) hid a non-physical landing, not a PASS;
-  its cause at those points is unresolved. Two points land physical and PASS under `klu` but read differently
+  and `trap` alike: the October outcome there was ERROR with no physicality result, so
+  what the October runs would have landed is unknown; today's landing is non-physical and its cause is unresolved. Two points land physical and PASS under `klu` but read differently
   from the predecessor (`vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v`: no release after t0 where the predecessor
   read 8.537 ms; `vdd_slew_v1.2_h0.0002_s20000` `sf_125c_3.63v`: release before t0 2.147 ms against 2.176 ms).
 * **`trap` is reported, not interpreted**: trapezoidal integration at the default `reltol` lands non-physical on
@@ -268,8 +268,8 @@ in the `vdd_level` record's "two named class-B points" table):
 
 | point | saved reading | historical deck, default solver (3 fleet jobs: saved successor, repeat, sweep control) | historical deck, `klu` | current design, default solver | call |
 |---|---|---|---|---|---|
-| `vdd_cube_v2_h2em05_s50000` `sf_-40c_3.30v` | FAIL `reassert_after_recovery`, RESETn asserts 0.92 us after VDD recovered (8.0707 ms) | reproduces every time, to the digit | PASS, no assertion | PASS, no assertion | reproduces on the historical deck under the default solver only; **not a behaviour of the current design** |
-| `vdd_slew_v1.2_h0.0002_s20000` `ss_-40c_2.97v` | release after t0 9.235 ms (predecessor) -> 10.762 ms (successor) | 10.762 ms every time, to the digit | NONPHYSICAL (asserts at 8.0028 ms, never releases) | NONPHYSICAL (two assertions), no release value | the successor value reproduces; the predecessor's 9.235 ms is not recovered on the pinned PDK by any run, including a linear-solver change |
+| `vdd_cube_v2_h2em05_s50000` `sf_-40c_3.30v` | FAIL `reassert_after_recovery`, RESETn asserts 0.92 us after VDD recovered (8.0707 ms) | reproduces every time, to the digit | PASS, no assertion | PASS, no assertion | reproduces on the historical deck under the default solver; in the runs observed it did not appear on the current-design deck at this corner (a single corner and setting: **not shown to be a numerical artifact in general, nor ruled out elsewhere**) |
+| `vdd_slew_v1.2_h0.0002_s20000` `ss_-40c_2.97v` | release after t0 9.235 ms (predecessor) -> 10.762 ms (successor) | 10.762 ms every time, to the digit | NONPHYSICAL (asserts at 8.0028 ms, never releases; inconclusive) | NONPHYSICAL (two assertions); first release after t0 8.361181 ms, -0.874027 ms from the predecessor and -2.400847 ms from the successor, as measured; inconclusive | the successor value reproduces on the historical deck under the default solver; the predecessor's 9.235 ms is recovered by no run observed, and the two non-physical landings (`klu`, current design) are inconclusive rather than negative |
 
 A SOLVER-ARTIFACT call says a physical, agreeing landing exists at the point today and names every setting
 that landed it non-physical; it does not predict which landing a later default-deck run takes, and no behavioural
