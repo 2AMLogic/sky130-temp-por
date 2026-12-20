@@ -69,5 +69,28 @@ class UngradablePointTest(unittest.TestCase):
         self.assertEqual((d["verdict"], d["n_pass"]), ("SOLVER-ARTIFACT", 4))
 
 
+class UngradedVerdictTest(unittest.TestCase):
+    """Review of #687: an ungraded corner is never read as a circuit failure."""
+
+    def res(self, point_by_variant):
+        out = {f"{sc}__{v}": {"report": {}, "points": {}} for sc in rss.SCENARIOS for v in rss.VARIANTS}
+        for v, g in point_by_variant.items():
+            out[f"en-high__{v}"]["points"][POINT] = g
+        return out
+
+    def test_one_missing_waveform_and_nothing_else_is_not_a_real_failure(self):
+        res = self.res({"base": {"status": "nonconverged", "reason": "no waveform"}})
+        self.assertEqual(rss.verdict_for_point(POINT, "en-high", res, rss.matrix_context(res))["verdict"], "UNGRADED")
+
+    def test_graded_failure_plus_missing_waveform_is_partial_not_real(self):
+        bad = dict(PASS, status="fail", m=dict(PASS["m"], isup=-1e-3), fails=["isup"])
+        res = self.res({"base": bad, "ramp1u": {"status": "nonconverged", "reason": "x"}})
+        self.assertEqual(rss.verdict_for_point(POINT, "en-high", res, rss.matrix_context(res))["verdict"], "UNGRADED-PARTIAL")
+
+    def test_repeats_hold_graded_failures_only(self):
+        res = self.res({"base": {"status": "nonconverged", "reason": "x"}, "ramp1u": {"status": "nonconverged", "reason": "x"}})
+        self.assertEqual(rss.repeats_across_combos(res), {})
+
+
 if __name__ == "__main__":
     unittest.main()

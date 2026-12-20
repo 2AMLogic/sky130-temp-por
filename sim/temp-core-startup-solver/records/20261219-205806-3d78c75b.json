@@ -4502,5 +4502,15 @@
     "netlist_snapshots": "sim/temp-core-startup-solver/netlist-snapshots/20261219-205806-3d78c75b/",
     "artifact_manifest": "manifests/artifacts/temp-core-startup-solver-20261219-205806-3d78c75b.manifest.json",
     "artifact_summary": "manifests/artifacts/temp-core-startup-solver-20261219-205806-3d78c75b.summary.md"
+  },
+  "pdk": {
+    "fleet_pdk": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "fleet_pdk_jobs": 9,
+    "fleet_pdk_reporting": 9,
+    "fleet_matches_pin": "match",
+    "fleet_ngspice": "ngspice-47",
+    "fleet_runner_klt": "0.10.0",
+    "fleet_instance_type": "m6i.4xlarge",
+    "note": "added in review of #687 from the fleet stamps this record's PDK line states, over its collected jobs; the raw fleet reports are not retained"
   }
 }

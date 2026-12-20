@@ -36,8 +36,9 @@ EXP = rss.SIM_DIR / rss.SLUG
 PIN = re.compile(r"\b[0-9a-f]{40}\b")
 PAIR = re.compile(r"(\w+)=(-?[\d.]+(?:[eE][-+]?\d+)?|nan|-?inf)")
 DELTA_KEYS = ("ptat", "ctat", "isup")
-SOURCES = (JSON_SIX, JSON_FAILING, LOG, NONE) = (
-    "json twin (six issue points)", "json twin (failing points)", "corner log (6 significant digits)", "no predecessor value")
+SOURCES = (JSON_SIX, JSON_FAILING, JSON_POINTS, LOG, NONE) = (
+    "json twin (six issue points)", "json twin (failing points)", "json twin (per-point list)",
+    "corner log (6 significant digits)", "no predecessor value")
 
 
 def load(record_id):
@@ -52,48 +53,79 @@ def graded(text):
     return {k: float(v) for k, v in PAIR.findall(text)}
 
 
+def point_status(summ, corner):
+    """One side's grade of a point: `pass`, `fail`, `nonconverged` (ungraded) or None (the side holds no grade for it)."""
+    if corner in summ.get("failing", {}):
+        return summ["failing"][corner]["status"]
+    if summ.get("points"):  # a record that lists every point states each one's own grade
+        return summ["points"][corner]["status"] if corner in summ["points"] else None
+    return "pass"  # October-shape record: no per-point list, so a point not in `failing` passed
+
+
+def corners_of(summ):
+    return sorted(set(summ.get("points", {})) | set(summ.get("failing", {})))
+
+
+def n_points(summ):
+    return len(summ["points"]) if summ.get("points") else summ.get("n_points")
+
+
 def predecessor_value(old, combo, corner, log_text):
     """`(values, source)` the predecessor recorded for one point.
 
-    Its `.json` twin holds full precision only for its six issue points and its failing
-    points; every other point survives at 6 significant digits in its committed corner log.
+    Reads whichever the predecessor holds, by its own schema: the full-precision six issue points, its failing
+    entries, the `graded:` string of its per-point list, else its committed corner log at 6 significant digits.
     """
     scen, var = combo.split("__")
     six = old["six_points"].get(f"{scen}:{corner}", {}).get("variants", {}).get(var, {}).get("m")
     if six:
         return six, JSON_SIX
-    failing = old["summary"].get(combo, {}).get("failing", {}).get(corner)
+    summ = old["summary"].get(combo, {})
+    failing = summ.get("failing", {}).get(corner)
     if failing:
         return {k: failing[k] for k in DELTA_KEYS if k in failing}, JSON_FAILING
+    listed = summ.get("points", {}).get(corner, {}).get("graded")
+    if listed and "ptat=" in listed:
+        return graded(listed), JSON_POINTS
     line = next((ln for ln in (log_text or "").splitlines() if ln.startswith("graded:")), "")
     return (graded(line), LOG) if "ptat=" in line else (None, NONE)
 
 
+def transition(was, now):
+    """Classify a point's grade change; None when it did not change in kind."""
+    if was == now or None in (was, now):
+        return None
+    if "nonconverged" in (was, now):
+        return "ungraded"
+    return "regression" if was == "pass" else "recovery"
+
+
 def combo_row(old, new, combo, log_text):
-    """One combo: both records' outcomes, every point verdict change, and the deltas over the points passing in both."""
+    """One combo: both records' outcomes, every grade change by kind, and the deltas over the points passing in both."""
     o, n = old["summary"].get(combo, {}), new["summary"].get(combo, {})
     row = {"old": o.get("status", "absent"), "new": n.get("status", "absent"), "changes": [], "delta": {}}
+    for side, summ in (("old", o), ("new", n)):  # each side's counts from its own record, whatever the other holds
+        if summ.get("status") == "ran":
+            row[f"{side}_pass"], row["n_points_" + side] = summ["n_pass"], n_points(summ)
+            row[f"{side}_failing"] = sorted(summ["failing"])
+    row["n_points"] = row.get("n_points_new") or row.get("n_points_old")
     if row["old"] != "ran" or row["new"] != "ran":
-        if row["new"] == "ran":  # no predecessor result to compare against; its own outcome is still stated
-            row.update(new_pass=n["n_pass"], n_points=len(n["points"]), new_failing=sorted(n["failing"]))
         return row
-    row.update(old_pass=o["n_pass"], new_pass=n["n_pass"], n_points=len(n["points"]),
-               old_failing=sorted(o["failing"]), new_failing=sorted(n["failing"]))
-    for corner in sorted(set(o["failing"]) | set(n["failing"])):
-        was, now = corner not in o["failing"], corner not in n["failing"]
-        if was != now:
+    for corner in sorted(set(corners_of(o)) | set(corners_of(n))):
+        was, now = point_status(o, corner), point_status(n, corner)
+        kind = transition(was, now)
+        if kind:
             ov, src = predecessor_value(old, combo, corner, log_text(combo, corner))
-            row["changes"].append({"corner": corner, "from": "pass" if was else o["failing"][corner]["status"],
-                                   "to": "pass" if now else n["failing"][corner]["status"],
-                                   "old": ov, "old_source": src, "new": graded(n["points"][corner].get("graded", ""))})
+            row["changes"].append({"corner": corner, "kind": kind, "from": was, "to": now, "old": ov, "old_source": src,
+                                   "new": graded(n.get("points", {}).get(corner, {}).get("graded", ""))})
     worst = {k: [None, None, None] for k in DELTA_KEYS}
     sources = dict.fromkeys(SOURCES, 0)
-    for corner, point in n["points"].items():
-        if corner in o["failing"] or point["status"] != "pass":
+    for corner in corners_of(n):
+        if point_status(n, corner) != "pass" or point_status(o, corner) != "pass":
             continue
         ov, src = predecessor_value(old, combo, corner, log_text(combo, corner))
         sources[src] += 1
-        nv = graded(point.get("graded", ""))
+        nv = graded(n["points"][corner].get("graded", ""))
         for k in DELTA_KEYS:
             d = abs(nv[k] - ov[k]) if ov and k in ov and k in nv else None
             if d is not None and (worst[k][0] is None or d > worst[k][0]):
@@ -120,21 +152,24 @@ def deck_identity(old_file, new_file):
 
 def compare(old, new, log_text, old_snapshot, new_snapshot):
     """The whole comparison.  `log_text(combo, corner)` is the predecessor's corner log text or None."""
-    equivalent = old["json"]["windows"] == new["json"]["windows"] and old["json"]["variants"] == new["json"]["variants"]
     shared = sorted(p.name for p in old_snapshot.glob("*.spice") if (new_snapshot / p.name).is_file())
     decks = {name: deck_identity(old_snapshot / name, new_snapshot / name) for name in shared}
+    # the active testbench (stimulus, options, instances) is an input: any differing non-comment deck line breaks equivalence
+    stimulus_same = all(not d["noncomment_diff_lines"] for d in decks.values())
+    equivalent = (old["json"]["windows"] == new["json"]["windows"] and old["json"]["variants"] == new["json"]["variants"]
+                  and bool(decks) and stimulus_same)
     rows = {f"{s}__{v}": combo_row(old["json"], new["json"], f"{s}__{v}", log_text) for s in rss.SCENARIOS for v in rss.VARIANTS}
     six = {f"{scen}:{cid}": {"old": old["json"]["six_points"].get(f"{scen}:{cid}", {}).get("verdict"),
                              "new": new["json"]["six_points"].get(f"{scen}:{cid}", {}).get("verdict")}
            for scen, cids in rss.SIX.items() for cid in cids}
-    return {"old": old, "new": new, "inputs_equivalent": equivalent, "decks": decks, "rows": rows, "six": six,
+    return {"old": old, "new": new, "inputs_equivalent": equivalent, "stimulus_same": stimulus_same, "decks": decks, "rows": rows, "six": six,
             "dut_identical": bool(decks) and all(d["dut_identical"] for d in decks.values()),
             "changes": [dict(combo=c, **ch) for c, r in rows.items() for ch in r["changes"]],
             "six_changed": [k for k, v in six.items() if v["old"] != v["new"]]}
 
 
 def outcome(row, key):
-    return "NOT-RUN" if row[key] != "ran" else f"{row[key + '_pass']}/{row['n_points']} PASS"
+    return "NOT-RUN" if row[key] != "ran" else f"{row[key + '_pass']}/{row['n_points_' + key]} PASS"
 
 
 def fmt(x):
@@ -154,7 +189,7 @@ def render(c):
     six_changed = f"{len(c['six_changed'])}" + (f" ({', '.join(c['six_changed'])})" if c["six_changed"] else "")
     L = [f"Predecessor `{o['id']}` -> successor `{n['id']}` (successor `Supersedes`: `{n['supersedes'] or '(none)'}`)", "",
          f"- open_pdks commits named by each `PDK` line: {pins}",
-         f"- inputs equivalent (windows, variants): **{c['inputs_equivalent']}**",
+         f"- inputs equivalent (windows, variants, active testbench lines of every shared deck): **{c['inputs_equivalent']}**",
          (f"- DUT subcircuits byte-identical in {sum(d['dut_identical'] for d in c['decks'].values())}/{len(c['decks'])} shared snapshot decks: "
           f"**{c['dut_identical']}**{deck_notes}"),
          "", "| combo | predecessor | successor | pass->fail | fail->pass | max abs(old-new) PTAT / CTAT / ISUP over points passing in both |",
@@ -163,22 +198,24 @@ def render(c):
         if not r["delta"]:
             L.append(f"| {combo} | {outcome(r, 'old')} | {outcome(r, 'new')} | - | - | - |")
             continue
-        p2f = ", ".join(f"`{ch['corner']}`" for ch in r["changes"] if ch["from"] == "pass") or "none"
-        f2p = ", ".join(f"`{ch['corner']}`" for ch in r["changes"] if ch["to"] == "pass") or "none"
+        p2f = ", ".join(f"`{ch['corner']}`" for ch in r["changes"] if ch["kind"] == "regression") or "none"
+        f2p = ", ".join(f"`{ch['corner']}`" for ch in r["changes"] if ch["kind"] == "recovery") or "none"
         L.append(f"| {combo} | {outcome(r, 'old')} | {outcome(r, 'new')} | {p2f} | {f2p} | "
-                 + " / ".join(f"{r['delta'][k]['abs']:.3g}" for k in DELTA_KEYS) + " |")
+                 + " / ".join("n/a" if r['delta'][k]['abs'] is None else f"{r['delta'][k]['abs']:.3g}" for k in DELTA_KEYS) + " |")
     changes = ["- none"] if not c["changes"] else [
-        f"- `{ch['combo']}` `{ch['corner']}`: {ch['from']} -> {ch['to']}; old {fmt(ch['old'])} ({ch['old_source']}); new {fmt(ch['new'])}"
+        f"- `{ch['combo']}` `{ch['corner']}` ({ch['kind']}): {ch['from']} -> {ch['to']}; old {fmt(ch['old'])} ({ch['old_source']}); new {fmt(ch['new'])}"
         for ch in c["changes"]]
     L += ["", "Verdict changes (pass <-> non-pass), old -> new values:", *changes, "",
           (f"Largest |old - new| over all points passing in both: {largest}.  Predecessor values compared from: {srcs[JSON_SIX]} at full "
-           f"precision (six issue points), {srcs[JSON_FAILING]} failing-point entries, {srcs[LOG]} corner logs at 6 significant digits; "
+           f"precision (six issue points), {srcs[JSON_FAILING]} failing-point entries, {srcs[JSON_POINTS]} per-point list entries, {srcs[LOG]} corner logs at 6 significant digits; "
            f"{srcs[NONE]} points have no predecessor value."),
           "", "| issue point | predecessor verdict | successor verdict |", "|---|---|---|"]
     L += [f"| `{k}` | {v['old']} | {v['new']} |" for k, v in c["six"].items()]
+    kinds = {k: sum(ch["kind"] == k for ch in c["changes"]) for k in ("regression", "recovery", "ungraded")}
     L += ["", f"Issue-point verdict changes: {six_changed}.",
-          (f"Point verdict changes: {len(c['changes'])}.  The records carry no numeric tolerance beyond their unchanged windows, "
-           f"so {len(c['changes'])} point(s) moved beyond them.")]
+          (f"Point grade changes: {kinds['regression']} pass->fail (regressions), {kinds['recovery']} fail->pass (recoveries), "
+           f"{kinds['ungraded']} involving an ungraded (no usable waveform) corner on either side.  The records carry no numeric "
+           f"tolerance beyond their unchanged windows; a recovery is a point that now passes the same windows, not a point that moved.")]
     return L
 
 

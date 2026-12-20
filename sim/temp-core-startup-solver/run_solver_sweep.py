@@ -111,12 +111,29 @@ def dut_from_snapshot(snapshot_id):
                    "files": len(files), "sha256": {n: sha256(t) for n, t in texts.items()}}
 
 
-def dut_block(info):
-    """The record's `dut` block: the run's DUT source, and how each DUT compares with the committed netlist."""
+def submitted_duts(run_dir):
+    """The DUT subcircuits the run's own decks carry, or None when it submitted none / the decks disagree."""
+    got = None
+    for f in sorted(Path(run_dir).glob("*__*/netlist.spice")):
+        cur = {n: embedded_subckt(f.read_text(), n) for n in DUTS}
+        if None in cur.values() or (got is not None and cur != got):
+            raise SystemExit(f"{f}: the run's submitted decks carry no single consistent DUT")
+        got = cur
+    return got
+
+
+def dut_block(info, run_dir=None):
+    """The record's `dut` block: the run's DUT source, and how each DUT compares with the committed netlist.
+
+    With no snapshot the DUT is read off the run's own submitted decks when they exist, never off the
+    recording checkout, so a netlist change between submit and record cannot re-attribute the run."""
     current = {n: embedded_subckt(subckt_text(n), n) for n in DUTS}
     if info is None:
-        return {"snapshot": None, "source": "design/netlist/{bias_core,temp_core}.spice",
-                "sha256": {n: sha256(t) for n, t in current.items()}}
+        used = submitted_duts(run_dir) if run_dir else None
+        used = used or current
+        return {"snapshot": None, "source": "design/netlist/{bias_core,temp_core}.spice (as submitted in the run's decks)",
+                "sha256": {n: sha256(t) for n, t in used.items()},
+                "vs_current_committed": {n: {"identical": used[n] == current[n]} for n in DUTS}}
     texts, again = dut_from_snapshot(info["snapshot"])
     if again != info:
         raise SystemExit(f"snapshot {info['snapshot']} no longer hashes to the DUT this run submitted")
@@ -203,6 +220,11 @@ def cmd_run(args):
     git = cr.git_state()
     sim_common.refuse_unsubmittable(git, args.allow_dirty)
     dut = dut_from_snapshot(args.dut_snapshot) if args.dut_snapshot else None
+    if args.resume and not dut and (BUILD / (args.run_id or "")).is_dir():
+        prior = submitted_duts(BUILD / args.run_id)
+        if prior and prior != {n: embedded_subckt(subckt_text(n), n) for n in DUTS}:
+            raise SystemExit("a resume keeps the run's DUT: the committed netlist changed since this run was submitted; "
+                             "pass --dut-snapshot for the original, or start a new run")
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git["sha"], reuse="allow" if args.resume else None)
     combos = [(s, v) for s in (args.scenario or SCENARIOS) for v in (args.variant or list(VARIANTS))]
@@ -246,15 +268,28 @@ def parse_cid(cid):
     return p, int(t[:-1]), float(v[:-1])
 
 
+def run_dut(run_dir):
+    """The DUT a saved run submitted: `(texts, info)` from its `run.json` snapshot id, or None for the committed netlist."""
+    meta = json.loads((run_dir / "run.json").read_text())
+    info = meta.get("dut")
+    if not info:
+        return None
+    texts, again = dut_from_snapshot(info["snapshot"])
+    if again != info:
+        raise SystemExit(f"snapshot {info['snapshot']} no longer hashes to the DUT run {run_dir.name} submitted")
+    return texts, again
+
+
 def cmd_probe(args):
     """Single-corner LOCAL probes (never a grid)."""
     run_dir = BUILD / args.run_id
+    dut = run_dut(run_dir)  # a probe of a run decks the DUT that run submitted
     for item in args.point:
         scen, variant, cid = item.split(":")
         p, t, v = parse_cid(cid)
         d = run_dir / "probe" / f"{scen}__{variant}__{cid}"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "netlist.spice").write_text(build_netlist(scen, variant))
+        (d / "netlist.spice").write_text(build_netlist(scen, variant, dut))
         req = build_request("local", ([p], [t], [v]))
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
         say(f"[probe] local single corner {scen} {variant} {cid}")
@@ -377,7 +412,7 @@ def repeats_across_combos(res):
     seen = {}
     for combo, ent in res.items():
         for cid, g in ent["points"].items():
-            if g["status"] != "pass":
+            if g["status"] == "fail":  # a nonconverged (ungraded) point is not a failure
                 seen.setdefault(cid, []).append(combo)
     return {c: cs for c, cs in sorted(seen.items()) if len(cs) > 1}
 
@@ -406,6 +441,12 @@ def verdict_for_point(cid, scen, res, ctx=None):
     spread = (max(ptats) - min(ptats)) if len(ptats) >= 2 else None  # None = not assessed (< 2 physical landings)
     if not ran:
         v, why = "NOT-RUN", "no variant produced a result for this point (fleet refusal)"
+    elif not passes and not any(g["status"] == "fail" for g in fails.values()):
+        v, why = "UNGRADED", "no variant that ran produced a usable waveform at this point; nothing is concluded about it"
+    elif not passes and any(g["status"] != "fail" for g in fails.values()):
+        v, why = "UNGRADED-PARTIAL", ("graded failures in " + ",".join(x for x, g in fails.items() if g["status"] == "fail")
+                                      + " but no usable waveform in " + ",".join(x for x, g in fails.items() if g["status"] != "fail")
+                                      + "; not concluded to be a real failure")
     elif not passes:
         v, why = "REAL-FAILURE", "fails in every variant that ran; operating point recorded below"
     elif fails and np_fails and len(np_fails) == len(fails):
@@ -529,7 +570,7 @@ def cmd_record(args):
     last = meta.get("resumes", [None])[-1] or meta
     git = last["git"]
     klt_client = last.get("klt_client", meta["klt_client"])
-    dut = dut_block(last.get("dut") or meta.get("dut"))
+    dut = dut_block(meta.get("dut"), run_dir)  # the run's identity is fixed by its first submit; a resume must match it
     res = load_results(run_dir)
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d-%H%M%S}-{git['sha']}"
@@ -618,6 +659,8 @@ def cmd_record(args):
                          and res[f"{ent['scenario']}__{v}"]["points"].get(cid, {}).get("status") == "pass"]
                 all_fail.append({"combo": combo, "corner": cid, "status": g["status"], "nonphysical": nonphysical(g.get("m")), "passes_in": other})
     sig_all = all(f["nonphysical"] for f in all_fail if f["status"] == "fail")
+    n_graded_fail = sum(f["status"] == "fail" for f in all_fail)
+    n_ungraded = len(all_fail) - n_graded_fail
     # A run whose every unit was refused stages no bytes: record it with null artifact
     # links rather than tripping the store's fail-closed empty-manifest refusal (the
     # convention run_glitch_campaign.py uses for a class with nothing graded).
@@ -628,7 +671,7 @@ def cmd_record(args):
         "git": git, "klt": klt_client, "backend": meta["klt_sim_backend_env"], "run_id": args.run_id,
         "windows": WINDOWS, "variants": {k: {"options": v[0], "tramp_s": v[1]} for k, v in VARIANTS.items()},
         "summary": summary, "stability": stab, "six_points": six, "all_failures": all_fail,
-        "all_failures_nonphysical_signature": sig_all,
+        "all_failures_nonphysical_signature": sig_all, "n_graded_failures": n_graded_fail, "n_ungraded_corners": n_ungraded,
         "matrix_context": ctx, "repeats_across_combos": repeats,
         "repeats_cross_scenario": {c: cs for c, cs in repeats.items() if len({x.split("__")[0] for x in cs}) > 1},
         "not_run_combos": not_run, "acceptance": "partial" if not_run else "complete",
@@ -642,10 +685,16 @@ def cmd_record(args):
                   "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
                   "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None},
     }
+    prov = observed_provenance(summary, res, pdk.pin)
+    # the runner PDK verdict is computed once and feeds both outputs (the twin's `pdk` block and the `PDK` line)
+    rec["pdk"] = {"installed_commit": pdk.installed_commit, "matches_pin": pdk.matches_pin,
+                  "pin": pdk.pin,
+                  **{k: prov[k] for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")},
+                  "fleet_ngspice": prov["fleet_ngspice"], "fleet_runner_klt": prov["fleet_runner_klt"],
+                  "fleet_instance_type": prov["fleet_instance_type"]}
     (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
 
-    prov_lines = render_provenance_lines(
-        observed_provenance(summary, res, pdk.pin), pdk, klt_client, meta["klt_sim_backend_env"])
+    prov_lines = render_provenance_lines(prov, pdk, klt_client, meta["klt_sim_backend_env"])
 
     L = [f"# Record {rid}", "",
          f"- **Record ID**: {rid}",
@@ -681,7 +730,7 @@ def cmd_record(args):
             L.append(f"- {scen}: not assessed ({len(ctx[scen]['variants_run'])} variant run; no point has two physical-branch landings to compare)")
         else:
             L.append(f"- {scen}: largest PTAT spread between variants that landed on the physical branch = {d['max_ptat_spread_between_passing_variants_V']:.3g} V (at `{d['at']}`, over {d['n_points_compared']} points with >= 2 landings)")
-    L += ["", f"Every FAIL anywhere in the sweep has the non-physical signature (isup <= 0 or a node outside the rails +1 V): **{sig_all}**.", "",
+    L += ["", f"Every FAIL anywhere in the sweep has the non-physical signature (isup <= 0 or a node outside the rails +1 V): **{sig_all}** (over the {n_graded_fail} graded failures; the {n_ungraded} ungraded corners, which produced no usable waveform, are excluded from this and from every circuit-failure conclusion).", "",
           "## Does the failing set move with the setting?", ""]
     for scen in SCENARIOS:
         sc = ctx[scen]
@@ -696,7 +745,7 @@ def cmd_record(args):
         for c, cs in repeats.items():
             scens = sorted({x.split("__")[0] for x in cs})
             L.append(f"- `{c}`: fails in {', '.join(cs)} ({'cross-scenario' if len(scens) > 1 else 'within ' + scens[0]})")
-        rep_np = all(nonphysical(res[x]["points"][c].get("m")) for c, cs in repeats.items() for x in cs)
+        rep_np = all(nonphysical(res[x]["points"][c].get("m")) for c, cs in repeats.items() for x in cs)  # repeats hold graded failures only
         L.append("- Recorded as observed. " + ("Every repeated failure carries the non-physical signature, so the repeats do not "
                  "by themselves indicate a real failure; they do mean the failures are not fully scattered at random across the matrix "
                  "and should be rechecked when the NOT-RUN combos run." if rep_np else

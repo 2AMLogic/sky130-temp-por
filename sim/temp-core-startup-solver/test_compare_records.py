@@ -83,7 +83,7 @@ class ComboRowTest(unittest.TestCase):
         row = cr.combo_row(OLD["json"], NEW["json"], COMBO, logs)
         self.assertEqual(row["delta"]["ptat"], {"abs": 0.5, "at": "c1", "source": cr.JSON_SIX})
         self.assertEqual(row["delta"]["ctat"], {"abs": 0.0, "at": "c1", "source": cr.JSON_SIX})
-        self.assertEqual(row["value_sources"], {cr.JSON_SIX: 1, cr.JSON_FAILING: 0, cr.LOG: 1, cr.NONE: 0})
+        self.assertEqual(row["value_sources"], {cr.JSON_SIX: 1, cr.JSON_FAILING: 0, cr.JSON_POINTS: 0, cr.LOG: 1, cr.NONE: 0})
         row = cr.combo_row(OLD["json"], NEW["json"], COMBO, lambda c, k: None)
         self.assertEqual(row["delta"]["ptat"]["at"], "c1")  # c2 has no predecessor value: skipped, not read as 0
         self.assertEqual(row["value_sources"][cr.NONE], 1)
@@ -95,6 +95,34 @@ class ComboRowTest(unittest.TestCase):
         first["json"]["summary"]["en-delayed__trtol7"] = first["json"]["summary"].pop(COMBO)
         row = cr.combo_row(OLD["json"], first["json"], "en-delayed__trtol7", logs)
         self.assertEqual((row["old"], cr.outcome(row, "new"), row["changes"], row["delta"]), ("NOT-RUN", "2/3 PASS", [], {}))
+
+
+class GradeChangeKindsTest(unittest.TestCase):
+    """Review of #687: regressions, recoveries and ungraded transitions are counted apart; partial records do not crash."""
+
+    def test_kinds_are_separate(self):
+        row = cr.combo_row(OLD["json"], PASS_TO_FAIL["json"], COMBO, logs)
+        self.assertEqual([(c["corner"], c["kind"]) for c in row["changes"]], [("c1", "regression"), ("c3", "recovery")])
+        ung = record("ran", n_pass=2, failing={"c1": {"status": "nonconverged", "reason": "no waveform"}},
+                     points={"c1": {"status": "nonconverged", "reason": "no waveform"}, "c2": {"status": "pass", "graded": ptat(1.25)},
+                             "c3": {"status": "pass", "graded": ptat(1.4)}})
+        row = cr.combo_row(OLD["json"], ung["json"], COMBO, logs)
+        self.assertIn(("c1", "ungraded"), [(c["corner"], c["kind"]) for c in row["changes"]])
+
+    def test_predecessor_per_point_list_is_read_at_full_precision(self):
+        old = record("ran", n_pass=3, points=NEW["json"]["summary"][COMBO]["points"])["json"]
+        self.assertEqual(cr.predecessor_value(old, COMBO, "c2", None), (cr.graded(ptat(1.25)), cr.JSON_POINTS))
+
+    def test_a_previously_run_combo_not_run_on_the_successor_renders(self):
+        gone = record("none")["json"]
+        row = cr.combo_row(NEW["json"], gone, COMBO, logs)
+        self.assertEqual(cr.outcome(row, "old"), "3/3 PASS")
+        self.assertEqual(cr.outcome(row, "new"), "NOT-RUN")
+
+    def test_a_record_with_no_per_point_list_is_compared_by_its_own_schema(self):
+        row = cr.combo_row(OLD["json"], OLD["json"], COMBO, logs)  # neither side lists points
+        self.assertEqual(row["changes"], [])
+        self.assertEqual(cr.outcome(row, "old"), cr.outcome(row, "new"))
 
 
 class CompareTest(unittest.TestCase):

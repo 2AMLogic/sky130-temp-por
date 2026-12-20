@@ -105,5 +105,32 @@ class RecordLinesTest(unittest.TestCase):
         self.assertEqual(rss.supersedes_dut_note(plain), "")
 
 
+class RunIdentityTest(unittest.TestCase):
+    """Review of #687: a saved run's DUT comes from what it submitted, not from the checkout that probes or records it."""
+
+    def test_probe_and_record_use_the_run_s_snapshot_not_the_checkout(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            _, info = rss.dut_from_snapshot(LATER)
+            (run / "run.json").write_text(json.dumps({"dut": info}))
+            texts, again = rss.run_dut(run)
+            self.assertEqual(again["sha256"], HISTORICAL)
+            self.assertIn(HISTORICAL["bias_core"], {rss.sha256(texts["bias_core"])})
+            self.assertEqual(rss.dut_block(info)["sha256"], HISTORICAL)
+
+    def test_a_run_with_no_snapshot_is_identified_from_its_submitted_decks(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            (run / "en-high__base").mkdir()
+            deck = rss.build_netlist("en-high", "base", ({n: snapshot(LATER, "en-high__base") and rss.embedded_subckt(snapshot(LATER, "en-high__base"), n) for n in rss.DUTS}, None))
+            (run / "en-high__base" / "netlist.spice").write_text(deck)
+            block = rss.dut_block(None, run)
+            self.assertEqual(block["sha256"], HISTORICAL)
+            self.assertFalse(block["vs_current_committed"]["bias_core"]["identical"])
+
+
 if __name__ == "__main__":
     unittest.main()
