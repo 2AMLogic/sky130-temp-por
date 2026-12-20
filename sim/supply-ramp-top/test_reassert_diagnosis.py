@@ -111,6 +111,57 @@ class DeckSolverOptionsTest(unittest.TestCase):
         self.assertIsNotNone(rd.deck_options_mismatch(self.BASE, man, case))
 
 
+class SubmissionFreezeTest(unittest.TestCase):
+    """Roles and prepared bytes are the submission-time ones, or record refuses."""
+
+    def _frozen(self, man, matrix, dirs):
+        saved = {"case_inputs": {}, "case_roles": {c["id"]: c["role"] for c in matrix}}
+        for c in matrix:
+            deck, req = rd.case_inputs(man, c, None, TestDeck.BASE)
+            d = dirs / c["id"]
+            d.mkdir()
+            (d / "netlist.spice").write_text(deck)
+            (d / "request.json").write_text(json.dumps(req))
+            saved["case_inputs"][c["id"]] = {"deck_sha256": rd.hashlib.sha256(deck.encode()).hexdigest(),
+                                             "request_sha256": rd.hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()}
+        return saved
+
+    def test_role_swap_changes_the_verdict_and_is_refused(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        matrix = rd.build_matrix(man)
+        saved = {"case_roles": {c["id"]: c["role"] for c in matrix}}
+        self.assertEqual(rd.roles_mismatch(saved, matrix), {})
+        runs = [run("n", "exact", physical=False, n_re=1), run("c1", "adjacent-rate"), run("c2", "adjacent-rate")]
+        self.assertEqual(rd.verdict_for_point(runs)[0], "unresolved")
+        swapped = [dict(r, role="exact") if r["id"] != "n" else r for r in runs]
+        self.assertEqual(rd.verdict_for_point(swapped)[0], "solver/nonphysical artifact")
+        flipped = json.loads(json.dumps(matrix))
+        flipped[-1]["role"] = "exact"
+        self.assertIn(flipped[-1]["id"], rd.roles_mismatch(saved, flipped))
+        self.assertEqual(rd.roles_mismatch({}, flipped), {})  # legacy run: nothing to compare
+
+    def test_swapped_prepared_decks_are_refused(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        matrix = rd.build_matrix(man)[:2]
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            saved = self._frozen(man, matrix, root)
+            for c in matrix:
+                self.assertIsNone(rd.disk_digest_mismatch(saved, c["id"], root / c["id"]))
+            a, b = (root / c["id"] / "netlist.spice" for c in matrix)
+            ta, tb = a.read_text(), b.read_text()
+            a.write_text(tb + "* x\n")
+            self.assertIn("deck", rd.disk_digest_mismatch(saved, matrix[0]["id"], a.parent))
+            a.write_text(ta)
+            (a.parent / "request.json").write_text(json.dumps({"x": 1}))
+            self.assertIn("request", rd.disk_digest_mismatch(saved, matrix[0]["id"], a.parent))
+            self.assertIsNone(rd.disk_digest_mismatch({}, matrix[0]["id"], a.parent))  # legacy run
+
+
+class TestDeck:
+    BASE = DeckSolverOptionsTest.BASE
+
+
 class VerdictTest(unittest.TestCase):
     def test_artifact(self):
         runs = [run("b", "exact", physical=False, n_re=1), run("t7", "solver", t_rel=3.0e-3), run("rt", "solver", t_rel=3.05e-3),

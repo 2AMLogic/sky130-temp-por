@@ -249,6 +249,41 @@ def saved_inputs_mismatch(saved: dict, case_id: str, deck: str, req: dict) -> st
     return None
 
 
+def disk_digest_mismatch(saved: dict, case_id: str, d: Path) -> str | None:
+    """Why the deck/request prepared in ``d`` differ from the digests frozen at submission, or None.
+
+    A run saved before input freezing carries no digest for the case and is not checked here.
+    """
+    want = (saved.get("case_inputs") or {}).get(case_id)
+    if want is None:
+        return None
+    nl, rq = d / "netlist.spice", d / "request.json"
+    if nl.is_file() and sim_common.file_sha256(nl) != want["deck_sha256"]:
+        return "the prepared deck does not hash as the deck frozen at submission"
+    if rq.is_file():
+        try:
+            on_disk = json.loads(rq.read_text())
+        except ValueError:
+            return "the prepared request.json is unreadable"
+        on_disk.get("batch", {}).pop("capacity_wait_s", None)
+        if hashlib.sha256(json.dumps(on_disk, sort_keys=True).encode()).hexdigest() != want["request_sha256"]:
+            return "the prepared request does not hash as the request frozen at submission"
+    return None
+
+
+def roles_mismatch(saved: dict, matrix: list[dict]) -> dict[str, str]:
+    """Cases whose role in today's matrix differs from the role saved at submission.
+
+    A case's role decides whether its run counts as exact-rate evidence, so it must be the one the
+    run was submitted under. A run saved before roles were frozen has nothing to compare.
+    """
+    was = saved.get("case_roles")
+    if not was:
+        return {}
+    return {c["id"]: f"submitted as {was[c['id']]!r}, manifest now builds {c['role']!r}"
+            for c in matrix if c["id"] in was and was[c["id"]] != c["role"]}
+
+
 def declared_ids(saved: dict) -> list[str] | None:
     """Every case id a saved run declared: its initial ``cases`` plus any ids a retry recorded.
 
@@ -372,6 +407,9 @@ def cmd_run(args) -> int:
         if drift:
             raise SystemExit(f"--retry-failed: the frozen base deck for {drift} no longer hashes as the saved run recorded; refusing to resume on different bytes")
     if retry:
+        bad_roles = roles_mismatch(saved, cases)
+        if bad_roles:
+            raise SystemExit(f"--retry-failed: case roles differ from the first attempt's: {bad_roles}")
         bad = {}
         for c in cases:
             deck, req = case_inputs(man, c, head, bases.get(c["id"]))
@@ -400,6 +438,7 @@ def cmd_run(args) -> int:
             "cases": [c["id"] for c in cases], "source_record": src}
     if not retry:
         meta["case_inputs"] = case_digests
+        meta["case_roles"] = {c["id"]: c["role"] for c in cases}
     if snap:
         meta["netlist_snapshot"] = {"snapshot_record": snap, "snapshot_dir": camp.snapshot_dir_rel(snap),
                                     "base_sha256": {k: hashlib.sha256(v.encode()).hexdigest() for k, v in bases.items()}}
@@ -766,6 +805,18 @@ def cmd_record(args) -> int:
     incomplete = incomplete_cases(matrix, run_dir)
     if incomplete:
         raise SystemExit(f"refusing to record: case(s) with a report or a prepared input but no complete deck/request pair, nothing published: {incomplete}")
+    # Roles decide which runs count as exact-rate evidence; they must be the submission-time ones.
+    bad_roles = roles_mismatch(meta, matrix)
+    if bad_roles:
+        raise SystemExit(f"refusing to record: case roles differ from those the run was submitted under, nothing published: {bad_roles}")
+    # The prepared deck and request must still be the bytes frozen at submission, in both modes.
+    bad_disk = {}
+    for c in matrix:
+        why = disk_digest_mismatch(meta, c["id"], run_dir / c["id"])
+        if why:
+            bad_disk[c["id"]] = why
+    if bad_disk:
+        raise SystemExit(f"refusing to record: prepared inputs differ from the submission-time digests, nothing published: {bad_disk}")
     # The request names the corner the fleet ran; grading takes its supply from today's manifest,
     # so a prepared request that disagrees (either mode) must refuse rather than publish at the
     # wrong voltage. The request does not depend on the deck source, so this holds live-build too.
