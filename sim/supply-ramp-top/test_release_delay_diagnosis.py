@@ -1304,6 +1304,48 @@ class CorrectBindingTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.tmp / "records").iterdir()), [f"{rd.LOCAL_RECORD}.json"])
 
 
+class PreLaunchRefusalAndGradingTest(RenderTest):
+    PLACEHOLDER = {"status": "error", "runtime_s": 0.0, "engine_exit_code": None, "engine_killed_by_signal": None,
+                   "diagnostics": [{"severity": "error", "code": "batch_launch_credentials", "message": "refused"}],
+                   "artifacts": {"log": None, "raw": None, "waveform": None, "deck": None}}
+
+    def test_klt_placeholder_corners_are_not_executions_whatever_their_code(self):
+        self.assertFalse(rd.corner_executed({"corners": [self.PLACEHOLDER]}))  # launch refusal (_credential_corners)
+        for code in ("batch_job_failed", "batch_job_timeout", "pdk_stamp_mismatch", "pdk_stamp_not_comparable", "some_future_code"):
+            self.assertFalse(rd.corner_executed({"corners": [{**self.PLACEHOLDER, "diagnostics": [{"code": code}]}]}), code)
+        real = {**self.PLACEHOLDER, "runtime_s": 12.5, "engine_exit_code": 1, "diagnostics": [{"code": "simulator_failed"}]}
+        self.assertTrue(rd.corner_executed({"corners": [real]}))  # an actual simulator failure stays countable
+        self.assertTrue(rd.corner_executed({"corners": [{**self.PLACEHOLDER, "engine_killed_by_signal": 9, "diagnostics": [{"code": "engine_killed"}]}]}))
+
+    def test_the_claim_counts_graded_cells_apart_from_executed_ones(self):
+        rec = self.record()
+        for c in rec["cases"]:
+            if c.get("check") and c["id"].startswith(("reproduce__new__", "reproduce__old__")):
+                c["report_loaded"], c["corner_read"], c["klt_status"] = True, True, "pass"
+                c["fleet"] = {"job_id": "job-" + c["id"]}
+        ex = [c for c in rec["cases"] if c["id"] in rd.run_facts(rec["cases"])["executed"]]
+        self.assertTrue(ex)
+        victim = next(c for c in ex if c.get("check"))
+        before = sum(1 for c in ex if c.get("check"))
+        victim["check"] = None  # executed, but no usable waveform grade
+        claim = rd.fill_claim(rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["claim"], rec["cases"])
+        self.assertNotIn("{graded_scope}", claim)
+        self.assertNotIn("Every executed cell is graded", claim)
+        self.assertIn(f"{before - 1} of the {len(ex)} executed cell(s) have a usable waveform grade", claim)
+        self.assertIn(victim["id"], claim)
+
+    def test_a_carried_repeat_comparison_keeps_its_waveform_count(self):
+        cmp = {"pdk_effect": {}, "repeat": {"new__ng47": {"identity_problems": []}, "old__ng47": {"identity_problems": ["x"]},
+                                           "new__ng46": {"identity_problems": []}}}
+        old = {"pdk_effect": {}, "repeat": {"new__ng47": {"waveform": {"identical": True, "n_samples": [3, 3]}, "n_waveforms": 2},
+                                           "old__ng47": {"waveform": {"identical": True}, "n_waveforms": 2}}}
+        rd.carry_waveform_comparisons(cmp, old)
+        self.assertEqual(cmp["repeat"]["new__ng47"]["n_waveforms"], 2)
+        self.assertEqual(cmp["repeat"]["old__ng47"]["n_waveforms"], 0)  # identity-unverified: no comparison carried, none claimed
+        self.assertEqual(cmp["repeat"]["new__ng46"]["n_waveforms"], 0)  # nothing archived
+        self.assertIsNone(cmp["repeat"]["new__ng46"]["waveform"])
+
+
 class UnmeasuredCellWordingTest(RenderTest):
     def test_unrun_reproduction_cells_read_as_not_measured_and_the_claim_names_executed_combinations(self):
         rec = self.record()

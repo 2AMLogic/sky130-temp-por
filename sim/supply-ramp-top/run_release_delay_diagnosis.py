@@ -604,16 +604,27 @@ def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | No
 
 # klt's synthesized "unit never ran" corner codes (sim_remote._unrun_corner_report; batch_poll_timeout / batch_job_interrupted from
 # sim_batch._poll_timeout_corners): the corner entry is a placeholder with no runtime and no waveform, not evidence a simulation executed.
-UNRUN_CORNER_CODES = frozenset({"batch_poll_timeout", "batch_job_interrupted", "budget_exceeded", "orphaned", "lost_shard", "timeout_budget_unreachable"})
+UNRUN_CORNER_CODES = frozenset({"batch_poll_timeout", "batch_job_interrupted", "batch_job_failed", "batch_job_timeout", "batch_launch_credentials", "pdk_stamp_mismatch", "pdk_stamp_not_comparable", "budget_exceeded", "orphaned", "lost_shard", "timeout_budget_unreachable"})
+
+
+def unrun_placeholder(corner: dict) -> bool:
+    """True for a corner klt synthesized for a unit whose simulator never started (sim_remote._unrun_corner_report: batch launch
+    credential refusal, failed/timed-out job, PDK stamp refusal, poll timeout, ...).  Recognised by its listed code OR by its shape,
+    because the producers keep adding codes: status error, zero runtime, no engine exit code or signal and no artifact at all.  A real
+    simulator failure carries an exit code, a signal, a runtime or an artifact and so stays countable."""
+    corner = corner or {}
+    if any((g or {}).get("code") in UNRUN_CORNER_CODES for g in corner.get("diagnostics") or []):
+        return True
+    arts = corner.get("artifacts") or {}
+    return (corner.get("status") == "error" and not corner.get("runtime_s") and corner.get("engine_exit_code") is None
+            and corner.get("engine_killed_by_signal") is None and not any(arts.values()) and "engine_exit_code" in corner)
 
 
 def corner_executed(rep: dict) -> bool:
     """True when the report carries a corner entry that is not a synthesized unrun placeholder.  A real simulator failure keeps its own
-    diagnostic codes and still establishes execution; a queued/timed-out/lost unit does not."""
+    diagnostic codes and still establishes execution; a refused/queued/timed-out/lost unit does not."""
     corners = rep.get("corners") or []
-    if not corners:
-        return False
-    return not any((g or {}).get("code") in UNRUN_CORNER_CODES for c in corners for g in (c or {}).get("diagnostics") or [])
+    return bool(corners) and not any(unrun_placeholder(c) for c in corners)
 
 
 def build_sha(c):
@@ -1327,7 +1338,13 @@ def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
     unexec = len(f["unconfirmed"]) + len(f["no_corner"])
     scope = (f"counted as executed here ({len(f['executed'])} of the {f['ran']} submitted case(s); the {len(f['not_run'])} listed NOT RUN"
              + (f" and the {unexec} submitted without corner evidence" if unexec else "") + " are not counted)")
-    return (text.replace("{run_backends}", backends_phrase(f)).replace("{executed_combos}", executed).replace("{rerun_scope}", scope))
+    ex = [c for c in cases if c["id"] in f["executed"]]
+    graded = [c for c in ex if c.get("check")]  # execution and grading differ: a run can return no gradeable waveform (error, too large, unreadable)
+    ungraded = [c["id"] for c in ex if not c.get("check")]
+    graded_scope = (f"{len(graded)} of the {len(ex)} executed cell(s) have a usable waveform grade"
+                    + (f"; {len(ungraded)} executed without one ({', '.join(ungraded)}) and are counted as executed but not graded" if ungraded else ""))
+    return (text.replace("{run_backends}", backends_phrase(f)).replace("{executed_combos}", executed).replace("{rerun_scope}", scope)
+            .replace("{graded_scope}", graded_scope))
 
 
 def pdk_line(rec) -> str:
@@ -1757,6 +1774,18 @@ def restored_report(case: dict, arts: Path, entries: dict[str, dict]) -> dict:
     return rep
 
 
+def carry_waveform_comparisons(cmp: dict, old_cmp: dict) -> None:
+    """Carry the archived full-resolution pair comparisons into a recomputed comparison (persisted cases hold no in-memory waveform).
+    An identity-unverified pair keeps none.  A repeat's waveform count travels with its accepted comparison: a pair was compared,
+    so the archived count (else both members) had a waveform; with no comparison carried, none is claimed."""
+    for sect in ("pdk_effect", "repeat"):
+        for k, v in cmp[sect].items():
+            prev = (old_cmp[sect].get(k)) or {}
+            v["waveform"] = None if v.get("identity_problems") else prev.get("waveform")
+            if sect == "repeat":
+                v["n_waveforms"] = prev.get("n_waveforms", 2) if v["waveform"] is not None else 0
+
+
 def cmd_correct(args) -> int:
     """Append a corrected successor to a committed record, from its own committed JSON and its archived klt reports.
 
@@ -1805,9 +1834,7 @@ def cmd_correct(args) -> int:
         c["identity_problems"] = identity_problems(c, man, meta)
     pred, succ = rec["records"]["predecessor"], rec["records"]["successor"]
     cmp = compare(man, rec["cases"], pred, succ)
-    for sect in ("pdk_effect", "repeat"):  # waveform pairs were compared on the full-resolution waveforms of the superseded record
-        for k, v in cmp[sect].items():  # an identity-unverified pair keeps no carried waveform comparison
-            v["waveform"] = None if v.get("identity_problems") else ((old["comparison"][sect].get(k)) or {}).get("waveform")
+    carry_waveform_comparisons(cmp, old["comparison"])
     cmp["engine_divergence"] = (None if any(c.get("identity_problems") for c in rec["cases"] if c["id"] in {case_id("reproduce", "new", e, "base") for e in DIVERGENCE_ENGINES})
                               else old["comparison"].get("engine_divergence"))
     verdict, basis = attribute(man, cmp)
