@@ -655,7 +655,7 @@ def submitted_manifest(run_dir: Path, meta: dict) -> str:
     raise SystemExit(f"Cannot grade this run: restore the submitted experiment.json (sha256 {expected}) to {snapshot}")
 
 
-def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict) -> None:
+def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict, wait_now: int | None = None) -> None:
     """Check all original inputs before changing any hash or submitting any retry.
 
     A retry may split a whole grid or change the fleet wait. Recreate each saved request
@@ -673,6 +673,11 @@ def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict) -> None:
             proc = None if key == n else key.removeprefix(f"{n}/split-")
             if not any(request_hash(build_variant_request(man, wait, proc, n)) == h["request_sha256"] for wait in waits):
                 raise SystemExit(f"{key}: regenerated request does not match the original campaign")
+            if meta.get("assembled") and request_hash(build_variant_request(man, wait_now, proc, n)) != h["request_sha256"]:
+                # an assembled campaign is replayed against its recorded request hashes (`expected_hashes`): a changed
+                # capacity wait would store a job under a request the replay cannot validate
+                raise SystemExit(f"{key}: --wait-for-capacity {wait_now} differs from the assembled campaign's request; "
+                                 "retry with the recorded wait")
 
 
 def physical_start_control(man: dict) -> dict:
@@ -819,7 +824,7 @@ def cmd_run(args) -> int:
         for (_, pr), request in work.items():
             verify_physical_start_inputs(decks[PHYSICAL_START], request, pr, man, control)
     if args.retry_failed:
-        check_retry_inputs(previous, decks, man)
+        check_retry_inputs(previous, decks, man, args.wait_for_capacity)
     meta = previous if args.retry_failed else {
         "run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "variants": names, "capacity_wait_s": args.wait_for_capacity,
         "split_process": args.split_process, "klt_client": sim_common.klt_version(),
@@ -865,8 +870,11 @@ def cmd_run(args) -> int:
                 rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
                 job = (((rep or {}).get("environment") or {}).get("remote") or {}).get("job_id") if rep else None
                 job = job or (sim_common.launch_receipt(d) or {}).get("job_id")
+                previous_job = (asm.get("jobs") or {}).get(key)
+                kept = job is not None and job == previous_job  # no submission happened (e.g. the submit lock was held)
                 asm.setdefault("jobs", {})[key] = job
-                asm.setdefault("submitted_utc", {})[key] = retry["at_utc"] if job else None
+                asm.setdefault("submitted_utc", {})[key] = (
+                    (asm.get("submitted_utc") or {}).get(key) if kept else (retry["at_utc"] if job else None))
     else:
         meta["submit_results"] = results
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
@@ -2303,7 +2311,11 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         # the run kept, else the job map of an assembled run.  A split with none never got a job.
         job_id = remote.get("job_id") if rep else None
         if not job_id:
-            job_id = (sim_common.launch_receipt(d) or {}).get("job_id") or ((meta.get("assembled") or {}).get("jobs") or {}).get(key)
+            job_id = (sim_common.launch_receipt(d) or {}).get("job_id")
+        if not job_id and sim_common._error_code(d) != "batch_no_capacity":
+            # an affirmative refusal is the split's newer outcome: a job map left stale by an interrupted retry must not
+            # outvote it (the record route already reports no job)
+            job_id = ((meta.get("assembled") or {}).get("jobs") or {}).get(key)
         # a refusal is the output of a split that never got a job; a failed collection of a known job is kept as history
         # (its diagnostic), and the job is collected again -- the corners stay unknown until a gradeable artifact arrives
         keep_final = bool(files) and not collected

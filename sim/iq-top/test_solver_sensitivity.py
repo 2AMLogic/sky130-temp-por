@@ -328,6 +328,39 @@ class SplitCampaign(unittest.TestCase):
         self.assertIsNone(split["job_id"])
         self.assertIsNone(split["submitted_utc"])
 
+    def test_a_retry_that_submits_nothing_keeps_the_assembled_splits_submission_time(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        asm_meta = self.root / "asm" / "run.json"
+        meta = json.loads(asm_meta.read_text())
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:55:43Z"
+        asm_meta.write_text(json.dumps(meta))
+        locked = rs.sim_common.SubmitInFlight("held")
+        self.submit.side_effect = lambda *a, **k: (_ for _ in ()).throw(locked)  # the split's submit lock is held: no fleet call
+        self.assertEqual(rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--variant", "baseline", "--split-process", "--process", "fs"]), 0)
+        meta = json.loads(asm_meta.read_text())
+        self.assertEqual(meta["assembled"]["jobs"][key], "job-A")
+        self.assertEqual(meta["assembled"]["submitted_utc"][key], "2026-12-19T18:55:43Z")
+
+    def test_an_interrupted_refused_retry_replays_as_no_job_from_the_run_directory(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        # the retry's refusal is on disk and A's receipt is archived, but the driver died before updating the job map
+        rs.sim_common._archive_attempt(d)
+        (d / "report.json").write_text("")
+        (d / "klt.stderr").write_text('{"error": {"code": "batch_no_capacity", "message": "full"}}\n')
+        self.assertEqual(json.loads((self.root / "asm" / "run.json").read_text())["assembled"]["jobs"][key], "job-A")
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertIsNone(split["job_id"])
+        self.assertIsNone(split["submitted_utc"])
+
+    def test_a_retry_of_an_assembled_split_refuses_a_changed_capacity_wait(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        self.submit.reset_mock()
+        with self.assertRaisesRegex(SystemExit, "wait-for-capacity"):
+            rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed", "--wait-for-capacity", "30",
+                     "--variant", "baseline", "--split-process", "--process", "fs"])
+        self.submit.assert_not_called()
+
     def test_a_successful_retry_of_an_assembled_split_names_its_own_job_and_time(self):
         key, d = self.assembled_fs_with_failed_attach()
         meta = self.retry_assembled("ok")
