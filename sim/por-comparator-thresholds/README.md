@@ -365,3 +365,54 @@ of those attempts is the concurrency-cap message. `request.batch.capacity_wait_s
 does not wait out the concurrency-cap refusal, and `--format json` leaves
 stdout empty on a launch failure. Both gaps are tracked at
 2AMLogic/klayout-tools#2917.
+
+### Re-qualifying a record under a new PDK pin: archived-deck replay (issue #678)
+
+`sim/pdk.json` was re-pinned for #188 (open_pdks `c6d73a35...` -> `f6eeac7...`).
+A record cited under the new pin has to be re-run, and the re-run is evidence
+only if ONE thing changed. The live tree cannot provide that for every record:
+`design/netlist/bias_core.spice` and the real-bias testbench changed on
+2026-11-21 (issue #455), so a deck regenerated from the live tree is a later
+circuit, not the one the October records measured. The replay therefore runs the
+predecessor's OWN committed decks:
+
+```sh
+# 1. re-submit one committed record's archived decks + requests to the fleet
+#    (netlist-snapshots/<record-id>/, read from the commit at HEAD; the live
+#    testbench and DUT exports are NOT netlisted). The request is the
+#    predecessor's, with batch.capacity_wait_s set to the host rule's wait.
+python3 run_thresholds_campaign.py run --replay-record <record-id> --run-id replay-<record-id>
+# 2. one successor record per predecessor, pointing at it
+python3 run_thresholds_campaign.py record --run-id replay-<record-id> \
+    --variant <variant> --supersedes <record-id>
+```
+
+What the successor record states, all computed from the two records and never
+asserted (`predecessor` in the `.json` twin, "Predecessor comparison" in the
+Markdown):
+
+- **Decks the fleet ran**: the archived deck's sha256 against the one each
+  runner reports (`environment.netlist_sha256`), so "the archived bytes ran" is
+  checked, not claimed.
+- **Request equivalence**: which request fields differ; only
+  `batch.capacity_wait_s` (a queue wait, not a simulation input) may.
+- **What held**: the corner matrix and every measurement-definition text (which
+  carries the campaign's tolerances), and the same extractor and grading code.
+- **What changed**: the PDK and the tool versions (fleet ngspice, runner and
+  client klt) -- stated together, never "only the PDK".
+- **Fleet PDK provenance, both sides**: the successor's runners report their
+  open_pdks stamp (`pdk.fleet_pdk`, `pdk.fleet_matches_pin`, the shared
+  three-state verdict) and klt's `models_lib_comparison` of the library they
+  loaded; the predecessor's verdict is derived from the per-job reports it
+  committed under `corners/<record-id>/`, which for the October records name
+  no stamp at all.
+- **Per corner**: old / new / delta (mV) of VPOR-up, VPOR-down and hysteresis,
+  every status and half-rate-guard grade change, corners missing from the
+  successor, the binding corners and the low-rail margin old / new.
+- **Against the stated tolerance**: the campaign states one tolerance, the
+  10 mV half-rate guard. It is quoted as the reference scale of the cross-PDK
+  delta -- a flag for a follow-up where a corner's old-to-new delta exceeds it,
+  never a grade, since no ratified VPOR window exists.
+
+The mismatch-MC records have their own replay path and are refused here:
+`run --axis mc` + `record --against-record <id> --supersedes <id>`.

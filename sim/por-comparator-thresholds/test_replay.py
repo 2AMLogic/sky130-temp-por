@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""Tests for the replay of a superseded record's own archived decks (issue #678).
+
+A re-qualification under a new PDK pin is like-for-like only if ONE thing changes.
+The replay path of `run_thresholds_campaign.py` (`run --replay-record <id>` then
+`record --supersedes <id>`) re-submits the predecessor's committed deck and request
+instead of netlisting the live tree, and the successor record carries a
+`predecessor` block that states what changed and what held.  The defect classes
+pinned here, each with a test:
+
+  * a "replay" that quietly re-netlists the live circuit -- `replay_units()` reads
+    the decks from the commit at HEAD, refuses an uncommitted record or snapshot, and
+    refuses the mismatch-MC axis (which has its own replay path);
+  * a replay request that is not the predecessor's simulation -- only
+    `batch.capacity_wait_s` may differ, and `request_equivalence()` must name any
+    other difference instead of calling the request equivalent;
+  * a comparison that asserts instead of computing -- every delta, status change,
+    binding move and margin sign in `predecessor_comparison()` is derived from the
+    two records, a corner beyond the campaign's stated tolerance is listed rather
+    than folded into an average, and a corner the successor lacks is named;
+  * a successor record whose Markdown cannot be re-rendered from its `.json` twin
+    (`render_md()` reads the `predecessor` block through `.get()` and renders nothing
+    for a record that has none, so every committed record still re-renders);
+  * a deterministic record without the fleet half of its `pdk` block -- the
+    deterministic path now reduces the per-job runner stamps through the shared
+    `fleet_pdk_fields()` like the MC path, in all three states.
+
+Stdlib only: no SPICE, no PDK, no fleet, no records written.  The committed-corpus
+tests read the October 2026 records from the commit at HEAD.
+
+Run: python3 -I sim/por-comparator-thresholds/test_replay.py
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import run_thresholds_campaign as m  # noqa: E402
+
+sim_common = m.sim_common
+PIN = json.loads((m.SIM_DIR / "pdk.json").read_text())
+COMMIT = PIN["open_pdks_commit"]
+# The six October 2026 records issue #678 re-qualifies, all on the earlier pin.
+OCTOBER = [
+    "20261009-054322-10d3e9f-ideal-bias",
+    "20261009-054331-79eebd4-real-bias-core",
+    "20261009-062844-09eb234-ideal-bias-passive-skew",
+    "20261009-062845-bf30f6c-real-bias-core-passive-skew",
+    "20261010-011227-e2e3fff-ideal-bias-postlayout",
+    "20261010-011229-e2e3fff-real-bias-core-postlayout",
+]
+OLD_PIN = "c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+TOL = 0.01
+# What the October records' own committed per-job reports reduce to: two jobs, no runner stamp.
+UNSTAMPED = {"fleet_pdk": "unknown", "fleet_pdk_jobs": 2, "fleet_pdk_reporting": 0, "fleet_matches_pin": "not-reported"}
+
+
+def committed(record_id: str) -> dict:
+    return json.loads((HERE / "records" / f"{record_id}.json").read_text())
+
+
+# --------------------------------------------------------------------------
+# synthetic predecessor / successor records for the pure comparison
+# --------------------------------------------------------------------------
+
+
+def table_row(cid, vup, vdn, status="OK", grade="consistent"):
+    return {"id": cid, "vup": vup, "vdn": vdn, "hys": None if vup is None or vdn is None else vup - vdn, "status": status,
+            "up_res": "edge", "down_res": "edge", "guard": {"grade": grade}}
+
+
+def binding(rows):
+    ok = [r for r in rows if r["status"] == "OK"]
+    return {"n_ok": len(ok), "n_total": len(rows), **{
+        k: {"min_v": min(r[f] for r in ok), "min_corner": min(ok, key=lambda r: r[f])["id"],
+            "max_v": max(r[f] for r in ok), "max_corner": max(ok, key=lambda r: r[f])["id"]}
+        for k, f in m.METRICS}}
+
+
+def record(record_id, rows, *, vup_max_corner, installed_commit, tools, fleet=None, definitions=None):
+    b = binding(rows)
+    mx = max(r["vup"] for r in rows if r["status"] == "OK")
+    return {
+        "record_id": record_id,
+        "variant": {"name": "ideal-bias", "schematic": "sim/x/testbench/tb.sch", "description": "d", "bias_treatment": "b",
+                    "dut_netlists": ["por_comparator.spice"], "provenance": None},
+        "pdk": {"installed_commit": installed_commit, **(fleet or {})},
+        "tools": tools,
+        "matrix": {"axis": "main", "process": ["tt", "ss"], "temperature_c": [-40, 27], "peak_v": 3.63,
+                   "rates_v_per_s": [100.0, 50.0], "n_corners": 4},
+        "definitions": definitions if definitions is not None else {"quasi-static guard": "within 10 mV"},
+        "table": rows,
+        "binding": b,
+        "margin": {"rail_v": 2.97, "rail_hi_v": 3.63, "margin_mv": (2.97 - mx) * 1e3, "vpor_up_max_v": mx,
+                   "vpor_up_max_corner": vup_max_corner, "vpor_up_min_v": min(r["vup"] for r in rows if r["status"] == "OK"),
+                   "vpor_up_min_corner": "tt_-40c", "vpor_up_min_below_rail_mv": (2.97 - min(r["vup"] for r in rows if r["status"] == "OK")) * 1e3,
+                   "vpor_up_max_below_hi_mv": (3.63 - mx) * 1e3},
+        "requests": [], "points": [],
+    }
+
+
+OLD_TOOLS = {"fleet_ngspice": "ngspice-46", "fleet_runner_klt": "0.5.0", "klt_client": "klt 0.7.0"}
+NEW_TOOLS = {"fleet_ngspice": "ngspice-47", "fleet_runner_klt": "0.9.0", "klt_client": "klt 0.9.3"}
+
+
+def old_record():
+    rows = [table_row("tt_-40c", 2.6900, 2.5400), table_row("tt_27c", 2.7000, 2.5500),
+            table_row("ss_-40c", 2.7100, 2.5600), table_row("ss_27c", 2.7050, 2.5550)]
+    return record("20261009-054322-10d3e9f-ideal-bias", rows, vup_max_corner="ss_-40c",
+                  installed_commit=OLD_PIN, tools=OLD_TOOLS)
+
+
+def unit(tag, deck, request):
+    return {"rate_v_per_s": 100.0 if tag == "r100" else 50.0, "tag": tag, "deck": f"sim/x/netlist-snapshots/old/{deck}",
+            "deck_text": "x", "deck_sha256": hashlib.sha256(deck.encode()).hexdigest(),
+            "request": f"sim/x/netlist-snapshots/old/{deck}.request.json", "request_dict": request}
+
+
+def new_request(tag, sha, **remote):
+    return {"rate_v_per_s": 100.0 if tag == "r100" else 50.0, "tag": tag, "job_id": f"klt-sim-{tag}", "outcome": "pass",
+            "netlist_sha256_submitted": sha, "netlist_sha256_reported": sha, "runner_pdk": {},
+            "models_lib_comparison": {"status": "match"}, **remote}
+
+
+OLD_REQ = {"netlist": "netlist.spice", "backend": "batch", "models": {"pdk": "sky130A"}, "corners": {"process": ["tt"]},
+           "analysis": {"kind": "tran", "args": "1u 0.0726 0 2e-05"}, "measurements": [], "options": {"timeout_s": 1500},
+           "batch": {"runner_version_check": "warn"}}
+
+
+def run_comparison(new_rows, *, old=None, old_fleet=None, reported_sha=None, tol=TOL, submitted=None, vup_max_corner="ss_-40c"):
+    old = old or old_record()
+    new = record("20261220-000000-abcdef12-ideal-bias", new_rows, vup_max_corner=vup_max_corner,
+                 installed_commit=COMMIT, tools=NEW_TOOLS,
+                 fleet={"fleet_pdk": f"open_pdks {COMMIT}", "fleet_pdk_jobs": 2, "fleet_pdk_reporting": 2, "fleet_matches_pin": "match"})
+    units = [unit("r100", "ideal-bias_r100.spice", OLD_REQ), unit("r50", "ideal-bias_r50.spice", OLD_REQ)]
+    new["requests"] = [new_request(u["tag"], reported_sha or u["deck_sha256"]) for u in units]
+    submitted = submitted if submitted is not None else {u["tag"]: m.replay_request(u["request_dict"], 600.0) for u in units}
+    return m.predecessor_comparison(old, new, units, submitted, old_fleet, tol), new
+
+
+# --------------------------------------------------------------------------
+# the replay reads archived, committed bytes
+# --------------------------------------------------------------------------
+
+
+class ArchivedDeckTest(unittest.TestCase):
+    def test_each_october_record_yields_one_unit_per_rate_from_the_commit(self):
+        for rid in OCTOBER:
+            with self.subTest(rid):
+                old = m.load_predecessor(rid)
+                self.assertEqual(old["pdk"]["installed_commit"], OLD_PIN)
+                units = m.replay_units(old)
+                self.assertEqual([u["tag"] for u in units], ["r100", "r50"])
+                variant = old["variant"]["name"]
+                for u in units:
+                    self.assertEqual(u["deck"], f"sim/por-comparator-thresholds/netlist-snapshots/{rid}/{variant}_{u['tag']}.spice")
+                    self.assertEqual(u["deck_sha256"], hashlib.sha256((m.HERE / "netlist-snapshots" / rid / f"{variant}_{u['tag']}.spice").read_bytes()).hexdigest())
+                    self.assertEqual(u["request_dict"]["backend"], "batch")
+                    self.assertEqual(u["request_dict"]["corners"]["process"], old["matrix"]["process"])
+
+    def test_an_unknown_or_mismatch_mc_record_is_refused(self):
+        with self.assertRaises(SystemExit):
+            m.load_predecessor("20990101-000000-0000000-ideal-bias")
+        with self.assertRaises(SystemExit):
+            m.load_predecessor("20261123-210152-13bbc7b2-real-bias-core-mismatch-mc")
+
+    def test_a_record_whose_links_name_no_snapshot_folder_is_refused(self):
+        old = m.load_predecessor(OCTOBER[0])
+        old["links"]["netlist_snapshots"] = "sim/elsewhere/"
+        with self.assertRaises(SystemExit):
+            m.replay_units(old)
+
+    def test_the_live_manifest_still_carries_each_october_grid(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        for rid in OCTOBER:
+            m.replay_agrees_with_manifest(m.load_predecessor(rid), man)  # refuses (SystemExit) on any difference
+
+    def test_a_manifest_that_moved_on_is_refused_by_name(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        old = m.load_predecessor(OCTOBER[0])
+        moved = copy.deepcopy(man)
+        moved["corners"]["temperature_c"] = [-40, 27]
+        with self.assertRaises(SystemExit) as ctx:
+            m.replay_agrees_with_manifest(old, moved)
+        self.assertIn("temperature_c", str(ctx.exception))
+
+    def test_the_predecessors_fleet_verdict_is_derived_from_its_committed_reports(self):
+        for rid in OCTOBER:
+            with self.subTest(rid):
+                fleet = m.predecessor_fleet(m.load_predecessor(rid), PIN)
+                self.assertEqual(fleet["fleet_pdk"], "unknown")
+                self.assertEqual((fleet["fleet_pdk_jobs"], fleet["fleet_pdk_reporting"]), (2, 0))
+                self.assertEqual(fleet["fleet_matches_pin"], "not-reported")
+
+    def test_no_committed_report_means_no_derived_fleet_block(self):
+        self.assertIsNone(m.predecessor_fleet(m.load_predecessor("20261124-032201-1de4b460-real-bias-core"), PIN))
+
+
+# --------------------------------------------------------------------------
+# the request the replay submits
+# --------------------------------------------------------------------------
+
+
+class ReplayRequestTest(unittest.TestCase):
+    def test_only_the_capacity_wait_changes_and_the_predecessor_is_not_mutated(self):
+        before = copy.deepcopy(OLD_REQ)
+        req = m.replay_request(OLD_REQ, 600.0)
+        self.assertEqual(req["batch"], {"runner_version_check": "warn", "capacity_wait_s": 600.0})
+        self.assertEqual({k: v for k, v in req.items() if k != "batch"}, {k: v for k, v in OLD_REQ.items() if k != "batch"})
+        self.assertEqual(OLD_REQ, before)
+        self.assertIsNot(req["corners"], OLD_REQ["corners"])
+
+    def test_a_zero_wait_omits_the_field(self):
+        self.assertNotIn("capacity_wait_s", m.replay_request(OLD_REQ, 0)["batch"])
+        self.assertNotIn("capacity_wait_s", m.replay_request({**OLD_REQ, "batch": {"runner_version_check": "warn", "capacity_wait_s": 300.0}}, 0)["batch"])
+
+    def test_equivalence_holds_for_the_wait_alone_and_names_anything_else(self):
+        self.assertTrue(m.request_equivalence(OLD_REQ, m.replay_request(OLD_REQ, 600.0))["simulation_inputs_identical"])
+        self.assertTrue(m.request_equivalence(OLD_REQ, copy.deepcopy(OLD_REQ))["simulation_inputs_identical"])
+        self.assertEqual(m.request_equivalence(OLD_REQ, m.replay_request(OLD_REQ, 600.0))["capacity_wait_s"], [None, 600.0])
+        other = m.replay_request(OLD_REQ, 600.0)
+        other["analysis"]["args"] = "1u 0.1452 0 2e-05"
+        eq = m.request_equivalence(OLD_REQ, other)
+        self.assertFalse(eq["simulation_inputs_identical"])
+        self.assertEqual(eq["changed_keys"], ["analysis", "batch"])
+        self.assertEqual(m.request_equivalence(OLD_REQ, {})["changed_keys"], sorted(OLD_REQ))
+
+
+# --------------------------------------------------------------------------
+# the comparison is computed, never asserted
+# --------------------------------------------------------------------------
+
+
+class PredecessorComparisonTest(unittest.TestCase):
+    def test_a_faithful_replay_reports_what_held_and_whats_the_delta(self):
+        new_rows = [table_row("tt_-40c", 2.6910, 2.5395), table_row("tt_27c", 2.7005, 2.5500),
+                    table_row("ss_-40c", 2.7112, 2.5605), table_row("ss_27c", 2.7050, 2.5550)]
+        p, _ = run_comparison(new_rows)
+        self.assertTrue(p["decks_all_ran_as_archived"])
+        self.assertTrue(p["requests_all_equivalent"])
+        self.assertTrue(p["matrix"]["identical"])
+        self.assertTrue(p["definitions"]["identical"])
+        self.assertEqual(p["status_changes"], [])
+        self.assertEqual(p["guard_grade_changes"], [])
+        self.assertEqual(p["corners_beyond_rate_guard_tolerance"], [])
+        by = {r["id"]: r for r in p["corners"]}
+        self.assertAlmostEqual(by["tt_-40c"]["vpor_up_delta_v"], 1.0e-3)
+        self.assertAlmostEqual(by["tt_-40c"]["vpor_down_delta_v"], -0.5e-3)
+        self.assertAlmostEqual(by["tt_-40c"]["hysteresis_delta_v"], 1.5e-3)
+        self.assertEqual(by["tt_27c"]["vpor_down_delta_v"], 0.0)
+        self.assertEqual(p["max_abs_delta"]["vpor_up"]["corner"], "ss_-40c")
+        self.assertAlmostEqual(p["max_abs_delta"]["vpor_up"]["max_abs_delta_v"], 1.2e-3)
+        self.assertAlmostEqual(p["max_abs_delta"]["vpor_down"]["max_abs_delta_v"], 0.5e-3)
+        bd = p["binding"]["delta"]
+        self.assertAlmostEqual(bd["vpor_up"]["max_delta_v"], 1.2e-3)
+        self.assertFalse(bd["vpor_up"]["max_corner_changed"])
+        self.assertAlmostEqual(p["margin"]["margin_delta_mv"], -1.2)
+        self.assertIs(p["margin"]["sign_changed"], False)
+        pv = p["provenance"]
+        self.assertEqual((pv["open_pdks"]["predecessor_client"], pv["open_pdks"]["successor_client"]), (OLD_PIN, COMMIT))
+        self.assertEqual(pv["open_pdks"]["successor_fleet_verdict"], "match")
+        self.assertEqual(pv["tools"]["fleet_ngspice"], {"old": "ngspice-46", "new": "ngspice-47"})
+        self.assertEqual(p["rate_guard_tolerance_v"], TOL)
+
+    def test_a_job_that_ran_other_bytes_or_another_request_is_not_called_like_for_like(self):
+        new_rows = [table_row("tt_-40c", 2.6900, 2.5400), table_row("tt_27c", 2.7000, 2.5500),
+                    table_row("ss_-40c", 2.7100, 2.5600), table_row("ss_27c", 2.7050, 2.5550)]
+        p, _ = run_comparison(new_rows, reported_sha="0" * 64)
+        self.assertFalse(p["decks_all_ran_as_archived"])
+        self.assertFalse(p["decks"][0]["runner_ran_archived_deck"])
+        self.assertEqual(p["decks"][0]["runner_reported_sha256"], "0" * 64)
+        changed = {u["tag"]: {**m.replay_request(u["request_dict"], 600.0)} for u in [unit("r100", "a", OLD_REQ), unit("r50", "b", OLD_REQ)]}
+        changed["r50"]["options"]["timeout_s"] = 99
+        p, _ = run_comparison(new_rows, submitted=changed)
+        self.assertFalse(p["requests_all_equivalent"])
+        self.assertEqual(p["decks"][1]["request"]["changed_keys"], ["batch", "options"])
+
+    def test_status_changes_missing_corners_and_beyond_tolerance_are_listed(self):
+        new_rows = [table_row("tt_-40c", 2.7350, 2.5400), table_row("tt_27c", None, None, status="NO_RESULT (primary-rate segment: not run / no report)"),
+                    table_row("ss_-40c", 2.7100, 2.5600, grade="rate-dependent", status="RATE-DEPENDENT (not graded as a quasi-static result)")]
+        p, _ = run_comparison(new_rows, reported_sha=None)
+        ids = [c["id"] for c in p["status_changes"]]
+        self.assertEqual(ids, ["tt_27c", "ss_-40c"])
+        self.assertEqual(p["guard_grade_changes"], [{"id": "ss_-40c", "old": "consistent", "new": "rate-dependent"}])
+        self.assertEqual(p["corners_missing_from_successor"], ["ss_27c"])
+        self.assertEqual([b["id"] for b in p["corners_beyond_rate_guard_tolerance"]], ["tt_-40c"])
+        self.assertIn("vpor_up", p["corners_beyond_rate_guard_tolerance"][0])
+        self.assertNotIn("vpor_down", p["corners_beyond_rate_guard_tolerance"][0])
+        by = {r["id"]: r for r in p["corners"]}
+        self.assertIsNone(by["tt_27c"]["vpor_up_delta_v"])  # a missing new value is n/a, never 0
+        self.assertEqual(by["tt_27c"]["status_new"], "NO_RESULT (primary-rate segment: not run / no report)")
+        self.assertEqual(p["max_abs_delta"]["vpor_down"]["corner"], "tt_-40c")  # a tie is not a guess: first corner in table order
+        self.assertEqual(p["max_abs_delta"]["vpor_down"]["max_abs_delta_v"], 0.0)  # tt_27c (no new value) is left out, not counted as 0
+        self.assertIsNone(by["tt_27c"]["hysteresis_delta_v"])
+
+    def test_a_sign_flip_of_the_margin_and_a_moved_binding_corner_are_stated(self):
+        old_rows = [table_row("tt_-40c", 2.6900, 2.5400), table_row("ss_-40c", 2.7100, 2.5600)]
+        old = record("old", old_rows, vup_max_corner="ss_-40c", installed_commit=OLD_PIN, tools=OLD_TOOLS)
+        new_rows = [table_row("tt_-40c", 2.9800, 2.5400), table_row("ss_-40c", 2.7100, 2.5600)]
+        p, _ = run_comparison(new_rows, old=old, vup_max_corner="tt_-40c")
+        self.assertIs(p["margin"]["sign_changed"], True)
+        self.assertEqual(p["margin"]["new"]["vpor_up_max_corner"], "tt_-40c")
+        self.assertTrue(p["binding"]["delta"]["vpor_up"]["max_corner_changed"])
+        self.assertEqual(p["corners_beyond_rate_guard_tolerance"][0]["id"], "tt_-40c")
+
+    def test_changed_definitions_are_shown_not_glossed(self):
+        new_rows = [table_row("tt_-40c", 2.6900, 2.5400), table_row("tt_27c", 2.7000, 2.5500),
+                    table_row("ss_-40c", 2.7100, 2.5600), table_row("ss_27c", 2.7050, 2.5550)]
+        new = record("new", new_rows, vup_max_corner="ss_-40c", installed_commit=COMMIT, tools=NEW_TOOLS,
+                     definitions={"quasi-static guard": "within 20 mV"})
+        units = [unit("r100", "a", OLD_REQ)]
+        new["requests"] = [new_request("r100", units[0]["deck_sha256"])]
+        p = m.predecessor_comparison(old_record(), new, units, {}, None, TOL)
+        self.assertFalse(p["definitions"]["identical"])
+        self.assertEqual(p["definitions"]["differing_keys"], ["quasi-static guard"])
+        self.assertEqual(p["definitions"]["old"]["quasi-static guard"], "within 10 mV")
+        self.assertEqual(p["definitions"]["new"]["quasi-static guard"], "within 20 mV")
+
+
+# --------------------------------------------------------------------------
+# the successor's Markdown renders from its twin alone
+# --------------------------------------------------------------------------
+
+
+class RenderTest(unittest.TestCase):
+    def doc(self, **kw):
+        new_rows = [table_row("tt_-40c", 2.6910, 2.5395), table_row("tt_27c", 2.7005, 2.5500),
+                    table_row("ss_-40c", 2.7110, 2.5605), table_row("ss_27c", 2.7050, 2.5550)]
+        p, new = run_comparison(new_rows, old_fleet=UNSTAMPED, **kw)
+        new["predecessor"] = p
+        new.update(record_id="20261220-000000-abcdef12-ideal-bias", supersedes=p["record_id"], timestamp="2026-12-20T00:00:00Z",
+                   author="ci@loom.test", probe="", absent_coverage=[],
+                   manifest_excerpt={"title": "t", "claim": "c", "primary_rate": 100.0},
+                   links={"json": "sim/x/records/r.json"})
+        new["tools"].update(ngspice="ngspice-47 : x", xschem="XSCHEM V3.4.7", platform="Linux", fleet_note="note", klt_client="klt 0.9.3")
+        new["pdk"].update(variant="sky130A", matches_pin=True, lib_file="lib")
+        new["git"] = {"sha": "abcdef12", "branch": "b", "dirty": False}
+        new["requests"][0].update(rate_v_per_s=100.0, tag="r100", primary_rate=None, tstop_s=0.0726, submit_git="x")
+        new["requests"][1].update(rate_v_per_s=50.0, tag="r50", primary_rate=100.0, tstop_s=0.1452, submit_git="x")
+        return new
+
+    def test_a_replay_record_renders_its_comparison_from_the_twin(self):
+        text = m.render_md(self.doc())
+        self.assertIn("## Predecessor comparison (replay of `20261009-054322-10d3e9f-ideal-bias`)", text)
+        self.assertIn("- **Netlist source**: REPLAY of `sim/por-comparator-thresholds/netlist-snapshots/20261009-054322-10d3e9f-ideal-bias/`", text)
+        self.assertIn("every job ran the archived bytes", text)
+        self.assertIn("only `batch.capacity_wait_s` absent -> 600 s", text)
+        self.assertIn("| tt_-40c | 2.6900 | 2.6910 | +1.00 | 2.5400 | 2.5395 | -0.50 | 150.0 | 151.5 | +1.50 | consistent | consistent | OK | OK |", text)
+        self.assertIn("**none** -- no corner's old-to-new delta", text)
+        self.assertIn("**Status changes**: none", text)
+        self.assertIn("fleet_ngspice `ngspice-46` -> `ngspice-47`; fleet_runner_klt `0.5.0` -> `0.9.0`; klt_client `klt 0.7.0` -> `klt 0.9.3`", text)
+        self.assertIn("reported no PDK stamp (verdict: " + sim_common.fleet_pin_state("not-reported") + ")", text)
+        self.assertIn("reported PDK `open_pdks " + COMMIT + "` (verdict: " + sim_common.fleet_pin_state("match") + ")", text)
+        self.assertIn("delta -1 mV; the sign is unchanged.", text)
+        self.assertIn(sim_common.PIN_COMMIT_LIMIT, text)
+        self.assertIn("2 of 2 fleet jobs answered `match`", text)
+        self.assertIn("- **Supersedes**: 20261009-054322-10d3e9f-ideal-bias", text)
+        # the section sits before the Absent coverage / Links trailer
+        self.assertLess(text.index("## Predecessor comparison"), text.index("## Absent coverage"))
+
+    def test_a_record_without_a_predecessor_renders_without_the_section_or_the_fleet_block(self):
+        doc = self.doc()
+        doc.pop("predecessor")
+        for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin"):
+            doc["pdk"].pop(k)
+        text = m.render_md(doc)
+        self.assertNotIn("Predecessor comparison", text)
+        self.assertNotIn("Netlist source", text)
+        self.assertNotIn("Fleet PDK provenance", text)
+
+    def test_beyond_tolerance_and_status_changes_render_verbatim(self):
+        new_rows = [table_row("tt_-40c", 2.7350, 2.5400), table_row("tt_27c", 2.7000, 2.5500),
+                    table_row("ss_-40c", 2.7100, 2.5600, status="RATE-DEPENDENT (not graded as a quasi-static result)"),
+                    table_row("ss_27c", 2.7050, 2.5550)]
+        doc = self.doc()
+        p, _ = run_comparison(new_rows)
+        doc["predecessor"] = p
+        doc["table"] = new_rows
+        text = m.render_md(doc)
+        self.assertIn("`tt_-40c` VPOR-up +45.00 mV, hysteresis +45.00 mV -- outside the stated tolerance; a follow-up is required", text)
+        self.assertIn("`ss_-40c` OK -> RATE-DEPENDENT (not graded as a quasi-static result)", text)
+
+    def test_the_fleet_evidence_tail_is_the_honest_negative_without_a_matching_library_check(self):
+        doc = self.doc()
+        doc["requests"][1]["models_lib_comparison"] = {"status": "not_comparable", "reason": "runner_hash_unavailable"}
+        text = m.render_md(doc)
+        self.assertIn("this record has no evidence on the runner's model library itself", text)
+        self.assertNotIn("answered `match`", text)
+
+    def test_every_committed_october_record_still_renders(self):
+        for rid in OCTOBER:
+            with self.subTest(rid):
+                text = m.render_md(committed(rid))
+                self.assertNotIn("Predecessor comparison", text)
+                self.assertNotIn("Fleet PDK provenance", text)
+
+
+# --------------------------------------------------------------------------
+# the deterministic record carries the fleet half of its pdk block
+# --------------------------------------------------------------------------
+
+
+def stub_report(sha, runner_stamp):
+    remote = {"job_id": "klt-sim-dead", "instance_type": "c7i.4xlarge", "lifecycle": "spot", "runner_klt_version": "0.9.0",
+              "client_klt_version": "0.9.3", "elapsed_seconds": 1, "state": "done",
+              "models_lib_comparison": {"status": "match"}}
+    if runner_stamp is not None:
+        remote["worker_environment"] = {"pdk": {"variant": "sky130A", "stamp_text": runner_stamp}}
+    return {"status": "ok", "corner_count": 1, "environment": {"netlist_sha256": sha, "remote": remote},
+            "corners": [{"process": "tt", "temperature_c": 27, "supply_v": {"vset": 3.63}, "status": "error",
+                         "runtime_s": 1.0, "artifacts": {}, "diagnostics": [], "measurements": []}]}
+
+
+class DeterministicFleetPdkTest(unittest.TestCase):
+    def analyze(self, runner_stamp, reported_sha="a" * 64):
+        man = copy.deepcopy(sim_common.load_manifest(m.MANIFEST))
+        man["corners"] = {**man["corners"], "process": ["tt"], "temperature_c": [27]}
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            for rate, _ in m.all_rates(man):
+                d = run_dir / "ideal-bias" / sim_common.rate_tag(rate)
+                d.mkdir(parents=True)
+                (d / "netlist.spice").write_text("deck")
+                (d / "report.json").write_text(json.dumps(stub_report(reported_sha, runner_stamp)))
+            res = m.analyze_variant("ideal-bias", run_dir, man, run_dir / "stage")
+        return res
+
+    def test_each_request_carries_its_runners_stamp_the_deck_hash_and_the_library_check(self):
+        res = self.analyze(f"open_pdks {COMMIT}", hashlib.sha256(b"deck").hexdigest())
+        for q in res["requests"]:
+            self.assertEqual(q["runner_pdk"]["stamp_text"], f"open_pdks {COMMIT}")
+            self.assertEqual(q["netlist_sha256_submitted"], hashlib.sha256(b"deck").hexdigest())
+            self.assertTrue(q["netlist_matches_report"])
+            self.assertEqual(q["models_lib_comparison"], {"status": "match"})
+        fleet = sim_common.fleet_pdk_fields([q.get("runner_pdk") for q in res["requests"]], PIN)
+        self.assertEqual((fleet["fleet_matches_pin"], fleet["fleet_pdk_jobs"], fleet["fleet_pdk_reporting"]), ("match", 2, 2))
+
+    def test_the_three_states_come_out_of_the_shared_producer(self):
+        off = self.analyze("open_pdks " + "d" * 40)
+        self.assertEqual(sim_common.fleet_pdk_fields([q["runner_pdk"] for q in off["requests"]], PIN)["fleet_matches_pin"], "mismatch")
+        self.assertTrue(all(not q["netlist_matches_report"] for q in off["requests"]))  # the stub deck hash differs from the report's
+        none = self.analyze(None)
+        fleet = sim_common.fleet_pdk_fields([q["runner_pdk"] for q in none["requests"]], PIN)
+        self.assertEqual((fleet["fleet_matches_pin"], fleet["fleet_pdk"], fleet["fleet_pdk_reporting"]), ("not-reported", "unknown", 0))
+
+
+# --------------------------------------------------------------------------
+# the CLI surface
+# --------------------------------------------------------------------------
+
+
+class CliTest(unittest.TestCase):
+    def parse(self, argv):
+        captured = {}
+        orig = argparse.ArgumentParser.parse_args
+
+        def spy(self, *a, **k):
+            captured["ns"] = orig(self, *a, **k)
+            raise SystemExit(0)
+
+        argparse.ArgumentParser.parse_args = spy
+        try:
+            m.main(list(argv))
+        except SystemExit:  # the spy's own exit, once the namespace is captured
+            pass
+        finally:
+            argparse.ArgumentParser.parse_args = orig
+        return captured["ns"]
+
+    def test_the_flag_is_declared_on_run_only_and_defaults_to_none(self):
+        self.assertIsNone(self.parse(["run"]).replay_record)
+        self.assertEqual(self.parse(["run", "--replay-record", "x"]).replay_record, "x")
+        self.assertFalse(hasattr(self.parse(["record", "--run-id", "x"]), "replay_record"))
+
+    def test_replay_takes_no_axis_variant_or_mc_override(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        base = dict(replay_record=OCTOBER[0], retry_failed=False, run_id=None, axis="main", variant=None, mc_process=None, mc_seed=None)
+        old, units = m.replay_of_run(argparse.Namespace(**base), man)
+        self.assertEqual(old["record_id"], OCTOBER[0])
+        self.assertEqual(len(units), 2)
+        for extra in ({"axis": "passive-skew"}, {"variant": ["ideal-bias"]}, {"mc_seed": 1}):
+            with self.subTest(extra), self.assertRaises(SystemExit):
+                m.replay_of_run(argparse.Namespace(**{**base, **extra}), man)
+
+    def test_an_ordinary_run_has_no_predecessor(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        self.assertEqual(m.replay_of_run(argparse.Namespace(replay_record=None, retry_failed=True, run_id="no-such-run", axis="main",
+                                                             variant=None, mc_process=None, mc_seed=None), man), (None, None))
+
+
+if __name__ == "__main__":
+    unittest.main()
