@@ -505,9 +505,10 @@ def load_results(run_dir, reuse=None):
 
 def graded_point(g):
     """A point's status and graded values on one line, in the grammar of the staged log's `graded:` line."""
+    mark = {"reused_from": g["reused_from"]} if g.get("reused_from") else {}
     if "m" not in g:
-        return {"status": g["status"], "reason": g.get("reason")}
-    return {"status": g["status"], "graded": "; ".join(f"{k}={v!r}" for k, v in g["m"].items())}
+        return {"status": g["status"], "reason": g.get("reason"), **mark}
+    return {"status": g["status"], "graded": "; ".join(f"{k}={v!r}" for k, v in g["m"].items()), **mark}
 
 
 def nonphysical(m):
@@ -705,7 +706,7 @@ def acceptance(not_run, n_ungraded):
     return "partial" if (not_run or n_ungraded) else "complete"
 
 
-def load_reuse(record_id, dut_info):
+def load_reuse(record_id, dut_info, pin=None):
     """The committed record whose grades a sweep completed across several runs reuses: its twin, after checking
     it is like-for-like with this run (same windows, same variants, same DUT snapshot), else nothing is written."""
     doc = json.loads((SIM_DIR / SLUG / "records" / f"{record_id}.json").read_text())
@@ -714,6 +715,18 @@ def load_reuse(record_id, dut_info):
     # the twin's windows come back from JSON with lists where WINDOWS holds tuples: compare like with like
     if doc.get("windows") != {k: list(v) for k, v in WINDOWS.items()} or doc.get("variants") != variants or not same_dut:
         raise SystemExit(f"record {record_id} is not a like-for-like source: windows, variants or DUT snapshot differ from this run")
+    # a record from before per-point grades were committed cannot supply any: refuse it here, by name, not mid-record
+    old = sorted(c for c, s in (doc.get("summary") or {}).items() if s.get("status") == "ran" and "points" not in s)
+    if old:
+        raise SystemExit(f"record {record_id} is not a reusable source: its ran combo(s) {', '.join(old)} carry no per-point `points` "
+                         "grades (a record written before this driver committed them)")
+    # grades pooled into a single-pin re-qualification must come from runners on that same pin
+    if pin is not None:
+        rp = doc.get("pdk") or {}
+        want = f"open_pdks {pin['open_pdks_commit']}"
+        if rp.get("fleet_pdk") != want or rp.get("fleet_matches_pin") != "match":
+            raise SystemExit(f"record {record_id} is not a reusable source: its runner PDK is {rp.get('fleet_pdk')!r} "
+                             f"(verdict {rp.get('fleet_matches_pin')!r}), not the target pin {want!r}")
     return {"record": record_id, "doc": doc}
 
 
@@ -723,8 +736,12 @@ def submitted_waveform_vectors(meta):
     out = {}
     for inv in [meta, *meta.get("resumes", [])]:
         for r in inv.get("submit_results") or []:
-            if "skipped" not in r and r.get("waveform_vectors"):
+            if "skipped" in r:
+                continue  # not submitted by that invocation: the earlier attempt's claim stands
+            if r.get("waveform_vectors"):
                 out[r["combo"]] = r["waveform_vectors"]
+            else:
+                out.pop(r["combo"], None)  # a real unbounded submission replaces any earlier bounded one
     return out
 
 
@@ -750,7 +767,7 @@ def sampling_block(combo, ent, wavevec):
         return {}
     out = {}
     for cid, g in sorted(ent["points"].items()):
-        if "m" in g:
+        if "m" in g and "one_ms_earlier" in g:  # a reused grade carries no sampling data: only a collected waveform does
             out[cid] = {"status": g["status"], "final": {k: g["m"][k] for k in ("ptat", "ctat", "na", "nb", "isup", "bias_ok")},
                         "one_ms_earlier": g["one_ms_earlier"], "shape": g["shape"]}
     return out
@@ -778,8 +795,8 @@ def store_traces(cdir, combo, ent, wavevec, run_dir):
         cols = [w["time"], *[w[n] for n in names]]
         rows = sim_common.decimate(cols, 1e-6, [None, *[th.get(n) for n in names]])
         if len(rows) > TRACE_MAX_ROWS:
-            stride = -(-len(rows) // TRACE_MAX_ROWS)
-            rows = rows[::stride] + [rows[-1]]
+            stride = -(-(len(rows) - 1) // (TRACE_MAX_ROWS - 1))  # room for the final row, emitted once
+            rows = rows[:-1][::stride] + [rows[-1]]
         sim_common.write_gz_rows(cdir / combo / f"{cid}.trace.csv.gz", ",".join(["time", *names]), rows)
 
 
@@ -798,9 +815,10 @@ def cmd_record(args):
     git = last["git"]
     klt_client = last.get("klt_client", meta["klt_client"])
     dut = dut_block(meta.get("dut"), run_dir)  # the run's identity is fixed by its first submit; a resume must match it
-    reuse = load_reuse(args.reuse, meta.get("dut")) if args.reuse else None
-    wavevec = submitted_waveform_vectors(meta)
+    reuse = load_reuse(args.reuse, meta.get("dut"), pdk.pin) if args.reuse else None
     res = load_results(run_dir, reuse)
+    # a bounded export is a claim about a combo this record collected; a combo whose grades were reused has no waveform here
+    wavevec = {c: v for c, v in submitted_waveform_vectors(meta).items() if not res.get(c, {}).get("reused_from")}
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d-%H%M%S}-{git['sha']}"
     rec_dir = SIM_DIR / SLUG

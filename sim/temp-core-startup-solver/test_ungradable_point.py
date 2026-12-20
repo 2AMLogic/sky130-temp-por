@@ -146,6 +146,7 @@ class AcceptanceTest(unittest.TestCase):
 
 REUSE = "20261219-205806-3d78c75b"  # the committed 9-of-10 successor whose two gaps issue #688 closes
 GAP_COMBOS = ["en-delayed__trtol7", "en-delayed__reltol2e-4"]
+PIN = "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"  # the open_pdks commit REUSE's runners stamped
 
 
 def wave_doc(n=25, ptat=1.4, isup=7e-06):
@@ -334,6 +335,69 @@ class ReusedGradesTest(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):  # no committed deck for that combo: nothing is invented
                 rss.reused_deck(reuse, "en-delayed__base", ran)
 
+    def test_reuse_refuses_a_source_on_another_pdk_pin_or_without_per_point_grades(self):
+        import copy
+        with tempfile.TemporaryDirectory() as tmp:
+            old, rss.SIM_DIR = rss.SIM_DIR, Path(tmp)
+            self.addCleanup(setattr, rss, "SIM_DIR", old)
+            (rss.SIM_DIR / rss.SLUG / "records").mkdir(parents=True)
+            def put(doc, pin):
+                (rss.SIM_DIR / rss.SLUG / "records" / "r.json").write_text(json.dumps(doc))
+                return rss.load_reuse("r", {"snapshot": "20261010-200708-47b96e5"}, pin)
+            pin = {"open_pdks_commit": "a" * 40}
+            self.assertEqual(put(self.DOC, pin)["record"], "r")
+            with self.assertRaisesRegex(SystemExit, "runner PDK"):
+                put(self.DOC, {"open_pdks_commit": "b" * 40})  # same-record verdict `match` is relative to its own pin only
+            nopdk = copy.deepcopy(self.DOC)
+            nopdk["pdk"] = {}
+            with self.assertRaisesRegex(SystemExit, "runner PDK"):
+                put(nopdk, pin)
+            oldschema = copy.deepcopy(self.DOC)
+            del oldschema["summary"]["en-delayed__base"]["points"]
+            with self.assertRaisesRegex(SystemExit, r"r is not a reusable source.*en-delayed__base.*points"):
+                put(oldschema, pin)
+
+    def test_a_reused_row_carries_its_source_marker_in_the_summary(self):
+        g = rss.reused_entry(self.DOC, REUSE, "en-delayed", "base")["points"]["tt_27c_3.30v"]
+        self.assertEqual(rss.graded_point(g)["reused_from"], REUSE)
+        self.assertEqual(rss.graded_point(g)["status"], "pass")
+        self.assertNotIn("reused_from", rss.graded_point(PASS))
+        nc = rss.reused_entry(self.DOC, REUSE, "en-delayed", "base")["points"]["ff_27c_3.30v"]
+        self.assertEqual(rss.graded_point(nc)["reused_from"], REUSE)
+
+    def test_a_reused_grade_supplies_no_sampling_block(self):
+        ent = rss.reused_entry(self.DOC, REUSE, "en-delayed", "base")
+        self.assertEqual(rss.sampling_block("en-delayed__base", ent, ["v(ptat)"]), {})
+
+    def test_submitted_vectors_follow_the_latest_real_submission_only(self):
+        vec = ["v(ptat)", "v(ctat)"]
+        failed = {"combo": "c", "waveform_vectors": vec}
+        retry = {"combo": "c", "waveform_vectors": []}
+        skipped = {"combo": "c", "skipped": "already collected"}
+        self.assertEqual(rss.submitted_waveform_vectors({"submit_results": [failed], "resumes": [{"submit_results": [retry]}]}), {})
+        self.assertEqual(rss.submitted_waveform_vectors({"submit_results": [failed], "resumes": [{"submit_results": [skipped]}]}), {"c": vec})
+        self.assertEqual(rss.submitted_waveform_vectors({"submit_results": [retry], "resumes": [{"submit_results": [failed]}]}), {"c": vec})
+
+
+class StoreTracesTest(unittest.TestCase):
+    def test_a_thinned_trace_keeps_the_final_row_once_within_the_cap(self):
+        for n in (rss.TRACE_MAX_ROWS + 1, 199_999, 200_000, 1_000_003):
+            rows = [(float(i),) for i in range(n)]
+            with tempfile.TemporaryDirectory() as tmp:
+                w = Path(tmp) / "w.json"
+                w.write_text("{}")
+                ent = {"report": {"corners": [{"process": "tt", "temperature_c": 27, "supply_v": {"vset": 3.3}, "artifacts": {"waveform": str(w)}}]},
+                       "points": {"tt_27c_3.30v": PASS}}
+                got = {}
+                with mock.patch.object(rss.sim_common, "load_wave", return_value={"time": [0], "v(ptat)": [0]}), \
+                     mock.patch.object(rss.sim_common, "decimate", return_value=rows), \
+                     mock.patch.object(rss.sim_common, "write_gz_rows", side_effect=lambda path, hdr, r: got.setdefault("rows", r)):
+                    rss.store_traces(Path(tmp), "c", ent, ["v(ptat)"], Path(tmp))
+            out = got["rows"]
+            self.assertLessEqual(len(out), rss.TRACE_MAX_ROWS, n)
+            self.assertEqual((out[0], out[-1]), (rows[0], rows[-1]), n)
+            self.assertEqual(len({r[0] for r in out}), len(out), n)  # no timestamp twice
+
 
 class RecordWithReuseTest(unittest.TestCase):
     """`record --reuse` end to end on a tree of committed evidence: two collected combos, eight reused, ten accounted for."""
@@ -376,14 +440,14 @@ class RecordWithReuseTest(unittest.TestCase):
             (d / "report.json").write_text(json.dumps({"environment": {
                 "engine_version": "47", "remote": {"job_id": f"klt-sim-{combo[-6:]}", "instance_type": "m6i.4xlarge", "lifecycle": "spot",
                                                     "runner_klt_version": "0.10.0", "client_klt_version": "0.10.8",
-                                                    "worker_environment": {"pdk": {"stamp_text": "open_pdks " + "f" * 40}}}},
+                                                    "worker_environment": {"pdk": {"stamp_text": "open_pdks " + PIN}}}},
                 "corners": corners}))
         return run
 
     def _record(self, run, rid_of_run="gap-run"):
         class Pdk:
-            variant, installed_commit, matches_pin = "sky130A", "f" * 40, True
-            pin = {"open_pdks_commit": "f" * 40, "ngspice_lib": "lib"}
+            variant, installed_commit, matches_pin = "sky130A", PIN, True
+            pin = {"open_pdks_commit": PIN, "ngspice_lib": "lib"}
         with mock.patch.object(rss.evidence_store, "preflight_or_exit"), \
              mock.patch.object(rss.evidence_store, "stage_dir_for", side_effect=lambda s, r: self.build / "stage" / r), \
              mock.patch.object(rss.evidence_store, "manifest_path", side_effect=lambda s, r: self.build / "manifest" / f"{r}.json"), \
@@ -430,6 +494,35 @@ class RecordWithReuseTest(unittest.TestCase):
         rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
         self.assertEqual(rec["bounded_waveforms"], {"combos": {}, "sampling": {}})
         self.assertNotIn("## Bounded waveform artifacts", (self.exp / "records" / f"{rid}.md").read_text())
+
+    def test_a_refused_bounded_submission_whose_grades_are_reused_records_without_sampling(self):
+        run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
+        (run / "en-delayed__reltol2e-4" / "report.json").write_text(json.dumps(
+            {"error": {"code": "batch_no_capacity", "message": "no capacity"}}))
+        rid = self._record(run)
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        self.assertEqual(rec["summary"]["en-delayed__reltol2e-4"]["reused_from"], REUSE)
+        self.assertNotIn("waveform_vectors", rec["summary"]["en-delayed__reltol2e-4"])
+        self.assertEqual(sorted(rec["bounded_waveforms"]["combos"]), ["en-delayed__trtol7"])
+        self.assertEqual(sorted(rec["bounded_waveforms"]["sampling"]), ["en-delayed__trtol7"])
+
+    def test_every_reused_row_names_its_source_in_the_twin(self):
+        rid = self._record(self._run(list(rss.DEFAULT_WAVEFORM_VECTORS)))
+        rec = json.loads((self.exp / "records" / f"{rid}.json").read_text())
+        for c in rec["reuse"]["combos"]:
+            self.assertTrue(all(p.get("reused_from") == REUSE for p in rec["summary"][c]["points"].values()), c)
+
+    def test_a_source_on_another_pin_is_refused_before_anything_is_written(self):
+        run = self._run([])
+        before = sorted(p.name for p in (self.exp / "records").glob("*.json"))
+        class Other:
+            variant, installed_commit, matches_pin = "sky130A", "f" * 40, True
+            pin = {"open_pdks_commit": "f" * 40, "ngspice_lib": "lib"}
+        with mock.patch.object(rss.evidence_store, "preflight_or_exit"), \
+             mock.patch.object(rss.cr, "resolve_pdk", return_value=Other()), mock.patch.object(rss.cr, "load_pin", return_value=Other.pin):
+            with self.assertRaisesRegex(SystemExit, "runner PDK"):
+                rss.cmd_record(mock.Mock(run_id="gap-run", supersedes=REUSE, reuse=REUSE))
+        self.assertEqual(sorted(p.name for p in (self.exp / "records").glob("*.json")), before)
 
 
 if __name__ == "__main__":
