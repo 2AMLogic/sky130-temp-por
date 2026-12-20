@@ -685,6 +685,15 @@ def point_row(p: dict, A: bool) -> str:
             f"{fmt(ibn['baseline_v'], '.3f')}/{fmt(ibn['min_after_t0_v'], '.3f')} | {inj} | {gap * 1e6:.3g}/{rz['required_max_dt_s'] * 1e6:.3g} | {note} |")
 
 
+def netlist_hash_summary(requests: list[dict]) -> str:
+    """Compared digest pairs, MISMATCH only for two unequal digests, and launched jobs with no report named as not compared."""
+    compared = [q for q in requests if "netlist_matches_report" in q]
+    bad = [q["tag"] for q in compared if not q["netlist_matches_report"]]
+    pend = [q["tag"] for q in requests if q.get("job_id") and "netlist_matches_report" not in q]
+    return (f"{len(compared) - len(bad)} of {len(compared)} compared pair(s) match" + (f"; MISMATCH for {bad}" if bad else "")
+            + (f"; not compared (no usable report) for {pend}" if pend else ""))
+
+
 def render_md(rec: dict) -> str:
     cls = rec["class"]
     A = cls == gc.CLASS_A
@@ -716,8 +725,7 @@ def render_md(rec: dict) -> str:
     dd = rec["deck_drift"]
     L.append("- **Deck inputs between the two commits** (" + ", ".join(f"`{x}`" for x in DECK_INPUTS) + "): "
              + ("identical" if dd == [] else f"CHANGED {dd}" if dd else "not determinable"))
-    nm = [q["tag"] for q in rec["requests"] if q.get("job_id") and not q.get("netlist_matches_report")]
-    L.append("- **Submitted netlist vs fleet report sha256**: " + ("all match" if not nm else f"MISMATCH for {nm}"))
+    L.append("- **Submitted netlist vs fleet report sha256**: " + netlist_hash_summary(rec["requests"]))
     L.append(f"- **Fleet runner**: klt `{t['fleet_runner_klt']}` / `{t['fleet_ngspice']}` (client klt `{t['klt_client']}`); {t['fleet_note']}")
     L.append(f"- **Host tool caveat**: {t['xschem_note']}")
     m = rec["matrix"]
@@ -819,13 +827,16 @@ def apply_launch_receipt(res: dict, d: Path) -> dict:
     pending status (``launch_pending``), a refused one its refusal code and message; both still have zero graded
     points.  A request with a report, or no receipt, is returned unchanged."""
     info = res["info"]
-    if info.get("outcome") != sim_common.NOT_SUBMITTED:
+    if "netlist_matches_report" in info:  # the walk loaded a usable report: it is graded, the receipt adds nothing
         return res
     rc = sim_common.launch_receipt(d)
     if rc is None:
         return res
+    prior = info.get("outcome")
     if rc["job_id"]:
         why = f"LAUNCHED, NOT COLLECTED: fleet job {rc['job_id']} has no report yet (`collect --run-id` attaches to it)"
+        if prior and prior != sim_common.NOT_SUBMITTED:
+            why = f"LAUNCHED, NOT COLLECTED: fleet job {rc['job_id']} has no usable report (attach diagnostic: {prior})"
         info.update({"job_id": rc["job_id"], "launch_pending": True})
     else:
         ref = rc["refusal"]

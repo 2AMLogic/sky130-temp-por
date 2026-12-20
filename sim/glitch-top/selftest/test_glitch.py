@@ -658,6 +658,24 @@ class LaunchReceipts(unittest.TestCase):
         res, _ = self._walk({"job.json": "", "klt.stderr": json.dumps({"error": {"code": "batch_no_capacity", "message": "no vCPU"}})})
         self.assertEqual(res["info"]["launch_refusal"]["code"], "batch_no_capacity")
 
+    def test_failed_attach_keeps_the_job_id_and_the_attach_diagnostic(self):
+        for report in ("", json.dumps({"error": {"code": "attach_failed", "message": "transient"}})):
+            res, _ = self._walk({"job.json": json.dumps({"job_id": "klt-sim-7"}), "report.json": report})
+            info = res["info"]
+            self.assertEqual((info["job_id"], info["launch_pending"]), ("klt-sim-7", True))
+            self.assertIn("klt-sim-7", info["outcome"])
+            self.assertIn("NO JSON" if not report else "transient", info["outcome"])
+            self.assertTrue(all(p["outcome"] == "NOT_COVERED" for p in res["points"]))
+
+    def test_markdown_hash_summary_counts_pairs_and_reserves_mismatch_for_unequal_digests(self):
+        pending = {"tag": "a", "job_id": "j", "launch_pending": True}
+        ok = {"tag": "c", "job_id": "j2", "netlist_matches_report": True}
+        bad = {"tag": "b", "job_id": "j3", "netlist_matches_report": False}
+        self.assertEqual(rg.netlist_hash_summary([pending]), "0 of 0 compared pair(s) match; not compared (no usable report) for ['a']")
+        self.assertNotIn("MISMATCH", rg.netlist_hash_summary([pending, ok]))
+        self.assertIn("MISMATCH for ['b']", rg.netlist_hash_summary([ok, bad]))
+        self.assertTrue(rg.netlist_hash_summary([ok, bad]).startswith("1 of 2"))
+
     def test_no_receipt_and_a_report_are_left_alone(self):
         res, _ = self._walk({})
         self.assertEqual(res["info"]["outcome"], rg.sim_common.NOT_SUBMITTED)
@@ -1040,7 +1058,18 @@ class CompareRecords(unittest.TestCase):
             ds = cmp.provenance(rec)["deck_source"]
             self.assertEqual((ds["snapshot_commit"], ds["verified_at_commit"]), ("launch", "grading"))
             rec2 = self._rec("other", ["PASS"], [1.0], netlist_source={"kind": "predecessor_snapshot", "record": "old", "commit": "only"})
-            self.assertEqual(cmp.launch_snapshot_commit(rec2), ("only", None))
+            # no archived run.json and the older format: ``commit`` is the GRADING commit, the launch commit is unknown
+            self.assertEqual(cmp.launch_snapshot_commit(rec2), (None, "only"))
+            self.assertIn("unknown", cmp.provenance(rec2)["deck_source"]["snapshot_commit_note"])
+            rec3 = self._rec("cur", ["PASS"], [1.0], netlist_source={"kind": "predecessor_snapshot", "record": "old", "commit": "L", "verified_at_commit": "G"})
+            self.assertEqual(cmp.launch_snapshot_commit(rec3), ("L", "G"))
+
+    def test_dirty_predecessor_qualifies_the_circuit_revision(self):
+        import compare_records as cmp
+        live = self._rec("old", ["PASS"], [1.0], sha="c" * 40)
+        live["run_source"]["dirty"] = True
+        new = self._rec("new", ["PASS"], [1.0], netlist_source={"kind": "predecessor_snapshot", "record": "old", "commit": "s" * 40})
+        self.assertIn("dirty", cmp.provenance(new, live)["deck_source"]["record_circuit_revision_note"])
 
     def test_relative_deltas_only_for_points_resolved_on_both_sides(self):
         import compare_records as cmp

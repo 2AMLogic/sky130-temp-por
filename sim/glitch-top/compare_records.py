@@ -72,7 +72,10 @@ def launch_snapshot_commit(rec: dict) -> tuple[str | None, str | None]:
             launch = ((json.loads(f.read_text()).get("netlist_source")) or {}).get("commit")
         except (ValueError, AttributeError):
             launch = None
-    launch = launch or ns.get("commit")
+    if launch is None and ns.get("verified_at_commit"):
+        launch = ns.get("commit")  # current format: ``commit`` is the launch commit, ``verified_at_commit`` the grading re-read
+    # Without the archived run.json and without ``verified_at_commit`` the older format's ``commit`` is the GRADING commit,
+    # so the launch commit is unknown here (never reported as the grading commit).
     verified = ns.get("verified_at_commit") or (ns.get("commit") if ns.get("commit") != launch else None)
     return launch, verified
 
@@ -86,11 +89,15 @@ def provenance(rec: dict, predecessor: dict | None = None) -> dict:
     if ns:
         launch, verified = launch_snapshot_commit(rec)
         src = {"kind": ns.get("kind"), "record": ns.get("record"), "snapshot_commit": launch, "verified_at_commit": verified}
+        if launch is None:
+            src["snapshot_commit_note"] = "launch commit unknown: the archived run.json is unavailable and this record format stores the grading commit"
         # A circuit revision is stated only where its source establishes it: a predecessor that ran the LIVE testbench
         # ran the circuit of its own submission commit.  One that itself re-ran archived decks says nothing about
         # the circuit (its submission commit only carried those decks), so none is reported for it.
         if predecessor is not None and predecessor.get("record_id") == ns.get("record") and not predecessor.get("netlist_source"):
             src["record_circuit_revision"] = (predecessor.get("run_source") or {}).get("sha_full")
+            if (predecessor.get("run_source") or {}).get("dirty"):
+                src["record_circuit_revision_note"] = "predecessor was submitted from a dirty tree: the commit does not fully establish the circuit"
         deck_source = src
     else:
         deck_source = {"kind": "live testbench at submission_revision"}
