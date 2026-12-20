@@ -265,6 +265,59 @@ class AttributionTest(unittest.TestCase):
         n_all = sum(1 for c in cases if (c.get("check") or {}).get("release_delay_s") is not None)
         self.assertLess(cmp["who_reproduces"]["n_released_runs"], n_all)
 
+    def test_a_wrong_ramp_rate_keeps_its_raw_delay_but_cannot_compare_at_the_target_rate(self):
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        control = rd.compare(self.man, cases_from(self.man, delays, ids), self.pred, self.succ)
+        self.assertTrue(control["reproduce"]["new__ng47"]["matches_successor"])  # the target-rate control still reproduces
+        cases = cases_from(self.man, delays, ids)
+        for cid in ("reproduce__new__ng47__base", "repeat__new__ng47__base"):
+            next(c for c in cases if c["id"] == cid)["check"]["ramp_ok"] = False  # half-rate VDD ramp
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        row = cmp["reproduce"]["new__ng47"]
+        self.assertEqual(row["raw_release_delay_s"], SUCC)
+        self.assertIsNone(row["release_delay_s"])
+        self.assertFalse(row["measured"] or row["matches_successor"])
+        self.assertIsNone(cmp["repeat"]["new__ng47"]["release_delay_s"])
+        self.assertEqual(cmp["repeat"]["new__ng47"]["raw_release_delay_s"], SUCC)
+        base = cmp["solver"]["ng47"]["variants"]["base"]
+        self.assertFalse(base["measured"])
+        self.assertEqual((base["raw_release_delay_s"], base["release_delay_s"]), (SUCC, None))
+        self.assertIn("ramp", base["ungraded_reason"])
+        self.assertIsNone(cmp["solver_ratio_ng47_over_ng46"]["base"])
+        self.assertNotIn("reproduce__new__ng47__base", [e["case"] for e in cmp["who_reproduces"]["successor"]])
+        self.assertEqual(cmp["who_reproduces"]["n_released_runs"], control["who_reproduces"]["n_released_runs"] - 2)
+        self.assertEqual(rd.attribute(self.man, cmp)[0], "unresolved")
+
+    def test_a_confirmed_release_is_counted_and_timed_without_a_por_raw_delay(self):
+        cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})
+        target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        target["check"]["release_delay_s"] = None  # POR_RAW never rose, RESETn still crossed
+        target["check"]["resetn"].update(t_release_s=4.803677e-3, n_release=1)
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        base = cmp["solver"]["ng47"]["variants"]["base"]
+        self.assertTrue(base["measured"] and base["released"])
+        self.assertEqual(base["t_release_s"], 4.803677e-3)
+        s = cmp["solver"]["ng47"]
+        self.assertEqual((s["n_graded"], s["n_no_release"], s["n_released"], s["n_with_delay"]), (7, 0, 7, 6))
+        self.assertEqual(cmp["reproduce"]["new__ng47"]["t_release_s"], 4.803677e-3)
+        self.assertIsNone(cmp["reproduce"]["new__ng47"]["release_delay_s"])
+        full = rd.compare(self.man, cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)}), self.pred, self.succ)
+        self.assertEqual(cmp["who_reproduces"]["n_released_runs"], full["who_reproduces"]["n_released_runs"])
+        self.assertNotIn(target["id"], [e["case"] for e in cmp["who_reproduces"]["successor"]])  # no numeric delay: cannot reproduce
+
+    def test_a_sampling_gap_is_named_in_the_solver_row_and_branch_summary(self):
+        cases = cases_from(self.man, self.engine_following())
+        target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        target["first_transition_gap_s"] = 400e-6
+        target["coverage_problems"] = ["sample gap 400 us before the first RESETn crossing"]
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        self.assertIn("sampling gap 400 us", cmp["solver"]["ng47"]["variants"]["base"]["ungraded_reason"])
+        _, lines = rd.branch_statement(self.man, cmp)
+        txt = "\n".join(lines)
+        self.assertIn("sampling gap 400 us", txt)
+        self.assertNotIn("no waveform returned", txt.split("ngspice 47")[-1].split("\n")[0])
+
     def test_who_reproduces_carries_the_three_state_physicality(self):
         cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})
         for c in cases:

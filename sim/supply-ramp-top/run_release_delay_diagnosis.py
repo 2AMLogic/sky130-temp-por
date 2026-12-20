@@ -813,14 +813,22 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         """The delay as observed, whatever the coverage (kept in the record as raw)."""
         return (c.get("check") or {}).get("release_delay_s") if c else None
 
+    def ramp_ok(c):
+        """The checker's own validation that the supply ramp in the trace is the requested one (a half-rate ramp is another experiment)."""
+        return bool(((c or {}).get("check") or {}).get("ramp_ok"))
+
+    def usable(c):
+        """May this cell's delay be compared at the target rate: the trace covers the start of the window, so the first RESETn
+        release is the one measured, its first transition is resolved, and the ramp is the requested one."""
+        return bool(c) and not (c.get("startup_missing") or c.get("first_transition_gap_s") is not None) and ramp_ok(c)
+
     def delay(c):
-        """The delay that may establish reproduction, repeat agreement or a solver comparison: only when the trace covers the
-        start of the window, so the first RESETn release is the one measured."""
-        return None if c and (c.get("startup_missing") or c.get("first_transition_gap_s") is not None) else raw_delay(c)
+        """The delay that may establish reproduction, repeat agreement or a solver comparison (None otherwise; raw_delay keeps it)."""
+        return raw_delay(c) if usable(c) else None
 
     def wave(c):
-        # a waveform from a cell whose identity is unverified is raw evidence only, never a comparison input
-        return c.get("_wave") if c and not c.get("identity_problems") and not c.get("coverage_problems") else None
+        # a waveform from a cell whose identity is unverified, or whose ramp is not the requested one, is raw evidence only, never a comparison input
+        return c.get("_wave") if c and not c.get("identity_problems") and not c.get("coverage_problems") and ramp_ok(c) else None
 
     def unverified(*cs):
         return sorted({p for c in cs if c for p in (c.get("identity_problems") or [])})
@@ -842,7 +850,9 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                 x = None  # an unverified identity cannot reproduce or contradict either record
             rep[f"{pdk}__{eng}"] = {"case": c["id"] if c else None, "measured": x is not None, "identity_problems": prob, "release_delay_s": x,
                                    "raw_release_delay_s": raw_delay(c), "startup_missing": bool((c or {}).get("startup_missing")),
-                                   "t_release_s": (c["check"]["resetn"]["t_release_s"]) if x is not None else None,
+                                   "ramp_ok": ramp_ok(c),
+                                   # the confirmed RESETn crossing time is kept even when no POR_RAW-to-RESETn delay exists
+                                   "t_release_s": ((c["check"].get("resetn") or {}).get("t_release_s")) if (rel_ok and usable(c) and not prob) else None,
                                    "ratio_over_predecessor": mult(x, pred["release_delay_s"]),
                                    "ratio_over_successor": mult(x, succ["release_delay_s"]),
                                    "rel_vs_predecessor": rel(x, pred["release_delay_s"]), "rel_vs_successor": rel(x, succ["release_delay_s"]),
@@ -885,10 +895,17 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             ck = (c or {}).get("check") or {}
             bad = unverified(c)
             nostart = bool((c or {}).get("startup_missing") or (c or {}).get("first_transition_gap_s") is not None)  # first transition not covered or not resolved: observed, but not a comparison input
-            rows[v] = {"case": cid, "measured": "resetn" in ck and not bad and not nostart, "identity_problems": bad,
-                       "raw_release_delay_s": ck.get("release_delay_s"), "startup_missing": nostart,
-                       "release_delay_s": None if bad or nostart else ck.get("release_delay_s"),
-                       "t_release_s": None if bad or nostart else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
+            noramp = "resetn" in ck and not nostart and not ramp_ok(c)  # a trace at another supply ramp rate: observed, but not a same-rate comparison input
+            gap = (c or {}).get("first_transition_gap_s")
+            why = ("identity unverified" if bad else "no waveform" if "resetn" not in ck
+                   else "trace does not cover the start of the window" if (c or {}).get("startup_missing")
+                   else f"sampling gap {gap * 1e6:.4g} us before the first transition" if gap is not None
+                   else "supply ramp is not the requested rate" if noramp else None)
+            rows[v] = {"case": cid, "measured": "resetn" in ck and not bad and not nostart and not noramp, "identity_problems": bad,
+                       "ungraded_reason": why,
+                       "raw_release_delay_s": ck.get("release_delay_s"), "startup_missing": nostart, "ramp_ok": bool(ck.get("ramp_ok")),
+                       "release_delay_s": None if bad or nostart or noramp else ck.get("release_delay_s"),
+                       "t_release_s": None if bad or nostart or noramp else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
                        "coverage_problems": (c or {}).get("coverage_problems") or [],
                        "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")), "released": released(c),
                        "n_release": (ck.get("resetn") or {}).get("n_release"), "n_reassert": (ck.get("resetn") or {}).get("n_reassert"),
@@ -899,7 +916,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         sol[eng] = {"variants": rows, "n_graded": sum(1 for r in rows.values() if r["measured"]),
                     "n_no_release": sum(1 for r in rows.values() if r["measured"] and not r["released"]),
                     "n_ungraded": sum(1 for r in rows.values() if not r["measured"]),
-                    "n_released": len(xs), "spread_ms": [min(xs) * 1e3, max(xs) * 1e3] if xs else None,
+                    "n_released": sum(1 for r in rows.values() if r["measured"] and r["released"]),  # confirmed crossings, whether or not a POR_RAW-to-RESETn delay exists
+                    "n_with_delay": len(xs), "spread_ms": [min(xs) * 1e3, max(xs) * 1e3] if xs else None,
                     "max_over_min": mult(max(xs), min(xs)) if xs else None}
     out["solver"] = sol
     # Each cell is graded on its OWN measurements (any role), not only the solver-table subset.
@@ -924,10 +942,11 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                               "successor_rel_offset": rel(succ["release_delay_s"], sum(xs) / len(xs)) if xs else None,
                               "predecessor_over_mean": mult(pred["release_delay_s"], sum(xs) / len(xs)) if xs else None,
                               "successor_over_mean": mult(succ["release_delay_s"], sum(xs) / len(xs)) if xs else None}
-    every = [{"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"], "release_delay_s": c["check"]["release_delay_s"],
+    # every confirmed release counts, delay or not; only a numeric delay can reproduce a record (within() is False for None)
+    every = [{"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"], "release_delay_s": c["check"].get("release_delay_s"),
+              "t_release_s": (c["check"].get("resetn") or {}).get("t_release_s"),
               "physical": solver_physical(c["check"], c)} for c in cases
-             if (c.get("check") or {}).get("release_delay_s") is not None and not c.get("identity_problems") and not c.get("startup_missing")
-             and c.get("first_transition_gap_s") is None and released(c)]
+             if c.get("check") and not c.get("identity_problems") and usable(c) and released(c)]
     meas = [c for c in cases if (c.get("check") or {}).get("physical")]
     out["physicality"] = {
         "n_cells": len(cases), "n_measured": len(meas),
@@ -1007,12 +1026,15 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
         if s["n_no_release"]:
             bits.append(f"{s['n_no_release']} graded run(s) with no RESETn release in the window")
         if s["n_ungraded"]:
-            bits.append(f"{s['n_ungraded']} ungraded (no waveform returned)")
+            # archived rows carry no reason and keep the original wording
+            why = sorted({"no waveform returned" if r.get("ungraded_reason") in (None, "no waveform") else r["ungraded_reason"]
+                          for r in s["variants"].values() if not r["measured"]})
+            bits.append(f"{s['n_ungraded']} ungraded ({'; '.join(why)})")
         bits.append(f"{nphys} physical+resolved run(s)")
         if nunk:
             bits.append(f"{nunk} run(s) of unknown physicality (partial coverage)")
         if s["spread_ms"]:
-            bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s['n_released']} released run(s) (max/min x{und(s['max_over_min'], '.4f')})")
+            bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s.get('n_with_delay', s['n_released'])} released run(s){' with a delay' if s.get('n_with_delay', s['n_released']) != s['n_released'] else ''} (max/min x{und(s['max_over_min'], '.4f')})")
         lines.append(f"under ngspice {eng[2:]}: " + ", ".join(bits))
     if pb["n"] == 0:
         ph = cmp["physicality"]
@@ -1364,7 +1386,7 @@ def render_md(rec):
             if r.get("identity_problems"):
                 return f"unverified (raw {ms(r.get('raw_release_delay_s'), '.5f')})"
             if not r["measured"]:
-                return "no waveform"
+                return r.get("ungraded_reason") or "no waveform"
             return f"{ms(r['release_delay_s'], '.5f')}{' (no release)' if rel(r) is False else ' (release unconfirmed)' if rel(r) is None else ''}"
 
         def ph(r):
