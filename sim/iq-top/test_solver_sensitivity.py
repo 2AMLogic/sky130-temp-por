@@ -286,6 +286,58 @@ class SplitCampaign(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "differs|not the expected"):  # a mismatching hash is still refused
             rs.main(["run", "--run-id", "pair", "--allow-dirty", "--retry-failed", "--dut-sha256", "0" * 64])
 
+    def assembled_fs_with_failed_attach(self):
+        """An assembled run whose baseline/fs split holds job A but whose collection failed; returns (key, split dir)."""
+        key = "baseline/split-fs"
+        self.start_pair()
+        rp = self.rd / key / rs.STATE / self.tag / "report.json"
+        rep = json.loads(rp.read_text())
+        rep["environment"] = {"remote": {"job_id": "job-A"}}
+        rp.write_text(json.dumps(rep))
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=RuntimeError("collection error")):
+            self.assertEqual(rs.main(["assemble", "--run-id", "asm", "--from-run", str(self.rd), "--variant", "baseline", "--process", "fs"]), 0)
+        meta = json.loads((self.root / "asm" / "run.json").read_text())
+        self.assertEqual(meta["assembled"]["jobs"][key], "job-A")
+        return key, self.root / "asm" / key / rs.STATE / self.tag
+
+    def retry_assembled(self, outcome):
+        def fake(name, rate, run_dir, deck, req, label, points):
+            d = run_dir / name / self.tag
+            rs.sim_common._archive_attempt(d)  # the real submit archives the standing attempt, A's receipt with it
+            if outcome == "refused":
+                (d / "report.json").write_text("")
+                (d / "klt.stderr").write_text('{"error": {"code": "batch_no_capacity", "message": "full"}}\n')
+                return {"status": "NO-JSON"}
+            (d / "report.json").write_text(json.dumps({"status": "ok", "corners": [], "environment": {"remote": {"job_id": "job-B"}}}))
+            return {"status": "ok"}
+        self.submit.side_effect = fake
+        self.assertEqual(rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--variant", "baseline", "--split-process", "--process", "fs"]), 0)
+        return json.loads((self.root / "asm" / "run.json").read_text())
+
+    def test_a_refused_retry_of_an_assembled_split_leaves_it_no_job_and_no_submission_time(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        meta = self.retry_assembled("refused")
+        self.assertIsNone(meta["assembled"]["jobs"][key])
+        self.assertIsNone(meta["assembled"]["submitted_utc"][key])
+        self.assertIsNone(rs.sim_common.launch_receipt(d))
+        self.assertTrue(any(json.loads((ad / "job.json").read_text())["job_id"] == "job-A"
+                            for ad in d.glob("attempt*") if (ad / "job.json").is_file()))  # A stays in the archived attempt
+        self.assertIsNone(rs._assembly_source_fields(meta, "baseline")["split_submitted_utc"]["fs"])
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertIsNone(split["job_id"])
+        self.assertIsNone(split["submitted_utc"])
+
+    def test_a_successful_retry_of_an_assembled_split_names_its_own_job_and_time(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        meta = self.retry_assembled("ok")
+        at = meta["retries"][-1]["at_utc"]
+        self.assertEqual(meta["assembled"]["jobs"][key], "job-B")
+        self.assertEqual(meta["assembled"]["submitted_utc"][key], at)
+        self.assertEqual(rs._assembly_source_fields(meta, "baseline")["split_submitted_utc"]["fs"], at)
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertEqual((split["job_id"], split["submitted_utc"]), ("job-B", at))
+
     def test_record_claims_solver_equivalence_only_from_matching_settings(self):
         pred = "20261011-073715-9d8605a-solver-sensitivity"
         self.run_campaign("--variant", "trap50", "--dut-revision", "df85523")

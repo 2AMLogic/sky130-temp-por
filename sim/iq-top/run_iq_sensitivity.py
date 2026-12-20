@@ -853,6 +853,20 @@ def cmd_run(args) -> int:
     meta = json.loads(meta_path.read_text())
     if args.retry_failed:
         meta["retries"][retry_index]["results"] = results
+        asm = meta.get("assembled")
+        if asm:
+            # An assembled run's job map names the job each split was assembled from.  A retry replaced that split's current
+            # outcome (the assembled job stays in its archived attempt), so the map follows what the split's directory now
+            # holds: the job the retry got (its report's, else its launch receipt's), or none after a refusal -- never the
+            # superseded job, and never its submission time.
+            for (n, pr) in work:
+                key = request_key(n, pr)
+                d = run_dir / key / STATE / sim_common.rate_tag(rate)
+                rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
+                job = (((rep or {}).get("environment") or {}).get("remote") or {}).get("job_id") if rep else None
+                job = job or (sim_common.launch_receipt(d) or {}).get("job_id")
+                asm.setdefault("jobs", {})[key] = job
+                asm.setdefault("submitted_utc", {})[key] = retry["at_utc"] if job else None
     else:
         meta["submit_results"] = results
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
