@@ -156,6 +156,61 @@ class AttributionTest(unittest.TestCase):
         self.assertFalse(cmp["cross_record"]["in_band"])
         self.assertIn("ng47/ng46 1.255524473", basis)
 
+    def test_coverage_problems_name_a_missing_saved_vector_and_a_short_window(self):
+        full = {n: [0.0, 1.0, 2.0] for n in rd.rc.PHYS_NODES}
+        full["time"] = [0.0, 1e-3, 15.00726e-3]
+        self.assertEqual(rd.coverage_problems(full, 15.00726e-3), [])
+        gone = {k: v for k, v in full.items() if k != "v(ptat)"}
+        self.assertIn("v(ptat)", " ".join(rd.coverage_problems(gone, 15.00726e-3)))
+        short = {**full, "time": [0.0, 1e-3, 3e-3]}
+        self.assertIn("short of the requested", " ".join(rd.coverage_problems(short, 15.00726e-3)))
+        self.assertIn("window unknown", " ".join(rd.coverage_problems(full, None)))
+
+    def test_partial_coverage_keeps_the_measurement_but_not_the_physical_branch_qualification(self):
+        cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})
+        first = cases[0]
+        base_cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        n_before = base_cmp["physical_branch"]["n"]
+        first["coverage_problems"] = ["saved vectors missing: v(ptat)"]
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        self.assertEqual(cmp["physical_branch"]["n"], n_before - (1 if any(g["case"] == first["id"] for g in base_cmp["physical_branch"]["runs"]) else 0))
+        self.assertNotIn(first["id"], cmp["physicality"]["physical_qualified"])
+        self.assertEqual(cmp["physicality"]["partial_coverage"], {first["id"]: first["coverage_problems"]})
+        self.assertIn(first["id"], " ".join(rd.branch_statement(self.man, cmp)[1]))
+
+    def test_a_measured_zero_delay_is_kept_and_its_zero_denominator_ratios_are_undefined(self):
+        delays = self.engine_following()
+        delays["reproduce__new__ng47__base"] = 0.0
+        cmp, _ = self.run_compare(delays, {c["id"]: True for c in rd.build_matrix(self.man)})
+        r = cmp["reproduce"]["new__ng47"]
+        self.assertTrue(r["measured"])
+        self.assertEqual(r["release_delay_s"], 0.0)
+        self.assertEqual(r["ratio_over_predecessor"], 0.0)
+        self.assertEqual(cmp["engine_effect"]["new"]["ratio_ng47_over_ng46"], 0.0)  # nonzero denominator: the zero is preserved
+        rd.attribute(self.man, cmp)
+        rd.branch_statement(self.man, cmp)
+        delays["reproduce__new__ng46__base"] = 0.0  # both zero: ratio undefined, not an error
+        cmp, _ = self.run_compare(delays, {c["id"]: True for c in rd.build_matrix(self.man)})
+        self.assertIsNone(cmp["engine_effect"]["new"]["ratio_ng47_over_ng46"])
+        rd.attribute(self.man, cmp)
+        rd.branch_statement(self.man, cmp)
+
+    def test_zero_predecessor_delay_gives_an_undefined_cross_record_ratio_and_still_renders(self):
+        rec = RenderTest("test_mixed_backends_render_from_the_recorded_cases_and_name_a_case_without_an_engine_hash").record()
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        for c in rec["cases"]:
+            if c.get("check") and c["check"].get("release_delay_s") is not None:
+                c["check"]["release_delay_s"] = 0.0
+        pred = {**rec["records"]["predecessor"], "release_delay_s": 0.0}
+        cmp = rd.compare(man, rec["cases"], pred, rec["records"]["successor"])
+        self.assertIsNone(cmp["cross_record"]["ratio_successor_over_predecessor"])
+        self.assertIsNone(cmp["cross_record"]["in_band"])
+        rec["records"]["predecessor"], rec["comparison"] = pred, cmp
+        rec["attribution"] = dict(zip(("verdict", "basis"), rd.attribute(man, cmp)))
+        rec["branch"] = dict(zip(("verdict", "basis"), rd.branch_statement(man, cmp)))
+        md = rd.render_md(rec)
+        self.assertIn("undefined", md)
+
     def test_pin_following_cells_are_attributed_to_the_pdk_pin(self):
         delays = {c["id"]: (PRED if c["pdk"] == "old" else SUCC) for c in rd.build_matrix(self.man)}
         cmp, _ = self.run_compare(delays)

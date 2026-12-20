@@ -409,7 +409,7 @@ def context_points(man: dict) -> dict:
             row[tag] = {"release_delay_s": c.get("release_delay_s"), "physical_ok": (c.get("physical") or {}).get("ok"),
                         "isup_end_a": (c.get("physical") or {}).get("isup_end_a"), "ngspice": hit.get("ngspice")}
         a, b = row["predecessor"]["release_delay_s"], row["successor"]["release_delay_s"]
-        row["ratio_successor_over_predecessor"] = (b / a) if (a and b) else None
+        row["ratio_successor_over_predecessor"] = mult(b, a)
         out[sim_common.rate_tag(rate)] = row
     return out
 
@@ -453,6 +453,33 @@ def corner_observed(rep: dict) -> dict:
     if len(corners) == 1:
         c = corners[0] or {}
         out.update(process=c.get("process"), temperature_c=c.get("temperature_c"), supply_v=(c.get("supply_v") or {}).get("vset"))
+    return out
+
+
+def requested_tstop(man: dict) -> float | None:
+    """The stop time the archived request asked for (args are ``tstep tstop tstart tmax``); None when it cannot be read."""
+    try:
+        return float(frozen_request(man)["analysis"]["args"].split()[1])
+    except (KeyError, IndexError, ValueError, TypeError, SystemExit):
+        return None
+
+
+def coverage_problems(w: dict, tstop: float | None) -> list[str]:
+    """What the saved waveform lacks for physicality, single-release and full-waveform grading.
+
+    Every node the checker grades for physicality must have been saved (a missing one makes ``physical`` unreliable: it can
+    only look at the vectors present), and the trace must reach the requested stop time (a short trace can miss a later
+    reassertion).  Measurements taken from what is present stay recorded; the case just does not qualify for those uses.
+    """
+    out = []
+    missing = [n for n in rc.PHYS_NODES if n not in w]
+    if missing:
+        out.append(f"saved vectors missing: {', '.join(missing)}")
+    t = w.get("time") or []
+    if tstop is None:
+        out.append("requested analysis window unknown")
+    elif not t or t[-1] < tstop * (1 - 1e-6):
+        out.append(f"trace ends at {t[-1] * 1e3 if t else 0:.6g} ms, short of the requested {tstop * 1e3:.6g} ms")
     return out
 
 
@@ -501,6 +528,9 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
     rec["check"], rec["outcome"] = res, res["verdict"]
     rec["n_nodes"] = len(w) - 1
+    rec["coverage_problems"] = coverage_problems(w, requested_tstop(man))
+    if rec["coverage_problems"]:
+        rec["outcome"] = f"{rec['outcome']} [partial coverage: {'; '.join(rec['coverage_problems'])}]"
     if "resetn" in res:
         res["stored_trace"] = rc.stored_trace_summary(rc.compress(w), pt["supply_v"], res)
         rec["end_state"] = {k: w[k][-1] for k in END_NODES if k in w}
@@ -513,7 +543,17 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
 
 
 def rel(a, b):
-    return None if (a is None or b is None or b == 0) else abs(a - b) / abs(b)
+    """|a-b|/|b|; None when undefined (a value missing or a zero reference), except that two equal values differ by exactly 0."""
+    if a is None or b is None:
+        return None
+    if a == b:
+        return 0.0
+    return None if b == 0 else abs(a - b) / abs(b)
+
+
+def und(x, spec=".4g", suffix=""):
+    """Format a possibly undefined number: 'undefined' for None."""
+    return "undefined" if x is None else f"{format(x, spec)}{suffix}"
 
 
 def mult(a, b):
@@ -676,17 +716,17 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
 
     def wave(c):
         # a waveform from a cell whose identity is unverified is raw evidence only, never a comparison input
-        return c.get("_wave") if c and not c.get("identity_problems") else None
+        return c.get("_wave") if c and not c.get("identity_problems") and not c.get("coverage_problems") else None
 
     def unverified(*cs):
         return sorted({p for c in cs if c for p in (c.get("identity_problems") or [])})
 
-    ratio = succ["release_delay_s"] / pred["release_delay_s"]
+    ratio = mult(succ["release_delay_s"], pred["release_delay_s"])  # None (undefined) for a zero predecessor delay
     out = {"reproduce_rel_tol": tol, "band": band,
            "cross_record": {"predecessor_release_delay_s": pred["release_delay_s"], "successor_release_delay_s": succ["release_delay_s"],
-                            "ratio_successor_over_predecessor": ratio, "in_band": band[0] <= ratio <= band[1],
+                            "ratio_successor_over_predecessor": ratio, "in_band": None if ratio is None else band[0] <= ratio <= band[1],
                             "predecessor_t_release_s": pred["t_release_s"], "successor_t_release_s": succ["t_release_s"],
-                            "ratio_t_release": succ["t_release_s"] / pred["t_release_s"]}}
+                            "ratio_t_release": mult(succ["t_release_s"], pred["t_release_s"])}}
     rep = {}
     for pdk in d["pdks"]:
         for eng in d["engines"]:
@@ -697,8 +737,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                 x = None  # an unverified identity cannot reproduce or contradict either record
             rep[f"{pdk}__{eng}"] = {"case": c["id"] if c else None, "measured": x is not None, "identity_problems": prob, "release_delay_s": x,
                                    "t_release_s": (c["check"]["resetn"]["t_release_s"]) if x is not None else None,
-                                   "ratio_over_predecessor": (x / pred["release_delay_s"]) if x else None,
-                                   "ratio_over_successor": (x / succ["release_delay_s"]) if x else None,
+                                   "ratio_over_predecessor": mult(x, pred["release_delay_s"]),
+                                   "ratio_over_successor": mult(x, succ["release_delay_s"]),
                                    "rel_vs_predecessor": rel(x, pred["release_delay_s"]), "rel_vs_successor": rel(x, succ["release_delay_s"]),
                                    "matches_predecessor": within(x, pred["release_delay_s"], tol), "matches_successor": within(x, succ["release_delay_s"], tol)}
     out["reproduce"] = rep
@@ -714,7 +754,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
     out["engine_effect"] = {}
     for pdk in d["pdks"]:
         a, b = rep[f"{pdk}__ng46"], rep[f"{pdk}__ng47"]
-        out["engine_effect"][pdk] = {"ratio_ng47_over_ng46": (b["release_delay_s"] / a["release_delay_s"]) if (a["release_delay_s"] and b["release_delay_s"]) else None}
+        out["engine_effect"][pdk] = {"ratio_ng47_over_ng46": mult(b["release_delay_s"], a["release_delay_s"])}
     out["repeat"] = {}
     for pdk in d["pdks"]:
         for eng in d["engines"]:
@@ -740,7 +780,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             rows[v] = {"case": cid, "measured": "resetn" in ck and not bad, "identity_problems": bad,
                        "raw_release_delay_s": ck.get("release_delay_s"),
                        "release_delay_s": None if bad else ck.get("release_delay_s"),
-                       "t_release_s": None if bad else ck.get("resetn", {}).get("t_release_s"), "physical": (ck.get("physical") or {}).get("ok"),
+                       "t_release_s": None if bad else ck.get("resetn", {}).get("t_release_s"), "physical": (ck.get("physical") or {}).get("ok") if not (c or {}).get("coverage_problems") else None,
+                       "coverage_problems": (c or {}).get("coverage_problems") or [],
                        "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
                        "n_release": (ck.get("resetn") or {}).get("n_release"), "n_reassert": (ck.get("resetn") or {}).get("n_reassert"),
                        "n_samples": ck.get("n_samples"), "isup_end_a": (ck.get("physical") or {}).get("isup_end_a"),
@@ -751,14 +792,14 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                     "n_no_release": sum(1 for r in rows.values() if r["measured"] and r["release_delay_s"] is None),
                     "n_ungraded": sum(1 for r in rows.values() if not r["measured"]),
                     "n_released": len(xs), "spread_ms": [min(xs) * 1e3, max(xs) * 1e3] if xs else None,
-                    "max_over_min": (max(xs) / min(xs)) if xs else None}
+                    "max_over_min": mult(max(xs), min(xs)) if xs else None}
     out["solver"] = sol
     # Each cell is graded on its OWN measurements (any role), not only the solver-table subset.
     good = []
     for c in cases:
         ck = c.get("check") or {}
         rs = ck.get("resetn") or {}
-        if (not c.get("identity_problems") and ck.get("release_delay_s") is not None and (ck.get("physical") or {}).get("ok") and ck.get("resolution_ok") and ck.get("ramp_ok")
+        if (not c.get("identity_problems") and not c.get("coverage_problems") and ck.get("release_delay_s") is not None and (ck.get("physical") or {}).get("ok") and ck.get("resolution_ok") and ck.get("ramp_ok")
                 and rs.get("n_release") == 1 and not rs.get("n_reassert")):
             good.append({"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"],
                          "release_delay_s": ck["release_delay_s"], "t_release_s": rs.get("t_release_s")})
@@ -768,13 +809,13 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         lo, hi = per.get(g["engine"], (g["release_delay_s"], g["release_delay_s"]))
         per[g["engine"]] = (min(lo, g["release_delay_s"]), max(hi, g["release_delay_s"]))
     out["physical_branch"] = {"runs": good, "n": len(good), "release_delay_s_range": [min(xs), max(xs)] if xs else None,
-                              "per_engine_range": per, "spread_rel": rel(max(xs), min(xs)) if xs else None,
+                              "per_engine_range": per, "spread_rel": rel(max(xs), min(xs)) if xs else None,  # None = undefined (zero minimum with a nonzero maximum)
                               "predecessor_inside": (min(xs) * (1 - tol) <= pred["release_delay_s"] <= max(xs) * (1 + tol)) if xs else None,
                               "successor_inside": (min(xs) * (1 - tol) <= succ["release_delay_s"] <= max(xs) * (1 + tol)) if xs else None,
                               "predecessor_rel_offset": rel(pred["release_delay_s"], sum(xs) / len(xs)) if xs else None,
                               "successor_rel_offset": rel(succ["release_delay_s"], sum(xs) / len(xs)) if xs else None,
-                              "predecessor_over_mean": (pred["release_delay_s"] / (sum(xs) / len(xs))) if xs else None,
-                              "successor_over_mean": (succ["release_delay_s"] / (sum(xs) / len(xs))) if xs else None}
+                              "predecessor_over_mean": mult(pred["release_delay_s"], sum(xs) / len(xs)) if xs else None,
+                              "successor_over_mean": mult(succ["release_delay_s"], sum(xs) / len(xs)) if xs else None}
     every = [{"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"], "release_delay_s": c["check"]["release_delay_s"],
               "physical": c["check"]["physical"]["ok"]} for c in cases
              if (c.get("check") or {}).get("release_delay_s") is not None and not c.get("identity_problems")]
@@ -783,13 +824,13 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         "n_cells": len(cases), "n_measured": len(meas),
         "nonphysical": [c["id"] for c in meas if not c["check"]["physical"]["ok"]],
         "physical_unqualified": [c["id"] for c in meas if c["check"]["physical"]["ok"] and c["id"] not in {g["case"] for g in good}],
-        "physical_qualified": [g["case"] for g in good]}
+        "physical_qualified": [g["case"] for g in good],
+        "partial_coverage": {c["id"]: c["coverage_problems"] for c in meas if c.get("coverage_problems")}}
     out["who_reproduces"] = {name: [e for e in every if within(e["release_delay_s"], r["release_delay_s"], tol)]
                              for name, r in (("predecessor", pred), ("successor", succ))}
     out["who_reproduces"]["n_released_runs"] = len(every)
     out["solver_ratio_ng47_over_ng46"] = {
-        v: (sol["ng47"]["variants"][v]["release_delay_s"] / sol["ng46"]["variants"][v]["release_delay_s"])
-        if (sol["ng46"]["variants"][v]["release_delay_s"] and sol["ng47"]["variants"][v]["release_delay_s"]) else None
+        v: mult(sol["ng47"]["variants"][v]["release_delay_s"], sol["ng46"]["variants"][v]["release_delay_s"])
         for v in d["solver_variants"]}
     a, b = by.get(case_id("reproduce", "new", DIVERGENCE_ENGINES[0], "base")), by.get(case_id("reproduce", "new", DIVERGENCE_ENGINES[1], "base"))
     if wave(a) and wave(b):  # wave() is None for an identity-unverified cell, so no divergence is claimed from one
@@ -821,8 +862,8 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
     pred_ok = all(r["matches_predecessor"] for k, r in rep.items() if k.endswith("__ng46"))
     succ_ok = all(r["matches_successor"] for k, r in rep.items() if k.endswith("__ng47"))
     if pdk_ok and pred_ok and succ_ok:
-        pe = ", ".join(f"ngspice {e[2:]}: new-vs-old relative difference {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items())
-        ee = ", ".join(f"pin {p}: ng47/ng46 {r['ratio_ng47_over_ng46']:.9f}" for p, r in cmp["engine_effect"].items())
+        pe = ", ".join(f"ngspice {e[2:]}: new-vs-old relative difference {und(r['rel_new_over_old'], '.3g')}" for e, r in cmp["pdk_effect"].items())
+        ee = ", ".join(f"pin {p}: ng47/ng46 {und(r['ratio_ng47_over_ng46'], '.9f')}" for p, r in cmp["engine_effect"].items())
         return "runner_toolchain", (f"under each engine the old and new pin agree on release_delay_s within {tol:g} ({pe}); the archived base-setting ng46 "
                                     f"reproduction cells reproduce the predecessor record and the archived base-setting ng47 reproduction cells the successor within {tol:g} "
                                     f"(solver-variant cells keep their own measured outcomes, see the branch section); the excursion "
@@ -833,17 +874,21 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
         return "pdk_pin", "the old-pin cells reproduce the predecessor and the new-pin cells the successor under each engine, while the pins disagree beyond tolerance"
     bits = []
     if not pdk_ok:
-        bits.append("the pins disagree beyond tolerance under at least one engine: " + ", ".join(f"ngspice {e[2:]} new-vs-old relative difference {r['rel_new_over_old']:.3g}" for e, r in cmp["pdk_effect"].items()))
+        bits.append("the pins disagree beyond tolerance under at least one engine: " + ", ".join(f"ngspice {e[2:]} new-vs-old relative difference {und(r['rel_new_over_old'], '.3g')}" for e, r in cmp["pdk_effect"].items()))
     if not pred_ok:
-        bits.append("ng46 cell(s) do not reproduce the predecessor within tolerance: " + ", ".join(f"{r['case']} (x{r['ratio_over_predecessor']:.9f})" for k, r in rep.items() if k.endswith("__ng46") and not r["matches_predecessor"]))
+        bits.append("ng46 cell(s) do not reproduce the predecessor within tolerance: " + ", ".join(f"{r['case']} (x{und(r['ratio_over_predecessor'], '.9f')})" for k, r in rep.items() if k.endswith("__ng46") and not r["matches_predecessor"]))
     if not succ_ok:
-        bits.append("ng47 cell(s) do not reproduce the successor within tolerance: " + ", ".join(f"{r['case']} (x{r['ratio_over_successor']:.9f})" for k, r in rep.items() if k.endswith("__ng47") and not r["matches_successor"]))
+        bits.append("ng47 cell(s) do not reproduce the successor within tolerance: " + ", ".join(f"{r['case']} (x{und(r['ratio_over_successor'], '.9f')})" for k, r in rep.items() if k.endswith("__ng47") and not r["matches_successor"]))
     return "unresolved", "; ".join(bits) or "the cells follow neither the engine nor the pin"
 
 
 def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
     pb = cmp["physical_branch"]
     lines = []
+    pc = cmp["physicality"].get("partial_coverage") or {}
+    if pc:
+        lines.append("partial waveform coverage (measurements kept, but excluded from physical-branch qualification and waveform comparison): "
+                     + "; ".join(f"{k} ({', '.join(v)})" for k, v in sorted(pc.items())))
     for eng, s in cmp["solver"].items():
         nphys = sum(1 for r in s["variants"].values() if r["measured"] and r["physical"] and r["resolved"])
         bits = [f"{s['n_graded']} of {len(s['variants'])} graded"]
@@ -853,7 +898,7 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
             bits.append(f"{s['n_ungraded']} ungraded (no waveform returned)")
         bits.append(f"{nphys} physical+resolved run(s)")
         if s["spread_ms"]:
-            bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s['n_released']} released run(s) (max/min x{s['max_over_min']:.4f})")
+            bits.append(f"release_delay_s spans {s['spread_ms'][0]:.4g}-{s['spread_ms'][1]:.4g} ms over the {s['n_released']} released run(s) (max/min x{und(s['max_over_min'], '.4f')})")
         lines.append(f"under ngspice {eng[2:]}: " + ", ".join(bits))
     if pb["n"] == 0:
         ph = cmp["physicality"]
@@ -871,8 +916,8 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
     mean = ""
     if pb["n"]:
         m = sum(g["release_delay_s"] for g in pb["runs"]) / pb["n"] * 1e3
-        mean = (f"; against their mean {m:.4g} ms the predecessor value stands at x{pb['predecessor_over_mean']:.4f} "
-                f"and the successor value at x{pb['successor_over_mean']:.4f}")
+        mean = (f"; against their mean {m:.4g} ms the predecessor value stands at x{und(pb['predecessor_over_mean'], '.4f')} "
+                f"and the successor value at x{und(pb['successor_over_mean'], '.4f')}")
     wr = cmp["who_reproduces"]
     who = (f"of the {wr['n_released_runs']} released run(s) in this matrix, the successor record's value is reproduced (within {cmp['reproduce_rel_tol']:g}) by {len(wr['successor'])}: "
            + ", ".join(f"{e['engine']}/{e['variant']} ({e['role']})" for e in wr["successor"]) + f"; the predecessor record's by {len(wr['predecessor'])}: "
@@ -880,7 +925,7 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
     return f"{pb['n']} physical-branch run(s)", [
         f"{pb['n']} physical+resolved single-release run(s) at the exact rate: "
         + ", ".join(f"ngspice {g['engine'][2:]} {g['variant']} {g['release_delay_s'] * 1e3:.4f} ms ({g['role']})" for g in pb["runs"])
-        + f"; release_delay_s range {pb['release_delay_s_range'][0] * 1e3:.4g}-{pb['release_delay_s_range'][1] * 1e3:.4g} ms (spread {pb['spread_rel']:.2%}; per engine: {per}); {inside}{mean}",
+        + f"; release_delay_s range {pb['release_delay_s_range'][0] * 1e3:.4g}-{pb['release_delay_s_range'][1] * 1e3:.4g} ms (spread {und(None if pb['spread_rel'] is None else pb['spread_rel'] * 100, '.3g', '%')}; per engine: {per}); {inside}{mean}",
         who, *lines]
 
 
@@ -1121,13 +1166,13 @@ def render_md(rec):
          "- **Status**: EXPLORATORY. No ratified ramp envelope exists (DR-003 Sec8); nothing here is a spec claim, the [0.8, 1.25] band is retained, no gf180 numeric limit is used, `spec/` and circuit geometry are untouched, and no other point is re-graded.", "",
          "## The excursion, from the two committed records", "",
          "| quantity | predecessor | successor | successor / predecessor |", "|---|---:|---:|---:|",
-         f"| `release_delay_s` (s, full precision; the graded quantity) | {cr_['predecessor_release_delay_s']!r} | {cr_['successor_release_delay_s']!r} | {cr_['ratio_successor_over_predecessor']!r} |",
-         f"| `resetn.t_release_s` (s, reported separately) | {cr_['predecessor_t_release_s']!r} | {cr_['successor_t_release_s']!r} | {cr_['ratio_t_release']!r} |",
+         f"| `release_delay_s` (s, full precision; the graded quantity) | {cr_['predecessor_release_delay_s']!r} | {cr_['successor_release_delay_s']!r} | {'undefined' if cr_['ratio_successor_over_predecessor'] is None else repr(cr_['ratio_successor_over_predecessor'])} |",
+         f"| `resetn.t_release_s` (s, reported separately) | {cr_['predecessor_t_release_s']!r} | {cr_['successor_t_release_s']!r} | {'undefined' if cr_['ratio_t_release'] is None else repr(cr_['ratio_t_release'])} |",
          f"| physical (ramp_checker) | {rec['records']['predecessor']['physical_ok']} | {rec['records']['successor']['physical_ok']} | - |",
          f"| settled supply current (A) | {rec['records']['predecessor']['isup_end_a']:.4g} | {rec['records']['successor']['isup_end_a']:.4g} | - |",
          f"| fleet engine | {rec['records']['predecessor']['ngspice']} | {rec['records']['successor']['ngspice']} | - |",
          "",
-         f"Cross-record ratio {cr_['ratio_successor_over_predecessor']!r} against the retained band {band}: {'within' if cr_['in_band'] else 'BEYOND'} band. "
+         f"Cross-record ratio {'undefined (zero predecessor delay)' if cr_['ratio_successor_over_predecessor'] is None else repr(cr_['ratio_successor_over_predecessor'])} against the retained band {band}: {'not assessable' if cr_['in_band'] is None else 'within' if cr_['in_band'] else 'BEYOND'} band. "
          "This is a same-point, two-record comparison; it is not the full/half-rate quasi-staticity ratio the band was defined for.", "",
          "## Matrix (all declared cases, none dropped)", "",
          "| case | role | pdk | engine | variant | outcome | klt | engine version | pdk version | runtime (s) |", "|---|---|---|---|---|---|---|---|---|---:|"]
@@ -1146,9 +1191,9 @@ def render_md(rec):
             L.append(f"| {r['id']} | - | - | - | - | - | - | - | - | - | - | - | - |")
             continue
         x = c["release_delay_s"]
-        L.append(f"| {r['id']} | {'ok' if c['physical']['ok'] else 'NONPHYSICAL'} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
-                 f"{ms(c['resetn']['t_release_s'], '.6f')} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(x / cr_['predecessor_release_delay_s'] if x else None)} | "
-                 f"{xr(x / cr_['successor_release_delay_s'] if x else None)} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
+        L.append(f"| {r['id']} | {('ok' if c['physical']['ok'] else 'NONPHYSICAL') + (' (partial coverage)' if r.get('coverage_problems') else '')} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
+                 f"{ms(c['resetn']['t_release_s'], '.6f')} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(mult(x, cr_['predecessor_release_delay_s']))} | "
+                 f"{xr(mult(x, cr_['successor_release_delay_s']))} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
                  f"{short(r['engine_observed'].get('binary_sha256'))} | {hash_cell(r, 'models_lib_sha256') if rec.get('derived_provenance') else short(r['pdk_observed'].get('models_lib_sha256'))} | {short(r['pdk_observed'].get('netlist_sha256'))} |")
     L += ["", "## Reproduction of the two records (base variant, `release_delay_s`)", "",
           f"Agreement threshold: relative difference <= {cmp['reproduce_rel_tol']:g}.", "",
