@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -304,6 +305,15 @@ def requested_corners(run_dir, combo):
         return None
 
 
+def saved_axes(run_dir, combo):
+    """`(process, temperature, supply)` axes of the combo's own saved request, or None when none can be read."""
+    try:
+        ax = json.loads((run_dir / combo / "request.json").read_text())["corners"]
+        return list(ax["process"]), list(ax["temperature_c"]), list(ax["supply_v"]["vset"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def cmd_run(args):
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     git = cr.git_state()
@@ -319,6 +329,18 @@ def cmd_run(args):
             raise SystemExit("a resume keeps the run's DUT: the committed netlist changed since this run was submitted; "
                              "pass --dut-snapshot for the original, or start a new run")
     combos = [(s, v) for s in (args.scenario or SCENARIOS) for v in (args.variant or list(VARIANTS))]
+    if args.resume and corners:
+        # an explicit target must not be silently dropped because the combo already holds a usable report of another one
+        want = {corner_id(p, t, v) for p, t, v in itertools.product(*corner_axes(corners))}
+        clash = []
+        for s_, v_ in combos:
+            d_ = run_dir / f"{s_}__{v_}"
+            had = requested_corners(run_dir, f"{s_}__{v_}")
+            if sim_common.report_usable(d_ / "report.json") and had is not None and had != want:
+                clash.append(f"{s_}__{v_} (saved request: {len(had)} corner(s), --corner: {len(want)})")
+        if clash:
+            raise SystemExit("a resume keeps a usable report, and its saved request names other corners than --corner: "
+                             + ", ".join(clash) + "; nothing is submitted. Use a new --run-id for the new target")
     this = {"started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git, "combos": combos,
             "dut": dut[1] if dut else None, "waveform_vectors": wavevec,
@@ -344,15 +366,20 @@ def cmd_run(args):
         # submit_prepared archives an unusable earlier report as attemptN/ instead of
         # overwriting it, so a --resume keeps the refusal that made the resume necessary
         axes = corner_axes(corners) if corners else None
+        if axes is None and args.resume:
+            axes = saved_axes(run_dir, name)  # a resume without --corner re-submits what this combo's own request asked for
+            if axes is not None and len(axes[0]) * len(axes[1]) * len(axes[2]) == len(grid()):
+                axes = None
         n_sub = len(axes[0]) * len(axes[1]) * len(axes[2]) if axes else len(grid())  # the cross product is what the fleet runs
         res = sim_common.submit_prepared(
             d, build_netlist(s, v, dut),
-            build_request("batch", corners=corner_axes(corners) if corners else None,
+            build_request("batch", corners=axes,
                           capacity_wait_s=args.wait_for_capacity, waveform_vectors=vectors_for(s, wavevec)),
             f"{name}: {n_sub} point{'s' if n_sub != 1 else ''} -> batch fleet"
             + (f" ({len(corners)} listed; the request is their cross product)" if corners and n_sub != len(corners) else ""), name)
         return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec),
-                **({"corners": this["corners"]} if corners else {})}
+                **({"corners": this["corners"]} if corners else
+                   {"corners": [corner_id(p, t, v) for p, t, v in itertools.product(*axes)], "corners_from": "saved request"} if axes else {})}
 
     results = sim_common.fan_out(one, combos, args.jobs, label=lambda sv: f"{sv[0]}__{sv[1]}", tag="combo")
     cur["submit_results"] = results
@@ -1013,12 +1040,12 @@ def reused_export(od, combo):
     if full and not vec:
         out["observed_columns"] = full
     if oc:
-        n = len(((od.get("summary") or {}).get(combo) or {}).get("points") or {})
+        counts = outcome_counts((od.get("summary") or {}).get(combo))  # the same accounting the record itself published
         for kind, key in OUTCOME_KEYS.items():
             if oc.get(kind):
                 out[key] = oc[kind]
-        out["reported_corners"] = n - len(oc.get("omitted", []))
-        out["grid_corners"] = n
+        out["reported_corners"] = counts["reported"]
+        out["grid_corners"] = counts["of"]
     return out
 
 
@@ -1090,6 +1117,16 @@ def unbounded_notes(bounded):
         if cl:
             notes.append(f"`{c}`: " + "; ".join(cl))
     return notes
+
+
+def point_sources(ent):
+    """`{record: [corners]}` for the points of a reused combo entry, by the record that collected each (a point names it in
+    `reused_from`; a combo reused whole falls back to the entry's own), so a mixed-source combo reused whole is never
+    credited to the one record that republished it."""
+    out = {}
+    for cid, g in sorted((ent.get("points") or {}).items()):
+        out.setdefault(g.get("reused_from") or ent["reused_from"], []).append(cid)
+    return out
 
 
 def reused_deck(reuse, combo, deck, origins=None):
@@ -1204,7 +1241,8 @@ def cmd_record(args):
         if not reuse or not (ent.get("reused_from") or ent.get("reused_points")):
             continue
         if ent.get("reused_from"):
-            reused_decks[combo] = reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts))
+            reused_decks[combo] = reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts),
+                                              list(point_sources(ent)))
             continue
         nl = run_dir / combo / "netlist.spice"
         if not nl.is_file():
@@ -1268,6 +1306,11 @@ def cmd_record(args):
         }
         if ent.get("reused_from"):
             summary[combo]["reused_from"] = ent["reused_from"]
+            srcs = point_sources(ent)
+            if len(srcs) > 1:  # grades of several records: each one's own fleet job, not the republishing record's alone
+                summary[combo]["reused_by_origin"] = srcs
+                summary[combo]["fleet_by_origin"] = {
+                    o: (((reuse["origin_docs"][o].get("summary") or {}).get(combo) or {}).get("fleet") or {}) for o in srcs}
         asked = requested_corners(run_dir, combo)
         # a targeted submission: its request names the corners that ran for this record -- unless the whole combo was reused
         # (no usable report), when nothing of this request ran and the fleet job above is the predecessor's, at its own coverage
@@ -1344,7 +1387,7 @@ def cmd_record(args):
         # per origin record (the one that collected the grades, which is not always the record `--reuse` named):
         # its manifest, its runner-stamp statement, and how each of its combos' waveforms was exported
         by_origin = {}
-        for combo, oid in [*((c, reuse["origins"][c]) for c in reused_combos),
+        for combo, oid in [*((c, o) for c in reused_combos for o in point_sources(res[c])),
                            *((c, o) for c, t in partial.items() for o in point_origins(t))]:
             od = reuse["origin_docs"][oid]
             rp = od.get("pdk") or {}
@@ -1356,6 +1399,8 @@ def cmd_record(args):
                 "waveform_export": {}})
             if combo in partial:
                 o.setdefault("point_combos", {})[combo] = point_origins(partial[combo])[oid]  # the combo ran here; these grades are the origin's
+            elif len(point_sources(res[combo])) > 1:
+                o.setdefault("point_combos", {})[combo] = point_sources(res[combo])[oid]  # reused whole, but collected by several records
             else:
                 o["combos"].append(combo)
             o["waveform_export"][combo] = reused_export(od, combo)
@@ -1363,7 +1408,7 @@ def cmd_record(args):
             "record": reuse["record"], "combos": reused_combos, "n_points": n_reused_pts + sum(p["n"] for p in partial.values()),
             "points": partial,
             "source": f"sim/{SLUG}/records/{reuse['record']}.json",
-            "fleet": {c: summary[c]["fleet"] for c in reused_combos},
+            "fleet": {c: summary[c].get("fleet_by_origin") or summary[c]["fleet"] for c in reused_combos},
             "by_origin": by_origin,
             "decks_identical_to_current_generator": decks_identical,
             # the reused jobs' runner stamps are those records' statement; their raw fleet reports are not re-read here
@@ -1618,6 +1663,9 @@ def job_of(summary, combo):
     """`combo=job` for the fleet-jobs line, a targeted submission's job saying how many of the combo's corners it requested."""
     s = summary[combo]
     text = f"{combo}={s['fleet']['job_id']}"
+    if s.get("fleet_by_origin"):  # reused whole from several records: the jobs that collected the grades, with their own coverage
+        text = f"{combo}=" + " + ".join(f"{(f or {}).get('job_id')} (`{o}`: {len(s['reused_by_origin'][o])} corner(s))"
+                                       for o, f in s["fleet_by_origin"].items())
     if s.get("targeted"):
         text += f" (targeted: {len(s['targeted']['requested'])} of {s['n_points']} corner(s) requested)"
     return text
