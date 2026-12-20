@@ -327,18 +327,41 @@ def _real_submission(r, combo):
     return isinstance(r, dict) and r.get("combo") == combo and "skipped" not in r and "error" not in r
 
 
+def _target_ids(ids):
+    """The corner ids a recorded selection asked for (the cross product of its axes), or None for the whole grid."""
+    if not ids:
+        return None
+    got = {corner_id(p, t, v) for p, t, v in itertools.product(*corner_axes(parse_corners(list(ids))))}
+    return None if got == {corner_id(*g) for g in grid()} else got
+
+
 def history_corners(run_dir, combo):
     """The grid corners the run's saved history says the combo's latest real submission asked for (the cross product of the
     corner ids it recorded), or None when that submission was the whole grid or the history holds none for the combo.
-    A run saved before targeted submissions recorded no corners, which reads as the whole grid, as it always did."""
-    sub = None
+    A run saved before targeted submissions recorded no corners, which reads as the whole grid, as it always did.
+
+    `submit_results` is saved only after an invocation's batch finishes, so an invocation interrupted after an older real
+    submission leaves no entry of its own: the retained report may be the older attempt's or the interrupted one's.  When
+    such a later invocation targeted the combo differently, the history cannot identify the attempt that produced the
+    report and the lookup is refused, never resolved by taking the older entry."""
+    sub, after = None, []  # the latest real submission, and the invocations after it that included the combo unrecorded
     for inv in _run_invocations(run_dir):
-        for r in inv.get("submit_results") or []:
-            if _real_submission(r, combo):
-                sub = r  # the latest submission of the combo wins
-    if sub is None or not sub.get("corners"):
-        return None
-    return {corner_id(p, t, v) for p, t, v in itertools.product(*corner_axes(parse_corners(list(sub["corners"]))))}
+        subs = [r for r in inv.get("submit_results") or [] if _real_submission(r, combo)]
+        if subs:
+            sub, after = subs[-1], []  # the latest submission of the combo wins
+        elif "submit_results" not in inv and combo.split("__") in [list(c) for c in inv.get("combos") or []]:
+            after.append(inv)
+    older = _target_ids(sub.get("corners")) if sub is not None else None
+    if sub is not None:
+        for inv in after:
+            pick = (inv.get("inherited_corners") or {}).get(combo) or inv.get("corners")
+            if _target_ids(pick) != older:
+                raise SystemExit(f"{combo}: has no saved request, and an invocation of this run that targeted it differently "
+                                 f"({', '.join(pick) if pick else 'the whole grid'}) was interrupted before its submission was "
+                                 f"recorded, after an earlier submission ({', '.join(sub.get('corners') or []) or 'the whole grid'}): "
+                                 f"the history cannot show which attempt produced the retained report. Nothing is recorded or "
+                                 f"resumed; restore request.json or use a new --run-id")
+    return older
 
 
 def unrecoverable_target(run_dir, combo):

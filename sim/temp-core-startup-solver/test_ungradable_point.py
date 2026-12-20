@@ -1664,6 +1664,34 @@ class TargetedCornerRecordTest(unittest.TestCase):
             self._record(run)
         self.assertIn("targeted specific corners", str(cm.exception))
 
+    def _interrupted_retarget(self, older_corners, newer):
+        """An older completed submission of the combo, then an invocation with another target interrupted before it saved submit_results."""
+        shutil.rmtree(self.build / "corner-run", ignore_errors=True)  # one run per subtest
+        run = self._corner_run("pass")
+        (run / self.COMBO / "request.json").unlink()
+        meta = json.loads((run / "run.json").read_text())
+        meta["submit_results"][0].pop("corners")
+        if older_corners:
+            meta["submit_results"][0]["corners"] = older_corners
+        meta["resumes"] = [{"git": meta["git"], "klt_client": "klt 0.10.8", "combos": [["en-delayed", "trtol7"]], "corners": newer}]  # no submit_results: interrupted
+        (run / "run.json").write_text(json.dumps(meta))
+        return run
+
+    def test_an_interrupted_retarget_after_an_older_submission_is_refused_not_read_as_the_older_target(self):
+        """The retained report may be the interrupted invocation's: taking the older entry could publish a complete record."""
+        for older, newer in (([TARGET], [TARGET, "tt_27c_2.97v"]), (None, [TARGET])):
+            with self.subTest(older=older, newer=newer):
+                run = self._interrupted_retarget(older, newer)
+                with self.assertRaises(SystemExit) as cm:
+                    rss.history_corners(run, self.COMBO)
+                self.assertIn("which attempt produced the retained report", str(cm.exception))
+                with self.assertRaises(SystemExit):
+                    self._record(run)
+
+    def test_an_interrupted_invocation_with_the_same_target_keeps_the_older_submission_s_selection(self):
+        run = self._interrupted_retarget([TARGET], [TARGET])
+        self.assertEqual(rss.history_corners(run, self.COMBO), {TARGET})
+
     def test_a_full_grid_run_with_no_saved_request_is_still_read_as_the_whole_grid(self):
         self.assertIsNone(rss.history_corners(self.build / "nowhere", self.COMBO))
         self.assertFalse(rss.unrecoverable_target(self.build / "nowhere", self.COMBO))
