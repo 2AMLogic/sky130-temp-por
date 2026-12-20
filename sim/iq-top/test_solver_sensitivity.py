@@ -16,6 +16,7 @@ import copy
 import argparse
 import errno
 import shutil
+import subprocess
 import hashlib
 import json
 import os
@@ -896,6 +897,9 @@ class RawfileGrading(unittest.TestCase):
         self.assertLessEqual(max(n for n, _ in seen), 64)
 
 
+REAL_ATTACH = rs.sim_common.attach_submitted  # before any test patches it
+
+
 class AssembledRecovery(unittest.TestCase):
     """assemble: re-collect a finished split campaign's fleet jobs into one run directory; nothing is submitted."""
 
@@ -1415,6 +1419,57 @@ class AssembledRecovery(unittest.TestCase):
             add = ["assemble", "--add", "--run-id", run, "--from-run", str(sib), "--variant", "trtol7", "--process", "fs"]
             self.assertEqual(rs.main(add), 0)
             self.assertEqual(msgs(run)[:3], ["refusal A", "refusal B", "refusal C"], label)
+
+    def fs_state(self, run, key="trtol7/split-fs"):
+        """The recorder's view of one split: request outcome, per-corner reasons, history, and the standing stderr."""
+        man = json.loads(self.manifest)
+        sub = copy.deepcopy(man)
+        sub["corners"]["process"] = ["fs"]  # the other split's fake report carries no corners to grade
+        res = rc.analyze_state(rs.STATE, self.build / run / "trtol7/split-fs", sub, {})
+        req = res["requests"]
+        d = self.build / run / key / "iq-total" / rs.sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+        reasons = {p["reason"] for p in res["points"].values() if p["process"] == "fs"}
+        stderr = (d / "klt.stderr").read_text() if (d / "klt.stderr").is_file() else None
+        return req, reasons, rs.sim_common.attempt_messages(d, self.build / run, self.root, cap=10**6), stderr
+
+    def test_replaying_an_older_source_keeps_the_latest_refusal_standing(self):
+        key, tag, deck, request = self.order_fixture()
+        sib = self.sibling("sib-d", key, deck, request, refusal=self.refusal_text("refusal D"))
+        ad = sib / key / "iq-total" / tag / "attempt1"  # the sibling's archived refusal C
+        ad.mkdir()
+        (ad / "klt.stderr").write_text(self.refusal_text("refusal C"))
+        (ad / "report.json").write_text("")
+        self.assertEqual(rs.main(["assemble", "--run-id", "rp", "--from-record", str(self.pred_path)]), 0)
+        add = ["assemble", "--add", "--run-id", "rp", "--from-run", str(sib), "--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(add), 0)
+        before = self.fs_state("rp")
+        self.assertEqual(before[2], ["refusal A", "refusal B", "refusal C"])
+        self.assertIn("refusal D", before[0]["outcome"])
+        self.assertTrue(before[1] and not any(rs.sim_common.NOT_SUBMITTED in r for r in before[1]))
+        for replay in (["assemble", "--add", "--run-id", "rp", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"],
+                       add):
+            self.assertEqual(rs.main(replay), 0)
+            self.assertEqual(self.fs_state("rp"), before, replay)
+
+    def test_an_attach_timeout_keeps_the_job_and_the_collection_error(self):
+        def timeout_at_attach(cmd, *a, **kw):
+            self.assertIn("--attach", cmd)
+            raise subprocess.TimeoutExpired(cmd, 4 * 3600)
+        with patch.object(rs.sim_common, "attach_submitted", new=REAL_ATTACH), \
+                patch.object(rs.sim_common.subprocess, "run", side_effect=timeout_at_attach):
+            self.assertEqual(rs.main(["assemble", "--run-id", "to", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"]), 0)
+        req, reasons, _, stderr = self.fs_state("to")
+        self.assertEqual(req["job_id"], "klt-sim-trtol7-fs")
+        self.assertIn("TimeoutExpired", req["outcome"])
+        self.assertIn("klt-sim-trtol7-fs", req["outcome"])
+        self.assertFalse(any(rs.sim_common.NOT_SUBMITTED in r for r in reasons | {req["outcome"]}))
+        self.assertIn("TimeoutExpired", stderr)
+        results = self.meta("to")["assembled"]["results"]
+        entry = next(r for r in results if r.get("split") == "trtol7/split-fs")
+        self.assertEqual(entry["job_id"], "klt-sim-trtol7-fs")
+        self.assertIn("TimeoutExpired", entry["status"])
+        md = rs.recovery_lines({"assembled": self.meta("to")["assembled"]})
+        self.assertTrue(any("`klt-sim-trtol7-fs`" in l and "TimeoutExpired" in l for l in md))
 
     def test_refusal_order_survives_an_incremental_import_of_an_advancing_sibling(self):
         key, tag, deck, request = self.order_fixture()

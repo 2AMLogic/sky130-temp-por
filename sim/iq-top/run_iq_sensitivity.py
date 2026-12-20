@@ -2156,12 +2156,19 @@ def cmd_assemble(args) -> int:
             else:
                 cur_mark.unlink()
         events = s.get("events") or []
-        if cur_ident is not None and not any(
-                _import_ident(s["key"], ev["src"], _final_files(ev, current=not s["job_id"] and k == len(events) - 1)) == cur_ident
-                for k, ev in enumerate(events)):
+        idents = [_import_ident(s["key"], ev["src"], _final_files(ev, current=not s["job_id"] and k == len(events) - 1))
+                  for k, ev in enumerate(events)]
+        tally: dict[str, int] = {}
+        adds_new = False  # does this input carry any event the run directory has not already imported (or stands as current)?
+        for ident in idents:
+            tally[ident] = tally.get(ident, 0) + 1
+            if tally[ident] > imported.get(ident, 0) + (1 if ident == cur_ident else 0):
+                adds_new = True
+        if cur_ident is not None and cur_ident not in idents and adds_new:
             # This input does not carry the outcome standing from an earlier import (the predecessor was imported by a
-            # separate command): that outcome is older than everything this input adds, so it is archived first and
-            # keeps its place ahead of the new input's refusals.
+            # separate command) and adds something newer: the standing outcome is older than everything this input adds,
+            # so it is archived first and keeps its place ahead of the new input's refusals.  An input of only
+            # already-recorded events (a replayed older source) leaves the standing outcome where it is.
             _archive_current(d)
             cur_ident = None
         seen: dict[str, int] = {}
@@ -2197,7 +2204,14 @@ def cmd_assemble(args) -> int:
             tmp.rename(ad)
         if s["job_id"]:
             _archive_current(d)  # an outcome this import left standing is replaced by the job: history, once (attach archives any other)
-            return sim_common.attach_submitted(d, s["job_id"])
+            try:
+                return sim_common.attach_submitted(d, s["job_id"])
+            except Exception as err:  # noqa: BLE001 -- the job is known: keep its id and the collection error as the split's outcome
+                (d / "job.json").write_text(json.dumps({"job_id": s["job_id"]}))  # the launch receipt: a job that may still be running
+                (d / "report.json").write_text("")  # no report: the corners stay unknown, and a re-run re-collects the split
+                (d / "klt.stderr").write_text(f"collecting fleet job {s['job_id']} failed: {err!r}")
+                sim_common.say(f"[error] attach {s['key']} (job {s['job_id']}) raised: {err!r}")
+                return {"job_id": s["job_id"], "exit": None, "status": f"collection failed: {err!r}"}
         return {"job_id": None, "exit": None, "status": sim_common.NOT_SUBMITTED}
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")

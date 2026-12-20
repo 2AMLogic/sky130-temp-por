@@ -474,6 +474,9 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
     rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
     if rep is None:
         req["outcome"] = why
+        receipt = sim_common.launch_receipt(d)
+        if receipt and receipt["job_id"]:
+            req["job_id"] = receipt["job_id"]  # a known job whose report could not be collected keeps its id
         # A request that never reached the fleet leaves the pre-seeded "NOT SUBMITTED"
         # per-point reason; one that was refused or failed after submission says so.
         if why != sim_common.NOT_SUBMITTED:
