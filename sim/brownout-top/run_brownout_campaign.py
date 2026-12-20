@@ -489,7 +489,7 @@ def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capaci
         d, deck_of(source, head, req, man, variant_key),
         build_job_request(job, req, man, "batch", capacity_wait_s, waveform_cap_of(man, variant_key)),
         f"{job_label(job)}: {len(job['corners'])} points -> batch fleet" + (" (launch only)" if submit_only else ""), job_label(job), submit_only=submit_only,
-        **extra)
+        keep_answer_on_write_error=True, **extra)
     return {"tag": req["tag"], "job": job["job"], **res}
 
 
@@ -552,6 +552,34 @@ def ledger_key(tag: str, job: str | None) -> str:
     return f"{tag}/{job}" if job else tag
 
 
+def _unterminated_tail(raw: bytes) -> tuple[int, bytes]:
+    """The ledger's unterminated tail: ``(offset, bytes)`` of what follows the last newline (``(len, b"")`` when the file ends in one)."""
+    off = raw.rfind(b"\n") + 1
+    return off, raw[off:]
+
+
+def _ledger_seal(p: Path) -> None:
+    """Make the ledger end in a newline before an append (caller holds the ledger locks).  Every committed event ends in one, so bytes after
+    the last newline are an append a short write cut off: a fragment that is a whole event only lacks its newline (it is completed), any
+    other fragment never became an event and is cut away.  Bytes before the last newline are never touched."""
+    if not p.is_file():
+        return
+    raw = p.read_bytes()
+    off, tail = _unterminated_tail(raw)
+    if not tail:
+        return
+    try:
+        whole = isinstance(json.loads(tail), dict)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        whole = False
+    with p.open("r+b") as fh:
+        if whole:
+            fh.seek(0, os.SEEK_END)
+            fh.write(b"\n")
+        else:
+            fh.truncate(off)
+
+
 def ledger_append(run_id: str, event: dict) -> dict:
     """Append one event to a run's launch ledger; returns it as written (``seq``, ``at_utc``, ``host``, ``run_id`` added).
 
@@ -559,6 +587,7 @@ def ledger_append(run_id: str, event: dict) -> dict:
     """
     p = ledger_path(run_id)
     with _ledger_lock, _file_lock(BUILD / ".ledger-locks" / f"{run_id}.lock"):  # a thread lock and an advisory one: another process may append too (kept outside the committed ledger directory)
+        _ledger_seal(p)
         n = sum(1 for ln in p.read_text().splitlines() if ln.strip()) if p.is_file() else 0
         row = {"seq": n + 1, "at_utc": _utc(), "host": _host(), "run_id": run_id, **event}
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -656,7 +685,13 @@ def ledger_read(run_id: str) -> list[dict]:
         return []
     out = []
     with _ledger_lock, _file_lock(BUILD / ".ledger-locks" / f"{run_id}.lock"):  # never a half-written line: appends hold the same locks
-        text = p.read_text()
+        raw = p.read_bytes()
+    off, tail = _unterminated_tail(raw)
+    try:
+        json.loads(tail) if tail else None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raw = raw[:off]  # an append a short write cut off: never an event (the next append cuts it away); every line before it is read as written
+    text = raw.decode()
     for i, ln in enumerate(text.splitlines(), 1):
         if not ln.strip():
             continue

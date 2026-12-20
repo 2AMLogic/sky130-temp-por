@@ -1421,7 +1421,8 @@ def _client_never_started(exc: OSError, program: str) -> bool:
 
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                    files: dict[str, str] | None = None, submit_only: bool = False, before_launch=None, on_not_started=None) -> dict:
+                    files: dict[str, str] | None = None, submit_only: bool = False, before_launch=None, on_not_started=None,
+                    keep_answer_on_write_error: bool = False) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
     An earlier attempt's report.json/klt.stderr is archived to attemptN/, never
@@ -1452,6 +1453,10 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     `OSError`: no process, so nothing reached the fleet), just before that error propagates: a caller that recorded "the fleet may now
     hold a job" in `before_launch` withdraws it there.  A client that did start and then timed out or died raises no `OSError` and
     leaves the attempt in flight -- the fleet may hold its job.
+
+    A receipt file (`klt.stderr`, `job.json`, `report.json`) that cannot be written raises its `OSError`, as it always has, so the
+    caller sees the failure.  With `keep_answer_on_write_error` the error is instead returned as `res["write_errors"]` together with
+    the fleet's answer, for a caller that records the attempt from that answer itself (the brownout ledger).
     """
     d.mkdir(parents=True, exist_ok=True)
     _archive_attempt(d)
@@ -1484,6 +1489,8 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
         try:
             (d / name).write_text(text)
         except OSError as exc:
+            if not keep_answer_on_write_error:
+                raise
             write_errors.append(f"{name}: {exc}")
     keep("klt.stderr", p.stderr)
     keep("job.json" if submit_only else "report.json", p.stdout)

@@ -484,6 +484,20 @@ class SubmitWithStubbedKlt(unittest.TestCase):
         self.assertIn("batch_no_capacity", (d / "klt.stderr").read_text())
         self.assertEqual(len(self.log.read_text().splitlines()), 1)  # no second path tried
 
+    def test_a_receipt_write_failure_is_raised_unless_the_caller_keeps_the_answer(self):
+        real = Path.write_text
+        def failing(self, *a, **k):
+            if self.name == "report.json":
+                raise OSError(28, "No space left on device")
+            return real(self, *a, **k)
+        with unittest.mock.patch.object(Path, "write_text", failing), self.assertRaises(OSError):
+            self.submit()
+        with unittest.mock.patch.object(Path, "write_text", failing):
+            res = sim_common.submit_prepared(self.tmp / "run" / "kept", None, self.req, "msg", "label", files=self.files,
+                                             keep_answer_on_write_error=True)
+        self.assertEqual(res["exit"], 0)
+        self.assertEqual(len(res["write_errors"]), 1)
+
     def test_pnp_submit_is_also_one_request(self):
         points = PNP.build_points(5)
         args = argparse.Namespace(timeout=3600, max_workers=6, wait_for_capacity=600)

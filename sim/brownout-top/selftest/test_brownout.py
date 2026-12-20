@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import errno
 import argparse
 import contextlib
 import datetime as _dt
@@ -822,7 +823,7 @@ class JobSplit(unittest.TestCase):
         j = next(x for x in rb.plan_jobs(MAN, r) if x["pilot"])
         seen = {}
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None, keep_answer_on_write_error=False):
             seen.update(request=request, netlist=netlist)
             return {"exit": 0, "status": "submitted", "job_id": "klt-sim-x"}
         head = "* head\n.options method=gear trtol=50\n"
@@ -839,7 +840,7 @@ class JobSplit(unittest.TestCase):
         """cmd_run with the fleet replaced by a recorder; ``reports`` maps job label -> report klt would have written."""
         calls = []
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None, keep_answer_on_write_error=False):
             jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
             calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
             d.mkdir(parents=True, exist_ok=True)
@@ -1232,7 +1233,7 @@ class LaunchLedger(unittest.TestCase):
         self.assertTrue(all(s["pending"] and s["launches"][0] is s["receipt_event"] for s in jobs.values()))  # launched, not collected
 
     def test_a_refused_launch_is_a_refused_event_without_a_job_id(self):
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None, keep_answer_on_write_error=False):
             d.mkdir(parents=True, exist_ok=True)
             if before_launch:
                 before_launch()
@@ -2224,7 +2225,7 @@ class FrozenDecks(unittest.TestCase):
         """``cmd_run`` with the fleet replaced by a recorder; ``netlisted`` is what a (wrongly netlisted) live head would return."""
         calls = []
 
-        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None, keep_answer_on_write_error=False):
             jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
             calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
             d.mkdir(parents=True, exist_ok=True)
@@ -2462,7 +2463,7 @@ class RefusedLaunchRetry(unittest.TestCase):
         self.refuse = True
         self.calls = []
 
-    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
+    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None, keep_answer_on_write_error=False):
         self.calls.append(done)
         d.mkdir(parents=True, exist_ok=True)
         rb.sim_common._archive_attempt(d)  # as submit_prepared does: an earlier attempt is archived, never overwritten
@@ -2552,7 +2553,7 @@ class RetryAfterInterruption(unittest.TestCase):
     setUp = RefusedLaunchRetry.setUp
     _main = RefusedLaunchRetry._main
 
-    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None):
+    def _submit(self, d, netlist, request, msg, done, files=None, submit_only=False, before_launch=None, on_not_started=None, keep_answer_on_write_error=False):
         """``self.mode``: ``ok`` launches (``klt-sim-retry-N``), ``cap`` is a definitive capacity refusal, ``lost`` a lost launch response."""
         d.mkdir(parents=True, exist_ok=True)
         rb.sim_common._archive_attempt(d)
@@ -2905,6 +2906,35 @@ class RetryReservationAndRecovery(unittest.TestCase):
         d = self._marked("att2")
         rb.ledger_append("r1", {"event": "launched", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-x", "attempt_id": "att2"})
         self.assertFalse(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, lambda m: self.fail("recorded twice")))
+        self.assertFalse((d / rb.UNRECORDED_NAME).exists())
+
+    def test_a_short_ledger_append_is_completed_on_reopen_and_recorded_once(self):
+        """A real partial append (the write stops after 73 bytes, storage then recovers): the committed lines stay byte-for-byte, the cut-off
+        fragment is never an event, and the marker's attempt is recorded exactly once."""
+        ev = {"event": "launched", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-x", "attempt_id": "attS"}
+        rb.ledger_append("r1", {**ev, "fleet_job_id": "klt-sim-first", "attempt_id": "attPrev"})
+        before = rb.ledger_path("r1").read_bytes()
+        real_open = Path.open
+        class Short:
+            def __init__(self, fh): self.fh = fh
+            def __enter__(self): return self
+            def __exit__(self, *a): self.fh.close()
+            def write(self, text):
+                self.fh.write(text[:73]); self.fh.flush()
+                raise OSError(errno.EFBIG, "File too large")
+        def short_open(self, mode="r", *a, **k):
+            fh = real_open(self, mode, *a, **k)
+            return Short(fh) if mode == "a" else fh
+        with mock.patch.object(Path, "open", short_open), self.assertRaises(OSError):
+            rb.ledger_append("r1", ev)
+        torn = rb.ledger_path("r1").read_bytes()
+        self.assertEqual(len(torn), len(before) + 73)
+        self.assertEqual([e["attempt_id"] for e in rb.ledger_read("r1")], ["attPrev"])  # reading survives the fragment
+        d = self._marked("attS")
+        self.assertTrue(rb.finish_attempt("r1", self.td / "r1", d, self.KEY, lambda m: rb.ledger_append("r1", ev)))
+        self.assertTrue(rb.ledger_path("r1").read_bytes().startswith(before))  # committed events untouched
+        self.assertEqual([e["attempt_id"] for e in rb.ledger_read("r1")], ["attPrev", "attS"])
+        self.assertEqual([e["seq"] for e in rb.ledger_read("r1")], [1, 2])
         self.assertFalse((d / rb.UNRECORDED_NAME).exists())
 
     def test_a_delayed_submitter_leaves_the_next_attempts_marker_and_is_recorded_once(self):
