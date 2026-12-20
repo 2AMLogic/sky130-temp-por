@@ -366,7 +366,23 @@ def submissions(meta):
         return bool(res) and isinstance(res, list) and all(
             isinstance(r, dict) and ("skipped" in r or r.get("term") == "nominal") for r in res)
 
-    return [("first", meta)] + [(f"resume {i}", sub) for i, sub in enumerate(meta.get("resumes", []), 1) if not all_skipped(sub)]
+    # The first entry is held to the same rule as a resume: a nominal-only (or all-skipped) first submission put no
+    # Monte Carlo request on the fleet, so the default N/seed it records is not a setting of the campaign.
+    entries = [("first", meta)] + [(f"resume {i}", sub) for i, sub in enumerate(meta.get("resumes", []), 1)]
+    return [(label, sub) for label, sub in entries if not all_skipped(sub)]
+
+
+def record_mc_settings(*metas):
+    """The (N, base seed) a record states: that of the first actual Monte Carlo submission across `metas`.
+
+    A history with no Monte Carlo submission at all (nothing but nominal or skipped units) falls back to the first
+    run.json's own fields.  `require_one_mc_setting` has already refused histories whose submissions disagree.
+    """
+    for meta in metas:
+        for _, sub in submissions(meta):
+            if sub.get("n") is not None or sub.get("seed") is not None:
+                return sub.get("n"), sub.get("seed")
+    return metas[0].get("n"), metas[0].get("seed")
 
 
 def submitted_mc_settings(meta):
@@ -1282,7 +1298,7 @@ def cmd_record(args):
                      "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
                      "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None},
            "git": git, "klt": klt_client, "backend": meta["klt_sim_backend_env"], "run_id": args.run_id,
-           "n_per_corner": meta["n"], "seed": meta["seed"], "guards": GUARDS, "groups": GROUPS, "fleet": fleet,
+           "n_per_corner": record_mc_settings(meta)[0], "seed": record_mc_settings(meta)[1], "guards": GUARDS, "groups": GROUPS, "fleet": fleet,
            "not_run_terms": not_run, "partial_terms_missing_process_sections": partial, "summary_ptat": summ, "summary_ctat": summ_ctat, "rss_check": rss, "controls": ctrl,
            "transient_crosscheck": xcheck, "resumes": meta.get("resumes", []), "graded_at_git": grade_git,
            "summary_ptat_without_branch_guard": summ_legacy, "branch_guard_suspects": branch_suspects,
@@ -1726,7 +1742,7 @@ def cmd_compare(args):
                      "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None},
            "variant_description": VARIANT_DESC[variant], "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run_id": args.run_id,
            "runs_git": gits, "graded_at_git": grade_git, "pdk_pin": pdk.pin["open_pdks_commit"], "klt": metas["baseline"].get("klt_client"),
-           "backend": metas["baseline"].get("klt_sim_backend_env"), "n_per_corner": metas["baseline"]["n"], "seed": metas["baseline"]["seed"],
+           "backend": metas["baseline"].get("klt_sim_backend_env"), "n_per_corner": record_mc_settings(*metas.values())[0], "seed": record_mc_settings(*metas.values())[1],
            "capacity_wait_s": {k: m.get("capacity_wait_s") for k, m in metas.items()},
            "resumes": {k: {"resumes": m.get("resumes", [])} for k, m in metas.items()},
            "dr007_projection_ratio": DR007_PROJECTION, "headline": head, "per_corner": {f"{k[0]}_{k[1]:.2f}V": r for k, r in cmp_rows.items()},

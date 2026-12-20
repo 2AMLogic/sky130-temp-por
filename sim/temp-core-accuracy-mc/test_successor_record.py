@@ -797,6 +797,37 @@ class CompareSuccessorTest(_Bench):
         self._legacy_resume([{"term": "nominal", "proc": None, "exit": 0}, {"term": "none", "proc": "tt", "exit": 0}])
         refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "N=30")
 
+    def _nominal_only_first_then_mc_resume(self, resume_n=3):
+        """History of `run --term nominal` (default N=30, no Monte Carlo block) then `run --resume --term ... --n 3`."""
+        path = self.b / "build" / "run1" / "run.json"
+        meta = json.loads(path.read_text())
+        seed = meta["seed"]
+        meta.update(n=30, terms=["nominal"], submit_results=[{"term": "nominal", "proc": None, "exit": 0}])
+        meta["resumes"] = [{"variant": "baseline", "started_utc": "2026-12-01T00:00:00Z", "git": meta["git"], "terms": ["none", "mirror"],
+                            "n": resume_n, "seed": seed, "archived_netlist": meta.get("archived_netlist"),
+                            "submit_results": [{"term": "none", "proc": "tt", "exit": 0}]}]
+        path.write_text(json.dumps(meta) + "\n")
+        return meta, seed
+
+    def test_a_nominal_only_first_submission_is_not_a_monte_carlo_submission(self):
+        meta, seed = self._nominal_only_first_then_mc_resume()
+        self.assertEqual(ram.submitted_mc_settings(meta), {(3, seed)})
+        self.assertEqual(ram.record_mc_settings(meta), (3, seed))
+        self.assertEqual([lbl for lbl, _ in ram.submissions(meta)], ["resume 1"])
+
+    def test_the_first_mc_resume_after_a_nominal_only_run_is_accepted_and_graded_at_its_settings(self):
+        _, seed = self._nominal_only_first_then_mc_resume()
+        self.assertEqual(self.compare(supersedes=OLD)[0], 0)
+        rec = json.loads(self.twins()[0].read_text())
+        self.assertEqual((rec["n_per_corner"], rec["seed"]), (3, seed))
+
+    def test_a_conflicting_mc_resume_after_a_nominal_only_first_is_still_mixed(self):
+        path = self.b / "build" / "run1" / "run.json"
+        meta, seed = self._nominal_only_first_then_mc_resume()
+        meta["resumes"].append(dict(meta["resumes"][0], n=7))
+        path.write_text(json.dumps(meta) + "\n")
+        refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "N=7")
+
     def _successor_twin(self, record_id, fleet):
         twin(self.b, record_id, run_id="run1", fleet=fleet, archived_netlist={"snapshot_record": OLD})
         commit(self.b)
