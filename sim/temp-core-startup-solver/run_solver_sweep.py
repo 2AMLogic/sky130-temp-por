@@ -476,8 +476,10 @@ def load_results(run_dir, reuse=None):
                     art = c.get("artifacts") or {}
                     wave = art.get("waveform")
                     try:
-                        if not wave or not Path(wave).is_file():
-                            raise OSError(f"no waveform artifact (klt status {c.get('status')}, raw {art.get('raw_bytes')} bytes)")
+                        if not wave:
+                            raise OSError(f"no waveform artifact named in the report (klt status {c.get('status')}, raw {art.get('raw_bytes')} bytes)")
+                        if not Path(wave).is_file():
+                            raise OSError(f"waveform named by the report but not available locally: {wave}")
                         w = sim_common.load_wave(wave)
                         ent.setdefault("wave_columns", {})[cid] = sorted(n for n in w if n != "time")
                         g = grade_wave(w, scen, var)
@@ -798,6 +800,12 @@ def observed_vectors(ent, requested):
 
 
 OMITTED_REASON = "corner requested but absent from the returned report"
+# causes of a corner without a gradable waveform: the report omitted it / the report named no artifact / it named one this
+# host does not hold / a legacy reason that cannot tell the last two apart / a file arrived and failed to load
+OUTCOME_KINDS = ("omitted", "no_artifact", "unavailable", "unattributed", "unreadable")
+# the reuse block's key for each kind
+OUTCOME_KEYS = {"omitted": "omitted_corners", "no_artifact": "missing_waveforms", "unavailable": "unavailable_waveforms",
+                "unattributed": "unattributed_waveforms", "unreadable": "unreadable_waveforms"}
 
 
 def waveform_outcomes(ent):
@@ -806,13 +814,22 @@ def waveform_outcomes(ent):
     and `unreadable` (a file arrived and failed to load).  Three different facts, so a reader can tell a short report
     from a runner that exported nothing from a file that was corrupt.  Reads the graded points only, so it also
     classifies the corners of a record written before the distinction was published."""
-    out = {"omitted": [], "no_artifact": [], "unreadable": []}
+    out = {k: [] for k in OUTCOME_KINDS}
     for cid, g in sorted(((ent or {}).get("points") or {}).items()):
         reason = str((g or {}).get("reason") or "")
         if (g or {}).get("status") == "missing" and reason.startswith(OMITTED_REASON):
             out["omitted"].append(cid)
         elif reason.startswith("waveform unreadable"):
-            out["no_artifact" if "no waveform artifact" in reason else "unreadable"].append(cid)
+            if "no waveform artifact named in the report" in reason:
+                out["no_artifact"].append(cid)
+            elif "named by the report but not available locally" in reason:
+                out["unavailable"].append(cid)
+            elif "no waveform artifact" in reason:
+                # a legacy reason: the file was absent, but the text cannot say whether the report named none or the
+                # named file was missing here, so it is not attributed to the runner
+                out["unattributed"].append(cid)
+            else:
+                out["unreadable"].append(cid)
     return {k: v for k, v in out.items() if v}
 
 
@@ -855,13 +872,17 @@ def reused_export(od, combo):
     if not (vec or asked or full or oc):
         return "full"
     out = {"bounded": vec} if vec else {}
-    if asked and not vec:
-        out["requested"] = asked
+    if asked:
+        out["requested"] = asked  # kept beside the observed export: the request is not the columns the traces carry
+    if vec:
+        own = (bw.get("trace_columns") or {}).get(combo) or {}
+        if any(c != vec for c in own.values()):
+            out["trace_columns"] = own  # the union above hides that corners differ: carry each trace's own columns
     if full and not vec:
         out["observed_columns"] = full
     if oc:
         n = len(((od.get("summary") or {}).get(combo) or {}).get("points") or {})
-        for key, kind in (("omitted_corners", "omitted"), ("missing_waveforms", "no_artifact"), ("unreadable_waveforms", "unreadable")):
+        for kind, key in OUTCOME_KEYS.items():
             if oc.get(kind):
                 out[key] = oc[kind]
         out["reported_corners"] = n - len(oc.get("omitted", []))
@@ -869,7 +890,7 @@ def reused_export(od, combo):
     return out
 
 
-def outcome_sentences(omitted=(), none=(), unreadable=(), reported=None, grid_n=None):
+def outcome_sentences(omitted=(), none=(), unreadable=(), reported=None, grid_n=None, unavailable=(), unattributed=()):
     """The clauses naming corners that have no gradable waveform, one per cause (shared by the notes and the reuse sentence)."""
     fmt = lambda xs: ", ".join(f"`{c}`" for c in xs)
     out = []
@@ -878,6 +899,10 @@ def outcome_sentences(omitted=(), none=(), unreadable=(), reported=None, grid_n=
                    + (f" (it carried {reported} of {grid_n})" if reported is not None else "") + " (ungraded): " + fmt(omitted))
     if none:
         out.append(f"{len(none)} corner(s) for which the runner supplied no waveform artifact (ungraded): " + fmt(none))
+    if unavailable:
+        out.append(f"{len(unavailable)} corner(s) whose waveform the report named but this host does not hold (ungraded; restoring the file would recover the grade): " + fmt(unavailable))
+    if unattributed:
+        out.append(f"{len(unattributed)} corner(s) with no waveform available to the driver, the record not saying whether the report named none or the named file was missing (ungraded): " + fmt(unattributed))
     if unreadable:
         out.append(f"{len(unreadable)} corner(s) whose waveform file arrived but failed to load (ungraded): " + fmt(unreadable))
     return out
@@ -889,7 +914,16 @@ def export_phrase(e):
         return "exported in full"
     parts = []
     if e.get("bounded"):
-        parts.append("bounded to " + ", ".join(f"`{v}`" for v in e["bounded"]))
+        asked = e.get("requested") or e["bounded"]
+        own = e.get("trace_columns") or {}
+        differ = any(c != e["bounded"] for c in own.values())
+        ph = "bounded to " + ", ".join(f"`{v}`" for v in e["bounded"])
+        if differ:
+            ph += " (the union over the graded corners; each trace carries: " + "; ".join(
+                f"`{cid}`: " + ", ".join(f"`{v}`" for v in c) for cid, c in sorted(own.items())) + ")"
+        if set(asked) != set(e["bounded"]):
+            ph += "; requested " + ", ".join(f"`{v}`" for v in asked)
+        parts.append(ph)
     elif e.get("requested") and e.get("observed_columns"):
         parts.append("asked to bound to " + ", ".join(f"`{v}`" for v in e["requested"])
                      + f" but the runner returned every column ({e['observed_columns']} columns), so not recorded as bounded")
@@ -898,7 +932,8 @@ def export_phrase(e):
     else:
         parts.append("no bounded export was recorded for the corners that returned a waveform")
     parts += outcome_sentences(e.get("omitted_corners", ()), e.get("missing_waveforms", ()), e.get("unreadable_waveforms", ()),
-                               e.get("reported_corners"), e.get("grid_corners"))
+                               e.get("reported_corners"), e.get("grid_corners"), e.get("unavailable_waveforms", ()),
+                               e.get("unattributed_waveforms", ()))
     return "; ".join(parts)
 
 
@@ -915,7 +950,8 @@ def unbounded_notes(bounded):
     for c, o in sorted((bounded.get("waveform_outcomes") or {}).items()):
         if c in none:
             continue
-        cl = outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of"))
+        cl = outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of"),
+                              o.get("unavailable", ()), o.get("unattributed", ()))
         if cl:
             notes.append(f"`{c}`: " + "; ".join(cl))
     return notes
@@ -1397,7 +1433,8 @@ def sampling_lines(bounded, reuse_block):
         L += [("- the corners' traces differ in their columns; each carries: " + "; ".join(f"`{cid}`: " + ", ".join(f"`{v}`" for v in c) for cid, c in sorted(own.items()))
                if differ else "- every graded corner's trace carries all of those columns"), ""]
         o = (bounded.get("waveform_outcomes") or {}).get(combo) or {}
-        for sent in outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of")):
+        for sent in outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of"),
+                              o.get("unavailable", ()), o.get("unattributed", ())):
             L += [f"- no trace staged for {sent}", ""]
         L += [
               "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) | isup after EN release: min / max (A), fraction <= 0 |",

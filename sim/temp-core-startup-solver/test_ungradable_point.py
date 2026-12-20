@@ -64,7 +64,7 @@ class UngradablePointTest(unittest.TestCase):
         self.assertEqual({c: g["status"] for c, g in pts.items() if g["status"] != "missing"},
                          {f"{p}_27c_3.30v": "nonconverged" for p in ("tt", "ss", "ff")})
         self.assertEqual(len(pts), len(rss.grid()))  # every omitted corner of the declared grid is kept, as `missing`
-        self.assertIn("no waveform artifact (klt status pass, raw 3175479697 bytes)", pts[POINT]["reason"])
+        self.assertIn("no waveform artifact named in the report (klt status pass, raw 3175479697 bytes)", pts[POINT]["reason"])
         self.assertIn("klt status error", pts["ss_27c_3.30v"]["reason"])
         self.assertEqual(rss.graded_point(pts[POINT]), {"status": "nonconverged", "reason": pts[POINT]["reason"]})
 
@@ -652,10 +652,11 @@ class RecordWithReuseTest(unittest.TestCase):
         pred = json.loads((self.exp / "records" / f"{REUSE}.json").read_text())["summary"][GAP_COMBOS[1]]
         want = sorted(c for c, g in pred["points"].items() if (g.get("reason") or "").startswith("waveform unreadable"))
         self.assertEqual(len(want), 13)
-        self.assertEqual(ex[GAP_COMBOS[1]], {"missing_waveforms": want, "reported_corners": 45, "grid_corners": 45})  # older record: no request block, the gap is read from its grades
+        self.assertEqual(ex[GAP_COMBOS[1]], {"unattributed_waveforms": want, "reported_corners": 45, "grid_corners": 45})  # older record: no request block; its legacy reason cannot say who lacked the file, so it is not put on the runner
         self.assertEqual(rec["reuse"]["by_origin"][REUSE]["waveform_export"].get("en-high__base"), "full")
         md = (self.exp / "records" / f"{rid}.md").read_text()
-        self.assertIn(f"`{GAP_COMBOS[1]}` no bounded export was recorded for the corners that returned a waveform; 13 corner(s) for which the runner supplied no waveform artifact", md)
+        self.assertIn(f"`{GAP_COMBOS[1]}` no bounded export was recorded for the corners that returned a waveform; 13 corner(s) with no waveform available to the driver, the record not saying whether the report named none or the named file was missing (ungraded)", md)
+        self.assertNotIn("13 corner(s) for which the runner supplied no waveform artifact", md)
         self.assertNotIn(f"`{GAP_COMBOS[1]}` exported in full", md)
 
     def _unreadable(self, run, combo):
@@ -678,6 +679,62 @@ class RecordWithReuseTest(unittest.TestCase):
         md = (self.exp / "records" / f"{rid}.md").read_text()
         self.assertIn("2 corner(s) whose waveform file arrived but failed to load (ungraded)", md)
         self.assertNotIn("returned no waveform for any corner of", md)
+
+    def _chain(self, run):
+        """Record `run`, then a second run that collects nothing of the gap combos and reuses them from the first record."""
+        first = self._record(run)
+        run2 = self.build / "second-run"
+        shutil.copytree(self.build / "gap-run", run2)
+        (run2 / "run.json").write_text((run2 / "run.json").read_text().replace("gap-run", "second-run").replace("abc1234", "def5678"))
+        for c in GAP_COMBOS:
+            (run2 / c / "report.json").write_text(json.dumps({"error": {"code": "batch_no_capacity", "message": "x"}}))
+        second = self._record(run2, "second-run", reuse=first)
+        return first, second, json.loads((self.exp / "records" / f"{second}.json").read_text()), (self.exp / "records" / f"{second}.md").read_text()
+
+    def test_a_reused_bounded_export_keeps_the_request_and_each_trace_s_columns(self):
+        req = list(rss.DEFAULT_WAVEFORM_VECTORS)
+        first, _, rec, md = self._chain(self._run(req, extra_ss=("v(en)",)))
+        ex = rec["reuse"]["by_origin"][first]["waveform_export"][GAP_COMBOS[1]]
+        src = json.loads((self.exp / "records" / f"{first}.json").read_text())["bounded_waveforms"]
+        self.assertEqual(ex["requested"], req)  # the request survives next to the observed selection
+        self.assertEqual(ex["bounded"], src["combos"][GAP_COMBOS[1]])
+        self.assertEqual(ex["trace_columns"], src["trace_columns"][GAP_COMBOS[1]])
+        self.assertNotEqual(ex["trace_columns"]["tt_27c_3.30v"], ex["trace_columns"]["ss_27c_3.30v"])
+        self.assertIn("(the union over the graded corners; each trace carries: `ss_27c_3.30v`: ", md)
+        self.assertIn("`tt_27c_3.30v`: ", md)
+        if set(req) != set(ex["bounded"]):
+            self.assertIn("; requested " + ", ".join(f"`{v}`" for v in req), md)
+
+    def _move_waveforms(self, run, combo):
+        """The report still names both waveform files, but this host no longer holds them."""
+        for c in json.loads((run / combo / "report.json").read_text())["corners"]:
+            Path(c["artifacts"]["waveform"]).unlink()
+
+    def test_a_named_waveform_this_host_lacks_is_not_blamed_on_the_runner(self):
+        run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
+        self._move_waveforms(run, GAP_COMBOS[0])
+        rid = self._record(run)
+        pts = json.loads((self.exp / "records" / f"{rid}.json").read_text())["summary"][GAP_COMBOS[0]]["points"]
+        self.assertIn("named by the report but not available locally", pts["tt_27c_3.30v"]["reason"])
+        bw = json.loads((self.exp / "records" / f"{rid}.json").read_text())["bounded_waveforms"]
+        oc = bw["waveform_outcomes"][GAP_COMBOS[0]]
+        self.assertEqual(oc["unavailable"], ["ss_27c_3.30v", "tt_27c_3.30v"])
+        self.assertNotIn("no_artifact", oc)
+        self.assertEqual(bw["missing_waveforms"], {})
+        self.assertEqual(bw["no_waveform_returned"], {})
+        md = (self.exp / "records" / f"{rid}.md").read_text()
+        self.assertIn("2 corner(s) whose waveform the report named but this host does not hold", md)
+        self.assertNotIn("the runner supplied no waveform artifact", md)
+
+    def test_reuse_carries_an_unavailable_waveform_as_such(self):
+        run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
+        self._move_waveforms(run, GAP_COMBOS[1])
+        first, _, rec, md = self._chain(run)
+        ex = rec["reuse"]["by_origin"][first]["waveform_export"][GAP_COMBOS[1]]
+        self.assertEqual(ex["unavailable_waveforms"], ["ss_27c_3.30v", "tt_27c_3.30v"])
+        self.assertNotIn("missing_waveforms", ex)
+        self.assertIn("whose waveform the report named but this host does not hold", md)
+        self.assertNotIn(f"`{GAP_COMBOS[1]}` exported in full", md)
 
     def test_a_reused_combo_keeps_omitted_and_unreadable_corners_apart_from_a_full_export(self):
         run = self._run(list(rss.DEFAULT_WAVEFORM_VECTORS))
@@ -728,7 +785,8 @@ class RecordWithReuseTest(unittest.TestCase):
         self.assertEqual(rec["bounded_waveforms"]["combos"], {})
         md = (self.exp / "records" / f"{second}.md").read_text()
         self.assertIn("## Bounded waveform artifacts and sampling", md)
-        self.assertIn("13 corner(s) for which the runner supplied no waveform artifact", md)
+        self.assertIn("13 corner(s) with no waveform available to the driver, the record not saying whether the report named none", md)
+        self.assertNotIn("13 corner(s) for which the runner supplied no waveform artifact", md)
         self.assertNotIn(f"`{GAP_COMBOS[1]}` exported in full", md)
 
     def test_without_bounding_and_without_reuse_the_record_is_as_before(self):
@@ -784,7 +842,7 @@ class RecordWithReuseTest(unittest.TestCase):
         # the export claim comes from the record that holds the combo: bounded for `first`'s own, full for the December ones
         ex1 = by[first]["waveform_export"]["en-delayed__reltol2e-4"]  # bounded for the two corners it reported; 43 omitted
         self.assertEqual({k: v for k, v in ex1.items() if k != "omitted_corners"},
-                         {"bounded": OBSERVED, "reported_corners": 2, "grid_corners": 45})
+                         {"bounded": OBSERVED, "requested": list(rss.DEFAULT_WAVEFORM_VECTORS), "reported_corners": 2, "grid_corners": 45})
         self.assertEqual(len(ex1["omitted_corners"]), 43)
         self.assertEqual(set(by[REUSE]["waveform_export"].values()), {"full"})
         md = (self.exp / "records" / f"{second}.md").read_text()
