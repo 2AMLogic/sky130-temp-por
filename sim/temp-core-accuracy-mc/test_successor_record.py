@@ -29,6 +29,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -39,7 +40,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run_accuracy_mc as ram  # noqa: E402
-from test_none_control import curve  # noqa: E402
+from test_none_control import curve, graded, read_committed_term  # noqa: E402
 from test_record_provenance import PIN, _FixedDatetime, _StubStore  # noqa: E402
 
 OLD = "20261011-165907-abcdef12"
@@ -135,13 +136,23 @@ def fleet_jobs(prefix: str, n: int = 2) -> dict:
     return {"nominal": {"engine_version": "46", "jobs": {f"u{i}": {"job_id": f"{prefix}-{i}"} for i in range(n)}}}
 
 
-def report(proc: str, supply: float, samples, stamp: str = ON_PIN, job: str = "klt-sim-1", engine: str = "47") -> dict:
-    """One fleet job's `report.json`: every sample a guard-passing curve, the runner's own PDK stamp under `remote`."""
+def off_branch():
+    """A guard-failing sample: PTAT does not increase from -40 to 27 C, so the operating-point guards reject it."""
+    v = curve()
+    v["ptat_p27"] = v["ptat_m40"] - 0.05
+    return v
+
+
+def report(proc: str, supply: float, samples, stamp: str = ON_PIN, job: str = "klt-sim-1", engine: str = "47",
+           offsets: dict | None = None, invalid=()) -> dict:
+    """One fleet job's `report.json`: every sample a guard-passing curve (offset from it by `offsets[sample]` volts),
+    the samples in `invalid` draws the guards reject, the runner's own PDK stamp under `remote`."""
     corners = []
     for smp in samples:
         cid = f"{proc}_mm/{supply}V/x/mc{smp}" if smp is not None else f"{proc}/{supply}V/x"
+        vals = off_branch() if smp in invalid else curve((offsets or {}).get(smp, 0.0))
         corners.append({"corner_id": cid, "status": "ok",
-                        "measurements": [{"name": k, "value": v} for k, v in curve().items()]})
+                        "measurements": [{"name": k, "value": v} for k, v in vals.items()]})
     return {"status": "ok", "corners": corners,
             "environment": {"engine": "ngspice", "engine_version": engine,
                             "models_lib_sha256": "ab" * 32, "models_lib_sha256_scope": "client",
@@ -207,6 +218,38 @@ class _Bench(unittest.TestCase):
             rc = ram.cmd_compare(ns)
         return rc, buf.getvalue()
 
+    def compare_run(self, reports=None):
+        """The stub fleet output of one baseline + `mirror-degen` run pair under `build/run1`: each deck's `run.json`
+        and, for every unit, deck, request and `report.json` (two flat guard-passing draws per Monte Carlo unit).
+        `reports` replaces individual units' reports: `{(deck, term, proc): report}`."""
+        run = self.b / "build" / "run1"
+        for name, d in (("baseline", run), ("mirror-degen", run / "mirror-degen")):
+            write(d / "run.json", json.dumps({**run_json({"snapshot_record": OLD}), "variant": name}) + "\n")
+            for term, proc in ram.run_units(ram.CMP_TERMS):
+                u = ram.unit_dir(d, term, proc)
+                write(u / "netlist.spice", deck(term, proc))
+                write(u / "request.json", prod_request(term, proc))
+                rep = (reports or {}).get((name, term, proc)) or (nominal_report(job=f"klt-sim-{name}-{term}") if proc is None
+                                                                 else report(proc, 3.3, [0, 1], job=f"klt-sim-{name}-{term}-{proc}"))
+                write(u / "report.json", json.dumps(rep) + "\n")
+        return run
+
+    def compare_bench(self, reports=None):
+        """Everything `compare --supersedes OLD` reads: both superseded records' twins, `OLD`'s committed decks in both
+        variants, and one run pair's stub fleet output (`compare_run`, which takes the `reports` overrides)."""
+        self.b = self.bench()
+        twin(self.b, GRAND)
+        twin(self.b, OLD, variant="mirror-degen", dimensions={"degen_W": 2, "degen_L": 660, "mirror_W_new": 32},
+             guard_counts={n: {"none": {}, "mirror": {}} for n in ("baseline", "mirror-degen")},
+             per_corner={f"{p}_3.30V": {"untrimmed": {"baseline": 1.0}} for p in PROC})
+        snapshot(self.b, OLD, ram.CMP_TERMS, variant="baseline", nested=True)
+        snapshot(self.b, OLD, ram.CMP_TERMS, variant="mirror-degen", nested=True)
+        commit(self.b)
+        self.compare_run(reports)
+
+    def twins(self):
+        return (self.b / "sim" / ram.SLUG / "records" / f"{RID}.json", self.b / "sim" / ram.SLUG / "records" / f"{RID}.md")
+
 
 def refuse(fn, *needles: str) -> str:
     """Run `fn`, assert it refused with a SystemExit naming every `needles`, and return the message."""
@@ -218,6 +261,13 @@ def refuse(fn, *needles: str) -> str:
             assert n in msg, f"{n!r} not in refusal {msg!r}"
         return msg
     raise AssertionError("did not refuse")
+
+
+def strict(txt: str):
+    """Parse `txt` as JSON, refusing the bare `NaN` / `Infinity` tokens Python's `json` accepts by default."""
+    def bad(c):
+        raise ValueError(c)
+    return json.loads(txt, parse_constant=bad)
 
 
 class ArchivedDeckTest(_Bench):
@@ -651,29 +701,8 @@ class RecordPdkBlockTest(_Bench):
 class CompareSuccessorTest(_Bench):
     """`compare` end to end on stub fleet reports: runner stamps in both twins, and the successor mapping."""
 
-    TERMS = ["nominal", "none", "mirror"]
-
     def setUp(self):
-        self.b = self.bench()
-        twin(self.b, GRAND)
-        twin(self.b, OLD, variant="mirror-degen", dimensions={"degen_W": 2, "degen_L": 660, "mirror_W_new": 32},
-             guard_counts={n: {"none": {}, "mirror": {}} for n in ("baseline", "mirror-degen")},
-             per_corner={f"{p}_3.30V": {"untrimmed": {"baseline": 1.0}} for p in PROC})
-        snapshot(self.b, OLD, self.TERMS, variant="baseline", nested=True)
-        snapshot(self.b, OLD, self.TERMS, variant="mirror-degen", nested=True)
-        commit(self.b)
-        run = self.b / "build" / "run1"
-        for name, d in (("baseline", run), ("mirror-degen", run / "mirror-degen")):
-            write(d / "run.json", json.dumps({**run_json({"snapshot_record": OLD}), "variant": name}) + "\n")
-            for term, proc in ram.run_units(self.TERMS):
-                u = ram.unit_dir(d, term, proc)
-                write(u / "netlist.spice", deck(term, proc))
-                write(u / "request.json", prod_request(term, proc))
-                rep = nominal_report(job=f"klt-sim-{name}-{term}") if proc is None else report(proc, 3.3, [0, 1], job=f"klt-sim-{name}-{term}-{proc}")
-                write(u / "report.json", json.dumps(rep) + "\n")
-
-    def twins(self):
-        return (self.b / "sim" / ram.SLUG / "records" / f"{RID}.json", self.b / "sim" / ram.SLUG / "records" / f"{RID}.md")
+        self.compare_bench()
 
     def test_both_twins_carry_the_runner_stamps_the_verdict_and_the_successor_mapping(self):
         rc, out = self.compare(supersedes=OLD)
@@ -936,6 +965,160 @@ class CompareSuccessorTest(_Bench):
         refuse(lambda: self.compare(supersedes=OLD), "different deck sources", "live sources", OLD)
         js, _ = self.twins()
         self.assertFalse(js.exists())
+
+
+class CompareFewValidDrawsTest(_Bench):
+    """`compare` on a corner with fewer than two valid draws (issue #700): no standard deviation, so no worst case.
+
+    One valid draw leaves `stat()` a sample of one: `sd` and `k3sd` are nan at every temperature.  `worst_over_T()`
+    took `max()` over those nan tuples, and `max()` returns the FIRST entry when nothing compares greater, so the
+    compare twin recorded the corner as `[null, -40]` -- an undefined 3 sigma attributed to -40 C.  The corner now
+    records sigma and temperature both null, the Markdown renders it `n/a`, and a corner with two valid draws keeps
+    its figure.
+    """
+
+    def setUp(self):
+        def unit(deck, proc, samples, **kw):
+            return report(proc, 3.3, samples, job=f"klt-sim-{deck}-mirror-{proc}", **kw)
+        self.compare_bench({
+            # ss: one draw on the baseline deck; ff: one of the variant's two draws fails a guard;
+            # sf: one valid draw on each deck; fs: no valid draw on either deck; tt: two valid draws on each deck
+            ("baseline", "mirror", "ss"): unit("baseline", "ss", [0]),
+            ("mirror-degen", "mirror", "ss"): unit("mirror-degen", "ss", [0, 1], offsets={1: 0.5e-3}),
+            ("baseline", "mirror", "ff"): unit("baseline", "ff", [0, 1], offsets={1: 1e-3}),
+            ("mirror-degen", "mirror", "ff"): unit("mirror-degen", "ff", [0, 1], invalid=(1,)),
+            ("baseline", "mirror", "sf"): unit("baseline", "sf", [0]),
+            ("mirror-degen", "mirror", "sf"): unit("mirror-degen", "sf", [0, 1], invalid=(1,)),
+            ("baseline", "mirror", "fs"): unit("baseline", "fs", [0, 1], invalid=(0, 1)),
+            ("mirror-degen", "mirror", "fs"): unit("mirror-degen", "fs", [0, 1], invalid=(0, 1)),
+            ("baseline", "mirror", "tt"): unit("baseline", "tt", [0, 1], offsets={1: 2e-3}),
+            ("mirror-degen", "mirror", "tt"): unit("mirror-degen", "tt", [0, 1], offsets={1: 1e-3}),
+        })
+
+    def graded_compare(self):
+        rc, out = self.compare(supersedes=OLD)
+        self.assertEqual((rc, out.strip()), (0, RID))
+        js, md = self.twins()
+        return json.loads(js.read_text()), md.read_text()
+
+    def test_the_fixture_draws_are_what_they_claim(self):
+        self.assertEqual(ram.guard_check(off_branch()), ["PTAT not monotonic in T over -40/27/125"])
+        self.assertEqual(ram.guard_check(curve(2e-3)), [])
+
+    def test_worst_over_t_of_a_one_draw_corner_is_undefined_and_carries_no_temperature(self):
+        an = graded({("tt", 3.3): {0: curve(1e-3), 1: off_branch()}})
+        cs = an[("tt", 3.3)]
+        self.assertEqual((cs["n_valid"], cs["n_total"]), (1, 2))
+        for mode in ("untrimmed", "trim1"):
+            with self.subTest(mode=mode):
+                self.assertEqual(cs["stats"][("ptat", mode, ram.T_LO)]["n"], 1)
+                k, t = ram.worst_over_T(cs, "ptat", mode)
+                self.assertTrue(math.isnan(k))
+                self.assertIsNone(t)
+                self.assertEqual(strict(ram.dump_twin((k, t))), [None, None])
+
+    def test_a_worst_case_is_undefined_when_any_temperature_is(self):
+        stats = {("ptat", "untrimmed", -40): {"k3sd": 1.0}, ("ptat", "untrimmed", 27): {"k3sd": float("nan")}}
+        k, t = ram.worst_over_T({"stats": stats}, "ptat", "untrimmed")
+        self.assertTrue(math.isnan(k))
+        self.assertIsNone(t)
+
+    def test_a_corner_with_fewer_than_two_valid_draws_is_recorded_as_two_nulls(self):
+        rec, _ = self.graded_compare()
+        pc = rec["per_corner"]
+        for mode in ("untrimmed", "trim1"):
+            with self.subTest(mode=mode):
+                self.assertEqual(pc["ss_3.30V"][mode]["baseline"], [None, None])
+                self.assertEqual(pc["ff_3.30V"][mode]["mirror-degen"], [None, None])
+                self.assertEqual(pc["sf_3.30V"][mode], {"baseline": [None, None], "mirror-degen": [None, None], "ratio": None})
+                self.assertEqual(pc["fs_3.30V"][mode], {"baseline": [None, None], "mirror-degen": [None, None], "ratio": None})
+                self.assertIsNone(pc["ss_3.30V"][mode]["ratio"])
+                self.assertIsNone(pc["ff_3.30V"][mode]["ratio"])
+
+    def test_a_corner_with_two_valid_draws_keeps_its_figure(self):
+        rec, _ = self.graded_compare()
+        pc = rec["per_corner"]["tt_3.30V"]
+        s_nom = (curve()["ptat_p125"] - curve()["ptat_m40"]) / (ram.T_HI - ram.T_LO)
+        self.assertAlmostEqual(pc["untrimmed"]["baseline"][0], 3 * (2e-3 / s_nom) / math.sqrt(2))
+        self.assertAlmostEqual(pc["untrimmed"]["mirror-degen"][0], 3 * (1e-3 / s_nom) / math.sqrt(2))
+        self.assertAlmostEqual(pc["untrimmed"]["ratio"], 0.5)
+        for mode, ts in (("untrimmed", ram.TEMPS), ("trim1", [ram.T_LO, ram.T_HI])):
+            with self.subTest(mode=mode):
+                for side in ("baseline", "mirror-degen"):
+                    self.assertTrue(math.isfinite(pc[mode][side][0]) and pc[mode][side][0] > 0, side)
+                    self.assertIn(pc[mode][side][1], ts)
+                self.assertTrue(math.isfinite(pc[mode]["ratio"]) and pc[mode]["ratio"] > 0)
+                self.assertIn(rec["per_corner"]["ss_3.30V"][mode]["mirror-degen"][1], ts)
+                self.assertIn(rec["per_corner"]["ff_3.30V"][mode]["baseline"][1], ts)
+
+    def test_the_grading_population_is_untouched(self):
+        rec, _ = self.graded_compare()
+        counts = lambda deck: {k: (c["n_valid"], c["n_invalid"], c["n_total"]) for k, c in rec["guard_counts"][deck]["mirror"].items()}
+        self.assertEqual(counts("baseline"), {"ff_3.30V": (2, 0, 2), "fs_3.30V": (0, 2, 2), "sf_3.30V": (1, 0, 1),
+                                              "ss_3.30V": (1, 0, 1), "tt_3.30V": (2, 0, 2)})
+        self.assertEqual(counts("mirror-degen"), {"ff_3.30V": (1, 1, 2), "fs_3.30V": (0, 2, 2), "sf_3.30V": (1, 1, 2),
+                                                  "ss_3.30V": (2, 0, 2), "tt_3.30V": (2, 0, 2)})
+
+    def test_the_markdown_renders_the_statistic_as_unavailable(self):
+        rec, md = self.graded_compare()
+        table = md.split("### Per corner")[1].split("\n## ")[0]
+        rows = {c[0]: c[1:] for c in ([x.strip() for x in ln.split("|")[1:-1]] for ln in table.splitlines()
+                                      if ln.startswith("| ") and not ln.startswith("| corner"))}
+        pc = rec["per_corner"]
+        v = f"{pc['ss_3.30V']['untrimmed']['mirror-degen'][0]:.2f}"
+        self.assertEqual(rows["ss_3.30V"][:3], ["n/a", v, "n/a"])
+        self.assertEqual(rows["ff_3.30V"][:3], [f"{pc['ff_3.30V']['untrimmed']['baseline'][0]:.2f}", "n/a", "n/a"])
+        self.assertEqual(rows["sf_3.30V"][:3], ["n/a", "n/a", "n/a"])
+        self.assertEqual(rows["fs_3.30V"], ["n/a"] * 6)
+        self.assertEqual(rows["tt_3.30V"][2], f"{pc['tt_3.30V']['untrimmed']['ratio']:.3f}")
+        self.assertNotIn("None C", md)
+        self.assertNotIn("nan", md)
+
+    def test_the_headline_comes_from_the_corners_that_have_a_standard_deviation(self):
+        rec, md = self.graded_compare()
+        for mode, ts in (("untrimmed", ram.TEMPS), ("trim1", [ram.T_LO, ram.T_HI])):
+            with self.subTest(mode=mode):
+                h = rec["headline"][mode]
+                for deck in ("baseline", "mirror-degen"):
+                    k, t = rec["per_corner"]["tt_3.30V"][mode][deck]
+                    self.assertEqual(h["worst_corner"][deck], {"corner": "tt_3.30V", "k3sd": k, "at_T": t})
+                    self.assertEqual(h["tt_3p30"][deck], {"k3sd": k, "at_T": t})
+                    self.assertIn(t, ts)
+                self.assertAlmostEqual(h["worst_corner"]["ratio"], h["tt_3p30"]["ratio"])
+        self.assertIn(f"(`tt_3.30V`, {rec['headline']['untrimmed']['worst_corner']['baseline']['at_T']} C)", md)
+
+    def test_the_twin_is_strict_json(self):
+        self.compare(supersedes=OLD)
+        rec = strict(self.twins()[0].read_text())
+        self.assertEqual(rec["per_corner"]["ss_3.30V"]["untrimmed"]["baseline"], [None, None])
+
+
+class CommittedCompareRegradeTest(unittest.TestCase):
+    """Re-grading the committed compare record's own corner evidence reproduces its twin, figure for figure.
+
+    The fix is prospective: no committed compare record holds a corner with exactly one valid draw (the case the old
+    `worst_over_T()` mis-recorded), and the append-only evidence under `corners/` is read here, never written.  The
+    CSV's 7-significant-digit values reproduce the record's figures exactly, so the re-grade is an equality, not an
+    approximation.
+    """
+
+    RID = "20261107-235128-679442ca"
+
+    def test_regrading_the_mirror_term_reproduces_the_committed_per_corner_pairs(self):
+        rec = json.loads((HERE / "records" / f"{self.RID}.json").read_text())
+        for deck, subdir in (("baseline", "baseline"), ("mirror-degen", "mirror-degen")):
+            with self.subTest(deck=deck):
+                an, csv_valid = read_committed_term(self.RID, subdir, "mirror")
+                self.assertEqual({k: cs["n_valid"] for k, cs in an.items()}, csv_valid)
+                self.assertEqual({f"{p}_{v:.2f}V": cs["n_valid"] for (p, v), cs in an.items()},
+                                 {k: c["n_valid"] for k, c in rec["guard_counts"][deck]["mirror"].items()})
+                for (p, v), cs in an.items():
+                    for mode in ("untrimmed", "trim1"):
+                        self.assertEqual(list(ram.worst_over_T(cs, "ptat", mode)), rec["per_corner"][f"{p}_{v:.2f}V"][mode][deck])
+                summ = ram.term_summary(an, "ptat")
+                for mode in ("untrimmed", "trim1"):
+                    self.assertEqual(summ[mode]["worst_corner"], rec["headline"][mode]["worst_corner"][deck])
+                    self.assertEqual(summ[mode]["tt_3p30"], rec["headline"][mode]["tt_3p30"][deck])
 
 
 class MarkdownCarriesTheParagraphTest(_Bench):

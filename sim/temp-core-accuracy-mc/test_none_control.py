@@ -329,11 +329,11 @@ RECORDS = {
 CSV_COLS = [f"{f}_{m.tagT(t)}" for t in m.TEMPS for f in m.FIELDS]
 
 
-def read_committed_none(rid, subdir):
-    """-> (analyse_term result, {corner: n_valid from the CSV's own valid column})"""
+def read_committed_term(rid, subdir, term="none"):
+    """-> (analyse_term result, {corner: n_valid from the CSV's own valid column}) of one committed term's corner evidence"""
     cdir = HERE / "corners" / rid / subdir
     corners, csv_valid = {}, {}
-    with (cdir / "samples-none.csv").open() as fh:
+    with (cdir / f"samples-{term}.csv").open() as fh:
         for row in csv.DictReader(fh):
             key = (row["process"], float(row["supply_V"]))
             corners.setdefault(key, {})[int(row["sample"])] = {c: float(row[c]) for c in CSV_COLS}
@@ -352,7 +352,7 @@ class CommittedRunsStillPassTest(unittest.TestCase):
         for rid, parts in RECORDS.items():
             for subdir, deck in parts:
                 with self.subTest(record=rid, deck=deck or "record"):
-                    an, csv_valid = read_committed_none(rid, subdir)
+                    an, csv_valid = read_committed_term(rid, subdir)
                     c = m.none_control(an)
                     self.assertEqual(c["corners_not_compared"], [])
                     self.assertEqual(c["n_corners_compared"], c["n_corners"])
@@ -368,7 +368,7 @@ class CommittedRunsStillPassTest(unittest.TestCase):
         for rid in ("20261011-165400-69d13ac", "20261011-165907-69d13ac"):
             with self.subTest(record=rid):
                 rec = json.loads((HERE / "records" / f"{rid}.json").read_text())
-                an, _ = read_committed_none(rid, "")
+                an, _ = read_committed_term(rid, "")
                 self.assertEqual({f"{p}_{v:.2f}V": cs["n_valid"] for (p, v), cs in an.items()},
                                  {k: v["n_valid"] for k, v in rec["per_corner"]["none"].items()})
                 self.assertEqual(rec["controls"]["none_max_dev_from_nominal_V"], 0.0)

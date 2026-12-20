@@ -851,9 +851,17 @@ def compare_control_line(name, c):
 
 
 def worst_over_T(corner_stats, sig, mode):
+    """-> (the worst 3 sigma over the evaluated temperatures, the temperature it occurs at).
+
+    Defined only when every evaluated temperature has a finite `k3sd`.  A single valid sample gives no sample
+    standard deviation: its `k3sd` is nan at every temperature, and `max()` over nan tuples returns the FIRST entry,
+    which attributed the undefined statistic to -40 C in the variant-compare twin (issue #700).  An undefined worst
+    case therefore carries no temperature: `(nan, None)`, `[null, null]` in the json twin."""
     ts = TEMPS if mode == "untrimmed" else [T_LO, T_HI]
     c = [(corner_stats["stats"][(sig, mode, t)]["k3sd"], t) for t in ts if (sig, mode, t) in corner_stats["stats"]]
-    return max(c) if c else (float("nan"), None)
+    if not c or not all(math.isfinite(k) for k, _ in c):
+        return (float("nan"), None)
+    return max(c)
 
 
 def term_summary(an, sig="ptat"):
