@@ -645,7 +645,9 @@ def cmd_record(args) -> int:
                 shutil.copyfile(src, snap_dir / f"{variant}_{rate_tag(rate)}.spice")
                 shutil.copyfile(run_dir / variant / rate_tag(rate) / "request.json", snap_dir / f"{variant}_{rate_tag(rate)}.request.json")
             rp = run_dir / variant / rate_tag(rate) / "report.json"
-            if rp.is_file():
+            if rp.is_file() and rp.stat().st_size:
+                # a refused submit leaves klt's stdout empty (its diagnostic is klt.stderr, which
+                # load_request_report() quotes as the request's outcome): nothing to stage
                 (corners_dir / rate_tag(rate)).mkdir(parents=True, exist_ok=True)
                 (corners_dir / rate_tag(rate) / "klt-report.json").write_text(scrub(rp.read_text(), run_dir))
         xc = None
