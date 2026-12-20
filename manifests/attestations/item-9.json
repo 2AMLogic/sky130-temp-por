@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:e8895c4b88fa9b8473830ac4f23275e7d763e6b93f45d0612f9f13e8462851b3"
+        "content_hash": "sha256:4c322178c4b16762edcbbce7bcf5e529920f8cfea09d834ec18bc1cf503c9236"
       },
       {
         "check": "present",
@@ -241,21 +241,21 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:1fc0774cce3cdb427b14ddfdef45756501528983df316a337a732ebc903bb599"
+        "content_hash": "sha256:baafad0ae80ff22c76c81c2c304928ea8041bee9eb6c83510b37267945ce3290"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_ramp_campaign.py",
         "passed": true,
-        "content_hash": "sha256:e0c2fc8d4ef783aa2471d799752d549e04b2523ae1e871b6c5049da976c1edb4"
+        "content_hash": "sha256:49e18c633a21c4b7e801a1de7069bd435e2d9d7e1c590f4dfebc89f53dc15c9b"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:e0723816fbe15ebc533f328ee98ded58a5d836d26f2194e0e785f515ed6dbdbf"
+        "content_hash": "sha256:8091f9c6837f25559cbbc3944862d4b1d0608dda077db2f33c7c3aaec491973c"
       },
       {
         "check": "present",
