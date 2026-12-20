@@ -351,6 +351,17 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
     say("deck: the archived netlists of " + ", ".join(pc["successor"] for pc in plan["classes"].values())
         + "; each unit differs from its archived deck in its .options line only")
 
+    attempt = None
+    if args.retry_failed:
+        # the retry's source commits are persisted before any worker submits, so an interrupted retry still names them
+        entry = {"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
+                 "archived_commits": {cls: a["commit"] for cls, a in archives.items()}, "results": None}
+        def begin(data):
+            nonlocal attempt
+            data.setdefault("retries", []).append(entry)
+            attempt = len(data["retries"]) - 1
+        rg.update_run_json(run_dir / "run.json", begin)  # the submit lock keeps the index stable
+
     def launch(p: dict) -> dict:
         u = p["record"]
         with rg.request_lock(run_dir, u["name"]) as held:
@@ -366,11 +377,8 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
             return {"unit": u["name"], **res}
 
     results = sim_common.fan_out(launch, prepared, args.jobs)
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if args.retry_failed:
-        rg.update_run_json(run_dir / "run.json", lambda data: data.setdefault("retries", []).append(
-            {"at_utc": stamp, "capacity_wait_s": args.wait_for_capacity,
-             "archived_commits": {cls: a["commit"] for cls, a in archives.items()}, "results": results}))
+        rg.update_run_json(run_dir / "run.json", lambda data: data["retries"][attempt].update({"results": results}))
     else:
         rg.update_run_json(run_dir / "run.json", lambda data: data.update({"submit_results": results}))
     print(f"raw outputs: {run_dir}")
