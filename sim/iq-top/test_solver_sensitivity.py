@@ -330,6 +330,43 @@ class SplitCampaign(unittest.TestCase):
         self.assertIn("1 more rawfile(s) were refused", lim)
         self.assertIn("1 of 1 corner(s)", lim)
 
+    def test_unreadable_rawfile_is_kept_as_a_refusal_and_claims_follow_the_recorded_evidence(self):
+        self.start_pair()  # an ordinary (not assembled) run: the raw/JSON comparison is not run at all
+        d = self.rd / "baseline/split-fs" / rs.STATE / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        c0, c1, c2 = rep["corners"][:3]
+        raw0 = self.root / "c0.raw"  # truncated mid-sample: the reader raises
+        rc.sim_common.write_raw_fixture(raw0, qc.synth(rs.STATE, c0["supply_v"]["vset"], n=61))
+        raw0.write_bytes(raw0.read_bytes()[:len(raw0.read_bytes()) // 2])
+        c0["artifacts"] = {"raw": str(raw0)}
+        c0["diagnostics"] = [{"severity": "warning", "code": "waveform_too_large", "message": "rawfile over the limit"}]
+        raw1 = self.root / "c1.raw"  # valid, with no diagnostic saying why klt delivered no JSON
+        rc.sim_common.write_raw_fixture(raw1, qc.synth(rs.STATE, c1["supply_v"]["vset"], n=61))
+        c1["artifacts"] = {"raw": str(raw1)}
+        raw2 = self.root / "c2.raw"  # both artifacts, but no comparison was run
+        rc.sim_common.write_raw_fixture(raw2, qc.synth(rs.STATE, c2["supply_v"]["vset"], n=61))
+        c2["artifacts"] = {**c2["artifacts"], "raw": str(raw2)}
+        (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        cid = lambda c: rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+        r = rec["recovery"]
+        self.assertEqual([x["id"] for x in r["raw_graded"]], [cid(c1)])
+        (rej,) = r["raw_rejected"]
+        self.assertEqual((rej["id"], rej["status"], rej["i_total_a"], rej["raw_sha256"]), (cid(c0), "nonconverged", None, None))
+        self.assertIn("unreadable", rej["reason"])
+        self.assertEqual(r["raw_conversion"], {"rawfile_points": 2, "waveform_too_large": 1})
+        self.assertIs(r["raw_equivalence_checked"], False)
+        self.assertIsNone(r["raw_equivalence"])
+        text = rs.render_md(rec)
+        self.assertIn("1 more rawfile(s) were refused and stay unknown", text)
+        self.assertIn("`waveform_too_large` (a rawfile over `options.waveform_max_bytes`, 1 GiB) for 1 of 2", text)
+        self.assertIn("recorded no size-limit diagnostic", text)
+        self.assertIn("was run on this record", text)  # skipped, not "no corner had both artifacts"
+        self.assertNotIn("no corner had both", text)
+        lim = next(a for a in rec["limitations"] if "graded from the runner's ASCII rawfile" in a)
+        self.assertNotIn("klt skipped the conversion over 1 GiB", lim)
+        self.assertIn("1 of 2", lim)
+
     def test_general_retry_recovers_one_split_from_a_later_revision(self):
         self.start_pair()
         (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
@@ -937,14 +974,73 @@ class AssembledRecovery(unittest.TestCase):
         self.attached.clear()
         self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
         self.attached.clear()
-        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # a later refusal of the same split
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # the same refusal read again
         target = self.build / "rec/trtol7/split-fs/iq-total" / tag
         self.assertEqual((target / "attempt1/klt.stderr").read_text(), refusal)  # the refusal, where attempt_messages reads it
-        self.assertEqual((target / "attempt2/klt.stderr").read_text(), refusal)
+        self.assertFalse((target / "attempt2").exists())  # one refused job is one refusal, however often its source is imported
         self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root),
-                         ["batch backend failed: 224 vCPU already running"] * 2)
+                         ["batch backend failed: 224 vCPU already running"])
         self.assertEqual(self.attached, [])  # no job to collect: nothing was attached
         self.assertFalse((target / "report.json").exists())
+
+    REFUSAL = ('klt: batch job klt-sim-refused submitting to s3://<bucket>/jobs/klt-sim-refused\n'
+               '{"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity", "message": "batch backend failed: 224 vCPU already running"}}\n')
+    MESSAGE = "batch backend failed: 224 vCPU already running"
+
+    def refused_sibling(self, key="trtol7/split-fs"):
+        sib = self.sibling("sib-refused", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), refusal=self.REFUSAL)
+        self.pred["provenance"]["hashes"].pop(key)  # the record never got this split back
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        return sib, sib / key / "iq-total" / tag, self.build / "rec" / key / "iq-total" / tag
+
+    def test_a_refused_sibling_recollected_after_its_retry_counts_the_refusal_once(self):
+        sib, src, target = self.refused_sibling()
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+        # the ordinary retry layout: the refusal archived as the sibling's attempt1/, a successful report in its place
+        (src / "attempt1").mkdir()
+        for n in ("klt.stderr", "report.json"):
+            (src / "attempt1" / n).write_text((src / n).read_text())
+        (src / "klt.stderr").unlink()
+        (src / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-retried"}}}))
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(self.attached, ["klt-sim-retried"])
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+
+    def test_two_separate_refusals_with_the_same_message_are_both_kept(self):
+        sib, src, target = self.refused_sibling()
+        (src / "attempt1").mkdir()  # the sibling met a second refusal with the same message: attempt1/ now, the new one current
+        (src / "attempt1" / "klt.stderr").write_text(self.REFUSAL)
+        (src / "attempt1" / "report.json").write_text("")
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE] * 2)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # re-reading adds nothing
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE] * 2)
+
+    def test_split_selection_is_applied_before_two_sources_with_a_job_conflict(self):
+        key, ff = "trtol7/split-fs", "trtol7/split-ff"
+        sib = self.sibling("sib-both", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = sib / ff / "iq-total" / tag  # the sibling also holds a completed ff, which the record's ff job conflicts with
+        d.mkdir(parents=True)
+        (d / "netlist.spice").write_text("* deck trtol7\n")
+        (d / "request.json").write_text((self.root / "snap/trtol7.split-ff.request.json").read_text())
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-ff-sibling"}}}))
+        run = json.loads((sib / "run.json").read_text())
+        run["hashes"][ff] = self.hashes[ff]
+        (sib / "run.json").write_text(json.dumps(run))
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        with self.assertRaisesRegex(SystemExit, "appears in two sources, both with a job"):  # unselected: still the conflict
+            rs.main(["assemble", "--run-id", "rec0", "--from-record", str(self.pred_path), "--from-run", str(sib)])
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(sib),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertEqual(self.attached, ["klt-sim-fresh"])
+        self.assertEqual(self.meta()["assembled"]["jobs"], {key: "klt-sim-fresh"})
 
     def sibling(self, name, key, deck, request_text, *, job=None, refusal=None):
         """A sibling run directory with one split: a collected job, or a refused attempt's stderr."""

@@ -518,7 +518,9 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
                 g = grade_raw_cached(rawp, d.parent / "grade-cache", cid, state, c["supply_v"]["vset"], man)
                 reduced.update(g.pop("_reduced", {}))
             except (ValueError, OSError, EOFError) as e:
-                pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
+                # the attempt stays visible as a refused rawfile (graded_from + size), with its reason, never a grade
+                pt.update({"status": "nonconverged", "invalid_input": True, "graded_from": "rawfile-stream",
+                           "raw_bytes": rawp.stat().st_size, "reason": f"invalid input: waveform unreadable: {e}"})
                 continue
             wave = reduced or None  # the first points and the settling windows at full resolution
         else:

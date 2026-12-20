@@ -1746,13 +1746,20 @@ def recovery_fields(meta: dict, per_fresh: dict, fresh_names: list[str], raw_che
         bad = [e for e in raw_check if not e["equal"]]
         rels = [e["rel"] for e in raw_check if e.get("rel") is not None]
         eq = {"corners": len(raw_check), "equal": len(raw_check) - len(bad), "worst_rel": max(rels) if rels else None, "mismatches": bad}
+    # what klt itself reported about the missing conversion, per rawfile point: claimed only where a diagnostic says so
+    too_large = sum(any("waveform_too_large" in str(dg) for dg in x["diagnostics"]) for x in raw_points)
     return {"assembled": assembled, "raw_graded": raw_graded, "raw_rejected": raw_rejected, "raw_equivalence": eq,
+            "raw_equivalence_checked": raw_check is not None,
+            "raw_conversion": {"rawfile_points": len(raw_points), "waveform_too_large": too_large},
             "supersession": supersession_fields(supersedes, per_fresh, fresh_names, tol)}
 
 
 def raw_equivalence_statement(rec: dict) -> str:
     """What the live check of `grade_raw` against klt's converted corners actually showed, from the measured counts only."""
     eq = rec.get("raw_equivalence")
+    if not eq and rec.get("raw_equivalence_checked") is False:
+        return ("no live equivalence check of `grade_raw` was run on this record (the comparison against klt's converted "
+                "waveform is enabled only for assembled runs), so the rawfile grade is not shown equal to the JSON-waveform grade here")
     if not eq:
         return ("no live equivalence check of `grade_raw` was obtained on this run (no corner had both a klt-converted waveform "
                 "and a kept rawfile), so the rawfile grade is not shown equal to the JSON-waveform grade here")
@@ -1761,6 +1768,18 @@ def raw_equivalence_statement(rec: dict) -> str:
                 "had both (live equivalence above); that is the whole evidence of equivalence")
     return (f"`grade_raw` gave the identical grade as the JSON waveform at only {eq['equal']} of {eq['corners']} corner(s) that "
             "had both (live equivalence above, mismatches listed): the rawfile grade is NOT shown equivalent")
+
+
+def raw_conversion_statement(rec: dict) -> str:
+    """Why these points have no JSON waveform, from klt's recorded diagnostics only."""
+    conv = rec.get("raw_conversion") or {}
+    n, big = conv.get("rawfile_points", 0), conv.get("waveform_too_large", 0)
+    if n and big == n:
+        return "klt reported `waveform_too_large` (a rawfile over `options.waveform_max_bytes`, 1 GiB) for each, and delivered no JSON conversion"
+    if big:
+        return (f"klt reported `waveform_too_large` (a rawfile over `options.waveform_max_bytes`, 1 GiB) for {big} of {n}; "
+                f"for the other {n - big} it delivered no JSON waveform and recorded no size-limit diagnostic")
+    return "klt delivered no JSON waveform for them and recorded no size-limit (`waveform_too_large`) diagnostic, so the cause is not established"
 
 
 def recovery_lines(rec: dict) -> list[str]:
@@ -1780,8 +1799,7 @@ def recovery_lines(rec: dict) -> list[str]:
     if raw or rej:
         L += [f"- **{len(raw)} point(s) graded from the runner's ASCII rawfile** (`graded_from: rawfile-stream`)"
               + (f"; {len(rej)} more rawfile(s) were refused and stay unknown" if rej else "")
-              + ": klt skipped the JSON "
-              "conversion of a rawfile over `options.waveform_max_bytes` (1 GiB; diagnostic `waveform_too_large`), so the rawfile the "
+              + f": {raw_conversion_statement(rec)}, so the rawfile the "
               "job kept was streamed once with bounded memory, every sample validated as `load_wave` + `validate_wave` would, and "
               "`grade` run on the first points, the settling windows and the last point; each graded point carries the rawfile's sha256, "
               "size and point count."]
@@ -1852,7 +1870,7 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
             continue  # a whole-grid attempt, superseded inside its own campaign by the splits
         variant, process = split
         job = ((jobs.get(variant) or {}).get("job_id") or {}).get(process)
-        out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "attempts": [],
+        out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "attempts": [], "attempt_src": [],
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out
@@ -1879,7 +1897,7 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
         out.append({"key": key, "variant": variant, "process": process, "hashes": hashes,
                     "job_id": remote.get("job_id") if rep else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
-                    "attempts": attempts})
+                    "attempts": attempts, "attempt_src": [str(run_dir.resolve())] * len(attempts)})
     return out
 
 
@@ -1921,6 +1939,11 @@ def cmd_assemble(args) -> int:
         expected.setdefault(s["key"], s["hashes"])
     for s in sources:
         expected.setdefault(s["key"], s["hashes"])
+    if args.variant or args.process:  # re-collect a selection: one re-submitted split, or the dead splits of an assembled run
+        def selected(s: dict) -> bool:
+            return (not args.variant or s["variant"] in args.variant) and (not args.process or s["process"] in args.process)
+        # applied while loading, before merging: an unselected split's two jobs must not block recovering a selected one
+        sources = [s for s in sources if selected(s)]
     merged: dict[str, dict] = {}
     for s in sources:  # a sibling run's split fills the record's own gap (job id); two jobs for one split is an error
         old = merged.get(s["key"])
@@ -1933,14 +1956,10 @@ def cmd_assemble(args) -> int:
         out = dict(base)
         # every refusal is history of the split, whichever source supplies the job: all kept, in source order
         out["attempts"] = [*old["attempts"], *s["attempts"]]
+        out["attempt_src"] = [*old["attempt_src"], *s["attempt_src"]]
         merged[s["key"]] = out
     sources_all = sources
     sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["attempts"]]
-    if args.variant or args.process:  # re-collect a selection: one re-submitted split, or the dead splits of an assembled run
-        def selected(s: dict) -> bool:
-            return (not args.variant or s["variant"] in args.variant) and (not args.process or s["process"] in args.process)
-        sources = [s for s in sources if selected(s)]
-        sources_all = [s for s in sources_all if selected(s)]
     if not sources:
         raise SystemExit("no split request found in the given sources")
     for s in sources_all:  # every contributing source, merged or not: its saved inputs, its own recorded hashes and the split's expected ones agree
@@ -1974,6 +1993,21 @@ def cmd_assemble(args) -> int:
     assembled = (existing or {}).get("assembled") or {
         "at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "from_record": pred["record_id"] if pred else None, "from_runs": [], "jobs": {}, "results": []}
     assembled["jobs"].update({s["key"]: s["job_id"] for s in sources})
+    # A refusal is one event however often its source is re-read: the same run directory is imported again after the
+    # refused split was retried there (the refusal moved from its current stderr to `attempt1/`).  The ledger counts
+    # what each source directory already gave this run, per split and refusal text, so only a refusal beyond that count
+    # -- a genuinely separate one, even with the same message -- is archived as a new attempt.
+    ledger = assembled.setdefault("imported_attempts", {})
+    for s in sources:
+        seen: dict[str, int] = {}
+        fresh_attempts = []
+        for a, src in zip(s["attempts"], s["attempt_src"]):
+            ident = f"{s['key']}|{src}|{sha256(a.get('klt.stderr', ''))}"
+            seen[ident] = seen.get(ident, 0) + 1
+            if seen[ident] > ledger.get(ident, 0):
+                fresh_attempts.append(a)
+        ledger.update({i: max(ledger.get(i, 0), n) for i, n in seen.items()})
+        s["attempts"] = fresh_attempts
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
     meta = existing or {
         "run_id": run_id, "started_utc": base.get("started_utc") or base.get("timestamp"),
@@ -2120,7 +2154,7 @@ def cmd_record(args) -> int:
             # the physical-start schema has no limitations list of its own; its record gets one for this text
             record.setdefault("limitations", []).append(
                 f"{raw_n} point(s) are graded from the runner's ASCII rawfile, not from klt's JSON waveform "
-                f"(klt skipped the conversion over 1 GiB)"
+                f"({raw_conversion_statement(recovery)})"
                 + (f"; {rej_n} more rawfile(s) were refused and stay unknown, not graded" if rej_n else "")
                 + f": {raw_equivalence_statement(recovery)}. No JSON waveform exists for the graded points in the evidence "
                 f"envelope, and the rawfiles themselves ({gb:.1f} GB) are not stored -- each graded point's `raw_sha256` "
