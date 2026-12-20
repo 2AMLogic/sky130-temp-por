@@ -780,6 +780,90 @@ class RefusedRateTest(unittest.TestCase):
             self.assertNotIn("runner_pdk", q)  # not executed: it is not a job the fleet-PDK counts include
 
 
+class JudgeReview703Test(unittest.TestCase):
+    """Review of bfa76a44: per-metric coverage, unreadable != not executed, staged-digest statement."""
+
+    RATES = (100.0, 50.0)
+
+    @staticmethod
+    def seg(vdd, result="edge"):
+        return {"result": result, "vdd_v": vdd}
+
+    def build(self, new_extract, *, requests=None):
+        """Predecessor: valid edges everywhere.  Successor: `new_extract(cid, rate, r)` gives each point's extract."""
+        old, new_rows = old_record(), [dict(r) for r in FAITHFUL]
+        RenderTest.with_points(old, {(r["id"], rt): (r["vup"], r["vdn"]) for r in old["table"] for rt in self.RATES})
+        for pt in old["points"]:
+            pt["extract"]["up"]["result"] = pt["extract"]["down"]["result"] = "edge"
+        new = record("20261220-000000-abcdef12-ideal-bias", new_rows, vup_max_corner="ss_-40c", installed_commit=COMMIT,
+                     tools=NEW_TOOLS, fleet={"fleet_pdk": f"open_pdks {COMMIT}", "fleet_pdk_jobs": 2, "fleet_pdk_reporting": 2,
+                                             "fleet_matches_pin": "match"})
+        new["points"] = [{"id": r["id"], "rate_v_per_s": rt, "extract": new_extract(r["id"], rt, r)} for r in new_rows for rt in self.RATES]
+        units = [unit("r100", "ideal-bias_r100.spice", OLD_REQ), unit("r50", "ideal-bias_r50.spice", OLD_REQ)]
+        new["requests"] = requests(units) if requests else [new_request(u["tag"], u["deck_sha256"]) for u in units]
+        submitted = {u["tag"]: m.replay_request(u["request_dict"], 600.0) for u in units}
+        p = m.predecessor_comparison(old, new, units, submitted, [old_report()] * 2, PIN, TOL)
+        doc = RenderTest().doc()
+        doc["predecessor"] = p
+        return p, m.render_md(doc)
+
+    def test_a_valid_vpor_up_exceedance_is_reported_when_vpor_down_is_missing_everywhere(self):
+        def ex(cid, rt, r):  # +60 mV on VPOR-up, no falling transition at all
+            return {"up": self.seg(r["vup"] + 0.060), "down": {"result": "no_transition", "vdd_v": None}, "hysteresis_v": None}
+        p, text = self.build(ex)
+        self.assertEqual(p["comparison_coverage"]["compared"], 0)
+        self.assertEqual(p["comparison_coverage"]["per_metric_compared"], {"vpor_up": 8, "vpor_down": 0, "hysteresis": 0})
+        self.assertEqual(len(p["corners_beyond_rate_guard_tolerance"]), 8)
+        self.assertNotIn("no delta exists", text)
+        self.assertNotIn("NOT ASSESSED", text)
+        self.assertIn("a follow-up is required", text)
+        self.assertIn("VPOR-up 8 of 8", text)
+
+    def test_unresolved_edges_do_not_reach_the_maxima_or_the_follow_up_list(self):
+        def ex(cid, rt, r):
+            if (cid, rt) == ("tt_27c", 50.0):  # provisional, bracket too wide: not a measurement
+                return {"up": self.seg(r["vup"] + 0.033, "unresolved"), "down": self.seg(r["vdn"] - 0.096, "unresolved"), "hysteresis_v": 0.2}
+            return {"up": self.seg(r["vup"]), "down": self.seg(r["vdn"]), "hysteresis_v": r["vup"] - r["vdn"]}
+        p, text = self.build(ex)
+        self.assertEqual(p["corners_beyond_rate_guard_tolerance"], [])
+        self.assertEqual(p["comparison_coverage"]["compared"], 7)
+        self.assertIsNone(next(x for x in p["rate_points"] if (x["id"], x["rate_v_per_s"]) == ("tt_27c", 50.0))["vpor_up_delta_v"])
+        self.assertLess(p["max_abs_delta"]["vpor_up"]["max_abs_delta_v"], 0.010)
+        self.assertNotIn("a follow-up is required", text)
+
+    def reqs(self, outcome):
+        return lambda units: [{"rate_v_per_s": u["rate_v_per_s"], "tag": u["tag"], "outcome": outcome,
+                               "netlist_sha256_submitted": u["deck_sha256"]} for u in units]
+
+    @staticmethod
+    def clean(cid, rt, r):
+        return {"up": {"result": "edge", "vdd_v": r["vup"]}, "down": {"result": "edge", "vdd_v": r["vdn"]}, "hysteresis_v": r["vup"] - r["vdn"]}
+
+    def test_an_unreadable_report_is_unavailable_not_did_not_execute(self):
+        p, text = self.build(self.clean, requests=self.reqs("NO JSON (klt failed before a report existed): "))
+        self.assertEqual((p["decks_not_executed"], p["decks_result_unavailable"]), (0, 2))
+        self.assertNotIn("did NOT EXECUTE", text)
+        self.assertNotIn("not executed (no report)", text)
+        self.assertIn("not established", text)
+
+    def test_a_confirmed_capacity_refusal_still_reads_did_not_execute(self):
+        for outcome in ("NOT SUBMITTED / no report", "batch_no_capacity"):
+            p, text = self.build(self.clean, requests=self.reqs(outcome))
+            self.assertEqual((p["decks_not_executed"], p["decks_result_unavailable"]), (2, 0))
+            self.assertIn("2 of 2 job(s) did NOT EXECUTE", text)
+
+    def test_the_client_side_statement_follows_the_staged_digest(self):
+        def reqs(units):
+            out = [new_request(u["tag"], u["deck_sha256"], netlist_closure_verified_by="client") for u in units]
+            out[0]["netlist_sha256_submitted"] = "f" * 64  # r100 staged different bytes
+            return out
+        p, text = self.build(self.clean, requests=reqs)
+        self.assertIn("DIFFER from the archived deck for 1 (100 V/s)", text)
+        self.assertIn("equal the archived deck (client-side) for 1", text)
+        row = next(l for l in text.splitlines() if l.startswith("| 100 |") and "ideal-bias_r100.spice" in l)
+        self.assertIn("| NO |", row)
+
+
 # --------------------------------------------------------------------------
 # the CLI surface
 # --------------------------------------------------------------------------
