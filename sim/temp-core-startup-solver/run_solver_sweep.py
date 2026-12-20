@@ -566,6 +566,11 @@ def render_provenance_lines(prov, pdk, klt_client, backend):
     ]
 
 
+def acceptance(not_run, n_ungraded):
+    """`complete` only when every combo returned AND every corner of every returned combo was graded."""
+    return "partial" if (not_run or n_ungraded) else "complete"
+
+
 def cmd_record(args):
     evidence_store.preflight_or_exit()
     run_dir = BUILD / args.run_id
@@ -619,13 +624,17 @@ def cmd_record(args):
             summary[combo] = {"status": "NOT-RUN", "refusal": ent["refusal"]}
             continue
         pts = ent["points"]
-        bad = {c: g for c, g in pts.items() if g["status"] != "pass"}
+        # `failing` holds measured (graded) failures only; a corner with no usable waveform is ungraded coverage and
+        # is listed apart under `ungraded`, with its reason, so a failure count never includes it
+        bad = {c: g for c, g in pts.items() if g["status"] == "fail"}
+        unbad = {c: g for c, g in pts.items() if g["status"] not in ("pass", "fail")}
         remote = ent["report"]["environment"].get("remote", {})
         summary[combo] = {
-            "status": "ran", "n_points": len(pts), "n_pass": len(pts) - len(bad),
+            "status": "ran", "n_points": len(pts), "n_pass": sum(g["status"] == "pass" for g in pts.values()),
             "failing": {c: {"status": g["status"], "nonphysical": nonphysical(g.get("m")), "fails": g.get("fails"),
                             **({k: g["m"][k] for k in ("ptat", "ctat", "na", "nb", "isup")} if "m" in g else {"reason": g.get("reason")})}
                         for c, g in sorted(bad.items())},
+            "ungraded": {c: {"status": g["status"], "reason": g.get("reason")} for c, g in sorted(unbad.items())},
             "points": {c: graded_point(g) for c, g in sorted(pts.items())},
             "fleet": {k: remote.get(k) for k in ("job_id", "instance_type", "lifecycle", "runner_klt_version", "client_klt_version", "elapsed_seconds")},
             "ngspice_engine_version": ent["report"]["environment"].get("engine_version"),
@@ -661,16 +670,18 @@ def cmd_record(args):
             six[f"{scen}:{cid}"] = vd
 
     # ---- every failure anywhere has the non-physical signature, and passes somewhere else?
-    all_fail = []
+    all_fail, ungraded_corners = [], []
     for combo, ent in res.items():
         for cid, g in ent["points"].items():
-            if g["status"] != "pass":
+            if g["status"] not in ("pass", "fail"):
+                ungraded_corners.append({"combo": combo, "corner": cid, "status": g["status"], "reason": g.get("reason")})
+            elif g["status"] == "fail":
                 other = [v for v in VARIANTS if f"{ent['scenario']}__{v}" != combo
                          and res[f"{ent['scenario']}__{v}"]["points"].get(cid, {}).get("status") == "pass"]
                 all_fail.append({"combo": combo, "corner": cid, "status": g["status"], "nonphysical": nonphysical(g.get("m")), "passes_in": other})
     sig_all = all(f["nonphysical"] for f in all_fail if f["status"] == "fail")
-    n_graded_fail = sum(f["status"] == "fail" for f in all_fail)
-    n_ungraded = len(all_fail) - n_graded_fail
+    n_graded_fail = len(all_fail)
+    n_ungraded = len(ungraded_corners)
     # A run whose every unit was refused stages no bytes: record it with null artifact
     # links rather than tripping the store's fail-closed empty-manifest refusal (the
     # convention run_glitch_campaign.py uses for a class with nothing graded).
@@ -681,10 +692,11 @@ def cmd_record(args):
         "git": git, "klt": klt_client, "backend": meta["klt_sim_backend_env"], "run_id": args.run_id,
         "windows": WINDOWS, "variants": {k: {"options": v[0], "tramp_s": v[1]} for k, v in VARIANTS.items()},
         "summary": summary, "stability": stab, "six_points": six, "all_failures": all_fail,
+        "ungraded_corners": ungraded_corners,
         "all_failures_nonphysical_signature": sig_all, "n_graded_failures": n_graded_fail, "n_ungraded_corners": n_ungraded,
         "matrix_context": ctx, "repeats_across_combos": repeats,
         "repeats_cross_scenario": {c: cs for c, cs in repeats.items() if len({x.split("__")[0] for x in cs}) > 1},
-        "not_run_combos": not_run, "acceptance": "partial" if not_run else "complete",
+        "not_run_combos": not_run, "acceptance": acceptance(not_run, n_ungraded),
         "caveats": [base_caveat(res)], "resumes": meta.get("resumes", []),
         "supersedes": args.supersedes,
         "author": cr.default_author(),
@@ -714,7 +726,8 @@ def cmd_record(args):
          *prov_lines,
          f"- **Repo state**: `{git['sha']}` on `{git['branch']}` (working tree {'DIRTY' if git['dirty'] else 'clean'} at run time)"
          + "".join(f"; resumed {r['started_utc']} at `{r['git']['sha']}` (working tree {'DIRTY' if r['git']['dirty'] else 'clean'})" for r in meta.get("resumes", [])),
-         f"- **Coverage**: {10 - len(not_run)} of 10 (scenario, variant) combos ran" + (f"; NOT-RUN (no collected result: refused, or launched and not collected): {', '.join(not_run)}. This record is PARTIAL and does not by itself complete issue #86" if not_run else ""),
+         f"- **Coverage**: {10 - len(not_run)} of 10 (scenario, variant) combos ran" + (f"; NOT-RUN (no collected result: refused, or launched and not collected): {', '.join(not_run)}. This record is PARTIAL and does not by itself complete issue #86" if not_run else "")
+         + (f"; {n_ungraded} corner(s) have no usable waveform (ungraded), so the measurements are incomplete and this record is PARTIAL" if n_ungraded else ""),
          "- **Corner matrix run**: process tt, ss, ff, sf, fs x -40/27/125 C x 2.97/3.30/3.63 V = 45 points per (scenario, variant); a combo with no collected result is listed as NOT-RUN below, never substituted locally",
          "- **Statistical convention**: N/A (corner-matrix check)",
          "", "## Variants", "",
@@ -723,7 +736,7 @@ def cmd_record(args):
         L.append(f"| `{k}` | `{v[0]}` | {v[1]*1e6:g} us |")
     L += ["", "`base` is the deck of the `ee63b45` records re-expressed for `klt sim` (the supply is a behavioural source equal to the original PWL ramp scaled by klt's swept `VSET`; this is a different realisation of the same circuit, so a changed failing set under `base` is itself a solver-sensitivity datum, not a reproduction).", "",
           "Caveat: " + base_caveat(res) + ".", "",
-          "## Full-matrix outcome per (scenario, variant)", "", "| combo | result | failing points (PVT corner: ptat / isup / signature) |", "|---|---|---|"]
+          "## Full-matrix outcome per (scenario, variant)", "", "| combo | result | graded failing points (PVT corner: ptat / isup / signature); ungraded corners (no usable waveform) listed after `ungraded:` |", "|---|---|---|"]
     for combo, s in summary.items():
         if s["status"] == "NOT-RUN":
             why = s["refusal"].get("code") or str(s["refusal"].get("message", "no report")).replace("|", "/")[:200]
@@ -732,6 +745,8 @@ def cmd_record(args):
             f = "; ".join((f"`{c}`: {d.get('ptat', float('nan')):.3g} V / {d.get('isup', float('nan')):.3g} A / "
                            f"{'non-physical' if d['nonphysical'] else 'physical-but-out-of-window'}")
                           if "ptat" in d else f"`{c}`: {d['status']} -- {d.get('reason')}" for c, d in s["failing"].items()) or "none"
+            if s["ungraded"]:
+                f += "; ungraded: " + ", ".join(f"`{c}`" for c in s["ungraded"])
             L.append(f"| {combo} | {s['n_pass']}/{s['n_points']} PASS | {f} |")
     L += ["", "Fleet jobs (`environment.remote`): " + ", ".join(f"{c}={s['fleet']['job_id']}" for c, s in summary.items() if s["status"] == "ran"), "",
           "## Physical-branch stability (all 45 points, passing variants only)", ""]

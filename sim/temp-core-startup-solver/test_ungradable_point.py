@@ -117,5 +117,13 @@ class UngradedVerdictTest(unittest.TestCase):
         self.assertTrue(sc["all_failures_nonphysical"])
 
 
+class AcceptanceTest(unittest.TestCase):
+    def test_missing_grades_keep_acceptance_partial(self):
+        """Review of #687: a returned report with ungraded corners is still an incomplete measurement."""
+        self.assertEqual(rss.acceptance([], 13), "partial")
+        self.assertEqual(rss.acceptance(["en-delayed__trtol7"], 0), "partial")
+        self.assertEqual(rss.acceptance([], 0), "complete")
+
+
 if __name__ == "__main__":
     unittest.main()

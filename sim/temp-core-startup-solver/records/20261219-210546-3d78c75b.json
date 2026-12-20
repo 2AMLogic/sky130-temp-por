@@ -316,7 +316,8 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 43
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {}
     },
     "en-high__trtol7": {
       "status": "ran",
@@ -528,7 +529,8 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 84
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {}
     },
     "en-high__reltol2e-4": {
       "status": "ran",
@@ -792,7 +794,8 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 48
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {}
     },
     "en-high__ramp1u": {
       "status": "ran",
@@ -1003,7 +1006,8 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 43
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {}
     },
     "en-high__ramp2m": {
       "status": "ran",
@@ -1200,7 +1204,8 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 55
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {}
     },
     "en-delayed__base": {
       "status": "ran",
@@ -1478,7 +1483,8 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 46
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {}
     },
     "en-delayed__trtol7": {
       "status": "NOT-RUN",
@@ -1492,24 +1498,6 @@
       "n_points": 45,
       "n_pass": 20,
       "failing": {
-        "ff_125c_3.63v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2047347560 bytes)"
-        },
-        "fs_125c_2.97v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3100230264 bytes)"
-        },
-        "fs_125c_3.30v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2769394891 bytes)"
-        },
         "fs_27c_2.97v": {
           "status": "fail",
           "nonphysical": true,
@@ -1550,24 +1538,6 @@
           "nb": 0.4411404992301253,
           "isup": -0.001167980720184519
         },
-        "sf_125c_2.97v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3237986088 bytes)"
-        },
-        "sf_125c_3.30v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 1944802244 bytes)"
-        },
-        "sf_125c_3.63v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2860133733 bytes)"
-        },
         "sf_27c_2.97v": {
           "status": "fail",
           "nonphysical": true,
@@ -1580,12 +1550,6 @@
           "na": 0.3250799347389049,
           "nb": 0.2536349129139636,
           "isup": -0.001677393992719409
-        },
-        "sf_27c_3.30v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 1623874366 bytes)"
         },
         "sf_27c_3.63v": {
           "status": "fail",
@@ -1627,18 +1591,6 @@
           "nb": 5.22569138903626,
           "isup": -0.005952799605301538
         },
-        "ss_125c_2.97v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3085790707 bytes)"
-        },
-        "ss_125c_3.30v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3123292139 bytes)"
-        },
         "ss_125c_3.63v": {
           "status": "fail",
           "nonphysical": true,
@@ -1668,12 +1620,6 @@
           "nb": 0.2589252625467965,
           "isup": -0.001597483429485575
         },
-        "ss_27c_3.63v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2169912409 bytes)"
-        },
         "tt_-40c_3.30v": {
           "status": "fail",
           "nonphysical": true,
@@ -1685,24 +1631,6 @@
           "na": 0.7824688454211637,
           "nb": 0.7824682079631142,
           "isup": 5.725251667582434e-06
-        },
-        "tt_125c_2.97v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3175479697 bytes)"
-        },
-        "tt_125c_3.30v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3188465295 bytes)"
-        },
-        "tt_125c_3.63v": {
-          "status": "nonconverged",
-          "nonphysical": null,
-          "fails": null,
-          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3240346354 bytes)"
         },
         "tt_27c_3.30v": {
           "status": "fail",
@@ -1927,7 +1855,61 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 1667
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {
+        "ff_125c_3.63v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2047347560 bytes)"
+        },
+        "fs_125c_2.97v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3100230264 bytes)"
+        },
+        "fs_125c_3.30v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2769394891 bytes)"
+        },
+        "sf_125c_2.97v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3237986088 bytes)"
+        },
+        "sf_125c_3.30v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 1944802244 bytes)"
+        },
+        "sf_125c_3.63v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2860133733 bytes)"
+        },
+        "sf_27c_3.30v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 1623874366 bytes)"
+        },
+        "ss_125c_2.97v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3085790707 bytes)"
+        },
+        "ss_125c_3.30v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3123292139 bytes)"
+        },
+        "ss_27c_3.63v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2169912409 bytes)"
+        },
+        "tt_125c_2.97v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3175479697 bytes)"
+        },
+        "tt_125c_3.30v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3188465295 bytes)"
+        },
+        "tt_125c_3.63v": {
+          "status": "nonconverged",
+          "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3240346354 bytes)"
+        }
+      }
     },
     "en-delayed__ramp1u": {
       "status": "ran",
@@ -2166,7 +2148,8 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 43
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {}
     },
     "en-delayed__ramp2m": {
       "status": "ran",
@@ -2418,7 +2401,8 @@
         "client_klt_version": "0.10.8.dev155+gf99d271725ce",
         "elapsed_seconds": 52
       },
-      "ngspice_engine_version": "47"
+      "ngspice_engine_version": "47",
+      "ungraded": {}
     }
   },
   "stability": {
@@ -3107,17 +3091,6 @@
     },
     {
       "combo": "en-delayed__reltol2e-4",
-      "corner": "tt_125c_2.97v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
       "corner": "tt_-40c_3.30v",
       "status": "fail",
       "nonphysical": true,
@@ -3140,31 +3113,9 @@
     },
     {
       "combo": "en-delayed__reltol2e-4",
-      "corner": "tt_125c_3.30v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
       "corner": "tt_27c_3.63v",
       "status": "fail",
       "nonphysical": true,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
-      "corner": "tt_125c_3.63v",
-      "status": "nonconverged",
-      "nonphysical": null,
       "passes_in": [
         "base",
         "ramp1u",
@@ -3184,31 +3135,9 @@
     },
     {
       "combo": "en-delayed__reltol2e-4",
-      "corner": "ss_125c_2.97v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
       "corner": "ss_27c_3.30v",
       "status": "fail",
       "nonphysical": true,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
-      "corner": "ss_125c_3.30v",
-      "status": "nonconverged",
-      "nonphysical": null,
       "passes_in": [
         "base",
         "ramp1u",
@@ -3226,17 +3155,6 @@
     },
     {
       "combo": "en-delayed__reltol2e-4",
-      "corner": "ss_27c_3.63v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
       "corner": "ss_125c_3.63v",
       "status": "fail",
       "nonphysical": true,
@@ -3247,52 +3165,11 @@
     },
     {
       "combo": "en-delayed__reltol2e-4",
-      "corner": "ff_125c_3.63v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
       "corner": "sf_27c_2.97v",
       "status": "fail",
       "nonphysical": true,
       "passes_in": [
         "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
-      "corner": "sf_125c_2.97v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
-      "corner": "sf_27c_3.30v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "base",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
-      "corner": "sf_125c_3.30v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
         "ramp1u",
         "ramp2m"
       ]
@@ -3321,41 +3198,9 @@
     },
     {
       "combo": "en-delayed__reltol2e-4",
-      "corner": "sf_125c_3.63v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "base",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
       "corner": "fs_27c_2.97v",
       "status": "fail",
       "nonphysical": true,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
-      "corner": "fs_125c_2.97v",
-      "status": "nonconverged",
-      "nonphysical": null,
-      "passes_in": [
-        "base",
-        "ramp1u",
-        "ramp2m"
-      ]
-    },
-    {
-      "combo": "en-delayed__reltol2e-4",
-      "corner": "fs_125c_3.30v",
-      "status": "nonconverged",
-      "nonphysical": null,
       "passes_in": [
         "base",
         "ramp1u",
@@ -3442,6 +3287,86 @@
         "base",
         "ramp1u"
       ]
+    }
+  ],
+  "ungraded_corners": [
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "ff_125c_3.63v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2047347560 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "fs_125c_2.97v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3100230264 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "fs_125c_3.30v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2769394891 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "sf_125c_2.97v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3237986088 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "sf_125c_3.30v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 1944802244 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "sf_125c_3.63v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2860133733 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "sf_27c_3.30v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 1623874366 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "ss_125c_2.97v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3085790707 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "ss_125c_3.30v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3123292139 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "ss_27c_3.63v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 2169912409 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "tt_125c_2.97v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3175479697 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "tt_125c_3.30v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3188465295 bytes)"
+    },
+    {
+      "combo": "en-delayed__reltol2e-4",
+      "corner": "tt_125c_3.63v",
+      "status": "nonconverged",
+      "reason": "waveform unreadable: no waveform artifact (klt status pass, raw 3240346354 bytes)"
     }
   ],
   "all_failures_nonphysical_signature": true,

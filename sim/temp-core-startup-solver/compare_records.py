@@ -163,16 +163,19 @@ def compare(old, new, log_text, old_snapshot, new_snapshot, new_log_text=None):
     """The whole comparison.  `log_text(combo, corner)` / `new_log_text` are each side's corner log text or None."""
     shared = sorted(p.name for p in old_snapshot.glob("*.spice") if (new_snapshot / p.name).is_file())
     decks = {name: deck_identity(old_snapshot / name, new_snapshot / name) for name in shared}
+    rows = {f"{s}__{v}": combo_row(old["json"], new["json"], f"{s}__{v}", log_text, new_log_text) for s in rss.SCENARIOS for v in rss.VARIANTS}
+    # every combo that ran on BOTH sides needs its own deck compared; a combo that ran on one side only has nothing to compare
+    missing_decks = sorted(f"{combo}.spice" for combo, r in rows.items()
+                           if r["old"] == "ran" and r["new"] == "ran" and f"{combo}.spice" not in decks)
     # the active testbench (stimulus, options, instances) is an input: any differing non-comment deck line breaks equivalence
     stimulus_same = all(not d["noncomment_diff_lines"] for d in decks.values())
     equivalent = (old["json"]["windows"] == new["json"]["windows"] and old["json"]["variants"] == new["json"]["variants"]
-                  and bool(decks) and stimulus_same)
-    rows = {f"{s}__{v}": combo_row(old["json"], new["json"], f"{s}__{v}", log_text, new_log_text) for s in rss.SCENARIOS for v in rss.VARIANTS}
+                  and bool(decks) and stimulus_same and not missing_decks)
     six = {f"{scen}:{cid}": {"old": old["json"]["six_points"].get(f"{scen}:{cid}", {}).get("verdict"),
                              "new": new["json"]["six_points"].get(f"{scen}:{cid}", {}).get("verdict")}
            for scen, cids in rss.SIX.items() for cid in cids}
-    return {"old": old, "new": new, "inputs_equivalent": equivalent, "stimulus_same": stimulus_same, "decks": decks, "rows": rows, "six": six,
-            "dut_identical": bool(decks) and all(d["dut_identical"] for d in decks.values()),
+    return {"old": old, "new": new, "inputs_equivalent": equivalent, "stimulus_same": stimulus_same, "decks": decks, "missing_decks": missing_decks, "rows": rows, "six": six,
+            "dut_identical": bool(decks) and not missing_decks and all(d["dut_identical"] for d in decks.values()),
             "changes": [dict(combo=c, **ch) for c, r in rows.items() for ch in r["changes"]],
             "six_changed": [k for k, v in six.items() if v["old"] != v["new"]]}
 
@@ -201,6 +204,8 @@ def render(c):
          f"- inputs equivalent (windows, variants, active testbench lines of every shared deck): **{c['inputs_equivalent']}**",
          (f"- DUT subcircuits byte-identical in {sum(d['dut_identical'] for d in c['decks'].values())}/{len(c['decks'])} shared snapshot decks: "
           f"**{c['dut_identical']}**{deck_notes}"),
+         *([f"- **missing deck evidence** for combos that ran on both sides (no snapshot deck in one or both records): {', '.join(c['missing_decks'])}"]
+           if c["missing_decks"] else []),
          "", "| combo | predecessor | successor | pass->fail | fail->pass | max abs(old-new) PTAT / CTAT / ISUP over points passing in both |",
          "|---|---|---|---|---|---|"]
     for combo, r in c["rows"].items():

@@ -186,6 +186,37 @@ class CompareTest(unittest.TestCase):
         old = record("ran", windows={**rss.WINDOWS, "ptat": [0.3, 2.7]})
         self.assertFalse(self.pair(old, NEW, deck, deck)["inputs_equivalent"])
 
+    def test_a_combo_that_ran_on_both_sides_needs_its_own_deck(self):
+        """Review of #687: another combo's deck cannot stand in for a combo with none."""
+        deck = rss.build_netlist("en-high", "base")
+        both = record("ran", n_pass=3, points=NEW["json"]["summary"][COMBO]["points"])
+        other = "en-delayed__trtol7"  # NOT-RUN on both sides: its deck alone must not establish equivalence
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a", Path(tmp) / "b"
+            a.mkdir()
+            b.mkdir()
+            (a / f"{other}.spice").write_text(deck)
+            (b / f"{other}.spice").write_text(deck)
+            c = cr.compare(both, both, logs, a, b)
+        self.assertEqual(c["missing_decks"], [f"{COMBO}.spice"])
+        self.assertFalse(c["inputs_equivalent"] or c["dut_identical"])
+        self.assertIn(f"missing deck evidence** for combos that ran on both sides (no snapshot deck in one or both records): {COMBO}.spice",
+                      "\n".join(cr.render(c)))
+
+    def test_one_sided_coverage_needs_no_deck(self):
+        deck = rss.build_netlist("en-high", "base")
+        one_sided = record("ran", n_pass=3, points=NEW["json"]["summary"][COMBO]["points"])
+        absent = record("none")
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a", Path(tmp) / "b"
+            a.mkdir()
+            b.mkdir()
+            (a / "en-delayed__base.spice").write_text(deck)
+            (b / "en-delayed__base.spice").write_text(deck)
+            c = cr.compare(absent, one_sided, logs, a, b)
+        self.assertEqual(c["missing_decks"], [])
+        self.assertTrue(c["inputs_equivalent"])
+
 
 if __name__ == "__main__":
     unittest.main()
