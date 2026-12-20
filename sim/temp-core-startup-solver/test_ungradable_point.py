@@ -26,6 +26,7 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1212,17 +1213,81 @@ class TargetedCornerRecordTest(unittest.TestCase):
         self.assertNotIn("omitted entirely", md)
         self.assertEqual((rec["n_ungraded_corners"], rec["acceptance"], rec["reuse"]), (44, "partial", None))
 
-    def test_a_targeted_deck_that_differs_from_the_reused_one_refuses_before_anything_is_written(self):
-        run = self._corner_run("pass")
+    def _refuses_untouched(self, run):
         before = sorted(p.name for p in (self.exp / "records").glob("*.json"))
-        real = rss.build_netlist
-
-        def drifted(scen, var, dut):
-            text = real(scen, var, dut)
-            return text.replace(".param tramp=0.0001", ".param tramp=0.0002") if (scen, var) == ("en-delayed", "trtol7") else text
-        with mock.patch.object(rss, "build_netlist", side_effect=drifted), self.assertRaises(SystemExit):
+        snaps = sorted(p.name for p in (self.exp / "netlist-snapshots").iterdir())
+        with self.assertRaises(SystemExit):
             self._record(run)
         self.assertEqual(sorted(p.name for p in (self.exp / "records").glob("*.json")), before)
+        self.assertEqual(sorted(p.name for p in (self.exp / "netlist-snapshots").iterdir()), snaps)
+
+    def test_a_submitted_deck_that_differs_from_the_reused_one_refuses_even_when_this_checkout_builds_the_old_one(self):
+        run = self._corner_run("pass")
+        nl = run / self.COMBO / "netlist.spice"
+        self.assertIn(".param tramp=0.0001", nl.read_text())
+        nl.write_text(nl.read_text().replace(".param tramp=0.0001", ".param tramp=0.0002"))  # the generator here still builds the old deck
+        self._refuses_untouched(run)
+
+    def test_a_targeted_record_without_the_submitted_deck_refuses(self):
+        run = self._corner_run("pass")
+        (run / self.COMBO / "netlist.spice").unlink()
+        self._refuses_untouched(run)
+
+    def test_a_second_reuse_keeps_naming_the_record_that_collected_each_grade(self):
+        rid, rec, _ = self._rec(self._corner_run("pass"))
+        shutil.rmtree(self.build / "corner-run")
+        time.sleep(1.1)  # a record id is stamped to the second
+        rid2, rec2, md2 = self._rec(self._corner_run("pass"), reuse=rid)
+        s = rec2["summary"][self.COMBO]
+        self.assertEqual({p["reused_from"] for c, p in s["points"].items() if c != TARGET}, {SRC})  # not the successor, which holds one log
+        self.assertNotIn("reused_from", s["points"][TARGET])
+        self.assertEqual(s["reused_points"], {"reused_from": SRC, "n": 44, "corners": self.OTHERS, "collected": [TARGET]})
+        self.assertEqual(rec2["reuse"]["by_origin"][SRC]["point_combos"], {self.COMBO: self.OTHERS})
+        self.assertNotIn(self.COMBO, rec2["reuse"]["by_origin"].get(rid, {}).get("point_combos", {}))
+        self.assertTrue(rec2["reuse"]["decks_identical_to_current_generator"][self.COMBO])
+
+    def test_a_retry_without_a_report_is_not_credited_as_having_run(self):
+        run = self._corner_run("pass")
+        (run / self.COMBO / "report.json").unlink()
+        rid, rec, md = self._rec(run)
+        s = rec["summary"][self.COMBO]
+        src = json.loads((self.exp / "records" / f"{SRC}.json").read_text())["summary"][self.COMBO]
+        self.assertEqual(s["reused_from"], SRC)
+        self.assertNotIn("targeted", s)
+        self.assertEqual(s["fleet"]["job_id"], src["fleet"]["job_id"])  # the predecessor's job, at its own coverage
+        self.assertNotIn("targeted", rec["bounded_waveforms"])
+        self.assertNotIn("ran for this record as a targeted submission", md)
+        self.assertNotIn("targeted: 1 of 45", md)
+
+    def _endpoint_case(self, edit):
+        run = self._corner_run("pass")
+        doc = wave_doc(ptat=1.9)
+        edit(doc)
+        rss.sim_common.write_wave_fixture(run / self.COMBO / f"{TARGET}.json", doc)
+        rid, rec, md = self._rec(run)
+        self.assertEqual(rec["summary"][self.COMBO]["points"][TARGET]["status"], "nonconverged")
+        self.assertEqual(rec["acceptance"], "partial")
+        self.assertTrue((self.exp / "records" / f"{rid}.md").is_file())  # the pair is complete: the twin and the Markdown
+        return rec, md
+
+    def test_a_one_sample_waveform_is_ungraded_and_the_pair_is_written(self):
+        rec, md = self._endpoint_case(lambda d: d.update(points=d["points"][:1]))
+        self.assertIsNone(rec["summary"][self.COMBO]["ungraded"][TARGET]["waveform_end"]["min_dt"])
+        self.assertIn("no timestep: fewer than two rows", md)
+
+    def test_a_waveform_without_a_time_column_is_ungraded_and_the_pair_is_written(self):
+        def no_time(d):
+            d["variables"] = d["variables"][1:]
+            d["points"] = [r[1:] for r in d["points"]]
+        rec, md = self._endpoint_case(no_time)
+        self.assertNotIn("waveform_end", rec["summary"][self.COMBO]["ungraded"][TARGET])
+        self.assertNotIn("ended early", md)
+
+    def test_an_interior_nan_with_a_finite_end_at_tstop_is_not_called_an_early_end(self):
+        rec, md = self._endpoint_case(lambda d: d["points"][5].__setitem__(1, float("nan")))
+        self.assertNotIn("waveform_end", rec["summary"][self.COMBO]["ungraded"][TARGET])
+        self.assertIn("non-finite samples", rec["summary"][self.COMBO]["points"][TARGET]["reason"])
+        self.assertNotIn("ended early", md)
 
 
 if __name__ == "__main__":

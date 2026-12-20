@@ -343,11 +343,14 @@ def cmd_run(args):
             return {"combo": name, "skipped": "usable report exists"}
         # submit_prepared archives an unusable earlier report as attemptN/ instead of
         # overwriting it, so a --resume keeps the refusal that made the resume necessary
+        axes = corner_axes(corners) if corners else None
+        n_sub = len(axes[0]) * len(axes[1]) * len(axes[2]) if axes else len(grid())  # the cross product is what the fleet runs
         res = sim_common.submit_prepared(
             d, build_netlist(s, v, dut),
             build_request("batch", corners=corner_axes(corners) if corners else None,
                           capacity_wait_s=args.wait_for_capacity, waveform_vectors=vectors_for(s, wavevec)),
-            f"{name}: {len(corners) if corners else len(grid())} point{'s' if not corners or len(corners) > 1 else ''} -> batch fleet", name)
+            f"{name}: {n_sub} point{'s' if n_sub != 1 else ''} -> batch fleet"
+            + (f" ({len(corners)} listed; the request is their cross product)" if corners and n_sub != len(corners) else ""), name)
         return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec),
                 **({"corners": this["corners"]} if corners else {})}
 
@@ -490,7 +493,8 @@ def reused_entry(doc, record_id, scen, var):
     record_id = s.get("reused_from") or record_id
     pts = {}
     for cid, gp in s["points"].items():
-        g = {"reused_from": record_id, "klt_status": None, "log": None, "deck": None}
+        # a point its record itself took from an earlier one keeps naming that one: a second reuse never re-attributes it
+        g = {"reused_from": gp.get("reused_from") or record_id, "klt_status": None, "log": None, "deck": None}
         if gp["status"] in ("pass", "fail"):
             m = {k: float(v) for k, v in GRADED_RE.findall(gp["graded"])}
             if set(m) != set(WINDOWS):
@@ -533,6 +537,20 @@ def wave_end(wave):
                      "isup": -wave["i(bvdd)"][-1], "bias_ok": wave["v(bias_ok)"][-1]}}
 
 
+def early_end_of(wave):
+    """`wave_end(wave)` for a waveform that really stopped before tstop, else None: the time axis must be there, finite and
+    non-decreasing, the six graded signals as long as it, and the last sample short of tstop with every signal finite there.
+    A waveform that is ungraded for another reason (a non-finite sample inside it, a missing column) did not end early."""
+    t = wave.get("time")
+    if not t or not all(k in wave and len(wave[k]) == len(t) for k in WAVE_SIGNALS):
+        return None
+    if not all(math.isfinite(x) for x in t) or any(b < a for a, b in zip(t, t[1:])):
+        return None
+    if not t[-1] < TSTOP * 0.999 or not all(math.isfinite(wave[k][-1]) for k in WAVE_SIGNALS):
+        return None
+    return wave_end(wave)
+
+
 def load_results(run_dir, reuse=None):
     """{combo: {'report': dict|None, 'points': {cid: graded}}} -- graded from the retrieved waveforms.
 
@@ -567,8 +585,9 @@ def load_results(run_dir, reuse=None):
                         g = {"status": "nonconverged", "reason": f"waveform unreadable: {err}"}
                     if g["status"] == "nonconverged":  # why the engine stopped travels with the grade, and how the waveform ended
                         g["reason"] += engine_diagnostic(c)
-                        if w and all(k in w and w[k] for k in WAVE_SIGNALS) and all(math.isfinite(w[k][-1]) for k in WAVE_SIGNALS):
-                            g["end"] = wave_end(w)
+                        end = early_end_of(w) if w else None
+                        if end:
+                            g["end"] = end
                     g["klt_status"] = c.get("status")
                     g["log"] = art.get("log")
                     g["deck"] = art.get("deck")
@@ -584,7 +603,7 @@ def load_results(run_dir, reuse=None):
                         continue
                     if src is not None and cid not in asked and cid in src["points"]:
                         ent["points"][cid] = dict(src["points"][cid])
-                        ent.setdefault("reused_points", {})[cid] = src["reused_from"]
+                        ent.setdefault("reused_points", {})[cid] = src["points"][cid]["reused_from"]
                         continue
                     unasked = asked is not None and cid not in asked
                     ent["points"][cid] = {"status": "missing",
@@ -828,14 +847,18 @@ def load_reuse(record_id, dut_info, pin=None):
                          "grades (a record written before this driver committed them)")
     # every combo's grades belong to the record that collected them: this one, or the one its own `reused_from` names
     origins = {c: s.get("reused_from") or record_id for c, s in (doc.get("summary") or {}).items() if s.get("status") == "ran"}
+    # a combo the record collected in part also holds grades it took from an earlier record: each point names its collector
+    point_origins_ = {gp["reused_from"] for s in (doc.get("summary") or {}).values() if s.get("status") == "ran"
+                      for gp in (s.get("points") or {}).values() if gp.get("reused_from")}
+    all_origins = set(origins.values()) | point_origins_
     origin_docs = {record_id: doc}
-    for oid in sorted(set(origins.values()) - {record_id}):
+    for oid in sorted(all_origins - {record_id}):
         origin_docs[oid] = json.loads((SIM_DIR / SLUG / "records" / f"{oid}.json").read_text())
     # grades pooled into a single-pin re-qualification must come from runners on that same pin, and the stamp
     # verdict covers only the jobs that reported one: every job behind a reused grade has to have reported
     if pin is not None:
         want = f"open_pdks {pin['open_pdks_commit']}"
-        for oid in sorted(set(origins.values())):
+        for oid in sorted(all_origins):
             rp = origin_docs[oid].get("pdk") or {}
             jobs, reporting = rp.get("fleet_pdk_jobs"), rp.get("fleet_pdk_reporting")
             if rp.get("fleet_pdk") != want or rp.get("fleet_matches_pin") != "match":
@@ -1069,22 +1092,29 @@ def unbounded_notes(bounded):
     return notes
 
 
-def reused_deck(reuse, combo, deck):
+def reused_deck(reuse, combo, deck, origins=None):
     """The deck a reused combo ran: the reused record's own committed snapshot deck, copied forward unchanged.
 
     `deck` is what the current generator builds for that combo; the two are compared so a generator change
     since that record ran is stated (a comment-only difference is recorded, a live-line difference refuses
     the record: the reused grades would then not be the grades this driver's deck produces).  The deck is the
     one the combo's own origin record committed, which differs from the record named by `--reuse` when that
-    record had itself reused the combo."""
-    origin = (reuse.get("origins") or {}).get(combo, reuse["record"])
-    ran = (SIM_DIR / SLUG / "netlist-snapshots" / origin / f"{combo}.spice").read_text()
-    live = sorted({ln for ln in difflib.unified_diff(ran.splitlines(), deck.splitlines(), lineterm="", n=0)
-                   if ln[:1] in "+-" and not ln.startswith(("+++", "---")) and not ln[1:].startswith("*")})
-    if live:
-        raise SystemExit(f"reused combo {combo}: the current generator builds a deck that differs from the one record "
-                         f"{origin} ran on non-comment lines: {live}")
-    return ran, deck == ran
+    record had itself reused the combo.
+
+    `origins` names every record whose grades of this combo are reused (a combo collected in part can hold grades of
+    several); each one's committed deck is compared, and the deck returned is the first one's."""
+    origins = origins or [(reuse.get("origins") or {}).get(combo, reuse["record"])]
+    ran = []
+    for origin in origins:
+        pth = SIM_DIR / SLUG / "netlist-snapshots" / origin / f"{combo}.spice"
+        text = pth.read_text()  # no committed deck for that combo: nothing is invented
+        live = sorted({ln for ln in difflib.unified_diff(text.splitlines(), deck.splitlines(), lineterm="", n=0)
+                       if ln[:1] in "+-" and not ln.startswith(("+++", "---")) and not ln[1:].startswith("*")})
+        if live:
+            raise SystemExit(f"reused combo {combo}: the deck compared with differs from the one record "
+                             f"{origin} ran on non-comment lines: {live}")
+        ran.append(text)
+    return ran[0], all(deck == t for t in ran)
 
 
 def sampling_block(combo, ent, wavevec):
@@ -1167,8 +1197,21 @@ def cmd_record(args):
     # every reused deck is checked before any snapshot file is published: a refusal must leave no orphan
     # `netlist-snapshots/<rid>/` behind (append-only evidence path).  A combo a targeted submission collected in
     # part is checked too: the grades it reuses were earned on the deck that record committed.
-    reused_decks = {combo: reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts))
-                    for combo, ent in res.items() if reuse and (ent.get("reused_from") or ent.get("reused_points"))}
+    # The deck compared is the one that produced the grades: the generator's for a combo reused whole, and for a combo
+    # collected in part the deck this run actually submitted (a different checkout may build a different one), which must exist.
+    reused_decks = {}
+    for combo, ent in res.items():
+        if not reuse or not (ent.get("reused_from") or ent.get("reused_points")):
+            continue
+        if ent.get("reused_from"):
+            reused_decks[combo] = reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts))
+            continue
+        nl = run_dir / combo / "netlist.spice"
+        if not nl.is_file():
+            raise SystemExit(f"combo {combo} reuses {len(ent['reused_points'])} grade(s) but this run kept no submitted deck "
+                             f"({nl}) to check them against: nothing is written")
+        reused_decks[combo] = reused_deck(reuse, combo, sim_common.scrub(nl.read_text(), run_dir, REPO_ROOT),
+                                          sorted(set(ent["reused_points"].values())))
     snap.mkdir()
     cdir.mkdir(parents=True)
     reused_combos, decks_identical = [], {}
@@ -1226,12 +1269,19 @@ def cmd_record(args):
         if ent.get("reused_from"):
             summary[combo]["reused_from"] = ent["reused_from"]
         asked = requested_corners(run_dir, combo)
-        if asked is not None and asked != set(pts):  # a targeted submission: its request names the corners that ran for this record
+        # a targeted submission: its request names the corners that ran for this record -- unless the whole combo was reused
+        # (no usable report), when nothing of this request ran and the fleet job above is the predecessor's, at its own coverage
+        if asked is not None and asked != set(pts) and not ent.get("reused_from"):
             summary[combo]["targeted"] = {"requested": sorted(asked & set(pts)), "of": len(pts)}
         if ent.get("reused_points"):
             took = ent["reused_points"]
-            summary[combo]["reused_points"] = {"reused_from": next(iter(took.values())), "n": len(took), "corners": sorted(took),
+            by_src = {}
+            for cid_, oid_ in sorted(took.items()):
+                by_src.setdefault(oid_, []).append(cid_)
+            summary[combo]["reused_points"] = {"reused_from": next(iter(by_src)), "n": len(took), "corners": sorted(took),
                                                "collected": sorted(own_points(ent))}
+            if len(by_src) > 1:  # grades of one combo taken from several records, each still named by the record that collected it
+                summary[combo]["reused_points"]["by_origin"] = by_src
         if wavevec.get(combo):
             summary[combo]["waveform_vectors"] = wavevec[combo]
             sampling[combo] = sampling_block(combo, ent, wavevec[combo])
@@ -1294,8 +1344,8 @@ def cmd_record(args):
         # per origin record (the one that collected the grades, which is not always the record `--reuse` named):
         # its manifest, its runner-stamp statement, and how each of its combos' waveforms was exported
         by_origin = {}
-        for combo in [*reused_combos, *partial]:
-            oid = reuse["origins"].get(combo) or partial[combo]["reused_from"]
+        for combo, oid in [*((c, reuse["origins"][c]) for c in reused_combos),
+                           *((c, o) for c, t in partial.items() for o in point_origins(t))]:
             od = reuse["origin_docs"][oid]
             rp = od.get("pdk") or {}
             o = by_origin.setdefault(oid, {
@@ -1305,7 +1355,7 @@ def cmd_record(args):
                 "fleet_pdk_reporting": rp.get("fleet_pdk_reporting"), "fleet_matches_pin": rp.get("fleet_matches_pin"),
                 "waveform_export": {}})
             if combo in partial:
-                o.setdefault("point_combos", {})[combo] = partial[combo]["corners"]  # the combo ran here; these grades are the origin's
+                o.setdefault("point_combos", {})[combo] = point_origins(partial[combo])[oid]  # the combo ran here; these grades are the origin's
             else:
                 o["combos"].append(combo)
             o["waveform_export"][combo] = reused_export(od, combo)
@@ -1437,7 +1487,7 @@ def cmd_record(args):
                 f += "; ungraded: " + ", ".join(f"`{c}` ({d['status']}: {str(d['reason']).replace('|', '/')})" for c, d in s["ungraded"].items())
             tag = (f"; grades reused from `{s['reused_from']}`" if s.get("reused_from") else "")
             if s.get("reused_points"):
-                tag += (f"; {s['reused_points']['n']} grades reused from `{s['reused_points']['reused_from']}` "
+                tag += (f"; {s['reused_points']['n']} grades reused from {took_text(s['reused_points'])} "
                         f"(targeted submission of {len(s['targeted']['requested'])} corner(s))")
             tag += "; bounded waveform artifact" if s.get("waveform_vectors") else ""
             L.append(f"| {combo} | {s['n_pass']}/{s['n_points']} PASS{tag} | {f} |")
@@ -1539,6 +1589,15 @@ def trace_links(bounded, combos):
             "are in the same store, under the same manifest" + none + notes)
 
 
+def point_origins(took):
+    """`{record: [corners]}` for the grades a targeted submission took: one record when they share one, else each record's own."""
+    return took.get("by_origin") or {took["reused_from"]: took["corners"]}
+
+
+def took_text(took):
+    return ", ".join(f"`{o}`" for o in point_origins(took))
+
+
 def origin_combos(origin):
     """An origin record's reused combos for the PDK line: those reused whole by name, and those a targeted submission
     collected in part by name with how many of that combo's grades are the origin's."""
@@ -1552,7 +1611,7 @@ def targeted_clause(combo, s):
     head = (f"`{combo}` ran for this record as a targeted submission of {len(req)} corner(s) of its {s['targeted']['of']} "
             f"({', '.join(f'`{c}`' for c in req)}); of its other {s['targeted']['of'] - len(req)} corner(s)")
     took = s.get("reused_points")
-    return f"{head}, {took['n']} grade(s) are reused unchanged from `{took['reused_from']}`" if took else f"{head}, none is reused"
+    return f"{head}, {took['n']} grade(s) are reused unchanged from {took_text(took)}" if took else f"{head}, none is reused"
 
 
 def job_of(summary, combo):
@@ -1626,11 +1685,13 @@ def sampling_lines(bounded, reuse_block):
         if took:
             L += [f"- a targeted submission: this run requested {len(took['collected'])} of the {len(took['corners']) + len(took['collected'])} corners "
                   f"({', '.join(f'`{c}`' for c in took['collected'])}); its other {took['n']} grade(s) are reused unchanged from "
-                  f"`{took['reused_from']}` and are neither collected nor traced here (see Coverage)", ""]
+                  f"{took_text(took)} and are neither collected nor traced here (see Coverage)", ""]
         for cid, end in sorted((bounded.get("early_end") or {}).get(combo, {}).items()):
             last = end["last"]
-            L += [f"- `{cid}` ended early: its waveform stops at {end['t_end']:.6g} s of {TSTOP:.6g} s ({end['n_rows']} rows, smallest timestep "
-                  f"{end['min_dt']:.3g} s at {end['min_dt_at']:.6g} s); last sample ptat {last['ptat']:.6g} V, ctat {last['ctat']:.6g} V, "
+            dt_note = (f"smallest timestep {end['min_dt']:.3g} s at {end['min_dt_at']:.6g} s" if end.get("min_dt") is not None
+                       else "no timestep: fewer than two rows")
+            L += [f"- `{cid}` ended early: its waveform stops at {end['t_end']:.6g} s of {TSTOP:.6g} s ({end['n_rows']} rows, "
+                  f"{dt_note}); last sample ptat {last['ptat']:.6g} V, ctat {last['ctat']:.6g} V, "
                   f"na {last['na']:.6g} V, nb {last['nb']:.6g} V, isup {last['isup']:.6g} A, bias_ok {last['bias_ok']:.6g} V; "
                   "ungraded, and no trace is staged for it", ""]
         L += [
