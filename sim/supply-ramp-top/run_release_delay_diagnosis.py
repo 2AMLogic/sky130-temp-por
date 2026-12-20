@@ -591,8 +591,10 @@ def identity_problems(case: dict, man: dict, meta: dict) -> list[str]:
         want["engine version"] = (wo.get("engine_version"), d["engines"][case["engine"]]["engine_version"])
         want.pop("engine binary_sha256")  # the worker reports a banner, not a binary hash
         want["worker simulator banner"] = (wo.get("version_banner"), wo.get("version_banner"))
-        if not ((case.get("fleet") or {}).get("job_id")):
-            want["fleet job_id"] = (None, "x")
+        # the job id the report carries must be the one the submission assigned to THIS case's batch member (two cases can share a
+        # deck digest and PVT, so the corner/deck checks cannot tell them apart); a missing id on either side is a mismatch
+        member = next((r.get("batch_member") or {} for r in (meta.get("run_results") or []) if r.get("id") == case["id"]), {})
+        want["fleet job_id"] = ((case.get("fleet") or {}).get("job_id"), member.get("job_id"))
     out = []
     if case.get("klt_status") is None:
         out.append("report status: not observed")
@@ -673,7 +675,11 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         return (c.get("check") or {}).get("release_delay_s") if c else None
 
     def wave(c):
-        return c.get("_wave") if c else None
+        # a waveform from a cell whose identity is unverified is raw evidence only, never a comparison input
+        return c.get("_wave") if c and not c.get("identity_problems") else None
+
+    def unverified(*cs):
+        return sorted({p for c in cs if c for p in (c.get("identity_problems") or [])})
 
     ratio = succ["release_delay_s"] / pred["release_delay_s"]
     out = {"reproduce_rel_tol": tol, "band": band,
@@ -703,6 +709,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         out["pdk_effect"][eng] = {"rel_new_over_old": rel(b["release_delay_s"], a["release_delay_s"]),
                                   "ratio_new_over_old": mult(b["release_delay_s"], a["release_delay_s"]),
                                   "waveform": waveform_identity(wave(ca), wave(cb)) if (wave(ca) and wave(cb)) else None,
+                                  "identity_problems": unverified(ca, cb),
                                   "waveform_order": [a["case"], b["case"]]}
     out["engine_effect"] = {}
     for pdk in d["pdks"]:
@@ -715,8 +722,11 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             r, o = by.get(cid), by.get(case_id("reproduce", pdk, eng, "base"))
             if r is None:
                 continue
-            out["repeat"][f"{pdk}__{eng}"] = {"case": cid, "first_run": o["id"] if o else None, "measured": delay(r) is not None,
-                                             "release_delay_s": delay(r), "rel_vs_first_run": rel(delay(r), delay(o)), "ratio_vs_first_run": mult(delay(r), delay(o)),
+            bad = unverified(r, o)  # either run under another identity than submitted: the pair is not a repeat of the same inputs
+            dr, do = (None, None) if bad else (delay(r), delay(o))
+            out["repeat"][f"{pdk}__{eng}"] = {"case": cid, "first_run": o["id"] if o else None, "measured": dr is not None,
+                                             "identity_problems": bad, "raw_release_delay_s": delay(r),
+                                             "release_delay_s": dr, "rel_vs_first_run": rel(dr, do), "ratio_vs_first_run": mult(dr, do),
                                              "waveform": waveform_identity(wave(r), wave(o)) if (wave(r) and wave(o)) else None,
                                              "waveform_order": [cid, o["id"]]}
     sol = {}
@@ -726,8 +736,11 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             cid = case_id("reproduce" if v == "base" else "solver", d["matrix"]["solver_pdk"], eng, v)
             c = by.get(cid)
             ck = (c or {}).get("check") or {}
-            rows[v] = {"case": cid, "measured": "resetn" in ck, "release_delay_s": ck.get("release_delay_s"),
-                       "t_release_s": ck.get("resetn", {}).get("t_release_s"), "physical": (ck.get("physical") or {}).get("ok"),
+            bad = unverified(c)
+            rows[v] = {"case": cid, "measured": "resetn" in ck and not bad, "identity_problems": bad,
+                       "raw_release_delay_s": ck.get("release_delay_s"),
+                       "release_delay_s": None if bad else ck.get("release_delay_s"),
+                       "t_release_s": None if bad else ck.get("resetn", {}).get("t_release_s"), "physical": (ck.get("physical") or {}).get("ok"),
                        "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
                        "n_release": (ck.get("resetn") or {}).get("n_release"), "n_reassert": (ck.get("resetn") or {}).get("n_reassert"),
                        "n_samples": ck.get("n_samples"), "isup_end_a": (ck.get("physical") or {}).get("isup_end_a"),
@@ -779,7 +792,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         if (sol["ng46"]["variants"][v]["release_delay_s"] and sol["ng47"]["variants"][v]["release_delay_s"]) else None
         for v in d["solver_variants"]}
     a, b = by.get(case_id("reproduce", "new", DIVERGENCE_ENGINES[0], "base")), by.get(case_id("reproduce", "new", DIVERGENCE_ENGINES[1], "base"))
-    if wave(a) and wave(b):
+    if wave(a) and wave(b):  # wave() is None for an identity-unverified cell, so no divergence is claimed from one
         out["engine_divergence"] = {"cases": [a["id"], b["id"]], "labels": list(DIVERGENCE_ENGINES), "pdk": "new",
                                     "time_grid": waveform_identity(wave(a), wave(b)),
                                     "first_node_divergence": first_divergence(wave(a), wave(b), *DIVERGENCE_ENGINES),
@@ -1152,7 +1165,9 @@ def render_md(rec):
     L += ["", "**PDK-pin effect** (new pin over old pin, same engine):"]
     for e, v in sorted(cmp["pdk_effect"].items()):
         wi = v["waveform"] or {}
-        if wi.get("identical"):
+        if v.get("identity_problems"):
+            L.append(f"- ngspice {e[2:]}: UNVERIFIED (identity: {'; '.join(v['identity_problems'])}); no pin comparison is drawn from these cells")
+        elif wi.get("identical"):
             L.append(f"- ngspice {e[2:]}: {xr(v['ratio_new_over_old'], '.9f')} on release_delay_s ({pct(v['rel_new_over_old'])} relative difference); full waveforms BIT-IDENTICAL ({wi['n_nodes']} nodes x {wi['n_samples'][0]} samples, 0 differing values)")
         elif not wi:
             L.append(f"- ngspice {e[2:]}: {xr(v['ratio_new_over_old'], '.9f')} on release_delay_s ({pct(v['rel_new_over_old'])} relative difference); no graded waveform pair to compare")
@@ -1164,6 +1179,9 @@ def render_md(rec):
     L += ["", "## Repeat agreement (same inputs run twice)", ""]
     for k, v in sorted(cmp["repeat"].items()):
         wi = v["waveform"] or {}
+        if v.get("identity_problems"):
+            L.append(f"- {k.replace('__', ' / ')}: UNVERIFIED (identity: {'; '.join(v['identity_problems'])}); raw second run {ms(v.get('raw_release_delay_s'), '.6f')} ms is kept as evidence but is not compared with the first run")
+            continue
         how = "BIT-IDENTICAL" if wi.get("identical") else "differ" if wi else "not compared (no graded waveform pair)"
         L.append(f"- {k.replace('__', ' / ')}: second run {ms(v['release_delay_s'], '.6f')} ms, {xr(v['ratio_vs_first_run'], '.9f')} the first run ({pct(v['rel_vs_first_run'])} relative difference); waveforms {how}")
     L += ["", "## Solver sensitivity (new pin)", "",
@@ -1172,13 +1190,15 @@ def render_md(rec):
         a, b = cmp["solver"]["ng46"]["variants"][v], cmp["solver"]["ng47"]["variants"][v]
 
         def cell(r):
+            if r.get("identity_problems"):
+                return f"unverified (raw {ms(r.get('raw_release_delay_s'), '.5f')})"
             if not r["measured"]:
                 return "no waveform"
             return f"{ms(r['release_delay_s'], '.5f')}{' (no release)' if r['release_delay_s'] is None else ''}"
 
         def ph(r):
             if not r["measured"]:
-                return "-"
+                return "unverified" if r.get("identity_problems") else "-"
             tag = "ok" if r["physical"] else "NONPHYSICAL"
             return tag + (" (unresolved)" if not r["resolved"] else "") + (" (no release)" if r["release_delay_s"] is None else "")
         L.append(f"| {v} | {cell(a)} | {ph(a)} | {cell(b)} | {ph(b)} | {xr(cmp['solver_ratio_ng47_over_ng46'][v], '.4f')} |")
@@ -1436,9 +1456,10 @@ def cmd_correct(args) -> int:
     pred, succ = rec["records"]["predecessor"], rec["records"]["successor"]
     cmp = compare(man, rec["cases"], pred, succ)
     for sect in ("pdk_effect", "repeat"):  # waveform pairs were compared on the full-resolution waveforms of the superseded record
-        for k, v in cmp[sect].items():
-            v["waveform"] = ((old["comparison"][sect].get(k)) or {}).get("waveform")
-    cmp["engine_divergence"] = old["comparison"].get("engine_divergence")
+        for k, v in cmp[sect].items():  # an identity-unverified pair keeps no carried waveform comparison
+            v["waveform"] = None if v.get("identity_problems") else ((old["comparison"][sect].get(k)) or {}).get("waveform")
+    cmp["engine_divergence"] = (None if any(c.get("identity_problems") for c in rec["cases"] if c["id"] in {case_id("reproduce", "new", e, "base") for e in DIVERGENCE_ENGINES})
+                              else old["comparison"].get("engine_divergence"))
     verdict, basis = attribute(man, cmp)
     bverdict, bbasis = branch_statement(man, cmp)
     record_id = f"{now:%Y%m%d-%H%M%S}-{git_info['sha']}-{SUFFIX}"

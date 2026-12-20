@@ -307,6 +307,8 @@ class ObservedIdentityTest(unittest.TestCase):
             self.meta.setdefault("case_backends", {})[c["id"]] = "batch" if fleet else "local"
             c["pdk_observed"]["backend"] = "batch" if fleet else "local"
             c["fleet"] = {"job_id": "job-" + c["id"]} if fleet else None
+            if fleet:
+                self.meta.setdefault("run_results", []).append({"id": c["id"], "batch_member": {"job_id": "job-" + c["id"]}})
             c["worker_observed"] = None
             if fleet:
                 c["engine_observed"]["binary_sha256"] = "fleet-image-binary"  # the fleet's binary is not a host hash
@@ -440,6 +442,40 @@ class ObservedIdentityTest(unittest.TestCase):
             self.meta["case_inputs"][case["id"]] = {"deck_sha256": "deck-solver__new__ng47__trtol7"}
             self.meta["case_backends"][case["id"]] = "batch"
             return rd.load_case(case, run, self.man, run, False)
+
+    def test_a_job_id_belonging_to_another_batch_member_is_a_mismatch(self):
+        fleet = [c for c in self.cases if c["fleet"]]
+        a, b = fleet[0], fleet[1]
+        self.assertEqual(rd.identity_problems(a, self.man, self.meta), [])
+        a["fleet"] = {"job_id": b["fleet"]["job_id"]}  # same deck/PVT family, the other case's job
+        self.assertTrue(any(p.startswith("fleet job_id: observed") for p in rd.identity_problems(a, self.man, self.meta)))
+        self.meta["run_results"] = []  # no member to match: unverifiable, never a pass
+        self.assertTrue(any(p.startswith("fleet job_id") for p in rd.identity_problems(b, self.man, self.meta)))
+
+    def test_an_unverified_repeat_solver_or_waveform_pair_is_not_compared(self):
+        wf = {"time": [0.0, 1.0], "n": [0.0, 1.0]}
+        for c in self.cases:
+            c["_wave"] = wf
+        by = {c["id"]: c for c in self.cases}
+        rep, first = by["repeat__new__ng47__base"], by["reproduce__new__ng47__base"]
+        sol = by["solver__new__ng47__trtol7"]
+        for c in (rep, sol, first):
+            c["identity_problems"] = ["corner process: observed 'tt', requested 'fs'"]
+        for c in self.cases:
+            c.setdefault("identity_problems", [])
+        cmp = rd.compare(self.man, self.cases, self.pred, self.succ)
+        r = cmp["repeat"]["new__ng47"]
+        self.assertFalse(r["measured"])
+        self.assertIsNone(r["release_delay_s"])
+        self.assertIsNone(r["waveform"])
+        self.assertIsNotNone(r["raw_release_delay_s"])  # the raw observation is kept
+        row = cmp["solver"]["ng47"]["variants"]["trtol7"]
+        self.assertFalse(row["measured"])
+        self.assertIsNone(row["release_delay_s"])
+        self.assertIsNotNone(row["raw_release_delay_s"])
+        self.assertTrue(cmp["pdk_effect"]["ng47"]["identity_problems"])
+        self.assertIsNone(cmp["pdk_effect"]["ng47"]["waveform"])
+        self.assertIsNone(cmp["engine_divergence"])
 
     def test_the_returned_corner_must_be_the_requested_point_and_alone(self):
         import tempfile
