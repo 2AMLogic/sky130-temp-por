@@ -87,6 +87,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import statistics
@@ -568,12 +569,24 @@ def ledger_read(run_id: str) -> list[dict]:
     return out
 
 
+def _envelope_code(message) -> str | None:
+    """The error code of a retained klt error envelope: the whole envelope when the message parses as one, else the *last*
+    ``"code": "..."`` field of its (possibly truncated) text, which klt prints after the message.  A code merely mentioned in
+    prose (``earlier batch_no_capacity ...``) is not a field and is never read."""
+    doc = sim_common._json_document(str(message or ""))
+    if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
+        return _refusal_code(doc["error"])
+    found = re.findall(r'"code"\s*:\s*"([^"\\]+)"', str(message or ""))
+    return found[-1] if found else None
+
+
 def refusal_definitive(refusal: dict) -> bool:
     """Whether a ledger refusal turned the submit away before any job existed.  The stored flag decides; an event written before
-    the flag existed is definitive only when its own evidence (code, or the code in its message) names a pre-launch refusal."""
+    the flag existed is definitive only when its own evidence -- its code, or the code field of the retained envelope -- names a
+    pre-launch refusal.  Ambiguous evidence stays uncertain."""
     if "definitive" in refusal:
         return refusal["definitive"] is True
-    return any(c in REFUSED_BEFORE_LAUNCH for c in [refusal.get("code"), *(c for c in REFUSED_BEFORE_LAUNCH if c in str(refusal.get("message") or ""))])
+    return (refusal.get("code") or _envelope_code(refusal.get("message"))) in REFUSED_BEFORE_LAUNCH
 
 
 def ledger_jobs(run_id: str) -> dict:
@@ -841,6 +854,10 @@ def restore_run(run_id: str, run_dir: Path, man: dict, variant_key: str, pdk=Non
     """``restore_needed`` + ``restore_apply`` (the PDK and the testbench netlist are resolved only when something is to be rebuilt),
     then ``restore_grades``: the stored grade caches and reports of jobs this run directory lacks, and
     ``restore_cost_projections``: the run's committed pilot cost projections."""
+    seen = sorted({e.get("solver_variant") for e in ledger_read(run_id) if e["event"] in (*LAUNCH_EVENTS, "refused")} - {None})
+    if any(v != variant_key for v in seen):
+        raise SystemExit(f"run {run_id}: the launch ledger records solver variant(s) {seen}, not '{variant_key}' -- refusing to restore it under another "
+                         "variant (a retry would submit a different deck under the same run id)")
     plan = restore_needed(run_id, run_dir, man, variant_key)
     if not plan:
         # nothing to rebuild (e.g. only refusals): run.json still comes from the ledger so `run --retry-failed` can continue the run
@@ -2188,7 +2205,7 @@ def build_requalification(src_rec: dict, points: list[dict], requests: list[dict
                      "predecessor_physical": _physical_flag(s), "successor_physical": _physical_flag(p),
                      "predecessor_fail_codes": list((s.get("check") or {}).get("fail_codes") or []),
                      "successor_fail_codes": list((p.get("check") or {}).get("fail_codes") or []),
-                     "predecessor_job_id": _job_ids((src_jobs.get(p["tag"]) or {}).get("job_id")),
+                     "predecessor_job_id": _job_ids(s.get("job_id") if "job" in s else (src_jobs.get(p["tag"]) or {}).get("job_id")),
                      "successor_job_id": _job_ids(p.get("job_id") if "job" in p else (new_jobs.get(p["tag"]) or {}).get("job_id")),
                      "predecessor_runtime_s": s.get("runtime_s"), "successor_runtime_s": p.get("runtime_s"),
                      "predecessor": old, "successor": new,

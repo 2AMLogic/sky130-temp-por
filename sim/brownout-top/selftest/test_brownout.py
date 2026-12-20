@@ -2493,11 +2493,33 @@ class ReviewFixes(unittest.TestCase):
         td = self._ledger_here()
         base = {"tag": "control", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None, "event": "refused"}
         rb.ledger_append("r1", {**base, "job": "control__tt_-40c", "refusal": {"code": None, "message": "{'code': 'batch_submit_failed'}"}})  # no flag, no pre-launch code
-        rb.ledger_append("r1", {**base, "job": "control__tt_27c", "refusal": {"code": None, "message": "error: batch_no_capacity (fleet full)"}})  # code only in the message
+        # the tail of a truncated envelope, as the 24 committed refusals keep it: the code is the envelope's own field
+        rb.ledger_append("r1", {**base, "job": "control__tt_27c", "refusal": {"code": None, "message": 'fleet full (wait budget exhausted)",\n    "code": "batch_no_capacity"\n  }\n}\n'}})
         rb.ledger_append("r1", {**base, "job": "control__ss_27c", "refusal": {"code": "batch_no_capacity", "message": "x"}})
+        # a different code whose prose merely mentions an earlier capacity refusal: ambiguous, never definitive
+        rb.ledger_append("r1", {**base, "job": "control__ff_27c", "refusal": {"code": None, "message": 'lost the response after an earlier batch_no_capacity",\n    "code": "batch_submit_failed"\n  }\n}\n'}})
+        rb.ledger_append("r1", {**base, "job": "control__sf_27c", "refusal": {"code": None, "message": "error: batch_no_capacity (fleet full)"}})  # prose only, no code field
         self.assertEqual({k: s["uncertain"] for k, s in rb.ledger_jobs("r1").items()},
-                         {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": False})
-        self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__tt_-40c"])
+                         {"control/control__tt_-40c": True, "control/control__tt_27c": False, "control/control__ss_27c": False,
+                          "control/control__ff_27c": True, "control/control__sf_27c": True})
+        self.assertEqual(rb.pending_launches("r1", td / "r1"), ["control/control__ff_27c", "control/control__sf_27c", "control/control__tt_-40c"])
+
+    def test_restore_of_a_refusal_only_ledger_keeps_the_launch_variant(self):
+        td = self._ledger_here()
+        rb.ledger_append("r1", {"event": "refused", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": None, "submit_mode": "submit-only", "receipt": None,
+                                "solver_variant": "reltol2e-4-klu", "refusal": {"code": "batch_no_capacity", "definitive": True}})
+        man = rb.sim_common.load_manifest(rb.MANIFEST)
+        quiet = [mock.patch.object(rb, "restore_grades", return_value=[]), mock.patch.object(rb, "restore_cost_projections", return_value=[])]
+        for q in quiet:
+            q.start()
+            self.addCleanup(q.stop)
+        with self.assertRaises(SystemExit) as cm:  # another variant would send a different deck under the same run id
+            rb.restore_run("r1", td / "other", man, "default")
+        self.assertIn("reltol2e-4-klu", str(cm.exception))
+        self.assertFalse((td / "other" / "run.json").exists())
+        res = rb.restore_run("r1", td / "same", man, "reltol2e-4-klu")
+        self.assertEqual((res["run_json"] or {}).get("solver_variant"), "reltol2e-4-klu")
+        self.assertEqual(json.loads((td / "same" / "run.json").read_text())["solver_variant"], "reltol2e-4-klu")
 
     def test_matching_decks_do_not_claim_the_pdk_is_the_only_variable(self):
         ds = {"record": "r", "n_jobs_matched": 1, "n_jobs": 1, "n_requests_matched": 1, "n_requests": 1, "all_match": True, "predecessor_simulation_commit": "c",
@@ -2589,6 +2611,15 @@ class Requalification(unittest.TestCase):
         self.assertIn("| NONPHYSICAL | 1 | 0 | 0 | 0 | 0 | 0 |", md)  # columns follow OUTCOMES: the one NONPHYSICAL point became PASS
         self.assertIn("| FAIL | 0 | 0 | 1 | 0 | 0 | 0 |", md)
         self.assertIn("control/ss_-40c_2.97v", md)
+
+    def test_a_split_request_keeps_each_points_own_predecessor_job(self):
+        def pt(cid, job, jid):
+            return {**self._pt("cube", cid, "PASS", job_id=jid), "job": job}
+        src = {"record_id": "p", "requests": [{"tag": "cube", "job_id": ["j1", "j2"]}],
+               "points": [pt("tt_27c_3.30v", "cube__tt", "j1"), pt("ss_27c_3.30v", "cube__ss", "j2"), pt("ff_27c_3.30v", "cube__ff", None)]}
+        rq = rb.build_requalification(src, src["points"], [{"tag": "cube", "job_id": ["j1", "j2"]}])
+        got = {r["id"]: (r["predecessor_job_id"], r["successor_job_id"]) for r in rq["rows"]}
+        self.assertEqual(got, {"tt_27c_3.30v": ("j1", "j1"), "ss_27c_3.30v": ("j2", "j2"), "ff_27c_3.30v": (None, None)})
 
     def test_broken_joins_refuse(self):
         src = {"record_id": "p", "points": [self._pt("control", "tt_27c_3.30v", "PASS"), self._pt("control", "ss_27c_3.30v", "PASS")]}
