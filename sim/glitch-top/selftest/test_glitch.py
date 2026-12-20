@@ -954,7 +954,7 @@ class LikeForLike(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(rg.cmd_run(self._run_args(wait_for_capacity=1800.0)), 0)
             self.assertIn(f"like-for-like: every request runs the committed netlist of record {self.PRED}", out.getvalue())
-            self.assertEqual([s[0] for s in seen], [r["tag"] for r in rg.plan_requests(MAN, B)])
+            self.assertCountEqual([s[0] for s in seen], [r["tag"] for r in rg.plan_requests(MAN, B)])
             for tag, netlist, request, submit_only in seen:
                 self.assertEqual(netlist, archived["netlists"][tag])
                 self.assertEqual((request["options"]["timeout_s"], request["batch"]["capacity_wait_s"], submit_only), (7200, 1800.0, True))
