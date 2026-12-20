@@ -159,7 +159,9 @@ submitted with decks byte-identical to the campaign's recorded ones. Cite
 `20261220-075729-5ef33d12-correction` and `20261220-080706-5ef33d12-correction` (the last two correct
 the record's timestamps: none of its 15 jobs has a recorded submission time); the record's
 `citation_lineage` lists the two 2026-12-19 corrections, and the 2026-12-20 `080706` correction names the
-four-record citation chain.
+four-record citation chain; the `115118` correction identifies the four `NOT SUBMITTED / no report`
+rows of its collect history as import summaries, whose refusal and cancellation evidence is the split's
+`klt.stderr` and `attemptN/` in the run directory.
 
 `--dut-revision` / `--dut-sha256`: `crosscheck` and `run --retry-failed` bind to the
 DUT the run recorded; a run from before `dut_source` existed declines a revision

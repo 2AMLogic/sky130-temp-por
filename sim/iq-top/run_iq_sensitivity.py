@@ -2112,6 +2112,25 @@ def cmd_assemble(args) -> int:
     for s in sources_all:  # every contributing source, merged or not: its saved inputs, its own recorded hashes and the split's expected ones agree
         _check_split_bytes(s["key"], s["deck"], s["request"], s["hashes"], "the source's own record")
         _check_split_bytes(s["key"], s["deck"], s["request"], expected[s["key"]], "the split's expected inputs")
+    # Every declaration of a split's inputs must agree with every other, in whatever order the sources were given: the
+    # first-seen hash above only picks the one to bind to, so a replacement imported ahead of a partial campaign (or
+    # added to it later) must not displace that campaign's conflicting declaration.
+    declared: dict[str, list[tuple[str, dict]]] = {}
+    def declare(key: str, hashes: dict, whose: str) -> None:
+        if _split_key(key) and hashes:
+            declared.setdefault(key, []).append((whose, hashes))
+    for whose, m in (("the run being continued", existing), ("the predecessor record", (pred.get("provenance") or {}) if pred else None),
+                     *((f"--from-run {r}", rm) for r, rm in zip(args.from_run, runs_meta))):
+        for field in ("hashes", "expected_hashes"):
+            for k, h in ((m or {}).get(field) or {}).items():
+                declare(k, h, f"{whose} ({field})")
+    for s in sources_all:
+        declare(s["key"], s["hashes"], "a source's own record")
+    for k, decls in sorted(declared.items()):
+        clash = [w for w, h in decls[1:] if h != decls[0][1]]
+        if clash:
+            raise SystemExit(f"split {k}: the sources declare different inputs (deck/request hashes): "
+                             f"{decls[0][0]} disagrees with {', '.join(clash)}; a replacement cannot rebind a split's inputs")
     identity = [(m.get("dut_sha256") or (m.get("provenance") or {}).get("dut_sha256"), m.get("manifest_sha256") or (m.get("provenance") or {}).get("manifest_sha256"))
                 for m in ([e for e in (existing, pred) if e] + runs_meta)]
     if len(set(identity)) != 1:

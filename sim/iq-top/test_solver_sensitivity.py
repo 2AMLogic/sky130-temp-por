@@ -1493,6 +1493,24 @@ class AssembledRecovery(unittest.TestCase):
             rs.main(["assemble", "--run-id", "both", "--from-run", str(self.build / "part"), "--from-run", str(sib)])
         self.assertNotIn("klt-sim-other", self.attached)
 
+    def test_conflicting_declarations_of_a_split_are_refused_in_every_import_order(self):
+        self.assertEqual(rs.main(["assemble", "--run-id", "part", "--from-record", str(self.pred_path), "--variant", "baseline"]), 0)
+        part, sib = self.build / "part", self.moved_fs_sibling()
+        rx = "declare different inputs"
+        self.attached.clear()
+        for order in ((part, sib), (sib, part)):  # the partial campaign's expectation must bind whichever comes first
+            with self.assertRaisesRegex(SystemExit, rx if order[0] is sib else f"{rx}|does not reproduce its recorded hashes"):
+                rs.main(["assemble", "--run-id", f"o{order[0].name}", *[a for r in order for a in ("--from-run", str(r))]])
+        self.assertEqual(rs.main(["assemble", "--run-id", "inc", "--from-run", str(part)]), 0)
+        other = json.loads((sib / "run.json").read_text())["hashes"]["trtol7/split-fs"]
+        saved = json.loads((self.build / "inc" / "run.json").read_text())  # a destination that already holds the replacement's hash
+        saved["hashes"]["trtol7/split-fs"] = saved["expected_hashes"]["trtol7/split-fs"] = other
+        (self.build / "inc" / "run.json").write_text(json.dumps(saved))
+        for src in (["--from-run", str(part)], ["--from-record", str(self.pred_path), "--variant", "baseline"]):
+            with self.assertRaisesRegex(SystemExit, rx):  # incremental: the partial campaign's declaration still conflicts
+                rs.main(["assemble", "--add", "--run-id", "inc", *src])
+        self.assertNotIn("klt-sim-other", self.attached)
+
     def test_a_records_uncollected_split_inputs_bind_a_replacement(self):
         rec = json.loads(self.pred_path.read_text())
         prov = rec["provenance"]
@@ -1693,7 +1711,7 @@ class AssembledRecovery(unittest.TestCase):
         with patch.object(rs, "HERE", RECORDS.parent):
             lin = rs.citation_lineage("20261220-051920-5ef33d12-solver-sensitivity", "20261009-191705-df85523")
         for rid in ("20261219-224001-5ef33d12-solver-sensitivity-correction", "20261220-075729-5ef33d12-correction",
-                    "20261220-080706-5ef33d12-correction"):
+                    "20261220-080706-5ef33d12-correction", "20261220-115118-5ef33d12-correction"):
             self.assertIn(rid, lin["corrections"])
         self.assertIn("20261219-224000-5ef33d12-correction", lin["corrections"])
 
