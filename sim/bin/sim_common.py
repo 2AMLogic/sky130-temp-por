@@ -844,9 +844,35 @@ def fleet_pdk_sentence(fleet: dict, evidence_tail: str, *, mid_sentence: bool = 
     coverage = (f" -- {fleet['fleet_pdk_reporting']} of {fleet['fleet_pdk_jobs']} fleet jobs"
                 " reported a stamp"
                 if 0 < fleet["fleet_pdk_reporting"] < fleet["fleet_pdk_jobs"] else "")
+    limit = PIN_COMMIT_LIMIT_RUNNER_HASH if fleet.get("fleet_runner_models_lib_hash_reporting") else PIN_COMMIT_LIMIT
     return (f"{clause}{coverage}{', and ' if coverage else '; '}the verdict is recorded"
             f" as `pdk.fleet_matches_pin`. That comparison is of commits only, so "
-            f"{PIN_COMMIT_LIMIT}; {evidence_tail}.")
+            f"{limit}; {evidence_tail}.")
+
+
+def fleet_models_lib_evidence(fleet: dict) -> str:
+    """The evidence tail of the PDK sentence for a record whose fleet jobs may have reported what the RUNNER
+    loaded: a runner-side hash of the model library (`runner_models_lib_sha256`) and/or klt's runner-vs-client
+    comparison (`models_lib_comparison`).
+
+    Rendered only from what the reports carried: how many jobs gave each, out of how many ran, and the
+    comparison outcome(s) observed.  A job with neither is not described as having hashed or compared
+    anything; with no job reporting either, the honest negative -- the same text the fleet-only grids pass.
+    `fleet_pdk_sentence()` reads the same `fleet_runner_models_lib_hash_reporting` count to narrow its
+    hand-off, so the tail and the limit it follows cannot disagree about what the runners reported.
+    """
+    n, cmp_n = fleet["fleet_models_lib_jobs"], fleet["fleet_models_lib_reporting"]
+    hash_n = fleet.get("fleet_runner_models_lib_hash_reporting", 0)
+    if not cmp_n and not hash_n:
+        return "this record has no evidence on the runner's model library itself"
+    parts = [f"{hash_n} of {n} fleet jobs reported the runner's own hash of the model library it loaded"
+             if hash_n else
+             f"no fleet job reported a runner-side hash of the model library (0 of {n})"]
+    parts.append(f"klt's runner-vs-client library comparison was reported on {cmp_n} of {n} fleet jobs: "
+                 f"`{fleet['fleet_models_lib_comparison']}`"
+                 if cmp_n else
+                 f"klt reported no runner-vs-client library comparison (0 of {n})")
+    return "; ".join(parts) + " (`runner_pdk`, `models_lib_comparison` and `runner_models_lib_sha256` per job in the twin)"
 
 
 PIN_COMMIT_LIMIT = (
@@ -878,6 +904,15 @@ The runner does report a runner-scope hash -- `worker_environment.pdk.stamp_sha2
 open_pdks sources, not of the `sky130.lib.spice` the simulator loaded, so it answers the
 same question as the commit rather than a stronger one.
 """
+
+_CLIENT_ONLY = ("and the only model-library hash a klt report carries (`environment.models_lib_sha256`) "
+                "is client-scope")
+assert _CLIENT_ONLY in PIN_COMMIT_LIMIT, "PIN_COMMIT_LIMIT wording changed"
+PIN_COMMIT_LIMIT_RUNNER_HASH = PIN_COMMIT_LIMIT.replace(
+    _CLIENT_ONLY, "and the report-level hash (`environment.models_lib_sha256`) is client-scope")
+"""`PIN_COMMIT_LIMIT` for a record whose runners reported their own model-library hash: the client-scope sentence
+is narrowed to the report-level hash it describes, so it does not contradict the runner-side evidence in the tail."""
+
 
 
 @functools.lru_cache(maxsize=1)
