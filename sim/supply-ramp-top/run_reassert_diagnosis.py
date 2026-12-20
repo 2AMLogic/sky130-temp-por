@@ -457,13 +457,7 @@ def load_case(case, run_dir, man, corners_dir, write):
     rec["outcome"] = res["verdict"]
     if "resetn" in res:
         rows = rc.compress(w)
-        st = rc.transitions_from_stored(rows, vf)
-        res["stored_trace"] = {
-            "rows": len(rows), "full_samples": len(w["time"]), "n_release": st["n_release"], "n_reassert": st["n_reassert"],
-            "n_runt": st["n_runt"], "premature": st["premature"],
-            "agrees_with_full_resolution": (st["n_release"] == res["resetn"]["n_release"] and st["n_reassert"] == res["resetn"]["n_reassert"]
-                                            and st["n_runt"] == res["resetn"]["n_runt"] and st["premature"] == res["resetn"]["premature"]),
-        }
+        res["stored_trace"] = rc.stored_trace_summary(rows, vf, res)
         rec["timeline"] = timeline(w, vf, res)
         rec["missing_extra_saves"] = [n for n in EXTRA_SAVES if n not in w]
         if write:
