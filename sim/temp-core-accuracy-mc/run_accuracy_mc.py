@@ -350,28 +350,45 @@ def scrubbed_bytes(path: Path, run_dir: Path) -> bytes:
 
 
 def require_one_mc_setting(metas, run_dirs, terms):
-    """Refuse a record whose submissions did not all use one (N, seed): the record states a single N and seed.
+    """Refuse a record whose submissions did not all use one (N, base seed): the record states a single N and seed.
 
-    `metas` maps a deck name to its run.json, `run_dirs` the same names to their directories.  Every
-    submission is read -- the first one and each resume in the metadata, and the `monte_carlo` block of every
-    unit request actually on disk -- so a variant or a resume run with another seed cannot be reported under
-    the baseline's.
+    `metas` maps a deck name to its run.json, `run_dirs` the same names to their directories.  The first
+    submission and each resume in every run.json must agree on (N, base seed).  Each unit request on disk is
+    then checked against what `run` submits for it: N, and the base seed plus the process section's index in
+    PROCS (`one()` in cmd_run), so a request with another N, another base seed or a wrong per-process offset
+    cannot be reported under the record's.
     """
     seen = {}
     for name, meta in metas.items():
         for sub in [meta, *meta.get("resumes", [])]:
             if sub.get("n") is not None or sub.get("seed") is not None:
                 seen.setdefault((sub.get("n"), sub.get("seed")), []).append(f"{name} run.json")
+    base = None
+    if len(seen) > 1:
+        sys.exit("the submissions used different Monte Carlo settings, so one N and seed cannot describe this record: "
+                 + "; ".join(f"N={n} seed={sd} in {', '.join(w[:3])}{' ...' if len(w) > 3 else ''}" for (n, sd), w in seen.items()))
+    if seen:
+        base = next(iter(seen))
+    bad = []
+    for name, meta in metas.items():
         for term, proc in run_units(terms):
             rq = unit_dir(run_dirs[name], term, proc) / "request.json"
             if not rq.is_file():
                 continue
             mc = (json.loads(rq.read_text()).get("monte_carlo") or {})
-            if mc:
-                seen.setdefault((mc.get("n"), mc.get("seed")), []).append(f"{name}/{snapshot_tag(term, proc)} request")
-    if len(seen) > 1:
+            if not mc:
+                continue
+            want = (None, None) if base is None else (base[0], None if base[1] is None else base[1] + (PROCS.index(proc) if proc else 0))
+            got = (mc.get("n"), mc.get("seed"))
+            if base is None:
+                seen.setdefault(got, []).append(f"{name}/{snapshot_tag(term, proc)} request")
+            elif got != want:
+                bad.append(f"N={got[0]} seed={got[1]} in {name}/{snapshot_tag(term, proc)} request (expected N={want[0]} seed={want[1]})")
+    if bad or len(seen) > 1:
         sys.exit("the submissions used different Monte Carlo settings, so one N and seed cannot describe this record: "
-                 + "; ".join(f"N={n} seed={sd} in {', '.join(w[:3])}{' ...' if len(w) > 3 else ''}" for (n, sd), w in seen.items()))
+                 + "; ".join(bad[:4]) + (" ..." if len(bad) > 4 else "") if bad else
+                 "the submissions used different Monte Carlo settings, so one N and seed cannot describe this record: "
+                 + "; ".join(f"N={n} seed={sd} in {', '.join(w[:3])}" for (n, sd), w in seen.items()))
 
 
 def stage_fleet_report(d: Path, cdir: Path, tag: str) -> None:
@@ -1066,8 +1083,20 @@ def render_successor_paragraph(rec, inputs, n_jobs):
         text += (f" Mapping: the superseded record is itself a re-grade of `{old['supersedes']}` (both run id `{old.get('run_id')}`), "
                  f"so this run is the successor of both -- `{old['supersedes']}` -> `{rec['supersedes']}` -> `{rec['record_id']}`.")
     elif old.get("supersedes"):
-        text += (f" The superseded record supersedes `{old['supersedes']}` in turn (run id `{chain.get('run_id') or 'not in the tree'}`), "
-                 f"a different run; this record stands behind `{rec['supersedes']}` only.")
+        crun = chain.get("run_id")
+        rel = (chain.get("job_relation") or {}).get("relation", "unknown")
+        link = f" The superseded record supersedes `{old['supersedes']}` in turn (run id `{crun or 'not in the tree'}`)"
+        if crun and old.get("run_id") and crun != old.get("run_id"):
+            how = ", a different run"
+        elif rel == "disjoint":
+            how = ", a different run: none of the two records' fleet job ids are shared"
+        elif rel == "partial":
+            how = (", the same run id with only some fleet job ids in common (a resume added or replaced jobs), "
+                   "so the two are not established to be a re-grade of the same outputs")
+        else:
+            how = (", but the job-id evidence for that link is incomplete (a record's twin lacks recorded job ids for some unit), "
+                   "so whether it is a re-grade of the same outputs or a different run is not established")
+        text += link + how + f"; this record stands behind `{rec['supersedes']}` only."
     return head + text
 
 

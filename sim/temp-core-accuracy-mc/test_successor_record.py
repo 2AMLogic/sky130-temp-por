@@ -124,6 +124,12 @@ def twin(bench: Path, record_id: str, **fields) -> None:
     write(bench / "sim" / ram.SLUG / "records" / f"{record_id}.json", json.dumps(rec) + "\n")
 
 
+def prod_request(term, proc, n=3, seed=20261010):
+    """The request `run` writes for a unit: base seed plus the process section's index in PROCS (`monte_carlo` absent for nominal)."""
+    return json.dumps(ram.build_request(term, "batch", n, seed + (ram.PROCS.index(proc) if proc else 0),
+                                        ([proc], ram.SUPPLIES) if proc else None)) + "\n"
+
+
 def fleet_jobs(prefix: str, n: int = 2) -> dict:
     """A twin's `fleet` block holding `n` jobs under the `nominal` unit, ids `<prefix>-<i>`."""
     return {"nominal": {"engine_version": "46", "jobs": {f"u{i}": {"job_id": f"{prefix}-{i}"} for i in range(n)}}}
@@ -364,7 +370,7 @@ class RecordDeckSourceTest(_Bench):
         write(self.run / "run.json", json.dumps(run_json({"snapshot_record": OLD})) + "\n")
         for term, proc in ram.run_units(self.TERMS):
             write(ram.unit_dir(self.run, term, proc) / "netlist.spice", deck(term, proc))
-            write(ram.unit_dir(self.run, term, proc) / "request.json", "{}\n")
+            write(ram.unit_dir(self.run, term, proc) / "request.json", prod_request(term, proc))
 
     def records(self):
         return self.b / "sim" / ram.SLUG / "records" / f"{RID}.json", self.b / "sim" / ram.SLUG / "records" / f"{RID}.md"
@@ -516,6 +522,19 @@ class SuccessorParagraphTest(_Bench):
         self.assertIn(f"The superseded record supersedes `{GRAND}` in turn (run id `run-of-grand`), a different run; this record stands behind `{OLD}` only.", text)
         self.assertNotIn("successor of both", text)
 
+    def test_an_unestablished_chain_link_is_not_called_a_different_run(self):
+        b = self.bench()
+        twin(b, GRAND, run_id="same-run")  # no recorded job ids
+        twin(b, OLD, run_id="same-run", supersedes=GRAND)
+        commit(b)
+        old = ram.read_record_twin(b / "sim" / ram.SLUG, OLD)
+        summ = ram.successor_summary(b / "sim" / ram.SLUG, old, "run1", fleet_jobs("new"))
+        self.assertEqual(summ["chain"]["job_relation"]["relation"], "unknown")
+        text = ram.render_successor_paragraph({"record_id": RID, "run_id": "run1", "supersedes": OLD, "superseded": summ}, [], 36)
+        self.assertIn("job-id evidence for that link is incomplete", text)
+        self.assertNotIn(", a different run", text)
+        self.assertNotIn("successor of both", text)
+
     def test_a_legacy_none_predecessor_encoding_reads_as_no_predecessor(self):
         b = self.bench()
         twin(b, OLD, supersedes="(none)")
@@ -631,7 +650,7 @@ class CompareSuccessorTest(_Bench):
             for term, proc in ram.run_units(self.TERMS):
                 u = ram.unit_dir(d, term, proc)
                 write(u / "netlist.spice", deck(term, proc))
-                write(u / "request.json", "{}\n")
+                write(u / "request.json", prod_request(term, proc))
                 rep = nominal_report(job=f"klt-sim-{name}-{term}") if proc is None else report(proc, 3.3, [0, 1], job=f"klt-sim-{name}-{term}-{proc}")
                 write(u / "report.json", json.dumps(rep) + "\n")
 
@@ -712,6 +731,16 @@ class CompareSuccessorTest(_Bench):
         (v / "run.json").write_text(json.dumps(meta) + "\n")
         refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "seed=20262000", "seed=20261010")
         self.assertFalse(self.twins()[0].exists())
+
+    def test_production_requests_with_per_process_offsets_are_accepted_by_record_and_compare(self):
+        seeds = {json.loads((self.b / "build" / "run1" / "mirror" / pr / "request.json").read_text())["monte_carlo"]["seed"] for pr in ram.PROCS}
+        self.assertEqual(seeds, {20261010 + i for i in range(5)})
+        self.assertEqual(self.compare(supersedes=OLD)[0], 0)
+
+    def test_a_wrong_per_process_offset_refuses(self):
+        u = self.b / "build" / "run1" / "mirror" / "ss" / "request.json"
+        u.write_text(prod_request("mirror", "tt"))  # every process section at the base seed
+        refuse(lambda: self.compare(supersedes=OLD), "different Monte Carlo settings", "seed=20261010 in baseline/mirror.ss", "expected N=3 seed=20261011")
 
     def test_a_unit_request_with_another_n_refuses(self):
         u = self.b / "build" / "run1" / "mirror" / "tt" / "request.json"
