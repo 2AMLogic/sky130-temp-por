@@ -1038,13 +1038,14 @@ def cmd_run(args) -> int:
     pdk = cr.resolve_pdk(cr.load_pin())
     git_info = cr.git_state()
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
-    old, replay = replay_of_run(args, man)  # (None, None) unless --replay-record, or a retry of one
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="allow" if args.retry_failed else None)
     try:
-        # one writer per run ID, from work selection through publication: an overlapping retry would otherwise
-        # select the same unusable work and submit a queued rate twice
+        # one writer per run ID, from predecessor resolution through publication: an overlapping retry would otherwise
+        # select the same unusable work and submit a queued rate twice, and a predecessor read before the lock can be
+        # stale by the time the work is selected (run.json may appear in between)
         with sim_common.run_lock(run_dir):
+            old, replay = replay_of_run(args, man)  # (None, None) unless --replay-record, or a retry of one
             return _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now)
     except sim_common.SubmitInFlight as exc:
         raise SystemExit(f"run {run_id} is already being submitted by another command: {exc}")
@@ -1108,7 +1109,7 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
     if replay and not args.retry_failed:
         # bind the run to its predecessor BEFORE either rate is submitted: an interruption after one rate
         # leaves a run.json whose `replay_of` a retry checks (retry selection reads it)
-        (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
+        sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
     if replay:
         results = sim_common.fan_out(
             lambda vr: submit_replay(vr[0], vr[1], by_tag[rate_tag(vr[1])], old["record_id"], run_dir, args.wait_for_capacity),
@@ -1121,7 +1122,7 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
             lambda vr: submit(vr[0], vr[1], heads[vr[0]], man, run_dir, args.wait_for_capacity, axis), work, args.jobs)
     meta["submit_results"] = results
     path = run_dir / ("run.retry.json" if args.retry_failed else "run.json")
-    path.write_text(json.dumps(meta, indent=2) + "\n")
+    sim_common._write_atomic(path, json.dumps(meta, indent=2) + "\n")  # old content or all of the new, never truncated
     print(f"raw outputs: {run_dir}")
     return 0
 
@@ -2025,6 +2026,20 @@ def mc_runner_pdks(reps) -> list[dict | None]:
     return [sim_common.runner_pdk(rep) for rep in reps]
 
 
+def stage_rate_evidence(d: Path, dest: Path, run_dir: Path) -> None:
+    """Stage one request's evidence for the artifact store: its klt report, or -- when klt returned none (a client timeout,
+    a failure ahead of its report) -- the submission receipt and klt's stderr, so the record can publish the unknown
+    execution outcome instead of the store refusing an empty manifest."""
+    if (d / "report.json").is_file():
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "klt-report.json").write_text(scrub((d / "report.json").read_text(), run_dir))
+        return
+    for diag in ("submission.json", "klt.stderr"):
+        if (d / diag).is_file():
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / diag).write_text(scrub((d / diag).read_text(errors="replace"), run_dir))
+
+
 def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
@@ -2205,9 +2220,7 @@ def cmd_record(args) -> int:
             if (d / "netlist.spice").is_file():
                 shutil.copyfile(d / "netlist.spice", snap_dir / f"{variant}_{rate_tag(rate)}.spice")
                 shutil.copyfile(d / "request.json", snap_dir / f"{variant}_{rate_tag(rate)}.request.json")
-            if (d / "report.json").is_file():
-                (corners_dir / rate_tag(rate)).mkdir(parents=True, exist_ok=True)
-                (corners_dir / rate_tag(rate) / "klt-report.json").write_text(scrub((d / "report.json").read_text(), run_dir))
+            stage_rate_evidence(d, corners_dir / rate_tag(rate), run_dir)
         probe_text = ""
         if args.probe_note_file:
             probe_text = Path(args.probe_note_file).read_text().strip()

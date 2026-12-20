@@ -1150,6 +1150,77 @@ class JudgeReview703Round3Test(unittest.TestCase):
                     m.cmd_run(argparse.Namespace(**{**vars(args), "retry_failed": True, "replay_record": None}))  # the lock died with its holder
                 self.assertEqual(len(calls), calls_before + 1)
 
+    def _run_env(self, td, man, fan_out):
+        from contextlib import ExitStack
+        st = ExitStack()
+        for ctx in (mock.patch.object(m, "BUILD", Path(td)), mock.patch.object(m.evidence_store, "preflight_or_exit"),
+                    mock.patch.object(m.sim_common, "load_manifest", return_value=man), mock.patch.object(m.cr, "resolve_pdk", return_value={}),
+                    mock.patch.object(m.cr, "load_pin", return_value={}),
+                    mock.patch.object(m.cr, "git_state", return_value={"sha": "abc", "dirty": False}),
+                    mock.patch.object(m.sim_common, "refuse_unsubmittable"), mock.patch.object(m.sim_common, "fan_out", side_effect=fan_out),
+                    mock.patch.object(m.sim_common, "klt_version", return_value="0.0.0-test")):
+            st.enter_context(ctx)
+        return st
+
+    def test_the_predecessor_is_resolved_under_the_run_lock(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        args = argparse.Namespace(replay_record=OCTOBER[0], retry_failed=True, run_id="r", axis="main", variant=None,
+                                  mc_process=None, mc_seed=None, allow_dirty=True, wait_for_capacity=600, jobs=1)
+        real = m.replay_of_run
+        held = []
+
+        def spy(a, mn):
+            with self.assertRaises(m.sim_common.SubmitInFlight):  # the run is already locked by this very command
+                with m.sim_common.run_lock(Path(td) / "r"):
+                    pass
+            held.append(True)
+            return real(a, mn)
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "r").mkdir()
+            with self._run_env(td, man, lambda fn, work, jobs: []), mock.patch.object(m, "replay_of_run", side_effect=spy), \
+                    self.assertRaises(SystemExit):  # no run.json: a retry has no original run
+                m.cmd_run(args)
+        self.assertEqual(held, [True])
+
+    def test_an_interrupted_final_metadata_write_keeps_the_predecessor_binding(self):
+        man = sim_common.load_manifest(m.MANIFEST)
+        args = argparse.Namespace(replay_record=OCTOBER[0], retry_failed=False, run_id="r", axis="main", variant=None,
+                                  mc_process=None, mc_seed=None, allow_dirty=True, wait_for_capacity=600, jobs=1)
+        real = m.sim_common._write_atomic
+        writes = []
+
+        def die_on_final(path, text):
+            writes.append(path.name)
+            if len(writes) == 2:  # the binding was write 1; this is the final run.json update
+                raise OSError("disk full")
+            real(path, text)
+        with tempfile.TemporaryDirectory() as td:
+            with self._run_env(td, man, lambda fn, work, jobs: []), mock.patch.object(m.sim_common, "_write_atomic", die_on_final), \
+                    self.assertRaises(OSError):
+                m.cmd_run(args)
+            self.assertEqual(json.loads((Path(td) / "r" / "run.json").read_text())["replay_of"], OCTOBER[0])
+            retry = argparse.Namespace(**{**vars(args), "retry_failed": True, "replay_record": None})
+            with mock.patch.object(m, "BUILD", Path(td)):
+                old, _units = m.replay_of_run(retry, man)
+            self.assertEqual(old["record_id"], OCTOBER[0])
+
+    def test_a_request_with_no_report_stages_its_receipt_and_stderr(self):
+        with tempfile.TemporaryDirectory() as t:
+            run_dir = Path(t) / "run"
+            d = run_dir / "v" / "r100"
+            d.mkdir(parents=True)
+            (d / "submission.json").write_text(json.dumps({"outcome": "client_timeout"}))
+            (d / "klt.stderr").write_text("waiting")
+            dest = Path(t) / "stage" / "r100"
+            m.stage_rate_evidence(d, dest, run_dir)
+            self.assertEqual(sorted(p.name for p in dest.iterdir()), ["klt.stderr", "submission.json"])
+            (d / "report.json").write_text("{}")
+            dest2 = Path(t) / "stage" / "r200"
+            m.stage_rate_evidence(d, dest2, run_dir)
+            self.assertEqual([p.name for p in dest2.iterdir()], ["klt-report.json"])
+            m.stage_rate_evidence(run_dir / "none", Path(t) / "stage" / "r300", run_dir)  # nothing to stage: no directory
+            self.assertFalse((Path(t) / "stage" / "r300").exists())
+
     def test_every_committed_replay_twin_rerenders_its_markdown_and_keeps_its_refusals(self):
         recs = sorted((Path(m.__file__).parent / "records").glob("*.json"))
         replays = [(f, json.loads(f.read_text())) for f in recs]
