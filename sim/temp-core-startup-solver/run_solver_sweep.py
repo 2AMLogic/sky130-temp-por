@@ -12,6 +12,13 @@ never launches ngspice over a grid itself and never falls back to a local grid i
 refuses; refusals are recorded.  ``probe`` runs SINGLE local points only.
 
 Stages:  run | probe | record
+
+A run directory need not hold every combo (issue #688): ``record --reuse RECORD-ID`` takes the grades of
+every combo this run did not collect from a committed record's ``.json`` twin, with that record named as
+their source, so a sweep completed across several fleet runs is accounted for as one 10-combo record.
+``run --waveform-vectors`` bounds the waveform artifact a corner exports (``options.waveform_vectors``:
+the saved set, the solver settings and the grading windows are untouched), which is how a corner whose
+full ``save all`` rawfile runs to gigabytes becomes gradable.
 """
 from __future__ import annotations
 
@@ -20,6 +27,7 @@ import difflib
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -66,6 +74,14 @@ WINDOWS = {
     "ptat": (0.3, 2.6), "ctat": (0.2, 1.1), "na": (-1.0, 4.7), "nb": (-1.0, 4.7),
     "isup": (1e-8, 5e-5), "bias_ok": (2.0, 3.7), "ptat_settled": (0.0, 1e-3), "ctat_settled": (0.0, 1e-3),
 }
+
+# What `grade_wave` reads out of a saved waveform, and the two stimulus nodes kept beside them in a
+# bounded artifact (the supply and the EN release, so the transient that produced a sampling pattern is visible)
+WAVE_SIGNALS = ["v(ptat)", "v(ctat)", "v(xdut.na)", "v(xdut.nb)", "i(bvdd)", "v(bias_ok)"]
+TRACE_SIGNALS = ["v(vdd)", "v(en)"]
+DEFAULT_WAVEFORM_VECTORS = TRACE_SIGNALS + WAVE_SIGNALS
+VECTOR_RE = re.compile(r"[vi]\([\w.\-]+\)")
+GRADED_RE = re.compile(r"(\w+)=([^;]+?)(?=; |$)")
 
 
 def grid():
@@ -205,15 +221,44 @@ def build_netlist(scenario, variant, dut=None):
     return "\n".join(lines) + "\n"
 
 
-def build_request(backend, corners=None, timeout=3000, capacity_wait_s=0):
+def parse_waveform_vectors(text):
+    """`options.waveform_vectors` for a request: the comma-separated list given, else the driver's own default.
+
+    The artifact must still carry every signal `grade_wave` reads, so a list that drops one is refused
+    rather than submitted: such a corner would come back ungradable.  Nothing here touches the deck."""
+    names = [n.strip().lower() for n in (text or ",".join(DEFAULT_WAVEFORM_VECTORS)).split(",") if n.strip()]
+    bad = [n for n in names if not VECTOR_RE.fullmatch(n)]
+    if bad:
+        raise SystemExit(f"--waveform-vectors: not ngspice vector names: {bad}")
+    out = []
+    for n in names:
+        if n not in out:
+            out.append(n)
+    lack = [n for n in WAVE_SIGNALS if n not in out]
+    if lack:
+        raise SystemExit(f"--waveform-vectors must keep every graded signal; missing {lack}")
+    return out
+
+
+def vectors_for(scenario, wavevec):
+    """The vectors to request for one scenario's deck: `v(en)` exists only where the DUT enable is its own node
+    (EN-delayed); the EN-high deck ties the enable straight to VDD, so asking for it makes klt report
+    `waveform_vectors_missing` and return no waveform at all.  The graded signals are never dropped."""
+    return [n for n in wavevec if not (n == "v(en)" and scenario == "en-high")]
+
+
+def build_request(backend, corners=None, timeout=3000, capacity_wait_s=0, waveform_vectors=None):
     p, t, v = (corners or (PROCS, TEMPS, SUPPLIES))
-    return sim_common.base_request(
+    req = sim_common.base_request(
         "netlist.spice", backend,
         {"process": p, "supply_v": {"vset": v}, "temperature_c": t},
         {"kind": "tran", "args": f"{STEP:.6g} {TSTOP:.6g} uic"},
         [{"name": "vdd_end", "spice": f".meas tran vdd_end FIND v(vdd) AT={TSTOP:.6g}", "unit": "V"}],
         timeout, capacity_wait_s,
     )
+    if waveform_vectors:
+        req["options"]["waveform_vectors"] = list(waveform_vectors)  # bounds the exported artifact only
+    return req
 
 
 def cmd_run(args):
@@ -221,6 +266,7 @@ def cmd_run(args):
     git = cr.git_state()
     sim_common.refuse_unsubmittable(git, args.allow_dirty)
     dut = dut_from_snapshot(args.dut_snapshot) if args.dut_snapshot else None
+    wavevec = parse_waveform_vectors(args.waveform_vectors) if args.waveform_vectors is not None else []
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git["sha"], reuse="allow" if args.resume else None)
     if args.resume and not dut:  # checked on the resolved run directory: --run-id is optional
@@ -231,7 +277,7 @@ def cmd_run(args):
     combos = [(s, v) for s in (args.scenario or SCENARIOS) for v in (args.variant or list(VARIANTS))]
     this = {"started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git, "combos": combos,
-            "dut": dut[1] if dut else None}
+            "dut": dut[1] if dut else None, "waveform_vectors": wavevec}
     if args.resume and (run_dir / "run.json").is_file():
         # keep the original run's provenance; a resume is appended, never overwrites it
         meta = json.loads((run_dir / "run.json").read_text())
@@ -253,11 +299,12 @@ def cmd_run(args):
         # submit_prepared archives an unusable earlier report as attemptN/ instead of
         # overwriting it, so a --resume keeps the refusal that made the resume necessary
         res = sim_common.submit_prepared(
-            d, build_netlist(s, v, dut), build_request("batch", capacity_wait_s=args.wait_for_capacity),
+            d, build_netlist(s, v, dut),
+            build_request("batch", capacity_wait_s=args.wait_for_capacity, waveform_vectors=vectors_for(s, wavevec)),
             f"{name}: 45 points -> batch fleet", name)
-        return {"combo": name, **res}
+        return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec)}
 
-    results = sim_common.fan_out(one, combos, args.jobs)
+    results = sim_common.fan_out(one, combos, args.jobs, label=lambda sv: f"{sv[0]}__{sv[1]}", tag="combo")
     cur["submit_results"] = results
     (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
     print(f"raw outputs: {run_dir}")
@@ -287,13 +334,14 @@ def cmd_probe(args):
     """Single-corner LOCAL probes (never a grid)."""
     run_dir = BUILD / args.run_id
     dut = run_dut(run_dir)  # a probe of a run decks the DUT that run submitted
+    wavevec = parse_waveform_vectors(args.waveform_vectors) if args.waveform_vectors is not None else []
     for item in args.point:
         scen, variant, cid = item.split(":")
         p, t, v = parse_cid(cid)
         d = run_dir / "probe" / f"{scen}__{variant}__{cid}"
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(build_netlist(scen, variant, dut))
-        req = build_request("local", ([p], [t], [v]))
+        req = build_request("local", ([p], [t], [v]), waveform_vectors=vectors_for(scen, wavevec))
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
         say(f"[probe] local single corner {scen} {variant} {cid}")
         pr = sim_common.run_local_probe(d)
@@ -301,11 +349,54 @@ def cmd_probe(args):
     return 0
 
 
+def reversals(t, xs, t_from, eps):
+    """How often `xs` turns back on itself after `t_from` (both legs longer than `eps`): a chattering node counts
+    nearly once per row, a settling one a handful of times, a flat one not at all."""
+    n, last = 0, 0.0
+    for i in range(2, len(t)):
+        if t[i] <= t_from:
+            continue
+        d = xs[i] - xs[i - 1]
+        if abs(d) <= eps:
+            continue
+        if last and (d > 0) != (last > 0):
+            n += 1
+        last = d
+    return n
+
+
+def wave_shape(wave, variant):
+    """How a saved waveform sampled its own run: the row count, the smallest timestep and where it fell, and how
+    the rows and the three loop nodes behave across the deck's phases -- the supply ramp (to `tramp`), the supply
+    up with EN still low, the EN release (ten_start..ten_end after this variant's ramp) and the settled remainder.
+    This is the evidence behind a "chattering or numerical artifact" reading; it grades nothing."""
+    t = wave["time"]
+    tramp = VARIANTS[variant][1]
+    en0, en1 = tramp + 200e-6, tramp + 250e-6
+    dts = [t[i] - t[i - 1] for i in range(1, len(t))]
+    i_min = min(range(len(dts)), key=dts.__getitem__) if dts else None
+    rows = {"ramp": sum(1 for x in t if x <= tramp), "en_low": sum(1 for x in t if tramp < x <= en0),
+            "en_release": sum(1 for x in t if en0 < x <= en1), "settled": sum(1 for x in t if x > en1)}
+    nodes = {}
+    for key, sig in (("ptat", "v(ptat)"), ("na", "v(xdut.na)"), ("nb", "v(xdut.nb)")):
+        xs = [x for x, tt in zip(wave[sig], t) if tt > en1]
+        if xs:
+            eps = 1e-6 * max(1.0, max(abs(x) for x in xs))
+            nodes[key] = {"reversals_after_en_release": reversals(t, wave[sig], en1, eps), "reversal_eps": eps,
+                          "span_after_en_release": max(xs) - min(xs)}
+    # the supply current the chatter rides on: a non-physical landing keeps isup <= 0, whatever the loop nodes do
+    isup = [-x for x, tt in zip(wave["i(bvdd)"], t) if tt > en1]
+    supply = {"min": min(isup), "max": max(isup), "fraction_nonpositive": sum(1 for x in isup if x <= 0) / len(isup)} if isup else None
+    return {"n_rows": len(t), "t_end": t[-1], "min_dt": dts[i_min] if dts else None,
+            "min_dt_at": t[i_min + 1] if dts else None, "rows_by_phase": rows,
+            "loop_nodes_after_en_release": nodes, "isup_after_en_release": supply}
+
+
 def grade_wave(wave, scenario, variant):
     """Same quantities and windows as the experiment.json measurements, read from the saved waveform."""
     import math
     t = wave.get("time", [])
-    need = ["v(ptat)", "v(ctat)", "v(xdut.na)", "v(xdut.nb)", "i(bvdd)", "v(bias_ok)"]
+    need = WAVE_SIGNALS
     miss = [n for n in need if n not in wave]
     if len(t) < 20 or miss:
         return {"status": "nonconverged", "reason": f"waveform short/missing (n={len(t)}, missing={miss})"}
@@ -322,7 +413,12 @@ def grade_wave(wave, scenario, variant):
         "ctat_settled": abs(wave["v(ctat)"][-1] - sim_common.interp_at(t, wave["v(ctat)"], tb)),
     }
     fails = [k for k, (lo, hi) in WINDOWS.items() if not (lo <= m[k] <= hi)]
-    return {"status": "pass" if not fails else "fail", "m": m, "fails": fails}
+    # the settling checks compare the final sample with tstop - 1 ms; keep that earlier sample beside the final one
+    one_ms = {"ptat": sim_common.interp_at(t, wave["v(ptat)"], tb), "ctat": sim_common.interp_at(t, wave["v(ctat)"], tb),
+              "na": sim_common.interp_at(t, wave["v(xdut.na)"], tb), "nb": sim_common.interp_at(t, wave["v(xdut.nb)"], tb),
+              "isup": -sim_common.interp_at(t, wave["i(bvdd)"], tb), "bias_ok": sim_common.interp_at(t, wave["v(bias_ok)"], tb)}
+    return {"status": "pass" if not fails else "fail", "m": m, "fails": fails,
+            "one_ms_earlier": one_ms, "shape": wave_shape(wave, variant)}
 
 
 ORIG = {  # the six issue-#86 points: (record file, scenario) and the originally recorded failure (ee63b45, dirty tree)
@@ -331,8 +427,41 @@ ORIG = {  # the six issue-#86 points: (record file, scenario) and the originally
 }
 
 
-def load_results(run_dir):
-    """{combo: {'report': dict|None, 'points': {cid: graded}}} -- graded from the retrieved waveforms."""
+def reused_entry(doc, record_id, scen, var):
+    """One combo's `load_results()`-shaped entry rebuilt from a committed record's `.json` twin.
+
+    Every grade that record holds comes across at the precision it holds it (a `graded:` string is built
+    from Python reprs, so the floats round-trip), together with the twin's own fleet block.  The raw klt
+    reports behind it were never committed, so the entry's `report` carries only what the twin states
+    and names the record: nothing is re-read, re-graded or re-stamped here.  None when the record did
+    not run that combo -- a NOT-RUN combo is not evidence and is never reused."""
+    combo = f"{scen}__{var}"
+    s = doc.get("summary", {}).get(combo)
+    if not s or s.get("status") != "ran":
+        return None
+    # a combo the twin itself reused keeps naming the record that collected it, so a second reuse never re-attributes it
+    record_id = s.get("reused_from") or record_id
+    pts = {}
+    for cid, gp in s["points"].items():
+        g = {"reused_from": record_id, "klt_status": None, "log": None, "deck": None}
+        if gp["status"] in ("pass", "fail"):
+            m = {k: float(v) for k, v in GRADED_RE.findall(gp["graded"])}
+            if set(m) != set(WINDOWS):
+                raise SystemExit(f"record {record_id}: {combo} {cid} carries a grade this driver cannot read back")
+            g.update(status=gp["status"], m=m, fails=s.get("failing", {}).get(cid, {}).get("fails", []))
+        else:
+            g.update(status=gp["status"], reason=gp.get("reason"))
+        pts[cid] = g
+    return {"scenario": scen, "variant": var, "points": pts, "refusal": None, "reused_from": record_id,
+            "report": {"environment": {"remote": dict(s.get("fleet") or {}), "engine_version": s.get("ngspice_engine_version")},
+                       "reused_from": record_id}}
+
+
+def load_results(run_dir, reuse=None):
+    """{combo: {'report': dict|None, 'points': {cid: graded}}} -- graded from the retrieved waveforms.
+
+    With `reuse` (`{'record': id, 'doc': twin}`) a combo this run directory holds no usable report for is
+    taken from that committed record instead (`reused_entry()`), so nothing the record ran is left NOT-RUN."""
     out = {}
     for scen in SCENARIOS:
         for var in VARIANTS:
@@ -347,9 +476,12 @@ def load_results(run_dir):
                     art = c.get("artifacts") or {}
                     wave = art.get("waveform")
                     try:
-                        if not wave or not Path(wave).is_file():
-                            raise OSError(f"no waveform artifact (klt status {c.get('status')}, raw {art.get('raw_bytes')} bytes)")
+                        if not wave:
+                            raise OSError(f"no waveform artifact named in the report (klt status {c.get('status')}, raw {art.get('raw_bytes')} bytes)")
+                        if not Path(wave).is_file():
+                            raise OSError(f"waveform named by the report but not available locally: {wave}")
                         w = sim_common.load_wave(wave)
+                        ent.setdefault("wave_columns", {})[cid] = sorted(n for n in w if n != "time")
                         g = grade_wave(w, scen, var)
                     except (ValueError, OSError, KeyError, TypeError) as err:
                         g = {"status": "nonconverged", "reason": f"waveform unreadable: {err}"}
@@ -365,6 +497,10 @@ def load_results(run_dir):
                         ent["points"][cid] = {"status": "missing", "reason": "corner requested but absent from the returned report",
                                               "klt_status": None, "log": None, "deck": None}
             else:
+                got = reused_entry(reuse["doc"], reuse["record"], scen, var) if reuse else None
+                if got is not None:
+                    out[combo] = got
+                    continue
                 try:
                     ent["refusal"] = json.loads((run_dir / combo / "klt.stderr").read_text() or "{}").get("error", {})
                 except (OSError, json.JSONDecodeError):
@@ -381,9 +517,10 @@ def load_results(run_dir):
 
 def graded_point(g):
     """A point's status and graded values on one line, in the grammar of the staged log's `graded:` line."""
+    mark = {"reused_from": g["reused_from"]} if g.get("reused_from") else {}
     if "m" not in g:
-        return {"status": g["status"], "reason": g.get("reason")}
-    return {"status": g["status"], "graded": "; ".join(f"{k}={v!r}" for k, v in g["m"].items())}
+        return {"status": g["status"], "reason": g.get("reason"), **mark}
+    return {"status": g["status"], "graded": "; ".join(f"{k}={v!r}" for k, v in g["m"].items()), **mark}
 
 
 def nonphysical(m):
@@ -499,7 +636,8 @@ def verdict_for_point(cid, scen, res, ctx=None):
                + ". The original non-physical landing did not recur at this point, so the artifact explanation is NOT demonstrated at this point itself. "
                "What supports it is limited to " + mtx + ". Caveat: " + base_caveat(res) + ". No real failure was observed here")
     return {"verdict": v, "why": why, "n_variants_run": len(ran), "n_pass": len(passes), "ptat_spread_across_passing_V": spread,
-            "variants": {k: (None if g is None else {"status": g["status"], **({"m": g["m"]} if "m" in g else {"reason": g.get("reason")})})
+            "variants": {k: (None if g is None else {"status": g["status"], **({"m": g["m"]} if "m" in g else {"reason": g.get("reason")}),
+                                                     **({"reused_from": g["reused_from"]} if g.get("reused_from") else {})})
                          for k, g in rows.items()}}
 
 
@@ -538,7 +676,9 @@ def observed_provenance(summary, res, pin):
         "fleet_runner_klt": jv(fleets, "runner_klt_version"),
         "fleet_instance_type": jv(fleets, "instance_type"),
         **sim_common.fleet_pdk_fields(
-            (sim_common.runner_pdk(e["report"]) if (e or {}).get("report") else None
+            # a combo whose grades a `--reuse` record supplied has no report here to read a stamp from: not a job
+            # this record observed (its fleet PDK is the reused record's own statement, under `pdk.reused_fleet_pdk`)
+            (sim_common.runner_pdk(e["report"]) if (e or {}).get("report") and not e.get("reused_from") else None
              for e in res.values()),
             pin,
         ),
@@ -578,6 +718,304 @@ def acceptance(not_run, n_ungraded):
     return "partial" if (not_run or n_ungraded) else "complete"
 
 
+def load_reuse(record_id, dut_info, pin=None):
+    """The committed record whose grades a sweep completed across several runs reuses: its twin, after checking
+    it is like-for-like with this run (same windows, same variants, same DUT snapshot), else nothing is written."""
+    doc = json.loads((SIM_DIR / SLUG / "records" / f"{record_id}.json").read_text())
+    variants = {k: {"options": v[0], "tramp_s": v[1]} for k, v in VARIANTS.items()}
+    same_dut = (doc.get("dut") or {}).get("snapshot") == (dut_info or {}).get("snapshot")
+    # the twin's windows come back from JSON with lists where WINDOWS holds tuples: compare like with like
+    if doc.get("windows") != {k: list(v) for k, v in WINDOWS.items()} or doc.get("variants") != variants or not same_dut:
+        raise SystemExit(f"record {record_id} is not a like-for-like source: windows, variants or DUT snapshot differ from this run")
+    # a record from before per-point grades were committed cannot supply any: refuse it here, by name, not mid-record
+    old = sorted(c for c, s in (doc.get("summary") or {}).items() if s.get("status") == "ran" and "points" not in s)
+    if old:
+        raise SystemExit(f"record {record_id} is not a reusable source: its ran combo(s) {', '.join(old)} carry no per-point `points` "
+                         "grades (a record written before this driver committed them)")
+    # every combo's grades belong to the record that collected them: this one, or the one its own `reused_from` names
+    origins = {c: s.get("reused_from") or record_id for c, s in (doc.get("summary") or {}).items() if s.get("status") == "ran"}
+    origin_docs = {record_id: doc}
+    for oid in sorted(set(origins.values()) - {record_id}):
+        origin_docs[oid] = json.loads((SIM_DIR / SLUG / "records" / f"{oid}.json").read_text())
+    # grades pooled into a single-pin re-qualification must come from runners on that same pin, and the stamp
+    # verdict covers only the jobs that reported one: every job behind a reused grade has to have reported
+    if pin is not None:
+        want = f"open_pdks {pin['open_pdks_commit']}"
+        for oid in sorted(set(origins.values())):
+            rp = origin_docs[oid].get("pdk") or {}
+            jobs, reporting = rp.get("fleet_pdk_jobs"), rp.get("fleet_pdk_reporting")
+            if rp.get("fleet_pdk") != want or rp.get("fleet_matches_pin") != "match":
+                raise SystemExit(f"record {record_id} is not a reusable source: the runner PDK of {oid} is {rp.get('fleet_pdk')!r} "
+                                 f"(verdict {rp.get('fleet_matches_pin')!r}), not the target pin {want!r}")
+            if not jobs or reporting != jobs:
+                raise SystemExit(f"record {record_id} is not a reusable source: only {reporting!r} of {jobs!r} fleet jobs of {oid} "
+                                 f"reported a runner PDK stamp, so its `match` verdict does not cover every reused grade")
+    return {"record": record_id, "doc": doc, "origins": origins, "origin_docs": origin_docs}
+
+
+def submitted_waveform_vectors(meta, run_dir=None):
+    """`{combo: [vectors]}` for every combo a run actually submitted with a bounded waveform artifact
+    (a skipped combo was not submitted by that invocation); the latest submission of a combo wins.
+
+    `submit_results` is saved only after every combo's submission returns, so a run interrupted part-way
+    leaves no entry for the combos that did finish. With `run_dir`, each combo's own `request.json` (written
+    before its submit, and the request of the attempt a resume keeps) is therefore the authority where present."""
+    out = {}
+    for inv in [meta, *meta.get("resumes", [])]:
+        for r in inv.get("submit_results") or []:
+            if "skipped" in r or "combo" not in r or "error" in r:
+                # not submitted by that invocation (or the submit raised, and run histories saved before the
+                # pool tagged errors carry an error-only entry with no combo): the earlier claim stands
+                continue
+            if r.get("waveform_vectors"):
+                out[r["combo"]] = r["waveform_vectors"]
+            else:
+                out.pop(r["combo"], None)  # a real unbounded submission replaces any earlier bounded one
+    if run_dir is not None:
+        for req_path in sorted(Path(run_dir).glob("*/request.json")):
+            try:
+                vec = (json.loads(req_path.read_text()).get("options") or {}).get("waveform_vectors")
+            except (OSError, ValueError):
+                continue  # unreadable request: keep whatever the saved results say
+            if vec:
+                out[req_path.parent.name] = list(vec)
+            else:
+                out.pop(req_path.parent.name, None)
+    return out
+
+
+def bounded_by_evidence(ent, requested):
+    """True when the combo's collected waveforms prove a bounded export: at least one was read and none carries a
+    column outside `requested` (and `time`).  A combo with nothing collected makes no export claim."""
+    cols = (ent or {}).get("wave_columns") or {}
+    return bool(cols) and all(set(c) <= set(requested) for c in cols.values())
+
+
+def observed_vectors(ent, requested):
+    """The requested vectors some collected waveform of the combo actually carries (request order): the columns a
+    bounded combo's traces, JSON and Markdown name.  A requested vector no corner exported (e.g. `v(en)` of an
+    EN-high deck) is not listed as exported."""
+    seen = {n for cols in ((ent or {}).get("wave_columns") or {}).values() for n in cols}
+    return [n for n in requested if n in seen]
+
+
+OMITTED_REASON = "corner requested but absent from the returned report"
+# causes of a corner without a gradable waveform: the report omitted it / the report named no artifact / it named one this
+# host does not hold / a legacy reason that cannot tell the last two apart / a file arrived and failed to load
+OUTCOME_KINDS = ("omitted", "no_artifact", "unavailable", "unattributed", "unreadable")
+# the reuse block's key for each kind
+OUTCOME_KEYS = {"omitted": "omitted_corners", "no_artifact": "missing_waveforms", "unavailable": "unavailable_waveforms",
+                "unattributed": "unattributed_waveforms", "unreadable": "unreadable_waveforms"}
+
+
+def waveform_outcomes(ent):
+    """`{kind: [corners]}` for the corners of a combo that have no gradable waveform, by what happened to them:
+    `omitted` (the report carries no row for a requested corner), `no_artifact` (the runner supplied no waveform file)
+    and `unreadable` (a file arrived and failed to load).  Three different facts, so a reader can tell a short report
+    from a runner that exported nothing from a file that was corrupt.  Reads the graded points only, so it also
+    classifies the corners of a record written before the distinction was published."""
+    out = {k: [] for k in OUTCOME_KINDS}
+    for cid, g in sorted(((ent or {}).get("points") or {}).items()):
+        reason = str((g or {}).get("reason") or "")
+        if (g or {}).get("status") == "missing" and reason.startswith(OMITTED_REASON):
+            out["omitted"].append(cid)
+        elif reason.startswith("waveform unreadable"):
+            if "no waveform artifact named in the report" in reason:
+                out["no_artifact"].append(cid)
+            elif "named by the report but not available locally" in reason:
+                out["unavailable"].append(cid)
+            elif "no waveform artifact" in reason:
+                # a legacy reason: the file was absent, but the text cannot say whether the report named none or the
+                # named file was missing here, so it is not attributed to the runner
+                out["unattributed"].append(cid)
+            else:
+                out["unreadable"].append(cid)
+    return {k: v for k, v in out.items() if v}
+
+
+def missing_waveforms(ent):
+    """The corners whose klt report carried no waveform artifact at all (`waveform_outcomes()["no_artifact"]`): export
+    evidence the runner never supplied, which is not the same as an export that was full."""
+    return waveform_outcomes(ent).get("no_artifact", [])
+
+
+def outcome_counts(ent):
+    """`{kind: n}` plus `reported` (corners the report carried a row for) and `of` (the declared grid) when any corner lacks a waveform."""
+    oc = waveform_outcomes(ent)
+    if not oc:
+        return {}
+    n = len((ent or {}).get("points") or {})
+    return {**{k: v for k, v in oc.items()}, "reported": n - len(oc.get("omitted", [])), "of": n}
+
+
+def trace_columns_of(ent, vectors):
+    """`{corner: [columns]}` each graded corner's own trace carries (request order): `observed_vectors()` is the union
+    over corners, and corners may differ (EN-high decks have no `v(en)`), so the per-corner list is what a reader of one
+    trace checks its header against."""
+    pts = (ent or {}).get("points") or {}
+    return {cid: [n for n in vectors if n in set(cols)]
+            for cid, cols in sorted(((ent or {}).get("wave_columns") or {}).items()) if "m" in (pts.get(cid) or {})}
+
+
+def reused_export(od, combo):
+    """How the record `od` that collected a reused combo exported its waveforms: `"full"` when nothing was asked for and
+    every corner returned one, else a dict that keeps the request (`requested`), the bounded export observed (`bounded`),
+    the column count of a full export the runner returned despite a request (`observed_columns`) and the corners
+    without a waveform by cause (`omitted_corners`, `missing_waveforms` = no artifact supplied, `unreadable_waveforms`)
+    with the number of corners the report carried (`reported_corners` of `grid_corners`).  Older records carry no
+    `bounded_waveforms` block, so their gaps are read from the combo's own graded points."""
+    bw = od.get("bounded_waveforms") or {}
+    vec = (bw.get("combos") or {}).get(combo)
+    asked = (bw.get("requested") or {}).get(combo)
+    full = (bw.get("full_despite_request") or {}).get(combo)
+    oc = waveform_outcomes((od.get("summary") or {}).get(combo))
+    if not (vec or asked or full or oc):
+        return "full"
+    out = {"bounded": vec} if vec else {}
+    if asked:
+        out["requested"] = asked  # kept beside the observed export: the request is not the columns the traces carry
+    if vec:
+        own = (bw.get("trace_columns") or {}).get(combo) or {}
+        if any(c != vec for c in own.values()):
+            out["trace_columns"] = own  # the union above hides that corners differ: carry each trace's own columns
+    if full and not vec:
+        out["observed_columns"] = full
+    if oc:
+        n = len(((od.get("summary") or {}).get(combo) or {}).get("points") or {})
+        for kind, key in OUTCOME_KEYS.items():
+            if oc.get(kind):
+                out[key] = oc[kind]
+        out["reported_corners"] = n - len(oc.get("omitted", []))
+        out["grid_corners"] = n
+    return out
+
+
+def outcome_sentences(omitted=(), none=(), unreadable=(), reported=None, grid_n=None, unavailable=(), unattributed=()):
+    """The clauses naming corners that have no gradable waveform, one per cause (shared by the notes and the reuse sentence)."""
+    fmt = lambda xs: ", ".join(f"`{c}`" for c in xs)
+    out = []
+    if omitted:
+        out.append(f"{len(omitted)} corner(s) the report omitted entirely"
+                   + (f" (it carried {reported} of {grid_n})" if reported is not None else "") + " (ungraded): " + fmt(omitted))
+    if none:
+        out.append(f"{len(none)} corner(s) for which the runner supplied no waveform artifact (ungraded): " + fmt(none))
+    if unavailable:
+        out.append(f"{len(unavailable)} corner(s) whose waveform the report named but this host does not hold (ungraded; restoring the file would recover the grade): " + fmt(unavailable))
+    if unattributed:
+        out.append(f"{len(unattributed)} corner(s) with no waveform available to the driver, the record not saying whether the report named none or the named file was missing (ungraded): " + fmt(unattributed))
+    if unreadable:
+        out.append(f"{len(unreadable)} corner(s) whose waveform file arrived but failed to load (ungraded): " + fmt(unreadable))
+    return out
+
+
+def export_phrase(e):
+    """The Markdown sentence for one reused combo's `reused_export()`."""
+    if e == "full":
+        return "exported in full"
+    parts = []
+    if e.get("bounded"):
+        asked = e.get("requested") or e["bounded"]
+        own = e.get("trace_columns") or {}
+        differ = any(c != e["bounded"] for c in own.values())
+        ph = "bounded to " + ", ".join(f"`{v}`" for v in e["bounded"])
+        if differ:
+            ph += " (the union over the graded corners; each trace carries: " + "; ".join(
+                f"`{cid}`: " + ", ".join(f"`{v}`" for v in c) for cid, c in sorted(own.items())) + ")"
+        if set(asked) != set(e["bounded"]):
+            ph += "; requested " + ", ".join(f"`{v}`" for v in asked)
+        parts.append(ph)
+    elif e.get("requested") and e.get("observed_columns"):
+        parts.append("asked to bound to " + ", ".join(f"`{v}`" for v in e["requested"])
+                     + f" but the runner returned every column ({e['observed_columns']} columns), so not recorded as bounded")
+    elif e.get("requested"):
+        parts.append("asked to bound to " + ", ".join(f"`{v}`" for v in e["requested"]) + " but not recorded as bounded")
+    else:
+        parts.append("no bounded export was recorded for the corners that returned a waveform")
+    parts += outcome_sentences(e.get("omitted_corners", ()), e.get("missing_waveforms", ()), e.get("unreadable_waveforms", ()),
+                               e.get("reported_corners"), e.get("grid_corners"), e.get("unavailable_waveforms", ()),
+                               e.get("unattributed_waveforms", ()))
+    return "; ".join(parts)
+
+
+def unbounded_notes(bounded):
+    """Sentences for every combo that asked for a bounded export and did not get a bounded one, or lost corners."""
+    notes = []
+    full = bounded.get("full_despite_request") or {}
+    if full:
+        notes.append("the runner returned every column (the full export) for "
+                     + ", ".join(f"`{c}` ({n} columns)" for c, n in sorted(full.items())) + ", so they are not recorded as bounded")
+    none = bounded.get("no_waveform_returned") or {}
+    if none:
+        notes.append("the runner returned no waveform for any corner of " + ", ".join(f"`{c}` ({n} corners)" for c, n in sorted(none.items())))
+    for c, o in sorted((bounded.get("waveform_outcomes") or {}).items()):
+        if c in none:
+            continue
+        cl = outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of"),
+                              o.get("unavailable", ()), o.get("unattributed", ()))
+        if cl:
+            notes.append(f"`{c}`: " + "; ".join(cl))
+    return notes
+
+
+def reused_deck(reuse, combo, deck):
+    """The deck a reused combo ran: the reused record's own committed snapshot deck, copied forward unchanged.
+
+    `deck` is what the current generator builds for that combo; the two are compared so a generator change
+    since that record ran is stated (a comment-only difference is recorded, a live-line difference refuses
+    the record: the reused grades would then not be the grades this driver's deck produces).  The deck is the
+    one the combo's own origin record committed, which differs from the record named by `--reuse` when that
+    record had itself reused the combo."""
+    origin = (reuse.get("origins") or {}).get(combo, reuse["record"])
+    ran = (SIM_DIR / SLUG / "netlist-snapshots" / origin / f"{combo}.spice").read_text()
+    live = sorted({ln for ln in difflib.unified_diff(ran.splitlines(), deck.splitlines(), lineterm="", n=0)
+                   if ln[:1] in "+-" and not ln.startswith(("+++", "---")) and not ln[1:].startswith("*")})
+    if live:
+        raise SystemExit(f"reused combo {combo}: the current generator builds a deck that differs from the one record "
+                         f"{origin} ran on non-comment lines: {live}")
+    return ran, deck == ran
+
+
+def sampling_block(combo, ent, wavevec):
+    """`{corner: evidence}` for every graded corner of a combo whose waveform artifact was bounded: the values the
+    grade read (final and tstop - 1 ms) and the waveform's own sampling pattern (`wave_shape()`)."""
+    if not wavevec:
+        return {}
+    out = {}
+    for cid, g in sorted(ent["points"].items()):
+        if "m" in g and "one_ms_earlier" in g:  # a reused grade carries no sampling data: only a collected waveform does
+            out[cid] = {"status": g["status"], "final": {k: g["m"][k] for k in ("ptat", "ctat", "na", "nb", "isup", "bias_ok")},
+                        "one_ms_earlier": g["one_ms_earlier"], "shape": g["shape"]}
+    return out
+
+
+TRACE_MAX_ROWS = 100_000  # a thinned trace keeps at most this many rows (first and last always)
+
+
+def store_traces(cdir, combo, ent, wavevec, run_dir):
+    """A trace (`time` + the bounded vectors, `%.6g` CSV, gzip) per graded corner of a bounded combo, so the sampling
+    pattern the record states can be looked at: change-triggered (every row where a loop node moved by >= 1 mV or the
+    supply current by >= 1 uA, every 1 us otherwise, first and last always), then thinned to `TRACE_MAX_ROWS` rows by
+    a uniform stride when the chatter keeps more -- a view of the pattern, not a re-grading input."""
+    if not wavevec or ent.get("report") is None:  # a combo this run submitted but did not collect stages no trace
+        return
+    th = {"v(ptat)": 1e-3, "v(ctat)": 1e-3, "v(xdut.na)": 1e-3, "v(xdut.nb)": 1e-3, "i(bvdd)": 1e-6}
+    for c in ent["report"]["corners"]:
+        cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+        art = c.get("artifacts") or {}
+        wave = art.get("waveform")
+        if cid not in ent["points"] or "m" not in ent["points"][cid] or not wave or not Path(wave).is_file():
+            continue
+        w = sim_common.load_wave(wave)
+        names = [n for n in wavevec if n in w]  # what this artifact actually carries
+        cols = [w["time"], *[w[n] for n in names]]
+        rows = sim_common.decimate(cols, 1e-6, [None, *[th.get(n) for n in names]])
+        if len(rows) > TRACE_MAX_ROWS:
+            stride = -(-(len(rows) - 1) // (TRACE_MAX_ROWS - 1))  # room for the final row, emitted once
+            rows = rows[:-1][::stride] + [rows[-1]]
+        sim_common.write_gz_rows(cdir / combo / f"{cid}.trace.csv.gz", ",".join(["time", *names]), rows,
+                                  time_fmt=".12g")  # distinct retained sample times (ns apart at ms offsets) must round-trip
+
+
 def cmd_record(args):
     evidence_store.preflight_or_exit()
     run_dir = BUILD / args.run_id
@@ -593,7 +1031,15 @@ def cmd_record(args):
     git = last["git"]
     klt_client = last.get("klt_client", meta["klt_client"])
     dut = dut_block(meta.get("dut"), run_dir)  # the run's identity is fixed by its first submit; a resume must match it
-    res = load_results(run_dir)
+    reuse = load_reuse(args.reuse, meta.get("dut"), pdk.pin) if args.reuse else None
+    res = load_results(run_dir, reuse)
+    # a bounded export is a claim about a combo this record collected; a combo whose grades were reused has no waveform here
+    wavevec = {c: v for c, v in submitted_waveform_vectors(meta, run_dir).items() if not res.get(c, {}).get("reused_from")}
+    # the request is only what was asked for: a runner that ignores `options.waveform_vectors` returns the full export,
+    # so a combo counts as bounded only when every waveform actually collected carries no column beyond the request.
+    # `requested` keeps what was asked; `wavevec` is what the collected waveforms of the bounded combos actually carry.
+    requested = wavevec
+    wavevec = {c: observed_vectors(res.get(c, {}), v) for c, v in requested.items() if bounded_by_evidence(res.get(c, {}), v)}
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d-%H%M%S}-{git['sha']}"
     rec_dir = SIM_DIR / SLUG
@@ -605,12 +1051,24 @@ def cmd_record(args):
     cdir = evidence_store.stage_dir_for(SLUG, rid)
     sim_common.refuse_existing((rec_dir / "records" / f"{rid}.md", rec_dir / "records" / f"{rid}.json",
                                 snap, cdir, evidence_store.manifest_path(SLUG, rid)))
+    texts = run_dut(run_dir)  # the DUT this run submitted, for the decks the reused combos are compared with
+    # every reused deck is checked before any snapshot file is published: a refusal must leave no orphan
+    # `netlist-snapshots/<rid>/` behind (append-only evidence path)
+    reused_decks = {combo: reused_deck(reuse, combo, build_netlist(ent["scenario"], ent["variant"], texts))
+                    for combo, ent in res.items() if ent.get("reused_from")}
     snap.mkdir()
     cdir.mkdir(parents=True)
+    reused_combos, decks_identical = [], {}
     for combo, ent in res.items():
         nl = run_dir / combo / "netlist.spice"
         if nl.is_file():
             (snap / f"{combo}.spice").write_text(sim_common.scrub(nl.read_text(), run_dir, REPO_ROOT))
+        if ent.get("reused_from"):
+            # its grades, decks and per-point logs are that record's committed evidence: copied forward, never re-staged
+            reused_combos.append(combo)
+            text, decks_identical[combo] = reused_decks[combo]
+            (snap / f"{combo}.spice").write_text(text)
+            continue
         (cdir / combo).mkdir()
         for cid, g in ent["points"].items():
             parts = [f"corner {cid}  combo {combo}  verdict-input status={g['status']}"]
@@ -623,9 +1081,11 @@ def cmd_record(args):
                 if pth and Path(pth).is_file():
                     parts.append(f"--- {tag} ---\n" + sim_common.scrub(Path(pth).read_text(), run_dir, REPO_ROOT))
             (cdir / combo / f"{cid}.log").write_text("\n".join(parts) + "\n")
+        store_traces(cdir, combo, ent, wavevec.get(combo), run_dir)
 
     # ---- per-scenario full-matrix summaries
     summary = {}
+    sampling = {}
     for combo, ent in res.items():
         if ent["report"] is None:
             summary[combo] = {"status": "NOT-RUN", "refusal": ent["refusal"]}
@@ -646,6 +1106,11 @@ def cmd_record(args):
             "fleet": {k: remote.get(k) for k in ("job_id", "instance_type", "lifecycle", "runner_klt_version", "client_klt_version", "elapsed_seconds")},
             "ngspice_engine_version": ent["report"]["environment"].get("engine_version"),
         }
+        if ent.get("reused_from"):
+            summary[combo]["reused_from"] = ent["reused_from"]
+        if wavevec.get(combo):
+            summary[combo]["waveform_vectors"] = wavevec[combo]
+            sampling[combo] = sampling_block(combo, ent, wavevec[combo])
 
     # ---- physical-branch stability across ALL 45 points: passing variants must agree per point
     stab = {}
@@ -681,11 +1146,13 @@ def cmd_record(args):
     for combo, ent in res.items():
         for cid, g in ent["points"].items():
             if g["status"] not in ("pass", "fail"):
-                ungraded_corners.append({"combo": combo, "corner": cid, "status": g["status"], "reason": g.get("reason")})
+                ungraded_corners.append({"combo": combo, "corner": cid, "status": g["status"], "reason": g.get("reason"),
+                                          **({"reused_from": g["reused_from"]} if g.get("reused_from") else {})})
             elif g["status"] == "fail":
                 other = [v for v in VARIANTS if f"{ent['scenario']}__{v}" != combo
                          and res[f"{ent['scenario']}__{v}"]["points"].get(cid, {}).get("status") == "pass"]
-                all_fail.append({"combo": combo, "corner": cid, "status": g["status"], "nonphysical": nonphysical(g.get("m")), "passes_in": other})
+                all_fail.append({"combo": combo, "corner": cid, "status": g["status"], "nonphysical": nonphysical(g.get("m")), "passes_in": other,
+                                 **({"reused_from": g["reused_from"]} if g.get("reused_from") else {})})
     sig_all = all(f["nonphysical"] for f in all_fail if f["status"] == "fail")
     n_graded_fail = len(all_fail)
     n_ungraded = len(ungraded_corners)
@@ -694,6 +1161,35 @@ def cmd_record(args):
     # convention run_glitch_campaign.py uses for a class with nothing graded).
     staged = any(p.is_file() for p in cdir.rglob("*"))
     art_manifest, art_summary = evidence_store.store_or_exit(SLUG, rid, cdir) if staged else (None, None)
+    n_reused_pts = sum(len(res[c]["points"]) for c in reused_combos)
+    reuse_block = None
+    if reuse:
+        # per origin record (the one that collected the grades, which is not always the record `--reuse` named):
+        # its manifest, its runner-stamp statement, and how each of its combos' waveforms was exported
+        by_origin = {}
+        for combo in reused_combos:
+            oid = reuse["origins"][combo]
+            od = reuse["origin_docs"][oid]
+            rp = od.get("pdk") or {}
+            o = by_origin.setdefault(oid, {
+                "combos": [], "source": f"sim/{SLUG}/records/{oid}.json",
+                "artifact_manifest": (od.get("links") or {}).get("artifact_manifest"),
+                "fleet_pdk": rp.get("fleet_pdk"), "fleet_pdk_jobs": rp.get("fleet_pdk_jobs"),
+                "fleet_pdk_reporting": rp.get("fleet_pdk_reporting"), "fleet_matches_pin": rp.get("fleet_matches_pin"),
+                "waveform_export": {}})
+            o["combos"].append(combo)
+            o["waveform_export"][combo] = reused_export(od, combo)
+        reuse_block = {
+            "record": reuse["record"], "combos": reused_combos, "n_points": n_reused_pts,
+            "source": f"sim/{SLUG}/records/{reuse['record']}.json",
+            "fleet": {c: summary[c]["fleet"] for c in reused_combos},
+            "by_origin": by_origin,
+            "decks_identical_to_current_generator": decks_identical,
+            # the reused jobs' runner stamps are those records' statement; their raw fleet reports are not re-read here
+            "fleet_pdk": " + ".join(sorted({o["fleet_pdk"] for o in by_origin.values()})),
+            "fleet_pdk_jobs": sum(o["fleet_pdk_jobs"] for o in by_origin.values()),
+            "fleet_matches_pin": "match" if all(o["fleet_matches_pin"] == "match" for o in by_origin.values()) else "mismatch",
+        }
     rec = {
         "record_id": rid, "experiment": SLUG, "issue": 86, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git": git, "klt": klt_client, "backend": meta["klt_sim_backend_env"], "run_id": args.run_id,
@@ -705,14 +1201,39 @@ def cmd_record(args):
         "repeats_cross_scenario": {c: cs for c, cs in repeats.items() if len({x.split("__")[0] for x in cs}) > 1},
         "not_run_combos": not_run, "acceptance": acceptance(not_run, n_ungraded),
         "caveats": [base_caveat(res)], "resumes": meta.get("resumes", []),
-        "supersedes": args.supersedes,
+        "supersedes": args.supersedes, "reuse": reuse_block,
+        "bounded_waveforms": {"combos": {c: v for c, v in wavevec.items() if c in summary and summary[c]["status"] == "ran"},
+                              # what was asked for, kept apart from what the runner exported (`combos`): a combo asked to
+                              # bound its export that came back with every column is listed here and not in `combos`
+                              "requested": {c: v for c, v in requested.items() if c in summary and summary[c]["status"] == "ran"},
+                              "full_despite_request": {c: max(len(x) for x in (res[c].get("wave_columns") or {}).values())
+                                                      for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                      and c not in wavevec and res.get(c, {}).get("wave_columns")},
+                              # the corners of a requested combo that returned no waveform (ungraded, no trace), and the combos
+                              # that returned none anywhere: absent evidence, kept apart from a full or a bounded export
+                              "missing_waveforms": {c: m for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                    and (m := missing_waveforms(res[c]))},
+                              "no_waveform_returned": {c: len(res[c]["points"]) for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                       and not res[c].get("wave_columns") and res[c]["points"]
+                                                       and len(missing_waveforms(res[c])) == len(res[c]["points"])},
+                              # every requested combo's gaps by cause (report omitted the corner / runner supplied no artifact /
+                              # the file failed to load) with the corner count the report carried
+                              "waveform_outcomes": {c: oc for c in requested if c in summary and summary[c]["status"] == "ran"
+                                                    and (oc := outcome_counts(res[c]))},
+                              # each trace's own columns (`combos` is their union over the corners)
+                              "trace_columns": {c: trace_columns_of(res[c], v) for c, v in wavevec.items() if c in summary and summary[c]["status"] == "ran"},
+                              "sampling": sampling},
         "author": cr.default_author(),
         "dut": dut,
         "links": {"record": f"sim/{SLUG}/records/{rid}.md", "json": f"sim/{SLUG}/records/{rid}.json",
                   "driver": f"sim/{SLUG}/run_solver_sweep.py",
                   "netlist_snapshots": f"sim/{SLUG}/netlist-snapshots/{rid}/",
                   "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)) if art_manifest else None,
-                  "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None},
+                  "artifact_summary": str(art_summary.relative_to(REPO_ROOT)) if art_summary else None,
+                  **({"reused_record": f"sim/{SLUG}/records/{reuse['record']}.md",
+                     "reused_netlist_snapshots": [f"sim/{SLUG}/netlist-snapshots/{o}/" for o in reuse_block["by_origin"]],
+                     "reused_artifact_manifests": [o["artifact_manifest"] for o in reuse_block["by_origin"].values()]}
+                    if reuse_block else {})},
     }
     prov = observed_provenance(summary, res, pdk.pin)
     # the runner PDK verdict is computed once and feeds both outputs (the twin's `pdk` block and the `PDK` line)
@@ -720,11 +1241,26 @@ def cmd_record(args):
                   "pin": pdk.pin,
                   **{k: prov[k] for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")},
                   "fleet_ngspice": prov["fleet_ngspice"], "fleet_runner_klt": prov["fleet_runner_klt"],
-                  "fleet_instance_type": prov["fleet_instance_type"]}
+                  "fleet_instance_type": prov["fleet_instance_type"],
+                  **({"reused_fleet_pdk": {**{k: reuse_block[k] for k in ("record", "fleet_pdk", "fleet_pdk_jobs", "fleet_matches_pin")},
+                                       "by_origin": {oid: {k: o[k] for k in ("combos", "fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")}
+                                                     for oid, o in reuse_block["by_origin"].items()}}}
+                     if reuse_block else {})}
     (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
 
     prov_lines = render_provenance_lines(prov, pdk, klt_client, meta["klt_sim_backend_env"])
-
+    if reuse_block:
+        stamps = "; ".join(f"`{o}` ({', '.join(d['combos'])}): runners stamped PDK `{d['fleet_pdk']}` as that record states "
+                           f"(verdict {d['fleet_matches_pin']} over its {d['fleet_pdk_jobs']} jobs, {d['fleet_pdk_reporting']} reporting)"
+                           for o, d in reuse_block["by_origin"].items())
+        prov_lines[0] = prov_lines[0].rstrip(".") + (f". The {len(reused_combos)} combo(s) whose grades this record reuses did not run "
+                          f"for this record; per record that collected them -- {stamps}; those raw fleet reports are not re-read here")
+    this_run = [c for c, s in summary.items() if s["status"] == "ran" and not s.get("reused_from")]
+    bounded = sorted(rec["bounded_waveforms"]["combos"])
+    reuse_note = (f"; {len(reused_combos)} combo(s) did not run for this record and their grades are reused unchanged from "
+                  f"{origin_list(reuse_block)} ({n_reused_pts} points, with those records' own fleet jobs and per-point evidence)") if reuse_block else ""
+    bounded_note = (f"; {len(bounded)} combo(s) exported a bounded waveform artifact (`options.waveform_vectors`: the saved set, "
+                    "the solver settings and the grading windows are unchanged)") if bounded else ""
     L = [f"# Record {rid}", "",
          f"- **Record ID**: {rid}",
          f"- **Experiment**: `{SLUG}` -- solver / ramp-rate discrimination of the six temp_core cold-start FAILs (issue #86)",
@@ -734,6 +1270,7 @@ def cmd_record(args):
          f"- **Repo state**: `{git['sha']}` on `{git['branch']}` (working tree {'DIRTY' if git['dirty'] else 'clean'} at run time)"
          + "".join(f"; resumed {r['started_utc']} at `{r['git']['sha']}` (working tree {'DIRTY' if r['git']['dirty'] else 'clean'})" for r in meta.get("resumes", [])),
          f"- **Coverage**: {10 - len(not_run)} of 10 (scenario, variant) combos ran" + (f"; NOT-RUN (no collected result: refused, or launched and not collected): {', '.join(not_run)}. This record is PARTIAL and does not by itself complete issue #86" if not_run else "")
+         + reuse_note + bounded_note
          + (f"; {n_ungraded} corner(s) have no usable waveform (ungraded), so the measurements are incomplete and this record is PARTIAL" if n_ungraded else ""),
          "- **Corner matrix run**: process tt, ss, ff, sf, fs x -40/27/125 C x 2.97/3.30/3.63 V = 45 points per (scenario, variant); a combo with no collected result is listed as NOT-RUN below, never substituted locally",
          "- **Statistical convention**: N/A (corner-matrix check)",
@@ -754,9 +1291,16 @@ def cmd_record(args):
                           if "ptat" in d else f"`{c}`: {d['status']} -- {d.get('reason')}" for c, d in s["failing"].items()) or "none"
             if s["ungraded"]:
                 f += "; ungraded: " + ", ".join(f"`{c}`" for c in s["ungraded"])
-            L.append(f"| {combo} | {s['n_pass']}/{s['n_points']} PASS | {f} |")
-    L += ["", "Fleet jobs (`environment.remote`): " + ", ".join(f"{c}={s['fleet']['job_id']}" for c, s in summary.items() if s["status"] == "ran"), "",
-          "## Physical-branch stability (all 45 points, passing variants only)", ""]
+            tag = (f"; grades reused from `{s['reused_from']}`" if s.get("reused_from") else "")
+            tag += "; bounded waveform artifact" if s.get("waveform_vectors") else ""
+            L.append(f"| {combo} | {s['n_pass']}/{s['n_points']} PASS{tag} | {f} |")
+    jobs = ", ".join(f"{c}={summary[c]['fleet']['job_id']}" for c in summary if summary[c]["status"] == "ran")
+    if reuse_block:
+        jobs += (f" -- of which {len(reused_combos)} are the jobs of reused record(s) {origin_list(reuse_block)}; "
+                 f"this record's own jobs: " + ", ".join(f"{c}={summary[c]['fleet']['job_id']}" for c in this_run))
+    L += ["", "Fleet jobs (`environment.remote`): " + jobs, ""]
+    L += sampling_lines(rec["bounded_waveforms"], reuse_block)
+    L += ["## Physical-branch stability (all 45 points, passing variants only)", ""]
     for scen, d in stab.items():
         if d["max_ptat_spread_between_passing_variants_V"] is None:
             L.append(f"- {scen}: not assessed ({len(ctx[scen]['variants_run'])} variant run; no point has two physical-branch landings to compare)")
@@ -806,13 +1350,112 @@ def cmd_record(args):
     L += ["## Links", "", f"- driver: `sim/{SLUG}/run_solver_sweep.py`; json twin `records/{rid}.json`; netlists `netlist-snapshots/{rid}/`",
           (f"- per-point logs are in the fleet artifact store as `<scenario>__<variant>/<corner>.log`: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
            if rec["links"]["artifact_manifest"] else "- no per-point logs were produced (every combo was refused), so this record has no artifact manifest"),
+          (f"- the bounded combos' change-triggered traces (`<scenario>__<variant>/<corner>.trace.csv.gz`; columns per combo, the union over its corners -- "
+           f"`bounded_waveforms.trace_columns` in the `.json` twin and the sampling section give each corner's own: "
+           + "; ".join(f"`{c}`: time, {', '.join(v)}" for c, v in sorted(rec["bounded_waveforms"]["combos"].items()))
+           + f"; every row where a loop node moved "
+           f">= 1 mV or the supply current >= 1 uA, else every 1 us, thinned to at most {TRACE_MAX_ROWS:,} rows) are in the same store, under the same manifest"
+           + ("".join(f"; {n}" for n in unbounded_notes(rec["bounded_waveforms"])))
+           if bounded else
+           ("- a bounded waveform artifact was requested but " + "; ".join(unbounded_notes(rec["bounded_waveforms"])) + "; no trace was staged for them"
+            if unbounded_notes(rec["bounded_waveforms"])
+            else "- no bounded waveform artifact was requested for this record's own jobs")),
+          (f"- reused record `{reuse['record']}`: `{rec['links']['reused_record']}`; the records that collected its reused combos are {origin_list(reuse_block)}: decks under "
+           + ", ".join(f"`{d}`" for d in rec['links']['reused_netlist_snapshots']) + ", per-point evidence under "
+           + ", ".join(f"`{m}`" for m in rec['links']['reused_artifact_manifests'])
+           if reuse_block else "- no grade in this record is reused from another record"),
           "- windows are copied unchanged from the two `experiment.json` files (no relaxation)", "",
           f"- **Timestamp**: {rec['timestamp']}", f"- **Author**: {rec['author']}",
           f"- **Supersedes**: {rec['supersedes'] or '(none)'}"
-          + (f" -- re-runs that record's coverage on this host at {10 - len(not_run)} of 10 combos ({'including' if not 'en-high__base' in not_run else 'without'} the EN-high `base` control){supersedes_dut_note(dut)}; the superseded record is untouched and remains the evidence for its own run" if args.supersedes else " -- adds evidence next to `ee63b45`; those records are untouched")]
+          + (f" -- re-runs that record's coverage on this host at {10 - len(not_run)} of 10 combos ({'including' if not 'en-high__base' in not_run else 'without'} the EN-high `base` control){supersedes_dut_note(dut)}; the superseded record is untouched and remains the evidence for its own run"
+             if args.supersedes else " -- adds evidence next to `ee63b45`; those records are untouched")
+          + (f"; {len(reused_combos)} of those combos are the superseded record's own grades, reused unchanged and marked `reused_from` in the `.json` twin, and {len(this_run)} ran for this record"
+             if reuse_block and args.supersedes == reuse['record'] else
+             (f"; {len(reused_combos)} combo(s) are the grades of `{reuse['record']}`, reused unchanged and marked `reused_from` in the `.json` twin"
+              if reuse_block else ""))]
     (rec_dir / "records" / f"{rid}.md").write_text("\n".join(L) + "\n")
     print(rid)
     return 0
+
+
+def origin_list(reuse_block):
+    """The records that collected the reused combos, as inline code, in the order the combos were first reused."""
+    return ", ".join(f"`{o}`" for o in reuse_block["by_origin"])
+
+
+def sampling_lines(bounded, reuse_block):
+    """The Markdown section stating, per combo whose waveform artifact was bounded, how each graded corner sampled
+    its run and what the graded signals held at the end and 1 ms earlier -- the evidence a chattering reading rests on."""
+    combos = bounded["combos"]
+    notes = unbounded_notes(bounded)
+    reused_lines = []
+    if reuse_block:
+        reused_lines = ["The other combos' grades are reused (see Coverage); the waveform export of each is that of the record that collected it:", ""]
+        for oid, o in reuse_block["by_origin"].items():
+            reused_lines += [f"- `{oid}`: " + "; ".join(f"`{c}` " + export_phrase(e) for c, e in o["waveform_export"].items())]
+        reused_lines.append("")
+    if not combos:
+        # no bounded combo of this run's own: still say what was asked, and what each reused combo's source exported
+        # (a reused combo's missing corners and unbounded export are evidence whether or not this run bounded anything)
+        reused_has_claim = any(e != "full" for o in (reuse_block or {"by_origin": {}})["by_origin"].values() for e in o["waveform_export"].values())
+        if not notes and not reused_has_claim:
+            return []
+        L = ["## Bounded waveform artifacts and sampling", ""]
+        if notes:
+            L += ["`options.waveform_vectors` was requested for " + ", ".join(f"`{c}`" for c in sorted(bounded.get("requested") or {})) + " but no combo "
+                  "is recorded as bounded: " + "; ".join(notes) + ".", ""]
+        else:
+            L += ["No combo of this record's own jobs is recorded as a bounded export.", ""]
+        return L + reused_lines
+    L = ["## Bounded waveform artifacts and sampling", "",
+         "These combos were submitted with `options.waveform_vectors` so the runner exports only the vectors below "
+         "(`waveform.raw.json`); the full `save all` rawfile of such a corner ran to gigabytes and was never converted. "
+         "The saved set, the solver `.options`, the `.tran` card and the grading windows are those of the other combos: "
+         "the bound changes what is exported, not what is solved. `rows` is the number of saved samples; `min dt` the "
+         "smallest timestep and `at` when it fell; the phase columns count rows in the supply ramp, with the supply up and EN "
+         "still low, in the EN release window (ten_start..ten_end after the variant's ramp; the same time bands for EN-high) and after it; `rev` counts "
+         "how often a loop node turns back on itself after the EN release with both legs longer than `eps` (1e-6 of the "
+         "node's largest magnitude), and `span` its range there. A chattering node reverses nearly once per row with a "
+         "span of millivolts or more; a settling one a few times; a flat one not at all. The last column is the supply "
+         "current after the EN release (min / max, and the fraction of rows with `isup <= 0`): a chatter that rides on a "
+         "reversed supply current is the sweep's non-physical signature, not a circuit oscillation.", ""]
+    if notes:
+        L += ["Requested but not recorded as a bounded export: " + "; ".join(notes) + ".", ""]
+    for combo in combos:
+        pts = bounded["sampling"].get(combo, {})
+        asked = bounded.get("requested", {}).get(combo, combos[combo])
+        L += [f"### `{combo}`", "", f"- waveform vectors exported (the trace columns): {', '.join(f'`{v}`' for v in combos[combo])}"
+              + (f"; requested but not exported: {', '.join(f'`{v}`' for v in asked if v not in combos[combo])}"
+                 if set(asked) != set(combos[combo]) else ""
+                 ) + (" (the union over the graded corners)" if bounded.get("trace_columns", {}).get(combo) else ""), ""]
+        own = bounded.get("trace_columns", {}).get(combo, {})
+        differ = {cid: c for cid, c in own.items() if c != combos[combo]}
+        L += [("- the corners' traces differ in their columns; each carries: " + "; ".join(f"`{cid}`: " + ", ".join(f"`{v}`" for v in c) for cid, c in sorted(own.items()))
+               if differ else "- every graded corner's trace carries all of those columns"), ""]
+        o = (bounded.get("waveform_outcomes") or {}).get(combo) or {}
+        for sent in outcome_sentences(o.get("omitted", ()), o.get("no_artifact", ()), o.get("unreadable", ()), o.get("reported"), o.get("of"),
+                              o.get("unavailable", ()), o.get("unattributed", ())):
+            L += [f"- no trace staged for {sent}", ""]
+        L += [
+              "| corner | status | rows | min dt (s) | at (s) | rows: ramp / EN low / EN release / after | ptat rev (span V) | na rev (span V) | nb rev (span V) | isup after EN release: min / max (A), fraction <= 0 |",
+              "|---|---|---:|---:|---:|---|---|---|---|---|"]
+        for cid, e in sorted(pts.items()):
+            s = e["shape"]
+            r = s["rows_by_phase"]
+            nd = s["loop_nodes_after_en_release"]
+            rev = [f"{nd[k]['reversals_after_en_release']} ({nd[k]['span_after_en_release']:.3g})" if k in nd else "n/a" for k in ("ptat", "na", "nb")]
+            sup = s.get("isup_after_en_release")
+            sup_s = f"{sup['min']:.3g} / {sup['max']:.3g}, {sup['fraction_nonpositive']:.3g}" if sup else "n/a"
+            L.append(f"| `{cid}` | {e['status']} | {s['n_rows']} | {s['min_dt']:.3g} | {s['min_dt_at']:.3g} | "
+                     f"{r['ramp']} / {r['en_low']} / {r['en_release']} / {r['settled']} | " + " | ".join(rev) + f" | {sup_s} |")
+        L += ["", "| corner | final ptat / ctat / na / nb (V) | final isup (A) | final bias_ok (V) | 1 ms earlier ptat / ctat / na / nb (V) | 1 ms earlier isup (A) / bias_ok (V) |",
+              "|---|---|---:|---:|---|---|"]
+        for cid, e in sorted(pts.items()):
+            fin, ear = e["final"], e["one_ms_earlier"]
+            L.append(f"| `{cid}` | {fin['ptat']:.5g} / {fin['ctat']:.5g} / {fin['na']:.5g} / {fin['nb']:.5g} | {fin['isup']:.4g} | {fin['bias_ok']:.4g} | "
+                     f"{ear['ptat']:.5g} / {ear['ctat']:.5g} / {ear['na']:.5g} / {ear['nb']:.5g} | {ear['isup']:.4g} / {ear['bias_ok']:.4g} |")
+        L.append("")
+    return L + reused_lines
 
 
 def main():
@@ -827,15 +1470,23 @@ def main():
     r.add_argument("--allow-dirty", action="store_true", help="submit from a dirty tree (debugging only; such a run's source revision does not resolve)")
     r.add_argument("--dut-snapshot", default=None, metavar="RECORD-ID",
                    help="take every DUT subcircuit byte-for-byte from this prior record's frozen netlist snapshot (the historical circuit revision) instead of the committed design/netlist/ export")
+    r.add_argument("--waveform-vectors", nargs="?", const="", default=None, metavar="CSV",
+                   help="export only these ngspice vectors as each corner's waveform artifact (options.waveform_vectors; "
+                        f"the flag alone selects {','.join(DEFAULT_WAVEFORM_VECTORS)}). Bounds the artifact of a corner whose full "
+                        "rawfile is too large to convert; the saved set, the simulation and the grading are unchanged")
     sim_common.add_capacity_wait_arg(r)
     r.set_defaults(fn=cmd_run)
     p = sub.add_parser("probe")
     p.add_argument("--run-id", required=True)
+    p.add_argument("--waveform-vectors", nargs="?", const="", default=None, metavar="CSV", help="as for `run`")
     p.add_argument("point", nargs="+", help="scenario:variant:cornerid")
     p.set_defaults(fn=cmd_probe)
     rc = sub.add_parser("record")
     rc.add_argument("--run-id", required=True)
     rc.add_argument("--supersedes", default=None, help="record id this record replaces (append-only: the old record is untouched)")
+    rc.add_argument("--reuse", default=None, metavar="RECORD-ID",
+                    help="take the grades of every combo this run did not collect from this committed record's .json twin "
+                         "(same windows, variants and DUT snapshot), each marked reused_from; nothing of that record is rewritten")
     rc.set_defaults(fn=cmd_record)
     a = ap.parse_args()
     return a.fn(a)

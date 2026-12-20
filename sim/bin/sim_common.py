@@ -2114,10 +2114,12 @@ def schmitt(t, y, lo, hi, init_high=False, t_from=0.0):
     return rises, falls
 
 
-def write_gz_rows(path: Path, header: str, rows) -> None:
-    """Write ``header`` then one ``%.6g`` CSV line per row to a gzip file (parents created)."""
+def write_gz_rows(path: Path, header: str, rows, time_fmt: str = ".6g") -> None:
+    """Write ``header`` then one ``%.6g`` CSV line per row to a gzip file (parents created).
+
+    ``time_fmt`` formats the first column (time) only; the default keeps every other caller's output unchanged."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [header] + [",".join(f"{x:.6g}" for x in r) for r in rows]
+    lines = [header] + [",".join(format(x, time_fmt if i == 0 else ".6g") for i, x in enumerate(r)) for r in rows]
     with gzip.open(path, "wt", compresslevel=9) as fh:
         fh.write("\n".join(lines) + "\n")
 
