@@ -2081,6 +2081,9 @@ def cmd_adopt(args) -> int:
     decks: dict = {}
     for r, j in declared_units(man, variant_key).values():
         decks.setdefault(_sha(deck_of(source, head, r, man, variant_key)), []).append((r, j))
+    # outstanding submit attempts are reconciled from their own files BEFORE adoption writes or archives any receipt: a dead submitter's marker
+    # becomes its ledger event (a lost attempt stays pending), a live submitter keeps its reservation (guarded per job below)
+    reconcile_unrecorded(args.run_id, run_dir)
     known = ledger_jobs(args.run_id)
     adopted, abandoned, kept = [], [], []
 
@@ -2150,8 +2153,11 @@ def cmd_adopt(args) -> int:
                          and e["fleet_job_id"] not in s.get("collected", {}) and e["fleet_job_id"] not in s.get("abandoned", {})})
         if others:
             raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
-        netlist = deck_of(source, head, req, man, variant_key)
         jd = job_dir(run_dir, req, job)
+        if (jd / UNRECORDED_NAME).is_file():  # a submit still in flight (or one reconcile could not record): its reservation is not ours to write beside
+            kept.append(f"{key}: {fid} (a submit attempt of this job is outstanding in {jd.name}; adopt after it answers or its submitter is gone)")
+            continue
+        netlist = deck_of(source, head, req, man, variant_key)
         held = (_receipt_body(jd, "job.json") or {}).get("job_id")
         if ((jd / "job.json").is_file() and (not held or held in s.get("collected", {}) or held in s.get("abandoned", {}))
                 or (not (jd / "job.json").is_file() and report_of_earlier_attempt(jd / "report.json", fid))):

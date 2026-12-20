@@ -3547,6 +3547,29 @@ class LostAttemptDisposition(RetryAfterInterruption):
         m["pid"] = 2 ** 22 + 12345  # not a live process
         (d / rb.UNRECORDED_NAME).write_text(json.dumps(m))
 
+    def test_adopting_an_older_upload_beside_a_lost_submit_leaves_that_submit_pending(self):
+        """Review of 1a6ac5fe: an adoption run BEFORE any restore must not write an older job's receipt beside a dead submitter's marker."""
+        self._interrupted_pilot()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        self._lost_mark(d)
+        self.assertEqual(rb.ledger_read("r1"), [e for e in rb.ledger_read("r1") if e.get("attempt_id") != "attempt-1"])
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        j = next(x for x in rb.plan_jobs(MAN, r) if x["job"] == "control__tt_-40c")
+        inputs, index = self._fleet_inputs(self.td / "staged", [(r, j)])
+        fid = "klt-sim-staged"
+        (inputs / next(iter(index))).rename(inputs / fid)
+        (inputs / "index.json").write_text(json.dumps({fid: {"uploaded_at": "2026-12-07T17:23:14Z"}}))  # the December 7 upload, long before the attempt
+        self._adopt(inputs)  # no --lost-attempt: nothing ties the older upload to the lost attempt
+        self.assertFalse((d / rb.UNRECORDED_NAME).exists(), "the marker was reconciled from its own files")
+        lost = [e for e in rb.ledger_read("r1") if e.get("attempt_id") == "attempt-1"]
+        self.assertEqual([e["event"] for e in lost], ["refused"], "the lost attempt is recorded as itself, not as a launch of the adopted job")
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "solver_variant": "reltol2e-4-klu",
+                                "reason": "older upload disposed of"})
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain"], "disposing of the older upload leaves the accepted-but-unidentified submit pending")
+
     def test_a_local_rejection_before_the_fleet_call_leaves_no_attempt_to_recover(self):
         real = rb.deck_of
         with mock.patch.object(rb, "deck_of", side_effect=SystemExit("predecessor digest mismatch")):
