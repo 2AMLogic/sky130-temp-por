@@ -1575,7 +1575,7 @@ def _write_atomic(path: Path, text: str) -> None:
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
                     files: dict[str, str] | None = None, submit_only: bool = False,
-                    return_client_timeout: bool = False) -> dict:
+                    return_client_timeout: bool = False, on_locked=None) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
     An earlier attempt's report.json/klt.stderr is archived to attemptN/, never
@@ -1603,8 +1603,14 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     `?` when the object carries none, `NO-JSON` when stdout is not a JSON object
     (klt failed ahead of its report; the diagnostic is the saved `klt.stderr`).
     A `--submit-only` run adds `"job_id"` (None when the launch was refused).
+
+    `on_locked()`, when given, runs once the submit lock is held and before anything in `d` changes: a caller that records
+    "this request was submitted" in its own metadata does it there, so a refused lock (`SubmitInFlight`) leaves that
+    metadata describing the attempt that actually ran.
     """
     with submit_lock(d):
+        if on_locked is not None:
+            on_locked()
         return _submit_prepared_locked(d, netlist, request, submit_msg, done_label, files, submit_only, return_client_timeout)
 
 
@@ -1700,16 +1706,19 @@ def submit_request(
     request: dict,
     label: str,
     points: int,
+    on_locked=None,
 ) -> dict:
     """Write netlist.spice + request.json under run_dir/variant/rate_tag and run `klt sim --backend batch`.
 
     `label` is the text after the rate tag in the [submit] log line (e.g. ""
-    or " (axis)"); `points` is the caller's own point count.
+    or " (axis)"); `points` is the caller's own point count.  `on_locked` is
+    `submit_prepared`'s hook, called once the request directory's lock is held.
     """
     tag = rate_tag(rate)
     res = submit_prepared(
         run_dir / variant_name / tag, netlist, request,
         f"{variant_name} {tag}{label}: {points} points -> batch fleet", f"{variant_name} {tag}",
+        on_locked=on_locked,
     )
     return {"variant": variant_name, "rate": rate, "tag": tag, **res}
 

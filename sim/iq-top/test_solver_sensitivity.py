@@ -195,7 +195,9 @@ class SplitCampaign(unittest.TestCase):
         wave = qc.synth(rs.STATE, v, n=61, **params)
         path.write_text(json.dumps({"variables": [{"name": k} for k in wave], "points": list(zip(*wave.values()))}))
 
-    def fake_submit(self, name, rate, run_dir, deck, req, label, points):
+    def fake_submit(self, name, rate, run_dir, deck, req, label, points, on_locked=None):
+        if on_locked is not None:
+            on_locked()  # the real submit calls it once the split's lock is held
         d = run_dir / name / self.tag
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(deck)
@@ -301,7 +303,8 @@ class SplitCampaign(unittest.TestCase):
         return key, self.root / "asm" / key / rs.STATE / self.tag
 
     def retry_assembled(self, outcome):
-        def fake(name, rate, run_dir, deck, req, label, points):
+        def fake(name, rate, run_dir, deck, req, label, points, on_locked=None):
+            on_locked()
             d = run_dir / name / self.tag
             rs.sim_common._archive_attempt(d)  # the real submit archives the standing attempt, A's receipt with it
             if outcome == "refused":
@@ -341,6 +344,31 @@ class SplitCampaign(unittest.TestCase):
         meta = json.loads(asm_meta.read_text())
         self.assertEqual(meta["assembled"]["jobs"][key], "job-A")
         self.assertEqual(meta["assembled"]["submitted_utc"][key], "2026-12-19T18:55:43Z")
+
+    def test_a_retry_refused_its_submit_lock_records_no_hash_and_names_no_split(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        asm_meta = self.root / "asm" / "run.json"
+        before = json.loads(asm_meta.read_text())
+        self.submit.side_effect = lambda *a, on_locked=None, **k: (_ for _ in ()).throw(rs.sim_common.SubmitInFlight("held"))
+        self.assertEqual(rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--variant", "baseline", "--split-process", "--process", "fs"]), 0)
+        meta = json.loads(asm_meta.read_text())
+        self.assertEqual(meta["hashes"], before.get("hashes", {}))  # no planned hash is bound to a submit that never ran
+        retry = meta["retries"][-1]
+        self.assertEqual((retry["keys"], retry["processes"], retry["refused"]), ([], [], [key]))  # kept as history, dates nothing
+        self.assertEqual(meta["assembled"]["jobs"][key], before["assembled"]["jobs"][key])
+
+    def test_the_recovery_summary_reads_a_splits_current_outcome_not_the_assembled_one(self):
+        key = "baseline/split-fs"
+        asm = {"at_utc": "t", "from_record": None, "jobs": {key: None},
+               "results": [{"split": key, "job_id": None, "exit": 1, "status": "refused", "refused": True}]}
+        timeout = {"baseline": {"split_by_process": {"fs": {"outcome": rs.sim_common.CLIENT_TIMEOUT + " (klt did not return)"}}}}
+        text = "\n".join(rs.recovery_lines({"assembled": asm}, timeout))
+        self.assertIn(key, text)
+        self.assertNotIn("refused before launch", text)
+        self.assertIn("whether any corner ran is unknown", text)
+        refused = {"baseline": {"split_by_process": {"fs": {"outcome": "x", "outcome_error_code": "batch_no_capacity"}}}}
+        self.assertIn("refused before launch", "\n".join(rs.recovery_lines({"assembled": asm}, refused)))
 
     def test_an_interrupted_refused_retry_replays_as_no_job_from_the_run_directory(self):
         key, d = self.assembled_fs_with_failed_attach()
@@ -415,7 +443,7 @@ class SplitCampaign(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "wait-for-capacity"):
             rs.main([*argv, "--wait-for-capacity", "600"])
         self.submit.assert_not_called()
-        self.submit.side_effect = lambda *a, **k: {"status": "ok"}
+        self.submit.side_effect = lambda *a, on_locked=None, **k: (on_locked(), {"status": "ok"})[1]
         self.assertEqual(rs.main([*argv, "--wait-for-capacity", "30"]), 0)
         self.submit.assert_called_once()
 

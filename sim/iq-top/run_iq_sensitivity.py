@@ -32,6 +32,7 @@ import shutil
 import tempfile
 import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -848,19 +849,27 @@ def cmd_run(args) -> int:
         "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(manifest)}
     if not args.retry_failed:
         (run_dir / "experiment.json").write_text(manifest)
-    meta.setdefault("hashes", {}).update({
-        request_key(n, pr): {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
-        for (n, pr), req in work.items()
-    })
+    # A request is recorded as submitted only once its split's submit lock is held (`on_locked`): a retry that cannot get
+    # the lock changes nothing in that split, so neither its planned hashes nor its submission time may describe it.
+    # The retry entry itself is written up front (history, and the marker an interrupted retry leaves), naming only the
+    # requests that acquired their lock; a refused one is listed under `refused`.
+    meta_lock = threading.Lock()
+    retry = None
     if args.retry_failed:
-        processes = list(dict.fromkeys(pr for _, pr in work))
         retry = {"at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
-                 "split_process": any(pr is not None for pr in processes), "processes": processes,
-                 "keys": sorted(request_key(n, pr) for n, pr in work)}  # which variant/process requests this submit named
+                 "split_process": any(pr is not None for _, pr in work), "processes": [], "keys": []}
         retries = meta.setdefault("retries", [])
         retry_index = len(retries)
         retries.append(retry)
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+
+    def record_submit(n, pr, key, req) -> None:
+        with meta_lock:
+            meta.setdefault("hashes", {})[key] = {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
+            if retry is not None:
+                retry["keys"] = sorted({*retry["keys"], key})
+                retry["processes"] = list(dict.fromkeys([*retry["processes"], pr]))
+            meta_path.write_text(json.dumps(meta, indent=2) + "\n")
 
     def one(item):
         n, pr = item
@@ -868,12 +877,16 @@ def cmd_run(args) -> int:
         req = work[item]
         corners = req["corners"]
         npts = len(corners["process"]) * len(corners["temperature_c"]) * len(corners["supply_v"]["vset"])
-        return sim_common.submit_request(f"{key}/{STATE}", rate, run_dir, decks[n], req, f" [{key}]", npts)
+        return sim_common.submit_request(f"{key}/{STATE}", rate, run_dir, decks[n], req, f" [{key}]", npts,
+                                         on_locked=lambda: record_submit(n, pr, key, req))
 
     results = sim_common.fan_out(one, work, args.jobs, label=lambda item: request_key(*item), tag="variant")
     meta = json.loads(meta_path.read_text())
     if args.retry_failed:
         meta["retries"][retry_index]["results"] = results
+        refused = sorted(request_key(n, pr) for n, pr in work if request_key(n, pr) not in retry["keys"])
+        if refused:
+            meta["retries"][retry_index]["refused"] = refused
         asm = meta.get("assembled")
         if asm:
             # An assembled run's job map names the job each split was assembled from.  A retry replaced that split's current
@@ -881,6 +894,8 @@ def cmd_run(args) -> int:
             # holds: the job the retry got (its report's, else its launch receipt's), or none after a refusal -- never the
             # superseded job, and never its submission time.
             for (n, pr) in work:
+                if request_key(n, pr) not in retry["keys"]:
+                    continue  # its submit lock was refused: nothing in that split changed, the job map stays as it was
                 _follow_retry_in_job_map(asm, run_dir, run_dir / request_key(n, pr) / STATE / sim_common.rate_tag(rate),
                                          request_key(n, pr), retry["at_utc"])
     else:
@@ -1394,7 +1409,7 @@ def render_md(rec: dict) -> str:
         L.append("| " + " | ".join(cells) + " |")
     L += ["", "## Baseline replicate vs original record", f"- {rec['baseline_vs_original_text']}"]
     if rec.get("recovery"):
-        L += recovery_lines(rec["recovery"])
+        L += recovery_lines(rec["recovery"], rec.get("requests"))
     sign_check = rec.get("sign_units_check")
     if sign_check:
         L += ["", "## Current sign and units check (independent `-i(BVDD)` integration over 25-30 ms)"]
@@ -1595,7 +1610,7 @@ def render_physical_start(rec: dict) -> str:
               "Other unresolved pairs require a measured physical start and comparable waveforms."]
     lines += citation_lineage_lines(rec)
     if rec.get("recovery"):
-        lines += recovery_lines(rec["recovery"])
+        lines += recovery_lines(rec["recovery"], rec.get("requests"))
     if rec.get("limitations"):
         lines += ["", "## Limitations (stated, not hidden)", *[f"- {a}" for a in rec["limitations"]]]
     lines += sim_common.record_footer_lines(rec, "sim/iq-top/run_iq_sensitivity.py record")
@@ -1883,15 +1898,26 @@ def raw_conversion_statement(rec: dict) -> str:
     return "klt delivered no JSON waveform for them and recorded no size-limit (`waveform_too_large`) diagnostic, so the cause is not established"
 
 
-def recovery_lines(rec: dict) -> list[str]:
-    """The record's re-covered evidence: assembled jobs, rawfile-graded points, their live equivalence, the delta."""
+def recovery_lines(rec: dict, requests: dict | None = None) -> list[str]:
+    """The record's re-covered evidence: assembled jobs, rawfile-graded points, their live equivalence, the delta.
+
+    ``requests`` is the record's own ``requests`` block: the CURRENT outcome of a split that holds no job is read from it
+    (what the request directory holds now, after any retry), and only a split it does not describe falls back to the
+    assembly's collect history, which is the earlier outcome a later retry may have replaced."""
     asm, raw, eq, sup = rec.get("assembled"), rec.get("raw_graded") or [], rec.get("raw_equivalence"), rec.get("supersession")
     L = ["", "## Re-covered evidence (issue #679)"]
     if asm:
         # the latest recorded outcome of each split; "refused" language only for an established refusal, else the outcome itself
         standing = {r["split"]: r for r in asm.get("results", []) if r.get("split")}
+        def current(k: str) -> dict | None:
+            split = _split_key(k)
+            req = (((requests or {}).get(split[0]) or {}).get("split_by_process") or {}).get(split[1]) if split else None
+            return req if req and req.get("outcome") and req["outcome"] != sim_common.NOT_SUBMITTED else None
+
         def no_job(k: str) -> str:
             r = standing.get(k) or {}
+            if (cur := current(k)) is not None:  # the split's present state: a retry may have replaced the assembled outcome
+                r = {"status": cur["outcome"], "refused": cur.get("outcome_error_code") == "batch_no_capacity"}
             if r.get("refused"):
                 return "no job (refused before launch)"
             return f"no job id recorded; outcome: {str(r.get('status') or 'not recorded')[:160]}; whether any corner ran is unknown"
