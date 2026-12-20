@@ -83,6 +83,8 @@ Append-only: ``record`` and ``selftest`` refuse to overwrite any existing path.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import functools
 import hashlib
 import json
@@ -556,13 +558,30 @@ def ledger_append(run_id: str, event: dict) -> dict:
     Thread-safe (``fan_out`` launches from a pool): one line per event, written whole under the lock.
     """
     p = ledger_path(run_id)
-    with _ledger_lock:
+    with _ledger_lock, _file_lock(BUILD / ".ledger-locks" / f"{run_id}.lock"):  # a thread lock and an advisory one: another process may append too (kept outside the committed ledger directory)
         n = sum(1 for ln in p.read_text().splitlines() if ln.strip()) if p.is_file() else 0
         row = {"seq": n + 1, "at_utc": _utc(), "host": _host(), "run_id": run_id, **event}
         p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("a") as fh:
             fh.write(json.dumps(row, sort_keys=True) + "\n")
     return row
+
+
+@contextlib.contextmanager
+def _file_lock(path: Path):
+    """An exclusive advisory lock on ``path`` (created when missing), held across processes that share the file system."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)  # closing releases the lock
+
+
+def reservation_lock_path(run_dir: Path, key: str) -> Path:
+    """The lock a retry holds while it decides a job is still to be launched and marks the attempt in flight."""
+    return run_dir / ".launch-locks" / (key.replace("/", "__") + ".lock")
 
 
 def ledger_read(run_id: str) -> list[dict]:
@@ -948,6 +967,49 @@ def report_state(rp: Path, remote: dict) -> str | None:
     return "interrupted" if report_interrupted(rp) else remote.get("state")
 
 
+def retry_decision(run_id: str, run_dir: Path, req: dict, job: dict, standing: dict) -> tuple[str, object]:
+    """What ``run --retry-failed`` does with one declared job: ``("retry", reclaimed)`` (submitted again; ``reclaimed`` says its last launch was
+    Spot-reclaimed), ``("kept", why)`` (a fleet job already collected before whose report is gone: attached again, never launched twice) or
+    ``("done", None)`` (a usable report: nothing to submit)."""
+    key = ledger_key(req["tag"], job["job"])
+    s = standing.get(key) or {}
+    rp = job_dir(run_dir, req, job) / "report.json"
+    if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
+        return "retry", True
+    if (report_interrupted(rp) and not report_of_other_job(rp, s.get("fleet_job_id"))) or s.get("interrupted"):
+        # the current launch ended by Spot reclamation (its report may already be archived by a retry the fleet then refused)
+        return "retry", True
+    if not sim_common.report_usable(rp):
+        if s.get("fleet_job_id") in s.get("collected", {}):
+            return "kept", f"{key}: fleet job {s['fleet_job_id']} was collected before but holds no usable report here"
+        return "retry", False
+    return "done", None
+
+
+def job_held(run_id: str, run_dir: Path, req: dict, job: dict, standing: dict) -> bool:
+    """Whether another attempt holds this one job right now: a submit marked in flight (or answered and not yet in the ledger) beside its receipt,
+    or a ledger launch not yet collected (and not the report of that very job), or an unresolved lost submit.  The job-scoped part of
+    ``pending_launches``, cheap and safe beside the sibling launches of this process (it records and removes nothing)."""
+    s = standing.get(ledger_key(req["tag"], job["job"])) or {}
+    d = job_dir(run_dir, req, job)
+    if (d / UNRECORDED_NAME).is_file():
+        return True
+    return bool(s.get("uncertain")) or (bool(s.get("pending")) and not report_of_job(d / "report.json", s.get("fleet_job_id")))
+
+
+def persist_report_interruption(run_id: str, run_dir: Path, req: dict, job: dict) -> dict | None:
+    """Before a retry archives the report of a launch the ledger does not yet record as Spot-reclaimed (a ``launched`` blocking event or a
+    ``collected`` event written before the interruption was kept), append the interruption the report states as a ``collected`` event of that
+    launch, so a capacity refusal of the retry cannot lose it.  Nothing is written when the ledger already holds it or the report does not say so."""
+    s = ledger_jobs(run_id).get(ledger_key(req["tag"], job["job"])) or {}
+    fid = s.get("fleet_job_id")
+    d = job_dir(run_dir, req, job)
+    rp = d / "report.json"
+    if not fid or s.get("interrupted") or not report_interrupted(rp) or report_of_other_job(rp, fid):
+        return None
+    return ledger_collected(run_id, req, job, d, {"job_id": fid, "exit": None, "status": "interrupted"})
+
+
 def declared_units(man: dict, variant_key: str | None) -> dict:
     """``(tag, job id) -> (request, job)`` for every declared job the variant may run."""
     reqs = plan_requests(man)
@@ -1030,6 +1092,12 @@ def restore_apply(run_id: str, run_dir: Path, man: dict, variant_key: str, head:
     return {"created": created, "events": len(ledger_read(run_id)), "run_json": run_json}
 
 
+def provenance_events(events: list[dict]) -> list[dict]:
+    """The events that say what a run was launched from (its source commit, solver variant, deck source): launches, adoptions and refusals, and
+    an abandonment that recorded its own deck source (``deck_source`` key: an abandonment-only ledger is then enough to rebuild ``run.json``)."""
+    return [e for e in events if e["event"] in (*LAUNCH_EVENTS, "refused") or (e["event"] == "abandoned" and "deck_source" in e)]
+
+
 def _run_json_from_ledger(run_id: str, run_dir: Path, man: dict, variant_key: str) -> dict | None:
     """``run.json`` for a run directory rebuilt from its ledger: the earliest launch's source commit, the variant, the declared split.
 
@@ -1039,7 +1107,7 @@ def _run_json_from_ledger(run_id: str, run_dir: Path, man: dict, variant_key: st
     if (run_dir / "run.json").is_file():
         return None
     events = ledger_read(run_id)
-    first = min((e for e in events if e["event"] in (*LAUNCH_EVENTS, "refused")), key=lambda e: e["seq"], default=None)
+    first = min(provenance_events(events), key=lambda e: e["seq"], default=None)
     if first is None:
         return None
     split = job_split_of(man)
@@ -1058,7 +1126,7 @@ def _run_json_from_ledger(run_id: str, run_dir: Path, man: dict, variant_key: st
 
 def refuse_ledger_variant_mismatch(run_id: str, variant_key: str, action: str) -> None:
     """Refuse ``variant_key`` when the run's ledger already records another solver variant on a launch, adoption or refusal event."""
-    seen = sorted({e.get("solver_variant") for e in ledger_read(run_id) if e["event"] in (*LAUNCH_EVENTS, "refused")} - {None})
+    seen = sorted({e.get("solver_variant") for e in ledger_read(run_id) if e["event"] in (*LAUNCH_EVENTS, "refused", "abandoned")} - {None})
     if any(v != variant_key for v in seen):
         raise SystemExit(f"run {run_id}: the launch ledger records solver variant(s) {seen}, not '{variant_key}' -- refusing to {action} under another "
                          "variant (a retry would submit a different deck under the same run id)")
@@ -1335,19 +1403,11 @@ def cmd_run(args) -> int:
         for r, j in units:
             # submitted again: no usable report (never launched, refused, abandoned), a launch the fleet reports
             # Spot-reclaimed, or a report that says so (no corner observed)
-            key = ledger_key(r["tag"], j["job"])
-            s = standing.get(key) or {}
-            rp = job_dir(run_dir, r, j) / "report.json"
-            if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
-                retry.append((r, j, True))
-            elif (report_interrupted(rp) and not report_of_other_job(rp, s.get("fleet_job_id"))) or s.get("interrupted"):
-                # the current launch ended by Spot reclamation (its report may already be archived by a retry the fleet then refused)
-                retry.append((r, j, True))
-            elif not sim_common.report_usable(rp):
-                if s.get("fleet_job_id") in s.get("collected", {}):
-                    kept.append(f"{key}: fleet job {s['fleet_job_id']} was collected before but holds no usable report here")  # attached again, never launched twice
-                else:
-                    retry.append((r, j, False))
+            kind, what = retry_decision(run_id, run_dir, r, j, standing)
+            if kind == "retry":
+                retry.append((r, j, bool(what)))
+            elif kind == "kept":
+                kept.append(what)  # attached again, never launched twice
         units = [(r, j) for r, j, _ in retry]
         n_reclaimed = sum(1 for _, _, x in retry if x)
         say(f"retrying {len(units)} job(s) without a usable report (variant {variant_key}), capacity_wait_s={args.wait_for_capacity}"
@@ -1401,6 +1461,26 @@ def cmd_run(args) -> int:
         began = _utc()
         attempt = uuid.uuid4().hex
         d = job_dir(run_dir, u[0], u[1])
+        key = ledger_key(u[0]["tag"], u[1]["job"])
+        # the retry's selection above and the attempt's mark below are one reservation: held exclusively (across processes sharing this run) from
+        # the last look at the ledger to the in-flight mark, so a second process that selected the same job waits, then finds the first one's mark
+        # or launch and submits nothing.  Released as soon as the mark is written (or the attempt stops).
+        reservation = contextlib.ExitStack()
+        reservation.enter_context(_file_lock(reservation_lock_path(run_dir, key)))
+        try:
+            if args.retry_failed:
+                standing = ledger_jobs(run_id)
+                if job_held(run_id, run_dir, u[0], u[1], standing) or retry_decision(run_id, run_dir, u[0], u[1], standing)[0] != "retry":
+                    say(f"[skip]   {job_label(u[1])}: another process has launched or reserved it since this retry selected it; nothing submitted")
+                    return {"tag": u[0]["tag"], "job": u[1]["job"], "exit": None, "status": "skipped", "job_id": None,
+                            "skipped": "launched or reserved by another process after selection"}
+                # the interruption the report states is kept in the (append-only) ledger BEFORE the attempt archives that report
+                persist_report_interruption(run_id, run_dir, u[0], u[1])
+            return launch_reserved(u, began, attempt, d, reservation)
+        finally:
+            reservation.close()
+
+    def launch_reserved(u, began, attempt, d, reservation):
         # everything that can refuse locally (a frozen deck that does not match its record, a bad waveform cap) is checked BEFORE the attempt
         # is marked in flight: a rejection here proves nothing reached the fleet, so no marker may claim it might have
         deck_of(source, head, u[0], man, variant_key)
@@ -1412,6 +1492,7 @@ def cmd_run(args) -> int:
             # and a retry would launch the job twice
             unrecorded_mark(d, run_id, u[0], u[1], variant_key, args.wait_for_capacity, None, gi, args.submit_only, source, began, attempt)
             _inflight.add(d)
+            reservation.close()  # the mark now holds the job for every other process
         def withdraw_in_flight():
             # the operating system could not start the klt client: no process existed, so nothing reached the fleet and the marker written a
             # moment ago would only make a retry read an attempt that never happened as a lost one.  A client that started and then timed out
@@ -1830,7 +1911,7 @@ def cmd_adopt(args) -> int:
     explicit = deck_source_from_args(args)
     # one deck source per run: run.json and every launched/adopted ledger event must agree with it (run.json may be gone)
     seen = {json.dumps(e.get("deck_source"), sort_keys=True): e.get("deck_source")
-            for e in ledger_read(args.run_id) if e.get("event") in (*LAUNCH_EVENTS, "refused")}
+            for e in provenance_events(ledger_read(args.run_id))}
     recorded = [meta.get("deck_source")] if meta else []
     recorded += list(seen.values())
     source = explicit if explicit is not None else (recorded[0] if recorded else None)
@@ -1906,7 +1987,10 @@ def cmd_adopt(args) -> int:
             if fid in s.get("abandoned", {}):
                 kept.append(bind_later(key, fid, s, s["abandoned"][fid], base) or f"{key}: {fid} (already abandoned in the ledger)")
             else:
-                ledger_append(args.run_id, {**base, "event": "abandoned", "reason": args.abandon_reason})
+                # the abandonment keeps the run's deck source and capacity wait (``deck_source`` None for a run netlisted from this tree): a ledger
+                # holding nothing else still rebuilds ``run.json`` for a restore and a retry under the original run id
+                ledger_append(args.run_id, {**base, "event": "abandoned", "reason": args.abandon_reason, "deck_source": source,
+                                            "capacity_wait_s": args.wait_for_capacity})
                 abandoned.append(f"{key}: {fid}")
             continue
         if any(e.get("fleet_job_id") == fid for e in s.get("launches", [])):

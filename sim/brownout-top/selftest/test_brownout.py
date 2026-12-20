@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -2796,6 +2797,171 @@ class RetryAfterInterruption(unittest.TestCase):
         self._retry()
         self.assertEqual(len(self.calls), 2)  # exactly one replacement submission
         self.assertEqual(rb.ledger_read("r1")[-1]["event"], "launched")
+
+
+class RetryReservationAndRecovery(unittest.TestCase):
+    """Judge findings on #691 (latest review): overlapping retries submit once, an abandonment-only ledger restores a frozen-deck run, and a
+    capacity-refused retry keeps the interruption of a job recorded by an older ledger shape.  Uses ``RetryAfterInterruption``'s counting fleet."""
+
+    GI, HEAD, ENVELOPE, LOST, KEY = (RetryAfterInterruption.GI, RetryAfterInterruption.HEAD, RetryAfterInterruption.ENVELOPE,
+                                     RetryAfterInterruption.LOST, RetryAfterInterruption.KEY)
+    calls_before_run = False
+    setUp = RefusedLaunchRetry.setUp
+    _submit = RetryAfterInterruption._submit
+    _main = RetryAfterInterruption._main
+    _retry = RetryAfterInterruption._retry
+    _fleet_inputs = LaunchLedger._fleet_inputs
+    VARIANT = "reltol2e-4-klu"
+
+    def _launch_pilots(self):
+        self.mode = "ok"
+        self._main(["run", "--variant", self.VARIANT, "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.calls_before_run = True
+        self.calls.clear()
+
+    def _collect_others(self, interrupted_report=None):
+        """Every pilot but ``KEY`` is collected with a usable report; ``KEY``'s report is ``interrupted_report`` (written as given) when not None."""
+        for e in rb.ledger_read("r1"):
+            if e["event"] != "launched":
+                continue
+            d = self.td / "r1" / e["tag"] / e["job"]
+            if f"{e['tag']}/{e['job']}" == self.KEY:
+                if interrupted_report is not None:
+                    (d / "report.json").write_text(json.dumps(interrupted_report(e["fleet_job_id"])))
+                continue
+            (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": e["fleet_job_id"], "state": "done"}}}))
+            rb.ledger_append("r1", {"event": "collected", "tag": e["tag"], "job": e["job"], "fleet_job_id": e["fleet_job_id"], "state": "done", "basis": rb.REPORT_BASIS})
+
+    # -- 1. overlapping retries -------------------------------------------------------------------------------------------------------------
+
+    def test_two_overlapping_retries_submit_the_job_once(self):
+        self._launch_pilots()
+        self._collect_others(lambda fid: {"status": "error", "corners": [], "environment": {"remote": {"job_id": fid, "state": "interrupted"}}})
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        self.mode = "cap"
+        self._retry()  # the fleet turns the replacement away: nothing launched, the job awaits another retry
+        self.assertEqual(len(self.calls), 1)
+        self.mode = "ok"
+        self.calls.clear()
+        selected = threading.Barrier(2, timeout=30)
+        seen = threading.local()
+        processes = []
+        real = rb.retry_decision
+
+        def decision(*a, **kw):
+            out = real(*a, **kw)
+            me = threading.current_thread()
+            if me in processes and not getattr(seen, "waited", False):  # each process has selected the job before either one launches
+                seen.waited = True
+                selected.wait()
+            return out
+        argv = ["run", "--variant", self.VARIANT, "--run-id", "r1", "--retry-failed", "--pilot", "--submit-only", "--wait-for-capacity", "600"]
+        errors = []
+
+        def process():
+            try:
+                rb.main(argv)
+            except BaseException as err:  # noqa: BLE001 -- reported below
+                errors.append(repr(err))
+        with contextlib.ExitStack() as stack:
+            for q in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI), mock.patch.object(rb, "deck_drift", return_value=[]),
+                      mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),
+                      mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD), mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"),
+                      mock.patch.object(rb.sim_common, "submit_prepared", side_effect=self._submit), mock.patch.object(rb, "retry_decision", side_effect=decision),
+                      ]:
+                stack.enter_context(q)
+            threads = [threading.Thread(target=process) for _ in range(2)]
+            processes.extend(threads)
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(60)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(self.calls), 1)  # one acceptance
+        self.assertEqual(sum(1 for e in rb.ledger_read("r1") if e["event"] == "launched" and ledger_key_of(e) == self.KEY), 2)  # the original and ONE replacement
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-retry-1")  # its receipt survives the second process
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.KEY])
+
+    # -- 2. abandonment-only ledger of a frozen-deck run ----------------------------------------------------------------------------------
+
+    def test_an_abandonment_only_ledger_restores_a_frozen_deck_run(self):
+        pred = "20261010-222529-41bde9f"
+        frozen = {"kind": "frozen", "record": pred}
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        j = next(x for x in rb.plan_jobs(MAN, r) if x["job"] == "control__tt_-40c")
+        inputs = self.td / "inputs"
+        fid = "klt-sim-staged"
+        (inputs / fid).mkdir(parents=True)
+        (inputs / fid / "netlist.cir").write_text(rb.build_netlist(self.HEAD, r, MAN, "default"))
+        rq = rb.build_job_request(j, r, MAN, "batch", 0, rb.waveform_cap_of(MAN, "default"))
+        rq.pop("batch")
+        rq.update(netlist="netlist.cir", backend="local-parallel")
+        (inputs / fid / "request.json").write_text(json.dumps(rq))
+        sha = subprocess.run(["git", "-C", str(rb.REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        live = mock.patch.object(rb, "deck_of", side_effect=lambda source, head, req, man, vk: rb.build_netlist(self.HEAD, req, man, vk))
+        self.mode = "ok"
+        with live:
+            self._main(["adopt", "--run-id", "r1", "--variant", "default", "--decks-from", pred, "--job-inputs", str(inputs), "--source-sha", sha, "--abandon", fid])
+            [ev] = rb.ledger_read("r1")
+            self.assertEqual((ev["event"], ev["deck_source"]), ("abandoned", frozen))
+            self.assertEqual(json.loads((self.td / "r1" / "run.json").read_text())["deck_source"], frozen)  # adoption rebuilds run.json from it
+            shutil.rmtree(self.td / "r1")  # a host with no local run directory
+            self._main(["restore", "--run-id", "r1", "--variant", "default"])
+            meta = json.loads((self.td / "r1" / "run.json").read_text())
+            self.assertEqual((meta["solver_variant"], meta["deck_source"]), ("default", frozen))
+            with self.assertRaises(SystemExit) as cm:  # and so does its variant
+                rb.refuse_ledger_variant_mismatch("r1", self.VARIANT, "restore it")
+            self.assertIn("default", str(cm.exception))
+            self._main(["run", "--variant", "default", "--decks-from", pred, "--run-id", "r1", "--retry-failed", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        self.assertEqual(self.calls.count("control__tt_-40c"), 1)  # one replacement, under the original run id
+        self.assertEqual([e["run_id"] for e in rb.ledger_read("r1")], ["r1"] * len(rb.ledger_read("r1")))
+
+    # -- 3. an interruption an older ledger shape did not keep ----------------------------------------------------------------------------
+
+    def _older_shape(self, shape):
+        self._launch_pilots()
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        corners = [{"diagnostics": [{"code": "batch_job_interrupted"}]}]  # every corner says so; no top-level state
+        if shape == "collected-without-state":
+            self._collect_others(lambda f: {"status": "error", "corners": corners, "environment": {"remote": {"job_id": f}}})
+            rb.ledger_append("r1", {"event": "collected", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "state": None, "basis": rb.REPORT_BASIS})
+        else:  # a blocking launch event written before its collect state read the corners
+            self._collect_others()
+            (d / "job.json").unlink()
+            fid = "klt-sim-blocking"
+            rb.ledger_append("r1", {"event": "launched", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "submit_mode": "blocking",
+                                    "launched_at": "2999-01-01T00:00:00Z", "receipt": None, "solver_variant": self.VARIANT,
+                                    "collect": {"state": None, "report_status": "error"}})
+            (d / "report.json").write_text(json.dumps({"status": "error", "corners": corners, "environment": {"remote": {"job_id": fid}}}))
+        self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["interrupted"])
+        return fid
+
+    def test_a_capacity_refusal_keeps_the_interruption_of_an_older_event_shape(self):
+        for shape in ("collected-without-state", "blocking-launch"):
+            for submit_only in (True, False):
+                with self.subTest(shape=shape, submit_only=submit_only):
+                    shutil.rmtree(self.td / "r1", ignore_errors=True)
+                    shutil.rmtree(self.td / "here", ignore_errors=True)
+                    self.calls.clear()
+                    self.calls_before_run = False
+                    fid = self._older_shape(shape)
+                    tail = ["--submit-only"] if submit_only else []
+                    argv = ["run", "--variant", self.VARIANT, "--run-id", "r1", "--retry-failed", "--pilot", *tail, "--wait-for-capacity", "600"]
+                    self.mode = "cap"
+                    self._main(argv)  # the retry archives the report, the fleet refuses the replacement
+                    self.assertEqual(len(self.calls), 1)
+                    s = rb.ledger_jobs("r1")[self.KEY]
+                    self.assertEqual((s["interrupted"] or {}).get("fleet_job_id"), fid)  # recorded before the report was archived
+                    self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])
+                    self.mode = "ok"
+                    self._main(argv)
+                    self.assertEqual(len(self.calls), 2)  # exactly one replacement
+                    self.assertEqual(rb.ledger_read("r1")[-1]["event"], "launched")
+
+
+def ledger_key_of(e):
+    return rb.ledger_key(e["tag"], e.get("job"))
 
 
 class LostAttemptDisposition(RetryAfterInterruption):
