@@ -12,6 +12,11 @@ Stages (each is a subcommand):
 
   run        build netlists + requests, submit them to the fleet (explicit
              ``--backend batch``), keep the raw outputs under sim/build/.
+             ``--netlist-snapshot <record-id>`` replays that committed
+             record's own frozen decks byte-for-byte instead (the like-for-like
+             re-run of a superseded record whose circuit has since changed, so
+             the open_pdks pin is the only variable); the record then needs
+             ``--supersedes <that record-id>``.
   crosscheck one single-corner LOCAL probe (``--backend local``) compared with
              the fleet's result for the same point.
   record     grade every retrieved waveform with ramp_checker.py and write the
@@ -26,6 +31,7 @@ A batch submit failure is reported in the record; there is no local fallback.
 from __future__ import annotations
 
 import argparse
+import difflib
 import functools
 import json
 import os
@@ -75,6 +81,105 @@ def all_rates(man: dict) -> list[tuple[float, float | None]]:
         out.append((r, None))
         out.append((r * factor, r))
     return out
+
+
+# --------------------------------------------------------------------------
+# frozen-deck replay (--netlist-snapshot): the like-for-like re-run of one record
+# --------------------------------------------------------------------------
+
+TB_REL = "sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch"
+LIVE_DIFF_CAP = 12
+
+
+def snapshot_dir_rel(source_id: str) -> str:
+    return f"sim/supply-ramp-top/netlist-snapshots/{source_id}/"
+
+
+def snapshot_deck_rel(source_id: str, variant: str, rate: float) -> str:
+    return f"{snapshot_dir_rel(source_id)}{variant}_{rate_tag(rate)}.spice"
+
+
+def deck_diff(frozen: str, live: str) -> dict:
+    """What differs between the frozen deck and what the live driver would build today."""
+    a, b = frozen.splitlines(), live.splitlines()
+    changed = [ln for ln in difflib.unified_diff(a, b, "frozen", "live_build_today", n=0, lineterm="")
+               if not ln.startswith(("---", "+++", "@@"))]
+    return {"identical": a == b, "frozen_lines": len(a), "live_lines": len(b),
+            "changed_lines": len(changed), "diff": changed[:LIVE_DIFF_CAP],
+            "diff_truncated": len(changed) > LIVE_DIFF_CAP}
+
+
+def load_replay(source_id: str, variants: list[str], man: dict) -> dict:
+    """The committed frozen decks and requests of ``source_id`` for ``variants``, read from HEAD.
+
+    Every byte is read from the commit, never the working copy, and the working copy must
+    still match it (the same rule ``corner-run.py --netlist-snapshot`` applies): a record
+    cites the snapshot as archived evidence, so the deck run is the snapshot's committed
+    bytes.  The predecessor's own record (also read from HEAD) must name this snapshot
+    directory and this variant, so a replay cannot attribute a deck to a record that never
+    ran it.  Each frozen request must equal what today's manifest builds minus the fleet
+    capacity wait -- corners, analysis window, measurements and timeouts are the original
+    inputs -- or the replay refuses: a drifted manifest is a human decision, not a default.
+    """
+    rec_rel = f"sim/supply-ramp-top/records/{source_id}.json"
+    rec_blob = cr.committed_blob(rec_rel)
+    if rec_blob is None:
+        raise SystemExit(f"--netlist-snapshot: {rec_rel} is not committed at HEAD; only a committed record owns a snapshot")
+    try:
+        pred = json.loads(rec_blob)
+        recorded_dir = pred["links"]["netlist_snapshots"]
+        pred_variants = [pred["variant"]["name"]] if "variant" in pred else []
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit(f"--netlist-snapshot: cannot read the snapshot link of record {source_id}") from None
+    if recorded_dir.rstrip("/") != snapshot_dir_rel(source_id).rstrip("/"):
+        raise SystemExit(f"--netlist-snapshot: record {source_id} names snapshot `{recorded_dir}`, not `{snapshot_dir_rel(source_id)}`")
+    for v in variants:
+        if v not in pred_variants:
+            raise SystemExit(f"--netlist-snapshot: record {source_id} is variant {pred_variants}, not `{v}`")
+    decks = {}
+    for v in variants:
+        decks[v] = {}
+        for rate, _ in all_rates(man):
+            tag = rate_tag(rate)
+            drel, rrel = snapshot_deck_rel(source_id, v, rate), snapshot_deck_rel(source_id, v, rate)[:-6] + ".request.json"
+            blob = cr.committed_blob(drel)
+            if blob is None:
+                raise SystemExit(f"--netlist-snapshot: {drel} is not committed at HEAD")
+            if (REPO_ROOT / drel).read_bytes() != blob:
+                raise SystemExit(f"--netlist-snapshot: {drel} differs from its committed copy at HEAD; commit or discard the change")
+            rblob = cr.committed_blob(rrel)
+            if rblob is None:
+                raise SystemExit(f"--netlist-snapshot: {rrel} is not committed at HEAD")
+            frozen_req = json.loads(rblob)
+            frozen_req.get("batch", {}).pop("capacity_wait_s", None)
+            if frozen_req != build_request("netlist.spice", rate, man, "batch", 0):
+                raise SystemExit(f"--netlist-snapshot: {rrel} differs from what the live manifest builds (beyond batch.capacity_wait_s); the original inputs drifted, so a like-for-like replay needs a decision")
+            decks[v][tag] = {"path": drel, "request_path": rrel, "text": blob.decode(),
+                             "sha256": sim_common.file_sha256(REPO_ROOT / drel)}
+    return {"source_record": source_id, "snapshot_dir": snapshot_dir_rel(source_id), "decks": decks}
+
+
+def describe_live_build(replay: dict, head: str, man: dict) -> dict:
+    """Per deck: the XMN1 line actually in the frozen deck, and its difference from a live build."""
+    for v, per_rate in replay["decks"].items():
+        for tag, d in per_rate.items():
+            rate = next(r for r, _ in all_rates(man) if rate_tag(r) == tag)
+            d["xmn1"] = next((ln for ln in d["text"].splitlines() if ln.startswith("XMN1 ")), None)
+            try:
+                d["live_build"] = deck_diff(d["text"], build_netlist(head, man["variants"][v], rate))
+            except SystemExit as err:
+                d["live_build"] = {"identical": False, "live_build_error": str(err.code)}
+    return replay
+
+
+def replay_summary(d: dict) -> str:
+    lb = d["live_build"]
+    if lb.get("identical"):
+        return "byte-identical to what the live driver builds today"
+    if "live_build_error" in lb:
+        return f"cannot be built live today ({lb['live_build_error']})"
+    s = f"{lb['changed_lines']} line(s) differ from a live build today"
+    return s + (": " + "; ".join(ln.strip() for ln in lb["diff"][:4]) if lb["diff"] else "") + (" ..." if lb.get("diff_truncated") or len(lb["diff"]) > 4 else "")
 
 
 # --------------------------------------------------------------------------
@@ -134,8 +239,8 @@ def build_request(netlist_name: str, rate: float, man: dict, backend: str, capac
     )
 
 
-def submit(variant_name: str, rate: float, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0) -> dict:
-    netlist = build_netlist(head, man["variants"][variant_name], rate)
+def submit(variant_name: str, rate: float, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, deck: str | None = None) -> dict:
+    netlist = build_netlist(head, man["variants"][variant_name], rate) if deck is None else deck
     req = build_request("netlist.spice", rate, man, "batch", capacity_wait_s)
     points = len(man["corners"]["process"]) * 9  # 3 temperatures x 3 supplies per process
     return sim_common.submit_request(variant_name, rate, run_dir, netlist, req, "", points)
@@ -151,6 +256,10 @@ def cmd_run(args) -> int:
         BUILD, args.run_id, git_info["sha"], reuse="require" if args.retry_failed else None)
     head = tb_netlist_head(run_dir, pdk) if not args.retry_failed else tb_netlist_head(run_dir / "retry", pdk)
     variants = args.variant or list(man["variants"])
+    replay = None
+    if args.netlist_snapshot:
+        replay = describe_live_build(load_replay(args.netlist_snapshot, variants, man), head, man)
+        variants = list(replay["decks"])
     work = [(v, r) for v in variants for r, _ in all_rates(man)]
     if args.retry_failed:
         work = [(v, r) for v, r in work if not sim_common.report_usable(run_dir / v / rate_tag(r) / "report.json")]
@@ -163,11 +272,15 @@ def cmd_run(args) -> int:
         "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
         "work": [[v, r] for v, r in work],
     }
+    if replay:
+        meta["netlist_snapshot"] = replay
     if not args.retry_failed:
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
-    say(f"run id {run_id}: {len(work)} requests ({len(variants)} variant(s) x {len(work) // len(variants)} rates)")
+    say(f"run id {run_id}: {len(work)} requests ({len(variants)} variant(s) x {len(work) // len(variants)} rates)"
+        + (f"; replaying the frozen decks of record {replay['source_record']}" if replay else ""))
     results = sim_common.fan_out(
-        lambda vr: submit(vr[0], vr[1], head, man, run_dir, args.wait_for_capacity), work, args.jobs)
+        lambda vr: submit(vr[0], vr[1], head, man, run_dir, args.wait_for_capacity,
+                          deck=replay["decks"][vr[0]][rate_tag(vr[1])]["text"] if replay else None), work, args.jobs)
     meta["submit_results" if not args.retry_failed else "retry_results"] = results
     if args.retry_failed:
         old = json.loads((run_dir / "run.json").read_text())
@@ -191,10 +304,18 @@ def cmd_crosscheck(args) -> int:
         raise SystemExit(f"no such run: {run_dir}")
     variant = args.variant
     rate = 1e4
-    head = tb_netlist_head(run_dir / "xc", pdk)
+    meta = json.loads((run_dir / "run.json").read_text()) if (run_dir / "run.json").is_file() else {}
+    replay = meta.get("netlist_snapshot")
+    if replay:
+        if variant not in replay["decks"]:
+            raise SystemExit(f"this run replayed {sorted(replay['decks'])}; the probe variant `{variant}` is not among them")
+        netlist = replay["decks"][variant][rate_tag(rate)]["text"]
+        say(f"[crosscheck] the frozen deck of record {replay['source_record']} ({variant}, {rate_tag(rate)})")
+    else:
+        netlist = build_netlist(tb_netlist_head(run_dir / "xc", pdk), man["variants"][variant], rate)
     d = run_dir / "crosscheck"
     d.mkdir(exist_ok=True)
-    (d / "netlist.spice").write_text(build_netlist(head, man["variants"][variant], rate))
+    (d / "netlist.spice").write_text(netlist)
     (d / "variant.txt").write_text(variant + "\n")
     req = build_request("netlist.spice", rate, man, "local")
     req["corners"] = {"process": ["tt"], "supply_v": {"vset": [3.3]}, "temperature_c": [27]}
@@ -362,12 +483,33 @@ def summarize(points: list[dict]) -> dict:
     return out
 
 
+def replay_netlist_lines(rec: dict) -> list[str]:
+    """The provenance lines of a frozen-deck replay: what ran, and how it differs from a live build."""
+    rp = rec.get("archived_netlist_replay")
+    if not rp:
+        return []
+    ar = rec["experiment"]["archived_netlist"]
+    decks = rp["decks"]
+    tags = list(decks)
+    if all(d["live_build"].get("identical") for d in decks.values()):
+        vs_live = f"all {len(tags)} decks byte-identical to what the live driver builds today"
+    elif all("live_build_error" in d["live_build"] for d in decks.values()):
+        vs_live = "none can be built live today (" + decks[tags[0]]["live_build"]["live_build_error"] + ")"
+    else:
+        vs_live = "; ".join(f"{t}: {replay_summary(d)}" for t, d in decks.items())
+    return [
+        f"- **Netlist source**: archived netlist snapshot `{ar['snapshot']}` -- the superseded record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then), run byte-for-byte unchanged so the open_pdks pin is the only variable; the live testbench `{ar['live_testbench_not_netlisted']}` was not netlisted and the live DUT export `{ar['live_dut_not_spliced']}` was not spliced for this record",
+        f"- **Deck actually run**: `{decks[tags[0]]['xmn1']}`; the deck submitted for every request matches its snapshot bytes: {rp['replayed_decks_match_snapshot']}; vs a live build today: {vs_live}",
+    ]
+
+
 def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], rec["experiment"]["slug"], rec["experiment"]["title"])
     L.append(f"- **Claim**: {rec['experiment']['claim']}")
     L.append(f"- **Variant**: `{rec['variant']['name']}` -- {rec['variant']['description']}")
     L.append(f"- **Netlist provenance**: {rec['experiment']['provenance']} (`{rec['experiment']['provenance_source']}`)")
+    L += replay_netlist_lines(rec)
     L += sim_common.render_pdk_tools_repo_state(rec)
     t = rec["tools"]
     L.append(f"- **Fleet runner**: klt `{t['fleet_runner_klt']}` / `{t['fleet_ngspice']}` (client klt `{t['klt_client']}`); {t['fleet_note']}")
@@ -461,6 +603,9 @@ def cmd_record(args) -> int:
     man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
+    replay = meta.get("netlist_snapshot")
+    if replay and args.supersedes != replay["source_record"]:
+        raise SystemExit(f"this run replayed the frozen decks of record {replay['source_record']}: record it with --supersedes {replay['source_record']} (append-only: the replay is that record's successor)")
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
     git_info = cr.git_state()
@@ -524,16 +669,35 @@ def cmd_record(args) -> int:
                     )
         n_wave = sum(1 for p in pts if p["check"] and "resetn" in p["check"])
         v = man["variants"][variant]
+        replayed = None
+        if replay:
+            rp = replay["decks"][variant]
+            replayed = {
+                "source_record": replay["source_record"], "snapshot_dir": replay["snapshot_dir"], "decks": rp,
+                "replayed_decks_match_snapshot": all(
+                    sim_common.file_sha256(run_dir / variant / tag / "netlist.spice") == d["sha256"] for tag, d in rp.items()),
+            }
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, pts, res["requests"])
         pdk_d.update(fleet_pdk)
         art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir)
+        experiment = {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")}
+        if replay:
+            experiment["provenance_source"] = (
+                f"archived netlist snapshot {replay['snapshot_dir']} (record {replay['source_record']}); "
+                f"the live testbench {TB_REL} was not netlisted")
+            experiment["archived_netlist"] = {
+                "snapshot": replay["snapshot_dir"], "snapshot_record": replay["source_record"],
+                "live_testbench_not_netlisted": TB_REL,
+                "live_dut_not_spliced": "design/netlist/temp_por_top.spice",
+            }
         record = {
             "record_id": record_id,
             "timestamp": stamp.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "author": args.author or cr.default_author(),
             "supersedes": args.supersedes,
-            "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
+            "experiment": experiment,
             "variant": {"name": variant, "description": v["description"], "netlist_edit": v["netlist_edit"]},
+            "archived_netlist_replay": replayed,
             "pdk": pdk_d,
             "tools": tools_d,
             "git": git_info,
@@ -577,6 +741,9 @@ def cmd_record(args) -> int:
                 "record": f"sim/supply-ramp-top/records/{record_id}.md",
             },
         }
+        if replay:
+            record["links"]["archived_netlist"] = replay["snapshot_dir"]
+            record["links"]["archived_netlist_record"] = f"sim/supply-ramp-top/records/{replay['source_record']}.md"
         rec_dir.mkdir(parents=True, exist_ok=True)
         (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
         (rec_dir / f"{record_id}.md").write_text(render_md(record))
@@ -632,6 +799,8 @@ def main(argv: list[str]) -> int:
     r.add_argument("--variant", action="append", choices=["as-drawn", "diag-mn1-l20"])
     r.add_argument("--jobs", type=int, default=2, help="concurrent fleet submissions (max 2)")
     r.add_argument("--run-id")
+    r.add_argument("--netlist-snapshot", metavar="RECORD-ID",
+                   help="replay this committed record's own frozen decks (netlist-snapshots/<id>/) byte-for-byte instead of netlisting the live testbench and DUT export; the record then needs --supersedes <id>")
     r.add_argument("--retry-failed", action="store_true", help="re-submit only requests with no usable report (fleet capacity refusals etc.); earlier attempts are archived")
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--allow-dirty", action="store_true", help="submit from a dirty tree (debugging only; such a run's source revision does not resolve)")
