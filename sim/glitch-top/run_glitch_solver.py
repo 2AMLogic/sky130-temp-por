@@ -396,24 +396,7 @@ def cmd_collect(args) -> int:
         raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
 
     def collect_one(u: dict) -> dict:
-        with rg.request_lock(run_dir, u["name"]) as held:
-            if not held:
-                say(f"[skip]   {u['name']}: another collect or a retry holds this unit")
-                return {"unit": u["name"], "skipped": "held by another collect or retry"}
-            d = run_dir / u["dir"]
-            rc = sim_common.launch_receipt(d)
-            job_id = rc["job_id"] if rc else None
-            if rc is None:
-                say(f"[skip]   {u['name']}: no launch receipt (not launched)")
-            elif not job_id:
-                say(f"[skip]   {u['name']}: its launch receipt names no job id (the launch was refused)")
-            elif sim_common.report_interrupted(d / "report.json"):
-                say(f"[skip]   {u['name']}: the fleet reclaimed this job; `run --retry-failed` submits it again")
-            elif sim_common.report_usable(d / "report.json") and not args.reattach:
-                say(f"[skip]   {u['name']}: already collected (--reattach attaches again)")
-            else:
-                return {"unit": u["name"], **sim_common.attach_submitted(d, job_id)}
-            return {"unit": u["name"], "skipped": "nothing to attach"}
+        return {"unit": u["name"], **rg.collect_locked(run_dir, run_dir / u["dir"], u["name"], args.reattach, noun="unit", reclaimed_note="")}
 
     say(f"collecting {len(meta['units'])} unit(s) of run {args.run_id}; klt waits for each, nothing is launched")
     results = [r for r in sim_common.fan_out(collect_one, meta["units"], args.jobs) if "skipped" not in r]

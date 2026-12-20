@@ -433,6 +433,169 @@ class AnalyzeUnit(unittest.TestCase):
             self.assertTrue(res["info"]["launch_pending"])
 
 
+GOOD = json.dumps({"corners": [{"status": "pass"}]})
+
+
+class Collect(unittest.TestCase):
+    """`collect` attaches to each launched unit of a `--submit-only` run under the per-request lock and nothing is launched;
+    the skip, reattach and competing-collect rules are the campaign's, read through the solver's own entry point (issue #734)."""
+
+    def _world(self, td: str, units: dict) -> tuple:
+        """A run directory under a patched BUILD holding `units` as `{name: {file: body}}`; returns `(build, run_dir)`."""
+        build = Path(td)
+        run_dir = build / "run1"
+        run_dir.mkdir()
+        for name, files in units.items():
+            d = run_dir / name / "v"
+            d.mkdir(parents=True)
+            for fn, body in files.items():
+                (d / fn).write_text(body)
+        (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only",
+                                                      "units": [{"name": n, "dir": f"{n}/v"} for n in units]}))
+        return build, run_dir
+
+    @staticmethod
+    def _collect(build: Path, out: io.StringIO, reattach=False, jobs=2):
+        with mock.patch.object(rs, "BUILD", build), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            return rs.cmd_collect(SimpleNamespace(run_id="run1", jobs=jobs, reattach=reattach))
+
+    @staticmethod
+    def _attaching(attach: dict):
+        """A stub for `attach_submitted` that publishes `attach[job_id]` as the report of whatever directory it is given."""
+        def attach_submitted(d: Path, job_id: str) -> dict:
+            (d / "report.json").write_text(attach[job_id])
+            return {"job_id": job_id, "exit": 0, "status": "pass"}
+        return mock.patch.object(rs.sim_common, "attach_submitted", side_effect=attach_submitted)
+
+    def test_each_skip_reason_is_named_and_only_the_launched_job_is_attached_and_recorded_under_its_unit_key(self):
+        launched, waiting, refused, reclaimed, collected, unlaunched = "launched", "waiting", "refused", "reclaimed", "collected", "unlaunched"
+        with tempfile.TemporaryDirectory() as td:
+            build, run_dir = self._world(td, {
+                launched: {"job.json": json.dumps({"job_id": "klt-sim-1", "status": "launched"})},
+                waiting: {"job.json": json.dumps({"job_id": "klt-sim-6"})},
+                refused: {"job.json": json.dumps({"status": "error", "error": {"code": "batch_no_capacity"}})},
+                reclaimed: {"job.json": json.dumps({"job_id": "klt-sim-3"}), "report.json": json.dumps({"corners": [], "environment": {"remote": {"state": "interrupted"}}})},
+                collected: {"job.json": json.dumps({"job_id": "klt-sim-4"}), "report.json": GOOD},
+                unlaunched: {}})
+            out = io.StringIO()
+            with self._attaching({"klt-sim-1": GOOD, "klt-sim-6": GOOD}) as attach:
+                self.assertEqual(self._collect(build, out), 0)
+            self.assertEqual(sorted((c.args[0].parent.name, c.args[1]) for c in attach.call_args_list), [("launched", "klt-sim-1"), ("waiting", "klt-sim-6")])
+            text = out.getvalue()
+            self.assertIn(f"[skip]   {unlaunched}: no launch receipt (not launched)", text)
+            self.assertIn(f"[skip]   {refused}: its launch receipt names no job id (the launch was refused)", text)
+            self.assertIn(f"[skip]   {reclaimed}: the fleet reclaimed this job; `run --retry-failed` submits it again", text)
+            self.assertIn(f"[skip]   {collected}: already collected (--reattach attaches again)", text)
+            self.assertNotIn(f"[skip]   {launched}", text)
+            self.assertEqual(json.loads((run_dir / "run.json").read_text())["collects"], [{"at_utc": mock.ANY, "results": [
+                {"unit": launched, "job_id": "klt-sim-1", "exit": 0, "status": "pass"},
+                {"unit": waiting, "job_id": "klt-sim-6", "exit": 0, "status": "pass"}]}])
+
+    def test_a_second_ordinary_collect_attaches_to_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "klt-sim-1"})}})
+            out = io.StringIO()
+            with self._attaching({"klt-sim-1": GOOD}) as attach:
+                self.assertEqual(self._collect(build, out), 0)
+                self.assertEqual(attach.call_count, 1)
+                self.assertEqual(self._collect(build, out), 0)
+            self.assertEqual(attach.call_count, 1)
+            self.assertIn("nothing to collect", out.getvalue())
+            self.assertEqual(len(json.loads((run_dir / "run.json").read_text())["collects"]), 1)
+
+    def test_reattach_attaches_again_over_a_usable_report_but_never_to_a_reclaimed_job(self):
+        collected, reclaimed = "collected", "reclaimed"
+        with tempfile.TemporaryDirectory() as td:
+            build, run_dir = self._world(td, {collected: {"job.json": json.dumps({"job_id": "klt-sim-4"}), "report.json": GOOD},
+                                              reclaimed: {"job.json": json.dumps({"job_id": "klt-sim-3"}),
+                                                          "report.json": json.dumps({"corners": [], "environment": {"remote": {"state": "interrupted"}}})}})
+            out = io.StringIO()
+            with self._attaching({"klt-sim-4": GOOD}) as attach:
+                self.assertEqual(self._collect(build, out, reattach=True), 0)
+            self.assertEqual([(c.args[0].parent.name, c.args[1]) for c in attach.call_args_list], [(collected, "klt-sim-4")])
+            self.assertIn(f"[skip]   {reclaimed}: the fleet reclaimed this job", out.getvalue())
+            self.assertEqual([r["unit"] for r in json.loads((run_dir / "run.json").read_text())["collects"][0]["results"]], [collected])
+
+    def test_a_collect_that_holds_the_unit_keeps_a_competing_collect_from_erasing_its_report(self):
+        with tempfile.TemporaryDirectory() as td:
+            build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "klt-sim-1"})}})
+            inner, inner_out = [], io.StringIO()
+
+            def attach(d: Path, job_id: str) -> dict:
+                # a second collect starts while the first is attached: it stands down instead of attaching over the report
+                with mock.patch.object(rs.sim_common, "attach_submitted", side_effect=AssertionError("second attach")):
+                    inner.append(self._collect(build, inner_out))
+                (d / "report.json").write_text(GOOD)
+                return {"job_id": job_id, "exit": 0, "status": "pass"}
+
+            out = io.StringIO()
+            with mock.patch.object(rs.sim_common, "attach_submitted", side_effect=attach):
+                self.assertEqual(self._collect(build, out), 0)
+            self.assertEqual(inner, [0])
+            self.assertIn("[skip]   u: another collect or a retry holds this unit", inner_out.getvalue())
+            self.assertNotIn("[skip]", out.getvalue())
+            self.assertEqual((run_dir / "u" / "v" / "report.json").read_text(), GOOD)
+            self.assertEqual(len(json.loads((run_dir / "run.json").read_text())["collects"]), 1)
+
+    def test_a_retry_that_publishes_a_new_receipt_before_the_collect_takes_the_lock_is_the_job_collected(self):
+        with tempfile.TemporaryDirectory() as td:
+            build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "job-old"})}})
+            receipt = run_dir / "u" / "v" / "job.json"
+            real = rs.rg.request_lock
+
+            @contextlib.contextmanager
+            def lock_after_retry(rd, t):  # a retry replaces the receipt between the collector's scan and its lock
+                receipt.write_text(json.dumps({"job_id": "job-new"}))
+                with real(rd, t) as held:
+                    yield held
+
+            with mock.patch.object(rs, "BUILD", build), mock.patch.object(rs.rg, "request_lock", lock_after_retry), \
+                    mock.patch.object(rs.sim_common, "attach_submitted", side_effect=lambda d, j: {"job_id": j, "exit": 0, "status": "pass"}) as attach, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rs.cmd_collect(SimpleNamespace(run_id="run1", jobs=1, reattach=False)), 0)
+            self.assertEqual([c.args[1] for c in attach.call_args_list], ["job-new"])
+
+    def test_a_retry_holding_the_unit_keeps_the_collect_from_its_receipt(self):
+        with tempfile.TemporaryDirectory() as td:
+            build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "klt-sim-1"})}})
+            out = io.StringIO()
+            with rs.rg.request_lock(run_dir, "u") as held:  # a retry of this unit is publishing its new receipt
+                self.assertTrue(held)
+                with mock.patch.object(rs.sim_common, "attach_submitted") as attach:
+                    self.assertEqual(self._collect(build, out), 0)
+                attach.assert_not_called()
+            self.assertIn("[skip]   u: another collect or a retry holds this unit", out.getvalue())
+            self.assertIn("nothing to collect", out.getvalue())
+            self.assertNotIn("collects", json.loads((run_dir / "run.json").read_text()))
+
+    def test_a_blocking_run_and_a_missing_run_are_refused_before_any_attach(self):
+        with tempfile.TemporaryDirectory() as td:
+            build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "klt-sim-1"})}})
+            with mock.patch.object(rs, "BUILD", build), mock.patch.object(rs.sim_common, "attach_submitted") as attach:
+                (run_dir / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "blocking"}))
+                with self.assertRaises(SystemExit) as cm:
+                    rs.cmd_collect(SimpleNamespace(run_id="run1", jobs=2, reattach=False))
+                self.assertIn("not launched with --submit-only", str(cm.exception))
+                with self.assertRaises(SystemExit) as cm:
+                    rs.cmd_collect(SimpleNamespace(run_id="missing", jobs=2, reattach=False))
+                self.assertIn("does not exist", str(cm.exception))
+            attach.assert_not_called()
+
+    def test_the_shared_sequence_receives_the_unit_directory_its_lock_name_the_reattach_flag_and_the_solver_s_wording(self):
+        with tempfile.TemporaryDirectory() as td:
+            build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "klt-sim-1"})}})
+            seen = []
+
+            def shared(rd, d, name, reattach, **wording):  # the one locked sequence both glitch runners collect through
+                seen.append((rd, d, name, reattach, wording))
+                return {"job_id": "klt-sim-1", "exit": 0, "status": "pass"}
+
+            with mock.patch.object(rs.rg, "collect_locked", side_effect=shared):
+                self.assertEqual(self._collect(build, io.StringIO(), reattach=True), 0)
+            self.assertEqual(seen, [(run_dir, run_dir / "u" / "v", "u", True, {"noun": "unit", "reclaimed_note": ""})])
+            self.assertEqual(json.loads((run_dir / "run.json").read_text())["collects"][0]["results"], [{"unit": "u", "job_id": "klt-sim-1", "exit": 0, "status": "pass"}])
+
+
 def _git(root: Path, *args: str) -> str:
     p = subprocess.run(["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t", *args], capture_output=True, text=True, check=True)
     return p.stdout.strip()

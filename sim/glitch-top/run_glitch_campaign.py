@@ -314,6 +314,35 @@ def run_submit_mode(run_dir: Path, meta: dict) -> str:
     return "submit-only" if any(run_dir.glob("*/job.json")) else "blocking"
 
 
+def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool, *, noun: str = "request",
+                   reclaimed_note: str = " (Spot interruption, no corner observed)") -> dict:
+    """Collect ONE launched request for either glitch runner: the attachment result, or ``{"skipped": reason}``.
+
+    The receipt is read, the report judged and the attach published under the request's lock and nowhere else
+    (``request_lock``), and both runners collect through this one sequence, so a fix to it reaches both.  ``d`` is the
+    request directory, ``name`` its lock identity (a solver unit is locked under its unit name), ``reattach`` attaches
+    again over a usable report; ``noun`` and ``reclaimed_note`` word the diagnostics and nothing else.  A reclaimed
+    report is skipped even under ``reattach``: ``--retry-failed`` submits that job again.  The caller chooses what to
+    collect and adds its own result identity (``tag`` or ``unit``)."""
+    with request_lock(run_dir, name) as held:
+        if not held:
+            say(f"[skip]   {name}: another collect or a retry holds this {noun}")
+            return {"skipped": "held by another collect or retry"}
+        rc = sim_common.launch_receipt(d)
+        job_id = rc["job_id"] if rc else None
+        if rc is None:
+            say(f"[skip]   {name}: no launch receipt (not launched)")
+        elif not job_id:
+            say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
+        elif sim_common.report_interrupted(d / "report.json"):
+            say(f"[skip]   {name}: the fleet reclaimed this job{reclaimed_note}; `run --retry-failed` submits it again")
+        elif sim_common.report_usable(d / "report.json") and not reattach:
+            say(f"[skip]   {name}: already collected (--reattach attaches again)")
+        else:
+            return sim_common.attach_submitted(d, job_id)
+        return {"skipped": "nothing to attach"}
+
+
 # --------------------------------------------------------------------------
 # like-for-like: the netlists a superseded record itself ran
 # --------------------------------------------------------------------------
@@ -625,22 +654,7 @@ def cmd_collect(args) -> int:
         return 0
 
     def collect_one(d: Path) -> dict:
-        # receipt selection through report publication happen under the request's lock, and the state is read under it
-        with request_lock(run_dir, d.name) as held:
-            if not held:
-                say(f"[skip]   {d.name}: another collect or a retry holds this request")
-                return {"tag": d.name, "skipped": "held by another collect or retry"}
-            rc = sim_common.launch_receipt(d)
-            job_id = rc["job_id"] if rc else None
-            if not job_id:
-                say(f"[skip]   {d.name}: its launch receipt names no job id (the launch was refused)")
-            elif sim_common.report_interrupted(d / "report.json"):
-                say(f"[skip]   {d.name}: the fleet reclaimed this job (Spot interruption, no corner observed); `run --retry-failed` submits it again")
-            elif sim_common.report_usable(d / "report.json") and not args.reattach:
-                say(f"[skip]   {d.name}: already collected (--reattach attaches again)")
-            else:
-                return {"tag": d.name, **sim_common.attach_submitted(d, job_id)}
-            return {"tag": d.name, "skipped": "nothing to attach"}
+        return {"tag": d.name, **collect_locked(run_dir, d, d.name, args.reattach)}
 
     say(f"collecting {len(units)} launched request(s) of run {args.run_id}; klt waits for each, nothing is launched")
     results = [r for r in sim_common.fan_out(collect_one, units, args.jobs, label=lambda d: d.name) if "skipped" not in r]
