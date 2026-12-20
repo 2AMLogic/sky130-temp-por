@@ -11,6 +11,7 @@ import copy
 import datetime as _dt
 import gzip
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -430,6 +431,298 @@ class AnalyzeUnit(unittest.TestCase):
             self.assertEqual({q["outcome"] for q in res["points"]}, {"NOT_COVERED"})
             self.assertEqual(res["info"]["job_id"], "klt-sim-pending1")
             self.assertTrue(res["info"]["launch_pending"])
+
+
+def _git(root: Path, *args: str) -> str:
+    p = subprocess.run(["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t", *args], capture_output=True, text=True, check=True)
+    return p.stdout.strip()
+
+
+def _successor_repo(td: Path, classes=(A, B), reported_of=None) -> Path:
+    """A git repository holding the successors as the archive loader reads them: each class's record and, per declared request,
+    the deck it ran (the one declared `.options` line) and that request, committed under the successor's own record id."""
+    root = td / "repo"
+    exp = root / "sim" / "glitch-top"
+    (exp / "records").mkdir(parents=True)
+    for cls in classes:
+        succ = rs.PAIRS[cls]["successor"]
+        snap = exp / "netlist-snapshots" / succ
+        snap.mkdir(parents=True)
+        record = {"record_id": succ, "class": cls, "links": {"netlist_snapshots": f"sim/glitch-top/netlist-snapshots/{succ}/"}, "requests": []}
+        for r in rg.plan_requests(MAN, cls):
+            n, q = snap / f"{r['tag']}.netlist.spice", snap / f"{r['tag']}.request.json"
+            n.write_text(rg.build_netlist(TB_HEAD, r))
+            q.write_text(json.dumps(rg.build_request(r, MAN, "batch", 600, 7200), indent=2) + "\n")
+            sha = hashlib.sha256(n.read_bytes()).hexdigest()
+            record["requests"].append({"tag": r["tag"], "netlist_sha256_submitted": sha, "netlist_sha256_reported": reported_of(sha) if reported_of else sha})
+        (exp / "records" / f"{succ}.json").write_text(json.dumps(record))
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "successors")
+    return root
+
+
+def _rearchive(root: Path, cls: str, tag: str) -> str:
+    """Commit a consistent change to one archived deck of `cls`'s successor: the snapshot and the record's fleet hashes move
+    together, so the loader accepts the new commit and hands back different bytes.  Returns the new HEAD."""
+    exp = root / "sim" / "glitch-top"
+    succ = rs.PAIRS[cls]["successor"]
+    n = exp / "netlist-snapshots" / succ / f"{tag}.netlist.spice"
+    n.write_text(n.read_text() + "* re-archived after planning\n")
+    rp = exp / "records" / f"{succ}.json"
+    record = json.loads(rp.read_text())
+    sha = hashlib.sha256(n.read_bytes()).hexdigest()
+    for q in record["requests"]:
+        if q["tag"] == tag:
+            q["netlist_sha256_submitted"] = q["netlist_sha256_reported"] = sha
+    rp.write_text(json.dumps(record))
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "re-archived")
+    return _git(root, "rev-parse", "HEAD")
+
+
+def _moved_pair(cls: str, tag: str) -> dict:
+    """The two saved records of one class as `plan_units` reads them: one point of `tag` moved PASS -> NONPHYSICAL."""
+    def rec(record_id, outcome):
+        return {"record_id": record_id, "class": cls, "timestamp": "t", "supersedes": None, "pdk": {}, "run_source": {}, "git": {}, "tools": {},
+                "summary": {"total": {}}, "points": [{"tag": tag, "id": "tt_27c_3.30v", "outcome": outcome, "check": {}}]}
+    return {rs.PAIRS[cls]["predecessor"]: rec(rs.PAIRS[cls]["predecessor"], "PASS"), rs.PAIRS[cls]["successor"]: rec(rs.PAIRS[cls]["successor"], "NONPHYSICAL")}
+
+
+UNIT_KEYS = {"name", "dir", "tag", "variant", "class", "archived_record", "archived_commit", "archived_sha256", "deck_sha256", "options_line"}
+
+
+class LaunchArchive(unittest.TestCase):
+    """`run` and `run --retry-failed` resolve each selected class's archive once per invocation, and every worker submits the
+    bytes of that one validated snapshot: the digest its record cites is the digest of what it submitted (issue #728)."""
+
+    def _world(self, td: Path, classes=(A, B), reported_of=None) -> tuple:
+        root = _successor_repo(td, classes, reported_of)
+        recs = {}
+        for cls in classes:
+            recs.update(_moved_pair(cls, rg.plan_requests(MAN, cls)[0]["tag"]))
+        return root, recs
+
+    @staticmethod
+    def _args(**kw) -> SimpleNamespace:
+        base = dict(run_id="run1", only_class=None, only=None, variant=["default", "klu"], retry_failed=False, jobs=1, wait_for_capacity=600.0,
+                    timeout_s=None, allow_dirty=False)
+        return SimpleNamespace(**{**base, **kw})
+
+    @contextlib.contextmanager
+    def _harness(self, td: Path, root: Path, recs: dict, submit=None):
+        """`cmd_run` with everything but the archive loader stubbed: the successor repository is the repo, the saved records are
+        `recs`, the source is clean and pushed, no host PDK, no store, and `submit` stands in for the fleet submit.
+        Yields `(a spy on rg.archived_netlists that still runs the real loader, the submit mock)`."""
+        with contextlib.ExitStack() as stack:
+            sub = stack.enter_context(mock.patch.object(rs.sim_common, "submit_prepared", side_effect=submit or (lambda *a, **k: {"exit": 0, "status": "submitted", "job_id": "klt-sim-1"})))
+            for p in [mock.patch.object(rs.rg, "REPO_ROOT", root), mock.patch.object(rs.rg, "HERE", root / "sim" / "glitch-top"),
+                      mock.patch.object(rs.cr, "REPO_ROOT", root), mock.patch.object(rs, "BUILD", td / "build"),
+                      mock.patch.object(rs, "committed_record", side_effect=lambda rid, head: recs[rid]),
+                      mock.patch.object(rs.rg, "source_state", return_value=GI), mock.patch.object(rs.evidence_store, "preflight_or_exit"),
+                      _no_host_pdk(), mock.patch.object(rs.sim_common, "klt_version", return_value="test"), contextlib.redirect_stdout(io.StringIO())]:
+                stack.enter_context(p)
+            resolve = stack.enter_context(mock.patch.object(rs.rg, "archived_netlists", wraps=rs.rg.archived_netlists))
+            yield resolve, sub
+
+    @staticmethod
+    def _meta(td: Path) -> dict:
+        return json.loads((td / "build" / "run1" / "run.json").read_text())
+
+    def test_run_loads_each_selected_class_archive_once_and_submits_the_bytes_its_records_hash(self):
+        real = rs.rg.archived_netlists
+        for only_class, n_classes in ((None, 2), (B, 1)):
+            with self.subTest(only_class=only_class), tempfile.TemporaryDirectory() as td:
+                td = Path(td)
+                root, recs = self._world(td)
+                with self._harness(td, root, recs) as (resolve, submit):
+                    head = rs.cr.git("rev-parse", "--verify", "HEAD^{commit}")
+                    self.assertEqual(rs.cmd_run(self._args(only_class=only_class)), 0)
+                    selected = [c for c in (A, B) if c == only_class or only_class is None]
+                    self.assertEqual(resolve.call_count, n_classes)  # one validated load per selected class, not one per unit
+                    self.assertEqual({c.args for c in resolve.call_args_list}, {(rs.PAIRS[c]["successor"], c) for c in selected})
+                    meta = self._meta(td)
+                    self.assertEqual(len(meta["units"]), 2 * n_classes)
+                    self.assertEqual(submit.call_count, 2 * n_classes)
+                    decks = {c.args[4]: c for c in submit.call_args_list}
+                    self.assertEqual({k for u in meta["units"] for k in u}, UNIT_KEYS)  # the payloads stay in memory
+                    for u in meta["units"]:
+                        archived = real(rs.PAIRS[u["class"]]["successor"], u["class"])
+                        c = decks[u["name"]]
+                        self.assertEqual(c.args[1], rs.variant_deck(archived["netlists"][u["tag"]], u["variant"]))
+                        self.assertEqual(c.args[2], rs.variant_request(archived["requests"][u["tag"]], 600, None))
+                        self.assertTrue(c.kwargs["submit_only"])
+                        self.assertEqual((u["archived_commit"], u["archived_record"], u["archived_sha256"]), (head, archived["record"], archived["sha256"][u["tag"]]))
+                        self.assertEqual(u["deck_sha256"], rs.sha256(c.args[1]))  # the cited digest is that of the very bytes submitted
+                    self.assertEqual([(r["unit"], r["job_id"]) for r in meta["submit_results"]], [(u["name"], "klt-sim-1") for u in meta["units"]])
+
+    def test_a_repository_change_after_planning_never_reaches_the_submitted_bytes(self):
+        """The first unit's submit commits a consistent change to the class's archived deck: the unit planned before it still
+        submits the deck its record hashed, from the commit its record cites."""
+        real = rs.rg.archived_netlists
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            root, recs = self._world(td, classes=(A,))
+            flipped = []
+
+            def submit(d, deck, request, msg, label, **kw):
+                if not flipped:
+                    flipped.append(_rearchive(root, A, TAG_A))
+                return {"exit": 0, "status": "submitted", "job_id": "klt-sim-1"}
+
+            with self._harness(td, root, recs, submit=submit) as (resolve, sub):
+                before = real(rs.PAIRS[A]["successor"], A)
+                self.assertEqual(rs.cmd_run(self._args(only_class=A)), 0)
+                after = real(rs.PAIRS[A]["successor"], A)
+                self.assertEqual(flipped, [after["commit"]])  # the repository moved on after the plan was hashed
+                self.assertNotEqual(after["netlists"][TAG_A], before["netlists"][TAG_A])
+                decks = {c.args[4]: c.args[1] for c in sub.call_args_list}
+                for u in self._meta(td)["units"]:
+                    self.assertEqual(decks[u["name"]], rs.variant_deck(before["netlists"][TAG_A], u["variant"]))
+                    self.assertEqual((u["deck_sha256"], u["archived_commit"]), (rs.sha256(decks[u["name"]]), before["commit"]))
+                self.assertEqual(resolve.call_count, 1)
+
+    def test_a_retry_loads_the_archive_once_more_skips_what_is_retained_and_submits_the_hashed_deck(self):
+        real = rs.rg.archived_netlists
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            root, recs = self._world(td, classes=(A,))
+            with self._harness(td, root, recs) as (resolve, submit):
+                self.assertEqual(rs.cmd_run(self._args(only_class=A, variant=["default", "klu", "trap"])), 0)
+                launched = self._meta(td)
+                collected, kept, lost = launched["units"]
+                run = td / "build" / "run1"
+                for u in (collected, kept, lost):
+                    (run / u["dir"]).mkdir(parents=True)
+                (run / collected["dir"] / "report.json").write_text(json.dumps({"corners": [{"status": "pass"}]}))
+                (run / kept["dir"] / "job.json").write_text(json.dumps({"job_id": "klt-sim-kept"}))
+                (run / lost["dir"] / "job.json").write_text(json.dumps({"job_id": "klt-sim-lost"}))
+                (run / lost["dir"] / "report.json").write_text(json.dumps({"corners": [], "environment": {"remote": {"state": "interrupted"}}}))
+                resolve.reset_mock()
+                submit.reset_mock()
+                self.assertEqual(rs.cmd_run(self._args(only_class=A, retry_failed=True)), 0)
+                archived = real(rs.PAIRS[A]["successor"], A)
+                self.assertEqual((resolve.call_count, resolve.call_args.args), (1, (rs.PAIRS[A]["successor"], A)))  # a fresh validation, once
+                submit.assert_called_once()
+                c = submit.call_args
+                self.assertEqual((c.args[4], c.args[1]), (lost["name"], rs.variant_deck(archived["netlists"][TAG_A], lost["variant"])))
+                self.assertEqual((rs.sha256(c.args[1]), c.args[2]), (lost["deck_sha256"], rs.variant_request(archived["requests"][TAG_A], 600, launched["request_timeout_s"])))
+                (retry,) = self._meta(td)["retries"]
+                self.assertEqual([(r["unit"], r.get("skipped") or r["job_id"]) for r in retry["results"]],
+                                 [(collected["name"], "collected or launched since the retry was selected"),
+                                  (kept["name"], "collected or launched since the retry was selected"), (lost["name"], "klt-sim-1")])
+
+    def test_a_retry_records_the_commit_of_the_request_it_submitted(self):
+        """Only the archived request changes between the launch and the retry (the deck digests still match): the retry's entry
+        names the commit it was resolved at, and the request read at that commit is the matrix the retry submitted."""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            root, recs = self._world(td, classes=(A,))
+            rel = f"sim/glitch-top/netlist-snapshots/{rs.PAIRS[A]['successor']}/{TAG_A}.request.json"
+            moved = []
+
+            def submit(d, deck, request, msg, label, **kw):
+                if not moved:
+                    q = root / rel
+                    doc = json.loads(q.read_text())
+                    doc["corners"]["temperature_c"] = [27]
+                    q.write_text(json.dumps(doc, indent=2) + "\n")
+                    _git(root, "add", "-A")
+                    _git(root, "commit", "-q", "-m", "request narrowed")
+                    moved.append(_git(root, "rev-parse", "HEAD"))
+                return {"exit": 1, "status": "failed"}
+
+            with self._harness(td, root, recs, submit=submit) as (resolve, sub):
+                self.assertEqual(rs.cmd_run(self._args(only_class=A)), 0)
+                launched = self._meta(td)
+                sub.reset_mock()
+                self.assertEqual(rs.cmd_run(self._args(only_class=A, retry_failed=True)), 0)
+                (retry,) = self._meta(td)["retries"]
+                commit = retry["archived_commits"][A]
+                self.assertEqual(commit, moved[0])
+                self.assertNotEqual(commit, launched["units"][0]["archived_commit"])
+                at = lambda c: json.loads(_git(root, "show", f"{c}:{rel}"))["corners"]["temperature_c"]
+                self.assertEqual(at(launched["units"][0]["archived_commit"]), MAN["corners"]["temperature_c"])
+                self.assertTrue(sub.call_args_list)
+                tags = {c.args[4]: c.args[2] for c in sub.call_args_list}
+                for u in launched["units"]:
+                    if u["tag"] == TAG_A:
+                        self.assertEqual(tags[u["name"]]["corners"]["temperature_c"], at(commit))
+                        self.assertEqual(at(commit), [27])
+
+    def test_an_interrupted_retry_has_already_saved_the_commit_its_first_submit_used(self):
+        """Only the archived request changes; the retry's first submit succeeds and its second is interrupted: the retry's entry
+        was written before fan-out, so the commit the first job's request came from is on record."""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            root, recs = self._world(td, classes=(A,))
+            rel = f"sim/glitch-top/netlist-snapshots/{rs.PAIRS[A]['successor']}/{TAG_A}.request.json"
+            state = {"phase": "launch", "n": 0, "commit": None, "sent": {}}
+
+            def submit(d, deck, request, msg, label, **kw):
+                if state["phase"] == "launch":
+                    return {"exit": 1, "status": "failed"}
+                state["n"] += 1
+                if state["n"] == 2:
+                    raise KeyboardInterrupt
+                state["sent"][label] = request
+                return {"exit": 0, "status": "submitted", "job_id": "klt-sim-1"}
+
+            with self._harness(td, root, recs, submit=submit) as (resolve, sub):
+                self.assertEqual(rs.cmd_run(self._args(only_class=A)), 0)
+                launched = self._meta(td)
+                q = root / rel
+                doc = json.loads(q.read_text())
+                doc["corners"]["temperature_c"] = [27]
+                q.write_text(json.dumps(doc, indent=2) + "\n")
+                _git(root, "add", "-A")
+                _git(root, "commit", "-q", "-m", "request narrowed")
+                state["commit"] = _git(root, "rev-parse", "HEAD")
+                state["phase"] = "retry"
+                with self.assertRaises(KeyboardInterrupt):
+                    rs.cmd_run(self._args(only_class=A, retry_failed=True))
+                (retry,) = self._meta(td)["retries"]
+                commit = retry["archived_commits"][A]
+                self.assertEqual(commit, state["commit"])
+                self.assertNotEqual(commit, launched["units"][0]["archived_commit"])
+                at = lambda c: json.loads(_git(root, "show", f"{c}:{rel}"))["corners"]["temperature_c"]
+                (sent,) = state["sent"].values()
+                self.assertEqual(sent["corners"]["temperature_c"], at(commit))
+                self.assertEqual(at(commit), [27])
+
+    def test_a_retry_refuses_a_changed_deck_digest_or_a_dirty_working_copy_before_anything_is_submitted(self):
+        for how in ("re-archived deck", "edited working copy"):
+            with self.subTest(how), tempfile.TemporaryDirectory() as td:
+                td = Path(td)
+                root, recs = self._world(td, classes=(A,))
+                with self._harness(td, root, recs) as (resolve, submit):
+                    self.assertEqual(rs.cmd_run(self._args(only_class=A)), 0)
+                    if how == "re-archived deck":
+                        _rearchive(root, A, TAG_A)
+                    else:
+                        snap = root / "sim" / "glitch-top" / "netlist-snapshots" / rs.PAIRS[A]["successor"]
+                        (snap / f"{TAG_A}.netlist.spice").write_text("* edited, not committed\n")
+                    submit.reset_mock()
+                    with self.assertRaises(SystemExit) as cm:
+                        rs.cmd_run(self._args(only_class=A, retry_failed=True))
+                    self.assertIn("no longer hashes to the deck it was launched with" if how == "re-archived deck" else "differs from its committed copy at HEAD", str(cm.exception))
+                    submit.assert_not_called()
+                    self.assertNotIn("retries", self._meta(td))
+
+    def test_an_inconsistent_archive_is_refused_before_anything_is_submitted(self):
+        for how in ("edited working copy", "fleet hash"):
+            with self.subTest(how), tempfile.TemporaryDirectory() as td:
+                td = Path(td)
+                root, recs = self._world(td, reported_of=(lambda sha: "0" * 64) if how == "fleet hash" else None)
+                if how == "edited working copy":
+                    snap = root / "sim" / "glitch-top" / "netlist-snapshots" / rs.PAIRS[A]["successor"]
+                    (snap / f"{TAG_A}.netlist.spice").write_text("* edited, not committed\n")
+                with self._harness(td, root, recs) as (resolve, submit):
+                    with self.assertRaises(SystemExit) as cm:
+                        rs.cmd_run(self._args())
+                    self.assertIn("differs from its committed copy at HEAD" if how == "edited working copy" else "is not what record", str(cm.exception))
+                    submit.assert_not_called()
+                    self.assertFalse((td / "build" / "run1" / "run.json").exists())
 
 
 def _synthetic_world(td: Path, variant: str, wave: Path | None):
