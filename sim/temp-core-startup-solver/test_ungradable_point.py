@@ -255,7 +255,8 @@ class TargetedCornerRunTest(unittest.TestCase):
     def test_corners_are_parsed_and_a_corner_off_the_grid_is_refused(self):
         self.assertIsNone(rss.parse_corners(None))
         self.assertEqual(rss.parse_corners(["ff_-40c_2.97v", "tt_27c_3.30v", "ff_-40c_2.97v"]), [("ff", -40, 2.97), ("tt", 27, 3.3)])
-        for bad in (["ff_-41c_2.97v"], ["xx_-40c_2.97v"], ["ff_-40c_3.0v"], ["ff_-40c_2.97v", "nonsense"], ["ff_-40c_2.97v", ""]):
+        for bad in (["ff_-41c_2.97v"], ["xx_-40c_2.97v"], ["ff_-40c_3.0v"], ["ff_-40c_2.97v", "nonsense"], ["ff_-40c_2.97v", ""],
+                    ["ff_-400_2.975"], ["ff_-40_2.97v"], ["ff_-40c_2.97"], ["ff_-40cc_2.97v"], ["ff_-40c_2.97vv"]):
             with self.assertRaises(SystemExit):
                 rss.parse_corners(bad)
 
@@ -326,6 +327,48 @@ class TargetedCornerRunTest(unittest.TestCase):
                 self.assertEqual(rss.cmd_run(args), 0)
             self.assertEqual(sub.call_args.args[2]["corners"], {"process": ["ff"], "supply_v": {"vset": [2.97]}, "temperature_c": [-40]})
             self.assertEqual(sub.call_args.args[3], "en-delayed__trtol7: 1 point -> batch fleet")
+
+    def _interrupted(self, tmp, earlier):
+        """A targeted run interrupted after its first combo (en-delayed__trtol7, request written) and before its second (base)."""
+        args, git = self._resume(tmp, None)
+        meta = json.loads((rss.BUILD / "corner-run" / "run.json").read_text())
+        meta["combos"] = [["en-delayed", "trtol7"], ["en-delayed", "base"]]
+        meta["resumes"] = earlier
+        (rss.BUILD / "corner-run" / "run.json").write_text(json.dumps(meta))
+        args.variant = ["trtol7", "base"]
+        return args, git
+
+    def _run_resume(self, args, git):
+        with mock.patch.object(rss.evidence_store, "preflight_or_exit"), mock.patch.object(rss.cr, "git_state", return_value=git), \
+             mock.patch.object(rss.sim_common, "refuse_unsubmittable"), mock.patch.object(rss.sim_common, "klt_version", return_value="x"), \
+             mock.patch.object(rss.sim_common, "submit_prepared", return_value={"exit": 0, "status": "pass"}) as sub:
+            rss.cmd_run(args)
+        return sub
+
+    def test_a_resume_between_combos_keeps_the_run_s_selection_for_the_combo_never_reached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, git = self._interrupted(tmp, [])
+            (rss.BUILD / "corner-run" / "en-delayed__trtol7" / "report.json").write_text(json.dumps({"environment": {}, "corners": [{"status": "pass"}]}))
+            sub = self._run_resume(args, git)
+            self.assertEqual(sub.call_count, 1)  # trtol7 keeps its usable report
+            self.assertEqual(sub.call_args.args[2]["corners"], {"process": ["ff"], "supply_v": {"vset": [2.97]}, "temperature_c": [-40]})
+            self.assertEqual(sub.call_args.args[3], "en-delayed__base: 1 point -> batch fleet")
+            # a further resume reads the same selection from the one that inherited it
+            meta = json.loads((rss.BUILD / "corner-run" / "run.json").read_text())
+            self.assertEqual(meta["resumes"][-1]["inherited_corners"], {"en-delayed__base": [TARGET]})
+
+    def test_a_resume_with_conflicting_earlier_selections_refuses_before_submitting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            earlier = [{"combos": [["en-delayed", "base"]], "corners": ["tt_27c_3.30v"]}]
+            args, git = self._interrupted(tmp, earlier)
+            (rss.BUILD / "corner-run" / "en-delayed__trtol7" / "report.json").write_text(json.dumps({"environment": {}, "corners": [{"status": "pass"}]}))
+            before = (rss.BUILD / "corner-run" / "run.json").read_text()
+            with mock.patch.object(rss.sim_common, "submit_prepared") as sub:
+                with self.assertRaises(SystemExit) as cm:
+                    self._run_resume(args, git)
+            self.assertIn("en-delayed__base", str(cm.exception))
+            sub.assert_not_called()
+            self.assertEqual((rss.BUILD / "corner-run" / "run.json").read_text(), before)
 
     def test_a_resume_naming_another_corner_than_a_kept_report_refuses_and_submits_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1295,6 +1338,17 @@ class TargetedCornerRecordTest(unittest.TestCase):
         self.assertNotIn("targeted", rec["bounded_waveforms"])
         self.assertNotIn("ran for this record as a targeted submission", md)
         self.assertNotIn("targeted: 1 of 45", md)
+
+    def test_a_source_s_ungraded_placeholders_are_not_inherited_as_grades(self):
+        rid_a, rec_a, _ = self._rec(self._corner_run("pass"), reuse=None)  # one grade, 44 corners it never asked for
+        shutil.rmtree(self.build / "corner-run")
+        time.sleep(1.1)  # a record id is stamped to the second
+        rid_b, rec_b, md = self._rec(self._corner_run("pass"), reuse=rid_a)
+        s = rec_b["summary"][self.COMBO]
+        self.assertNotIn("reused_points", s)
+        self.assertTrue(all(s["points"][c] == {"status": "missing", "reason": rss.NOT_REQUESTED_REASON} for c in self.OTHERS))
+        self.assertEqual(rec_b["bounded_waveforms"]["reused_points"], {})
+        self.assertNotIn("44 reused", md)
 
     def test_a_mixed_source_combo_reused_whole_keeps_naming_each_collecting_record(self):
         rid, rec, _ = self._rec(self._corner_run("pass"))

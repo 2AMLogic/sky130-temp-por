@@ -314,6 +314,29 @@ def saved_axes(run_dir, combo):
         return None
 
 
+def inherited_axes(run_dir, combos):
+    """`{combo: [corner ids]}` for each combo a resume would submit that has no saved request of its own (the invocation was interrupted
+    before reaching it) and that an earlier invocation of this run targeted.  The earlier invocations' `--corner` selections
+    for the combo must agree; a combo whose selections differ is refused before anything is submitted, never guessed."""
+    meta = json.loads((run_dir / "run.json").read_text())
+    out = {}
+    for s_, v_ in combos:
+        name = f"{s_}__{v_}"
+        if sim_common.report_usable(run_dir / name / "report.json") or saved_axes(run_dir, name) is not None:
+            continue
+        picks = {tuple((inv.get("inherited_corners") or {}).get(name) or inv.get("corners") or ()) for inv in [meta, *meta.get("resumes", [])]
+                 if [s_, v_] in [list(c) for c in inv.get("combos") or []]}
+        if len(picks) > 1:
+            raise SystemExit(f"{name}: the run's earlier invocations selected different corners for it "
+                             f"({'; '.join(sorted(', '.join(p) or 'the whole grid' for p in picks))}) and it has no saved request: "
+                             f"nothing is submitted. Pass --corner to choose, or use a new --run-id")
+        pick = next(iter(picks), ())
+        if pick:
+            parse_corners(list(pick))  # a saved id that no longer parses is refused here, before any submit
+            out[name] = list(pick)
+    return out
+
+
 def cmd_run(args):
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     git = cr.git_state()
@@ -341,10 +364,14 @@ def cmd_run(args):
         if clash:
             raise SystemExit("a resume keeps a usable report, and its saved request names other corners than --corner: "
                              + ", ".join(clash) + "; nothing is submitted. Use a new --run-id for the new target")
+    inherit = {}  # combo -> corner ids: a resume without --corner keeps the selection the run's earlier invocations made for the combo
+    if args.resume and not corners and (run_dir / "run.json").is_file():
+        inherit = inherited_axes(run_dir, combos)  # ids; each is recorded below so a later resume reads the same selection
     this = {"started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "klt_client": sim_common.klt_version(),
             "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git, "combos": combos,
             "dut": dut[1] if dut else None, "waveform_vectors": wavevec,
-            "corners": [corner_id(*c) for c in corners] if corners else None}
+            "corners": [corner_id(*c) for c in corners] if corners else None,
+            **({"inherited_corners": inherit} if inherit else {})}
     if args.resume and (run_dir / "run.json").is_file():
         # keep the original run's provenance; a resume is appended, never overwrites it
         meta = json.loads((run_dir / "run.json").read_text())
@@ -366,8 +393,10 @@ def cmd_run(args):
         # submit_prepared archives an unusable earlier report as attemptN/ instead of
         # overwriting it, so a --resume keeps the refusal that made the resume necessary
         axes = corner_axes(corners) if corners else None
+        from_saved = None
         if axes is None and args.resume:
-            axes = saved_axes(run_dir, name)  # a resume without --corner re-submits what this combo's own request asked for
+            from_saved = saved_axes(run_dir, name)
+            axes = from_saved or (corner_axes(parse_corners(inherit[name])) if name in inherit else None)  # a resume without --corner re-submits what the combo was asked for
             if axes is not None and len(axes[0]) * len(axes[1]) * len(axes[2]) == len(grid()):
                 axes = None
         n_sub = len(axes[0]) * len(axes[1]) * len(axes[2]) if axes else len(grid())  # the cross product is what the fleet runs
@@ -379,7 +408,8 @@ def cmd_run(args):
             + (f" ({len(corners)} listed; the request is their cross product)" if corners and n_sub != len(corners) else ""), name)
         return {"combo": name, **res, "waveform_vectors": vectors_for(s, wavevec),
                 **({"corners": this["corners"]} if corners else
-                   {"corners": [corner_id(p, t, v) for p, t, v in itertools.product(*axes)], "corners_from": "saved request"} if axes else {})}
+                   {"corners": [corner_id(p, t, v) for p, t, v in itertools.product(*axes)],
+                    "corners_from": "saved request" if from_saved else "saved run"} if axes else {})}
 
     results = sim_common.fan_out(one, combos, args.jobs, label=lambda sv: f"{sv[0]}__{sv[1]}", tag="combo")
     cur["submit_results"] = results
@@ -388,9 +418,16 @@ def cmd_run(args):
     return 0
 
 
+CID_RE = re.compile(r"([a-z]+)_(-?[0-9]+)c_([0-9]+(?:\.[0-9]+)?)v")
+
+
 def parse_cid(cid):
-    p, t, v = cid.split("_")
-    return p, int(t[:-1]), float(v[:-1])
+    """`(process, temperature, supply)` of a corner id such as `ff_-40c_2.97v`; ValueError for anything not of that exact
+    form, so a missing or wrong unit suffix is refused rather than read as a different operating point."""
+    m = CID_RE.fullmatch(cid or "")
+    if not m:
+        raise ValueError(f"not a corner id: {cid!r}")
+    return m.group(1), int(m.group(2)), float(m.group(3))
 
 
 def run_dut(run_dir):
@@ -628,7 +665,8 @@ def load_results(run_dir, reuse=None):
                     cid = corner_id(p_, t_, v_)
                     if cid in ent["points"]:
                         continue
-                    if src is not None and cid not in asked and cid in src["points"]:
+                    # only a grade the source collected is inherited: its own placeholders for corners it never graded stay gaps here
+                    if src is not None and cid not in asked and cid in src["points"] and src["points"][cid]["status"] != "missing":
                         ent["points"][cid] = dict(src["points"][cid])
                         ent.setdefault("reused_points", {})[cid] = src["points"][cid]["reused_from"]
                         continue
