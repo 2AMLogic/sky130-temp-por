@@ -379,6 +379,49 @@ class SplitCampaign(unittest.TestCase):
                          sorted(f"{v}/split-{p}/iq-total" for v in ("baseline", "trap50") for p in ("tt", "ff")
                                 if (v, p) != ("baseline", "tt")))  # the usable one is kept; none outside the subset appears
 
+    def with_job_ids(self, *processes):
+        """Give the baseline splits' fleet reports a job id, as the fleet does, so a replay can attach them."""
+        for p in processes:
+            rp = self.rd / f"baseline/split-{p}" / rs.STATE / self.tag / "report.json"
+            rep = json.loads(rp.read_text())
+            rep["environment"] = {"remote": {"job_id": f"klt-sim-baseline-{p}"}}
+            rp.write_text(json.dumps(rep))
+
+    @staticmethod
+    def fake_attach(d, job_id, **_kw):
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}],
+                                                   "environment": {"remote": {"job_id": job_id}}}))
+        return {"job_id": job_id, "exit": 0, "status": "pass"}
+
+    def test_a_successful_retry_at_another_wait_publishes_one_authoritative_request_hash(self):
+        key = "baseline/split-ff"
+        self.start_pair()
+        (self.rd / key / rs.STATE / self.tag / "report.json").unlink()  # the first attempt left nothing usable
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "30")
+        meta = json.loads(self.meta_path.read_text())
+        man = json.loads((self.rd / "experiment.json").read_text())
+        retried = rs.request_hash(rs.build_variant_request(man, 30.0, "ff", "baseline"))
+        self.assertEqual(meta["hashes"][key]["request_sha256"], retried)
+        self.assertEqual(meta["expected_hashes"][key], meta["hashes"][key])  # the plan no longer contradicts the attempt
+        self.with_job_ids("ff")
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=self.fake_attach):
+            self.assertEqual(rs.main(["assemble", "--run-id", "again", "--from-run", str(self.rd),
+                                      "--variant", "baseline", "--process", "ff"]), 0)  # replays; no hash conflict
+
+    def test_retrying_a_partial_assembly_submits_only_what_it_selected(self):
+        self.start_pair()
+        self.with_job_ids("ff")
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=self.fake_attach):
+            self.assertEqual(rs.main(["assemble", "--run-id", "part", "--from-run", str(self.rd),
+                                      "--variant", "baseline", "--process", "ff"]), 0)
+        meta = json.loads((self.root / "part" / "run.json").read_text())
+        self.assertEqual(meta["submission_keys"], ["baseline/split-ff"])
+        self.assertIn("baseline/split-tt", meta["expected_hashes"])  # still retained to validate a later import
+        self.submit.reset_mock()
+        self.assertEqual(rs.main(["run", "--run-id", "part", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--wait-for-capacity", "600"]), 0)
+        self.assertLessEqual({c.args[0] for c in self.submit.call_args_list}, {"baseline/split-ff/iq-total"})
+
     def test_overlapping_runs_on_one_run_id_are_refused_by_the_campaign_lock(self):
         self.start_pair()
         with rs.sim_common.run_lock(self.rd):  # another process owns the campaign's run record

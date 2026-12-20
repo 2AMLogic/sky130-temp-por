@@ -663,6 +663,18 @@ def retained_hashes(meta: dict, variant: str) -> dict:
     return {k: v for k, v in held.items() if k == variant or k.startswith(variant + "/")}
 
 
+def selected_keys(meta: dict) -> set[str]:
+    """The requests a run was submitted or assembled FOR (its original selection), independent of the inputs it retains.
+
+    A partial assembly retains the hashes of the splits it left out (to validate a later import), so `retained_hashes`
+    cannot say which splits a retry may submit.  Runs predating `submission_keys` fall back to what they held: an
+    assembled run's collected splits, any other run's collected and planned ones."""
+    if meta.get("submission_keys") is not None:
+        return set(meta["submission_keys"])
+    held = meta.get("hashes") or {}
+    return set(held) if meta.get("assembled") else {*held, *(meta.get("expected_hashes") or {})}
+
+
 def check_retry_inputs(meta: dict, decks: dict[str, str], man: dict, wait_now: int | None = None,
                        keys: set[str] | None = None) -> None:
     """Check all original inputs before changing any hash or submitting any retry.
@@ -827,8 +839,12 @@ def _run(args, locks: contextlib.ExitStack) -> int:
     tag = sim_common.rate_tag(rate)
     work: dict[tuple[str, str | None], dict] = {}
     for n in names:
+        if args.retry_failed and not args.variant and previous.get("submission_keys") is not None \
+                and not any(k == n or k.startswith(f"{n}/") for k in selected_keys(previous)):
+            continue  # a variant the run was never submitted or assembled for (a partial assembly lists every variant)
         # A whole-grid campaign can have been converted to splits for just this variant.
-        saved_processes = [key.removeprefix(f"{n}/split-") for key in retained_hashes(previous, n) if key != n]
+        saved_processes = [key.removeprefix(f"{n}/split-") for key in selected_keys(previous)
+                           if key != n and key.startswith(f"{n}/split-")]
         if args.split_process:
             processes = args.process or man["corners"]["process"]
         elif saved_processes or previous.get("split_process"):
@@ -885,11 +901,15 @@ def _run(args, locks: contextlib.ExitStack) -> int:
                for (n, pr), req in work.items() if request_key(n, pr) not in held}
     if planned:
         meta["expected_hashes"] = {**(meta.get("expected_hashes") or {}), **planned}
+    meta["submission_keys"] = sorted(selected_keys(meta) | {request_key(n, pr) for n, pr in work})
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
 
     def record_submit(n, pr, key, req) -> None:
         with meta_lock:
             meta.setdefault("hashes", {})[key] = {"deck_sha256": sha256(decks[n]), "request_sha256": request_hash(req)}
+            # the request that actually ran is the split's one authoritative declaration: the plan keeps only work that
+            # never started, or a replay would find a retry at another wait contradicting its own planned hash
+            meta.setdefault("expected_hashes", {})[key] = meta["hashes"][key]
             if retry is not None:
                 retry["keys"] = sorted({*retry["keys"], key})
                 retry["processes"] = list(dict.fromkeys([*retry["processes"], pr]))
@@ -2633,6 +2653,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     for x in sources_all:
         for rid, run in (x.get("legacy_map") or {}).items():
             legacy_runs.setdefault(x["key"], {}).setdefault(rid, run)
+    prior_selection = selected_keys(existing) if existing else set()
     meta = existing or {
         "run_id": run_id, "started_utc": None,  # an assembled run submitted nothing: its dates are `assembled.at_utc` and the per-split `assembled.submitted_utc`
         "capacity_wait_s": prov.get("capacity_wait_s"), "split_process": True, "retries": [],
@@ -2641,6 +2662,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         "manifest_sha256": prov["manifest_sha256"],
     }
     meta.update({"variants": variants, "klt_client": sim_common.klt_version(), "assembled": assembled})
+    meta["submission_keys"] = sorted(prior_selection | {s["key"] for s in sources})  # what this assembly selected, not what it retains
     meta.setdefault("hashes", {}).update({s["key"]: expected[s["key"]] for s in sources})
     meta["expected_hashes"] = {**(meta.get("expected_hashes") or {}), **expected}  # also the splits no job came back for yet
     # every split's match against what its directory already holds is validated before anything is published: a refused
