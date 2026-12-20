@@ -847,7 +847,10 @@ def _run(args, locks: contextlib.ExitStack) -> int:
         # A whole-grid campaign can have been converted to splits for just this variant.
         saved_processes = [key.removeprefix(f"{n}/split-") for key in selected_keys(previous)
                            if key != n and key.startswith(f"{n}/split-")]
-        if args.split_process and not (args.retry_failed and saved_processes):
+        # The original whole-grid key stays in the saved selection after a first conversion, so an explicit
+        # --split-process may keep converting the remaining requested processes in stages.
+        whole_grid_saved = args.retry_failed and n in selected_keys(previous)
+        if args.split_process and (whole_grid_saved or not (args.retry_failed and saved_processes)):
             processes = args.process or man["corners"]["process"]  # intentional whole-grid conversion
         elif args.retry_failed and saved_processes:
             # --process narrows the saved (variant, process) pairs; it never adds a split the run was not made for

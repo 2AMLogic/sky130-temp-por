@@ -783,6 +783,21 @@ class SplitCampaign(unittest.TestCase):
         self.submit.assert_called_once()
         self.assertEqual(self.submit.call_args.args[0], "trap50/split-ss/iq-total")
 
+    def staged_whole_grid_conversion(self, *second):
+        """A whole-grid run with no usable corners, converted one process (ss) at a time."""
+        self.start_pair(split=False)
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--split-process", "--process", "ss")
+        self.submit.reset_mock()
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--split-process", *second)
+        return sorted(c.args[0] for c in self.submit.call_args_list)
+
+    def test_whole_grid_retry_converts_a_second_process_in_stages(self):
+        self.assertEqual(self.staged_whole_grid_conversion("--process", "ff"), ["trap50/split-ff/iq-total"])
+
+    def test_whole_grid_retry_converts_all_remaining_processes_in_stages(self):
+        got = self.staged_whole_grid_conversion()
+        self.assertEqual(got, sorted(f"trap50/split-{p}/iq-total" for p in ("tt", "ff", "sf", "fs")))
+
     def saved_selection_pair(self):
         """A split run saved for baseline/ff and trap50/fs only; the splits outside it have no report."""
         self.start_pair()
