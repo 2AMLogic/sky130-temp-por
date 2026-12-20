@@ -33,8 +33,8 @@ class MatrixTest(unittest.TestCase):
             rate = pt["rate_v_per_s"]
             base = [c for c in cases if c["point"] == pname and c["variant"] == "base" and c["rate"] == rate]
             self.assertEqual(len(base), 1)
-            self.assertGreaterEqual(len([c for c in cases if c["point"] == pt and c["role"] == "solver"]), 1)
-            self.assertGreaterEqual(len({c["rate"] for c in cases if c["point"] == pt and c["role"] == "adjacent-rate"}), 1)
+            self.assertGreaterEqual(len([c for c in cases if c["point"] == pname and c["role"] == "solver"]), 1)
+            self.assertGreaterEqual(len({c["rate"] for c in cases if c["point"] == pname and c["role"] == "adjacent-rate"}), 1)
 
     def test_netlist_keeps_dut_and_adds_only_saves_and_options(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)

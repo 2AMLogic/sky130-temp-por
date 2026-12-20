@@ -448,7 +448,7 @@ def netlist_provenance_lines(rec: dict) -> list[str]:
     if ar:
         return [
             f"- **Netlist provenance**: archived netlist snapshot `{ar['snapshot']}` -- the source campaign record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then); each case's deck is that base byte-for-byte plus only the disclosed diagnostic additions, so the open_pdks pin is the only variable vs the campaign; decks under `netlist-snapshots/{rec['record_id']}/`",
-            f"- **Spliced decks match the snapshot base**: {ar['spliced_decks_match_frozen_base']}",
+            f"- **Spliced decks match the snapshot base**: {ar['spliced_decks_match_frozen_base']} ({ar['decks_submitted']} of {len(rec['cases'])} declared cases were submitted; a case the fleet refused has no deck on disk)",
         ]
     return ["- **Netlist provenance**: schematic (`sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch`, DUT `design/netlist/temp_por_top.spice`, unchanged); decks under `netlist-snapshots/{rec['record_id']}/`"]
 
@@ -551,11 +551,13 @@ def cmd_record(args) -> int:
     archived = None
     if snap:
         pts = man["reassert_diagnosis"]["points"]
+        submitted = [c for c in matrix if (run_dir / c["id"] / "netlist.spice").is_file()]
         archived = {
             "snapshot": snap["snapshot_dir"], "snapshot_record": snap["snapshot_record"],
+            "decks_submitted": len(submitted),
             "spliced_decks_match_frozen_base": all(
                 hashlib.sha256(netlist_for(None, man, c, frozen_base(src, c["rate"], pts[c["point"]]["rate_v_per_s"])).encode()).hexdigest()
-                == sim_common.file_sha256(run_dir / c["id"] / "netlist.spice") for c in matrix),
+                == sim_common.file_sha256(run_dir / c["id"] / "netlist.spice") for c in submitted),
         }
     snap_dir.mkdir(parents=True, exist_ok=True)
     corners_dir.mkdir(parents=True, exist_ok=True)
