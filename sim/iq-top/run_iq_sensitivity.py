@@ -20,12 +20,14 @@ Stages:  run | record | selftest-free unit tests live in test_solver_sensitivity
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import gzip
 import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1881,7 +1883,7 @@ def _check_split_bytes(key: str, deck: str, request_text: str, hashes: dict, who
 
 CURRENT_MARK = "current-imported-from.txt"  # beside a split's current report/stderr that `assemble` wrote from a source: that outcome's identity
 IMPORT_MARK = "imported-from.txt"  # inside an attemptN/ that `assemble` archived: the source identity it imported
-ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.FLEET_STATUS_NAME)
+ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.SUBMISSION_NAME, sim_common.FLEET_STATUS_NAME)
 
 
 def _source_attempts(d: Path) -> list[dict]:
@@ -1939,7 +1941,7 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
         outcome = req.get("outcome")
         # the final outcome of a split that never got a job is its CURRENT state (what the recorder reads), not an archived attempt
         final = str(outcome) if not job and outcome and outcome != sim_common.NOT_SUBMITTED else None
-        attempts = [{"klt.stderr": json.dumps({"error": {"message": m}})} for m in messages]
+        attempts = [_message_files(m) for m in messages]
         if job and outcome and str(outcome).startswith(_UNGRADEABLE_PREFIXES):
             # a split that HAS a job but whose recorded outcome is a triage line (not a report status): that is the failed
             # collection of this job.  The job is collected again, so the failure is history -- archived once, as the
@@ -1954,12 +1956,37 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
 
 
 _NO_JSON, _KLT_ERROR = "NO JSON (klt failed before a report existed): ", "klt error (no corners reported): "
-_UNGRADEABLE_PREFIXES = (_NO_JSON, _KLT_ERROR)  # how `sim_common.load_request_report` words a report it cannot grade
+# how `sim_common.load_request_report` words a report it cannot grade, and how `sim_common.request_failure` words a
+# submission the client could not see through (a timeout, an interrupted call): none of them is a report status
+_UNGRADEABLE_PREFIXES = (_NO_JSON, _KLT_ERROR, sim_common.CLIENT_TIMEOUT, sim_common.SUBMIT_UNRESOLVED)
+
+
+def _submission_from_text(text: str) -> dict | None:
+    """The client's submission record (``submission.json``) whose `sim_common.request_failure` / `attempt_message`
+    wording is ``text``, or None when ``text`` is not one of those wordings."""
+    if text.startswith(sim_common.CLIENT_TIMEOUT):
+        m = re.search(r"within (\d+) s", text)
+        return {"outcome": "client_timeout", "timeout_s": int(m.group(1))} if m else None
+    if text.startswith(sim_common.SUBMIT_UNRESOLVED):
+        m = re.search(r"klt returned exit (-?\d+)", text)
+        return {"outcome": "returned", "exit": int(m.group(1))} if m else {"outcome": "submitting"}
+    return None
+
+
+def _message_files(message: str) -> dict[str, str]:
+    """An archived attempt's files, rebuilt from the message a record kept for it (`sim_common.attempt_message`)."""
+    sub = _submission_from_text(message)
+    if sub is not None:
+        return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n"}
+    return {"klt.stderr": json.dumps({"error": {"message": message}})}
 
 
 def _outcome_files(outcome: str) -> dict[str, str]:
     """The files whose triage (``sim_common.load_request_report``) yields exactly ``outcome``."""
     nj, ke = _NO_JSON, _KLT_ERROR
+    sub = _submission_from_text(outcome)
+    if sub is not None:  # the client's own record of the call is what yields this outcome (`sim_common.request_failure`)
+        return {sim_common.SUBMISSION_NAME: json.dumps(sub, indent=2) + "\n"}
     if outcome.startswith(nj):
         return {"report.json": "", "klt.stderr": outcome[len(nj):]}
     if outcome.startswith(ke):
@@ -1984,7 +2011,9 @@ def _final_files(final: dict, *, current: bool) -> dict[str, str]:
 
 def _import_ident(key: str, src: str, files: dict[str, str]) -> str:
     """One imported refusal's identity: its split, its source and its content."""
-    return f"{key}|{src}|{sha256(files.get('klt.stderr', '') + chr(0) + files.get('report.json', ''))}"
+    # the submission record joins the identity only when there is one: an outcome without it keeps the identity it had
+    sub = files.get(sim_common.SUBMISSION_NAME)
+    return f"{key}|{src}|{sha256(files.get('klt.stderr', '') + chr(0) + files.get('report.json', '') + (chr(0) + sub if sub else ''))}"
 
 
 def _archive_current(d: Path, job_id: str | None) -> None:
@@ -1994,7 +2023,7 @@ def _archive_current(d: Path, job_id: str | None) -> None:
     (``job.json``) naming any OTHER job -- or any job when the split has none -- is the superseded attempt's own: it
     moves into that attempt with its report, so the replacement (a refusal or another job) never inherits it."""
     mark = d / CURRENT_MARK
-    names = [n for n in ("report.json", "klt.stderr") if (d / n).is_file()]
+    names = [n for n in ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME) if (d / n).is_file()]
     old_receipt = sim_common.launch_receipt(d)
     if old_receipt and old_receipt["job_id"] and old_receipt["job_id"] != job_id:
         names.append("job.json")
@@ -2013,8 +2042,12 @@ def _archive_current(d: Path, job_id: str | None) -> None:
     mark.unlink(missing_ok=True)
 
 
-def _splits_from_run(run_dir: Path) -> list[dict]:
-    """Every split of a sibling run directory of the same campaign (``run --split-process``), with its own job id."""
+def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
+    """Every selected split of a sibling run directory of the same campaign (``run --split-process``), with its own job id.
+
+    ``selected(variant, process)`` limits which splits are opened.  The run's ``hashes`` keep every split's expected
+    inputs for validating later imports, so an unselected split's files are never read (one may be missing: a split
+    whose preparation failed has no request or deck)."""
     meta = json.loads((run_dir / "run.json").read_text())
     tag = sim_common.rate_tag(json.loads((run_dir / "experiment.json").read_text())["measurement"]["rate_v_per_s"])
     out = []
@@ -2023,6 +2056,8 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
         if not split:
             continue
         variant, process = split
+        if selected is not None and not selected(variant, process):
+            continue
         d = run_dir / key / STATE / tag
         rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
         remote = ((rep or {}).get("environment") or {}).get("remote") or {}
@@ -2030,7 +2065,7 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
         # its archived attempts are history; (a split that never got a job) its current report/stderr is its CURRENT
         # outcome, kept as such until a replacement arrives
         attempts = _source_attempts(d)
-        files = {n: (d / n).read_text() for n in ("report.json", "klt.stderr") if (d / n).is_file()}
+        files = {n: (d / n).read_text() for n in ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME) if (d / n).is_file()}
         collected = bool(rep and remote.get("job_id"))  # a collected job's report is its log, not an outcome of this split
         # The job a split was given outlives a failed collection: a collected report names it, else the launch receipt
         # the run kept, else the job map of an assembled run.  A split with none never got a job.
@@ -2050,6 +2085,15 @@ def _splits_from_run(run_dir: Path) -> list[dict]:
 
 
 def cmd_assemble(args) -> int:
+    """Re-collect a finished split campaign's fleet jobs into ONE run directory; see `_assemble`.
+
+    The split directories this command changes are owned (``sim_common.submit_lock``) before anything in the run
+    directory is written, and stay owned until it returns."""
+    with contextlib.ExitStack() as locks:
+        return _assemble(args, locks)
+
+
+def _assemble(args, locks: contextlib.ExitStack) -> int:
     """Re-collect a finished split campaign's fleet jobs into ONE run directory (issue #679).
 
     Nothing is submitted.  Each split is ``klt sim --attach JOB_ID`` (``sim_common.attach_submitted``),
@@ -2085,12 +2129,13 @@ def cmd_assemble(args) -> int:
     # `variants` of a committed record also lists its joined historical control columns, whose whole-grid job ids are not
     # per-process splits: only `fresh_variants` (when the record has it) names variants whose splits this record ran.
     recorded_variants = list(((pred or {}).get("fresh_variants") if "fresh_variants" in (pred or {}) else (pred or {}).get("variants")) or [])
+    def cli_selected(variant: str, process: str) -> bool:  # the selection is applied before a source's split files are opened
+        return (not args.variant or variant in args.variant) and (not args.process or process in args.process)
+
     def wanted(variant: str, process: str) -> bool:
-        return ((not recorded_variants or variant in recorded_variants)
-                and (not args.variant or variant in args.variant)
-                and (not args.process or process in args.process))
+        return (not recorded_variants or variant in recorded_variants) and cli_selected(variant, process)
     sources = (_splits_from_record(pred, snap_dir, wanted) if pred else []) + \
-              [s for r in args.from_run for s in _splits_from_run(Path(r).resolve())]
+              [s for r in args.from_run for s in _splits_from_run(Path(r).resolve(), cli_selected)]
     # The hashes a split MUST reproduce: what the run being continued already holds, else the predecessor record's,
     # else (a split no earlier source knew) the source's own.  A replacement is bound to these, never only to
     # hashes it carries itself, so a changed deck or request cannot be attached under the original split key.
@@ -2173,6 +2218,19 @@ def cmd_assemble(args) -> int:
         # the IQ campaign's own retry test: a report whose every corner errored (a reclaimed job) holds no result
         return sim_common.report_usable(BUILD / args.run_id / s["key"] / STATE / tag / "report.json", require_corner_result=True)
 
+    def own_splits(run_dir: Path) -> None:
+        """Own every split directory this command will change, or refuse without having changed anything.
+
+        An overlapping `assemble` (or a `run`/attach) on the same split holds its lock: this command must not update the
+        job map, archive the receipt or write a report under it -- the active collection stays intact."""
+        for s in sources:
+            try:
+                locks.enter_context(sim_common.submit_lock(run_dir / s["key"] / STATE / tag))
+            except sim_common.SubmitInFlight as err:
+                raise SystemExit(f"{s['key']}: {err}; nothing was changed") from None
+
+    if existing:
+        own_splits(BUILD / args.run_id)  # the run directory exists: owned before the taken check and every write
     taken = [s["key"] for s in sources if args.run_id and collected(s)]
     if taken:
         raise SystemExit(f"splits already in {BUILD / args.run_id}: {taken}")
@@ -2186,6 +2244,8 @@ def cmd_assemble(args) -> int:
          "note": "the source record predates dut_source and names no committed revision; the DUT is identified by its sha256 only"}
         if not existing else None)
     run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse="allow" if existing else None)
+    if not existing:
+        own_splits(run_dir)  # a run directory this command just reserved: no other writer can hold it yet
     def fresh_of(m: dict) -> list:  # a committed record's `variants` lists its joined control columns too; a run.json's are fresh
         return list(m.get("fresh_variants") or []) if "fresh_variants" in m else list(m.get("variants") or [])
 
@@ -2283,7 +2343,7 @@ def cmd_assemble(args) -> int:
             if not (sim_common.launch_receipt(d) or {}).get("job_id"):
                 (d / "job.json").write_text(json.dumps({"job_id": s["job_id"]}))  # the current job's receipt, before any collection can fail
             try:
-                return sim_common.attach_submitted(d, s["job_id"])
+                return sim_common.attach_submitted(d, s["job_id"], locked=True)  # owned since `own_splits`
             except Exception as err:  # noqa: BLE001 -- the job is known: keep its id and the collection error as the split's outcome
                 (d / "job.json").write_text(json.dumps({"job_id": s["job_id"]}))  # the launch receipt: a job that may still be running
                 (d / "report.json").write_text("")  # no report: the corners stay unknown, and a re-run re-collects the split

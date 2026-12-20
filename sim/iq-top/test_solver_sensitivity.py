@@ -236,7 +236,7 @@ class SplitCampaign(unittest.TestCase):
             self.assertIn("trap50/split-ff", rec["provenance"]["hashes"])  # but every split's inputs stay recorded
             rec_path = next((self.root / "records").glob("*.json"))
             attached = []
-            def fake_attach(d, job_id):
+            def fake_attach(d, job_id, **_kw):
                 attached.append(job_id)
                 (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}]}))
                 return {"job_id": job_id, "exit": 0, "status": "pass"}
@@ -264,7 +264,7 @@ class SplitCampaign(unittest.TestCase):
             rec = self.record("--variant", "baseline")
             rec_path = next((self.root / "records").glob("*.json"))
             attached = []
-            def fake_attach(d, job_id):
+            def fake_attach(d, job_id, **_kw):
                 attached.append(job_id)
                 (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}]}))
                 return {"job_id": job_id, "exit": 0, "status": "pass"}
@@ -988,7 +988,7 @@ class AssembledRecovery(unittest.TestCase):
         self.pred_path.write_text(json.dumps(self.pred))
         self.attached = []
 
-        def fake_attach(d, job_id):
+        def fake_attach(d, job_id, **_kw):
             self.attached.append(job_id)
             rs.sim_common._archive_attempt(d, keep_receipt=True)  # as the real attach does for a dead earlier attempt
             (d / "out").mkdir(exist_ok=True)
@@ -1553,6 +1553,80 @@ class AssembledRecovery(unittest.TestCase):
         self.assertNotIn(rs.sim_common.NOT_SUBMITTED, req["outcome"])
         self.assertTrue(reasons and all("klt-sim-trtol7-fs" in r and "unknown" in r for r in reasons), reasons)
         self.assertFalse(any(rs.sim_common.NOT_SUBMITTED in r for r in reasons))
+
+    def test_an_overlapping_collection_leaves_the_active_one_intact(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        a, b = self.exit1_attach()
+        with a, b:  # job A's collection holds the split (its receipt stands, no usable report)
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-replacement-b")
+        d = self.build / "fx" / key / "iq-total" / tag
+        snapshot = lambda: ({p.relative_to(self.build).as_posix(): p.read_text() for p in sorted(self.build.rglob("*"))
+                             if p.is_file() and p.name != rs.sim_common.SUBMIT_LOCK_NAME}, sorted(self.attached))
+        before = snapshot()
+        with rs.sim_common.submit_lock(d):  # job A's collection is in flight on this split
+            with self.assertRaisesRegex(SystemExit, "another process is submitting or collecting.*nothing was changed"):
+                rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs])
+        self.assertEqual(snapshot(), before)  # job map, receipt, report and attempts all still name A
+        self.assertEqual(self.meta("fx")["assembled"]["jobs"][key], "klt-sim-trtol7-fs")
+        self.assertEqual(rs.sim_common.launch_receipt(d)["job_id"], "klt-sim-trtol7-fs")
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs]), 0)  # free again: B takes over
+        self.assertEqual(self.meta("fx")["assembled"]["jobs"][key], "klt-sim-replacement-b")
+
+    def timeout_sibling(self, name):
+        """A sibling run whose trtol7/fs was a client timeout (no report), retried into a refusal (the timeout archived)."""
+        key, _, deck, request = self.order_fixture()
+        sib = self.sibling(name, key, deck, request, refusal=self.refusal_text("fleet full"))
+        d = sib / key / "iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        meta = json.loads((sib / "run.json").read_text())
+        meta["provenance"]["testbench_sha256"] = "tb"
+        (sib / "run.json").write_text(json.dumps(meta))
+        (d / "attempt1").mkdir()
+        (d / "attempt1" / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 14400}))
+        return sib, d
+
+    def test_an_imported_submission_timeout_stays_unknown_as_current_and_as_history(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        sib, d = self.timeout_sibling("sib-to")
+        self.assertEqual(rs.main(["assemble", "--run-id", "h", "--from-run", str(sib), *fs]), 0)
+        _, _, history, _ = self.fs_state("h")
+        self.assertTrue(history and history[0].startswith(rs.sim_common.CLIENT_TIMEOUT), history)  # not "unparseable report"
+        # the timeout as the split's CURRENT outcome: no report, only the client's record
+        for n in ("report.json", "klt.stderr"):
+            (d / n).unlink()
+        shutil.rmtree(d / "attempt1")
+        (d / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 14400}))
+        self.assertEqual(rs.main(["assemble", "--run-id", "c", "--from-run", str(sib), *fs]), 0)
+        req, reasons, _, _ = self.fs_state("c")
+        self.assertTrue(req["outcome"].startswith(rs.sim_common.CLIENT_TIMEOUT), req["outcome"])
+        self.assertTrue(reasons and all("whether any corner ran is unknown" in r for r in reasons), reasons)
+        self.assertEqual(rs.main(["assemble", "--run-id", "c2", "--from-run", str(self.build / "c"), *fs]), 0)  # replayed
+        self.assertEqual(self.fs_state("c2")[:3], self.fs_state("c")[:3])
+        # and a record that quotes the timeout replays to the same classification
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"outcome": req["outcome"], "failed_earlier_attempts": history}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "r", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(self.fs_state("r")[0]["outcome"], req["outcome"])
+        self.assertTrue(self.fs_state("r")[2][0].startswith(rs.sim_common.CLIENT_TIMEOUT))
+
+    def test_a_missing_file_in_an_unselected_split_does_not_block_recovering_a_selected_one(self):
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-sel", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-selected")
+        meta = json.loads((sib / "run.json").read_text())
+        meta["provenance"]["testbench_sha256"] = "tb"
+        meta["hashes"]["trtol7/split-ff"] = self.hashes["trtol7/split-ff"]  # declared, but its preparation failed: no files
+        (sib / "run.json").write_text(json.dumps(meta))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        (sib / "trtol7/split-ff/iq-total" / tag).mkdir(parents=True)
+        self.assertEqual(rs.main(["assemble", "--run-id", "sel", "--from-run", str(sib), "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertEqual(self.attached, ["klt-sim-selected"])
+        self.assertEqual(self.meta("sel")["expected_hashes"]["trtol7/split-ff"], self.hashes["trtol7/split-ff"])  # still binds later imports
 
     def test_the_summary_says_refused_only_for_an_established_refusal(self):
         text = lambda run: "\n".join(rs.recovery_lines({"assembled": self.meta(run)["assembled"]}))

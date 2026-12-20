@@ -1627,14 +1627,18 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
     return res
 
 
-def attach_submitted(d: Path, job_id: str) -> dict:
+def attach_submitted(d: Path, job_id: str, *, locked: bool = False) -> dict:
     """Collect a `--submit-only` job of `d/request.json`: `klt sim --attach JOB_ID`, which never re-launches.
 
     Waits for the job (bounded by the request's own `batch.poll_timeout_s`) and writes its report as
     `report.json` exactly as the blocking submit would have; an earlier report of the job is archived
     like a retry's; the launch receipt (`job.json`) stays in place. Returns `{"job_id", "exit", "status"}`.
+
+    `locked=True` means the caller already holds `submit_lock(d)` (an `flock` is not re-entrant across file
+    descriptors, so taking it again would refuse the caller's own lock): the caller took ownership before it
+    changed anything in `d`, and the attach runs under that ownership.
     """
-    with submit_lock(d):
+    with (contextlib.nullcontext() if locked else submit_lock(d)):
         _archive_attempt(d, keep_receipt=True)
         cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
         say(f"[attach] {d.name}: fleet job {job_id}")

@@ -473,6 +473,9 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
         req["failed_earlier_attempts"] = attempts
     rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
     if rep is None:
+        # the client's own record of the submission (a timeout, an interrupted call) says why there is no report; a
+        # bare "NOT SUBMITTED" is only for a request nothing was ever attempted for
+        why = sim_common.request_failure(d, why)["outcome"]
         req["outcome"] = why
         receipt = sim_common.launch_receipt(d)
         if receipt and receipt["job_id"]:
