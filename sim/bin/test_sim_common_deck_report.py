@@ -35,7 +35,6 @@ Run: python3 -I sim/bin/test_sim_common_deck_report.py
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import json
 import re
@@ -54,6 +53,7 @@ sys.path.insert(0, str(BIN))
 
 import evidence_store  # noqa: E402
 import sim_common as sc  # noqa: E402
+from klt_fixture import SharedHelperDefinitionsTests, fake_netlist, load, make_pdk  # noqa: E402
 
 cr = sc.load_corner_run()
 
@@ -270,15 +270,6 @@ class AfterSubmitPreparedTest(unittest.TestCase):
 # --------------------------------------------------------------------------
 
 
-def load(path: Path, name: str):
-    """Import a `run_*.py` whose filename is not an identifier-friendly module name."""
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
 Runner = namedtuple("Runner", "mod argv partial")
 
 #: slug -> (module, argv that submits, what the campaign does about a missing unit)
@@ -299,22 +290,6 @@ class ReachedStore(Exception):
 
 
 GIT = {"sha": "0123abcd", "branch": "builder-test", "dirty": False}
-
-
-def make_pdk() -> "cr.Pdk":
-    """A PDK that matches the pin, at a root nothing will read."""
-    pin = cr.load_pin()
-    root = Path("/nonexistent/pdk-root")
-    return cr.Pdk(pin=pin, root=root, variant="sky130A", dir=root / "sky130A",
-                  installed_commit=pin["open_pdks_commit"], lib_file=root / "sky130A" / pin["ngspice_lib"])
-
-
-def fake_netlist(schematic: Path, out_dir: Path, pdk) -> Path:
-    """Stand in for `klt netlist`: the file `netlist_with_klt()` would have produced."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    produced = out_dir / (schematic.stem + ".spice")
-    produced.write_text("* testbench netlist, as `klt netlist` would have written it\nV1 VDD 0 3.3\nR1 VDD 0 1k\n.end\n")
-    return produced
 
 
 def drive(mod, argv: list[str], proc: subprocess.CompletedProcess, tmp: Path):

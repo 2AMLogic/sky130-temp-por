@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import importlib.util
 import io
 import json
 import shutil
@@ -57,6 +56,7 @@ sys.path.insert(0, str(BIN))
 
 import evidence_store  # noqa: E402
 import sim_common as sc  # noqa: E402
+from klt_fixture import SharedHelperDefinitionsTests, fake_netlist, load, make_pdk  # noqa: E402
 
 cr = sc.load_corner_run()
 
@@ -67,16 +67,6 @@ GIT = {"sha": "0123abcd", "branch": "builder-test", "dirty": False}
 TOOLS = {"ngspice": "****** ngspice-47 ******", "xschem": "XSCHEM V3.4.7",
          "platform": "Linux 6.8.0 x86_64", "python": "3.12.3"}
 RECORD_ID = "20261207-030405-0123abcd"
-
-
-def load(path: Path, name: str):
-    """Import a `run_*.py` whose filename is not an identifier-friendly module name."""
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
 
 OP = load(REPO_ROOT / "sim" / "bias-core-op-branch" / "run_op_branch.py", "scaffold_run_op_branch_mod")
 PNP = load(REPO_ROOT / "sim" / "pnp-mismatch" / "run_pnp_mismatch.py", "scaffold_run_pnp_mismatch_mod")
@@ -111,23 +101,6 @@ def ns(**kw) -> argparse.Namespace:
     base = dict(dry_run=False, probe=None, allow_pdk_mismatch=False, author=None, supersedes=None,
                 timeout=600, max_workers=8, wait_for_capacity=600.0)
     return argparse.Namespace(**{**base, **kw})
-
-
-def make_pdk(commit: str | None = None) -> "cr.Pdk":
-    """A PDK at a root nothing will read, matching the pin unless `commit` says otherwise."""
-    pin = cr.load_pin()
-    root = Path("/nonexistent/pdk-root")
-    return cr.Pdk(pin=pin, root=root, variant="sky130A", dir=root / "sky130A",
-                  installed_commit=pin["open_pdks_commit"] if commit is None else commit,
-                  lib_file=root / "sky130A" / pin["ngspice_lib"])
-
-
-def fake_netlist(schematic: Path, out_dir: Path, pdk) -> Path:
-    """Stand in for `klt netlist`: the file `netlist_with_klt()` would have produced."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    produced = out_dir / (schematic.stem + ".spice")
-    produced.write_text("* testbench netlist, as `klt netlist` would have written it\nV1 VDD 0 3.3\nR1 VDD 0 1k\n.end\n")
-    return produced
 
 
 def unit(uid: str) -> dict:

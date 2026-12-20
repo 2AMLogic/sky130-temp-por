@@ -719,7 +719,7 @@ def netlist_provenance_lines(rec: dict) -> list[str]:
             f"- **Netlist provenance**: archived netlist snapshot `{ar['snapshot']}` -- the source campaign record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then); each case's deck is that base byte-for-byte plus only the disclosed diagnostic additions (the deck bytes are the campaign's; the pin and the runner toolchain are not asserted to be the only differences); decks under `netlist-snapshots/{rec['record_id']}/`",
             f"- **Spliced decks match the snapshot base**: {ar['spliced_decks_match_frozen_base']} (of {len(rec['cases'])} cases this run declared{'' if ar.get('planned_cases', len(rec['cases'])) == len(rec['cases']) else ' -- the manifest plans ' + str(ar['planned_cases']) + ', the rest were not part of this run'}: {ar['decks_prepared']} deck(s) prepared on disk -- the submitter writes the deck before calling klt, so a prepared deck is not a submission; {ar['attempts_evidenced']} case(s) with a submission attempt evidenced by a klt result or klt failure; {ar['cases_measured']} case(s) measured, i.e. with a retrieved waveform)",
         ]
-    return ["- **Netlist provenance**: schematic (`sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch`, DUT `design/netlist/temp_por_top.spice`, unchanged); decks under `netlist-snapshots/{rec['record_id']}/`"]
+    return [f"- **Netlist provenance**: schematic (`sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch`, DUT `design/netlist/temp_por_top.spice`, unchanged); decks under `netlist-snapshots/{rec['record_id']}/`"]
 
 
 def fleet_pdk_line(pdk: dict) -> str:
