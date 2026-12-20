@@ -1918,7 +1918,16 @@ def _splits_from_record(rec: dict, snap_dir: Path) -> list[dict]:
             continue  # a whole-grid attempt, superseded inside its own campaign by the splits
         variant, process = split
         job = ((jobs.get(variant) or {}).get("job_id") or {}).get(process)
-        out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "attempts": [], "attempt_src": [],
+        # the split's recorded history: its earlier attempts, then (a split that never got a job) its final outcome, which
+        # is the refusal that ended it; each is archived as an attemptN/ naming this record as its source
+        req = ((jobs.get(variant) or {}).get("split_by_process") or {}).get(process) or {}
+        messages = [str(m) for m in req.get("failed_earlier_attempts") or []]
+        outcome = req.get("outcome")
+        if not job and outcome and outcome != sim_common.NOT_SUBMITTED:
+            messages.append(str(outcome))
+        attempts = [{"klt.stderr": json.dumps({"error": {"message": m}})} for m in messages]
+        out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes,
+                    "attempts": attempts, "attempt_src": [rec["record_id"]] * len(attempts),
                     "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
                     "request": (snap_dir / f"{variant}.split-{process}.request.json").read_text(),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
@@ -2030,7 +2039,8 @@ def cmd_assemble(args) -> int:
     tag = sim_common.rate_tag(rate)
 
     def collected(s: dict) -> bool:  # a split with a usable report is in the run; a dead attach (killed, empty report) is re-collected
-        return sim_common.report_usable(BUILD / args.run_id / s["key"] / STATE / tag / "report.json")
+        # the IQ campaign's own retry test: a report whose every corner errored (a reclaimed job) holds no result
+        return sim_common.report_usable(BUILD / args.run_id / s["key"] / STATE / tag / "report.json", require_corner_result=True)
 
     taken = [s["key"] for s in sources if args.run_id and collected(s)]
     if taken:
