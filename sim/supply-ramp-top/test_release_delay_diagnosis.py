@@ -306,6 +306,59 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(cmp["who_reproduces"]["n_released_runs"], full["who_reproduces"]["n_released_runs"])
         self.assertNotIn(target["id"], [e["case"] for e in cmp["who_reproduces"]["successor"]])  # no numeric delay: cannot reproduce
 
+    def test_a_ramp_needs_a_sample_on_the_rising_edge_to_establish_its_slope(self):
+        vf, rate = 3.3, 500e3  # tramp = 6.6 us
+        grid = [i * 5e-6 for i in range(0, 3001)]
+        self.assertTrue(rd.ramp_slope_evidenced({"time": grid}, vf, rate))  # the 5 us sample sits on the ramp (2.5 V)
+        no_edge = [t for t in grid if t not in (5e-6, 10e-6)]  # first interval 0-15 us spans the whole ramp
+        self.assertFalse(rd.ramp_slope_evidenced({"time": no_edge}, vf, rate))
+        self.assertFalse(rd.ramp_slope_evidenced({"time": [0.0, 0.2e-6] + no_edge[1:]}, vf, rate))  # a sample barely off zero pins nothing
+        self.assertFalse(rd.ramp_slope_evidenced({"time": []}, vf, rate))
+
+    def test_an_unevidenced_ramp_keeps_its_raw_delay_but_cannot_compare(self):
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        cases = cases_from(self.man, delays, ids)
+        target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        target["check"].update(ramp_ok=False, ramp_ok_checker=True, ramp_slope_evidenced=False)  # what load_case records for the no-edge trace
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        row = cmp["reproduce"]["new__ng47"]
+        self.assertEqual((row["raw_release_delay_s"], row["release_delay_s"]), (SUCC, None))
+        self.assertFalse(row["matches_successor"])
+        self.assertNotIn(target["id"], [e["case"] for e in cmp["who_reproduces"]["successor"]])
+        self.assertEqual(rd.attribute(self.man, cmp)[0], "unresolved")
+
+    def test_a_zero_release_count_needs_full_window_coverage_to_mean_no_release(self):
+        res = {"resetn": {"n_release": 0}}
+        dense = [i * 10e-6 for i in range(0, 1501)]  # 0..15 ms
+        tstop = 15e-3
+        self.assertIsNone(rd.release_window_unknown({"time": dense}, res, [], tstop))
+        short = [t for t in dense if t <= 1e-3]
+        why = rd.release_window_unknown({"time": short}, res, [f"trace ends at 1 ms, short of the requested {tstop * 1e3:.6g} ms"], tstop)
+        self.assertIn("trace ends", why)
+        holed = [t for t in dense if not (1e-3 < t < 7e-3)]  # both endpoints kept, 6 ms hole
+        self.assertIn("sample gap", rd.release_window_unknown({"time": holed}, res, [], tstop))
+        self.assertIsNone(rd.release_window_unknown({"time": holed}, {"resetn": {"n_release": 1}}, [], tstop))  # a confirmed release stands
+
+    def test_an_unknown_release_window_is_not_counted_as_no_release(self):
+        cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})
+        for cid, why in (("reproduce__new__ng47__base", "sample gap 6000 us in the window exceeds 20 us (a release pulse could fall inside it)"),):
+            t = next(c for c in cases if c["id"] == cid)
+            t["check"]["resetn"].update(n_release=0, t_release_s=None)
+            t["release_window_unknown"] = why
+        full = next(c for c in cases if c["id"] == "repeat__new__ng47__base")
+        full["check"]["resetn"].update(n_release=0, t_release_s=None)
+        full["release_window_unknown"] = None
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        s = cmp["solver"]["ng47"]
+        self.assertIsNone(s["variants"]["base"]["released"])
+        self.assertEqual(s["n_release_unknown"], 1)
+        self.assertEqual(s["n_no_release"], 0)
+        _, lines = rd.branch_statement(self.man, cmp)
+        txt = "\n".join(lines)
+        self.assertIn("release status unknown", txt)
+        self.assertIn("sample gap 6000 us", txt)
+
     def test_a_sampling_gap_is_named_in_the_solver_row_and_branch_summary(self):
         cases = cases_from(self.man, self.engine_following())
         target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")

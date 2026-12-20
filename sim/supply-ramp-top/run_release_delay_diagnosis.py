@@ -570,6 +570,35 @@ def first_transition_gap(w: dict, res: dict) -> float | None:
     return worst if worst > rc.MAX_DT else None
 
 
+RAMP_EVIDENCE_FRAC = 0.25  # a sample on the rising edge must reach at least this fraction of the final supply to pin down the slope
+
+
+def ramp_slope_evidenced(w: dict, vf: float, rate: float) -> bool:
+    """True when the trace holds a sample ON the rising edge (0 < t <= vf/rate) at least RAMP_EVIDENCE_FRAC of the way up.  The
+    checker's ramp error is only as good as its samples: a trace whose first interval spans the whole ramp matches a half-rate
+    ramp too, so a "ramp_ok" with no such sample establishes nothing about the slope."""
+    tramp = vf / rate
+    return any(0 < t <= tramp and rate * t >= RAMP_EVIDENCE_FRAC * vf for t in (w.get("time") or []))
+
+
+def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | None) -> str | None:
+    """Why a zero observed RESETn release count does NOT establish that RESETn never released (None when it does).  Missing time
+    can hold the whole release pulse: a trace short of the requested end or late at the start, or any sample gap wider than the
+    checker's resolution limit anywhere in the window.  The observed zero itself is kept; only its meaning is withheld."""
+    if (res.get("resetn") or {}).get("n_release"):
+        return None  # a confirmed release is an observation, not an absence claim
+    t = w.get("time") or []
+    if tstop is None or not t:
+        return "requested window or samples unavailable"
+    span = [p for p in coverage if p.startswith("trace ends") or p.startswith("trace starts") or p.startswith("trace has no samples")]
+    if span:
+        return span[0]
+    worst = max((t[i + 1] - t[i] for i in range(len(t) - 1)), default=0.0)
+    if worst > rc.MAX_DT:
+        return f"sample gap {worst * 1e6:.6g} us in the window exceeds {rc.MAX_DT * 1e6:.6g} us (a release pulse could fall inside it)"
+    return None
+
+
 def released(c) -> bool:
     """RESETn released per the checker's Schmitt crossing count (a midpoint delay alone is not a confirmed release)."""
     return bool(c) and (((c.get("check") or {}).get("resetn") or {}).get("n_release") or 0) >= 1
@@ -618,6 +647,10 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     pt = block(man)["point"]
     w = rc.load_wave(wp)
     res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
+    if "ramp_ok" in res:  # the checker's flag stands only with a sample on the rising edge to establish the slope; its own value is kept
+        res["ramp_ok_checker"] = res["ramp_ok"]
+        res["ramp_slope_evidenced"] = ramp_slope_evidenced(w, pt["supply_v"], pt["rate_v_per_s"])
+        res["ramp_ok"] = bool(res["ramp_ok"]) and res["ramp_slope_evidenced"]
     rec["check"], rec["outcome"] = res, res["verdict"]
     rec["n_nodes"] = len(w) - 1
     tstep, tstop, tstart = requested_window(man)
@@ -627,6 +660,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     rec["first_transition_gap_s"] = gap
     if gap is not None:
         rec["coverage_problems"].append(f"sample gap {gap * 1e6:.6g} us before the first RESETn crossing exceeds {rc.MAX_DT * 1e6:.6g} us (first transition not resolved)")
+    rec["release_window_unknown"] = release_window_unknown(w, res, rec["coverage_problems"], tstop) if "resetn" in res else None
     if rec["coverage_problems"]:
         rec["outcome"] = f"{rec['outcome']} [partial coverage: {'; '.join(rec['coverage_problems'])}]"
     if "resetn" in res:
@@ -634,7 +668,8 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         rec["end_state"] = {k: w[k][-1] for k in END_NODES if k in w}
         rec["_wave"] = w
         if res["release_delay_s"] is None:
-            rec["outcome"] = f"{res['verdict']} ({', '.join(res.get('transition_fail_codes') or ['no RESETn release in the window'])})"
+            none = "no RESETn release observed (window not fully covered: release status unknown)" if rec["release_window_unknown"] else "no RESETn release in the window"
+            rec["outcome"] = f"{res['verdict']} ({', '.join(res.get('transition_fail_codes') or [none])})"
     if write and "resetn" in res:
         rc.write_trace(stage_dir / f"{case['id']}.trace.csv.gz", rc.compress(w))
     return rec
@@ -907,14 +942,18 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                        "release_delay_s": None if bad or nostart or noramp else ck.get("release_delay_s"),
                        "t_release_s": None if bad or nostart or noramp else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
                        "coverage_problems": (c or {}).get("coverage_problems") or [],
-                       "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")), "released": released(c),
+                       "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
+                       # tri-state: True = confirmed crossing; False = zero crossings over a fully covered window; None = zero observed, window not covered
+                       "released": True if released(c) else (None if (c or {}).get("release_window_unknown") else False),
+                       "release_unknown_reason": None if released(c) else (c or {}).get("release_window_unknown"),
                        "n_release": (ck.get("resetn") or {}).get("n_release"), "n_reassert": (ck.get("resetn") or {}).get("n_reassert"),
                        "n_samples": ck.get("n_samples"), "isup_end_a": (ck.get("physical") or {}).get("isup_end_a"),
                        "violations": sorted((ck.get("physical") or {}).get("violations_after_t0") or {}),
                        "runtime_s": (c or {}).get("runtime_s"), "outcome": (c or {}).get("outcome")}
         xs = [r["release_delay_s"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None]
         sol[eng] = {"variants": rows, "n_graded": sum(1 for r in rows.values() if r["measured"]),
-                    "n_no_release": sum(1 for r in rows.values() if r["measured"] and not r["released"]),
+                    "n_no_release": sum(1 for r in rows.values() if r["measured"] and r["released"] is False),
+                    "n_release_unknown": sum(1 for r in rows.values() if r["measured"] and r["released"] is None),
                     "n_ungraded": sum(1 for r in rows.values() if not r["measured"]),
                     "n_released": sum(1 for r in rows.values() if r["measured"] and r["released"]),  # confirmed crossings, whether or not a POR_RAW-to-RESETn delay exists
                     "n_with_delay": len(xs), "spread_ms": [min(xs) * 1e3, max(xs) * 1e3] if xs else None,
@@ -1024,7 +1063,10 @@ def branch_statement(man: dict, cmp: dict) -> tuple[str, list[str]]:
         nunk = sum(1 for r in s["variants"].values() if r["measured"] and r["physical"] is None)
         bits = [f"{s['n_graded']} of {len(s['variants'])} graded"]
         if s["n_no_release"]:
-            bits.append(f"{s['n_no_release']} graded run(s) with no RESETn release in the window")
+            bits.append(f"{s['n_no_release']} graded run(s) with no RESETn release in the fully covered window")
+        if s.get("n_release_unknown"):
+            bits.append(f"{s['n_release_unknown']} graded run(s) with no RESETn release observed but release status unknown (window not fully covered: "
+                        + "; ".join(sorted({r['release_unknown_reason'] for r in s['variants'].values() if r['measured'] and r['released'] is None and r.get('release_unknown_reason')})) + ")")
         if s["n_ungraded"]:
             # archived rows carry no reason and keep the original wording
             why = sorted({"no waveform returned" if r.get("ungraded_reason") in (None, "no waveform") else r["ungraded_reason"]
