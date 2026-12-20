@@ -451,6 +451,25 @@ class ReproductionCompare(ut.TestCase):
         r = m.mc_reproduction(old, new)
         self.assertEqual(r["samples_compared"], 1)
         self.assertEqual(r["mismatch_count"], 0)
+        self.assertEqual(r["samples_missing"], 1)
+        self.assertFalse(r["pattern_reproduced"])  # a predecessor sample with no successor is not reproduced
+
+    def test_an_empty_successor_is_not_reproduced(self):
+        old, new, _ = self.old_and_new()
+        new["corners"][0]["samples"] = []  # every request timed out
+        r = m.mc_reproduction(old, new)
+        self.assertEqual(r["samples_compared"], 0)
+        self.assertEqual(r["samples_missing"], 2)
+        self.assertEqual(r["corners_missing"], ["tt/27C"])
+        self.assertFalse(r["pattern_reproduced"])
+
+    def test_a_missing_corner_is_not_reproduced(self):
+        old, new, _ = self.old_and_new()
+        new["corners"] = []
+        r = m.mc_reproduction(old, new)
+        self.assertEqual(r["corners_compared"], 0)
+        self.assertEqual(r["corners_missing"], ["tt/27C"])
+        self.assertFalse(r["pattern_reproduced"])
 
 
 class OkdetSubclass(unittest.TestCase):
