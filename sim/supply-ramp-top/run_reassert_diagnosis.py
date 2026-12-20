@@ -527,6 +527,21 @@ def netlist_provenance_lines(rec: dict) -> list[str]:
     return ["- **Netlist provenance**: schematic (`sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch`, DUT `design/netlist/temp_por_top.spice`, unchanged); decks under `netlist-snapshots/{rec['record_id']}/`"]
 
 
+def fleet_pdk_line(pdk: dict) -> str:
+    """The fleet half of the PDK header line.
+
+    A saved record that predates the worker-stamp fields (`fleet_pdk`, `fleet_matches_pin`,
+    and the two coverage counts) carries no observation of the runners' PDK, so the shared
+    sentence cannot be built from it; say so rather than raising, because a renderer change
+    must not retroactively break a committed record.  When the fields are present the
+    shared sentence, and with it the fleet-pin comparison, is rendered unchanged.
+    """
+    if not all(k in pdk for k in ("fleet_pdk", "fleet_matches_pin", "fleet_pdk_jobs", "fleet_pdk_reporting")):
+        return ("the worker-side PDK is unobserved: this record carries no fleet PDK stamp and no fleet-pin comparison "
+                "(it predates those fields), and has no evidence on the runner's model library itself")
+    return sim_common.fleet_pdk_sentence(pdk, "this record has no evidence on the runner's model library itself", mid_sentence=True)
+
+
 def render_md(rec):
     L = [f"# Record {rec['record_id']}", "",
          f"- **Record ID**: {rec['record_id']}",
@@ -534,7 +549,7 @@ def render_md(rec):
          "- **Claim**: " + rec["claim"],
          *netlist_provenance_lines(rec),
          f"- **PDK**: client-resolved sky130A @ open_pdks `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}) -- this is the submitting client's own install, not a worker observation; "
-         + sim_common.fleet_pdk_sentence(rec["pdk"], "this record has no evidence on the runner's model library itself", mid_sentence=True),
+         + fleet_pdk_line(rec["pdk"]),
          f"- **Tools**: klt client `{rec['tools']['klt_client']}`; fleet runner klt `{rec['tools']['fleet_runner_klt']}`, `{rec['tools']['fleet_ngspice']}`; backend batch (explicit `--backend batch`; `KLT_SIM_BACKEND={rec['tools']['klt_sim_backend_env']}`)",
          f"- **Repo state**: `{rec['git']['sha']}` on `{rec['git']['branch']}` ({'DIRTY' if rec['git']['dirty'] else 'clean working tree'}); run id `{rec['run_id']}`",
          "- **Statistical convention**: N/A (diagnostic cases, not a distribution claim)",

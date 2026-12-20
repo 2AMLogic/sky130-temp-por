@@ -254,6 +254,12 @@ class WorkerStampTest(unittest.TestCase):
         self.assertEqual((fleet["fleet_pdk_jobs"], fleet["fleet_pdk_reporting"], fleet["fleet_matches_pin"]), (1, 1, "match"))
         self.assertIn("reported PDK", diag.sim_common.fleet_pdk_sentence(fleet, "tail", mid_sentence=True))
 
+    def test_a_record_predating_the_worker_stamp_fields_renders_the_pdk_as_unobserved(self):
+        legacy = {"installed_commit": "a" * 40, "matches_pin": True, "pinned_commit": "a" * 40, "variant": "sky130A"}
+        self.assertIn("unobserved", diag.fleet_pdk_line(legacy))
+        fleet = diag.sim_common.fleet_pdk_fields([self.STAMP], self.PIN)
+        self.assertIn("reported PDK", diag.fleet_pdk_line({**legacy, **fleet}))
+
     def test_a_capacity_refusal_is_not_counted_as_a_job(self):
         with tempfile.TemporaryDirectory() as tmp:
             rec = self._case(tmp, {"status": "error", "error": {"message": "batch_no_capacity"}})
