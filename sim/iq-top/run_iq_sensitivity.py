@@ -1886,14 +1886,28 @@ IMPORT_MARK = "imported-from.txt"  # inside an attemptN/ that `assemble` archive
 ATTEMPT_FILES = ("report.json", "klt.stderr", "job.json", sim_common.SUBMISSION_NAME, sim_common.FLEET_STATUS_NAME)
 
 
-def _source_attempts(d: Path) -> list[dict]:
-    """The earlier attempts a sibling run kept for one split (`attemptN/`, oldest first): each a {file name: text} map."""
+def _mark_src(mark: Path, default: str) -> str:
+    """The original source an imported outcome names in its identity mark (``key|src|hash``), else ``default``.
+
+    A directory `assemble` wrote carries the identity each of its outcomes was imported with: reading it again as a
+    source must keep that identity, or one original occurrence would be counted again under the directory's name."""
+    if mark.is_file():
+        parts = mark.read_text().split("|", 2)
+        if len(parts) == 3 and parts[1]:
+            return parts[1]
+    return default
+
+
+def _source_attempts(d: Path, default_src: str | None = None) -> tuple[list[dict], list[str]]:
+    """The earlier attempts a sibling run kept for one split (`attemptN/`, oldest first): each a {file name: text} map,
+    with the source identity each carries (its import mark's, else ``default_src``)."""
     def order(p: Path) -> tuple[int, str]:
         n = p.name[len("attempt"):]
         return (int(n) if n.isdigit() else 0, p.name)
 
-    return [{n: (ad / n).read_text() for n in ATTEMPT_FILES if (ad / n).is_file()}
-            for ad in sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order)]
+    dirs = sorted((p for p in d.glob("attempt*") if p.is_dir()), key=order)
+    return ([{n: (ad / n).read_text() for n in ATTEMPT_FILES if (ad / n).is_file()} for ad in dirs],
+            [_mark_src(ad / IMPORT_MARK, default_src or str(d)) for ad in dirs])
 
 
 def _split_submitted_utc(source: dict | None, key: str, process: str) -> str | None:
@@ -2064,7 +2078,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         err = d / "klt.stderr"
         # its archived attempts are history; (a split that never got a job) its current report/stderr is its CURRENT
         # outcome, kept as such until a replacement arrives
-        attempts = _source_attempts(d)
+        attempts, attempt_srcs = _source_attempts(d, str(run_dir.resolve()))
         files = {n: (d / n).read_text() for n in ("report.json", "klt.stderr", sim_common.SUBMISSION_NAME) if (d / n).is_file()}
         collected = bool(rep and remote.get("job_id"))  # a collected job's report is its log, not an outcome of this split
         # The job a split was given outlives a failed collection: a collected report names it, else the launch receipt
@@ -2079,8 +2093,8 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
                     "job_id": job_id,
                     "submitted_utc": _split_submitted_utc(meta, key, process) if job_id else None,
                     "request": (d / "request.json").read_text(), "deck": (d / "netlist.spice").read_text(),
-                    "finals": [{"files": files, "src": str(run_dir.resolve())}] if keep_final else [],
-                    "attempts": attempts, "attempt_src": [str(run_dir.resolve())] * len(attempts)})
+                    "finals": [{"files": files, "src": _mark_src(d / CURRENT_MARK, str(run_dir.resolve()))}] if keep_final else [],
+                    "attempts": attempts, "attempt_src": attempt_srcs})
     return out
 
 
@@ -2179,7 +2193,21 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         out = dict(base)
         # every refusal is history of the split, whichever source supplies the job: all kept, each source's events in
         # their own order, sources in the order given (a source's standing outcome stays ahead of the next source's events)
-        out["events"] = [*old["events"], *s["events"]]
+        # an occurrence both sources carry (a record, and the assembled directory that imported it) is one event: per
+        # identity the merged list holds as many as the source with the most; identical outcomes of distinct attempts
+        # within one source still count separately
+        held = {}
+        for ev in old["events"]:
+            ident = _import_ident(s["key"], ev["src"], _final_files(ev, current=False))
+            held[ident] = held.get(ident, 0) + 1
+        local: dict[str, int] = {}
+        extra = []
+        for ev in s["events"]:
+            ident = _import_ident(s["key"], ev["src"], _final_files(ev, current=False))
+            local[ident] = local.get(ident, 0) + 1
+            if local[ident] > held.get(ident, 0):
+                extra.append(ev)
+        out["events"] = [*old["events"], *extra]
         merged[s["key"]] = out
     sources_all = sources
     sources = [merged[k] for k in sorted(merged) if merged[k]["job_id"] or merged[k]["events"]]
@@ -2259,10 +2287,14 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     variants = list(dict.fromkeys([*fresh_of(existing or {}), *fresh_of(base), *(s["variant"] for s in sources)]))
     assembled = (existing or {}).get("assembled") or {
         "at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "from_record": pred["record_id"] if pred else None, "from_runs": [], "jobs": {}, "results": []}
-    assembled["jobs"].update({s["key"]: s["job_id"] for s in sources})
+    # A source with no job (a replayed refusal) never takes a split's job away: a job, once held, is the split's current
+    # outcome and an older source's refusal is only history behind it.
+    held = {k for k, j in assembled["jobs"].items() if j}
+    assembled["jobs"].update({s["key"]: s["job_id"] for s in sources if s["job_id"] or s["key"] not in held})
     # when each split's job was submitted, as its source says (None = the source does not say, or the split holds no job
     # now: a superseded job's time never stays on its refusal); never the assembly time
-    assembled.setdefault("submitted_utc", {}).update({s["key"]: s.get("submitted_utc") if s["job_id"] else None for s in sources})
+    assembled.setdefault("submitted_utc", {}).update(
+        {s["key"]: s.get("submitted_utc") if s["job_id"] else None for s in sources if s["job_id"] or s["key"] not in held})
     assembled["from_runs"] = list(dict.fromkeys([*assembled["from_runs"], *(str(Path(r).resolve()) for r in args.from_run)]))
     meta = existing or {
         "run_id": run_id, "started_utc": None,  # an assembled run submitted nothing: its dates are `assembled.at_utc` and the per-split `assembled.submitted_utc`
@@ -2357,6 +2389,9 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
                 (d / "klt.stderr").write_text(f"collecting fleet job {s['job_id']} failed: {err!r}")
                 sim_common.say(f"[error] attach {s['key']} (job {s['job_id']}) raised: {err!r}")
                 return {"job_id": s["job_id"], "exit": None, "status": f"collection failed: {err!r}"}
+        held_job = (sim_common.launch_receipt(d) or {}).get("job_id")
+        if held_job:  # an older source replayed over a split that already holds a job: the job stays its current outcome
+            return {"job_id": held_job, "exit": None, "status": "collection failed: the job's report is not collected"}
         _, saved = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)  # the refusal this split now stands on
         # the same receipt-aware wording `analyze_state` gives the request: an attempted submission is never "not submitted"
         status = sim_common.request_failure(d, saved)["outcome"] if saved else sim_common.NOT_SUBMITTED
@@ -2365,6 +2400,13 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
 
     results = sim_common.fan_out(one, sources, args.jobs, label=lambda s: s["key"], tag="split")
     meta = json.loads((run_dir / "run.json").read_text())
+    for s, r in zip(sources, results):
+        if not s["job_id"] and s["key"] in held and "error" not in r:
+            # a source with no job over a split that held one: the job map follows what the split's directory ends up
+            # holding -- the job still, after an older source was replayed; none, once a newer refusal replaced it
+            meta["assembled"]["jobs"][s["key"]] = r.get("job_id")
+            if not r.get("job_id"):
+                meta["assembled"].setdefault("submitted_utc", {})[s["key"]] = None
     meta["assembled"]["results"].extend(results)
     sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
     print(f"assembled run: {run_dir}")

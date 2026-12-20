@@ -1484,6 +1484,67 @@ class AssembledRecovery(unittest.TestCase):
             self.assertEqual(rs.main(add), 0)
             self.assertEqual(msgs(run)[:3], ["refusal A", "refusal B", "refusal C"], label)
 
+    def test_replaying_a_record_with_its_own_assembled_directory_counts_each_attempt_once(self):
+        key, tag, deck, request = self.order_fixture()
+        d_of = lambda run: self.build / run / key / "iq-total" / tag
+        msgs = lambda run: rs.sim_common.attempt_messages(d_of(run), self.build / run, self.root, cap=10**6)
+        self.assertEqual(rs.main(["assemble", "--run-id", "first", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(msgs("first"), ["refusal A"])
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        # the record combined with the directory that imported it: every original occurrence once
+        self.assertEqual(rs.main(["assemble", "--run-id", "both", "--from-record", str(self.pred_path),
+                                  "--from-run", str(self.build / "first"), *fs]), 0)
+        self.assertEqual(msgs("both"), ["refusal A"])
+        self.assertEqual(self.fs_state("both")[0]["outcome"], self.fs_state("first")[0]["outcome"])
+        # ... and added to the directory it came from
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "first", "--from-record", str(self.pred_path),
+                                  "--from-run", str(self.build / "first"), *fs]), 0)
+        self.assertEqual(msgs("first"), ["refusal A"])
+        # distinct attempts with identical stderr still count separately
+        self.pred["requests"]["trtol7"]["split_by_process"]["fs"]["failed_earlier_attempts"] = ["refusal A", "refusal A"]
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "twice", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(msgs("twice"), ["refusal A", "refusal A"])
+        self.assertEqual(rs.main(["assemble", "--run-id", "twice2", "--from-record", str(self.pred_path),
+                                  "--from-run", str(self.build / "twice"), *fs]), 0)
+        self.assertEqual(msgs("twice2"), ["refusal A", "refusal A"])
+
+    def test_replaying_older_history_after_a_failed_replacement_attach_keeps_the_current_job(self):
+        key, tag, deck, request = self.order_fixture()
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "jj", "--from-record", str(self.pred_path)]), 0)
+        sib = self.sibling("sib-fresh", key, deck, request, job="klt-sim-fresh")
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--add", "--run-id", "jj", "--from-run", str(sib), *fs]), 0)
+        d = self.build / "jj" / key / "iq-total" / tag
+        self.assertEqual(self.meta("jj")["assembled"]["jobs"][key], "klt-sim-fresh")
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "jj", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(rs.sim_common.launch_receipt(d)["job_id"], "klt-sim-fresh")
+        self.assertEqual(self.meta("jj")["assembled"]["jobs"][key], "klt-sim-fresh")
+        self.assertEqual(self.fs_state("jj")[0].get("job_id"), "klt-sim-fresh")
+        last = [r for r in self.meta("jj")["assembled"]["results"] if r.get("split") == key][-1]
+        self.assertEqual(last["job_id"], "klt-sim-fresh")
+        self.assertNotIn("no job id recorded", "\n".join(rs.recovery_lines({"assembled": self.meta("jj")["assembled"]})))
+
+    def test_an_archived_submission_with_a_recorded_exit_keeps_its_diagnostic_and_replays(self):
+        key, tag, deck, request = self.order_fixture()
+        sib = self.receipt_only_sibling("sib-exit1")
+        sd = sib / key / "iq-total" / tag
+        (sd / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "returned", "exit": 1}))
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "ex", "--from-run", str(sib), *fs]), 0)
+        before = self.fs_state("ex")[0]["outcome"]
+        self.assertIn("returned exit 1", before)
+        good = self.sibling("sib-ex-job", key, deck, request, job="klt-sim-replacement")
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "ex", "--from-run", str(good), *fs]), 0)
+        history = rs.sim_common.attempt_messages(self.build / "ex" / key / "iq-total" / tag, self.build / "ex", self.root, cap=10**6)
+        self.assertEqual(len(history), 1)
+        self.assertTrue(history[0].startswith(rs.sim_common.SUBMIT_UNRESOLVED) and "returned exit 1" in history[0], history)
+        # a record that quotes the message replays to the same submission receipt
+        files = rs._message_files(history[0])
+        self.assertEqual(json.loads(files[rs.sim_common.SUBMISSION_NAME]), {"outcome": "returned", "exit": 1})
+
     def fs_state(self, run, key="trtol7/split-fs"):
         """The recorder's view of one split: request outcome, per-corner reasons, history, and the standing stderr."""
         man = json.loads(self.manifest)

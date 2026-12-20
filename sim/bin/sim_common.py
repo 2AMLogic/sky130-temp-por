@@ -1257,6 +1257,12 @@ def attempt_message(ad: Path) -> str:
                 "whether a worker ran is not established")
     if sub and sub.get("outcome") == "submitting" and not (ad / "report.json").is_file():
         return f"{SUBMIT_UNRESOLVED}: klt was launched and never recorded a result; whether a worker ran is not established"
+    if (sub and sub.get("outcome") == "returned" and not (ad / "report.json").is_file()
+            and not (ad / "job.json").is_file() and _error_code(ad) != "batch_no_capacity"):
+        # the same attempted-but-unpublished wording `request_failure` gives the live request, so archiving it (or
+        # replaying a record that quotes it) keeps the exit code and the unknown execution status
+        return (f"{SUBMIT_UNRESOLVED}: klt returned exit {sub.get('exit')} but no result was published; "
+                "whether a worker ran is not established")
     for name in ("report.json", "klt.stderr"):
         f = ad / name
         if not f.is_file():
