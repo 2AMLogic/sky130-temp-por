@@ -752,6 +752,16 @@ def fleet_pin_verdict(commits, pin: dict) -> str:
     return "match" if all(c == pin["open_pdks_commit"] for c in named) else "mismatch"
 
 
+def answered_runner_pdk(row: dict):
+    """A request/job row's `runner_pdk` for `fleet_pdk_fields()`, or `None` while no runner has answered it.
+
+    The shared walk gives an accepted job that is still pending or polled out an empty `runner_pdk` (`{}`) so the key always exists; counted as
+    is, that empty object reads as a job that ran and omitted its stamp.  Only a row carrying the report-derived `netlist_matches_report`
+    key was answered by a runner; every other row is outstanding (or never reached the fleet) and is not in the denominator.
+    """
+    return row.get("runner_pdk") if "netlist_matches_report" in row else None
+
+
 def fleet_pdk_fields(pdks, pin: dict) -> dict:
     """The fleet half of a record's `pdk` block: what the runners reported, how many, and
     how that compares with the `sim/pdk.json` pin.

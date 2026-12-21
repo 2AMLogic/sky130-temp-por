@@ -1002,7 +1002,7 @@ def cmd_record(args) -> int:
         _, matrix = moved_points(old, new)
         comparison = build_comparison(moved, old, new, results)
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, points, units)
-        pdk_d.update(sim_common.fleet_pdk_fields((q.get("runner_pdk") for q in units), pin))
+        pdk_d.update(sim_common.fleet_pdk_fields((sim_common.answered_runner_pdk(q) for q in units), pin))
         record = {
             "record_id": record_id, "kind": "solver-disposition", "class": cls, "issue": ISSUE,
             "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,

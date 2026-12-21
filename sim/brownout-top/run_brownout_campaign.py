@@ -1086,8 +1086,10 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
                                   "status": res.get("status"), "state": state,
                                   **({"poll_timeout": True, "observed_state": remote.get("state")} if poll_timeout else {}),
                                   "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
-                                  "netlist_matches_report": sub is not None and sub == reported,
-                                  "corners_match": (got == mine) if got else None, "basis": REPORT_BASIS})
+                                  # a comparison needs the runner's evidence: a poll timeout carries only the client's polling diagnostics (its "corners" are
+                                  # polling entries, and it holds no digest), so both comparisons stay unknown (None), never a False mismatch
+                                  "netlist_matches_report": None if poll_timeout or reported is None else (sub is not None and sub == reported),
+                                  "corners_match": None if poll_timeout or not got else (got == mine), "basis": REPORT_BASIS})
 
 
 #: How a ``collected`` event learned the job's state: from the report klt attached, or from the fleet's own
@@ -3586,7 +3588,7 @@ def render_md(rec: dict) -> str:
     L.append(f"- **Host tool caveat**: {t['xschem_note']}")
     m = rec["matrix"]
     L.append("- **Corner matrix**: process " + ", ".join(m["process"]) + "; temperature " + ", ".join(f"{cr.fmt_temp(x)} C" for x in m["temperature_c"]) + "; starting supply " + ", ".join(f"{v:.2f} V" for v in m["supply_v"]))
-    L.append(f"- **Declared**: {m['n_requests']} request(s) x {m['points_per_request']} = {m['n_points']} points; {m['n_requests_submitted']} request(s) with a usable report; {m['n_points_graded']} points graded, {m['n_points_not_covered']} NOT_COVERED (never counted as covered).")
+    L.append(f"- **Declared**: {m['n_requests']} request(s) x {m['points_per_request']} = {m['n_points']} points; {m['n_requests_submitted']} request(s) accepted by the fleet, {m.get('n_requests_with_report')} with a usable report; {m['n_points_graded']} points graded, {m['n_points_not_covered']} NOT_COVERED (never counted as covered).")
     if m.get("job_split"):
         supplies_per_group = len(m["supply_v"])
         supply_label = "supply" if supplies_per_group == 1 else "supplies"
@@ -3798,7 +3800,7 @@ def cmd_record(args) -> int:
     # record's requests reported, with its coverage.  Each request's own stamp and the
     # client-resolved PDK it was submitted with stay beside that request under `requests`.
     # a job counts toward the PDK denominator only once a runner answered: a pending or poll-only job holds no stamp to be missing
-    pdk_d.update(sim_common.fleet_pdk_fields((j.get("runner_pdk") if "netlist_matches_report" in j else None for q in requests for j in (q.get("jobs") or [q])), pin))
+    pdk_d.update(sim_common.fleet_pdk_fields((sim_common.answered_runner_pdk(j) for q in requests for j in (q.get("jobs") or [q])), pin))
     tools_d["fleet_klu_points"] = sum(1 for p in points if p.get("netlist_klu_announced"))
     decks = deck_provenance(source, requests, gi)
     cnt = declared_counts(man)
@@ -3848,7 +3850,10 @@ def cmd_record(args) -> int:
                      "grade_cache": grade_cache_summary(args.run_id)},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
                    "n_requests": cnt["requests"], "points_per_request": cnt["points_per_request"], "n_points": cnt["points"],
-                   "n_requests_submitted": sum(1 for q in requests if q.get("job_id")), "n_points_graded": n_graded, "n_points_not_covered": cnt["points"] - n_graded,
+                   "n_requests_submitted": sum(1 for q in requests if q.get("job_id")),
+                   # a usable report is one a runner answered with (it carries the report-derived provenance); an accepted job still pending or poll-timed-out is submitted only
+                   "n_requests_with_report": sum(1 for q in requests if any("netlist_matches_report" in j for j in (q.get("jobs") or [q]))),
+                   "n_points_graded": n_graded, "n_points_not_covered": cnt["points"] - n_graded,
                    "job_split": meta.get("job_split"), "n_jobs_declared": sum(len(q.get("jobs") or []) for q in requests) or None,
                    "n_jobs_with_fleet_job": sum(1 for q in requests for j in (q.get("jobs") or []) if j.get("job_id")) if any(q.get("jobs") for q in requests) else None,
                    "n_jobs_timed_out": sum(1 for q in requests for j in (q.get("jobs") or []) if str(j.get("state")) == "timeout") if any(q.get("jobs") for q in requests) else None,

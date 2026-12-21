@@ -3976,13 +3976,23 @@ class LostAttemptDisposition(RetryAfterInterruption):
             self.assertIsNot(ctl.get("netlist_matches_report"), False, label)
             self.assertEqual(rec["pdk"]["fleet_pdk_jobs"], 0, f"{label}: no runner responded")
             self.assertEqual(rec["pdk"]["fleet_pdk_reporting"], 0, label)
+            # review of cbe471e5: an accepted job is submitted, not a usable report
+            self.assertGreaterEqual(rec["matrix"]["n_requests_submitted"], 1, label)
+            self.assertEqual(rec["matrix"]["n_requests_with_report"], 0, f"{label}: no runner returned a report")
             md = next((rec_dir / f"{rec['record_id']}.md" for rec_dir in [self.td / "here" / "records"] if (rec_dir / f"{rec['record_id']}.md").is_file()), None)
             if md is not None:
                 self.assertNotIn("MISMATCH", md.read_text(), label)
+                self.assertIn("0 with a usable report", md.read_text(), label)
 
         check(self._record_superseding("20261010-222529-41bde9f"), "accepted, before first attach")
         with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._poll_timeout_attach("running")):
             self._main(["collect", "--run-id", "r1", "--only-job", "control__tt_-40c"])
+        # review of cbe471e5: the polling diagnostics are no comparison -- the ledger records unknown, not a mismatch
+        polled = [e for e in rb.ledger_read("r1") if e.get("event") == "collected" and e.get("poll_timeout")]
+        self.assertTrue(polled, "the poll timeout is in the ledger")
+        for e in polled:
+            self.assertIsNone(e["netlist_matches_report"])
+            self.assertIsNone(e["corners_match"])
         check(self._record_superseding("20261010-222529-41bde9f"), "after the poll timeout")
 
     def test_an_abandoned_poll_timed_out_running_job_is_history_in_a_partial_record(self):
