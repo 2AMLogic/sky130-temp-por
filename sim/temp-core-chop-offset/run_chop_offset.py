@@ -925,7 +925,7 @@ def cmd_record(args):
            "author": cr.default_author()}
     md = render_md(rec)  # render BEFORE publishing anything: a renderer failure must not leave a lone json twin
     (rec_dir / "records" / f"{rid}.md").write_text(md + "\n")
-    (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
+    (rec_dir / "records" / f"{rid}.json").write_text(m.dump_twin(rec))  # strict JSON: unavailable stats are null, never NaN
     print(rid)
     return 0
 

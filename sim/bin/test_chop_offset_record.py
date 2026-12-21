@@ -427,6 +427,39 @@ class ClockedProvenance(unittest.TestCase):
             self.assertEqual(ents["tran/fs_2.97v_-40c/amp"]["jobs"]["all"]["job_id"], "tj")
 
 
+class StrictJsonTwin(unittest.TestCase):
+    """Review item 2: a partial campaign's JSON twin must parse under a strict reader (Node's JSON.parse rejects `NaN`)."""
+
+    @staticmethod
+    def _strict(text):
+        def refuse(tok):
+            raise ValueError(f"non-standard JSON constant {tok}")
+        return json.loads(text, parse_constant=refuse)
+
+    def _partial_rec(self):
+        # three valid static pairs at one corner, two valid clocked samples at tt, one at the worst point
+        raw = {("tt", 3.3, 27.0): tran_raw_pt(True, [1e-3, -1e-3, None]), ("fs", 2.97, -40.0): tran_raw_pt(True, [1e-3, None, None])}
+        tran = rco.tran_residual_mV(raw)
+        amp, nom = ents_for(("fs", 2.97), [1, -1, 2], [-1, 1, -2])
+        head = rco.grade_static(amp, nom)["headline"]
+        cmp_ = rco.compare_static_transient(head, tran)
+        rec = PartialCampaigns._rec(self, comparison=cmp_,
+                                    transient={f"{k[0]}_{k[1]:.2f}V_{k[2]:g}C": v for k, v in tran.items()})
+        return rec, tran
+
+    def test_partial_campaign_twin_is_strict_json(self):
+        rec, tran = self._partial_rec()
+        # the case that broke: the one-sample point has an undefined sd, i.e. a NaN somewhere in the record
+        self.assertIn("NaN", json.dumps(rec, default=str), "fixture no longer exercises a non-finite statistic")
+        out = self._strict(m.dump_twin(rec))
+        self.assertEqual(out["record_id"], rec["record_id"])
+
+    def test_record_writer_uses_the_strict_serialiser(self):
+        src = (REPO_ROOT / "sim/temp-core-chop-offset/run_chop_offset.py").read_text()
+        self.assertNotIn("json.dumps(rec", src)
+        self.assertIn("m.dump_twin(rec)", src)
+
+
 class Defaults(unittest.TestCase):
     def test_default_clocked_points_include_observed_worst_static_point(self):
         self.assertIn(("fs", 2.97, -40), rco.TRAN_PTS_DEFAULT)
