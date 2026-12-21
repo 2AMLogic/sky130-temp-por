@@ -1077,6 +1077,14 @@ def body_poll_timeout(rep) -> bool:
         isinstance(c, dict) and any(dg.get("code") == "batch_poll_timeout" for dg in c.get("diagnostics") or [] if isinstance(dg, dict)) for c in corners)
 
 
+def body_corners_interrupted(rep) -> bool:
+    """A report body whose every corner carries klt's ``batch_job_interrupted`` diagnostic: the fleet reclaimed the job and no corner ran.
+    klt writes one such entry per declared corner (``_unrun_corner_report``); they are not measurements and not a runner's answer."""
+    corners = rep.get("corners") if isinstance(rep, dict) else None
+    return bool(corners) and isinstance(corners, list) and all(
+        isinstance(c, dict) and any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics") or [] if isinstance(dg, dict)) for c in corners)
+
+
 def report_poll_timeout(rp: Path) -> bool:
     """``body_poll_timeout`` of the report at ``rp`` (False when it is missing or unreadable)."""
     try:
@@ -1436,7 +1444,16 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
     if attempts:
         info["failed_earlier_attempts"] = attempts
     rep, why = load_request_report(d, run_dir, repo_root)
-    if rep is not None and body_poll_timeout(rep):
+    if rep is not None and body_corners_interrupted(rep) and not body_poll_timeout(rep):
+        # the fleet reclaimed the job and klt wrote an unrun entry per corner: no runner answered, so nothing is graded (an ERROR per corner would
+        # count a reclaimed job as covered, as a usable report and as a runner-PDK job).  The interruption and job id stay on the row, the
+        # corners stay NOT_COVERED, and the report file itself still makes the job retry-eligible (`report_interrupted`).
+        remote = (rep.get("environment") or {}).get("remote") or {}
+        rep, why = None, (f"fleet job {remote.get('job_id')} was reclaimed (batch_job_interrupted, last observed state {remote.get('state')}); "
+                          f"no corner ran, no result")
+        info["job_id"], info["state"] = remote.get("job_id"), remote.get("state")
+        info["runner_pdk"], info["client_pdk_report"] = {}, {}
+    elif rep is not None and body_poll_timeout(rep):
         # the attach ran out of its poll budget: the fleet job has not answered, so its corners hold no result (an ERROR per corner here would
         # count a still-running job as graded); they stay NOT_COVERED, with the polling reason and the job id, until a terminal report arrives
         remote = (rep.get("environment") or {}).get("remote") or {}

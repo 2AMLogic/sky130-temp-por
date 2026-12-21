@@ -4094,6 +4094,42 @@ class LostAttemptDisposition(RetryAfterInterruption):
         graded = [p for p in after["points"] if p["tag"] == "control" and p["id"] in pilot and p["outcome"] != "NOT_COVERED"]
         self.assertEqual(len(graded), 3)
 
+    def _reclaimed_attach(self):
+        """The attach klt gives once its grace ran out: an unrun entry per corner, each ``batch_job_interrupted``; no measurements."""
+        def klt(cmd, capture_output, text, timeout):
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            report = {"status": "error", "environment": {"remote": {"job_id": cmd[cmd.index("--attach") + 1], "state": "interrupted"}},
+                      "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "error",
+                                   "diagnostics": [{"severity": "error", "code": "batch_job_interrupted", "message": "reclaimed"}]} for v in (2.97, 3.3, 3.63)]}
+            return subprocess.CompletedProcess(cmd, 4, json.dumps(report), "")
+        return klt
+
+    def test_a_record_keeps_a_reclaimed_job_out_of_coverage_counts_and_the_pdk_denominator(self):
+        """Review of 8bfa9418: a reclaimed job's attach (a ``batch_job_interrupted`` entry per corner) was graded ERROR, counted as a usable
+        report and as a runner-PDK job; like a poll timeout it stays NOT_COVERED, keeps its job id, and stays retry-eligible."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._reclaimed_attach()):
+            self._main(["collect", "--run-id", "r1", "--only-job", "control__tt_-40c"])
+        self.calls.clear()
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        self.assertTrue(rb.report_interrupted(d / "report.json"), "the report still makes the job retry-eligible")
+        pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
+        rec = self._record_superseding("20261010-222529-41bde9f")
+        mine = [p for p in rec["points"] if p["tag"] == "control" and p["id"] in pilot]
+        self.assertEqual({p["outcome"] for p in mine}, {"NOT_COVERED"})
+        row = next(j for q in rec["requests"] if q["tag"] == "control" for j in (q.get("jobs") or []) if j.get("job") == "control__tt_-40c")
+        self.assertTrue(any(fid in m and "batch_job_interrupted" in m for m in row.get("failed_earlier_attempts") or []),
+                        "the interruption and old id are in the attempt history")
+        for p in mine:  # a collected reclaimed job is history, not pending: no live job id, the reason names the reclamation
+            self.assertIn("batch_job_interrupted", p["reason"])
+        self.assertEqual(sum(1 for p in rec["points"] if p["outcome"] != "NOT_COVERED"), 0)
+        self.assertEqual(rec["requalification"]["n_graded_both"], 0)
+        self.assertEqual(rec["matrix"]["n_requests_with_report"], 0)
+        self.assertEqual(rec["pdk"]["fleet_pdk_jobs"], 0)
+
     def _assert_accepted_but_unreported_pilot_is_outstanding(self, fid):
         pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
         rec = self._record_superseding("20261010-222529-41bde9f")

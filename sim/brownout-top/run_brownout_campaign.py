@@ -2776,14 +2776,16 @@ def _keep_accepted_job_id(row: dict, d: Path, standing: dict | None, points: lis
         gone = ("abandoned" if polled in (standing.get("abandoned") or []) else
                 "collected" if polled == standing.get("fleet_job_id") else "superseded by a later launch")
         last = row.get("state")
-        past = f"{row.get('job') or 'job'}: fleet job {polled} polled to batch_poll_timeout (last observed state {last}) and since {gone} in the launch ledger"
+        # a reclaimed job's report (every corner batch_job_interrupted) is history the same way a polled-out one is; each says which it was
+        why_gone = ("reclaimed (batch_job_interrupted)" if "reclaimed" in str(row.get("outcome")) else f"polled to batch_poll_timeout (last observed state {last})")
+        past = f"{row.get('job') or 'job'}: fleet job {polled} {why_gone} and since {gone} in the launch ledger"
         row["failed_earlier_attempts"] = [*(row.get("failed_earlier_attempts") or []), past]
         row["job_id"], row["state"] = current, None
         if current:
             row["launch_pending"] = True
-            _set_job_reason(row, points, f"LAUNCHED, NOT COLLECTED: fleet job {current} has no report yet (`collect --run-id` attaches to it); earlier job {polled} timed out polling and is {gone}")
+            _set_job_reason(row, points, f"LAUNCHED, NOT COLLECTED: fleet job {current} has no report yet (`collect --run-id` attaches to it); earlier job {polled} {why_gone} and is {gone}")
         else:
-            _set_job_reason(row, points, f"NO PENDING FLEET JOB: job {polled} timed out polling (batch_poll_timeout, last observed state {last}) and is {gone}; no result")
+            _set_job_reason(row, points, f"NO PENDING FLEET JOB: job {polled} {why_gone} and is {gone}; no result")
         return
     if _ledger_is_authoritative(standing):
         # the ledger is authoritative for this job's current attempt: only a launch it still records as outstanding is accepted-but-unreported.
