@@ -583,7 +583,7 @@ class Comparison(unittest.TestCase):
             with bound:
                 same = rb.source_deck_drift(src, {"sha_full": c1})
                 self.assertEqual((same["paths"], same["commits"], same["source_sha"], same["tightened_sha"]), ([], None, c0, c1))
-                self.assertEqual((same["tightened_later_submit_shas"], same["tightened_later_submit_paths"]), ([], []))
+                self.assertEqual((same["tightened_later_submit_shas"], same["tightened_later_submit_unknown"], same["tightened_later_submit_paths"]), ([], 0, []))
                 changed = rb.source_deck_drift(src, {"sha_full": c2})
                 self.assertEqual(changed["paths"], ["sim/spiceinit"])
                 self.assertEqual(len(changed["commits"]), 1)
@@ -597,15 +597,43 @@ class Comparison(unittest.TestCase):
                 self.assertIsNone(rb.source_deck_drift(src, None)["tightened_sha"])
                 self.assertIsNone(rb.source_deck_drift(src, None, [{"sha_full": c2}])["tightened_later_submit_paths"])
                 # the arm's later submits: each commit once, the first submit never repeated, drift from the first submit measured
-                later = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c1}, {"sha_full": c0}, None, {}, {"sha_full": c0}])
-                self.assertEqual((later["paths"], later["tightened_later_submit_shas"], later["tightened_later_submit_paths"]), ([], [c0], []))
-                self.assertIn("none of the tracked deck inputs differs", "\n".join(rb.source_drift_md(later)))
+                later = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c1}, {"sha_full": c0}, {"sha_full": c0}])
+                self.assertEqual((later["paths"], later["tightened_later_submit_shas"], later["tightened_later_submit_unknown"], later["tightened_later_submit_paths"]),
+                                 ([], [c0], 0, []))
+                later_md = "\n".join(rb.source_drift_md(later))
+                self.assertIn("This run's later jobs were submitted from 1 further commit(s)", later_md)
+                self.assertIn("none of the tracked deck inputs differs", later_md)
+                self.assertNotIn("recorded no submit commit", later_md)
                 mixed = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c2}, {"sha_full": c3}])
                 self.assertEqual(mixed["tightened_later_submit_paths"], ["design/netlist/a.spice", "sim/spiceinit"])
                 self.assertIn("does not describe every job", "\n".join(rb.source_drift_md(mixed)))
                 lost = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": "0" * 40}])
                 self.assertIsNone(lost["tightened_later_submit_paths"])
                 self.assertIn("is not determinable", "\n".join(rb.source_drift_md(lost)))
+
+    def test_later_launch_without_a_submit_commit_is_counted_not_dropped(self):
+        with tempfile.TemporaryDirectory() as td:
+            (c0, c1, c2, _c3), bound = self._deck_repo(Path(td))
+            src = {"record_id": "s", "run_source": {"sha_full": c0}}
+            with bound:
+                # one later launch with a commit and three without (no source, an empty one, one with no sha_full)
+                part = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c0}, None, {}, {"dirty": False}])
+                self.assertEqual((part["tightened_later_submit_shas"], part["tightened_later_submit_unknown"], part["tightened_later_submit_paths"]), ([c0], 3, []))
+                md = "\n".join(rb.source_drift_md(part))
+                self.assertIn("later launches that recorded a submit commit came from 1 further commit(s)", md)
+                self.assertNotIn("This run's later jobs were submitted from", md)  # that sentence would cover every later job
+                self.assertIn("3 later launch(es) of this run recorded no submit commit, so the sentence above does not cover them", md)
+                self.assertIn("Whether every job of this arm was submitted with the first submit's tracked deck inputs is not determinable", md)
+                # with no other later commit the unknown launch is still reported, and a measured difference is kept beside it
+                only = rb.source_deck_drift(src, {"sha_full": c1}, [None])
+                self.assertEqual((only["tightened_later_submit_shas"], only["tightened_later_submit_unknown"]), ([], 1))
+                only_md = "\n".join(rb.source_drift_md(only))
+                self.assertIn("1 later launch(es) of this run recorded no submit commit. Whether every job", only_md)
+                both = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c2}, None])
+                self.assertEqual((both["tightened_later_submit_unknown"], both["tightened_later_submit_paths"]), (1, ["sim/spiceinit"]))
+                both_md = "\n".join(rb.source_drift_md(both))
+                self.assertIn("does not describe every job", both_md)
+                self.assertIn("1 later launch(es) of this run recorded no submit commit", both_md)
 
     def test_drift_text_claims_only_what_the_path_comparison_measured(self):
         base = {"source_sha": "a" * 40, "tightened_sha": "b" * 40, "deck_inputs": list(rb.DECK_INPUTS)}

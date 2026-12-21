@@ -796,12 +796,16 @@ def source_deck_drift(src_rec: dict, run_source: dict | None, later_sources=()) 
     ``paths`` is None (not determinable) when either submit commit is unknown or git cannot compare them; no other
     commit stands in for a missing one.  ``later_sources`` are the sources of this run's later submits (later batches,
     and every launch or adoption its ledger names); ``tightened_later_submit_paths`` is what differs between any of
-    them and the first submit (``[]`` = every job of the arm was submitted with the same tracked deck inputs).
+    them whose commit is recorded and the first submit.  A later submit that recorded no commit is not dropped: it is
+    counted in ``tightened_later_submit_unknown``, and ``[]`` says every job of the arm was submitted with the same
+    tracked deck inputs only when that count is 0.
     """
     src_sha = (src_rec.get("run_source") or {}).get("sha_full")
     new_sha = (run_source or {}).get("sha_full")
     paths = deck_drift(src_sha, new_sha)
-    later = [s for s in dict.fromkeys((x or {}).get("sha_full") for x in later_sources or ()) if s and s != new_sha]
+    later_shas = [(x or {}).get("sha_full") for x in later_sources or ()]
+    later = [s for s in dict.fromkeys(later_shas) if s and s != new_sha]
+    unknown = sum(1 for s in later_shas if not s)
     within: list[str] | None = [] if new_sha else None
     for s in later:
         d = deck_drift(new_sha, s)
@@ -809,7 +813,7 @@ def source_deck_drift(src_rec: dict, run_source: dict | None, later_sources=()) 
     return {"source_record": src_rec.get("record_id"), "deck_inputs": list(DECK_INPUTS),
             "basis": "submit commit of each arm (run_source.sha_full); the commit a record is written from is not an endpoint",
             "source_sha": src_sha, "tightened_sha": new_sha, "paths": paths, "commits": deck_commits(src_sha, new_sha) if paths else None,
-            "tightened_later_submit_shas": later, "tightened_later_submit_paths": within}
+            "tightened_later_submit_shas": later, "tightened_later_submit_unknown": unknown, "tightened_later_submit_paths": within}
 
 
 def source_state() -> dict:
@@ -2073,12 +2077,17 @@ def source_drift_md(sd: dict) -> list[str]:
         else:
             L += ["", f"Commits touching those inputs (`git log {src[:8]}..{new[:8]}`):", ""] + [f"- `{c}`" for c in commits]
     later = sd.get("tightened_later_submit_shas") or []
+    unknown = sd.get("tightened_later_submit_unknown") or 0
     if later:
         within = sd.get("tightened_later_submit_paths")
-        L += ["", f"This run's later jobs were submitted from {len(later)} further commit(s) (" + ", ".join(f"`{s[:8]}`" for s in later) + "): "
+        lead = "This run's later jobs were submitted from" if not unknown else "This run's later launches that recorded a submit commit came from"
+        L += ["", f"{lead} {len(later)} further commit(s) (" + ", ".join(f"`{s[:8]}`" for s in later) + "): "
               + ("whether their tracked deck inputs match the first submit's is not determinable." if within is None else
                  "none of the tracked deck inputs differs between any of them and the first submit." if not within else
                  "these tracked inputs differ between them and the first submit, so the line above does not describe every job: " + ", ".join(f"`{x}`" for x in within) + ".")]
+    if unknown:
+        L += ["", f"{unknown} later launch(es) of this run recorded no submit commit" + (", so the sentence above does not cover them" if later else "") + ". "
+              "Whether every job of this arm was submitted with the first submit's tracked deck inputs is not determinable."]
     return L + [""]
 
 
