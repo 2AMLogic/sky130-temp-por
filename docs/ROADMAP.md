@@ -144,7 +144,15 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   device on a model cell with an invalid parameter (#553), and restoring the
   5 V model names removes the abort there. At the other eight `ss` corners
   the same cause is inferred, not measured. The 24 ramp rows miss the fixed
-  2.64 V crossing (per-rail thresholds were measured under #521). The path to
+  2.64 V crossing (per-rail thresholds were measured under #521). The ramp
+  harness now also reports release stability per leg (#748): four `optional`
+  rows beside `t_release_v_ih`, read into one verdict per leg by
+  `layout/temp_por_top/pex/release_stability.py` (`sustained_release`,
+  `reasserted`, `no_release`, `incomplete`), so a re-run can tell a release
+  that holds from the release-then-re-assert trajectory `diagnosis-454-2/`
+  recorded; the rows are checked on the archived cold control, the nominal
+  pilot and synthetic traces
+  (`layout/temp_por_top/pex/records/20261221-193604-4565da46/`). The path to
   a passing grid is the `hvi` re-render (#467) and a re-run of the grid; `ss`
   rows that still abort after it are a different cause (#454).
 - **Remaining ladder rungs** from the README: post-layout re-verification,
