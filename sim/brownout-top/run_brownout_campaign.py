@@ -2545,6 +2545,15 @@ def _client_only_report(rp: Path) -> bool:
     return sim_common.body_poll_timeout(rep) or sim_common.body_corners_interrupted(rep)
 
 
+def _terminal_report_on_disk(d: Path) -> bool:
+    """True when job directory ``d`` holds a report a runner answered (or any unreadable report file); False when it is absent or klt's own diagnostic only.
+
+    A ``batch_poll_timeout`` or ``batch_job_interrupted`` report is the recording host's client-side record of an attach that ran out of budget; it is not a
+    terminal result, so it must not stop a stored grade of the same fleet job from being restored over it."""
+    rp = d / "report.json"
+    return rp.is_file() and not _client_only_report(rp)
+
+
 def _fresh_grade(run_dir: Path, label: str, d: Path):
     """The cached grade of job ``label`` when it is fresh for the report in ``d`` (same sha256); None otherwise.
 
@@ -2665,7 +2674,8 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
     manifest the ledger cites: ``klt artifact get`` writes a file only when it re-hashes to the manifest digest,
     and each file is hashed again against the ledger's own digest before it moves into the run's grade cache.
     The report then goes back into the job directory, where ``_fresh_grade`` binds it to the grade.  A report
-    already on disk is never replaced: a cache that does not match it is the walk's to refuse.  A job graded
+    already on disk is never replaced (a client-only diagnostic of the same job is not a runner's report, and is replaced by the stored one):
+    a cache that does not match it is the walk's to refuse.  A job graded
     but never stored (the put failed, or it was graded before the store existed) is left alone: it has to be
     attached and graded again.  Launches and attaches nothing.
     """
@@ -2680,8 +2690,8 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
             continue
         req, job = declared[(s["tag"], s["job"])]
         d = job_dir(run_dir, req, job)
-        if (d / "report.json").is_file() or (d / UNRECORDED_NAME).is_file() or s.get("uncertain"):
-            continue  # a report here is never replaced; a marker, or a submit whose answer was lost, means a later attempt owns this directory
+        if _terminal_report_on_disk(d) or (d / UNRECORDED_NAME).is_file() or s.get("uncertain"):
+            continue  # a runner's report here is never replaced (a client-only diagnostic is not one); a marker, or a submit whose answer was lost, means a later attempt owns this directory
         store = st["store"]
         label = job_label(job)
         manifest = REPO_ROOT / store["manifest"]
@@ -2706,7 +2716,7 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
         with _file_lock(reservation_lock_path(run_dir, key)):
             held = (d / UNRECORDED_NAME).is_file()  # the marker is read BEFORE the ledger: a submitter appends its event, then removes the marker
             now = ledger_jobs(run_id).get(key) or {}
-            if held or (d / "report.json").is_file() or now.get("uncertain") or now.get("fleet_job_id") != ev.get("fleet_job_id"):
+            if held or _terminal_report_on_disk(d) or now.get("uncertain") or now.get("fleet_job_id") != ev.get("fleet_job_id"):
                 shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
                 continue
             cache = grade_cache_dir(run_dir) / label

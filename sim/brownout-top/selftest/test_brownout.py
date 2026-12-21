@@ -2178,6 +2178,30 @@ class GradeStore(_GradedRun):
         self.assertIn("did not restore to the digest the launch ledger recorded", str(cm.exception))
         self.assertEqual(((self.d / "report.json").exists(), rb.grade_cache_dir(self.td / "r1").exists()), (False, False))  # nothing half-restored
 
+    def test_a_polling_timeout_diagnostic_does_not_stop_the_stored_terminal_grade_from_being_restored(self):
+        """Review of d024d81a (1): the recording host kept a ``batch_poll_timeout`` report for the very job another host collected and stored a grade for.
+        A client-only report is not a runner's answer: restore replaces it with the stored one (the same command as on a host with no report)."""
+        rc, _ = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        report = (self.d / "report.json").read_bytes()
+        cache = self._files(self.td / "r1" / "graded" / self.label)
+        timeout = {"status": "error", "environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}},
+                   "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": 27, "status": "error",
+                                "diagnostics": [{"severity": "error", "code": "batch_poll_timeout", "message": "poll budget exhausted"}]} for v in (2.97, 3.3, 3.63)]}
+        shutil.rmtree(self.td / "r1" / "graded")
+        (self.d / "report.json").write_text(json.dumps(timeout))
+        rc, out = self._restore()
+        self.assertEqual(rc, 0)
+        self.assertIn(f"  fetched grade cache {self.TAG}/{self.label}", out)
+        self.assertEqual((self.d / "report.json").read_bytes(), report)  # the terminal report took the diagnostic's place
+        self.assertEqual(self._files(self.td / "r1" / "graded" / self.label), cache)
+        # a runner's report already on disk is still never replaced
+        (self.d / "report.json").write_bytes(report + b" ")
+        shutil.rmtree(self.td / "r1" / "graded")
+        rc, out = self._restore()
+        self.assertIn("fetched 0 stored grade cache(s)", out)
+        self.assertEqual((self.d / "report.json").read_bytes(), report + b" ")
+
     def test_a_grade_that_was_never_stored_is_not_restored(self):
         ms = self.MemStore(self.td)
         out = io.StringIO()

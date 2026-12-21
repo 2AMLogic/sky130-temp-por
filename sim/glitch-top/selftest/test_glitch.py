@@ -752,6 +752,19 @@ class LaunchReceipts(unittest.TestCase):
         self.assertEqual(rg.sim_common.submit_failures([{"tag": "t", **info}]), [])
         self.assertTrue(all(p["outcome"] == "NOT_COVERED" and "klt-sim-9" in p["reason"] for p in res["points"]))
 
+    def test_a_reclaimed_launch_keeps_its_interruption_and_job_id_but_is_not_marked_for_collection(self):
+        corners = {"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}], "environment": {"remote": {"job_id": "klt-sim-4", "state": "interrupted"}}}
+        res, _ = self._walk({"job.json": json.dumps({"job_id": "klt-sim-4"}), "report.json": json.dumps(corners)})
+        info = res["info"]
+        self.assertEqual((info["job_id"], info.get("state")), ("klt-sim-4", "interrupted"))
+        self.assertNotIn("launch_pending", info)  # nothing is outstanding: an attach would only re-read the interruption
+        self.assertIn("batch_job_interrupted", info["outcome"])
+        self.assertTrue(all(p["outcome"] == "NOT_COVERED" and "batch_job_interrupted" in p["reason"] for p in res["points"]))
+        # a poll timeout on the same job is still outstanding, so it is still marked for collection
+        timed = {"corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}], "environment": {"remote": {"job_id": "klt-sim-4", "state": "running"}}}
+        res, _ = self._walk({"job.json": json.dumps({"job_id": "klt-sim-4"}), "report.json": json.dumps(timed)})
+        self.assertTrue(res["info"]["launch_pending"])
+
     def test_refused_launch_keeps_the_capacity_diagnostic(self):
         res, r = self._walk({"job.json": json.dumps({"status": "error", "error": {"code": "batch_no_capacity", "message": "fleet is full"}})})
         info = res["info"]

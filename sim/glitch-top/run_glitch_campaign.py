@@ -949,6 +949,12 @@ def apply_launch_receipt(res: dict, d: Path) -> dict:
         return res
     if rc is None:
         return res
+    if rc["job_id"] and sim_common.report_interrupted(d / "report.json"):
+        # the fleet reclaimed this launched job and klt's report says so: the walk already kept the interruption (outcome, reason, job id and last
+        # observed state) on the row, and nothing is outstanding to attach to -- only a retry resubmits it, so it is not marked for collection
+        if not info.get("job_id"):
+            info["job_id"] = rc["job_id"]
+        return res
     prior = info.get("outcome")
     if rc["job_id"]:
         why = f"LAUNCHED, NOT COLLECTED: fleet job {rc['job_id']} has no report yet (`collect --run-id` attaches to it)"
