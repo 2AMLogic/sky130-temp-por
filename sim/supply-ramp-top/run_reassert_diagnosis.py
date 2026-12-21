@@ -278,21 +278,47 @@ def submit_case(case, inputs, run_dir, capacity_wait_s=0):
     return out
 
 
-def case_inputs(man: dict, case: dict, head: str | None, base: str | None) -> tuple[str, dict]:
+def case_inputs(man: dict, case: dict, head: str | None, base: str | None, saved: dict | None = None, d: Path | None = None) -> tuple[str, dict]:
     """The fully assembled deck and the request (minus the fleet capacity wait) one case submits.
 
     The request's waveform export subset is read off the assembled deck, so the digest
     frozen over the two together covers which vectors the waveform was asked to carry.
+
+    A resume (``saved``: the run being retried; ``d``: the case's prepared directory) keeps the
+    export mode the case was first submitted in: a run saved before the subset existed froze an
+    unfiltered request, and rebuilding it with a subset would read as a changed input.  The mode
+    is the one whose request hashes as the frozen digest, else the prepared ``request.json``'s
+    (a run saved before input freezing); every other setting is still compared as before.
     """
     deck = netlist_for(head, man, case, base)
-    req = request_for(man, case, vectors=export_vectors(deck))
+    vecs = export_vectors(deck)
+    req = request_for(man, case, vectors=vecs)
     req.get("batch", {}).pop("capacity_wait_s", None)
+    if saved is not None and vecs:
+        want = (saved.get("case_inputs") or {}).get(case["id"])
+        whole = request_for(man, case)
+        whole.get("batch", {}).pop("capacity_wait_s", None)
+        if want is not None:
+            digest = lambda r: hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+            if digest(req) != want["request_sha256"] and digest(whole) == want["request_sha256"]:
+                req = whole
+        elif d is not None and (d / "request.json").is_file() and not asked_vectors(d):
+            req = whole
     return deck, req
 
 
 def prepared_request_for(man: dict, case: dict, d: Path) -> dict:
-    """The request ``request_for`` builds for ``case`` over the deck prepared in ``d``, without the capacity wait."""
-    req = request_for(man, case, vectors=export_vectors((d / "netlist.spice").read_text()) if (d / "netlist.spice").is_file() else None)
+    """The request ``request_for`` builds for ``case`` over the deck prepared in ``d``, without the capacity wait.
+
+    The export mode is the one the case was submitted in: a prepared ``request.json`` that names
+    no subset was an unfiltered submission and is rebuilt unfiltered (its digest was already
+    verified against the frozen one); one that names a subset must name the deck's own.
+    """
+    nl, rq = d / "netlist.spice", d / "request.json"
+    vecs = export_vectors(nl.read_text()) if nl.is_file() else None
+    if vecs and rq.is_file() and not asked_vectors(d):
+        vecs = None
+    req = request_for(man, case, vectors=vecs)
     req.get("batch", {}).pop("capacity_wait_s", None)
     return req
 
@@ -572,7 +598,7 @@ def cmd_run(args) -> int:
     # frozen from, or verified against, and the same objects go to the submit workers: a live
     # build rereads the DUT export on every assembly, so one repeated inside a worker could send
     # a deck that was never checked.
-    inputs = {c["id"]: case_inputs(man, c, head, bases.get(c["id"])) for c in cases}
+    inputs = {c["id"]: case_inputs(man, c, head, bases.get(c["id"]), saved if retry else None, run_dir / c["id"]) for c in cases}
     if retry:
         bad_roles = roles_mismatch(saved, cases)
         if bad_roles:
@@ -862,7 +888,35 @@ def request_delta(now: dict, was: dict) -> dict:
     return out
 
 
-def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src: str, snap: dict | None) -> tuple[dict, dict[str, dict]]:
+def reused_settings_mismatch(pid: str, man: dict, reused: list[dict]) -> dict[str, str]:
+    """Why a reused case's settings today are not the ones its grade was earned under, by case id.
+
+    The grade a record reuses was measured on the request and deck ``pid`` archived beside it.
+    Today's manifest must still build that request (corner, analysis and its timestep, options;
+    the export subset and capacity wait are not settings) and declare that deck's solver
+    ``.options`` card, else the reused grade would stand for a configuration that never ran.
+    """
+    bad = {}
+    for c in reused:
+        rel = f"sim/supply-ramp-top/netlist-snapshots/{pid}/{c['id']}"
+        rq, dk = cr.committed_blob(rel + ".request.json"), cr.committed_blob(rel + ".spice")
+        if rq is None or dk is None:
+            bad[c["id"]] = f"{rel}.request.json / .spice are not committed at HEAD, so its archived settings cannot be checked"
+            continue
+        was = json.loads(rq)
+        was.get("batch", {}).pop("capacity_wait_s", None)
+        now = request_for(man, c)
+        now.get("batch", {}).pop("capacity_wait_s", None)
+        delta = {k: v for k, v in request_delta(now, was).items() if k != EXPORT_KEY}
+        why = deck_options_mismatch(dk.decode() if isinstance(dk, bytes) else dk, man, c)
+        if delta:
+            bad[c["id"]] = f"request differs from the archived one: {delta}"
+        elif why:
+            bad[c["id"]] = why
+    return bad
+
+
+def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src: str, snap: dict | None, man: dict | None = None) -> tuple[dict, dict[str, dict]]:
     """The grades a ``--reuse`` record takes from ``pred`` beside the ones this run re-graded.
 
     ``pred`` is a committed diagnosis record; this run re-submitted some of its cases
@@ -880,6 +934,9 @@ def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src:
         a re-graded deck whose sha256 is not the one ``pred`` froze for that case
         a re-graded request that differs from ``pred``'s archived one by more than
         ``options.waveform_vectors``
+        a reused case whose request or solver ``.options`` card, built from today's manifest
+        (``man``), differs from the request and deck ``pred`` archived for it: its grade
+        was earned by the archived settings, not by a changed corner, timestep or solver
     """
     pid = pred["record_id"]
     if not snap:
@@ -926,6 +983,10 @@ def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src:
                              f"{sorted(delta)}; refusing to claim the same frozen inputs")
         regraded.append({"id": cid, "original_job_id": by_id[cid].get("job_id"), "original_outcome": by_id[cid].get("outcome"),
                          "deck_sha256": now["deck_sha256"], "deck_identical_to_predecessor": True, "request_delta": delta})
+    if man is not None:
+        bad_settings = reused_settings_mismatch(pid, man, [c for c in planned if c["id"] in reused])
+        if bad_settings:
+            raise SystemExit(f"--reuse: reused cases' settings differ from the evidence record {pid} archived for them, nothing published: {bad_settings}")
     plan = {
         "record": pid, "run_id": pred.get("run_id"), "git": pred.get("git"),
         "cases": [c["id"] for c in pred["cases"] if c["id"] in reused],
@@ -1305,7 +1366,7 @@ def cmd_record(args) -> int:
     cf = reused = None
     if args.reuse:
         requests = {c["id"]: prepared_request_for(man, c, run_dir / c["id"]) for c in matrix}
-        cf, reused = reuse_plan(committed_record(args.reuse), meta, planned, requests, src, snap)
+        cf, reused = reuse_plan(committed_record(args.reuse), meta, planned, requests, src, snap, man)
     cases = combine_cases(planned, reused, run_cases) if cf else run_cases
     archived = None
     if snap:

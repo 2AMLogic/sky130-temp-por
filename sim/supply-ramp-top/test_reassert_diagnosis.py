@@ -6,6 +6,7 @@ Run: python3 -I sim/supply-ramp-top/test_reassert_diagnosis.py
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import sys
@@ -506,6 +507,11 @@ class RecordFrozenDeckTest(unittest.TestCase):
             else:
                 cases.append(next(x for x in pub["cases"] if x["id"] == c["id"]))
                 inputs[c["id"]] = pub["run_meta"]["case_inputs"][c["id"]]
+                req = rd.request_for(self.man, c)  # what #723 archived beside the grade it published
+                req["batch"].pop("capacity_wait_s", None)
+                rel = f"sim/supply-ramp-top/netlist-snapshots/{pid}/{c['id']}"
+                self.files[rel + ".request.json"] = json.dumps(req).encode()
+                self.files[rel + ".spice"] = rd.netlist_for(None, self.man, c, self._saved_snapshot(c)).encode()
         pred = {"record_id": pid, "run_id": "pred-run", "git": {"sha": "feedb99", "branch": "feature/x", "dirty": False}, "cites": self.src,
                 "archived_netlist": {"snapshot_record": self.src}, "cases": cases,
                 "run_meta": {"case_roles": {c["id"]: c["role"] for c in rd.build_matrix(self.man)}, "case_inputs": inputs},
@@ -591,6 +597,66 @@ class RecordFrozenDeckTest(unittest.TestCase):
             self._record(run_dir, reuse=pred["record_id"])
         self.assertIn(f"--reuse: the deck submitted for `{self.exact['id']}` does not hash as the one record pred-record froze", str(cm.exception))
         self.assertEqual(self._records(), [])
+
+    def test_a_reuse_record_refuses_a_reused_case_whose_settings_changed_since_it_was_graded(self):
+        """Review of #743: a reused grade must stand for the configuration that earned it."""
+        run_dir = self._run(self._saved_snapshot, report_of=lambda c: klt_report(full_waveform(self.root / "full.wave.json"), echoed=list(rd.GRADING_VECTORS)))
+        pred = self._predecessor(run_dir)
+        reused = next(c for c in rd.build_matrix(self.man) if c["variant"] == "tmax1u")
+        self.assertNotIn(reused["id"], json.loads((run_dir / "run.json").read_text())["cases"])
+        man = json.loads(json.dumps(self.man))
+        man["reassert_diagnosis"]["variants"]["tmax1u"]["tmax_s"] = 2e-6  # the archived run used 1 us
+        with patch.object(rd.sim_common, "load_manifest", return_value=man), self.assertRaises(SystemExit) as cm:
+            self._record(run_dir, reuse=pred["record_id"])
+        msg = str(cm.exception)
+        self.assertIn("reused cases' settings differ from the evidence record pred-record archived", msg)
+        self.assertIn(reused["id"], msg)
+        self.assertIn("analysis.args", msg)
+        self.assertEqual(self._records(), [])
+
+    def test_a_reuse_record_refuses_a_reused_case_whose_solver_options_changed(self):
+        run_dir = self._run(self._saved_snapshot, report_of=lambda c: klt_report(full_waveform(self.root / "full.wave.json"), echoed=list(rd.GRADING_VECTORS)))
+        pred = self._predecessor(run_dir)
+        man = json.loads(json.dumps(self.man))
+        man["reassert_diagnosis"]["variants"]["trtol7"]["options"] = "method=gear trtol=8"
+        with patch.object(rd.sim_common, "load_manifest", return_value=man), self.assertRaises(SystemExit) as cm:
+            self._record(run_dir, reuse=pred["record_id"])
+        self.assertIn("solver options", str(cm.exception))
+        self.assertEqual(self._records(), [])
+
+    def test_a_legacy_unfiltered_run_records_and_resumes_in_its_own_export_mode(self):
+        """Review of #743: a run submitted before the subset existed carries no ``waveform_vectors``."""
+        case = self.exact
+        deck = rd.netlist_for(None, self.man, case, self._saved_snapshot(case))
+        self.assertTrue(rd.export_vectors(deck))  # today's build would ask for the subset
+        legacy = rd.request_for(self.man, case)
+        legacy["batch"].pop("capacity_wait_s", None)
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "netlist.spice").write_text(deck)
+            (d / "request.json").write_text(json.dumps(legacy))
+            req = rd.prepared_request_for(self.man, case, d)
+            self.assertEqual(req, legacy)
+            self.assertIsNone(rd.prepared_mismatch(d, None, req))
+            # another frozen setting still counts
+            drifted = json.loads(json.dumps(legacy))
+            drifted["analysis"]["args"] += " 1"
+            (d / "request.json").write_text(json.dumps(drifted))
+            self.assertIn("differs", rd.prepared_mismatch(d, None, rd.prepared_request_for(self.man, case, d)))
+            # retry: the frozen digest names the unfiltered request
+            digest = hashlib.sha256(json.dumps(legacy, sort_keys=True).encode()).hexdigest()
+            saved = {"case_inputs": {case["id"]: {"deck_sha256": hashlib.sha256(deck.encode()).hexdigest(), "request_sha256": digest}}}
+            d2, req2 = rd.case_inputs(self.man, case, None, self._saved_snapshot(case), saved, d)
+            self.assertEqual(req2, legacy)
+            self.assertIsNone(rd.saved_inputs_mismatch(saved, case["id"], d2, req2))
+            # a run that froze the subset keeps it
+            _, now = rd.case_inputs(self.man, case, None, self._saved_snapshot(case))
+            saved["case_inputs"][case["id"]]["request_sha256"] = hashlib.sha256(json.dumps(now, sort_keys=True).encode()).hexdigest()
+            self.assertEqual(rd.case_inputs(self.man, case, None, self._saved_snapshot(case), saved, d)[1], now)
+            # a changed setting is not excused by the fallback
+            saved["case_inputs"][case["id"]]["request_sha256"] = "0" * 64
+            _, bad = rd.case_inputs(self.man, case, None, self._saved_snapshot(case), saved, d)
+            self.assertIsNotNone(rd.saved_inputs_mismatch(saved, case["id"], deck, bad))
 
     def test_a_plain_record_keeps_its_table_and_has_no_reuse_block(self):
         run_dir = self._run(self._saved_snapshot, report_of=lambda c: klt_report(full_waveform(self.root / "full.wave.json"), echoed=list(rd.GRADING_VECTORS)))
