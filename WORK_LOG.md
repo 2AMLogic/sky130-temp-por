@@ -12,6 +12,12 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-21
 
+- **PR #743**: feat(sim): grade the two oversized-waveform re-assertion diagnosis cases and reuse the eleven published grades
+- **PR #722**: feat(sim): diagnose the supply-ramp release-delay excursion across PDK pins and ngspice majors
+- **PR #744**: docs(sim): append the ruling's disposition to both solver chains
+- **Issue #724** (closed): Grade the two ungraded re-assertion diagnosis cases (waveform_too_large) from PR #723
+- **Issue #710** (closed): supply-ramp r500000 fs/-40C/3.30V release-delay ratio x1.2555 exceeds the 1.25 band after re-qualification (PR #705)
+- **Issue #89** (closed): Guard decision: keep blocking gh api body=@path literal misuse
 - **PR #740**: feat(sim): name ungraded diagnosis cases in absent_coverage
 - **PR #723**: feat(sim): complete the fleet-refused supply-ramp replays and resolve the re-assertion diagnosis under open_pdks f6eeac7
 - **PR #738**: refactor(sim): submit the deck the diagnosis runner already checked
