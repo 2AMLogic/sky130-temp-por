@@ -1689,6 +1689,30 @@ def nr_reason(cases: list[dict], ids: list[str]) -> str:
     return "; ".join(parts) if parts else "no reason recorded"
 
 
+def identity_flagged(c: dict, what: str) -> bool:
+    """Whether grading found the case's observed `what` ("pdk version" / "engine version") missing or different from the one requested."""
+    return any(str(p).startswith(what) for p in c.get("identity_problems") or [])
+
+
+def observed_identity(c: dict) -> tuple:
+    """(PDK revision, engine version) the case's own evidence reports: the worker's for a fleet job, the report's otherwise.  None = not reported."""
+    wo = c.get("worker_observed")
+    if wo is not None:
+        pdk, eng = wo.get("pdk_commit"), wo.get("engine_version")
+    else:
+        pdk, eng = (c.get("pdk_observed") or {}).get("version"), (c.get("engine_observed") or {}).get("version")
+    return pdk, (str(eng).replace("ngspice-", "") if eng else None)
+
+
+def observed_combo(c: dict) -> str:
+    """The pin/engine combination a case is credited with: the requested label while the observation agrees, else what was observed
+    (named as such, `NOT OBSERVED` when the evidence is missing) beside the label that was requested."""
+    pdk, eng = observed_identity(c)
+    p = c["pdk"] if not identity_flagged(c, "pdk version") else f"pdk {str(pdk)[:20] if pdk else 'NOT OBSERVED'} (requested {c['pdk']})"
+    e = c["engine"] if not identity_flagged(c, "engine version") else f"ngspice-{eng or 'NOT OBSERVED'} (requested {c['engine']})"
+    return f"{p}/{e}"
+
+
 def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
     """The manifest claim/disclosure with its run-description placeholders filled from the recorded cases.
 
@@ -1699,7 +1723,7 @@ def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
     combos = {}
     for c in cases:
         if c["id"] in f["executed"]:
-            combos.setdefault(f"{c['pdk']}/{c['engine']}", []).append(c["id"])
+            combos.setdefault(observed_combo(c), []).append(c["id"])
     executed = (f"{len(combos)} of the declared pin/engine combination(s) executed: "
                 + ", ".join(f"{k} ({len(v)} case(s))" for k, v in sorted(combos.items())) if combos else "no pin/engine combination executed")
     if f["unconfirmed"]:
@@ -1990,10 +2014,14 @@ def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
     d = block(man)
     engines = {}
     for name, spec in d["engines"].items():
-        seen = [c["engine_observed"] for c in cases if c.get("engine_observed") and c["engine"] == name]
+        # a case whose observed engine differs from (or lacks) the one it requested is not an observation of THIS engine: it is listed apart
+        ok = lambda c: c.get("engine_observed") and c["engine"] == name and not identity_flagged(c, "engine version")
+        conflicts = [{"id": c["id"], "observed_engine_version": observed_identity(c)[1], "observed_banner": (c.get("worker_observed") or c.get("engine_observed") or {}).get("version_banner")}
+                     for c in cases if c["engine"] == name and c.get("report_loaded") and identity_flagged(c, "engine version")]
+        seen = [c["engine_observed"] for c in cases if ok(c)]
         # a build identity can be incomplete (a case whose hash was not observed): sort with None first, never compare None to str
         builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in seen}, key=lambda b: (b[0] is not None, b[0] or "", b[1]))
-        incomplete = [c["id"] for c in cases if c.get("engine_observed") and c["engine"] == name and not c["engine_observed"].get("binary_sha256")]
+        incomplete = [c["id"] for c in cases if ok(c) and not c["engine_observed"].get("binary_sha256")]
         engines[name] = {"declared_engine_version": spec["engine_version"], "role": spec["role"],
                          "provenance_limit": (spec.get("provenance_limit") if any(c.get("engine_observed") and c["engine"] == name for c in cases) else
                                               (f"no case of this engine ran in this record, so it states nothing about a build; the ngspice-{spec['engine_version']} build, where one was used, "
@@ -2001,7 +2029,7 @@ def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
                          "version": next((s.get("version") for s in seen if s.get("version")), None),
                          "binary_sha256": builds[0][0] if len(builds) == 1 else None,
                          "version_banner": builds[0][1] if len(builds) == 1 else None,
-                         "distinct_builds_observed": len({b[0] for b in builds if b[0]}), "cases_without_binary_sha256": incomplete, "observed_in": [c["id"] for c in cases if c.get("engine_observed") and c["engine"] == name],
+                         "distinct_builds_observed": len({b[0] for b in builds if b[0]}), "cases_without_binary_sha256": incomplete, "observed_in": [c["id"] for c in cases if ok(c)], "observed_conflicts": conflicts,
                          "resolved_at_submit": (meta.get("identities") or {}).get("engines", {}).get(name)}
     return engines
 

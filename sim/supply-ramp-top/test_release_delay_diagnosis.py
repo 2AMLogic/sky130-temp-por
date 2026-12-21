@@ -2028,6 +2028,27 @@ class UnmeasuredCellWordingTest(RenderTest):
         self.assertIn("`reproduce__old__ng46__base` has no measurement", txt)
         self.assertIn("`reproduce__new__ng47__base` was measured", txt)
 
+    def test_a_worker_identity_mismatch_is_not_credited_to_the_requested_combination(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        rec = self.record()
+        old_commit = rd.block(man)["pdks"]["old"]["open_pdks_commit"]
+        for c in rec["cases"]:
+            if c["pdk"] == "new" and c["engine"] == "ng47" and c.get("report_loaded"):
+                c["worker_observed"] = {"pdk_commit": old_commit, "engine_version": "46", "version_banner": "ngspice-46 worker"}
+                c["identity_problems"] = [f"pdk version: observed {old_commit!r}, submitted 'x'", "engine version: observed '46', submitted ngspice-47"]
+        bad = [c["id"] for c in rec["cases"] if c.get("identity_problems") and c.get("report_loaded")]
+        self.assertTrue(bad)
+        claim = rd.fill_claim("{executed_combos}", rec["cases"])
+        self.assertNotIn("new/ng47", claim)
+        self.assertIn("(requested new)", claim)
+        self.assertIn("ngspice-46 (requested ng47)", claim)
+        eng = rd.engine_summary(man, rec["cases"], {})["ng47"]
+        self.assertFalse(set(bad) & set(eng["observed_in"]))
+        self.assertEqual(sorted(x["id"] for x in eng["observed_conflicts"]), sorted(bad))
+        self.assertEqual({x["observed_engine_version"] for x in eng["observed_conflicts"]}, {"46"})
+        f = rd.run_facts(rec["cases"])
+        self.assertTrue(set(bad) <= set(f["executed"]) or not f["executed"])  # still counted in the batch total, never dropped
+
     def test_an_engine_with_no_executed_case_carries_no_build_provenance_limit(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         cases = [c for c in self.record()["cases"] if c["engine"] == "ng47"]
