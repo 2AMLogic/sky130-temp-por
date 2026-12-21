@@ -942,10 +942,28 @@ def stop_bracket_gap(w: dict, tstop: float | None) -> float | None:
     return gap if gap > rc.MAX_DT else None
 
 
-def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | None) -> str | None:
+def stop_endpoint_release_unknown(w: dict, res: dict, stop_gap: float | None) -> str | None:
+    """Why the release status rests on the interpolated stop endpoint (None when it does not).  When the cropped trace's last sample is
+    synthetic (interpolated across an under-sampled interval) and the real samples before it hold no Schmitt release, both a release
+    counted at that endpoint and a zero count there depend on the unresolved final interval.  A release already established by earlier
+    real samples is an observation and stays confirmed."""
+    t = w.get("time") or []
+    if stop_gap is None or len(t) < 2 or "v(resetn)" not in w or "levels_v" not in res:
+        return None
+    lv = res["levels_v"]
+    rel, _ = rc.schmitt(t[:-1], w["v(resetn)"][:-1], lv["V_IL"], lv["V_IH"])
+    if rel:
+        return None
+    return (f"release status depends on the stop endpoint interpolated across a {stop_gap * 1e6:.6g} us sample interval "
+            f"> {rc.MAX_DT * 1e6:.6g} us (no release in the samples before it)")
+
+
+def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | None, endpoint: str | None = None) -> str | None:
     """Why a zero observed RESETn release count does NOT establish that RESETn never released (None when it does).  Missing time
     can hold the whole release pulse: a trace short of the requested end or late at the start, or any sample gap wider than the
     checker's resolution limit anywhere in the window.  The observed zero itself is kept; only its meaning is withheld."""
+    if endpoint:
+        return endpoint  # a count (zero or not) that rests on the synthetic stop endpoint is not an observation of release or absence
     if (res.get("resetn") or {}).get("n_release"):
         return None  # a confirmed release is an observation, not an absence claim
     t = w.get("time") or []
@@ -1031,8 +1049,9 @@ def range_build_note(s):
 
 
 def released(c) -> bool:
-    """RESETn released per the checker's Schmitt crossing count (a midpoint delay alone is not a confirmed release)."""
-    return bool(c) and (((c.get("check") or {}).get("resetn") or {}).get("n_release") or 0) >= 1
+    """RESETn released per the checker's Schmitt crossing count (a midpoint delay alone is not a confirmed release).  A release status
+    marked unknown (an uncovered window, or a crossing resting on the interpolated stop endpoint) is never confirmed."""
+    return bool(c) and not c.get("release_window_unknown") and (((c.get("check") or {}).get("resetn") or {}).get("n_release") or 0) >= 1
 
 
 def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool) -> dict:
@@ -1128,7 +1147,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     rec["first_transition_gap_s"] = gap
     if gap is not None:
         rec["coverage_problems"].append(f"sample gap {gap * 1e6:.6g} us before the first RESETn crossing exceeds {rc.MAX_DT * 1e6:.6g} us (first transition not resolved)")
-    rec["release_window_unknown"] = release_window_unknown(w, res, rec["coverage_problems"], tstop) if "resetn" in res else None
+    rec["release_window_unknown"] = release_window_unknown(w, res, rec["coverage_problems"], tstop, stop_endpoint_release_unknown(w, res, stop_gap)) if "resetn" in res else None
     if rec["coverage_problems"]:
         rec["outcome"] = f"{rec['outcome']} [partial coverage: {'; '.join(rec['coverage_problems'])}]"
     if "resetn" in res:
@@ -1144,7 +1163,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
                 rec["outcome"] = (f"FAIL ({', '.join(observed)}; release status unknown: {rec['release_window_unknown']}; "
                                   f"checker: {res['verdict']})")
             else:
-                rec["outcome"] = (f"UNRESOLVED (no RESETn release observed; release status unknown: {rec['release_window_unknown']}; "
+                rec["outcome"] = (f"UNRESOLVED (no RESETn release confirmed; release status unknown: {rec['release_window_unknown']}; "
                                   f"checker: {res['verdict']})")
     if "ramp_ok" in res and not res["ramp_ok"]:  # ramp not evidenced at the requested rate: excluded from comparison, so the case does not read PASS/FAIL
         why = "no mid-edge sample establishes the slope" if res.get("ramp_ok_checker") else "ramp error beyond the checker's tolerance"
@@ -1377,6 +1396,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                                    "ratio_over_successor": mult(x, succ["release_delay_s"]),
                                    "rel_vs_predecessor": rel(x, pred["release_delay_s"]), "rel_vs_successor": rel(x, succ["release_delay_s"]),
                                    "released": rel_ok,
+                                   "release_unknown_reason": None if rel_ok else (c or {}).get("release_window_unknown"),
                                    "matches_predecessor": within(x if rel_ok else None, pred["release_delay_s"], tol), "matches_successor": within(x if rel_ok else None, succ["release_delay_s"], tol)}
     out["reproduce"] = rep
     out["pdk_effect"] = {}
@@ -1527,6 +1547,10 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
     if missing:
         return "unresolved", (f"reproduction cell(s) {', '.join(missing)} returned no graded release_delay_s (no waveform, no RESETn release, or a trace that does not cover the start of the window), so the "
                               f"{'/'.join(d['engines'])} x {'/'.join(d['pdks'])} comparison is incomplete: the exact missing comparison is each named cell against both records")
+    unk = {k: r["release_unknown_reason"] for k, r in rep.items() if r.get("release_unknown_reason")}
+    if unk:
+        return "unresolved", ("release status unknown for " + "; ".join(f"{k} ({v})" for k, v in unk.items())
+                              + ": whether RESETn released in the under-sampled interval is not established, so these cells neither reproduce nor rule out either record")
     mixed = [e for e, r in cmp["pdk_effect"].items() if r.get("same_build") is not True]
     if mixed:  # a pin-vs-pin ratio only isolates the pin when one executable ran both; a confirmed change needs two different observed hashes
         def hs(e):

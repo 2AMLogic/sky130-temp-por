@@ -2268,6 +2268,78 @@ class PublishedOutcomeTest(unittest.TestCase):
         self.assertFalse(rec["outcome"].startswith("PASS"), rec["outcome"])
         self.assertEqual(rec["_wave"]["time"][-1], tstop)
 
+    @staticmethod
+    def trim_before(w, t_cut):
+        """Keep only the samples strictly before t_cut (the synthetic trace runs a few us past its hold time)."""
+        n = sum(1 for x in w["time"] if x < t_cut)
+        return {k: list(v[:n]) for k, v in w.items()}
+
+    def stop_clipped_case(self, resetn_after_stop):
+        """RESETn is 2.635 V (below the 2.640 V release threshold) at the last real sample before the stop; the next sample lies
+        102.26 us later, past the stop, so the interpolated stop endpoint is the only place a release could appear."""
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        tstop = rd.requested_window(man)[1]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [], hold=15.0e-3)
+        w = self.trim_before(w, 15.0e-3)
+        for dt, v in ((0.0, 2.635), (102.26e-6, resetn_after_stop)):
+            if w["time"][-1] < 15.0e-3 + dt:
+                w["time"].append(15.0e-3 + dt)
+                for k in w:
+                    if k != "time":
+                        w[k].append(w[k][-1])
+            w["v(resetn)"][-1] = v
+        rec, _ = self.case_for(w)
+        self.assertLess(w["time"][-2], tstop)
+        return rec
+
+    def test_a_release_resting_on_the_interpolated_stop_endpoint_is_unknown_not_confirmed(self):
+        for after, n_rel in ((3.3, 1), (2.635, 0)):  # one release counted at the synthetic endpoint, one absence claimed there
+            rec = self.stop_clipped_case(after)
+            self.assertEqual(rec["check"]["resetn"]["n_release"], n_rel, after)
+            self.assertIsNotNone(rec["release_window_unknown"], after)
+            self.assertIn("stop endpoint", rec["release_window_unknown"])
+            self.assertFalse(rd.released(rec), after)
+            self.assertFalse(rec["check"]["resolution_ok"])
+            self.assertIsNotNone(rec["check"]["release_delay_s"])  # the raw midpoint delay is retained
+
+    def test_a_release_established_by_earlier_real_samples_survives_a_clipped_stop(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        w = self.trim_before(rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [(1e-3, None)], hold=15.0e-3), 15.0e-3)
+        for dt in (0.0, 102.26e-6):
+            w["time"].append(15.0e-3 + dt)
+            for k in w:
+                if k != "time":
+                    w[k].append(w[k][-1])
+        rec, _ = self.case_for(w)
+        self.assertEqual(rec["check"]["resetn"]["n_release"], 1)
+        self.assertIsNone(rec["release_window_unknown"])
+        self.assertTrue(rd.released(rec))
+
+    def test_stop_clipped_release_status_is_unknown_in_every_published_table(self):
+        for after in (3.3, 2.635):
+            rec = self.stop_clipped_case(after)
+            man = rd.sim_common.load_manifest(rd.MANIFEST)
+            cases = cases_from(man, {c["id"]: (PRED if c["engine"] == "ng46" else SUCC) for c in rd.build_matrix(man)}, {c["id"]: True for c in rd.build_matrix(man)})
+            target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+            for k in ("check", "release_window_unknown", "coverage_problems", "outcome", "startup_missing", "first_transition_gap_s"):
+                target[k] = rec.get(k)
+            pred = {"release_delay_s": PRED, "t_release_s": PRED + 34e-6}
+            succ = {"release_delay_s": SUCC, "t_release_s": SUCC + 82e-6}
+            cmp = rd.compare(man, cases, pred, succ)
+            row = cmp["reproduce"]["new__ng47"]
+            self.assertFalse(row["released"], after)
+            self.assertIsNotNone(row["release_unknown_reason"])
+            self.assertFalse(row["matches_successor"])
+            self.assertIsNone(cmp["solver"]["ng47"]["variants"]["base"]["released"])
+            self.assertEqual(cmp["solver"]["ng47"]["n_no_release"], 0)
+            self.assertEqual(cmp["solver"]["ng47"]["n_release_unknown"], 1)
+            self.assertNotIn(target["id"], [e["case"] for e in cmp["who_reproduces"]["successor"]])
+            verdict, basis = rd.attribute(man, cmp)
+            self.assertEqual(verdict, "unresolved")
+            self.assertIn("release status unknown", basis)
+
     def test_a_trace_wholly_outside_the_window_is_ungradeable_and_does_not_raise(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         tstop = rd.requested_window(man)[1]
