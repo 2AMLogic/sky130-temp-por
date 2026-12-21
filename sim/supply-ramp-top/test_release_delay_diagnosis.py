@@ -241,6 +241,27 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(sol["n_with_delay"], sum(1 for r in sol["variants"].values() if r["release_midpoint_confirmed"] is not False and r["measured"] and r["released"] and r["release_delay_s"] is not None))
         self.assertNotIn(target["id"], [g["case"] for g in cmp["physical_branch"]["runs"]])
 
+    def test_paired_comparisons_exclude_an_unconfirmed_midpoint_but_keep_it_raw(self):
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        cases = cases_from(self.man, delays, ids)
+        for cid in ("reproduce__new__ng47__base", "solver__new__ng47__trap"):
+            t = next((c for c in cases if c["id"] == cid), None)
+            if t:
+                t["check"].setdefault("resetn", {})["mid_belongs_to_release"] = False
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        r = cmp["reproduce"]["new__ng47"]
+        self.assertIsNone(r["release_delay_s"])
+        self.assertEqual(r["raw_release_delay_s"], SUCC)
+        self.assertIsNone(r["ratio_over_successor"])
+        self.assertIsNone(cmp["pdk_effect"]["ng47"]["ratio_new_over_old"])
+        self.assertIsNone(cmp["engine_effect"]["new"]["ratio_ng47_over_ng46"])
+        if "solver__new__ng47__trap" in {c["id"] for c in cases}:
+            row = cmp["solver"]["ng47"]["variants"]["trap"]
+            self.assertIsNone(row["release_delay_s"])
+            self.assertIsNone(cmp["solver_ratio_ng47_over_ng46"]["trap"])
+            self.assertIsNotNone(row["raw_release_delay_s"])
+
     def test_a_trace_missing_the_first_release_keeps_its_delay_but_cannot_reproduce_a_record(self):
         delays = self.engine_following()
         ids = {c["id"]: True for c in rd.build_matrix(self.man)}
@@ -2405,6 +2426,33 @@ class PublishedOutcomeTest(unittest.TestCase):
         rec2, _ = self.case_for(w2)
         self.assertEqual(rec2["check"]["resetn"]["n_release"], 1)
         self.assertFalse(rec2["check"]["resetn"]["mid_belongs_to_release"])
+
+    def test_a_gap_between_the_midpoint_and_the_release_threshold_is_not_resolved(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [(1e-3, None)], hold=15.0e-3)
+        t = w["time"]
+        i = next(i for i, x in enumerate(t) if x > 0.5e-3)
+        j = next(i2 for i2, x in enumerate(t) if x > 0.6e-3)
+        w2 = {k: list(v) for k, v in w.items()}
+        for k in range(i, j):  # a runt pulse above the midpoint that returns low, ahead of the real release
+            w2["v(resetn)"][k] = 1.98
+        dense, _ = self.case_for(w2)
+        self.assertIsNone(dense["first_transition_gap_s"])
+        t_mid = dense["check"]["resetn"]["t_release_mid_s"]
+        keep = [k for k, x in enumerate(w2["time"]) if not (t_mid + 1e-6 < x < t_mid + 101e-6)]
+        w3 = {k: [v[n] for n in keep] for k, v in w2.items()}
+        sparse, _ = self.case_for(w3)
+        self.assertIsNotNone(sparse["first_transition_gap_s"])  # the interval is qualified through the Schmitt crossing, not just the midpoint
+
+    def test_sparse_stop_case_ramp_and_crossings_come_from_real_samples(self):
+        a = self.sparse_stop_case(4.3, vdd_after=3.3, rst_real=3.0, ctat_real=4.3)
+        b = self.sparse_stop_case(4.3, vdd_after=3.0, rst_real=3.0, ctat_real=4.3)
+        for key in ("ramp_ok", "ramp_error_v"):
+            self.assertEqual(a["check"][key], b["check"][key], key)
+        self.assertEqual(a["outcome"], b["outcome"])
+        rs = a["check"]["resetn"]
+        self.assertGreaterEqual(rs["n_mid_up"], 1 if rs["t_release_mid_s"] is not None else 0)
 
     def clipped_after_release(self, resetn_last, resetn_after, ctat_last=None, ctat_after=None, vdd_after=None):
         """RESETn released early (real samples); only the last real sample and the one after the stop differ between a pair."""
