@@ -150,6 +150,14 @@ jobs:
       - name: Pad-island census unit tests
         run: python3 -m unittest layout/bin/test_pad_island_census.py
 
+      - name: Block PEX ramp release-stability classifier selftest (per-leg sustained/re-asserted/no-release/incomplete verdicts from klt pex and klt sim report shapes; synthetic reports, no SPICE, no klt)
+        run: python3 -I layout/temp_por_top/pex/release_stability.py --selftest
+
+      - name: Block PEX release-stability table re-derives byte for byte from its committed reports (archived cold control, nominal pilot, synthetic traces; issue 748)
+        run: |
+          cd layout/temp_por_top/pex/records/20261221-193604-4565da46
+          python3 -I ../../release_stability.py --check release-stability.tsv schematic=cold-control/report-cold-schematic.json extracted=cold-control/report-cold-extracted.json extracted=cold-control/report-cold-extracted-100us-probe.json nominal-pilot/klt-pex.report.json synthetic=synthetic/report-cold-shape-30ms.json synthetic=synthetic/report-dip-then-high-30ms.json synthetic=synthetic/report-dip-then-high-trunc.json synthetic=synthetic/report-no-release-30ms.json synthetic=synthetic/report-runt-then-release-30ms.json synthetic=synthetic/report-single-release-30ms.json synthetic=synthetic/report-single-release-trunc.json
+
       - name: Supply-ramp transition-checker selftest fixtures
         run: python3 sim/supply-ramp-top/ramp_checker.py
 

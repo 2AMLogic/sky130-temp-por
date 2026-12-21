@@ -1,0 +1,13 @@
+report	testbench	corner_id	leg	class	complete	end_state	t_release_s	t_first_fall_s	t_last_fall_s	t_last_rise_s	v_resetn_end_v	t_first_reassert_s	n_reassert_min	rereleased	v_ih_v	v_il_v	diagnostics
+cold-control/report-cold-schematic.json		tt/3.300V/-40C	schematic	sustained_release	true	high	0.00275573			0.00275573	2.96976		0	false	2.64	0.66	singular_matrix;measurement_absent;measurement_absent;dc_homotopy_recovery
+cold-control/report-cold-extracted.json		tt/3.300V/-40C	extracted	reasserted	true	low	0.00121387	0.00128516	0.0161707	0.015026	-0.000113973	0.00128516	2	true	2.64	0.66	dc_homotopy_recovery
+cold-control/report-cold-extracted-100us-probe.json		tt/3.300V/-40C	extracted	incomplete	false	unknown							0	false	2.64	0.66	measurement;measurement;measurement_absent;measurement_absent;measurement_absent;measurement_absent;dc_homotopy_recovery
+nominal-pilot/klt-pex.report.json	request-ramp	tt/3.300V/27C	schematic	sustained_release	true	high	0.00270377			0.00270377	3.01385		0	false	2.64	0.66	measurement_absent;measurement_absent
+nominal-pilot/klt-pex.report.json	request-ramp	tt/3.300V/27C	extracted	sustained_release	true	high	0.00160312			0.00160312	3.09571		0	false	2.64	0.66	singular_matrix;measurement_absent;measurement_absent;dc_homotopy_recovery
+synthetic/report-cold-shape-30ms.json		tt/3.300V/27C	synthetic	reasserted	true	low	0.00121387	0.00997836	0.0199784	0.0161605	0	0.00997836	2	true	2.64	0.66	
+synthetic/report-dip-then-high-30ms.json		tt/3.300V/27C	synthetic	reasserted	true	high	0.00098	0.00198	0.00198	0.00298	3.3	0.00198	1	true	2.64	0.66	
+synthetic/report-dip-then-high-trunc.json		tt/3.300V/27C	synthetic	reasserted	false	unknown	0.00098	0.00198	0.00198	0.00098		0.00198	1	false	2.64	0.66	measurement_absent
+synthetic/report-no-release-30ms.json		tt/3.300V/27C	synthetic	no_release	true	low					0.05		0	false	2.64	0.66	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+synthetic/report-runt-then-release-30ms.json		tt/3.300V/27C	synthetic	sustained_release	true	high	0.00098	0.000556	0.000556	0.00098	3.3		0	false	2.64	0.66	
+synthetic/report-single-release-30ms.json		tt/3.300V/27C	synthetic	sustained_release	true	high	0.00098			0.00098	3.3		0	false	2.64	0.66	measurement_absent;measurement_absent
+synthetic/report-single-release-trunc.json		tt/3.300V/27C	synthetic	incomplete	false	unknown	0.00098			0.00098			0	false	2.64	0.66	measurement_absent;measurement_absent;measurement_absent
