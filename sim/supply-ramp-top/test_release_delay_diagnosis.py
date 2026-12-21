@@ -2303,6 +2303,60 @@ class PublishedOutcomeTest(unittest.TestCase):
             self.assertFalse(rec["check"]["resolution_ok"])
             self.assertIsNotNone(rec["check"]["release_delay_s"])  # the raw midpoint delay is retained
 
+    def clipped_after_release(self, resetn_last, resetn_after, ctat_last=None, ctat_after=None):
+        """RESETn released early (real samples); only the last real sample and the one after the stop differ between a pair."""
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        w = self.trim_before(rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [(1e-3, None)], hold=15.0e-3), 15.0e-3)
+        for dt, v, c in ((0.0, resetn_last, ctat_last), (102.26e-6, resetn_after, ctat_after)):
+            w["time"].append(15.0e-3 + dt)
+            for k in w:
+                if k != "time":
+                    w[k].append(w[k][-1])
+            w["v(resetn)"][-1] = v
+            if c is not None:
+                w["v(ctat)"][-1] = c
+        rec, _ = self.case_for(w)
+        return rec
+
+    def test_a_value_after_the_stop_cannot_change_a_definite_failure(self):
+        a = self.clipped_after_release(1.655, 1.655)
+        b = self.clipped_after_release(1.655, 0.0)
+        for key in ("fail_codes", "transition_fail_codes"):
+            self.assertEqual(a["check"][key], b["check"][key], key)
+        self.assertEqual(a["outcome"].split(" [")[0], b["outcome"].split(" [")[0])
+        c = self.clipped_after_release(0.665, 0.665)
+        d = self.clipped_after_release(0.665, 0.0)
+        self.assertEqual(c["check"]["transition_fail_codes"], d["check"]["transition_fail_codes"])
+
+    def test_a_nonphysical_value_after_the_stop_is_uncertain_not_a_failure(self):
+        a = self.clipped_after_release(3.3, 3.3, 3.79, 3.79)
+        b = self.clipped_after_release(3.3, 3.3, 3.79, 4.30)
+        self.assertEqual(a["check"]["physical"]["ok"], b["check"]["physical"]["ok"])
+        self.assertEqual(a["outcome"].split(" [")[0], b["outcome"].split(" [")[0])
+
+    def test_a_nonphysical_sample_inside_the_window_fails_despite_unconfirmed_release(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        w = self.trim_before(rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [], hold=15.0e-3), 15.0e-3)
+        for dt in (0.0, 102.26e-6):
+            w["time"].append(15.0e-3 + dt)
+            for k in w:
+                if k != "time":
+                    w[k].append(w[k][-1])
+        w["v(resetn)"][-2:] = [2.635, 3.3]  # release only at the interpolated endpoint
+        w["v(ctat)"][len(w["time"]) // 2] = 4.30  # a real in-window violation
+        rec, _ = self.case_for(w)
+        self.assertFalse(rec["check"]["physical"]["ok"])
+        self.assertIsNotNone(rec["release_window_unknown"])
+        self.assertTrue(rec["outcome"].startswith("FAIL"), rec["outcome"])
+        self.assertIn("nonphysical", rec["outcome"])
+
+    def test_an_unknown_release_publishes_no_interpolated_release_time(self):
+        rec = self.stop_clipped_case(3.3)
+        self.assertFalse(rd.released(rec))
+        self.assertIsNotNone(rec["check"]["resetn"]["t_release_mid_s"])  # raw midpoint kept for audit
+
     def test_a_release_established_by_earlier_real_samples_survives_a_clipped_stop(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         pt = rd.block(man)["point"]

@@ -958,6 +958,30 @@ def stop_endpoint_release_unknown(w: dict, res: dict, stop_gap: float | None) ->
             f"> {rc.MAX_DT * 1e6:.6g} us (no release in the samples before it)")
 
 
+def endpoint_basis_override(res: dict, w: dict, pt: dict) -> None:
+    """Base the definite failures of a stop-interpolated trace on the REAL samples only.  ``w`` ends in a synthetic point interpolated
+    across an under-sampled interval, so a failure code or a physicality violation that appears only because of that point is not an
+    observation, and one that the real samples show must not be masked by it.  The fail codes, physicality and verdicts are re-derived
+    from the trace without its last point; what only the interpolated endpoint adds is kept for audit under ``stop_endpoint`` and
+    listed as uncertain.  An earlier confirmed release or violation is in the real samples, so it is preserved by construction."""
+    if len(w.get("time") or []) < 4:
+        return
+    real = rc.analyze({k: v[:-1] for k, v in w.items()}, pt["supply_v"], pt["rate_v_per_s"])
+    if "transition_fail_codes" not in real:
+        return
+    synth_codes, synth_phys = list(res.get("fail_codes") or []), (res.get("physical") or {}).get("ok")
+    res["stop_endpoint"] = {
+        "basis": "failures graded on the real samples before the interpolated stop endpoint",
+        "synthetic_fail_codes": synth_codes, "synthetic_physical_ok": synth_phys,
+        "uncertain_fail_codes": sorted(set(synth_codes) - set(real["fail_codes"])),  # raised only by the interpolated endpoint
+        "masked_fail_codes": sorted(set(real["fail_codes"]) - set(synth_codes)),  # real observations the endpoint hid
+        "uncertain_physicality": bool(synth_phys) != bool(real["physical"]["ok"]),
+    }
+    res["fail_codes"], res["transition_fail_codes"], res["physical"] = real["fail_codes"], real["transition_fail_codes"], real["physical"]
+    for key, codes in (("verdict", res["fail_codes"]), ("transition_verdict", res["transition_fail_codes"])):
+        res[key] = "FAIL" if codes else "UNRESOLVED"  # resolution_ok is already False on this path
+
+
 def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | None, endpoint: str | None = None) -> str | None:
     """Why a zero observed RESETn release count does NOT establish that RESETn never released (None when it does).  Missing time
     can hold the whole release pulse: a trace short of the requested end or late at the start, or any sample gap wider than the
@@ -1138,6 +1162,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
             res["verdict"] = "UNRESOLVED"
         if res.get("transition_verdict") == "PASS":
             res["transition_verdict"] = "UNRESOLVED"
+        endpoint_basis_override(res, w, pt)
     rec["check"], rec["outcome"] = res, res["verdict"]
     rec["checker_outcome"] = res["verdict"]  # the checker's own verdict, kept for audit; the published outcome below is derived from the evidence
     rec["n_nodes"] = len(w) - 1
@@ -1158,7 +1183,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
             none = "no RESETn release in the window"
             rec["outcome"] = f"{res['verdict']} ({', '.join(res.get('transition_fail_codes') or [none])})"
         if rec["release_window_unknown"]:  # a zero release count over an uncovered window is not a no-release finding, whether or not a midpoint delay exists
-            observed = [c for c in (res.get("transition_fail_codes") or []) if c != "no_release"]  # failures seen in the samples, not inferred from absence
+            observed = [c for c in (res.get("fail_codes") or []) if c != "no_release"]  # failures seen in the samples (incl. a physicality violation), not inferred from absence
             if observed:  # e.g. a completed runt pulse is a transition failure however the window ends; only the release status stays unknown
                 rec["outcome"] = (f"FAIL ({', '.join(observed)}; release status unknown: {rec['release_window_unknown']}; "
                                   f"checker: {res['verdict']})")
@@ -1450,7 +1475,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                        "ungraded_reason": why,
                        "raw_release_delay_s": ck.get("release_delay_s"), "startup_missing": nostart, "ramp_ok": bool(ck.get("ramp_ok")),
                        "release_delay_s": None if bad or nostart or noramp else ck.get("release_delay_s"),
-                       "t_release_s": None if bad or nostart or noramp else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
+                       "t_release_s": None if bad or nostart or noramp or not released(c) else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
                        "coverage_problems": (c or {}).get("coverage_problems") or [],
                        "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
                        # tri-state: True = confirmed crossing; False = zero crossings over a fully covered window; None = zero observed, window not covered
@@ -2041,7 +2066,7 @@ def render_md(rec):
             continue
         x = c["release_delay_s"]
         L.append(f"| {r['id']} | {phys_label(c['physical']['ok'], r.get('coverage_problems'))} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
-                 f"{ms(c['resetn']['t_release_s'], '.6f')} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(mult(x, cr_['predecessor_release_delay_s']))} | "
+                 f"{ms(c['resetn']['t_release_s'], '.6f') if released(r) else ('unknown' if r.get('release_window_unknown') else ms(None, '.6f'))} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(mult(x, cr_['predecessor_release_delay_s']))} | "
                  f"{xr(mult(x, cr_['successor_release_delay_s']))} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
                  f"{short(r['engine_observed'].get('binary_sha256'))} | {hash_cell(r, 'models_lib_sha256') if rec.get('derived_provenance') else short(r['pdk_observed'].get('models_lib_sha256'))} | {short(r['pdk_observed'].get('netlist_sha256'))} |")
     L += ["", "## Reproduction of the two records (base variant, `release_delay_s`)", "",
@@ -2055,6 +2080,9 @@ def render_md(rec):
                else "not measured (identity unverified)" if derived and r["identity_problems"] else "not measured" if derived and not r["measured"]
                else "predecessor" if r["matches_predecessor"] and not r["matches_successor"] else "successor" if r["matches_successor"] and not r["matches_predecessor"]
                else "both" if r["matches_successor"] else "neither")
+        if derived and not r.get("released") and r.get("release_unknown_reason"):  # release status unknown: the delay is a raw midpoint, not a reproduction
+            L.append(f"| {pdk} | {eng} | {ms(r['release_delay_s'], '.6f')} (raw midpoint) | - | - | indeterminate (release status unknown) |")
+            continue
         L.append(f"| {pdk} | {eng} | {ms(r['release_delay_s'], '.6f')} | {xr(r['ratio_over_predecessor'])} | {xr(r['ratio_over_successor'])} | {who} |")
     L += ["", "**PDK-pin effect** (new pin over old pin, same engine):"]
     for e, v in sorted(cmp["pdk_effect"].items()):
