@@ -75,16 +75,35 @@ TERMS = ["nominal", "none", "amp"]  # amp = amplifier group live: input pair + m
 DEFAULT_N = 100
 DEFAULT_SEED = 20261121
 N_TRAN = 8
-TRAN_PTS_DEFAULT = [("tt", 3.30, 27), ("ss", 3.63, -40)]  # tt/3.30 V + the #105 historical worst amp-term point
+# tt/3.30 V + the worst point OBSERVED by the committed static record 20261121-111224-58a328f9
+# (fs / 2.97 V / -40 C, sample sd 1.31744 mV); the #105 historical ss/3.63 V point is not the worst here.
+TRAN_PTS_DEFAULT = [("tt", 3.30, 27), ("fs", 2.97, -40)]
 TRAN_TIMEOUT = 3000
 
 DR007_RESIDUAL_MV = 0.05  # DR-007 item 1: residual input offset <= 0.05 mV (a sigma assumption there)
 DR007_SENSITIVITY = 26.0  # DR-007: dPTAT/dVos = (R2+R2TRIM)/R1 V/V for this cell's PTAT path
-CHI_LO, CHI_HI = 0.76, 1.43  # chi-square 95 % interval on a per-corner sigma at n = 100 (approximate)
-# Pairing evidence threshold: if phases were drawn independently, the paired sd would be
-# 1/sqrt(2) ~ 0.707 of the single-phase sd; a measured factor clearly below that evidences
-# same-draw pairing + first-order cancellation.
+# Pairing evidence.  For the SAME valid sample ids at the SAME temperature, phase residuals ra, rb have
+# variances va, vb.  Independent draws give var(paired) = (va + vb) / 4, so
+#     ratio = sd(paired) / (sqrt(va + vb) / 2)
+# is ~1 for independent phases and falls toward 0 as the phases carry the same draw and cancel.  (Dividing by
+# one phase's sd alone, as before, reads 0.559 for uncorrelated A = +-2 / B = +-1.)  The limit 0.707 is
+# ratio^2 = 0.5, more than 3 sampling sigma below the independent value at n = 100.
 PAIRING_FACTOR_LIMIT = 0.707
+
+
+def sigma_interval(n, conf=0.95):
+    """(lo, hi) multipliers of the sample sd bracketing sigma at confidence `conf` from n samples:
+    sqrt((n-1)/chi2_{(1+conf)/2, n-1}) and sqrt((n-1)/chi2_{(1-conf)/2, n-1}).  Chi-square quantiles by the
+    Wilson-Hilferty transform (stdlib only; error < 0.002 on the factors for n >= 20).  n = 100 -> 0.878 / 1.162."""
+    if n < 2:
+        return (float("nan"), float("nan"))
+    df = n - 1
+    nd = statistics.NormalDist()
+
+    def chi2_q(p):
+        z = nd.inv_cdf(p)
+        return df * (1 - 2 / (9 * df) + z * math.sqrt(2 / (9 * df))) ** 3
+    return (math.sqrt(df / chi2_q((1 + conf) / 2)), math.sqrt(df / chi2_q((1 - conf) / 2)))
 
 
 def dc_dir(run_dir, phase, term, proc=None):
@@ -120,6 +139,106 @@ def build_tran_request(term, proc, supply, temp_c, n, seed, capacity_wait_s):
     )
 
 
+# Deck lines that legitimately differ between chop phase A and B (the four chopper control literals) and the
+# generator banner that names the phase.  Everything else must be byte-identical for "same devices" to hold.
+_PHASE_LINES = ("VCKA ", "VCKAB ", "VCKB ", "VCKBB ")
+
+
+def deck_identity(text):
+    """The deck with its phase-dependent lines removed: two phases of one term must agree on this."""
+    lines = text.splitlines()
+    return "\n".join(ln for i, ln in enumerate(lines) if i > 0 and not ln.startswith(_PHASE_LINES))
+
+
+def _req_core(req):
+    """The fields of a klt request that decide WHICH draws and corners a report holds (not the batch transport)."""
+    return {k: req.get(k) for k in ("corners", "analysis", "measurements", "monte_carlo", "models")}
+
+
+def _read_json(path):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def stale_reason(d, req, netlist):
+    """Why the report in `d` may NOT be reused for the freshly built (req, netlist); None when it was produced
+    by exactly this request and deck.  A usable report with no readable request.json is not reusable either."""
+    old = _read_json(d / "request.json")
+    if old is None:
+        return "no readable request.json beside the report"
+    if _req_core(old) != _req_core(req):
+        oc, nc = _req_core(old), _req_core(req)
+        diff = sorted(k for k in oc if oc[k] != nc[k])
+        mc = f" (retained monte_carlo {oc.get('monte_carlo')} vs requested {nc.get('monte_carlo')})" if "monte_carlo" in diff else ""
+        return f"retained request differs in {', '.join(diff)}{mc}"
+    try:
+        if (d / "netlist.spice").read_text() != netlist:
+            return "retained deck differs from the deck this revision generates"
+    except OSError:
+        return "no readable netlist.spice beside the report"
+    return None
+
+
+def pair_identity_problems(run_dir, procs=None):
+    """Draw-identity check of every A/B request pair present in `run_dir` (never assumed).
+
+    Pairing by sample index is only sound when the two requests carry the same seed, sample count, corner
+    list (order included) and an identical device list -- the decks may differ ONLY in the four chopper control
+    literals -- and the two reports hold the same corner ids.  -> list of problem strings (empty = every pair present
+    is draw-identical); a unit present in only one phase is a completeness matter, not an identity one."""
+    problems = []
+    for term in TERMS:
+        for pr in ([None] if term == "nominal" else (procs or m.PROCS)):
+            da, db = (dc_dir(run_dir, ph, term, pr) for ph in PHASES)
+            ra, rb = _read_json(da / "request.json"), _read_json(db / "request.json")
+            tag = f"{term}/{pr or 'all'}"
+            if ra is None or rb is None:
+                continue
+            if _req_core(ra) != _req_core(rb):
+                problems.append(f"{tag}: phase A and B requests differ in seed/n/corners/measurements "
+                                f"(A monte_carlo {ra.get('monte_carlo')}, B {rb.get('monte_carlo')})")
+                continue
+            try:
+                ta, tb = ((d / "netlist.spice").read_text() for d in (da, db))
+            except OSError:
+                problems.append(f"{tag}: a phase deck is missing")
+                continue
+            if deck_identity(ta) != deck_identity(tb):
+                problems.append(f"{tag}: phase decks differ beyond the four chopper control literals (device identity)")
+            pa, pb = _read_json(da / "report.json"), _read_json(db / "report.json")
+            if pa is not None and pb is not None:
+                ca, cb = ([c.get("corner_id") for c in (p.get("corners") or [])] for p in (pa, pb))
+                if ca != cb:
+                    problems.append(f"{tag}: phase A and B reports hold different corner ids / order / sample counts")
+                n = (ra.get("monte_carlo") or {}).get("n")
+                if n is not None and term != "nominal":
+                    per = {}
+                    for cid in ca:
+                        per[cid.rsplit("/", 1)[0]] = per.get(cid.rsplit("/", 1)[0], 0) + 1
+                    if any(v != n for v in per.values()):
+                        problems.append(f"{tag}: a corner holds a sample count other than the requested n = {n}")
+    return problems
+
+
+class StaleReport(RuntimeError):
+    """A retained report that is not from the request/deck this invocation would submit."""
+
+
+_RESUME_KEYS = ("variant", "n", "seed", "n_tran")
+
+
+def resume_conflicts(meta, this):
+    """Settings that must not change across a resume: they decide which draws are paired.  -> list of strings."""
+    base = {**meta}
+    bad = [f"{k}: run has {base.get(k)!r}, resume asks {this.get(k)!r}" for k in _RESUME_KEYS if base.get(k) != this.get(k)]
+    if (base.get("git") or {}).get("sha") != (this.get("git") or {}).get("sha"):
+        bad.append(f"git sha: run started at {(base.get('git') or {}).get('sha')}, resume at {(this.get('git') or {}).get('sha')} "
+                   "(both legs of a record must come from one circuit revision)")
+    return bad
+
+
 def cmd_run(args):
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     git = cr.git_state()
@@ -130,6 +249,9 @@ def cmd_run(args):
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git}
     if args.resume and (run_dir / "run.json").is_file():
         meta = json.loads((run_dir / "run.json").read_text())
+        bad = resume_conflicts(meta, this)
+        if bad:
+            sys.exit("refusing to resume: settings that decide the paired draws changed -- " + "; ".join(bad))
         meta.setdefault("resumes", []).append(this)
     else:
         meta = {"run_id": run_id, **this}
@@ -146,11 +268,15 @@ def cmd_run(args):
     def one_dc(unit):
         phase, term, proc = unit
         d = dc_dir(run_dir, phase, term, proc)
-        if usable(d / "report.json"):
-            return {"unit": f"dc/{phase}/{term}" + (f"/{proc}" if proc else ""), "skipped": "usable report exists"}
         seed = args.seed + (m.PROCS.index(proc) if proc else 0)
         req = m.build_request(term, "batch", args.n, seed, ([proc], m.SUPPLIES) if proc else None,
                               capacity_wait_s=args.wait_for_capacity)
+        if usable(d / "report.json"):
+            why = stale_reason(d, req, m.build_netlist(term, VARIANT, phase=phase))
+            if why:
+                raise StaleReport(f"dc/{phase}/{term}/{proc or 'all'}: usable report exists but is not from this request ({why}); "
+                                 "use a new --run-id instead of resuming")
+            return {"unit": f"dc/{phase}/{term}" + (f"/{proc}" if proc else ""), "skipped": "usable report exists"}
         units = (1 if term == "nominal" else args.n) * len(m.SUPPLIES) * (1 if proc else len(m.PROCS))
         name = f"dc phase-{phase} {term}/{proc or 'all-proc'}"
         res = sim_common.submit_prepared(d, m.build_netlist(term, VARIANT, phase=phase), req,
@@ -160,10 +286,14 @@ def cmd_run(args):
     def one_tran(unit):
         (proc, supply, temp), term = unit
         d = tran_dir(run_dir, proc, supply, temp, term)
-        if usable(d / "report.json"):
-            return {"unit": f"tran/{tran_tag(proc, supply, temp)}/{term}", "skipped": "usable report exists"}
         n = 1 if term == "nominal" else args.n_tran
         req = build_tran_request(term, proc, supply, temp, n, args.seed, args.wait_for_capacity)
+        if usable(d / "report.json"):
+            why = stale_reason(d, req, m.build_netlist(term, VARIANT, tran=m.CHOP_TRAN_DEFAULT))
+            if why:
+                raise StaleReport(f"tran/{tran_tag(proc, supply, temp)}/{term}: usable report exists but is not from this request ({why}); "
+                                 "use a new --run-id instead of resuming")
+            return {"unit": f"tran/{tran_tag(proc, supply, temp)}/{term}", "skipped": "usable report exists"}
         name = f"tran {tran_tag(proc, supply, temp)} {term}"
         res = sim_common.submit_prepared(d, m.build_netlist(term, VARIANT, tran=m.CHOP_TRAN_DEFAULT), req,
                                          f"{name}: {n} transient unit(s) -> batch fleet", name)
@@ -180,6 +310,9 @@ def cmd_run(args):
     meta.setdefault("submit_results", []).extend(results)
     (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
     print(f"raw outputs: {run_dir}")
+    stale = [r for r in results if "StaleReport" in str(r.get("error", ""))]
+    if stale:
+        sys.exit("refusing to reuse retained reports that are not from this request:\n  " + "\n  ".join(r["error"] for r in stale))
     return 0
 
 
@@ -244,6 +377,7 @@ def pair_phases(ents, nominal_ents):
         (na, whya), (nb, whyb) = noma.get(key, (None, ["nominal point missing"])), nomb.get(key, (None, ["nominal point missing"]))
         sids = [s for s in sorted((set(sa) | set(sb)) - {None}) if s is not None]
         incomplete, invalid, pairs = [], [], {}
+        raw = {smp: {"a": sa.get(smp), "b": sb.get(smp)} for smp in sids}
         for smp in sids:
             va, vb = sa.get(smp), sb.get(smp)
             if va is None or vb is None:
@@ -256,7 +390,7 @@ def pair_phases(ents, nominal_ents):
             pairs[smp] = {f: 0.5 * (va[f] + vb[f]) for f in va if f in vb}
         res[key] = {"n_total": len(sids), "n_pairs": len(pairs), "incomplete": incomplete, "invalid": invalid,
                     "nominal_invalid": {"a": whya, "b": whyb},
-                    "pairs": pairs,
+                    "pairs": pairs, "raw": raw, "nom_phase": {"a": na, "b": nb},
                     "nom_avg": {f: 0.5 * (na[f] + nb[f]) for f in na} if na and nb else None}
     return res
 
@@ -278,24 +412,30 @@ def residual_mV(pairing, sens=DR007_SENSITIVITY):
     return out
 
 
-def single_phase_residual_mV(ents, nominal_ents, phase="a", sens=DR007_SENSITIVITY):
-    """The unpaired (one chop phase) residual per corner/T -- the number chopping is supposed to
-    cancel; its sd feeds the pairing-evidence cancellation factor."""
-    e, nom_e = ents[phase]["corners"], _nominal_of(nominal_ents[phase])
+def pair_cancellation(cs, sens=DR007_SENSITIVITY):
+    """Per temperature, on the SAME valid pair ids: both phases' input-referred residuals (each vs its own
+    phase nominal), their sample variances, the paired sd, and ratio = sd(paired) / (sqrt(va + vb) / 2).
+
+    The ratio is 1 for independent phases and -> 0 for the same draw cancelling; it uses BOTH phase variances,
+    so unequal phase spreads cannot fake a cancellation.  -> {T: {n, sd_a, sd_b, sd_pair, ratio}}; a temperature
+    with fewer than 2 valid pairs, or a missing nominal, is absent."""
+    nom = cs.get("nom_phase") or {}
+    na, nb = nom.get("a"), nom.get("b")
     out = {}
-    for key, samples in sorted(e.items()):
-        nom, _nom_why = nom_e.get(key, (None, ["nominal point missing"]))
-        if nom is None:
+    if not na or not nb:
+        return out
+    ids = sorted(cs["pairs"])
+    for t in m.TEMPS:
+        g = m.tagT(t)
+        ra = [1e3 * (cs["raw"][i]["a"][f"ptat_{g}"] - na[f"ptat_{g}"]) / sens for i in ids]
+        rb = [1e3 * (cs["raw"][i]["b"][f"ptat_{g}"] - nb[f"ptat_{g}"]) / sens for i in ids]
+        if len(ids) < 2:
             continue
-        vals = {t: [] for t in m.TEMPS}
-        for smp, v in sorted(samples.items()):
-            if smp is None or m.guard_check(v):
-                continue
-            for t in m.TEMPS:
-                g = m.tagT(t)
-                vals[t].append(1e3 * (v[f"ptat_{g}"] - nom[f"ptat_{g}"]) / sens)
-        if any(vals.values()):
-            out[key] = vals
+        va, vb = statistics.variance(ra), statistics.variance(rb)
+        sp = statistics.stdev([0.5 * (x + y) for x, y in zip(ra, rb)])
+        ref = math.sqrt(va + vb) / 2
+        out[t] = {"n": len(ids), "sd_a": math.sqrt(va), "sd_b": math.sqrt(vb), "sd_pair": sp,
+                  "ratio": sp / ref if ref > 0 else float("nan")}
     return out
 
 
@@ -311,6 +451,24 @@ def _stat_from_dict(d):
     return stat_mV(list(d.values())) if d else None
 
 
+def _report_env(rep):
+    """The per-job provenance of one klt report, in the shape `load_term` keeps for DC jobs."""
+    env = rep.get("environment") or {}
+    return {"remote": env.get("remote") or {}, "engine": env.get("engine_version")}
+
+
+def tran_provenance_ents(tran):
+    """Transient jobs as `observed_provenance()` entries (`jobs` / `engines`), keyed `tran/<point>/<term>`."""
+    out = {}
+    for (proc, supply, temp), d in sorted(tran.items()):
+        for term in ("nominal", "amp"):
+            rp = d[term].get("report")
+            if rp:
+                out[f"tran/{tran_tag(proc, supply, temp)}/{term}"] = {"report": rp, "jobs": {"all": rp["remote"]},
+                                                                      "engines": {"all": rp["engine"]}, "missing_procs": []}
+    return out
+
+
 def load_tran(run_dir):
     """-> {(proc, supply, temp): {'nominal': vals|None, 'samples': {sid: vals}, 'error': str|None}}"""
     out = {}
@@ -320,10 +478,11 @@ def load_tran(run_dir):
         if not d.is_dir():
             continue
         proc, supply, temp = d.name.split("_")[0], float(d.name.split("_")[1].rstrip("v")), float(d.name.split("_")[2].rstrip("c").replace("m", "-"))
-        pt = {"nominal": {"vals": None, "error": None}, "amp": {"samples": {}, "error": None}}
+        pt = {"nominal": {"vals": None, "error": None, "report": None}, "amp": {"samples": {}, "error": None, "report": None}}
         rep_path = d / "nominal" / "report.json"
         try:
             rep = json.loads(rep_path.read_text())
+            pt["nominal"]["report"] = _report_env(rep)
             c = next((c for c in rep.get("corners", []) if c.get("status") != "error"), None)
             pt["nominal"]["vals"] = {mm["name"]: mm.get("value") for mm in c["measurements"]} if c else None
             pt["nominal"]["error"] = None if c else "no usable corner in report"
@@ -332,6 +491,7 @@ def load_tran(run_dir):
         rep_path = d / "amp" / "report.json"
         try:
             rep = json.loads(rep_path.read_text())
+            pt["amp"]["report"] = _report_env(rep)
             for c in rep.get("corners", []):
                 sid = m.parse_cid(c["corner_id"])[2]
                 vals = {mm["name"]: mm.get("value") for mm in c["measurements"]}
@@ -374,6 +534,11 @@ def f3(x, nd=3):
     return "n/a" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{nd}f}"
 
 
+def _fmt_sigma_interval(n):
+    lo, hi = sigma_interval(n)
+    return "unavailable (n < 2) for" if math.isnan(lo) else f"{lo:.3f} to {hi:.3f} times"
+
+
 def render_md(rec):
     rid = rec["record_id"]
     N = rec["n_per_corner"]
@@ -398,27 +563,37 @@ def render_md(rec):
               f"| 3 sigma | {f3(h['worst_k3sd']['value'])} | {h['worst_k3sd']['T']} C | {f3(h['tt_k3sd'])} |",
               f"| max abs | {f3(h['worst_max']['value'])} | {h['worst_max']['T']} C | {f3(h['tt_max'])} |", "",
               f"DR-007 item 1's design target is a residual input offset <= {DR007_RESIDUAL_MV} mV (used there as a sigma assumption). "
-              f"Measured sample sd, worst corner/temperature: **{f3(h['worst_sd']['value'])} mV** -- "
+              f"Measured sample sd, worst corner/temperature ({h['worst_sd']['corner']}, {h['worst_sd']['T']} C): **{f3(h['worst_sd']['value'])} mV** -- "
               + ("WITHIN the assumption." if h['worst_sd']['value'] <= DR007_RESIDUAL_MV
                  else "EXCEEDS the assumption (a valid outcome; DR-007's amplifier projection would need re-derivation).")
-              + f" Chi-square 95 % interval on a per-corner sd at n = {h['n_at_worst']}: about -{1 - CHI_LO:.0%} / +{CHI_HI - 1:.0%}.", ""]
+              + f" 95 % chi-square interval for sigma at n = {h['n_at_worst']} valid pairs: {_fmt_sigma_interval(h['n_at_worst'])} the sample sd.", ""]
     else:
         L += ["**NOT AVAILABLE**: no corner produced a valid phase pair; no static figure is claimed.", ""]
     # cancellation evidence
     L += ["## Pairing evidence (the same-draw assumption, checked from the data itself)", ""]
     ce = rec["cancellation"]
     if ce["rows"]:
-        L += ["If the two phases were drawn INDEPENDENTLY, the paired sd would be 1/sqrt(2) ~ 0.707 of the single-phase sd. "
-              "Measured paired/single-phase sd ratio (worst temperature per corner):", "",
-              "| corner | single-phase sd (mV) | paired sd (mV) | ratio |", "|---|---|---|---|"]
-        for r in ce["rows"]:
-            L.append(f"| {r['corner']} | {f3(r['single_sd'])} | {f3(r['paired_sd'])} | {f3(r['ratio'])} |")
+        legacy = any("sd_a" not in r for r in ce["rows"])  # a committed pre-review record: single-phase-A statistic
+        if legacy:
+            L += ["LEGACY statistic of the record this twin belongs to (superseded in method by later records): paired sd over the single-phase "
+                  "sd, worst temperature per corner; it is NOT a same-ids, both-variance comparison.", "",
+                  "| corner | single-phase sd (mV) | paired sd (mV) | ratio |", "|---|---|---|---|"]
+            for r in ce["rows"]:
+                L.append(f"| {r['corner']} | {f3(r['single_sd'])} | {f3(r['paired_sd'])} | {f3(r['ratio'])} |")
+        else:
+            L += ["On the SAME valid sample ids and the SAME temperature, the paired sd is compared with what independent draws would give from "
+                  "BOTH phases' own variances, sqrt(var A + var B) / 2 (ratio ~1 for independent draws, -> 0 for the same draw cancelling). "
+                  "Draw identity itself is established from the request/deck/seed mapping before grading (seed, n, corner order and device list "
+                  "of every A/B request pair), not inferred from this ratio.", "",
+                  "| corner | T (C) | n | sd A (mV) | sd B (mV) | paired sd (mV) | ratio |", "|---|---|---|---|---|---|---|"]
+            for r in ce["rows"]:
+                L.append(f"| {r['corner']} | {r['T']} | {r['n']} | {f3(r['sd_a'])} | {f3(r['sd_b'])} | {f3(r['paired_sd'])} | {f3(r['ratio'])} |")
         L += ["", f"Worst ratio **{f3(ce['worst_ratio'])}** (limit {PAIRING_FACTOR_LIMIT:.3f}): "
               + ("clearly below the independent-draw value, so the phases carry the same draw and the first-order offset cancels."
                  if ce["worst_ratio"] is not None and ce["worst_ratio"] < PAIRING_FACTOR_LIMIT
-                 else "NOT below the independent-draw value -- the same-draw pairing assumption is NOT supported by this run; treat the headline as pairing-limited."), ""]
+                 else "NOT below the independent-draw value -- the cancellation is NOT supported by this run; treat the headline as pairing-limited."), ""]
     else:
-        L += ["NOT AVAILABLE (no corner with both single-phase and paired statistics).", ""]
+        L += ["NOT AVAILABLE (no corner with at least two valid pairs).", ""]
     # per corner
     L += ["## Static residual per corner (input-referred mV, sample sd; each row = worst of -40/27/125 C)", "",
           "| corner | n pairs / total | incomplete pairs | invalid pairs | sd (worst T) | mean (worst T) | max abs |", "|---|---|---|---|---|---|---|"]
@@ -428,7 +603,8 @@ def render_md(rec):
                  f"{f3(row['worst_sd'])} ({row['worst_sd_T']} C) | {f3(row['worst_mean'])} ({row['worst_mean_T']} C) | {f3(row['worst_max'])} |")
     nb = rec["nominal_bad_corners"]
     L += ["", "Corners whose NOMINAL reference failed a guard in either phase (all their pairs excluded): " + (", ".join(nb) or "none") + ".", "",
-          "Per-temperature detail, every valid pair and both phases' raw values are in the stored `samples-dc.csv`; the json twin carries the per-corner statistics.", ""]
+          "Per-temperature detail, every valid pair and both phases' raw readings (and the paired averages and residuals) are in the stored `samples-dc.csv`; the json twin carries the per-corner statistics.",
+          "Corners with no valid pair (not graded): " + (", ".join(rec.get("corners_without_pairs") or []) or "none") + ".", ""]
     # controls
     L += ["## Controls", ""]
     for ph in PHASES:
@@ -448,6 +624,11 @@ def render_md(rec):
             L.append(f"| {label} | {r['resid_stats']['n']} | {f3(r['resid_stats']['mean'])} / {f3(r['resid_stats']['sd'])} | "
                      f"{f3(r['nom_ptat_pp_mV'])} / {f3(r['ptat_pp_stats']['max_abs'])} | {f3(r['nom_ctat_pp_mV'])} / {f3(r['ctat_pp_stats']['max_abs'])} |")
         L += [""]
+        cmpn = rec["comparison"]
+        if cmpn.get("static_worst_point"):
+            L += [f"Static worst point: **{cmpn['static_worst_point']}**. "
+                  + ("The clocked run covers it (nominal and mismatch legs both reported)." if cmpn.get("transient_covers_static_worst")
+                     else "**The clocked run does NOT cover it** (no point with both a nominal and a mismatch report there): the clocked residual is not measured at the observed worst point and the larger-of comparison below is incomplete."), ""]
         worst_dc, worst_tran = rec["comparison"]["worst_static_sd_mV"], rec["comparison"]["worst_transient_sd_mV"]
         if worst_dc is not None or worst_tran is not None:
             bigger = "transient" if (worst_tran or 0) > (worst_dc or 0) else "static two-phase DC"
@@ -457,15 +638,15 @@ def render_md(rec):
         L += ["**NOT AVAILABLE** (no transient point produced usable results); only the static figure is claimed.", ""]
     # fleet / not run
     if rec["not_run_units"]:
-        L += [f"**PARTIAL: units NOT-RUN (fleet refusal/timeout): {', '.join(rec['not_run'])}.** Nothing was substituted by a local grid.", ""]
+        L += [f"**PARTIAL: units NOT-RUN (fleet refusal/timeout): {', '.join(rec['not_run_units'])}.** Nothing was substituted by a local grid.", ""]
     # limits
     L += ["## Not measured / limits of this record", "",
           f"- **Sensitivity G**: referred through DR-007's dPTAT/dVos = {DR007_SENSITIVITY:g} V/V ((R2+R2TRIM)/R1), not re-extracted from this deck; the chopper adds no device in the R1/R2 path, but any error in that figure scales every input-referred number here linearly.",
-          "- **Same-draw pairing**: the two-phase cancellation assumes klt's per-sample draw is a function of (seed, corner index, sample index) and the deck's device list, not of the deck's control-source literals. The measured cancellation ratio above is the empirical check; a broken pairing would read ~0.707 there.",
+          "- **Same-draw pairing**: the two-phase cancellation assumes klt's per-sample draw is a function of (seed, corner index, sample index) and the deck's device list, not of the deck's control-source literals. Draw identity is checked from the request/deck/seed mapping before grading (a mismatch refuses the record); the measured cancellation ratio above (paired sd over sqrt(var A + var B)/2, ~1 for independent draws) is the empirical cross-check.",
           "- **Switch model**: pass gates are sky130 g5v0d10v5 L=0.5 W=2 nfet+pfet halves; the pfet half is near threshold at the 0.6-0.9 V signal swing (control hi 2.5 V, lo 0 V). Charge injection and clock feedthrough are only as good as the compact model's transient behaviour of those devices; no layout parasitics, no clock wiring capacitance, and the clock is an ideal source, not a real clock generator.",
           "- **Auto-zero alternative not built**: DR-007 allows chop OR auto-zero; only the chopper is measured here.",
           f"- **Clocked coverage**: {len(tr)} corner point(s) at N = {rec['n_tran']}; the static figure covers the full 15-corner grid. The transient's mismatch draws are NOT the DC run's draws (different corner-axis shape); its reference is the no-mismatch transient at the same PVT, the same statistic in the same units.",
-          f"- **Statistical resolution**: N = {N} pairs per corner (chi-square 95 % interval on a per-corner sd about -{1 - CHI_LO:.0%} / +{CHI_HI - 1:.0%}); N = {rec['n_tran']} transient samples per point.",
+          f"- **Statistical resolution**: N = {N} pairs per corner (95 % chi-square interval for sigma: {_fmt_sigma_interval(N)} the sample sd at N = {N}); N = {rec['n_tran']} transient samples per point.",
           "- **Everything the #105 campaign does not measure** (global process MC, systematic/gradient mismatch, trim ladder, readout chain) is unmeasured here too; the ripple reported must be filtered by whatever reads PTAT/CTAT downstream (not this experiment's business).",
           "- **klt capability gaps**: none hit -- the two-phase solve is two ordinary `klt sim` requests differing only in netlist literals, and the clocked check is a `tran` analysis with a PULSE-driven deck and a `monte_carlo` block (the same shape `sim/por-comparator-thresholds/` already submits); no gap to file at 2AMLogic/klayout-tools for this experiment.", ""]
     artifact = (f"per-pair DC samples (`samples-dc.csv`) and transient rows (`samples-tran.csv`) are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
@@ -485,6 +666,96 @@ def render_prov_lines(rec):
     return [f"- **PDK**: {rec['pdk']['variant']} @ open_pdks `{rec['pdk']['installed_commit']}` ({sim_common.pin_state(rec['pdk']['matches_pin'])}) on the host that wrote this record"
             + "; fleet side: " + sim_common.fleet_pdk_sentence(prov, "this record has no evidence on the runner's model library itself", mid_sentence=True),
             f"- **Tools**: {rec['klt']} (client); backend `{rec['backend']}`; fleet engine {prov['fleet_engine']}; fleet jobs: {jobs or 'none usable'}"]
+
+
+def _fin(x):
+    return x is not None and math.isfinite(x)
+
+
+def missing_units(ents, tran_raw):
+    """Every fleet unit with no usable report: `phase/term` for nominal, `phase/term/proc` per missing process
+    section of a mismatch term, and transient legs of an expected point that did not report."""
+    out = []
+    for ph in PHASES:
+        for t in TERMS:
+            if t == "nominal":
+                if ents[ph][t]["report"] is None:
+                    out.append(f"{ph}/{t}")
+            else:
+                out += [f"{ph}/{t}/{pr}" for pr in m.PROCS if pr in (ents[ph][t].get("missing_procs") or [])]
+                if ents[ph][t]["report"] is None and not ents[ph][t].get("missing_procs"):
+                    out.append(f"{ph}/{t}")
+    for pt, d in sorted(tran_raw.items()):
+        for term in ("nominal", "amp"):
+            if d[term].get("report") is None:
+                out.append(f"tran/{tran_tag(*pt)}/{term}")
+    return out
+
+
+def grade_static(amp_ents, nom_ents):
+    """The static (two-phase DC) grade from per-phase `amp` and `nominal` entries ({phase: ent}).
+
+    Partial campaigns are first-class: a corner with no valid pair, a corner with one pair (no sd), or a
+    missing tt / 3.30 V corner yields `None` for the statistic it cannot support, never a KeyError or a NaN
+    selected as a worst case.  Every worst-case choice is made among FINITE estimates only."""
+    pairing = pair_phases(amp_ents, nom_ents)
+    resid = residual_mV(pairing)
+    per_corner, canc_rows = {}, []
+    for key, cs in pairing.items():
+        r = resid.get(key)
+        row = {"n_total": cs["n_total"], "n_pairs": cs["n_pairs"], "n_incomplete": len(cs["incomplete"]),
+               "n_invalid": len(cs["invalid"]),
+               "nominal_invalid": {p: v for p, v in cs["nominal_invalid"].items() if v}}
+        sts = {t: _stat_from_dict(r[t]) for t in m.TEMPS} if r else {}
+        sts = {t: s for t, s in sts.items() if s and s["n"] >= 1}
+        fin_sd = {t: s for t, s in sts.items() if _fin(s["sd"])}
+        row.update({"worst_sd": None, "worst_sd_T": None, "worst_mean": None, "worst_mean_T": None,
+                    "worst_max": None, "worst_max_T": None, "stats": {str(t): s for t, s in sts.items()}})
+        if fin_sd:
+            ws = max(fin_sd, key=lambda t: fin_sd[t]["sd"])
+            row.update({"worst_sd": fin_sd[ws]["sd"], "worst_sd_T": ws})
+        if sts:
+            wm = max(sts, key=lambda t: abs(sts[t]["mean"]))
+            wk = max(sts, key=lambda t: sts[t]["max_abs"])
+            row.update({"worst_mean": sts[wm]["mean"], "worst_mean_T": wm,
+                        "worst_max": sts[wk]["max_abs"], "worst_max_T": wk})
+        per_corner[key] = row
+        # cancellation evidence: same valid ids, same temperature, both phase variances
+        canc = pair_cancellation(cs)
+        canc = {t: c for t, c in canc.items() if _fin(c["ratio"]) and _fin(c["sd_pair"])}
+        if canc:
+            tw = max(canc, key=lambda t: canc[t]["sd_pair"])  # the temperature of the headline sd
+            c = canc[tw]
+            canc_rows.append({"corner": f"{key[0]}_{key[1]:.2f}V", "T": tw, "n": c["n"], "sd_a": c["sd_a"], "sd_b": c["sd_b"],
+                              "paired_sd": c["sd_pair"], "ratio": c["ratio"]})
+    ratios = [c["ratio"] for c in canc_rows]
+    cancellation = {"rows": sorted(canc_rows, key=lambda c: c["corner"]), "worst_ratio": max(ratios) if ratios else None}
+    headline = None
+    keys_sd = [k for k in per_corner if per_corner[k]["worst_sd"] is not None]
+    if keys_sd:
+        wk_sd = max(keys_sd, key=lambda k: per_corner[k]["worst_sd"])
+        keys_mean = [k for k in per_corner if per_corner[k]["worst_mean"] is not None]
+        keys_max = [k for k in per_corner if per_corner[k]["worst_max"] is not None]
+        wk_mean = max(keys_mean, key=lambda k: abs(per_corner[k]["worst_mean"]))
+        wk_max = max(keys_max, key=lambda k: per_corner[k]["worst_max"])
+
+        def tt_stat(f):
+            s = (per_corner.get(("tt", 3.3)) or {}).get("stats", {}).get("27")
+            v = s[f] if s else None
+            return v if _fin(v) else None
+        lab = lambda k: f"{k[0]}_{k[1]:.2f}V"  # noqa: E731
+        tt_sd = tt_stat("sd")
+        headline = {"worst_sd": {"corner": lab(wk_sd), "value": per_corner[wk_sd]["worst_sd"], "T": per_corner[wk_sd]["worst_sd_T"]},
+                    "worst_mean": {"corner": lab(wk_mean), "value": per_corner[wk_mean]["worst_mean"], "T": per_corner[wk_mean]["worst_mean_T"]},
+                    "worst_k3sd": {"corner": lab(wk_sd), "value": 3 * per_corner[wk_sd]["worst_sd"], "T": per_corner[wk_sd]["worst_sd_T"]},
+                    "worst_max": {"corner": lab(wk_max), "value": per_corner[wk_max]["worst_max"], "T": per_corner[wk_max]["worst_max_T"]},
+                    "tt_sd": tt_sd, "tt_mean": tt_stat("mean"), "tt_k3sd": 3 * tt_sd if tt_sd is not None else None,
+                    "tt_max": tt_stat("max_abs"), "n_at_worst": per_corner[wk_sd]["n_pairs"]}
+    nominal_bad = sorted({f"{k[0]}_{k[1]:.2f}V" for k, r in per_corner.items() if r["nominal_invalid"]})
+    present = {k for k, r in per_corner.items() if r["n_pairs"]}
+    missing = sorted(f"{p}_{sv:.2f}V" for p in m.PROCS for sv in m.SUPPLIES if (p, sv) not in present)
+    return {"pairing": pairing, "resid": resid, "per_corner": per_corner, "cancellation": cancellation,
+            "headline": headline, "nominal_bad": nominal_bad, "corners_without_pairs": missing}
 
 
 def cmd_record(args):
@@ -507,66 +778,28 @@ def cmd_record(args):
                                 evidence_store.stage_dir_for(SLUG, rid), evidence_store.manifest_path(SLUG, rid)))
     ents = load_dc(run_dir)
     # --- grading: phase-paired residual
-    pairing = pair_phases({ph: ents[ph]["amp"] for ph in PHASES}, {ph: ents[ph]["nominal"] for ph in PHASES})
-    resid = residual_mV(pairing)
-    single = single_phase_residual_mV({ph: ents[ph]["amp"] for ph in PHASES}, {ph: ents[ph]["nominal"] for ph in PHASES})
-    per_corner, canc_rows = {}, []
-    for key, cs in pairing.items():
-        r = resid.get(key)
-        row = {"n_total": cs["n_total"], "n_pairs": cs["n_pairs"], "n_incomplete": len(cs["incomplete"]),
-               "n_invalid": len(cs["invalid"]),
-               "nominal_invalid": {p: v for p, v in cs["nominal_invalid"].items() if v}}
-        sts = {t: _stat_from_dict(r[t]) for t in m.TEMPS} if r else {}
-        sts = {t: s for t, s in sts.items() if s}
-        if sts:
-            ws = max(sts, key=lambda t: sts[t]["sd"])
-            wm = max(sts, key=lambda t: abs(sts[t]["mean"]))
-            wk = max(sts, key=lambda t: sts[t]["max_abs"])
-            row.update({"worst_sd": sts[ws]["sd"], "worst_sd_T": ws, "worst_mean": sts[wm]["mean"], "worst_mean_T": wm,
-                        "worst_max": sts[wk]["max_abs"], "worst_max_T": wk,
-                        "stats": {str(t): s for t, s in sts.items()}})
-        else:
-            row.update({"worst_sd": None, "worst_sd_T": None, "worst_mean": None, "worst_mean_T": None,
-                        "worst_max": None, "worst_max_T": None, "stats": {}})
-        per_corner[key] = row
-        s = single.get(key)
-        if s and sts:
-            ssd = max((stat_mV(xs)["sd"] for xs in s.values() if xs), default=float("nan"))
-            psd = row["worst_sd"]
-            if not math.isnan(ssd) and ssd > 0 and psd is not None and not math.isnan(psd):
-                canc_rows.append({"corner": f"{key[0]}_{key[1]:.2f}V", "single_sd": ssd, "paired_sd": psd, "ratio": psd / ssd})
-    ratios = [c["ratio"] for c in canc_rows]
-    cancellation = {"rows": sorted(canc_rows, key=lambda c: c["corner"]),
-                    "worst_ratio": max(ratios) if ratios else None}
-    keys_with = [k for k in per_corner if per_corner[k]["worst_sd"] is not None]
-    headline = None
-    if keys_with:
-        wk_sd = max(keys_with, key=lambda k: per_corner[k]["worst_sd"])
-        wk_mean = max(keys_with, key=lambda k: abs(per_corner[k]["worst_mean"]))
-        wk_max = max(keys_with, key=lambda k: per_corner[k]["worst_max"])
-
-        def tt_stat(k, f):
-            s = per_corner[k]["stats"].get("27")
-            return s[f] if s else None
-        headline = {"worst_sd": {"corner": f"{wk_sd[0]}_{wk_sd[1]:.2f}V", "value": per_corner[wk_sd]["worst_sd"], "T": per_corner[wk_sd]["worst_sd_T"]},
-                    "worst_mean": {"corner": f"{wk_mean[0]}_{wk_mean[1]:.2f}V", "value": per_corner[wk_mean]["worst_mean"], "T": per_corner[wk_mean]["worst_mean_T"]},
-                    "worst_k3sd": {"corner": f"{wk_sd[0]}_{wk_sd[1]:.2f}V", "value": 3 * per_corner[wk_sd]["worst_sd"], "T": per_corner[wk_sd]["worst_sd_T"]},
-                    "worst_max": {"corner": f"{wk_max[0]}_{wk_max[1]:.2f}V", "value": per_corner[wk_max]["worst_max"], "T": per_corner[wk_max]["worst_max_T"]},
-                    "tt_sd": tt_stat(("tt", 3.3), "sd"), "tt_mean": tt_stat(("tt", 3.3), "mean"),
-                    "tt_k3sd": 3 * tt_stat(("tt", 3.3), "sd") if tt_stat(("tt", 3.3), "sd") is not None else None,
-                    "tt_max": tt_stat(("tt", 3.3), "max_abs"), "n_at_worst": per_corner[wk_sd]["n_pairs"]}
-    nominal_bad = sorted({f"{k[0]}_{k[1]:.2f}V" for k, r in per_corner.items() if r["nominal_invalid"]})
+    g = grade_static({ph: ents[ph]["amp"] for ph in PHASES}, {ph: ents[ph]["nominal"] for ph in PHASES})
+    pairing, resid, per_corner, cancellation, headline, nominal_bad = (
+        g["pairing"], g["resid"], g["per_corner"], g["cancellation"], g["headline"], g["nominal_bad"])
     # --- controls, transient, provenance
     ctrl = {}
     for ph in PHASES:
         a_none = m.analyse_term(ents[ph]["none"], ents[ph]["nominal"]) if ents[ph]["none"]["report"] and ents[ph]["nominal"]["report"] else None
         ctrl[ph] = m.none_control(a_none) if a_none else None
-    tran = tran_residual_mV(load_tran(run_dir))
+    tran_raw = load_tran(run_dir)
+    tran = tran_residual_mV(tran_raw)
+    ident = pair_identity_problems(run_dir)
+    if ident:
+        sys.exit("refusing to grade: phase A/B requests are not draw-identical (pairing by sample index would mix draws):\n  "
+                 + "\n  ".join(ident))
     flat_ents = {f"{ph}/{t}": ents[ph][t] for ph in PHASES for t in TERMS}
+    flat_ents.update(tran_provenance_ents(tran_raw))  # the clocked workers are evidence too
     prov = m.observed_provenance(flat_ents, pdk.pin)
     fleet_jobs = {f"{ph}/{t}/{pr or 'all'}": env for ph in PHASES for t in TERMS
                   for pr, env in ((ents[ph][t].get("jobs") or {}).items())}
-    not_run = [f"{ph}/{t}" for ph in PHASES for t in TERMS if ents[ph][t]["report"] is None]
+    for k, e in tran_provenance_ents(tran_raw).items():
+        fleet_jobs[k] = e["jobs"]["all"]
+    not_run = missing_units(ents, tran_raw)
     # --- stage csvs + snapshots, then store
     snap, cdir = rec_dir / "netlist-snapshots" / rid, evidence_store.stage_dir_for(SLUG, rid)
     (rec_dir / "records").mkdir(exist_ok=True)
@@ -589,7 +822,20 @@ def cmd_record(args):
     write_dc_csv(cdir / "samples-dc.csv", pairing, resid)
     write_tran_csv(cdir / "samples-tran.csv", tran)
     art_manifest, art_summary = evidence_store.store_or_exit(SLUG, rid, cdir)
-    comparison = {"worst_static_sd_mV": headline["worst_sd"]["value"] if headline else None,
+    sp = None
+    if headline:
+        wc = headline["worst_sd"]
+        sp = {"corner": wc["corner"], "T": wc["T"]}
+    covered = False
+    if sp:
+        pr_, sv_ = sp["corner"].split("_")
+        sv_ = float(sv_.rstrip("V"))
+        for (tp, ts, tt_), d in tran_raw.items():
+            if (tp, round(ts, 2), tt_) == (pr_, round(sv_, 2), float(sp["T"])):
+                covered = bool(d["nominal"].get("vals")) and any("_error" not in v for v in d["amp"]["samples"].values())
+    comparison = {"static_worst_point": f"{sp['corner'].replace('_', ' / ').replace('V', ' V')} / {sp['T']} C" if sp else None,
+                  "transient_covers_static_worst": covered,
+                  "worst_static_sd_mV": headline["worst_sd"]["value"] if headline else None,
                   "worst_transient_sd_mV": max((r["resid_stats"]["sd"] for r in tran.values()
                                                 if not math.isnan(r["resid_stats"]["sd"])), default=None)}
     rec = {"record_id": rid, "experiment": SLUG, "issue": 461, "variant": VARIANT,
@@ -606,30 +852,38 @@ def cmd_record(args):
            "headline_static": headline, "cancellation": cancellation,
            "per_corner": {f"{k[0]}_{k[1]:.2f}V": {kk: vv for kk, vv in v.items() if kk != "nominal_invalid"} | {"nominal_invalid": v["nominal_invalid"]}
                           for k, v in per_corner.items()},
-           "nominal_bad_corners": nominal_bad, "none_control": ctrl, "transient": {f"{p[0]}_{p[1]:.2f}V_{p[2]:g}C": v for p, v in tran.items()},
+           "nominal_bad_corners": nominal_bad, "corners_without_pairs": g["corners_without_pairs"], "pair_identity_problems": ident, "none_control": ctrl, "transient": {f"{p[0]}_{p[1]:.2f}V_{p[2]:g}C": v for p, v in tran.items()},
            "comparison": comparison, "provenance": prov,
            "fleet_jobs": {u: {k: j.get(k) for k in ("job_id", "instance_type", "lifecycle", "state", "elapsed_seconds")} for u, j in fleet_jobs.items()},
            "not_run_units": not_run, "resumes": meta.get("resumes", []),
            "pdk": {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "matches_pin": pdk.matches_pin, "pin": pdk.pin},
            "author": cr.default_author()}
+    md = render_md(rec)  # render BEFORE publishing anything: a renderer failure must not leave a lone json twin
+    (rec_dir / "records" / f"{rid}.md").write_text(md + "\n")
     (rec_dir / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=2, default=str) + "\n")
-    (rec_dir / "records" / f"{rid}.md").write_text(render_md(rec) + "\n")
     print(rid)
     return 0
 
 
 def write_dc_csv(path, pairing, resid):
+    """One row per (corner, sample): validity, then per temperature BOTH phases' raw ptat/ctat readings (whatever each
+    phase produced, even for an invalid or incomplete pair), the paired averages and the input-referred residual."""
     cols = []
     for t in m.TEMPS:
         g = m.tagT(t)
-        cols += [f"ptat_avg_{g}", f"ctat_avg_{g}", f"resid_in_mV_{g}"]
+        cols += [f"a_ptat_{g}", f"a_ctat_{g}", f"b_ptat_{g}", f"b_ctat_{g}", f"ptat_avg_{g}", f"ctat_avg_{g}", f"resid_in_mV_{g}"]
     lines = ["corner,sample,valid,reason," + ",".join(cols)]
+
+    def num(v, k):
+        x = (v or {}).get(k)
+        return "" if x is None else f"{x:.7g}"
     for key, cs in sorted(pairing.items()):
         r = resid.get(key) or {}
         inv = {i["sample"]: ";".join(f"phase {p}: {'; '.join(w)}" for p, w in i["reasons"].items()) for i in cs["invalid"]}
         sids = sorted(set(cs["pairs"]) | set(cs["incomplete"]) | set(inv), key=lambda s: (s is None, s))
         for smp in sids:
             v = cs["pairs"].get(smp)
+            raw = cs["raw"].get(smp) or {}
             if smp in cs["incomplete"]:
                 ok, why = 0, "incomplete pair (other phase missing)"
             elif smp in inv:
@@ -639,11 +893,10 @@ def write_dc_csv(path, pairing, resid):
             row = [f"{key[0]}_{key[1]:.2f}V", str(smp), str(ok), why.replace(",", ";")]
             for t in m.TEMPS:
                 g = m.tagT(t)
-                if v:
-                    rv = r.get(t, {}).get(smp)
-                    row += [f"{v[f'ptat_{g}']:.7g}", f"{v[f'ctat_{g}']:.7g}", "" if rv is None else f"{rv:.6g}"]
-                else:
-                    row += ["", "", ""]
+                rv = r.get(t, {}).get(smp)
+                row += [num(raw.get("a"), f"ptat_{g}"), num(raw.get("a"), f"ctat_{g}"),
+                        num(raw.get("b"), f"ptat_{g}"), num(raw.get("b"), f"ctat_{g}"),
+                        num(v, f"ptat_{g}"), num(v, f"ctat_{g}"), "" if rv is None else f"{rv:.6g}"]
             lines.append(",".join(row))
     path.write_text("\n".join(lines) + "\n")
 
