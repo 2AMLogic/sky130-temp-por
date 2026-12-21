@@ -973,19 +973,24 @@ def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src:
         if was["deck_sha256"] != now["deck_sha256"]:
             raise SystemExit(f"--reuse: the deck submitted for `{cid}` does not hash as the one record {pid} froze; "
                              "refusing to reuse grades beside a different circuit")
-        rel = f"sim/supply-ramp-top/netlist-snapshots/{pid}/{cid}.request.json"
-        blob = cr.committed_blob(rel)
-        if blob is None:
-            raise SystemExit(f"--reuse: {rel} is not committed at HEAD; the re-graded request cannot be compared with the predecessor's")
-        was_req = json.loads(blob)
-        was_req.get("batch", {}).pop("capacity_wait_s", None)
-        delta = request_delta(requests[cid], was_req)
-        if set(delta) - {EXPORT_KEY}:
-            raise SystemExit(f"--reuse: the request submitted for `{cid}` differs from record {pid}'s by more than the waveform export: "
-                             f"{sorted(delta)}; refusing to claim the same frozen inputs")
         mine = next((c for c in run_cases or [] if c["id"] == cid), None)
+        # a case with no submission attempt sent no request: ``requests[cid]`` was rebuilt, not sent, so nothing is compared
+        submitted = not (mine and str(mine.get("outcome")).startswith(sim_common.NOT_SUBMITTED))
+        delta = None
+        if submitted:
+            rel = f"sim/supply-ramp-top/netlist-snapshots/{pid}/{cid}.request.json"
+            blob = cr.committed_blob(rel)
+            if blob is None:
+                raise SystemExit(f"--reuse: {rel} is not committed at HEAD; the re-graded request cannot be compared with the predecessor's")
+            was_req = json.loads(blob)
+            was_req.get("batch", {}).pop("capacity_wait_s", None)
+            delta = request_delta(requests[cid], was_req)
+            if set(delta) - {EXPORT_KEY}:
+                raise SystemExit(f"--reuse: the request submitted for `{cid}` differs from record {pid}'s by more than the waveform export: "
+                                 f"{sorted(delta)}; refusing to claim the same frozen inputs")
         regraded.append({"id": cid, "original_job_id": by_id[cid].get("job_id"), "original_outcome": by_id[cid].get("outcome"),
                          # a completed grade is one the checker produced; a failed or unsubmitted case is not a re-grade
+                         "submitted": submitted,
                          "graded": bool(mine.get("check") and "resetn" in mine["check"]) if mine else True,
                          "outcome": mine.get("outcome") if mine else None,
                          "deck_sha256": now["deck_sha256"], "deck_identical_to_predecessor": True, "request_delta": delta})
@@ -1082,6 +1087,22 @@ def load_case(case, run_dir, man, corners_dir, write):
     return rec
 
 
+def n_submitted(cf: dict) -> int:
+    """Re-graded cases this run actually sent (an unsubmitted one has no request to compare)."""
+    return sum(r.get("submitted", True) for r in cf["regraded"])
+
+
+def n_graded(cf: dict) -> int:
+    return sum(r.get("graded", True) for r in cf["regraded"])
+
+
+def reused_graded_ids(rec: dict) -> list[str]:
+    """The inherited cases that carry a completed checker result (the others are carried as published, ungraded)."""
+    cf = rec["reuse"]
+    by_id = {c["id"]: c for c in rec["cases"]}
+    return [i for i in cf["cases"] if by_id[i].get("check") and "resetn" in by_id[i]["check"]]
+
+
 def deck_scope(rec: dict) -> str:
     """Which of the record's cases this run itself prepared a deck for, for the deck-match bullet.
 
@@ -1092,7 +1113,7 @@ def deck_scope(rec: dict) -> str:
     cf = rec.get("reuse")
     n = len(rec["cases"])
     if cf:
-        return (f"of the {len(cf['regraded'])} case(s) this run re-{'graded' if all(r.get('graded', True) for r in cf['regraded']) else 'submitted (' + str(sum(r.get('graded', True) for r in cf['regraded'])) + ' completed a grade)'} -- the other {len(cf['cases'])} of the {n} case(s) "
+        return (f"of the {len(cf['regraded'])} case(s) this run re-{'graded' if all(r.get('graded', True) for r in cf['regraded']) else 'submitted (' + str(n_submitted(cf)) + ' sent, ' + str(n_graded(cf)) + ' completed a grade)'} -- the other {len(cf['cases'])} of the {n} case(s) "
                 f"this record covers are reused from `{cf['record']}`, whose own record states its decks' provenance")
     return f"of {n} cases this run declared{'' if rec['archived_netlist'].get('planned_cases', n) == n else ' -- the manifest plans ' + str(rec['archived_netlist']['planned_cases']) + ', the rest were not part of this run'}"
 
@@ -1119,13 +1140,15 @@ def reused_grades_lines(rec: dict) -> list[str]:
     if not cf:
         return []
     regraded = [r["id"] for r in cf["regraded"]]
-    deltas = sorted({k for r in cf["regraded"] for k in r["request_delta"]})
+    deltas = sorted({k for r in cf["regraded"] for k in (r["request_delta"] or {})})
+    graded = len(reused_graded_ids(rec))
     return [
-        f"- **Grades reused**: {len(cf['cases'])} of the {len(rec['cases'])} case(s) are the published grades of record `{cf['record']}` "
-        f"(run `{cf['run_id']}`, git `{(cf.get('git') or {}).get('sha')}`; evidence bytes in its artifact manifest `{cf['artifact_manifest']}`), "
-        f"copied verbatim with their job ids, worker PDK stamps and traces; the other {len(regraded)} case(s) ({', '.join(f'`{i}`' for i in regraded)}) "
-        f"were re-submitted by this run ({sum(r.get('graded', True) for r in cf['regraded'])} completed a grade) on decks sha256-identical to that record's (original job(s) "
-        f"{', '.join(f'`{r['original_job_id']}`' for r in cf['regraded'])}), their requests differing from its archived ones only in "
+        f"- **Grades reused**: {len(cf['cases'])} of the {len(rec['cases'])} case(s) are carried from record `{cf['record']}` "
+        f"({graded} with a published grade, {len(cf['cases']) - graded} without a completed checker result; "
+        f"run `{cf['run_id']}`, git `{(cf.get('git') or {}).get('sha')}`; evidence bytes in its artifact manifest `{cf['artifact_manifest']}`), "
+        f"copied verbatim with their job ids and worker PDK stamps; the other {len(regraded)} case(s) ({', '.join(f'`{i}`' for i in regraded)}) "
+        f"were targeted by this run ({n_submitted(cf)} submitted, {n_graded(cf)} completed a grade) on decks sha256-identical to that record's (original job(s) "
+        f"{', '.join(f'`{r['original_job_id']}`' for r in cf['regraded'])}), the requests sent differing from its archived ones only in "
         f"{', '.join(f'`{k}`' for k in deltas) or 'nothing'}. The per-point verdicts and the event ordering below are recomputed over all "
         f"{len(rec['cases'])} case(s) by the unchanged rules.",
     ]
@@ -1170,18 +1193,22 @@ def grade_provenance_lines(rec: dict) -> list[str]:
     if not cf:
         return []
     by_id = {c["id"]: c for c in rec["cases"]}
+    done = reused_graded_ids(rec)
     L = ["## Grade provenance (this run's re-grades beside the record it reuses)", "",
-         f"- **This run** (`{rec['run_id']}`, git `{rec['git']['sha']}`) re-graded {sum(r.get('graded', True) for r in cf['regraded'])} of the {len(cf['regraded'])} case(s) it re-submitted:"]
+         f"- **This run** (`{rec['run_id']}`, git `{rec['git']['sha']}`) re-graded {n_graded(cf)} of the {len(cf['regraded'])} case(s) it targeted ({n_submitted(cf)} submitted):"]
     for r in cf["regraded"]:
         c = by_id[r["id"]]
         delta = "; ".join(f"`{k}`: {_delta_value(k, was)} -> {_delta_value(k, now)}"
-                          for k, (was, now) in sorted(r["request_delta"].items())) or "identical"
+                          for k, (was, now) in sorted((r["request_delta"] or {}).items())) or "identical"
+        if r["request_delta"] is None:
+            delta = "unavailable (no request was sent)"
         L.append(f"  - `{r['id']}`: {'' if r.get('graded', True) else 'NOT GRADED (' + str(r.get('outcome')) + '); '}job `{c.get('job_id')}` ({c.get('state')}), deck sha256 `{r['deck_sha256'][:16]}`... identical to the one "
                  f"`{cf['record']}` froze for it; original job `{r['original_job_id']}` ({r['original_outcome']}); "
                  f"request vs that record's archived one: {delta}")
     L += [f"- **Reused verbatim** from `{cf['record']}` (run `{cf['run_id']}`, git `{(cf.get('git') or {}).get('sha')}`): "
-          f"{len(cf['cases'])} case(s), {', '.join(f'`{i}`' for i in cf['cases'])}; their `.klt-report.json`, `.log` and `.trace.csv.gz` "
-          f"are that record's evidence bytes, under its artifact manifest `{cf['artifact_manifest']}`.", ""]
+          f"{len(cf['cases'])} case(s), {', '.join(f'`{i}`' for i in cf['cases'])}. Of these, {len(done)} carry a completed grade"
+          + (f" ({', '.join(f'`{i}`' for i in done)}), whose `.klt-report.json`, `.log` and `.trace.csv.gz` are that record's evidence bytes" if done else "")
+          + f", under its artifact manifest `{cf['artifact_manifest']}`; the other {len(cf['cases']) - len(done)} have no checker result and carry only the evidence that manifest holds for them.", ""]
     return L
 
 
@@ -1205,7 +1232,12 @@ def render_md(rec):
     reused = set(cf["cases"]) if cf else None
     # a record that reuses another's grades marks each row with who graded it; a plain record keeps its table
     by = (" graded by |", "---|") if cf else ("", "")
-    who = (lambda r: f" {'reused from `' + cf['record'] + '`' if r['id'] in reused else 'this run'} |") if cf else (lambda r: "")
+    def _by(r):
+        if r["id"] in reused:
+            return "reused from `" + cf["record"] + "`"
+        g = next((x for x in cf["regraded"] if x["id"] == r["id"]), {})
+        return "this run" if g.get("graded", True) else ("this run (not submitted)" if not g.get("submitted", True) else "this run (not graded)")
+    who = (lambda r: f" {_by(r)} |") if cf else (lambda r: "")
     L = [f"# Record {rec['record_id']}", "",
          f"- **Record ID**: {rec['record_id']}",
          f"- **Experiment**: `supply-ramp-top` -- re-assertion diagnosis (issue #142); cites source record `{rec['cites']}`",
@@ -1448,10 +1480,10 @@ def cmd_record(args) -> int:
     (rec_dir / f"{record_id}.md").write_text(render_md(record))
     print(f"record {record_id}")
     if cf:
-        print(f"  grades reused from {cf['record']}: {len(cf['cases'])} case(s); re-graded here: {', '.join(r['id'] for r in cf['regraded'] if r.get('graded', True)) or 'none'}")
+        print(f"  cases carried from {cf['record']}: {len(cf['cases'])} ({len(reused_graded_ids({'reuse': cf, 'cases': cases}))} with a completed grade); submitted here: {n_submitted(cf)}; re-graded here: {', '.join(r['id'] for r in cf['regraded'] if r.get('graded', True)) or 'none'}")
         for r in cf["regraded"]:
             if not r.get("graded", True):
-                print(f"  re-submitted but NOT graded: {r['id']} ({r['outcome']})")
+                print(f"  {'re-submitted' if r.get('submitted', True) else 'never submitted'} but NOT graded: {r['id']} ({r['outcome']})")
     for k, v in verdicts.items():
         print(f"  {k}: {v['verdict']} -- {v['basis']}")
     return 0

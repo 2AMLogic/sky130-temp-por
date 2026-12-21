@@ -573,7 +573,7 @@ class RecordFrozenDeckTest(unittest.TestCase):
         self.assertIn("| case | role | point | rate (V/s) | variant | outcome | job id | state | graded by |", md)
         self.assertEqual(md.count("reused from `pred-record` |"), 11)
         self.assertEqual(md.count("| this run |"), 2)
-        self.assertIn("- **Grades reused**: 11 of the 13 case(s) are the published grades of record `pred-record`", md)
+        self.assertIn("- **Grades reused**: 11 of the 13 case(s) are carried from record `pred-record` (9 with a published grade, 2 without a completed checker result;", md)
         self.assertIn("of the 2 case(s) this run re-graded -- the other 11 of the 13 case(s) this record covers are reused from `pred-record`", md)
         self.assertIn("## Grade provenance (this run's re-grades beside the record it reuses)", md)
         self.assertIn("- **Waveform export**: `options.waveform_vectors` limited the waveform of 2 of the 13 case(s)", md)
@@ -581,7 +581,8 @@ class RecordFrozenDeckTest(unittest.TestCase):
         self.assertIn("original job `klt-sim-old0` (ERROR (no waveform retrieved))", md)
         self.assertIn("request vs that record's archived one: `options.waveform_vectors`: absent -> 30 vectors", md)
         self.assertIn("- **Reused verbatim** from `pred-record`", md)
-        self.assertIn("their `.klt-report.json`, `.log` and `.trace.csv.gz` are that record's evidence bytes", md)
+        self.assertIn("Of these, 9 carry a completed grade", md)
+        self.assertIn("the other 2 have no checker result and carry only the evidence that manifest holds for them", md)
         self.assertIn("reused_artifact_manifest: `manifests/artifacts/supply-ramp-top-pred.manifest.json`", md)
         # the two cases PR #723 could not grade are reused as ungraded and stay disclosed
         lost = [c["id"] for c in rec["cases"] if not rd.classify(c.get("check")).get("usable")]
@@ -1274,6 +1275,26 @@ class ReusePlanTest(unittest.TestCase):
             plan, _ = rd.reuse_plan(self.pred, self.meta, self.planned, self.requests, self.src, self.snap, None, run_cases)
         self.assertEqual([r["graded"] for r in plan["regraded"]], [True, False])
         self.assertEqual(plan["regraded"][1]["outcome"], rd.sim_common.NOT_SUBMITTED)
+        # no request was sent for the unsubmitted case, so none is compared and it is not a submission
+        self.assertEqual([r["submitted"] for r in plan["regraded"]], [True, False])
+        self.assertIsNone(plan["regraded"][1]["request_delta"])
+        self.assertEqual((rd.n_submitted(plan), rd.n_graded(plan)), (1, 1))
+
+    def test_an_unsubmitted_case_renders_no_request_comparison_and_is_not_counted_submitted(self):
+        """Review of #743: the sent-request comparison is unavailable for a case that never sent one."""
+        cf = {"record": "pred", "run_id": "r", "git": {"sha": "abc"}, "artifact_manifest": "m.json", "cases": ["c"],
+              "regraded": [{"id": "a", "graded": True, "submitted": True, "request_delta": {}, "deck_sha256": "d" * 64,
+                            "original_job_id": "j0", "original_outcome": "x", "outcome": "PASS"},
+                           {"id": "b", "graded": False, "submitted": False, "request_delta": None, "deck_sha256": "e" * 64,
+                            "original_job_id": "j1", "original_outcome": "x", "outcome": rd.sim_common.NOT_SUBMITTED}]}
+        rec = {"reuse": cf, "run_id": "r2", "git": {"sha": "def"},
+               "cases": [{"id": "a", "job_id": "n0", "state": "done"}, {"id": "b", "job_id": None, "state": None},
+                         {"id": "c", "check": None}]}
+        md = "\n".join(rd.grade_provenance_lines(rec))
+        self.assertIn("re-graded 1 of the 2 case(s) it targeted (1 submitted)", md)
+        self.assertIn("request vs that record's archived one: unavailable (no request was sent)", md)
+        self.assertIn("Of these, 0 carry a completed grade", md)
+        self.assertIn("(1 submitted, 1 completed a grade)", "\n".join(rd.reused_grades_lines(rec)))
 
     def test_an_identical_request_is_reused_too(self):
         self.requests = {i: {"options": {}, "batch": {}} for i in self.run_ids}
