@@ -52,12 +52,13 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 for _d in ("sim/brownout-top", "sim/glitch-top", "sim/supply-ramp-top", "sim/iq-top",
            "sim/temp-core-startup-solver", "sim/temp-core-accuracy-mc", "sim/temp-core-pad-load",
-           "sim/por-comparator-thresholds", "sim/bin"):
+           "sim/por-comparator-thresholds", "sim/temp-core-chop-offset", "sim/bin"):
     sys.path.insert(0, str(REPO_ROOT / _d))
 
 import sim_common  # noqa: E402
 import run_accuracy_mc as ram  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
+import run_chop_offset as rco  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
 import run_glitch_solver as rgs  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
@@ -208,6 +209,18 @@ def _accuracy_mc(run_dir: Path, pin: dict, **kw) -> dict:
     return {k: prov[k] for k in FLEET_KEYS}
 
 
+def _chop_offset(run_dir: Path, pin: dict, **kw) -> dict:
+    """Driven at its own seam: the runner's `observed_provenance()` call, which it makes
+    through `rco.m` (run_accuracy_mc) over its flat `{phase/term: ent}` map -- it has no
+    fleet-PDK walk of its own, so the delegation itself is what is pinned here."""
+    rep = stub_report([], **kw)
+    ents = {f"{ph}/{t}": {"report": rep, "jobs": {"all": rep["environment"]["remote"]},
+                          "engines": {"all": "47"}, "missing_procs": []}
+            for ph in rco.PHASES[:1] for t in rco.TERMS[:1]}
+    prov = rco.m.observed_provenance(ents, pin)
+    return {k: prov[k] for k in FLEET_KEYS}
+
+
 def _pad_load(run_dir: Path, pin: dict, **kw) -> dict:
     """Driven at its own seam: `observed_provenance()` over the run's one klt report."""
     prov = rpl.observed_provenance(stub_report([], **kw), pin)
@@ -259,6 +272,7 @@ RUNNERS = {
     "temp-core-startup-solver/run_solver_sweep.py": _solver,
     "temp-core-accuracy-mc/run_accuracy_mc.py": _accuracy_mc,
     "temp-core-pad-load/run_pad_load.py": _pad_load,
+    "temp-core-chop-offset/run_chop_offset.py": _chop_offset,
     "por-comparator-thresholds/run_thresholds_campaign.py": _thresholds_mc,
 }
 
@@ -548,12 +562,24 @@ class SourceGuardTest(unittest.TestCase):
         self.assertEqual(set(RUNNERS) - recording, set(),
                          "RUNNERS names a runner that no longer records a fleet PDK")
 
+    # Runners that record no fleet PDK walk of their own: they call another runner's
+    # `observed_provenance()`, which owns the `fleet_pdk_fields` call.
+    DELEGATES = {"temp-core-chop-offset/run_chop_offset.py":
+                 ("m.observed_provenance(", "temp-core-accuracy-mc/run_accuracy_mc.py")}
+
     def test_the_record_side_goes_through_the_shared_fields_helper(self):
-        for rel, src in self.runners().items():
+        runners = self.runners()
+        for rel, src in runners.items():
             if rel not in RUNNERS:
                 continue
             with self.subTest(rel):
-                self.assertIn("sim_common.fleet_pdk_fields(", src)
+                if rel in self.DELEGATES:
+                    call, owner = self.DELEGATES[rel]
+                    self.assertIn(call, src)
+                    self.assertIn("import run_accuracy_mc as m", src)
+                    self.assertIn("sim_common.fleet_pdk_fields(", runners[owner])
+                else:
+                    self.assertIn("sim_common.fleet_pdk_fields(", src)
 
     # Issue #368's sibling of the two guards above.  The sentence between
     # `fleet_pdk_clause()` and `PIN_COMMIT_LIMIT` -- coverage count, the pointer to

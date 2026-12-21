@@ -197,6 +197,7 @@ DRIVER_ARGV: dict[str, list[list[str]]] = {
     "run_release_delay_diagnosis.py": _STAGES,
     "run_solver_sweep.py": _STAGES,
     "run_accuracy_mc.py": _STAGES + [["compare", "--run-id", "selftest-none"]],
+    "run_chop_offset.py": _STAGES,
     # single-command runners: one invocation does run + record
     "run_early_assert.py": [[]],
     "run_op_branch.py": [[]],

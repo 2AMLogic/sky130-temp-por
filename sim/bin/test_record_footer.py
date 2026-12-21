@@ -62,11 +62,12 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 for _d in ("sim/bias-core-op-branch", "sim/brownout-top", "sim/glitch-top", "sim/iq-top",
            "sim/pnp-mismatch", "sim/por-bias-ok-early-assert", "sim/por-comparator-thresholds",
-           "sim/supply-ramp-top", "sim/temp-core-pad-load", "sim/bin"):
+           "sim/supply-ramp-top", "sim/temp-core-chop-offset", "sim/temp-core-pad-load", "sim/bin"):
     sys.path.insert(0, str(REPO_ROOT / _d))
 
 import sim_common  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
+import run_chop_offset as rco  # noqa: E402
 import run_early_assert as rea  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
 import run_glitch_solver as rgs  # noqa: E402
@@ -92,6 +93,7 @@ RENDERERS = {
     "sim/bin/corner-run.py": cr.render_record,
     "sim/bias-core-op-branch/run_op_branch.py": rob.render_record,
     "sim/brownout-top/run_brownout_campaign.py": rb.render_md,
+    "sim/temp-core-chop-offset/run_chop_offset.py": rco.render_md,
     "sim/glitch-top/run_glitch_campaign.py": rg.render_md,
     "sim/glitch-top/run_glitch_solver.py": rgs.render_md,
     "sim/iq-top/run_iq_campaign.py": riq.render_md,
@@ -204,6 +206,11 @@ FIXTURE_SEEDS: dict[str, str] = {
     # the corpus; the `full` grid's `.json` twin seeds the fixture doc.
     "sim/por-bias-ok-early-assert/run_early_assert.py":
         "sim/por-bias-ok-early-assert/records/20261123-220630-e2525b25-full.md",
+    # The one committed `.md` record was written before this runner rendered its trailer
+    # through the shared helper (no `Written by` line), so none is in the corpus; its
+    # `.json` twin seeds the fixture doc.
+    "sim/temp-core-chop-offset/run_chop_offset.py":
+        "sim/temp-core-chop-offset/records/20261121-111224-58a328f9.md",
 }
 
 
@@ -221,7 +228,7 @@ def fixture_doc(seed: str) -> dict:
         "artifact_manifest": f"sim/{experiment}/corners/{record_id}/batch/manifest.json",
         "artifact_summary": f"sim/{experiment}/corners/{record_id}/batch/summary.md",
     }
-    return {**doc, "links": {**fixture_links, **doc["links"]}}
+    return {"supersedes": None, **doc, "links": {**fixture_links, **doc["links"]}}
 
 # The only bullets a call site may add to the trailer, both genuinely per-record:
 # `sim/glitch-top`'s "no bytes were stored because nothing was graded", and
@@ -412,7 +419,7 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
 
     def renderer_sources(self) -> dict[str, str]:
         found = {name: path.read_text() for name, path in SOURCES.items()}
-        self.assertEqual(len(found), 14, "the table must name all fourteen renderers")
+        self.assertEqual(len(found), 15, "the table must name all fifteen renderers")
         return found
 
     def runner_scripts(self) -> dict[str, str]:

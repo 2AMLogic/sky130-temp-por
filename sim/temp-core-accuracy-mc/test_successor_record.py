@@ -360,7 +360,7 @@ class RunDeckSourceTest(_Bench):
     def run_cmd(self, **kw):
         ns = argparse.Namespace(**{"run_id": "run1", "resume": False, "term": None, "n": 3, "seed": 20261010, "jobs": 2,
                                     "allow_dirty": False, "variant": "baseline", "wait_for_capacity": 600.0,
-                                    "netlist_snapshot": None, **kw})
+                                    "netlist_snapshot": None, "phase": None, **kw})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = ram.cmd_run(ns)
