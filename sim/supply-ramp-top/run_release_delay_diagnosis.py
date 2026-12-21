@@ -970,22 +970,45 @@ def endpoint_basis_override(res: dict, w: dict, pt: dict) -> None:
     from the trace without its last point; what only the interpolated endpoint adds is kept for audit under ``stop_endpoint`` and
     listed as uncertain.  An earlier confirmed release or violation is in the real samples, so it is preserved by construction."""
     if len(w.get("time") or []) < 4:
-        # Fewer than three real samples cannot be graded at all (the checker needs three), so every failure code, physicality violation and
-        # RESETn count here rests on the interpolated endpoint.  Withhold them; the synthetic grade is kept for audit only.
+        # Fewer than three real samples cannot be graded by the checker, so no failure CODE is derived here.  What the real samples
+        # themselves show is still an observation and is kept: a RESETn release inside a real sample interval the checker resolves, and a
+        # physicality violation at a real sample.  Only what rests on the interpolated endpoint is withheld.
         synth_codes, synth_phys = list(res.get("fail_codes") or []), (res.get("physical") or {}).get("ok")
+        vf = pt["supply_v"]
+        real = {k: v[:-1] for k, v in w.items()}
+        tr = real.get("time") or []
+        v_il, v_ih, v_mid = rc.FRAC_IL * vf, rc.FRAC_IH * vf, rc.FRAC_MID * vf
+        obs_rel = []
+        if "v(resetn)" in real and len(tr) >= 2:
+            for x in rc.schmitt(tr, real["v(resetn)"], v_il, v_ih)[0]:
+                i = bisect.bisect_left(tr, x)
+                if 0 < i < len(tr) and tr[i] - tr[i - 1] <= rc.MAX_DT:  # a crossing inside an unresolved real interval is not an observation
+                    obs_rel.append(x)
+        mid_up = [x for x in rc.crossings(tr, real["v(resetn)"], v_mid, "rise") if obs_rel and x <= obs_rel[0]] if obs_rel else []
+        viol = {}
+        for name in rc.PHYS_NODES:
+            col = real.get(name)
+            bad = [x for tt, x in zip(tr, col or []) if tt > 0 and not (rc.PHYS_LO <= x <= vf + rc.PHYS_HI_MARGIN)]
+            if bad:
+                viol[name] = {"count": len(bad), "min": min(bad), "max": max(bad)}
         res["stop_endpoint"] = {
-            "basis": "fewer than 3 real samples before the interpolated stop endpoint: nothing is graded from the interpolation",
-            "synthetic_fail_codes": synth_codes, "synthetic_physical_ok": synth_phys, "uncertain_fail_codes": sorted(synth_codes),
-            "masked_fail_codes": [], "uncertain_physicality": True, "ungradeable": True, "synthetic_ramp_ok": res.get("ramp_ok"),
+            "basis": "fewer than 3 real samples before the interpolated stop endpoint: no failure code is graded from the interpolation; "
+                     "a release and a physicality violation observed at the real samples are kept",
+            "synthetic_fail_codes": synth_codes, "synthetic_physical_ok": synth_phys,
+            "uncertain_fail_codes": sorted(set(synth_codes) - ({"nonphysical"} if viol else set())),
+            "masked_fail_codes": ["nonphysical"] if viol and "nonphysical" not in synth_codes else [],
+            "uncertain_physicality": not viol, "ungradeable": True, "synthetic_ramp_ok": res.get("ramp_ok"),
             "synthetic_violations_after_t0": (res.get("physical") or {}).get("violations_after_t0"),
             "synthetic_resetn": {k: (res.get("resetn") or {}).get(k) for k in ("n_release", "n_reassert", "n_mid_up", "n_mid_down", "t_release_s")},
-            "counts_basis": "none: too few real samples; a crossing or violation that exists only through the interpolated stop endpoint is not counted",
+            "counts_basis": "real samples only: a release resolved between real samples is counted; a crossing or violation that exists only through the interpolated stop endpoint is not",
         }
-        res["fail_codes"], res["transition_fail_codes"] = [], []
-        res["physical"] = dict(res.get("physical") or {}, ok=True, violations_after_t0={}, violations_at_t0={})
+        res["fail_codes"], res["transition_fail_codes"] = (["nonphysical"] if viol else []), []
+        res["physical"] = dict(res.get("physical") or {}, ok=not viol, violations_after_t0=viol, violations_at_t0={})
         if "resetn" in res:
-            res["resetn"] = dict(res["resetn"], n_release=0, n_reassert=0, n_mid_up=0, n_mid_down=0, t_release_s=None)
-        res["verdict"] = res["transition_verdict"] = "UNRESOLVED"
+            res["resetn"] = dict(res["resetn"], n_release=len(obs_rel), n_reassert=0, n_mid_up=0, n_mid_down=0,
+                                 t_release_s=obs_rel[0] if obs_rel else None, t_release_mid_s=mid_up[0] if mid_up else None)
+        res["verdict"] = "FAIL" if viol else "UNRESOLVED"
+        res["transition_verdict"] = "UNRESOLVED"
         return
     real = rc.analyze({k: v[:-1] for k, v in w.items()}, pt["supply_v"], pt["rate_v_per_s"])
     if "transition_fail_codes" not in real:
@@ -1436,6 +1459,11 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         # a waveform from a cell whose identity is unverified, or whose ramp is not the requested one, is raw evidence only, never a comparison input
         return c.get("_wave") if c and not c.get("identity_problems") and not c.get("coverage_problems") and ramp_ok(c) else None
 
+    def mid_ok_of(c):
+        """False when the checker's first midpoint rise is not the one that belongs to the confirmed release (a runt pulse supplied it);
+        None = not evaluated (archived record) or no release.  Only False withholds the delay from reproduction and range claims."""
+        return (((c or {}).get("check") or {}).get("resetn") or {}).get("mid_belongs_to_release")
+
     def unverified(*cs):
         return sorted({p for c in cs if c for p in (c.get("identity_problems") or [])})
 
@@ -1524,6 +1552,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                        "release_delay_s": None if bad or nostart or noramp else ck.get("release_delay_s"),
                        "t_release_s": None if bad or nostart or noramp or not released(c) else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
                        "coverage_problems": (c or {}).get("coverage_problems") or [],
+                       "release_midpoint_confirmed": mid_ok_of(c),
                        "resolved": bool(ck.get("resolution_ok")) and bool(ck.get("ramp_ok")),
                        # tri-state: True = confirmed crossing; False = zero crossings over a fully covered window; None = zero observed, window not covered
                        "released": True if released(c) else (None if (c or {}).get("release_window_unknown") else False),
@@ -1532,16 +1561,18 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                        "n_samples": ck.get("n_samples"), "isup_end_a": (ck.get("physical") or {}).get("isup_end_a"),
                        "violations": sorted((ck.get("physical") or {}).get("violations_after_t0") or {}),
                        "runtime_s": (c or {}).get("runtime_s"), "outcome": (c or {}).get("outcome")}
-        xs = [r["release_delay_s"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None]
+        def has_delay(r):  # a delay supports a range only when its midpoint belongs to the confirmed release; the raw delay stays in the row
+            return bool(r["measured"] and r["released"] and r["release_delay_s"] is not None and r["release_midpoint_confirmed"] is not False)
+        xs = [r["release_delay_s"] for r in rows.values() if has_delay(r)]
         for r in rows.values():
             r["engine_build_sha256"] = build_sha(by.get(r["case"]))
         shas = [r["engine_build_sha256"] for r in rows.values() if r["measured"]]
         sol[eng] = {"engine_build_sha256": sorted({h for h in shas if h}),
                     "same_build": False if len({h for h in shas if h}) > 1 else None if not shas or not all(shas) else True,  # True = one executable ran every graded variant; False = recorded hashes show the executable changed across variants (even if another is unrecorded); None = not established
-                    "delay_engine_build_sha256": sorted({r["engine_build_sha256"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None and r["engine_build_sha256"]}),
-                    "delay_n": sum(1 for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None),
+                    "delay_engine_build_sha256": sorted({r["engine_build_sha256"] for r in rows.values() if has_delay(r) and r["engine_build_sha256"]}),
+                    "delay_n": sum(1 for r in rows.values() if has_delay(r)),
                     "delay_same_build": (lambda ds: False if len({h for h in ds if h}) > 1 else None if not ds or not all(ds) else True)(
-                        [r["engine_build_sha256"] for r in rows.values() if r["measured"] and r["released"] and r["release_delay_s"] is not None]),  # same question, asked only of the rows that supplied the delay range
+                        [r["engine_build_sha256"] for r in rows.values() if has_delay(r)]),  # same question, asked only of the rows that supplied the delay range
                     "variants": rows, "n_graded": sum(1 for r in rows.values() if r["measured"]),
                     "n_no_release": sum(1 for r in rows.values() if r["measured"] and r["released"] is False),
                     "n_release_unknown": sum(1 for r in rows.values() if r["measured"] and r["released"] is None),
@@ -1556,6 +1587,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         ck = c.get("check") or {}
         rs = ck.get("resetn") or {}
         if (not c.get("identity_problems") and not c.get("coverage_problems") and ck.get("release_delay_s") is not None and (ck.get("physical") or {}).get("ok") and ck.get("resolution_ok") and ck.get("ramp_ok")
+                and rs.get("mid_belongs_to_release") is not False
                 and ck.get("transition_verdict") == "PASS"  # a runt pulse or other transition failure keeps its raw midpoint delay for audit but never bounds the physical range
                 and rs.get("n_release") == 1 and not rs.get("n_reassert")):
             good.append({"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"],
@@ -1575,6 +1607,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                               "successor_over_mean": mult(succ["release_delay_s"], sum(xs) / len(xs)) if xs else None}
     # every confirmed release counts, delay or not; only a numeric delay can reproduce a record (within() is False for None)
     every = [{"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"], "release_delay_s": c["check"].get("release_delay_s"),
+              "release_midpoint_confirmed": mid_ok_of(c),
               "t_release_s": (c["check"].get("resetn") or {}).get("t_release_s"),
               "physical": solver_physical(c["check"], c)} for c in cases
              if c.get("check") and not c.get("identity_problems") and usable(c) and released(c)]
@@ -1587,7 +1620,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                                  and c["id"] not in {g["case"] for g in good}],
         "physical_qualified": [g["case"] for g in good],
         "partial_coverage": {c["id"]: c["coverage_problems"] for c in meas if c.get("coverage_problems")}}
-    out["who_reproduces"] = {name: [e for e in every if within(e["release_delay_s"], r["release_delay_s"], tol)]
+    out["who_reproduces"] = {name: [e for e in every if e["release_midpoint_confirmed"] is not False and within(e["release_delay_s"], r["release_delay_s"], tol)]
                              for name, r in (("predecessor", pred), ("successor", succ))}
     out["who_reproduces"]["n_released_runs"] = len(every)
     out["solver_ratio_ng47_over_ng46"] = {

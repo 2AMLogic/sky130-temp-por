@@ -225,6 +225,22 @@ class AttributionTest(unittest.TestCase):
         late = {**full, "time": [1e-3, 8e-3, tstop]}
         self.assertTrue(rd.startup_missing(late, tstop, tstart, tstep))
 
+    def test_an_unconfirmed_midpoint_is_not_credited_in_the_all_role_list_or_the_solver_range(self):
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        cases = cases_from(self.man, delays, ids)
+        target = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        target["check"].setdefault("resetn", {})["mid_belongs_to_release"] = False
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        self.assertFalse(cmp["reproduce"]["new__ng47"]["matches_successor"])
+        self.assertNotIn(target["id"], [e["case"] for e in cmp["who_reproduces"]["successor"]])
+        row = cmp["solver"]["ng47"]["variants"]["base"]
+        self.assertEqual(row["raw_release_delay_s"], SUCC)  # raw timing stays for audit
+        self.assertIs(row["release_midpoint_confirmed"], False)
+        sol = cmp["solver"]["ng47"]
+        self.assertEqual(sol["n_with_delay"], sum(1 for r in sol["variants"].values() if r["release_midpoint_confirmed"] is not False and r["measured"] and r["released"] and r["release_delay_s"] is not None))
+        self.assertNotIn(target["id"], [g["case"] for g in cmp["physical_branch"]["runs"]])
+
     def test_a_trace_missing_the_first_release_keeps_its_delay_but_cannot_reproduce_a_record(self):
         delays = self.engine_following()
         ids = {c["id"]: True for c in rd.build_matrix(self.man)}
@@ -2322,7 +2338,7 @@ class PublishedOutcomeTest(unittest.TestCase):
         self.assertTrue(rd.phys_partial(rec))
         self.assertIsNone(rd.solver_physical(rec["check"], rec))
 
-    def sparse_stop_case(self, ctat_after, vdd_after=3.3):
+    def sparse_stop_case(self, ctat_after, vdd_after=3.3, rst_real=0.0, ctat_real=0.0):
         """Two real samples (0 and 3 us) then one sample 100 us past the stop: the interpolated endpoint is a third point."""
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         pt = rd.block(man)["point"]
@@ -2339,8 +2355,25 @@ class PublishedOutcomeTest(unittest.TestCase):
                 w[k].append(w[k][-1])
         w["v(ctat)"][-1] = ctat_after
         w["v(vdd)"][-1] = vdd_after
+        w["time"][1] = 6e-6
+        w["v(resetn)"][1] = rst_real
+        w["v(ctat)"][1] = ctat_real
         rec, _ = self.case_for(w)
         return rec
+
+    def test_real_sample_observations_survive_the_sparse_stop_override(self):
+        for ctat_real, ctat_after in ((4.3, 4.3), (0.0, 4.3)):
+            rec = self.sparse_stop_case(ctat_after, rst_real=3.0, ctat_real=ctat_real)
+            ck = rec["check"]
+            self.assertEqual(ck["resetn"]["n_release"], 1)
+            self.assertAlmostEqual(ck["resetn"]["t_release_s"], 6e-6 * 2.64 / 3.0, places=12)
+            self.assertTrue(rd.released(rec))
+            if ctat_real > 3.8:
+                self.assertIn("v(ctat)", ck["physical"]["violations_after_t0"])
+                self.assertFalse(ck["physical"]["ok"])
+            else:
+                self.assertEqual(ck["physical"]["violations_after_t0"], {})
+                self.assertTrue(ck["stop_endpoint"]["uncertain_physicality"])
 
     def test_too_few_real_samples_leave_the_interpolated_endpoint_ungraded(self):
         a, b = self.sparse_stop_case(0.5), self.sparse_stop_case(4.3)
