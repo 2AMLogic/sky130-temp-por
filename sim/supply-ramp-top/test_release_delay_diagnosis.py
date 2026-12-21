@@ -20,8 +20,8 @@ import run_release_delay_diagnosis as rd  # noqa: E402
 PRED, SUCC = 0.003741605192464135, 0.004697676886760329
 
 
-def check(delay, physical=False, resolved=True, n_release=1, n_reassert=0):
-    return {"release_delay_s": delay, "resolution_ok": resolved, "ramp_ok": resolved, "n_samples": 3000,
+def check(delay, physical=False, resolved=True, n_release=1, n_reassert=0, transition_verdict=None):
+    return {"release_delay_s": delay, "resolution_ok": resolved, "transition_verdict": transition_verdict or ("PASS" if resolved else "UNRESOLVED"), "ramp_ok": resolved, "n_samples": 3000,
             "resetn": {"t_release_s": delay + 34e-6, "n_release": n_release, "n_reassert": n_reassert},
             "por_raw": {"t_rise_mid_s": 40e-6, "n_rise": 2, "n_fall": 1},
             "physical": {"ok": physical, "violations_after_t0": {} if physical else {"v(ptat)": {}}, "isup_end_a": 1e-5}}
@@ -167,6 +167,26 @@ class AttributionTest(unittest.TestCase):
         short = {**full, "time": [0.0, 1e-3, 3e-3]}
         self.assertIn("short of the requested", " ".join(rd.coverage_problems(short, 15.00726e-3)))
         self.assertIn("window unknown", " ".join(rd.coverage_problems(full, None)))
+
+    def test_a_runt_pulse_keeps_its_raw_delay_but_does_not_bound_the_physical_branch(self):
+        cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})
+        before = rd.compare(self.man, cases, self.pred, self.succ)["physical_branch"]
+        victim = next(g["case"] for g in before["runs"])
+        c = next(c for c in cases if c["id"] == victim)
+        c["check"]["transition_verdict"] = "FAIL"  # runt_glitch: one Schmitt release, zero reassertions, still not a clean transition
+        c["check"]["transition_fail_codes"] = ["runt_glitch"]
+        after = rd.compare(self.man, cases, self.pred, self.succ)["physical_branch"]
+        self.assertNotIn(victim, [g["case"] for g in after["runs"]])
+        self.assertEqual(after["n"], before["n"] - 1)
+
+    def test_a_stop_endpoint_interpolated_across_a_coarse_interval_is_flagged(self):
+        t = [0.0, 14.9e-3, 15.0e-3, 15.0e-3 + 102.26e-6]
+        w = {"time": t, "v(resetn)": [0.0, 0.0, 2.635, 3.3]}
+        self.assertAlmostEqual(rd.stop_bracket_gap(w, 15.00726e-3), 102.26e-6, places=9)
+        self.assertIsNone(rd.stop_bracket_gap(w, None))
+        self.assertIsNone(rd.stop_bracket_gap(w, 16e-3))  # trace ends inside the window: nothing interpolated
+        fine = {"time": [0.0, 14.99e-3, 15.0e-3, 15.005e-3, 15.01e-3], "v(resetn)": [0.0] * 5}
+        self.assertIsNone(rd.stop_bracket_gap(fine, 15.00726e-3))
 
     def test_partial_coverage_keeps_the_measurement_but_not_the_physical_branch_qualification(self):
         cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})

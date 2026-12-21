@@ -928,6 +928,20 @@ def crop_to_window(w: dict, tstop: float | None) -> tuple[dict, float | None]:
     return out, t[-1]
 
 
+def stop_bracket_gap(w: dict, tstop: float | None) -> float | None:
+    """The width of the ORIGINAL sample interval that crop_to_window interpolates across to reach ``tstop`` when it exceeds the
+    checker's resolution limit (None otherwise, or when nothing is interpolated).  The cropped trace's endpoint is synthetic, so the
+    checker's own largest-gap figure understates the interval that actually supports it; a release resting on that endpoint is not resolved."""
+    t = w.get("time") or []
+    if tstop is None or not t or t[-1] <= tstop:
+        return None
+    n = bisect.bisect_right(t, tstop)
+    if n == 0 or t[n - 1] >= tstop:
+        return None
+    gap = t[n] - t[n - 1]
+    return gap if gap > rc.MAX_DT else None
+
+
 def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | None) -> str | None:
     """Why a zero observed RESETn release count does NOT establish that RESETn never released (None when it does).  Missing time
     can hold the whole release pulse: a trace short of the requested end or late at the start, or any sample gap wider than the
@@ -1077,6 +1091,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         rec["diagnostics"].append({"severity": "error", "code": "waveform_unreadable", "message": s(f"waveform unreadable: {err!r}"[:300])})
         return rec
     tstep, tstop, tstart = requested_window(man)
+    stop_gap = stop_bracket_gap(w, tstop)
     w, rec["trace_end_before_crop_s"] = crop_to_window(w, tstop)  # None = nothing dropped; else the raw trace ran past the requested stop
     if not w.get("time"):  # the whole trace lies past the requested stop: nothing to grade, and the sibling cases must still be recorded
         end = rec["trace_end_before_crop_s"]
@@ -1095,6 +1110,15 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         res["ramp_ok_checker"] = res["ramp_ok"]
         res["ramp_slope_evidenced"] = ramp_slope_evidenced(w, pt["supply_v"], pt["rate_v_per_s"])
         res["ramp_ok"] = bool(res["ramp_ok"]) and res["ramp_slope_evidenced"]
+    if stop_gap is not None and "resolution_ok" in res:  # the endpoint at the stop was interpolated across an under-sampled interval
+        res["resolution_ok_checker"] = res["resolution_ok"]
+        res["resolution_ok"] = False
+        res["stop_bracket_gap_s"] = stop_gap
+        res.setdefault("unresolved_reasons", []).append(f"stop endpoint interpolated across a {stop_gap * 1e6:.6g} us sample interval > {rc.MAX_DT * 1e6:.6g} us")
+        if res.get("verdict") == "PASS":
+            res["verdict"] = "UNRESOLVED"
+        if res.get("transition_verdict") == "PASS":
+            res["transition_verdict"] = "UNRESOLVED"
     rec["check"], rec["outcome"] = res, res["verdict"]
     rec["checker_outcome"] = res["verdict"]  # the checker's own verdict, kept for audit; the published outcome below is derived from the evidence
     rec["n_nodes"] = len(w) - 1
@@ -1440,6 +1464,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
         ck = c.get("check") or {}
         rs = ck.get("resetn") or {}
         if (not c.get("identity_problems") and not c.get("coverage_problems") and ck.get("release_delay_s") is not None and (ck.get("physical") or {}).get("ok") and ck.get("resolution_ok") and ck.get("ramp_ok")
+                and ck.get("transition_verdict") == "PASS"  # a runt pulse or other transition failure keeps its raw midpoint delay for audit but never bounds the physical range
                 and rs.get("n_release") == 1 and not rs.get("n_reassert")):
             good.append({"engine": c["engine"], "variant": c["variant"], "role": c["role"], "case": c["id"],
                          "release_delay_s": ck["release_delay_s"], "t_release_s": rs.get("t_release_s")})
