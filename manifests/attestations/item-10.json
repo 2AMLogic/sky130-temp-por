@@ -17,7 +17,7 @@
         "role": "hygiene",
         "path": ".github/workflows/self-checks.yml",
         "passed": true,
-        "content_hash": "sha256:f315ec20fa34b27542d6a32eb1087413f321a6a985d5ad7f01ce3fa564fc3554"
+        "content_hash": "sha256:e98f7424d3f8ea4d3f7f4e06262158d413dbf49fce358051db7996a81e407890"
       },
       {
         "check": "present",
