@@ -4130,6 +4130,52 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(rec["matrix"]["n_requests_with_report"], 0)
         self.assertEqual(rec["pdk"]["fleet_pdk_jobs"], 0)
 
+    def _collect_reclaimed_with_grade(self):
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._reclaimed_attach()):
+            self._main(["collect", "--run-id", "r1", "--only-job", "control__tt_-40c", "--grade"])
+        self.calls.clear()
+        return fid, self.td / "r1" / "control" / "control__tt_-40c"
+
+    def _assert_reclaimed_pilot_uncovered(self, fid):
+        rec = self._record_superseding("20261010-222529-41bde9f")
+        pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
+        self.assertEqual({p["outcome"] for p in rec["points"] if p["tag"] == "control" and p["id"] in pilot}, {"NOT_COVERED"})
+        self.assertEqual(rec["matrix"]["n_requests_with_report"], 0)
+        self.assertEqual(rec["pdk"]["fleet_pdk_jobs"], 0)
+        return rec
+
+    def test_collect_grade_of_a_reclaimed_job_stops_before_comparison_and_grade_publication(self):
+        """Review of 8fbcb1b4: the accepted launch counts as accepted, is no submit failure, and collection records no grade or store event."""
+        fid, d = self._collect_reclaimed_with_grade()
+        events = [e["event"] for e in rb.ledger_read("r1") if e.get("job") == "control__tt_-40c"]
+        self.assertNotIn("graded", events)
+        self.assertNotIn("grade_stored", events)
+        col = [e for e in rb.ledger_read("r1") if e["event"] == "collected" and e.get("job") == "control__tt_-40c"][-1]
+        self.assertIsNone(col["corners_match"])
+        self.assertIsNone(col["netlist_matches_report"])
+        self.assertFalse((self.td / "r1" / "graded" / "control__tt_-40c" / rb.GRADE_CACHE_NAME).exists())
+        rec = self._assert_reclaimed_pilot_uncovered(fid)
+        self.assertGreaterEqual(rec["matrix"]["n_requests_submitted"], 1)
+        self.assertEqual([f for f in rec.get("submit_failures") or [] if f["job"] == "control__tt_-40c"], [])
+
+    def test_a_legacy_grade_cached_for_a_reclaimed_report_is_not_read_back(self):
+        """Review of 8fbcb1b4: a grade the earlier walker cached for the same report bytes (three ERROR rows) is ignored, in place and once restored."""
+        fid, d = self._collect_reclaimed_with_grade()
+        rp = d / "report.json"
+        cache = self.td / "r1" / "graded" / "control__tt_-40c"
+        cache.mkdir(parents=True, exist_ok=True)
+        pts = [{"id": f"tt_-40c_{v:.2f}v", "tag": "control", "outcome": "ERROR", "reason": "no waveform artifact"} for v in (2.97, 3.30, 3.63)]
+        (cache / rb.GRADE_CACHE_NAME).write_text(json.dumps({"report_sha256": rb.sim_common.file_sha256(rp), "info": {"job": "control__tt_-40c"}, "points": pts}))
+        self.assertIsNone(rb._fresh_grade(self.td / "r1", "control__tt_-40c", d))
+        self._assert_reclaimed_pilot_uncovered(fid)
+
+    def test_the_pilot_reader_excludes_a_reclaimed_jobs_interruption_entries(self):
+        self._collect_reclaimed_with_grade()
+        self.assertEqual(rb.read_pilot_jobs(MAN, self.td / "r1"), {})
+
     def _assert_accepted_but_unreported_pilot_is_outstanding(self, fid):
         pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
         rec = self._record_superseding("20261010-222529-41bde9f")

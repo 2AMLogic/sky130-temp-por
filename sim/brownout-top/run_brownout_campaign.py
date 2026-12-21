@@ -1078,6 +1078,7 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
         except (TypeError, KeyError):
             got = set()
         poll_timeout = sim_common.body_poll_timeout(rep)
+        unrun = poll_timeout or sim_common.body_corners_interrupted(rep)  # klt's own entries per declared corner: no runner result to compare
         # a poll timeout names the last state klt observed, not a disposition: kept as ``observed_state`` and never as ``state``
         state = None if poll_timeout else report_state(rpath, remote)
     sub = sim_common.file_sha256(d / "netlist.spice")
@@ -1088,8 +1089,8 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
                                   "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
                                   # a comparison needs the runner's evidence: a poll timeout carries only the client's polling diagnostics (its "corners" are
                                   # polling entries, and it holds no digest), so both comparisons stay unknown (None), never a False mismatch
-                                  "netlist_matches_report": None if poll_timeout or reported is None else (sub is not None and sub == reported),
-                                  "corners_match": None if poll_timeout or not got else (got == mine), "basis": REPORT_BASIS})
+                                  "netlist_matches_report": None if unrun or reported is None else (sub is not None and sub == reported),
+                                  "corners_match": None if unrun or not got else (got == mine), "basis": REPORT_BASIS})
 
 
 #: How a ``collected`` event learned the job's state: from the report klt attached, or from the fleet's own
@@ -1928,7 +1929,10 @@ def cmd_collect(args) -> int:
             # the record's own walk, now, while the waveforms are here; what it keeps stays in the run's grade cache
             g = grade_job(args.run_id, req, job, run_dir, man)
             if g is None:
-                say(f"[skip]   {name}: " + ("no usable report to grade" if not sim_common.report_usable(d / "report.json") else "already graded for this report"))
+                rp = d / "report.json"
+                say(f"[skip]   {name}: " + ("no usable report to grade" if not sim_common.report_usable(rp) else
+                                           "klt's own interruption entries are the whole report (no runner result): nothing graded or stored" if _client_only_report(rp)
+                                           else "already graded for this report"))
             else:
                 gev = ledger_append(args.run_id, g)
                 graded.append((req, job, gev))
@@ -1957,8 +1961,8 @@ def read_pilot_jobs(man: dict, run_dir: Path) -> dict:
             if not j["pilot"]:
                 continue
             rp = job_dir(run_dir, r, j) / "report.json"
-            if not sim_common.report_usable(rp) or sim_common.report_poll_timeout(rp):
-                continue  # a polling timeout measured nothing: it is the attach's diagnostic, not a job that ran
+            if not sim_common.report_usable(rp) or _client_only_report(rp):
+                continue  # a polling timeout or a reclaimed job's interruption entries measured nothing: klt's diagnostics, not a job that ran
             rep = json.loads(rp.read_text())
             remote = (rep.get("environment") or {}).get("remote") or {}
             out[f"{r['tag']}/{j['job']}"] = {
@@ -2529,10 +2533,25 @@ def grade_cache_dir(run_dir: Path) -> Path:
     return run_dir / "graded"
 
 
+def _client_only_report(rp: Path) -> bool:
+    """A report that holds only klt's own diagnostics, no runner answer: every corner ``batch_poll_timeout`` or every corner ``batch_job_interrupted``.
+
+    Such a report measured nothing.  A grade cached for the same bytes by an earlier driver (which walked it into ERROR rows) is never
+    accepted for it, so a record reads it exactly as the corrected walk does."""
+    try:
+        rep = json.loads(rp.read_text())
+    except (OSError, json.JSONDecodeError):
+        return False
+    return sim_common.body_poll_timeout(rep) or sim_common.body_corners_interrupted(rep)
+
+
 def _fresh_grade(run_dir: Path, label: str, d: Path):
-    """The cached grade of job ``label`` when it is fresh for the report in ``d`` (same sha256); None otherwise."""
+    """The cached grade of job ``label`` when it is fresh for the report in ``d`` (same sha256); None otherwise.
+
+    None as well for a client-only report (``_client_only_report``): a cache written before that was recognised (or restored from the
+    store) is a legacy grade of unrun corners, and the walk, not the cache, decides what such a report covers."""
     p = grade_cache_dir(run_dir) / label / GRADE_CACHE_NAME
-    if not p.is_file() or not sim_common.report_usable(d / "report.json"):
+    if not p.is_file() or not sim_common.report_usable(d / "report.json") or _client_only_report(d / "report.json"):
         return None
     try:
         g = json.loads(p.read_text())
@@ -2563,8 +2582,8 @@ def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> di
     cache is written.  ``record`` reads the cache while it is fresh for the job's report.
     """
     d = job_dir(run_dir, req, job)
-    if not sim_common.report_usable(d / "report.json"):
-        return None
+    if not sim_common.report_usable(d / "report.json") or _client_only_report(d / "report.json"):
+        return None  # nothing a runner answered: nothing to grade, publish or prune
     label = job_label(job)
     cache = grade_cache_dir(run_dir) / label
     if _fresh_grade(run_dir, label, d) is not None:
@@ -2698,7 +2717,9 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
                 # the report goes back to the job directory (the record stages its scrubbed twin itself); the cache holds what the record stages as-is
                 shutil.move(str(p), str(d / name if name == "report.json" else cache / name))
             shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
-            if _fresh_grade(run_dir, label, d) is None:
+            if _client_only_report(d / "report.json"):
+                shutil.rmtree(cache, ignore_errors=True)  # a legacy grade of unrun corners: only the report returns; the walk reads it as NOT_COVERED
+            elif _fresh_grade(run_dir, label, d) is None:
                 raise SystemExit(f"{key}: the report restored from {store['manifest']} is not the one its stored grade is bound to -- refusing")
         fetched.append(key)
     return fetched
@@ -2887,6 +2908,12 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
     return {"info": info, "points": out}
 
 
+def _job_accepted(j: dict) -> bool:
+    """Whether the fleet accepted a launch of this job: its current fleet job id, or an accepted launch in the ledger's history (a reclaimed or
+    abandoned job has no pending id but was accepted all the same)."""
+    return bool(j.get("job_id")) or bool((j.get("launch") or {}).get("n_launches"))
+
+
 def submit_failures(requests: list[dict]) -> list[dict]:
     """Declared jobs that never got a fleet job id and ended in a non-passing outcome.
 
@@ -2896,7 +2923,9 @@ def submit_failures(requests: list[dict]) -> list[dict]:
     out = []
     for q in requests:
         for j in q.get("jobs") or [dict(q, job=None)]:
-            if j.get("job_id") is None and j.get("outcome") and j["outcome"] not in ("ok", "OK", "PASS", "pass"):
+            # an accepted launch that ended (reclaimed) is no failed submission unless a later attempt was refused
+            if j.get("job_id") is None and j.get("outcome") and j["outcome"] not in ("ok", "OK", "PASS", "pass") \
+                    and not (_job_accepted(j) and not (j.get("launch") or {}).get("n_refused")):
                 out.append({"tag": q["tag"], "job": j.get("job"), "reason": j["outcome"]})
     return out
 
@@ -3852,12 +3881,12 @@ def cmd_record(args) -> int:
                      "grade_cache": grade_cache_summary(args.run_id)},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
                    "n_requests": cnt["requests"], "points_per_request": cnt["points_per_request"], "n_points": cnt["points"],
-                   "n_requests_submitted": sum(1 for q in requests if q.get("job_id")),
+                   "n_requests_submitted": sum(1 for q in requests if q.get("job_id") or any(_job_accepted(j) for j in (q.get("jobs") or [q]))),
                    # a usable report is one a runner answered with (it carries the report-derived provenance); an accepted job still pending or poll-timed-out is submitted only
                    "n_requests_with_report": sum(1 for q in requests if any("netlist_matches_report" in j for j in (q.get("jobs") or [q]))),
                    "n_points_graded": n_graded, "n_points_not_covered": cnt["points"] - n_graded,
                    "job_split": meta.get("job_split"), "n_jobs_declared": sum(len(q.get("jobs") or []) for q in requests) or None,
-                   "n_jobs_with_fleet_job": sum(1 for q in requests for j in (q.get("jobs") or []) if j.get("job_id")) if any(q.get("jobs") for q in requests) else None,
+                   "n_jobs_with_fleet_job": sum(1 for q in requests for j in (q.get("jobs") or []) if _job_accepted(j)) if any(q.get("jobs") for q in requests) else None,
                    "n_jobs_timed_out": sum(1 for q in requests for j in (q.get("jobs") or []) if str(j.get("state")) == "timeout") if any(q.get("jobs") for q in requests) else None,
                    "is_subset": n_graded != cnt["points"], "subset_reason": None if n_graded == cnt["points"] else "see NOT_COVERED rows and submit failures"},
         "definitions": {"levels": ph["levels"], "assertion": ph["assertion"], "detectability": ph["detectability"], "baseline": ph["baseline"], "recovery": ph["recovery"],
