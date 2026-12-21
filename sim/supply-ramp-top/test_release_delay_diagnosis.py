@@ -2296,14 +2296,33 @@ class PublishedOutcomeTest(unittest.TestCase):
     def test_a_release_resting_on_the_interpolated_stop_endpoint_is_unknown_not_confirmed(self):
         for after, n_rel in ((3.3, 1), (2.635, 0)):  # one release counted at the synthetic endpoint, one absence claimed there
             rec = self.stop_clipped_case(after)
-            self.assertEqual(rec["check"]["resetn"]["n_release"], n_rel, after)
+            self.assertEqual(rec["check"]["resetn"]["n_release"], 0, after)  # counts come from the real samples only
+            self.assertEqual(rec["check"]["stop_endpoint"]["synthetic_resetn"]["n_release"], n_rel, after)  # the endpoint-inclusive count is kept apart
             self.assertIsNotNone(rec["release_window_unknown"], after)
             self.assertIn("stop endpoint", rec["release_window_unknown"])
             self.assertFalse(rd.released(rec), after)
             self.assertFalse(rec["check"]["resolution_ok"])
             self.assertIsNotNone(rec["check"]["release_delay_s"])  # the raw midpoint delay is retained
 
-    def clipped_after_release(self, resetn_last, resetn_after, ctat_last=None, ctat_after=None):
+    def test_post_stop_sample_does_not_change_ramp_or_transition_counts(self):
+        a = self.clipped_after_release(3.3, 3.3)
+        b = self.clipped_after_release(3.3, 0.0)
+        for rec in (a, b):
+            self.assertTrue(rec["check"]["ramp_ok"])
+            self.assertEqual(rec["check"]["resetn"]["n_reassert"], 0)
+        self.assertEqual(a["check"]["resetn"], b["check"]["resetn"])
+        # a post-stop supply change moves only the interpolated endpoint, so the real-sample ramp decision is unchanged
+        c = self.clipped_after_release(3.3, 3.3, vdd_after=3.0)
+        self.assertTrue(c["check"]["ramp_ok"])
+        self.assertEqual(a["check"]["resetn"], c["check"]["resetn"])
+
+    def test_uncertain_physicality_is_not_published_as_physical(self):
+        rec = self.clipped_after_release(3.3, 3.3, ctat_last=3.79, ctat_after=4.30)
+        self.assertTrue(rec["check"]["stop_endpoint"]["uncertain_physicality"])
+        self.assertTrue(rd.phys_partial(rec))
+        self.assertIsNone(rd.solver_physical(rec["check"], rec))
+
+    def clipped_after_release(self, resetn_last, resetn_after, ctat_last=None, ctat_after=None, vdd_after=None):
         """RESETn released early (real samples); only the last real sample and the one after the stop differ between a pair."""
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         pt = rd.block(man)["point"]
@@ -2316,6 +2335,8 @@ class PublishedOutcomeTest(unittest.TestCase):
             w["v(resetn)"][-1] = v
             if c is not None:
                 w["v(ctat)"][-1] = c
+        if vdd_after is not None:
+            w["v(vdd)"][-1] = vdd_after
         rec, _ = self.case_for(w)
         return rec
 

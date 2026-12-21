@@ -793,8 +793,13 @@ def phys_label(ok, coverage) -> str:
     return {True: "ok", False: "NONPHYSICAL" + (" (partial coverage)" if coverage else ""), None: "unknown (partial coverage)"}[st]
 
 
+def phys_partial(c: dict | None) -> bool:
+    """Is this cell's physicality incomplete: a partial trace, or a verdict that differs between the real samples and the interpolated stop endpoint."""
+    return bool((c or {}).get("coverage_problems")) or bool((((c or {}).get("check") or {}).get("stop_endpoint") or {}).get("uncertain_physicality"))
+
+
 def solver_physical(ck: dict, c: dict | None):
-    return physical_state((ck.get("physical") or {}).get("ok"), bool((c or {}).get("coverage_problems")))
+    return physical_state((ck.get("physical") or {}).get("ok"), phys_partial(c) or bool((ck.get("stop_endpoint") or {}).get("uncertain_physicality")))
 
 
 _SPICE_SCALE = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15}
@@ -978,6 +983,13 @@ def endpoint_basis_override(res: dict, w: dict, pt: dict) -> None:
         "uncertain_physicality": bool(synth_phys) != bool(real["physical"]["ok"]),
     }
     res["fail_codes"], res["transition_fail_codes"], res["physical"] = real["fail_codes"], real["transition_fail_codes"], real["physical"]
+    # The ramp decision, the RESETn transition counts and the delay are likewise read from the real samples: a post-stop sample that only
+    # the interpolated endpoint carries must not change whether the ramp is the requested one or how many crossings were confirmed.
+    res["stop_endpoint"]["synthetic_ramp_ok"] = res.get("ramp_ok")
+    res["stop_endpoint"]["synthetic_resetn"] = {k: res["resetn"].get(k) for k in ("n_release", "n_reassert", "n_mid_up", "n_mid_down", "t_release_s")}
+    for key in ("ramp_ok", "ramp_error_v", "resetn"):  # release_delay_s stays the raw midpoint of the full trace; the release status is withheld separately
+        res[key] = real[key]
+    res["stop_endpoint"]["counts_basis"] = "real samples only; a crossing that exists only through the interpolated stop endpoint is not counted"
     for key, codes in (("verdict", res["fail_codes"]), ("transition_verdict", res["transition_fail_codes"])):
         res[key] = "FAIL" if codes else "UNRESOLVED"  # resolution_ok is already False on this path
 
@@ -1149,10 +1161,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         rec["check"] = None
         return rec
     res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
-    if "ramp_ok" in res:  # the checker's flag stands only with a sample on the rising edge to establish the slope; its own value is kept
-        res["ramp_ok_checker"] = res["ramp_ok"]
-        res["ramp_slope_evidenced"] = ramp_slope_evidenced(w, pt["supply_v"], pt["rate_v_per_s"])
-        res["ramp_ok"] = bool(res["ramp_ok"]) and res["ramp_slope_evidenced"]
+    w_real = {k: v[:-1] for k, v in w.items()} if stop_gap is not None else w  # the samples that really exist; the last point of a stop-gap trace is interpolated
     if stop_gap is not None and "resolution_ok" in res:  # the endpoint at the stop was interpolated across an under-sampled interval
         res["resolution_ok_checker"] = res["resolution_ok"]
         res["resolution_ok"] = False
@@ -1163,6 +1172,10 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         if res.get("transition_verdict") == "PASS":
             res["transition_verdict"] = "UNRESOLVED"
         endpoint_basis_override(res, w, pt)
+    if "ramp_ok" in res:  # the checker's flag stands only with a sample on the rising edge to establish the slope; its own value is kept
+        res["ramp_ok_checker"] = res["ramp_ok"]
+        res["ramp_slope_evidenced"] = ramp_slope_evidenced(w_real, pt["supply_v"], pt["rate_v_per_s"])
+        res["ramp_ok"] = bool(res["ramp_ok"]) and res["ramp_slope_evidenced"]
     rec["check"], rec["outcome"] = res, res["verdict"]
     rec["checker_outcome"] = res["verdict"]  # the checker's own verdict, kept for audit; the published outcome below is derived from the evidence
     rec["n_nodes"] = len(w) - 1
@@ -1535,8 +1548,8 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
     out["physicality"] = {
         "n_cells": len(cases), "n_measured": len(meas),
         "nonphysical": [c["id"] for c in meas if not c["check"]["physical"]["ok"]],  # a violation observed in the saved vectors
-        "physical_unknown": [c["id"] for c in meas if c["check"]["physical"]["ok"] and c.get("coverage_problems")],  # passed on a partial trace
-        "physical_unqualified": [c["id"] for c in meas if c["check"]["physical"]["ok"] and not c.get("coverage_problems")
+        "physical_unknown": [c["id"] for c in meas if c["check"]["physical"]["ok"] and phys_partial(c)],  # passed on a partial trace
+        "physical_unqualified": [c["id"] for c in meas if c["check"]["physical"]["ok"] and not phys_partial(c)
                                  and c["id"] not in {g["case"] for g in good}],
         "physical_qualified": [g["case"] for g in good],
         "partial_coverage": {c["id"]: c["coverage_problems"] for c in meas if c.get("coverage_problems")}}
@@ -2065,7 +2078,7 @@ def render_md(rec):
             L.append(f"| {r['id']} | - | - | - | - | - | - | - | - | - | - | - | - |")
             continue
         x = c["release_delay_s"]
-        L.append(f"| {r['id']} | {phys_label(c['physical']['ok'], r.get('coverage_problems'))} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
+        L.append(f"| {r['id']} | {phys_label(c['physical']['ok'], phys_partial(r))} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
                  f"{ms(c['resetn']['t_release_s'], '.6f') if released(r) else ('unknown' if r.get('release_window_unknown') else ms(None, '.6f'))} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(mult(x, cr_['predecessor_release_delay_s']))} | "
                  f"{xr(mult(x, cr_['successor_release_delay_s']))} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
                  f"{short(r['engine_observed'].get('binary_sha256'))} | {hash_cell(r, 'models_lib_sha256') if rec.get('derived_provenance') else short(r['pdk_observed'].get('models_lib_sha256'))} | {short(r['pdk_observed'].get('netlist_sha256'))} |")
