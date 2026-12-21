@@ -693,6 +693,47 @@ def ordering_summary(runs):
     return out
 
 
+def ungraded_reason(case: dict) -> str:
+    """Why one ungraded case could not be graded, on one line.
+
+    The grader's own reason when it rejected the waveform it read (``check`` is one of
+    ``ramp_checker.analyze``'s ERROR results); otherwise, with no waveform graded at all, the
+    recorded outcome.  The diagnostics the fleet reported for the corner follow either way: an
+    informational one (a solver recovery) is no explanation for a missing grade, so it never
+    replaces the outcome.  A case with neither states that nothing was recorded.
+    """
+    parts = []
+    check = case.get("check")
+    if isinstance(check, dict) and "resetn" not in check:
+        parts.append(f"ungradable waveform: {check.get('detail') or check.get('verdict')}")
+    elif case.get("outcome"):
+        parts.append(str(case["outcome"]))
+    for g in case.get("diagnostics") or []:
+        label = g.get("code") or g.get("severity") or "diagnostic"
+        parts.append(f"`{label}`: {g['message']}" if g.get("message") else f"`{label}`")
+    return "; ".join(parts) or "no grade and no diagnostic recorded"
+
+
+def ungraded_coverage(cases: list[dict]) -> list[str]:
+    """One "Absent coverage" entry per point whose matrix holds cases the point's verdict could not see.
+
+    ``verdict_for_point`` grades a point over its usable runs only (``classify``), so a case
+    whose waveform was never graded drops out of "no physical+resolved run in the matrix
+    re-asserts" without a trace in the verdict text.  This names those cases beside it, in the
+    matrix's point order, each with its role and the diagnostic that kept it from a grade.
+    """
+    out = []
+    for pname in dict.fromkeys(c["point"] for c in cases):
+        runs = [c for c in cases if c["point"] == pname]
+        lost = [c for c in runs if not classify(c.get("check")).get("usable")]
+        if lost:
+            entry = (f"Point `{pname}`: {len(lost)} of the {len(runs)} case(s) this run declared for it could not be graded, "
+                     "so its verdict does not rest on them: "
+                     + "; ".join(f"`{c['id']}` ({c['role']}) -- {ungraded_reason(c)}" for c in lost))
+            out.append(" ".join(entry.split()))  # one Markdown bullet, whatever a recorded outcome held
+    return out
+
+
 def load_case(case, run_dir, man, corners_dir, write):
     d = run_dir / case["id"]
     rec = dict(case)
@@ -983,7 +1024,7 @@ def cmd_record(args) -> int:
         "run_meta": meta, "variants": d["variants"], "points": d["points"],
         "cases": cases, "verdicts": verdicts, "post_hoc_note": d.get("post_hoc_note"),
         "reference_physical_cases": [c["id"] for pname in d["points"] for c in [next((x for x in cases if x["point"] == pname and x["role"] == "solver" and x.get("check") and "resetn" in x["check"] and x["check"]["physical"]["ok"]), None)] if c],
-        "absent_coverage": d["absent_coverage"],
+        "absent_coverage": list(d["absent_coverage"]) + ungraded_coverage(cases),
         "links": {"manifest": "sim/supply-ramp-top/experiment.json", "driver": "sim/supply-ramp-top/run_reassert_diagnosis.py",
                   "source_record": f"sim/supply-ramp-top/records/{src}.md",
                   "netlist_snapshots": f"sim/supply-ramp-top/netlist-snapshots/{record_id}/",
