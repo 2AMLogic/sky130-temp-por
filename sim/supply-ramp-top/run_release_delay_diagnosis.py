@@ -1694,11 +1694,18 @@ def identity_flagged(c: dict, what: str) -> bool:
     return any(str(p).startswith(what) for p in c.get("identity_problems") or [])
 
 
+def identity_contradicted(c: dict, what: str) -> bool:
+    """Whether the case's observed `what` was seen AND differs from the requested one (a missing observation is not a contradiction)."""
+    return any(str(p).startswith(f"{what}: observed") for p in c.get("identity_problems") or [])
+
+
 def observed_identity(c: dict) -> tuple:
     """(PDK revision, engine version) the case's own evidence reports: the worker's for a fleet job, the report's otherwise.  None = not reported."""
     wo = c.get("worker_observed")
     if wo is not None:
         pdk, eng = wo.get("pdk_commit"), wo.get("engine_version")
+        if wo.get("pdk_stamp_scope") not in (None, "executed"):
+            pdk = None  # a stamp that describes the worker image (not the models that ran) does not identify the executed PDK
     else:
         pdk, eng = (c.get("pdk_observed") or {}).get("version"), (c.get("engine_observed") or {}).get("version")
     return pdk, (str(eng).replace("ngspice-", "") if eng else None)
@@ -1708,8 +1715,12 @@ def observed_combo(c: dict) -> str:
     """The pin/engine combination a case is credited with: the requested label while the observation agrees, else what was observed
     (named as such, `NOT OBSERVED` when the evidence is missing) beside the label that was requested."""
     pdk, eng = observed_identity(c)
-    p = c["pdk"] if not identity_flagged(c, "pdk version") else f"pdk {str(pdk)[:20] if pdk else 'NOT OBSERVED'} (requested {c['pdk']})"
-    e = c["engine"] if not identity_flagged(c, "engine version") else f"ngspice-{eng or 'NOT OBSERVED'} (requested {c['engine']})"
+    scope_bad = any(str(x).startswith("worker pdk stamp scope") for x in c.get("identity_problems") or [])
+    if scope_bad and not pdk:
+        p = f"pdk NOT IDENTIFIED (worker stamp does not describe the executed PDK; requested {c['pdk']})"
+    else:
+        p = c["pdk"] if not identity_flagged(c, "pdk version") and pdk else f"pdk {str(pdk)[:20] if pdk else 'NOT OBSERVED'} (requested {c['pdk']})"
+    e = c["engine"] if not identity_flagged(c, "engine version") and eng else f"ngspice-{eng or 'NOT OBSERVED'} (requested {c['engine']})"
     return f"{p}/{e}"
 
 
@@ -1740,8 +1751,8 @@ def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
             unidentified.append(c)
         else:
             combos.setdefault(f"{pair[0]}/ng{pair[1]}", []).append(c["id"])
-        if identity_flagged(c, "pdk version") or identity_flagged(c, "engine version"):
-            mismatched.append(c)
+        if identity_contradicted(c, "pdk version") or identity_contradicted(c, "engine version"):
+            mismatched.append(c)  # only an observed contradiction; an unobserved identity is reported as unidentified, not as a mismatch
     executed = (f"{len(combos)} of the declared pin/engine combination(s) executed: "
                 + ", ".join(f"{k} ({len(v)} case(s))" for k, v in sorted(combos.items())) if combos else "no pin/engine combination executed")
     executed += " [pairs counted from each case's observed PDK revision and engine major, not its requested label]" if combos else ""
@@ -2034,7 +2045,7 @@ def render_md(rec):
     return "\n".join(L)
 
 
-def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
+def engine_summary(man: dict, cases: list[dict], meta: dict, cmp: dict | None = None) -> dict:
     d = block(man)
     engines = {}
     for name, spec in d["engines"].items():
@@ -2045,7 +2056,7 @@ def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
             return case_executed(c) and obs is not None and obs == major
         conflicts = [{"id": c["id"], "requested_engine": c["engine"], "observed_engine_version": observed_identity(c)[1],
                       "observed_banner": (c.get("worker_observed") or c.get("engine_observed") or {}).get("version_banner")}
-                     for c in cases if c.get("report_loaded") and identity_flagged(c, "engine version")
+                     for c in cases if c.get("report_loaded") and identity_contradicted(c, "engine version")
                      and (c["engine"] == name or observed_identity(c)[1] == major)]
         here = [c for c in cases if ran_here(c)]
         sound = [c for c in here if c.get("engine_observed") and c["engine"] == name and not identity_flagged(c, "engine version")]
@@ -2054,6 +2065,19 @@ def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
         builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in seen}, key=lambda b: (b[0] is not None, b[0] or "", b[1]))
         incomplete = [c["id"] for c in here if not (c.get("engine_observed") or {}).get("binary_sha256")]
         lim = spec.get("provenance_limit")
+        archived = (spec.get("build") or {}).get("binary_sha256_observed")
+        if lim and here and sound:
+            # The manifest text describes the build archived in LOCAL_RECORD.  It is a claim about THIS run only when this run recorded
+            # that same binary hash and the predecessor reproduction was verified here; otherwise it stays scoped to the archived record.
+            hashes = {b[0] for b in builds}
+            build_ok = bool(archived) and hashes == {archived} and not incomplete
+            cells = [r for k, r in ((cmp or {}).get("reproduce") or {}).items() if k.endswith(f"__{name}")]
+            repro_ok = bool(cells) and all(r.get("measured") and r.get("matches_predecessor") for r in cells)
+            if not (build_ok and repro_ok):
+                lim = (f"ARCHIVED, about the build recorded in `{LOCAL_RECORD}` and not asserted for this run: {lim} "
+                       f"This run: binary hash {', '.join(sorted(h for h in hashes if h)) or 'not recorded'} "
+                       f"{'equals' if build_ok else 'is not shown to equal'} the archived {archived or 'digest (none declared)'}; "
+                       f"reproduction of the predecessor at the declared precision is {'verified' if repro_ok else 'NOT verified'} by this run's cells.")
         if here and not sound:
             lim = (f"{len(here)} case(s) observed ngspice {major} but the executable is not identified ({'no binary hash' if incomplete else 'the request named another engine'}), "
                    f"so this record states nothing about the build" + (f"; the ngspice-{major} build, where one was used, is the one recorded in `{LOCAL_RECORD}`" if lim else ""))
@@ -2151,7 +2175,7 @@ def cmd_record(args) -> int:
             shutil.copyfile(dd / "netlist.spice", snap_stage / f"{c['id']}.spice")
             shutil.copyfile(submitted_request_file(man, c, dd), snap_stage / f"{c['id']}.request.json")
     tv = sim_common.host_tool_versions()
-    engines = engine_summary(man, cases, meta)
+    engines = engine_summary(man, cases, meta, cmp)
     record = {
         "record_id": record_id, "run_id": args.run_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or cr.default_author(), "supersedes": args.supersedes,
@@ -2300,7 +2324,7 @@ def cmd_correct(args) -> int:
                 "supersedes": args.from_record, "git": git_info, "derived_provenance": True, "comparison": cmp,
                 "claim": fill_claim(d["claim"], rec["cases"], cmp), "disclosure": fill_claim(d["disclosure"], rec["cases"], cmp),
                 "absent_coverage": d["absent_coverage"], "attribution": {"verdict": verdict, "basis": basis}, "attribution_rules": d["attribution_rules"],
-                "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "backend": observed_backend(rec["cases"]), "engines": engine_summary(man, rec["cases"], meta)},
+                "branch": {"verdict": bverdict, "basis": bbasis}, "tools": {**rec["tools"], "backend": observed_backend(rec["cases"]), "engines": engine_summary(man, rec["cases"], meta, cmp)},
                 "correction": (f"This record supersedes `{args.from_record}`. That record's JSON said `local` for `.tools.backend` and `.run_meta.backend` although its eight executed cases reported backend `batch`: "
                                "the driver had copied the manifest's configured default into both. `.tools.backend` is now derived from the cases that returned a corner entry (the only evidence a case ran), "
                                "and the configured default is kept apart as `.run_meta.backend_default`; a returned report with no corner establishes neither an execution nor a backend, in the JSON and in the Markdown, "

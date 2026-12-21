@@ -2076,6 +2076,35 @@ class UnmeasuredCellWordingTest(RenderTest):
         self.assertIn("no pin/engine combination executed", claim)
         self.assertIn("have no identifiable declared pin/engine pair", claim)
 
+    def test_an_image_scope_worker_stamp_credits_no_pair_and_is_not_a_mismatch(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        rec = self.record()
+        fleet = [c for c in rec["cases"] if c.get("report_loaded") and "__new__ng47__" in c["id"]]
+        self.assertTrue(fleet)
+        for c in fleet:
+            c["worker_observed"] = {"pdk_commit": rd.block(man)["pdks"]["new"]["open_pdks_commit"], "engine_version": "47", "pdk_stamp_scope": "image"}
+            c["identity_problems"] = ["worker pdk stamp scope: observed 'image', submitted 'executed'"]
+        claim = rd.fill_claim("{executed_combos}", rec["cases"])
+        self.assertNotIn("did not run what they requested", claim)
+        self.assertIn(f"{len(fleet)} executed case(s) have no identifiable declared pin/engine pair", claim)
+        self.assertNotIn(f"new/ng47 ({len(fleet)} case(s))", claim)
+
+    def test_a_missing_pdk_observation_is_not_reported_as_a_mismatch(self):
+        rec = self.record()
+        for c in rec["cases"]:
+            c["pdk_observed"], c["identity_problems"] = {**c["pdk_observed"], "version": None}, ["pdk version: not observed"]
+        self.assertNotIn("did not run what they requested", rd.fill_claim("{executed_combos}", rec["cases"]))
+
+    def test_the_ng46_build_claim_is_scoped_to_the_archived_record_unless_hash_and_reproduction_are_verified(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        cases = [c for c in self.record()["cases"] if c["engine"] == "ng46"]
+        for c in cases:
+            c["engine_observed"] = {**(c.get("engine_observed") or {}), "version": "46", "binary_sha256": "f" * 64}
+        lim = rd.engine_summary(man, cases, {})["ng46"]["provenance_limit"]
+        self.assertTrue(lim.startswith("ARCHIVED"))
+        self.assertIn("NOT verified", lim)
+        self.assertIn("is not shown to equal", lim)
+
     def test_the_engine_summary_records_cases_that_observed_an_engine_they_did_not_request(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         rec = self.record()
