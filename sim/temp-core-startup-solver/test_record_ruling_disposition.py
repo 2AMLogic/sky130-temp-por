@@ -17,7 +17,9 @@ re-staged.  Pinned here on a temp-dir twin shaped like the PR #716 records:
     with no grade change;
   * a dirty tree or an existing record id refuses, leaving the tree untouched;
   * both chains are written by one invocation (`--source` twice, as the ruling instructs), every
-    source validated before either is written, each record minted in its own second.
+    source validated before either is written, each record minted in its own second;
+  * the committed corpus: each PR #716 record has exactly one committed disposition record, and
+    each re-derives from its source (grades, provenance, verdicts, decks) to the same evidence.
 
 Stdlib only: no SPICE, no PDK, no fleet, no committed record written.
 
@@ -42,6 +44,7 @@ import compare_records as cr  # noqa: E402
 import record_ruling_disposition as rd  # noqa: E402
 
 rss = rd.rss
+REPO = rd.EXP  # the committed tree: the corpus tests read it, the fixture tests point the module at a temp dir
 SOURCE = "20261220-105549-45a02052"
 PRED = "20261220-061605-7aca1f60"       # the record whose 44 trtol7 grades the source reused, and whose job first returned the corner ungraded
 FIRST = "20261219-205806-3d78c75b"      # the record that collected the other eight combos
@@ -639,6 +642,79 @@ class WriteTest(Fixture):
         self.assertEqual(rc, 0)
         self.assertTrue(out.startswith(f"# Record {RID}\n"))
         self.assertEqual(self.tree(), before)
+
+
+class CommittedCorpusTest(unittest.TestCase):
+    """The two disposition records on disk, against the PR #716 records they dispose (the committed tree, nothing written)."""
+
+    PR716 = ("20261220-105549-45a02052", "20261220-105553-45a02052")
+
+    @classmethod
+    def dispositions(cls):
+        out = {}
+        for js in sorted((REPO / "records").glob("*.json")):
+            doc = json.loads(js.read_text())
+            of = (doc.get("disposition") or {}).get("of_record")
+            if of:
+                out.setdefault(of, []).append(doc)
+        return out
+
+    def test_each_pr716_record_has_exactly_one_committed_disposition(self):
+        found = self.dispositions()
+        self.assertEqual(sorted(found), list(self.PR716))
+        for of, docs in found.items():
+            self.assertEqual(len(docs), 1, of)
+            rec = docs[0]
+            self.assertEqual((rec["supersedes"], rec["record_id"]), (of, Path(rec["links"]["json"]).stem))
+            self.assertEqual(Path(rec["links"]["json"]).name, f"{rec['record_id']}.json")
+            self.assertTrue((REPO / "records" / f"{rec['record_id']}.md").is_file())
+            self.assertFalse(rec["git"]["dirty"], rec["git"])
+            self.assertEqual(rec["acceptance"], "partial")
+            self.assertIsNone(rec["klt"])
+
+    def test_each_committed_disposition_is_its_source_carried_unchanged_and_compares_clean(self):
+        for of, (rec,) in self.dispositions().items():
+            with self.subTest(of):
+                src = json.loads((REPO / "records" / f"{of}.json").read_text())
+                self.assertEqual(rd.check_source(of, src), {"combos": 10, "corners": 450, "graded": 449, "ungraded": 1, "pass": 357, "fail": 92})
+                self.assertEqual(rec["disposition"]["accounting"], rd.check_source(of, src))
+                for key in ("windows", "variants", "six_points", "all_failures", "stability", "pdk", "dut", "reuse", "bounded_waveforms",
+                            "matrix_context", "repeats_across_combos", "repeats_cross_scenario", "caveats", "n_graded_failures", "n_ungraded_corners"):
+                    self.assertEqual(rec[key], src[key], key)
+                combo, corner = rd.GAP["combo"], rd.GAP["corner"]
+                # the source's summary with exactly the listed marks taken back out is the disposition's summary
+                marks = rec["disposition"]["added_marks"]
+                self.assertEqual(marks, [f"/summary/{combo}/reused_from", f"/summary/{combo}/points/{corner}/reused_from",
+                                         f"/summary/{combo}/ungraded/{corner}/reused_from", "/ungraded_corners/0/reused_from"])
+                stripped = json.loads(json.dumps(rec["summary"]))
+                stripped[combo].pop("reused_from")
+                stripped[combo]["points"][corner].pop("reused_from")
+                stripped[combo]["ungraded"][corner].pop("reused_from")
+                self.assertEqual(stripped, src["summary"])
+                self.assertEqual(rec["summary"][combo]["points"][corner]["reused_from"], of)
+                self.assertEqual(rec["ungraded_corners"][0]["reused_from"], of)
+                gap = rec["disposition"]["accepted_gap"]
+                self.assertEqual((gap["status"], gap["fleet_retry_job"], gap["recorded_as"]), ("nonconverged", rd.GAP["fleet_retry_job"], rd.RECORDED_AS))
+                self.assertIn(rd.GAP["diagnostic"], gap["engine_diagnostic"])
+                self.assertEqual(gap["corner"], corner)
+                self.assertEqual((gap["waveform_end"]["n_rows"], round(gap["waveform_end"]["t_end"], 6)), (435686, 0.005595))
+                c = cr.compare(cr.load(of), cr.load(rec["record_id"]), lambda a, b: None,
+                               REPO / "netlist-snapshots" / of, REPO / "netlist-snapshots" / rec["record_id"])
+                self.assertTrue(c["inputs_equivalent"] and c["dut_identical"], of)
+                self.assertEqual((c["changes"], c["six_changed"], c["missing_decks"]), ([], [], []))
+                self.assertTrue(all(r["missing"] == {"old": [], "new": []} for r in c["rows"].values()))
+                md = (REPO / "records" / f"{rec['record_id']}.md").read_text()
+                self.assertEqual(md, rd.render_markdown(rec))  # the .md twin is what its .json renders
+
+    def test_each_committed_disposition_s_decks_are_its_source_s_decks(self):
+        for of, (rec,) in self.dispositions().items():
+            with self.subTest(of):
+                snap = REPO / "netlist-snapshots" / rec["record_id"]
+                src = REPO / "netlist-snapshots" / of
+                self.assertEqual(sorted(p.name for p in snap.iterdir()), sorted(p.name for p in src.iterdir()))
+                for deck in src.iterdir():
+                    self.assertEqual((snap / deck.name).read_bytes(), deck.read_bytes(), deck.name)
+                    self.assertEqual(hashlib.sha256(deck.read_bytes()).hexdigest(), rec["disposition"]["decks"][deck.name[:-6]])
 
 
 if __name__ == "__main__":
