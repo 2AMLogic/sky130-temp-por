@@ -511,6 +511,7 @@ CAPACITY_WAIT_RUNNERS = {
     "supply-ramp-top/run_ramp_campaign.py": ["run"],
     "supply-ramp-top/run_reassert_diagnosis.py": ["run"],
     "temp-core-accuracy-mc/run_accuracy_mc.py": ["run"],
+    "temp-core-chop-offset/run_chop_offset.py": ["run"],
     "temp-core-pad-load/run_pad_load.py": [],
     "temp-core-startup-solver/run_solver_sweep.py": ["run"],
 }
