@@ -916,7 +916,8 @@ def reused_settings_mismatch(pid: str, man: dict, reused: list[dict]) -> dict[st
     return bad
 
 
-def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src: str, snap: dict | None, man: dict | None = None) -> tuple[dict, dict[str, dict]]:
+def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src: str, snap: dict | None, man: dict | None = None,
+               run_cases: list[dict] | None = None) -> tuple[dict, dict[str, dict]]:
     """The grades a ``--reuse`` record takes from ``pred`` beside the ones this run re-graded.
 
     ``pred`` is a committed diagnosis record; this run re-submitted some of its cases
@@ -945,7 +946,8 @@ def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src:
     if pred.get("cites") != src or ar.get("snapshot_record") != snap.get("snapshot_record"):
         raise SystemExit(f"--reuse: record {pid} diagnosed source {pred.get('cites')} on snapshot {ar.get('snapshot_record')}, "
                          f"but this run replays {src} on {snap.get('snapshot_record')}")
-    run_ids = list(meta["cases"])
+    # the same declared ids record loads: the initial cases plus any a retry added
+    run_ids = list(declared_ids(meta) or [])
     by_id = {c["id"]: c for c in pred["cases"]}
     planned_ids = [c["id"] for c in planned]
     if len(by_id) != len(pred["cases"]) or len(set(planned_ids)) != len(planned_ids):
@@ -981,7 +983,11 @@ def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src:
         if set(delta) - {EXPORT_KEY}:
             raise SystemExit(f"--reuse: the request submitted for `{cid}` differs from record {pid}'s by more than the waveform export: "
                              f"{sorted(delta)}; refusing to claim the same frozen inputs")
+        mine = next((c for c in run_cases or [] if c["id"] == cid), None)
         regraded.append({"id": cid, "original_job_id": by_id[cid].get("job_id"), "original_outcome": by_id[cid].get("outcome"),
+                         # a completed grade is one the checker produced; a failed or unsubmitted case is not a re-grade
+                         "graded": bool(mine.get("check") and "resetn" in mine["check"]) if mine else True,
+                         "outcome": mine.get("outcome") if mine else None,
                          "deck_sha256": now["deck_sha256"], "deck_identical_to_predecessor": True, "request_delta": delta})
     if man is not None:
         bad_settings = reused_settings_mismatch(pid, man, [c for c in planned if c["id"] in reused])
@@ -1086,7 +1092,7 @@ def deck_scope(rec: dict) -> str:
     cf = rec.get("reuse")
     n = len(rec["cases"])
     if cf:
-        return (f"of the {len(cf['regraded'])} case(s) this run re-graded -- the other {len(cf['cases'])} of the {n} case(s) "
+        return (f"of the {len(cf['regraded'])} case(s) this run re-{'graded' if all(r.get('graded', True) for r in cf['regraded']) else 'submitted (' + str(sum(r.get('graded', True) for r in cf['regraded'])) + ' completed a grade)'} -- the other {len(cf['cases'])} of the {n} case(s) "
                 f"this record covers are reused from `{cf['record']}`, whose own record states its decks' provenance")
     return f"of {n} cases this run declared{'' if rec['archived_netlist'].get('planned_cases', n) == n else ' -- the manifest plans ' + str(rec['archived_netlist']['planned_cases']) + ', the rest were not part of this run'}"
 
@@ -1118,7 +1124,7 @@ def reused_grades_lines(rec: dict) -> list[str]:
         f"- **Grades reused**: {len(cf['cases'])} of the {len(rec['cases'])} case(s) are the published grades of record `{cf['record']}` "
         f"(run `{cf['run_id']}`, git `{(cf.get('git') or {}).get('sha')}`; evidence bytes in its artifact manifest `{cf['artifact_manifest']}`), "
         f"copied verbatim with their job ids, worker PDK stamps and traces; the other {len(regraded)} case(s) ({', '.join(f'`{i}`' for i in regraded)}) "
-        f"were re-graded by this run on decks sha256-identical to that record's (original job(s) "
+        f"were re-submitted by this run ({sum(r.get('graded', True) for r in cf['regraded'])} completed a grade) on decks sha256-identical to that record's (original job(s) "
         f"{', '.join(f'`{r['original_job_id']}`' for r in cf['regraded'])}), their requests differing from its archived ones only in "
         f"{', '.join(f'`{k}`' for k in deltas) or 'nothing'}. The per-point verdicts and the event ordering below are recomputed over all "
         f"{len(rec['cases'])} case(s) by the unchanged rules.",
@@ -1135,9 +1141,10 @@ def waveform_export_lines(rec: dict) -> list[str]:
     echoed = [c for c in rec["cases"] if c.get("waveform_vectors")]
     if not echoed:
         return []
+    with_wave = [c for c in rec["cases"] if c.get("check") is not None or c.get("waveform_vectors")]
     sizes = "/".join(str(n) for n in sorted({len(c["waveform_vectors"]) for c in echoed}))
     names = ", ".join(f"`{c['id']}`" for c in echoed)
-    rest = len(rec["cases"]) - len(echoed)
+    rest = len(with_wave) - len(echoed)
     return [
         f"- **Waveform export**: `options.waveform_vectors` limited the waveform of {len(echoed)} of the {len(rec['cases'])} case(s) "
         f"({names}) to its deck's own `.save` set ({sizes} vectors, echoed by the worker), which is every "
@@ -1164,12 +1171,12 @@ def grade_provenance_lines(rec: dict) -> list[str]:
         return []
     by_id = {c["id"]: c for c in rec["cases"]}
     L = ["## Grade provenance (this run's re-grades beside the record it reuses)", "",
-         f"- **This run** (`{rec['run_id']}`, git `{rec['git']['sha']}`) re-graded {len(cf['regraded'])} case(s):"]
+         f"- **This run** (`{rec['run_id']}`, git `{rec['git']['sha']}`) re-graded {sum(r.get('graded', True) for r in cf['regraded'])} of the {len(cf['regraded'])} case(s) it re-submitted:"]
     for r in cf["regraded"]:
         c = by_id[r["id"]]
         delta = "; ".join(f"`{k}`: {_delta_value(k, was)} -> {_delta_value(k, now)}"
                           for k, (was, now) in sorted(r["request_delta"].items())) or "identical"
-        L.append(f"  - `{r['id']}`: job `{c.get('job_id')}` ({c.get('state')}), deck sha256 `{r['deck_sha256'][:16]}`... identical to the one "
+        L.append(f"  - `{r['id']}`: {'' if r.get('graded', True) else 'NOT GRADED (' + str(r.get('outcome')) + '); '}job `{c.get('job_id')}` ({c.get('state')}), deck sha256 `{r['deck_sha256'][:16]}`... identical to the one "
                  f"`{cf['record']}` froze for it; original job `{r['original_job_id']}` ({r['original_outcome']}); "
                  f"request vs that record's archived one: {delta}")
     L += [f"- **Reused verbatim** from `{cf['record']}` (run `{cf['run_id']}`, git `{(cf.get('git') or {}).get('sha')}`): "
@@ -1366,7 +1373,7 @@ def cmd_record(args) -> int:
     cf = reused = None
     if args.reuse:
         requests = {c["id"]: prepared_request_for(man, c, run_dir / c["id"]) for c in matrix}
-        cf, reused = reuse_plan(committed_record(args.reuse), meta, planned, requests, src, snap, man)
+        cf, reused = reuse_plan(committed_record(args.reuse), meta, planned, requests, src, snap, man, run_cases)
     cases = combine_cases(planned, reused, run_cases) if cf else run_cases
     archived = None
     if snap:
@@ -1441,7 +1448,10 @@ def cmd_record(args) -> int:
     (rec_dir / f"{record_id}.md").write_text(render_md(record))
     print(f"record {record_id}")
     if cf:
-        print(f"  grades reused from {cf['record']}: {len(cf['cases'])} case(s); re-graded here: {', '.join(r['id'] for r in cf['regraded'])}")
+        print(f"  grades reused from {cf['record']}: {len(cf['cases'])} case(s); re-graded here: {', '.join(r['id'] for r in cf['regraded'] if r.get('graded', True)) or 'none'}")
+        for r in cf["regraded"]:
+            if not r.get("graded", True):
+                print(f"  re-submitted but NOT graded: {r['id']} ({r['outcome']})")
     for k, v in verdicts.items():
         print(f"  {k}: {v['verdict']} -- {v['basis']}")
     return 0

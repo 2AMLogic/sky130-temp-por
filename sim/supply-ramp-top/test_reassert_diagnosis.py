@@ -577,7 +577,7 @@ class RecordFrozenDeckTest(unittest.TestCase):
         self.assertIn("of the 2 case(s) this run re-graded -- the other 11 of the 13 case(s) this record covers are reused from `pred-record`", md)
         self.assertIn("## Grade provenance (this run's re-grades beside the record it reuses)", md)
         self.assertIn("- **Waveform export**: `options.waveform_vectors` limited the waveform of 2 of the 13 case(s)", md)
-        self.assertIn("The other 11 case(s)' waveforms carried every vector of the plot.", md)
+        self.assertIn("The other 9 case(s)' waveforms carried every vector of the plot.", md)
         self.assertIn("original job `klt-sim-old0` (ERROR (no waveform retrieved))", md)
         self.assertIn("request vs that record's archived one: `options.waveform_vectors`: absent -> 30 vectors", md)
         self.assertIn("- **Reused verbatim** from `pred-record`", md)
@@ -1250,6 +1250,30 @@ class ReusePlanTest(unittest.TestCase):
         self.assertEqual((plan["record"], plan["run_id"], plan["git"], plan["artifact_manifest"]), ("pred", "pred-run", {"sha": "abc"}, "manifests/artifacts/pred.manifest.json"))
         self.assertEqual(plan["json"], "sim/supply-ramp-top/records/pred.json")
         self.assertEqual(plan["netlist_snapshots"], "sim/supply-ramp-top/netlist-snapshots/pred/")
+
+    def test_a_case_a_retry_added_is_regraded_not_credited_to_the_predecessor(self):
+        """Review of #743: loading and provenance must use the same declared ids (initial plus retry)."""
+        retry_id = self.ids[2]
+        meta = dict(self.meta, retries=[{"cases": [retry_id]}],
+                    case_inputs={i: {"deck_sha256": f"deck-{i}"} for i in self.run_ids + [retry_id]})
+        requests = {i: {"options": {"waveform_vectors": ["v(a)"]}, "batch": {}} for i in self.run_ids + [retry_id]}
+        run_cases = [{"id": i, "check": {"resetn": 1}, "outcome": "PASS"} for i in self.run_ids + [retry_id]]
+        with patch.object(rd.cr, "committed_blob", side_effect=lambda rel, rev="HEAD": self.files.get(rel)):
+            plan, reused = rd.reuse_plan(self.pred, meta, self.planned, requests, self.src, self.snap, None, run_cases)
+        self.assertNotIn(retry_id, reused)
+        self.assertNotIn(retry_id, plan["cases"])
+        self.assertEqual([r["id"] for r in plan["regraded"]], self.run_ids + [retry_id])
+        self.assertEqual(next(r for r in plan["regraded"] if r["id"] == retry_id)["original_job_id"], "job-2")
+        self.assertIn("request_delta", plan["regraded"][-1])  # compared with the predecessor's request
+
+    def test_a_regraded_case_without_a_completed_grade_is_not_counted_as_graded(self):
+        """Review of #743: a failed or unsubmitted re-submission is not a re-grade."""
+        run_cases = [{"id": self.run_ids[0], "check": {"resetn": 1}, "outcome": "PASS"},
+                     {"id": self.run_ids[1], "check": None, "outcome": rd.sim_common.NOT_SUBMITTED}]
+        with patch.object(rd.cr, "committed_blob", side_effect=lambda rel, rev="HEAD": self.files.get(rel)):
+            plan, _ = rd.reuse_plan(self.pred, self.meta, self.planned, self.requests, self.src, self.snap, None, run_cases)
+        self.assertEqual([r["graded"] for r in plan["regraded"]], [True, False])
+        self.assertEqual(plan["regraded"][1]["outcome"], rd.sim_common.NOT_SUBMITTED)
 
     def test_an_identical_request_is_reused_too(self):
         self.requests = {i: {"options": {}, "batch": {}} for i in self.run_ids}
