@@ -25500,6 +25500,26 @@
     ]
    }
   },
+  "source_deck_drift": {
+   "commits": [
+    "3f6adb44 fix(sim): re-scope spiceinit provenance, group helper inlining, name sparse-grid cross product",
+    "c4d7a4db docs+manifests: characterize the #455 fix; regenerate the full netlist set and re-attest items 1 and 9",
+    "50e1d37f design: size bias_core OK-detector output fight for a unique settled DC point (issue #455)",
+    "4a0deb8a design: add regenerative output hysteresis to bias_core OK-detector (issue #455)",
+    "bf125674 design: fix bias_core OK-detector mismatch margin (issue #455)",
+    "686a1a52 fix(pdk): re-pin open_pdks to f6eeac7 via ciel and refuse a mismatched tree"
+   ],
+   "paths": [
+    "design/netlist/bias_core.spice",
+    "design/netlist/por_output_chain.spice",
+    "design/netlist/temp_por_top.spice",
+    "sim/pdk.json",
+    "sim/spiceinit"
+   ],
+   "record_sha": "3077881e0e4b5e8a0dc656d4bd593b0808ed193f",
+   "source_record": "20261010-222529-41bde9f",
+   "source_sha": "bcf00bf9eb07e9861e53e04e1af5202de6d9b84b"
+  },
   "source_record": "20261010-222529-41bde9f",
   "targets": {
    "n": 673,
@@ -26809,7 +26829,7 @@
   "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
   "title": "Assembled temp_por_top brown-out behavior across dip depth, hold duration, falling slew and recovery slew over the PVT grid"
  },
- "follow_on": "This is the **tightened-solver companion record** of issue #153 (Progress item 3) and of run `20261207-1119-pilot`: every declared job of the 21 requests in `tightened_rerun.rerun_tags`, simulated on the batch fleet with the `reltol2e-4-klu` deck and compared point by point with the default-deck record `20261010-222529-41bde9f`. It is a companion of that record and supersedes nothing: the default-deck evidence stands unchanged, and neither deck is presented as a replacement for the other.\n\n**What was run.** 108 declared fleet jobs, 945 declared points: all 673 source-NONPHYSICAL targets and the 272 source-physical controls, each under its original request tag and PVT identity (`tightened_rerun.job_split`: the three pilot jobs are single (process, temperature) groups of 3 points, every other job is one process corner x three temperatures x three starting supplies, 9 points). The deck is the request's default deck with `reltol=2e-4 klu` appended to its one `.options` line; circuit, stimulus, `tmax`, windows, checker and physicality bounds are those of the source record. ngspice announced `Using KLU as Direct Linear Solver` in all 945 graded point logs. Outcome totals over the 945 points: **PASS 346, FAIL 0, ERROR 2, NONPHYSICAL 597, UNRESOLVED 0, NOT_COVERED 0**; every declared point is accounted for, none NOT_COVERED.\n\n**Reading the comparison.**\n\n- **Targets** (the 673 source-NONPHYSICAL points): **199 come back PASS** under the tightened deck (30 %), **473 stay NONPHYSICAL**, 1 is ERROR (ungraded). The tightened deck resolves just under a third of the targets; the rest sit on the nonphysical branch under both decks, so that branch is not only a default-tolerance artifact.\n- **Controls** (the 272 source-physical points): 143 stay PASS, **123 go PASS -> NONPHYSICAL**, 4 go FAIL -> PASS, 1 goes FAIL -> NONPHYSICAL, 1 goes PASS -> ERROR. The two decks disagree at 128 control points. Under `tightened_rerun.control_policy` both outcomes are kept and control agreement was not a precondition for this record. The comparison does not say which deck is right where they disagree: it is a measurement of how the verdicts move with the solver setting, not a statement about the circuit.\n- **The five source FAILs**: 4 are PASS and 1 is NONPHYSICAL on the tightened deck, so no source FAIL stays FAIL; **no point FAILs on the tightened deck at all**. A FAIL that becomes PASS under one solver setting and a PASS that becomes NONPHYSICAL under another are both evidence, not a resolution.\n- **The 50 kV/s falls to 1.2 V and 0.4 V** (6 requests, 270 points; no physical point in the source record): ERROR 1, NONPHYSICAL 269 under the tightened deck. They hold no physical point under either deck, so the brown-out behavior of those cells is still unknown.\n- Of the 346 PASS points, 243 record a RESETn assertion and release through the dip (164 on a dip that is required to assert, 79 on one that is not); 67 are dips not required to assert on which RESETn never goes low (asserting or not are both recorded there), and 36 are the no-dip control points.\n\n**NONPHYSICAL under the tightened deck** (a point may count in several rows, as in the record's breakdown): 571 of the 597 have a saved node outside the declared [-0.3 V, vf+0.5 V] window (88 with onset before the dip starts, 483 after it), most often `v(xdut.xtemp.nb)` (321), `v(xdut.xbias.na)` (301), `v(xdut.xtemp.na)` (112), `v(ptat)` (69), `v(ctat)` (48); the settled supply current is reversed at baseline in 113 and at end in 252. The signature is the source record's.\n\n**Two points are ERROR, not graded (`waveform_too_large`).** `cube_v1.2_h0.0001_f50000_r10000` tt/27 C/3.63 V (job `cube_v1.2_h0.0001_f50000_r10000__tt_27c`, fleet job `klt-sim-842feeea6ef0`) and `control` tt/125 C/2.97 V (job `control__tt_27c-125c`, fleet job `klt-sim-f18cb60afdc6`). Each converged on the runner but wrote a `waveform.raw` over its job's `options.waveform_max_bytes`, so klt skipped the waveform conversion and there is no waveform to grade: the first over klt's default 1 GiB cap (the pilot jobs ran under the default and are kept as they ran), the second over the declared 4 GiB cap (`tightened_rerun.waveform_cap`; the cap is not raised again inside a run). Both are counted as ERROR, not dropped, and are among the source-NONPHYSICAL targets / source-physical controls respectively. Their job's other points are graded normally.\n\n**Provenance.** The jobs were launched in several Builder steps between 2026-12-07 and 2026-12-09 (launch commits `b8e3aef`, `c913bb7`, `e6f940dd`, `f931f9b7`, `e13cac3b`), each from a clean pushed commit, and collected on 4 hosts (`loom-crew-4`, `loom-crew-5`, `loom-crew-6`, `loom-crew-7`). `launch-ledger/20261207-1119-pilot.jsonl` (470 events, `seq` 1..470 contiguous) names each job's fleet id, deck and request sha256 and launch commit; every collected report's netlist sha256 equals the deck regenerated here. No launch was refused for capacity (0 `refused` events). 5 fleet jobs are recorded `abandoned` (staged on the fleet but never launched, or launches of a submit loop whose host was gone before it could collect); each of their declared jobs was submitted afresh under a new fleet id. One job was reclaimed by Spot: fleet job `klt-sim-f436895ee85c` (`recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c`) was interrupted 652 s into its run and the fleet did not relaunch it; it is recorded from the fleet's own status (no report exists) and the declared job was submitted again as `klt-sim-a68494bc96c1` from clean pushed `e13cac3b`. The job's earlier-attempts line carries the reclamation; the resubmitted job is the one graded here.",
+ "follow_on": "",
  "git": {
   "branch": "feature/issue-153",
   "dirty": false,
@@ -26817,8 +26837,8 @@
   "remote_branches": [
    "origin/feature/issue-153"
   ],
-  "sha": "f5f529ad",
-  "sha_full": "f5f529ad61ae7a366a660e5705967712e20e90da"
+  "sha": "3077881e",
+  "sha_full": "3077881e0e4b5e8a0dc656d4bd593b0808ed193f"
  },
  "launch_ledger": {
   "abandoned": [
@@ -28721,14 +28741,14 @@
   "sha256": "6ee89e769ee0dc2cd03aded23658d5abe719c791c35071fe077225d86a7e122a"
  },
  "links": {
-  "artifact_manifest": "manifests/artifacts/brownout-top-20261209-054426-f5f529ad.manifest.json",
-  "artifact_summary": "manifests/artifacts/brownout-top-20261209-054426-f5f529ad.summary.md",
+  "artifact_manifest": "manifests/artifacts/brownout-top-20261221-152629-3077881e.manifest.json",
+  "artifact_summary": "manifests/artifacts/brownout-top-20261221-152629-3077881e.summary.md",
   "checker": "sim/brownout-top/brownout_checker.py",
   "driver": "sim/brownout-top/run_brownout_campaign.py",
-  "json": "sim/brownout-top/records/20261209-054426-f5f529ad.json",
+  "json": "sim/brownout-top/records/20261221-152629-3077881e.json",
   "manifest": "sim/brownout-top/experiment.json",
-  "netlist_snapshots": "sim/brownout-top/netlist-snapshots/20261209-054426-f5f529ad/",
-  "record": "sim/brownout-top/records/20261209-054426-f5f529ad.md",
+  "netlist_snapshots": "sim/brownout-top/netlist-snapshots/20261221-152629-3077881e/",
+  "record": "sim/brownout-top/records/20261221-152629-3077881e.md",
   "testbench": "sim/brownout-top/testbench/tb_temp_por_brownout.sch"
  },
  "matrix": {
@@ -161502,7 +161522,7 @@
    "temperature_c": 125
   }
  ],
- "record_id": "20261209-054426-f5f529ad",
+ "record_id": "20261221-152629-3077881e",
  "requests": [
   {
    "client_klt_version": "0.10.1.dev1253+g1d4c078e31e7, 0.10.1.dev1347+gc86a62848a16",
@@ -170073,98 +170093,7 @@
   }
  ],
  "run_meta": {
-  "collects": [
-   {
-    "at_utc": "2026-12-09T05:01:20Z",
-    "results": [
-     {
-      "exit": 0,
-      "job_id": "klt-sim-db3a2fb6cb76",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-0740d584787d",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-713a345b58c2",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-1a3e3244ceca",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-c0634717ccb6",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-1bcba083cf1c",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-831a554ea406",
-      "status": "pass"
-     }
-    ]
-   },
-   {
-    "at_utc": "2026-12-09T05:25:14Z",
-    "results": [
-     {
-      "exit": 0,
-      "job_id": "klt-sim-7559cfec8db3",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-226c0e3cbe67",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-ff185a3b8dea",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-5d42ec47e738",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-222369a09b6e",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-5468d99f7bec",
-      "status": "pass"
-     },
-     {
-      "exit": 0,
-      "job_id": "klt-sim-5ca80d4e43f3",
-      "status": "pass"
-     }
-    ]
-   },
-   {
-    "at_utc": "2026-12-09T05:43:18Z",
-    "results": [
-     {
-      "exit": 0,
-      "job_id": "klt-sim-a68494bc96c1",
-      "status": "pass"
-     }
-    ]
-   }
-  ],
+  "collects": null,
   "deferred_over_limit": [],
   "grade_cache": {
    "basis": "collect --grade ran the record's own walk as each attach returned and kept each job's rows, per-point .log and trace (run-local grade cache, read by `record` while fresh for the job's report sha256); the waveform files were then dropped from the run directory. Each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle.",
@@ -171926,66 +171855,12 @@
    ]
   },
   "restored_from_ledger": {
-   "at_utc": "2026-12-09T04:16:25Z",
-   "events": 424,
-   "host": "loom-crew-6",
-   "sha256": "787e171f5ce4db5b2d58723910d10f2cefd325c9d9b574771caca1624a0dd125"
+   "at_utc": "2026-12-09T06:30:55Z",
+   "events": 470,
+   "host": "loom-crew-2",
+   "sha256": "6ee89e769ee0dc2cd03aded23658d5abe719c791c35071fe077225d86a7e122a"
   },
-  "retries": [
-   {
-    "at_utc": "2026-12-09T05:26:15Z",
-    "capacity_wait_s": 600.0,
-    "deferred_over_limit": [],
-    "job_split": {
-     "groups_per_job": 3,
-     "pilot_groups": [
-      {
-       "process": "tt",
-       "tag": "control",
-       "temperature_c": -40
-      },
-      {
-       "process": "tt",
-       "tag": "cube_v1.2_h0.0001_f50000_r10000",
-       "temperature_c": 27
-      },
-      {
-       "process": "tt",
-       "tag": "recovery_v1.2_h0.0001_f2000_r100000",
-       "temperature_c": -40
-      }
-     ]
-    },
-    "klt_client": "klt 0.10.1.dev1357+g44adbfc42489",
-    "klt_sim_backend_env": "batch",
-    "results": [
-     {
-      "exit": 0,
-      "job": "recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c",
-      "job_id": "klt-sim-a68494bc96c1",
-      "status": "submitted",
-      "tag": "recovery_v1.2_h0.0001_f2000_r1000"
-     }
-    ],
-    "source": {
-     "branch": "feature/issue-153",
-     "dirty": false,
-     "pushed_to_remote": true,
-     "remote_branches": [
-      "origin/feature/issue-153"
-     ],
-     "sha": "e13cac3b",
-     "sha_full": "e13cac3b49bb7660ee7e66f8839640b9f9dcdaf2"
-    },
-    "submit_mode": "submit-only",
-    "submitted_jobs": [
-     "recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c"
-    ],
-    "submitted_tags": [
-     "recovery_v1.2_h0.0001_f2000_r1000"
-    ]
-   }
-  ],
+  "retries": null,
   "run_id": "20261207-1119-pilot",
   "started_utc": "2026-12-07T22:10:16Z",
   "submit_mode": "submit-only",
@@ -172145,6 +172020,26 @@
    "klu"
   ],
   "rationale": "Declared 2026-10-12, before any submission under this variant (tightened_rerun.variant_decision).  Same reltol=2e-4 that #150 showed resolves the nonphysical branch, plus `klu`: the fleet runner ignores options.ngspice_init, so every fleet run so far executed ngspice's SPARSE default solver even though sim/spiceinit selects KLU for every local run of this repo, and carrying `klu` on the declared .options line is the only netlist-level way to select it there.  ngspice announces 'Using KLU as Direct Linear Solver' on stdout, which the retrieved per-point logs carry (per-point field netlist_klu_announced) as proof the fleet engaged it.  Changing the linear solver changes the rounding path, so the variant is declared and reported as tolerance + solver together, never as reltol alone.  tmax and every stimulus/window/checker setting stay at the declared default; this is a deck/solver variant, not a circuit change."
+ },
+ "source_deck_drift": {
+  "commits": [
+   "3f6adb44 fix(sim): re-scope spiceinit provenance, group helper inlining, name sparse-grid cross product",
+   "c4d7a4db docs+manifests: characterize the #455 fix; regenerate the full netlist set and re-attest items 1 and 9",
+   "50e1d37f design: size bias_core OK-detector output fight for a unique settled DC point (issue #455)",
+   "4a0deb8a design: add regenerative output hysteresis to bias_core OK-detector (issue #455)",
+   "bf125674 design: fix bias_core OK-detector mismatch margin (issue #455)",
+   "686a1a52 fix(pdk): re-pin open_pdks to f6eeac7 via ciel and refuse a mismatched tree"
+  ],
+  "paths": [
+   "design/netlist/bias_core.spice",
+   "design/netlist/por_output_chain.spice",
+   "design/netlist/temp_por_top.spice",
+   "sim/pdk.json",
+   "sim/spiceinit"
+  ],
+  "record_sha": "3077881e0e4b5e8a0dc656d4bd593b0808ed193f",
+  "source_record": "20261010-222529-41bde9f",
+  "source_sha": "bcf00bf9eb07e9861e53e04e1af5202de6d9b84b"
  },
  "submit_failures": [],
  "summary": {
@@ -172336,7 +172231,7 @@
   }
  },
  "supersedes": null,
- "timestamp": "2026-12-09T05:44:26Z",
+ "timestamp": "2026-12-21T15:26:29Z",
  "tools": {
   "fleet_klu_points": 945,
   "fleet_ngspice": "ngspice-47",
