@@ -197,7 +197,7 @@ those jobs and their points.
 
 `--retry-failed` submits every selected job that does not yet have a usable
 report, including jobs never submitted. Before any non-pilot job goes out, the
-run must hold a `cost-projection-*.json` (`--allow-unprojected` overrides), and
+run must hold a `cost-projection-*.json` with an estimate for every selected non-pilot job (`--allow-unprojected` overrides; a polling timeout is no pilot measurement, so a `cost` over only one measures nothing), and
 a job the latest projection puts over the limit is deferred rather than run
 into a certain timeout (`--allow-over-limit` submits it). A deferred, refused or
 timed-out job stays NOT_COVERED or ERROR with its attempt and outcome in the

@@ -1164,7 +1164,9 @@ def retry_decision(run_id: str, run_dir: Path, req: dict, job: dict, standing: d
     if (report_interrupted(rp) and not report_of_other_job(rp, s.get("fleet_job_id"))) or s.get("interrupted"):
         # the current launch ended by Spot reclamation (its report may already be archived by a retry the fleet then refused)
         return "retry", True
-    if not sim_common.report_usable(rp):
+    if not sim_common.report_usable(rp) or sim_common.report_poll_timeout(rp):
+        # a polling timeout is a diagnostic of an attach, never a result: once the job it polled is no longer outstanding (abandoned, or
+        # replaced) it is exactly as good as no report, so the job is submitted again (the outstanding case is ``kept`` above)
         if s.get("fleet_job_id") in s.get("closed", set()):
             return "kept", f"{key}: fleet job {s['fleet_job_id']} was collected before but holds no usable report here"
         return "retry", False
@@ -1638,6 +1640,14 @@ def cmd_run(args) -> int:
         if not projections and not args.allow_unprojected:
             raise SystemExit(f"refusing to submit non-pilot job(s) of a split run before a pilot cost projection exists: run `cost --run-id {run_id}` "
                              "once the pilot jobs return (tightened_rerun.cost_rule in experiment.json); --allow-unprojected overrides")
+        if projections and not args.allow_unprojected:
+            # a projection that holds no estimate for a selected non-pilot job (no pilot measured anything, so the ratio is null) says nothing
+            # about it: the job would launch with neither a projection nor the explicit override
+            by_job = {x["job"]: x for x in json.loads(projections[-1].read_text()).get("projection", [])}
+            unprojected = [job_label(j) for _, j in units if not j["pilot"] and (by_job.get(j["job"]) or {}).get("over_limit") is None]
+            if unprojected:
+                raise SystemExit(f"refusing to submit {len(unprojected)} non-pilot job(s) with no runtime estimate in {projections[-1].name} "
+                                 f"(first: {unprojected[0]}): rerun `cost --run-id {run_id}` once a pilot job has returned a measurement; --allow-unprojected overrides")
         if projections and not args.allow_over_limit:
             latest = json.loads(projections[-1].read_text())
             over = {x["job"] for x in latest.get("projection", []) if x.get("over_limit")}
@@ -1945,8 +1955,8 @@ def read_pilot_jobs(man: dict, run_dir: Path) -> dict:
             if not j["pilot"]:
                 continue
             rp = job_dir(run_dir, r, j) / "report.json"
-            if not sim_common.report_usable(rp):
-                continue
+            if not sim_common.report_usable(rp) or sim_common.report_poll_timeout(rp):
+                continue  # a polling timeout measured nothing: it is the attach's diagnostic, not a job that ran
             rep = json.loads(rp.read_text())
             remote = (rep.get("environment") or {}).get("remote") or {}
             out[f"{r['tag']}/{j['job']}"] = {
@@ -2053,7 +2063,7 @@ def cmd_cost(args) -> int:
         pilots = {}
         for tag in selected_rerun_tags(man):
             rp = run_dir / tag / "report.json"
-            if not sim_common.report_usable(rp):
+            if not sim_common.report_usable(rp) or sim_common.report_poll_timeout(rp):
                 continue
             rep = json.loads(rp.read_text())
             remote = (rep.get("environment") or {}).get("remote") or {}
@@ -3934,7 +3944,7 @@ def main(argv: list[str]) -> int:
     r.add_argument("--pilot", action="store_true", help="submit only the declared pilot jobs (tightened_rerun.job_split.pilot_groups) for timing")
     r.add_argument("--retry-failed", action="store_true")
     r.add_argument("--submit-only", action="store_true", help="launch each selected job and return at once (klt sim --submit-only); collect later with `collect --run-id`")
-    r.add_argument("--allow-unprojected", action="store_true", help="submit non-pilot jobs of a split run without a pilot cost projection on disk (the declared cost rule is otherwise enforced)")
+    r.add_argument("--allow-unprojected", action="store_true", help="submit non-pilot jobs of a split run without a pilot cost projection on disk, or with one that holds no estimate for them (the declared cost rule is otherwise enforced)")
     r.add_argument("--allow-over-limit", action="store_true", help="submit the jobs the latest cost projection puts over the per-job limit (they are deferred by default)")
     add_decks_from_arg(r)
     sim_common.add_capacity_wait_arg(r)

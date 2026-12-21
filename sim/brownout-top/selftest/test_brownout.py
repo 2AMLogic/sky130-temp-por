@@ -904,7 +904,7 @@ class JobSplit(unittest.TestCase):
             over = next(j["job"] for j in all_jobs if not j["pilot"])
             n_sub = len(all_jobs) - len(pilot_jobs) - 1
             (td / "r1" / "cost-projection-20300101-000000.json").write_text(json.dumps(
-                {"scope": "jobs", "limit_s": 3600, "projection": [{"job": over, "over_limit": True}, {"job": "control__tt_-40c", "over_limit": False}]}))
+                {"scope": "jobs", "limit_s": 3600, "projection": [{"job": j["job"], "over_limit": j["job"] == over} for j in all_jobs]}))  # `cost` projects every declared job
             calls = self._run(td, run)
             labels = [c["label"] for c in calls]
             self.assertEqual(len(labels), n_sub)  # every declared job - the pilot jobs (usable reports) - 1 deferred
@@ -3966,6 +3966,57 @@ class LostAttemptDisposition(RetryAfterInterruption):
 
     def test_an_abandoned_poll_timed_out_interrupted_job_is_history_in_a_partial_record(self):
         self._assert_abandoned_poll_timed_out_job_is_history("interrupted")
+
+    SOLO = ["--only", "control", "--only-job", "control__tt_-40c"]
+
+    def _solo_poll_timed_out_pilot(self, state):
+        """Only the one pilot job launched (nothing else outstanding), then its attach times out polling."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", *self.SOLO, "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._poll_timeout_attach(state)):
+            self._main(["collect", "--run-id", "r1", "--only-job", "control__tt_-40c"])
+        self.calls.clear()
+        return fid
+
+    def _solo_retry(self):
+        return self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", *self.SOLO, "--submit-only", "--wait-for-capacity", "600"])
+
+    def _assert_abandoned_poll_timeout_is_not_a_result(self, state):
+        """Review of 520a1f3a: after ``adopt --abandon`` the polling timeout left on disk is no usable report; the retry submits the pilot once
+        in the original run directory (as a fresh directory restored from the ledger does), and the guard held before the abandonment."""
+        fid = self._solo_poll_timed_out_pilot(state)
+        with self.assertRaises(SystemExit):
+            self._solo_retry()
+        self.assertEqual(len(self.calls), 0, "the guard still prevents a duplicate before the abandonment")
+        self._abandon_through_adopt(fid)
+        self.calls.clear()
+        self._solo_retry()
+        self.assertEqual(len(self.calls), 1, "the abandoned job's polling timeout was accepted as the pilot's report")
+        self.assertNotEqual(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"], fid)
+
+    def test_an_abandoned_poll_timed_out_running_pilot_is_retried_in_the_original_directory(self):
+        self._assert_abandoned_poll_timeout_is_not_a_result("running")
+
+    def test_an_abandoned_poll_timed_out_interrupted_pilot_is_retried_in_the_original_directory(self):
+        self._assert_abandoned_poll_timeout_is_not_a_result("interrupted")
+
+    def test_a_poll_timeout_is_no_pilot_measurement_and_cost_then_run_cannot_launch_unprojected(self):
+        """Review of 520a1f3a: ``cost`` over only an abandoned pilot's timeout measures nothing, and a non-pilot launch needs an estimate."""
+        fid = self._solo_poll_timed_out_pilot("running")
+        self._abandon_through_adopt(fid)
+        self.assertEqual(rb.read_pilot_jobs(MAN, self.td / "r1"), {})
+        with self.assertRaises(SystemExit):
+            self._main(["cost", "--run-id", "r1"])
+        self.assertEqual(list((self.td / "r1").glob("cost-projection-*.json")), [])
+        # a projection with no estimate (null ratio) for the selected job does not stand in for one
+        (self.td / "r1" / "cost-projection-0.json").write_text(json.dumps({"projection": [{"job": "control__tt_27c-125c", "over_limit": None}]}))
+        self.calls.clear()
+        with self.assertRaises(SystemExit) as cm:
+            self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--only", "control", "--only-job", "control__tt_27c-125c",
+                        "--submit-only", "--wait-for-capacity", "600"])
+        self.assertIn("no runtime estimate", str(cm.exception))
+        self.assertEqual(len(self.calls), 0)
 
     def test_a_submit_only_job_before_its_first_attach_is_launched_not_collected_on_row_and_points(self):
         """Review of 166d6887: with an id and ``launch_pending``, the reason is the launch disposition, not ``NOT SUBMITTED / no report``."""
