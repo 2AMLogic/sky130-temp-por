@@ -343,7 +343,7 @@ class CrossRecordTest(unittest.TestCase):
                 out_of_band = set()
                 vdd_deltas = []
                 unreleased = {"old": set(), "new": set()}
-                outcome_flips = physicality_flips = 0
+                outcome_keys, physicality_keys = set(), set()
                 transition_flips = set()
                 for key, old in pred.items():
                     new = head[key]
@@ -355,8 +355,10 @@ class CrossRecordTest(unittest.TestCase):
                         out_of_band.add(key)
                     if old["check"]["por_raw"]["vdd_at_rise_resolved"] and new["check"]["por_raw"]["vdd_at_rise_resolved"]:
                         vdd_deltas.append(abs(new["check"]["por_raw"]["vdd_at_rise_v"] - old["check"]["por_raw"]["vdd_at_rise_v"]))
-                    outcome_flips += old["outcome"] != new["outcome"]
-                    physicality_flips += old["check"]["physical"]["ok"] != new["check"]["physical"]["ok"]
+                    if old["outcome"] != new["outcome"]:
+                        outcome_keys.add(key)
+                    if old["check"]["physical"]["ok"] != new["check"]["physical"]["ok"]:
+                        physicality_keys.add(key)
                     if old["check"]["transition_verdict"] != new["check"]["transition_verdict"]:
                         transition_flips.add((old["check"]["transition_verdict"], new["check"]["transition_verdict"]) + key)
                 self.assertEqual(out_of_band, {EXCURSION} if label == "as-drawn" else set())
@@ -371,8 +373,17 @@ class CrossRecordTest(unittest.TestCase):
                 }[label])
                 self.assertEqual(transition_flips, TRANSITION_FLIPS[label])
                 # every outcome change is the physicality flag moving with the pin, and every transition FAIL is nonphysical
-                self.assertEqual(outcome_flips, physicality_flips)
-                self.assertEqual(outcome_flips, {"as-drawn": 39, "diag-mn1-l20": 34}[label])
+                self.assertEqual(outcome_keys, physicality_keys)
+                self.assertEqual(len(outcome_keys), {"as-drawn": 39, "diag-mn1-l20": 34}[label])
+                # equal totals do not give the breakdown: join the two sets of point keys.  In the
+                # as-drawn campaign four of the 39 outcome changes are also transition-verdict changes;
+                # in the diagnostic campaign the four transition changes are on points whose outcome stayed.
+                flipped_transition_keys = {f[2:] for f in transition_flips}
+                overlap = outcome_keys & flipped_transition_keys
+                self.assertEqual((len(outcome_keys - overlap), len(overlap), len(flipped_transition_keys - outcome_keys)),
+                                 {"as-drawn": (35, 4, 0), "diag-mn1-l20": (34, 0, 4)}[label])
+                if label == "as-drawn":
+                    self.assertEqual(overlap, flipped_transition_keys)
                 self.assertTrue(all(not head[k]["check"]["physical"]["ok"] for k in head if head[k]["check"]["transition_verdict"] == "FAIL"))
         pred_id, _, head_id, _ = CAMPAIGNS["original-card"]
         for record_id in (pred_id, head_id):
@@ -390,6 +401,22 @@ class CrossRecordTest(unittest.TestCase):
                               or pred[k]["por_raw_vdd_grade"].split(" ")[0] != head[k]["por_raw_vdd_grade"].split(" ")[0]}
         self.assertEqual(changes["as-drawn"], {((1e6, "fs_27c_3.30v"), "consistent", "n/a (a segment has no release)")})
         self.assertEqual(changes["diag-mn1-l20"], set())
+        # which half-rate comparison each campaign recovered between its PR #705 partial and its head
+        recovered = {}
+        for label in WAVEFORM_CAMPAIGNS:
+            partial_pairs = load(CAMPAIGNS[label][1])["pairs"]
+            head_pairs = load(CAMPAIGNS[label][2])["pairs"]
+            for rate in (1e3, 1e5):
+                grades = lambda pairs: {(p["half_rate_v_per_s"], p["delay_grade"], p["por_raw_vdd_grade"].split(" ")[0])
+                                        for p in pairs if p["rate_v_per_s"] == rate}
+                self.assertEqual(len([p for p in partial_pairs if p["rate_v_per_s"] == rate]), 45)
+                recovered[(label, rate)] = (grades(partial_pairs), grades(head_pairs))
+        na = lambda half: {(half, "n/a", "n/a")}
+        self.assertEqual(recovered[("as-drawn", 1e3)], (na(5e2), {(5e2, "consistent", "consistent")}))
+        self.assertEqual(recovered[("as-drawn", 1e5)][0], recovered[("as-drawn", 1e5)][1])  # unchanged
+        self.assertEqual(recovered[("diag-mn1-l20", 1e3)][0], recovered[("diag-mn1-l20", 1e3)][1])  # already consistent
+        self.assertEqual(recovered[("diag-mn1-l20", 1e3)][1], {(5e2, "consistent", "consistent")})
+        self.assertEqual(recovered[("diag-mn1-l20", 1e5)], (na(5e4), {(5e4, "consistent", "censored")}))
         # the one within-record rate-dependent delay pair is the predecessor's own value, unchanged
         for record_id in (CAMPAIGNS["as-drawn"][0], CAMPAIGNS["as-drawn"][2]):
             (pair,) = [p for p in load(record_id)["pairs"] if p["delay_grade"] == "rate-dependent"]
@@ -415,11 +442,33 @@ class EnvelopeTest(unittest.TestCase):
                 reports = [n for n in names if n.endswith("klt-report.json")]
                 self.assertEqual(len(reports), n_reports)
                 self.assertEqual(len(set(reports)), n_reports)  # one worker report per request / case
+                # and they are this record's own: the full path set must equal the one derived from
+                # the record id and its request tags (or diagnosis case ids), not merely any eight names
+                stage = f"sim/.work/.stage/supply-ramp-top/{record_id}"
+                if "requests" in record:
+                    self.assertEqual({r["tag"] for r in record["requests"]}, {rate_tag(r) for r in RATES})
+                    expected = {f"{stage}/{r['tag']}/klt-report.json" for r in record["requests"]}
+                else:
+                    expected = {f"{stage}/{c['id']}.klt-report.json" for c in record["cases"]}
+                self.assertEqual(set(reports), expected)
         for record_id in RELEASE_DELAY:
             record = load(record_id)
             for path in record["links"].values():
                 self.assertTrue((REPO / path).exists(), path)
             self.assertTrue((REPO / record["links"]["frozen_deck"]).exists())
+        # the #710 corrections reuse the fleet record's manifest (nothing was re-simulated); the local
+        # record has its own.  Each manifest's reports are exactly the cases that ran under that record.
+        fleet_id, local_id = RELEASE_DELAY[1], RELEASE_DELAY[0]
+        reused = f"manifests/artifacts/supply-ramp-top-{fleet_id}.manifest.json"
+        own = f"manifests/artifacts/supply-ramp-top-{local_id}.manifest.json"
+        self.assertEqual(load(local_id)["links"]["artifact_manifest"], own)
+        for record_id in RELEASE_DELAY[1:]:
+            self.assertEqual(load(record_id)["links"]["artifact_manifest"], reused, record_id)
+        for source_id, manifest_path in ((fleet_id, reused), (local_id, own)):
+            ran = {c["id"] for c in load(source_id)["cases"] if not c["outcome"].startswith("NOT RUN")}
+            manifest = json.loads((REPO / manifest_path).read_text())
+            reports = {e["name"] for e in manifest["entries"] if e["name"].endswith("klt-report.json")}
+            self.assertEqual(reports, {f"sim/.work/.stage/supply-ramp-top/{source_id}/{c}.klt-report.json" for c in ran})
 
 
 if __name__ == "__main__":
