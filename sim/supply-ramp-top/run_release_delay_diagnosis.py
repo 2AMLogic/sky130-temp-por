@@ -243,7 +243,7 @@ def local_refusal(stderr: str, stdout: str, returncode: int | None) -> str | Non
 
 def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, backend: str) -> dict:
     d = run_dir / case["id"]
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)  # `prepare_local` already wrote the pair before any dispatch; rewriting it is idempotent
     (d / "netlist.spice").write_text(deck)
     (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
     eng, pdk = ident["engines"][case["engine"]], ident["pdks"][case["pdk"]]
@@ -323,6 +323,27 @@ def member_for(case_id: str, members: list[dict]) -> dict:
     want = {f"{case_id}.request.json", case_id}
     hits = [m for m in members if Path(str(m.get("request") or m.get("name") or "")).name in want]
     return hits[0] if len(hits) == 1 else {}
+
+
+def write_json_atomic(path: Path, obj: dict) -> None:
+    """Replace ``path`` whole or not at all: a failed write (disk full, size limit) leaves the previous file intact, never truncated JSON."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps(obj, indent=2) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def prepare_local(cases: list[tuple[dict, str, dict]], run_dir: Path) -> None:
+    """Write every local case's deck and request before ANY simulation starts, so a driver stopped after the first local cell still
+    leaves the declared inputs of the later ones on disk: `record` can then validate the run and recover what finished."""
+    for case, deck, req in cases:
+        d = run_dir / case["id"]
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(deck)
+        (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
 
 
 def prepare_batch(cases: list[tuple[dict, str, dict]], run_dir: Path) -> list[Path]:
@@ -630,12 +651,13 @@ def cmd_run(args) -> int:
             "frozen_deck_sha256": hashlib.sha256(base.encode()).hexdigest(),
             "frozen_request_sha256": hashlib.sha256(json.dumps(archived, sort_keys=True).encode()).hexdigest()}
     mp = run_dir / "run.json"
-    mp.write_text(json.dumps(meta, indent=2) + "\n")
+    write_json_atomic(mp, meta)
     fleet = [c for c in cases if case_backend(man, c) == "batch"]
     local = [c for c in cases if case_backend(man, c) != "batch"]
     say(f"run id {run_id}: {len(local)} single-corner local klt sim(s), {len(fleet)} fleet cell(s) in one batch set")
     fleet_inputs = [(c, *case_inputs(man, c, base, archived)) for c in fleet]
     batch_reqs = prepare_batch(fleet_inputs, run_dir) if fleet else []
+    prepare_local([(c, *case_inputs(man, c, base, archived)) for c in local], run_dir)
     results = sim_common.fan_out(lambda c: submit_case(c, *case_inputs(man, c, base, archived), run_dir, ident, case_backend(man, c)),
                                  local, args.jobs, label=lambda c: c["id"], tag="case")
     if fleet:
@@ -643,7 +665,7 @@ def cmd_run(args) -> int:
         wait_s = int(args.wait_for_capacity)  # host rule: 600 on every batch submit; 0 opts into fail-fast
         results += submit_batch(batch_reqs, run_dir, wait_s, bc["max_in_flight"], fleet_inputs)
     meta["run_results"] = results
-    mp.write_text(json.dumps(meta, indent=2) + "\n")
+    write_json_atomic(mp, meta)
     print(f"raw outputs: {run_dir}")
     return 0
 

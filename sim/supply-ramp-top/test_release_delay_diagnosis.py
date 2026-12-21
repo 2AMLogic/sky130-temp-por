@@ -1085,6 +1085,36 @@ class SubmitBatchFailureTest(unittest.TestCase):
             for n in ("netlist.spice", "request.json", f"{c['id']}.request.json"):
                 self.assertTrue((self.run / c["id"] / n).is_file())
 
+    def test_run_prepares_every_local_input_before_any_simulation_and_submit_case_tolerates_it(self):
+        import subprocess
+        inputs = [(c, *rd.case_inputs(self.man, c, self.base, self.archived)) for c in self.cases]
+        rd.prepare_local(inputs, self.run)
+        for c in self.cases:
+            for n in ("netlist.spice", "request.json"):
+                self.assertTrue((self.run / c["id"] / n).is_file())
+        c, deck, req = inputs[0]
+        ident = {"engines": {c["engine"]: {"binary": "x", "version": "v"}}, "pdks": {c["pdk"]: {"root": "/x", "version": "v"}}}
+        ok = subprocess.CompletedProcess([], 0, json.dumps({"status": "ok", "corners": [{}]}), "")
+        with unittest.mock.patch.object(rd.subprocess, "run", return_value=ok):
+            r = rd.submit_case(c, deck, req, self.run, ident, "local")  # retry over a prepared directory must not raise
+        self.assertEqual(r["submission"], "accepted")
+        # stopped after the first local result: the rest have inputs but no receipt, so they stay out of the submitted count
+        with unittest.mock.patch.object(rd, "case_backend", return_value="local"):
+            got = rd.recover_receipts({"v": 1}, self.cases, self.run, {})
+        by = {x["id"]: x for x in got}
+        self.assertEqual(by[c["id"]]["submission"], "accepted")
+        self.assertNotIn(self.cases[1]["id"], by)
+
+    def test_a_failed_run_summary_write_keeps_the_original_run_metadata(self):
+        mp = self.run / "run.json"
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        rd.write_json_atomic(mp, {"a": 1})
+        with unittest.mock.patch.object(rd.os, "replace", side_effect=OSError(27, "File too large")):
+            with self.assertRaises(OSError):
+                rd.write_json_atomic(mp, {"a": 2})
+        self.assertEqual(json.loads(mp.read_text()), {"a": 1})
+        self.assertEqual([x.name for x in mp.parent.glob("run.json*")], ["run.json"])
+
     def test_the_facts_count_only_established_submissions_and_name_the_unknown_ones(self):
         cases = [{"id": "a", "outcome": "pass", "report_loaded": True, "submission": {"state": "accepted"}},
                  {"id": "b", "outcome": "SUBMITTED, NO REPORT", "report_loaded": False, "submission": {"state": "accepted"}},
