@@ -2051,7 +2051,8 @@ def render_md(rec):
         f = fd["first"]
         L.append(f"- first shared node diverging by more than {fd['threshold_v'] * 1e3:g} mV: "
                  + (f"`{f['node']}` at t = {f['t_s'] * 1e6:.3f} us (VDD = {min(f['t_s'] * rec['point']['rate_v_per_s'], rec['point']['supply_v']):.3g} V, ramp capped at the supply; {la} {f[la]:.4g} V, {lb} {f[lb]:.4g} V)" if f else "none")
-                 + f" (compared on the {fd['compared_on']}; each trace interpolated at the other's samples)")
+                 + (f" (compared on the {fd['compared_on']}; each trace interpolated at the other's samples)" if "compared_on" in fd
+                    else f" ({fd['coarser_run']} interpolated onto the {fd['finer_run']} grid)"))
         L += ["", f"| node (end of window) | {la} | {lb} |", "|---|---:|---:|"]
         L += [f"| `{k}` | {fmt(div['end_state'][k][la], '.6g')} | {fmt(div['end_state'][k][lb], '.6g')} |" for k in END_NODES if k in div["end_state"]]
     L += ["", "## Attribution", "", f"### **{rec['attribution']['verdict']}**", "", rec["attribution"]["basis"], "",
