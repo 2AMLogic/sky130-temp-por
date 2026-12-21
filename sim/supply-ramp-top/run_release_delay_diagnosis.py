@@ -241,11 +241,11 @@ def local_refusal(stderr: str, stdout: str, returncode: int | None) -> str | Non
     return None
 
 
-def submit_case(case: dict, deck: str, req: dict, run_dir: Path, ident: dict, backend: str) -> dict:
+def submit_case(case: dict, run_dir: Path, ident: dict, backend: str) -> dict:
+    """Run one local case on the deck/request pair `prepare_local` already wrote.  Never rewrites them: a failed second write
+    could truncate a valid frozen input and stop `record` from publishing every completed case."""
     d = run_dir / case["id"]
-    d.mkdir(parents=True, exist_ok=True)  # `prepare_local` already wrote the pair before any dispatch; rewriting it is idempotent
-    (d / "netlist.spice").write_text(deck)
-    (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
+    d.mkdir(parents=True, exist_ok=True)
     eng, pdk = ident["engines"][case["engine"]], ident["pdks"][case["pdk"]]
     env = dict(os.environ)
     env["KLT_NGSPICE_BINARY"] = eng["binary"]
@@ -658,7 +658,7 @@ def cmd_run(args) -> int:
     fleet_inputs = [(c, *case_inputs(man, c, base, archived)) for c in fleet]
     batch_reqs = prepare_batch(fleet_inputs, run_dir) if fleet else []
     prepare_local([(c, *case_inputs(man, c, base, archived)) for c in local], run_dir)
-    results = sim_common.fan_out(lambda c: submit_case(c, *case_inputs(man, c, base, archived), run_dir, ident, case_backend(man, c)),
+    results = sim_common.fan_out(lambda c: submit_case(c, run_dir, ident, case_backend(man, c)),
                                  local, args.jobs, label=lambda c: c["id"], tag="case")
     if fleet:
         bc = block(man)["batch_cells"]

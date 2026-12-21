@@ -1096,7 +1096,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
         ident = {"engines": {c["engine"]: {"binary": "x", "version": "v"}}, "pdks": {c["pdk"]: {"root": "/x", "version": "v"}}}
         ok = subprocess.CompletedProcess([], 0, json.dumps({"status": "ok", "corners": [{}]}), "")
         with unittest.mock.patch.object(rd.subprocess, "run", return_value=ok):
-            r = rd.submit_case(c, deck, req, self.run, ident, "local")  # retry over a prepared directory must not raise
+            r = rd.submit_case(c, self.run, ident, "local")  # retry over a prepared directory must not raise
         self.assertEqual(r["submission"], "accepted")
         # stopped after the first local result: the rest have inputs but no receipt, so they stay out of the submitted count
         with unittest.mock.patch.object(rd, "case_backend", return_value="local"):
@@ -1104,6 +1104,26 @@ class SubmitBatchFailureTest(unittest.TestCase):
         by = {x["id"]: x for x in got}
         self.assertEqual(by[c["id"]]["submission"], "accepted")
         self.assertNotIn(self.cases[1]["id"], by)
+
+    def test_local_dispatch_leaves_the_prepared_inputs_untouched(self):
+        import subprocess, stat
+        inputs = [(c, *rd.case_inputs(self.man, c, self.base, self.archived)) for c in self.cases]
+        rd.prepare_local(inputs, self.run)
+        c, deck, req = inputs[0]
+        files = [self.run / c["id"] / n for n in ("netlist.spice", "request.json")]
+        before = [f.read_bytes() for f in files]
+        for f in files:
+            f.chmod(stat.S_IRUSR)  # a redundant reopen-for-write would now raise
+        ident = {"engines": {c["engine"]: {"binary": "x", "version": "v"}}, "pdks": {c["pdk"]: {"root": "/x", "version": "v"}}}
+        ok = subprocess.CompletedProcess([], 0, json.dumps({"status": "ok", "corners": [{}]}), "")
+        try:
+            with unittest.mock.patch.object(rd.subprocess, "run", return_value=ok):
+                r = rd.submit_case(c, self.run, ident, "local")
+            self.assertEqual(r["submission"], "accepted")
+            self.assertEqual(before, [f.read_bytes() for f in files])
+        finally:
+            for f in files:
+                f.chmod(stat.S_IRUSR | stat.S_IWUSR)
 
     def test_a_failed_run_summary_write_keeps_the_original_run_metadata(self):
         mp = self.run / "run.json"
@@ -1252,7 +1272,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
         c = self.cases[0]
         ident = {"engines": {c["engine"]: {"binary": "x", "version": "v"}}, "pdks": {c["pdk"]: {"root": "/x", "version": "v"}}}
         with unittest.mock.patch.object(rd.subprocess, "run", side_effect=subprocess.TimeoutExpired("klt", 1)):
-            r = rd.submit_case(c, "deck", {}, self.run, ident, "local")
+            r = rd.submit_case(c, self.run, ident, "local")
         self.assertEqual((r["status"], r["submission"]), ("CLIENT-TIMEOUT", "unknown"))
         cases, f = self._through_record([r])
         self.assertTrue(cases[0]["outcome"].startswith("SUBMISSION UNKNOWN"))
@@ -1265,7 +1285,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
         err = "error: pdk_version_unmet: PDK root is not the pinned revision\n"
         done = subprocess.CompletedProcess([], 1, "", err)
         with unittest.mock.patch.object(rd.subprocess, "run", return_value=done):
-            r = rd.submit_case(c, "deck", {}, self.run, ident, "local")
+            r = rd.submit_case(c, self.run, ident, "local")
         self.assertEqual(r["submission"], "refused")
         cases, f = self._through_record([r])
         self.assertTrue(cases[0]["outcome"].startswith("NOT RUN"))
@@ -1291,7 +1311,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
                 run.mkdir()
                 done = subprocess.CompletedProcess([], 2, "", err)
                 with unittest.mock.patch.object(rd.subprocess, "run", return_value=done):
-                    r = rd.submit_case(c, "deck", {}, run, ident, "local")
+                    r = rd.submit_case(c, run, ident, "local")
                 self.assertEqual(r["submission"], state)
                 self.assertIn(err.strip().split(": ", 1)[1][:20], r["submission_note"])
                 _, f = self._through_record([r])
@@ -1302,7 +1322,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
                 self.assertIn(err.strip().split(": ", 1)[1][:20], got[0]["submission_note"])
         ok = subprocess.CompletedProcess([], 0, json.dumps({"status": "ok", "corners": [{}]}), "")
         with unittest.mock.patch.object(rd.subprocess, "run", return_value=ok):
-            r = rd.submit_case(c, "deck", {}, self.run / "ok", ident, "local") if (self.run / "ok").mkdir() is None else None
+            r = rd.submit_case(c, self.run / "ok", ident, "local") if (self.run / "ok").mkdir() is None else None
         self.assertEqual(r["submission"], "accepted")
 
     def test_live_and_recovered_local_receipts_agree_on_the_same_report_files(self):
@@ -1317,7 +1337,7 @@ class SubmitBatchFailureTest(unittest.TestCase):
                 run = self.run / name
                 run.mkdir()
                 with unittest.mock.patch.object(rd.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout, "")):
-                    live = rd.submit_case(c, "deck", {}, run, ident, "local")
+                    live = rd.submit_case(c, run, ident, "local")
                 with unittest.mock.patch.object(rd, "case_backend", return_value="local"):
                     rec = rd.recover_receipts({"v": 1}, [c], run, {})[0]
                 self.assertEqual((live["submission"], live["status"]), (state, status))
