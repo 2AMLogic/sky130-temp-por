@@ -776,17 +776,40 @@ DECK_INPUTS = ("design/netlist", "sim/brownout-top/testbench", "sim/spiceinit", 
 deck_drift = functools.partial(sim_common.deck_drift, REPO_ROOT, DECK_INPUTS)
 
 
-def source_deck_drift(src_rec: dict, record_sha: str | None) -> dict:
-    """Deck-affecting paths changed between the commit that generated the comparison SOURCE record's decks and the
-    commit this record's decks were generated at.  ``deck_drift`` only spans one run's own submit/grade commits; a
-    comparison between two records is only a solver-only comparison when this is ``[]`` (None = not determinable)."""
+def _deck_commits(repo_root: Path, deck_inputs, a: str | None, b: str | None) -> list[str] | None:
+    """Commits touching the deck inputs in ``git log a..b`` (newest first); None when git cannot list them."""
+    if not a or not b:
+        return None
+    p = subprocess.run(["git", "-C", str(repo_root), "log", "--oneline", f"{a}..{b}", "--", *deck_inputs], capture_output=True, text=True)
+    return None if p.returncode != 0 else [ln for ln in p.stdout.splitlines() if ln.strip()]
+
+
+deck_commits = functools.partial(_deck_commits, REPO_ROOT, DECK_INPUTS)
+
+
+def source_deck_drift(src_rec: dict, run_source: dict | None, later_sources=()) -> dict:
+    """Tracked deck inputs that differ between the commits the two compared arms were SUBMITTED from.
+
+    The endpoints are the comparison source record's ``run_source`` and this run's own (``run.json`` ``source``, the
+    record's ``run_source``).  The commit a record is WRITTEN from is never an endpoint: an edit made after submission
+    (``record --allow-deck-drift``) is that record's own ``deck_drift`` and says nothing about the simulated decks.
+    ``paths`` is None (not determinable) when either submit commit is unknown or git cannot compare them; no other
+    commit stands in for a missing one.  ``later_sources`` are the sources of this run's later submits (later batches,
+    and every launch or adoption its ledger names); ``tightened_later_submit_paths`` is what differs between any of
+    them and the first submit (``[]`` = every job of the arm was submitted with the same tracked deck inputs).
+    """
     src_sha = (src_rec.get("run_source") or {}).get("sha_full")
-    paths = deck_drift(src_sha, record_sha)
-    commits = None
-    if paths:
-        p = subprocess.run(["git", "-C", str(REPO_ROOT), "log", "--oneline", f"{src_sha}..{record_sha}", "--", *DECK_INPUTS], capture_output=True, text=True)
-        commits = None if p.returncode != 0 else [ln for ln in p.stdout.splitlines() if ln.strip()]
-    return {"source_record": src_rec.get("record_id"), "source_sha": src_sha, "record_sha": record_sha, "paths": paths, "commits": commits}
+    new_sha = (run_source or {}).get("sha_full")
+    paths = deck_drift(src_sha, new_sha)
+    later = [s for s in dict.fromkeys((x or {}).get("sha_full") for x in later_sources or ()) if s and s != new_sha]
+    within: list[str] | None = [] if new_sha else None
+    for s in later:
+        d = deck_drift(new_sha, s)
+        within = None if (d is None or within is None) else sorted(set(within) | set(d))
+    return {"source_record": src_rec.get("record_id"), "deck_inputs": list(DECK_INPUTS),
+            "basis": "submit commit of each arm (run_source.sha_full); the commit a record is written from is not an endpoint",
+            "source_sha": src_sha, "tightened_sha": new_sha, "paths": paths, "commits": deck_commits(src_sha, new_sha) if paths else None,
+            "tightened_later_submit_shas": later, "tightened_later_submit_paths": within}
 
 
 def source_state() -> dict:
@@ -1987,33 +2010,97 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
     if variant is not None:
         solver = {"default": {"key": "default", "options_extra": []},
                   "tightened": {"key": variant.get("key"), "options_extra": list(variant.get("options_extra") or [])}}
-    return {"source_record": src_rec.get("record_id"), "solver": solver, "points_compared": len(rows), "transition_matrix": matrix,
+    return {"source_record": src_rec.get("record_id"), "solver": solver, "fleet_tools": fleet_tools_comparison(src_rec, points, requests),
+            "points_compared": len(rows), "transition_matrix": matrix,
             "targets": {"n": len(targets), "transitions": tgt},
             "controls": {"n": len(controls), "n_changed": len(changed), "n_not_covered": ctl_uncovered, "n_error": ctl_error, "changed": changed},
             "accounting": accounting, "requests": req_rows,
             "runtime_ratio": runtime, "rows": rows}
 
 
+NOT_REPORTED = "not reported"
+
+
+def arm_fleet_tools(points, requests) -> dict:
+    """What one arm's fleet runners reported, counted: the ngspice banner of each point's log and the runner klt of each fleet job."""
+    def count(vals) -> dict:
+        c: dict = {}
+        for v in vals:
+            c[v or NOT_REPORTED] = c.get(v or NOT_REPORTED, 0) + 1
+        return dict(sorted(c.items()))
+    jobs = [j for q in requests or () for j in (q.get("jobs") or [q])]
+    return {"ngspice_points": count(p.get("ngspice") for p in points or ()), "runner_klt_jobs": count(j.get("runner_klt_version") for j in jobs)}
+
+
+def fleet_tools_comparison(src_rec: dict, points, requests) -> dict:
+    """The fleet tool versions of the two arms side by side.  ``*_same`` is None when an arm reported none (not comparable)."""
+    d, t = arm_fleet_tools(src_rec.get("points"), src_rec.get("requests")), arm_fleet_tools(points, requests)
+
+    def same(k: str) -> bool | None:
+        a, b = set(d[k]) - {NOT_REPORTED}, set(t[k]) - {NOT_REPORTED}
+        return a == b if a and b else None
+    return {"default": d, "tightened": t, "ngspice_same": same("ngspice_points"), "runner_klt_same": same("runner_klt_jobs")}
+
+
 def source_drift_md(sd: dict) -> list[str]:
-    """What the two compared arms share: the deck inputs between the source record's generating commit and this record's."""
-    inputs = ", ".join(f"`{x}`" for x in DECK_INPUTS)
-    src, rec = (sd.get("source_sha") or "?"), (sd.get("record_sha") or "?")
-    if sd.get("paths") == []:
-        return [f"**Circuit and deck inputs**: identical between the source record's generating commit `{src}` and this record's `{rec}` ({inputs}), so the solver options are the only difference between the two arms.", ""]
-    if sd.get("paths") is None:
-        return [f"**Circuit and deck inputs: NOT DETERMINABLE** between the source record's generating commit `{src}` and this record's `{rec}` ({inputs}); the per-point deltas below cannot be attributed to the solver alone.", ""]
-    L = [f"**Circuit and deck inputs: CHANGED** between the source record's generating commit `{src}` and this record's `{rec}` ({inputs}): " + ", ".join(f"`{x}`" for x in sd["paths"]) + ". "
-         "The two arms therefore differ in the circuit **and** the solver options: every per-point delta below is a joint solver + design effect, and the control arm does not isolate the solver."]
-    if sd.get("commits"):
-        L += ["", "Commits touching those inputs between the two:", ""] + [f"- `{c}`" for c in sd["commits"]]
+    """The tracked-input line of a comparison: which deck inputs differ between the two arms' submit commits.
+
+    It states the path-level measurement and its limits, and nothing that was not measured: a listed path says
+    its content differs, not how the simulated circuit differs, and an empty list says nothing about the fleet's
+    tools or the checker.
+    """
+    inputs = ", ".join(f"`{x}`" for x in sd.get("deck_inputs") or DECK_INPUTS)
+    src, new = (sd.get("source_sha") or "unknown"), (sd.get("tightened_sha") or "unknown")
+    span = f"between the commit the source record's grid was submitted from (`{src}`) and the commit this run's first jobs were submitted from (`{new}`), over {inputs}"
+    scope = ("This compares those Git paths only. It does not cover the simulator or runner version on the fleet (reported below), "
+             "the PDK tree a runner resolved, or the checker revision that graded each arm.")
+    paths = sd.get("paths")
+    if paths is None:
+        L = [f"**Tracked deck inputs: NOT DETERMINABLE** {span}: a submit commit is missing from one of the two records, or git could not compare them. "
+             f"The commit this record was written from does not stand in for it. The per-point deltas below are not attributed to the solver options. {scope}"]
+    elif not paths:
+        L = [f"**Tracked deck inputs: no path differs** {span}. {scope} "
+             "On its own it does not establish that the solver options are the only difference between the two arms."]
+    else:
+        L = [f"**Tracked deck inputs: CHANGED** {span}: " + ", ".join(f"`{x}`" for x in paths) + ". "
+             "A path is listed when its content differs at all (a comment-only edit is listed too), so this line names the changed inputs and does not say how the simulated circuit differs. "
+             f"The per-point deltas below are not attributed to the solver options alone, and the control arm is not evidence that isolates the solver. {scope}"]
+        commits = sd.get("commits")
+        if commits is None:
+            L += ["", "The commits touching those inputs could not be listed (`git log` gave no answer)."]
+        elif not commits:
+            L += ["", f"`git log {src[:8]}..{new[:8]}` lists no commit touching those inputs."]
+        else:
+            L += ["", f"Commits touching those inputs (`git log {src[:8]}..{new[:8]}`):", ""] + [f"- `{c}`" for c in commits]
+    later = sd.get("tightened_later_submit_shas") or []
+    if later:
+        within = sd.get("tightened_later_submit_paths")
+        L += ["", f"This run's later jobs were submitted from {len(later)} further commit(s) (" + ", ".join(f"`{s[:8]}`" for s in later) + "): "
+              + ("whether their tracked deck inputs match the first submit's is not determinable." if within is None else
+                 "none of the tracked deck inputs differs between any of them and the first submit." if not within else
+                 "these tracked inputs differ between them and the first submit, so the line above does not describe every job: " + ", ".join(f"`{x}`" for x in within) + ".")]
     return L + [""]
+
+
+def fleet_tools_md(ft: dict) -> list[str]:
+    """The fleet-tool line of a comparison: the simulator and runner versions each arm's runners reported."""
+    def arm(a: dict) -> str:
+        return ("ngspice " + (", ".join(f"`{k}` on {n} point(s)" for k, n in a["ngspice_points"].items()) or "on no point")
+                + "; runner klt " + (", ".join(f"`{k}` on {n} job(s)" for k, n in a["runner_klt_jobs"].items()) or "on no job"))
+    word = {True: "the same in both arms", False: "DIFFERENT between the arms", None: "not comparable (an arm reported none)"}
+    return [f"**Fleet simulator and runner, as each arm's runners reported them**: default arm: {arm(ft['default'])}. Tightened arm: {arm(ft['tightened'])}. "
+            f"ngspice version: {word[ft['ngspice_same']]}. Runner klt version: {word[ft['runner_klt_same']]}.", ""]
 
 
 def render_comparison_md(cmp: dict) -> list[str]:
     L = [f"## Tightened-vs-default comparison (source record `{cmp['source_record']}`)", "",
-         "Every declared point appears exactly once: the **default** verdict is the source record's outcome for that point, the **tightened** verdict is this record's. The declared solver options differ; the stimulus, windows, checker and physicality bounds are the source record's.", ""]
+         "Every declared point appears exactly once: the **default** verdict is the source record's outcome for that point, the **tightened** verdict is this record's. "
+         "The solver options are the declared difference between the two arms. What else was measured about them follows: "
+         "the tracked deck inputs at their submit commits and the tool versions their fleet runners reported.", ""]
     sd = cmp.get("source_deck_drift") or {}
     L += source_drift_md(sd)
+    if cmp.get("fleet_tools"):
+        L += fleet_tools_md(cmp["fleet_tools"])
     L.append("### Transition matrix (default -> tightened)")
     L.append("")
     L.append("| default \\ tightened | " + " | ".join(OUTCOMES) + " |")
@@ -2152,7 +2239,7 @@ def render_md(rec: dict) -> str:
                  "A pilot job is a declared single-group timing job; its points count like any other.")
     sv = rec.get("solver_variant") or {}
     if sv.get("key", "default") != "default":
-        L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); within this run's own decks the circuit, stimulus, windows, tmax, checker and physicality bounds are unchanged; whether they match the comparison source record's is the deck-input line under the comparison heading. {sv.get('label', '')}")
+        L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); the variant changes nothing else in the decks this run generates. What was measured to differ from the comparison source record (tracked deck inputs, fleet tool versions) is under the comparison heading. {sv.get('label', '')}")
     wc = rec.get("waveform_cap")
     if wc:
         L.append(f"- **Waveform artifact cap**: `options.waveform_max_bytes` = {_cap_label(wc['bytes'])} ({wc['bytes']} B) on every job submitted after the declaration in experiment.json `tightened_rerun.waveform_cap`; "
@@ -2362,7 +2449,8 @@ def cmd_record(args) -> int:
             raise SystemExit(f"--compare-source {src_path} does not exist")
         src_rec = json.loads(src_path.read_text())
         comparison = build_comparison(src_rec, points, requests, variant, selected_rerun_tags(man) if rerun.get("variant") == variant["key"] else None)
-        comparison["source_deck_drift"] = source_deck_drift(src_rec, gi.get("sha_full"))
+        later_sources = [b.get("source") for b in meta.get("retries") or []] + [e.get("source") for e in ledger_read(args.run_id) if e["event"] in ("launched", "adopted")]
+        comparison["source_deck_drift"] = source_deck_drift(src_rec, meta.get("source"), later_sources)
         t, c = comparison["targets"], comparison["controls"]
         deferred = list(meta.get("deferred_over_limit") or [])
         for batch in meta.get("retries") or []:
