@@ -108,17 +108,24 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   the schematic change and DR-007's ratification.
 - **Iq rows (`[TBD-4..6]`).** Each row has its own reopening condition
   (DR-006 §6.4, DR-010):
-  - iq-total (`[TBD-6]`): *do all 45 corners land on the physical branch in
-    one campaign on the current as-drawn DUT (#619)?*
-  - temp-iq (`[TBD-5]`): the same physical released grid (#619), plus an
+  - iq-total (`[TBD-6]`): *in one campaign on the current as-drawn DUT, do
+    two predeclared solver settings each give a physical, settled current at
+    the same 45 corner IDs, with the two currents agreeing within 1% at
+    every ID (#619)?* One setting reaching 45/45 does not meet it: if the
+    second setting loses corners, `[TBD-6]` stays open. No ceiling is
+    proposed before that.
+  - temp-iq (`[TBD-5]`): a physical released grid (#619), plus an
     independent verification of the ammeter figure.
   - por-iq (`[TBD-4]`): not reopened by #619. *Once the integrator supplies
     the fixed in-reset VDD (#618), is the reset current physical and settled
     at every process and temperature corner at that supply?* The measured
     grid has no physical landing at any 27 C point or at ff / -40 C.
 
-  Only a row whose own condition is met can have a limit released, measured
-  in the fleet envelope and cited (#610, #606).
+  Meeting a row's condition reopens its decision; it does not release a
+  limit. For iq-total that condition is both settings, not one 45/45 grid.
+  A limit is released by a superseding decision record that proposes the
+  value and by its two-key ratification PR (DR-006 §6.4, #610). Only then is
+  it measured in the fleet envelope and cited (#610, #606).
 - **Brown-out envelope.** *Do the NONPHYSICAL points of the brown-out grid
   resolve under the tightened solver (#153)?* Only then can a brown-out
   envelope be proposed. #153 re-grades brown-out points only.
@@ -167,7 +174,7 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
 - **#679, Iq re-qualification**: PR #711 merged; the issue was reopened and
   is held for the operator on a live-fleet verification criterion. With #680
   it gates #683, and through it #189. #733 is parked on it too.
-- **#619, iq-total physical grid**: waits on #634, the placement of its
+- **#619, iq-total two-setting campaign**: waits on #634, the placement of its
   Builder run on a batch-submit worker. That decision is made: on 2026-12-06
   the operator ruled that every crew worker gets batch-submit placement, and
   #634 is parked on that provisioning work (2AMLogic/2am#9353, open). No
@@ -204,9 +211,12 @@ is outstanding for it.
 
 ## Open direction questions
 
-1. DR-008, DR-009 and DR-010 are `proposed` and "do not self-ratify", but no
-   issue tracks their ratification (#137 covers only DR-004 and DR-005). Do
-   they go through the two-key ceremony, and should issues be opened for them?
+1. DR-008 and DR-009 are `proposed`, and each leaves it to the ratification
+   lane to decide whether it needs the two-key ceremony. No issue tracks that
+   decision (#137 covers only DR-004 and DR-005). Do they go through the
+   ceremony, and should issues be opened for them? DR-010 is not part of this
+   question: it rejects a ratification PR for the ruling itself, and the keys
+   rule once an Iq value is proposed.
 2. DR-010 leaves the fixed in-reset VDD for por-iq to "the integrator" (#618).
    Who supplies that value for this block, and when?
 3. The README ladder ends at shuttle seat and measured silicon, and nothing in
