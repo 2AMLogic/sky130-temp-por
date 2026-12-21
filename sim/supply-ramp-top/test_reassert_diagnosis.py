@@ -242,9 +242,12 @@ def snapshot_deck(rate: float) -> str:
             "XMN1 PDN IBIAS VSS VSS sky130_fd_pr__nfet_g5v0d10v5 L=25 W=0.5 nf=1\n")
 
 
-def klt_report(waveform=None, diagnostics=()):
-    """A passing klt report for one case: its corner's diagnostics, and ``waveform`` when one was retrieved."""
+def klt_report(waveform=None, diagnostics=(), echoed=None):
+    """A passing klt report for one case: its corner's diagnostics, ``waveform`` when one was retrieved, and
+    the worker's echo of the ``options.waveform_vectors`` it applied (``echoed``)."""
     corner = {"diagnostics": list(diagnostics), "artifacts": {"waveform": str(waveform)} if waveform else {}}
+    if echoed is not None:
+        corner["waveform_vectors"] = list(echoed)
     return {"status": "pass", "environment": {"remote": {"job_id": "klt-sim-000000000000"}}, "corners": [corner]}
 
 
@@ -252,6 +255,27 @@ def absent_bullets(md):
     """The bullet lines of a rendered record's "Absent coverage" section."""
     body = md.split("## Absent coverage (stated, not hidden)\n", 1)[1].split("\n## ", 1)[0]
     return [line for line in body.splitlines() if line.startswith("- ")]
+
+
+def pub_ungraded():
+    """The cases PR #723's record could not grade (the waveform was over ``waveform_max_bytes``)."""
+    pub = json.loads((rd.HERE / "records" / f"{UNGRADED_RECORD}.json").read_text())
+    return [c for c in pub["cases"] if not rd.classify(c.get("check")).get("usable")]
+
+
+def full_waveform(dest: Path) -> Path:
+    """The self-test's single-release waveform widened to every grading vector, the added columns copying
+    ``v(xdut.ibias)``: what a worker that honoured ``options.waveform_vectors`` returns for a diagnosis deck."""
+    doc = json.loads((rd.HERE / "selftest" / "single_release.wave.json").read_text())
+    names = [v["name"] for v in doc["variables"]]
+    k = names.index("v(xdut.ibias)")
+    for name in rd.GRADING_VECTORS:
+        if name not in names:
+            doc["variables"].append({"name": name})
+            for row in doc["points"]:
+                row.append(row[k])
+    rd.sim_common.write_wave_fixture(dest, doc)
+    return dest
 
 
 TOO_LARGE = {"severity": "warning", "code": "waveform_too_large",
@@ -316,7 +340,7 @@ class RecordFrozenDeckTest(unittest.TestCase):
         with patch.object(rd.cr, "committed_blob", side_effect=self._blob):
             for c in cases:
                 deck = rd.netlist_for(None, self.man, c, base_of(c))
-                req = rd.request_for(self.man, c)
+                req = rd.request_for(self.man, c, vectors=rd.export_vectors(deck))  # as case_inputs builds it
                 req.get("batch", {}).pop("capacity_wait_s", None)
                 if request_of:
                     req = request_of(req)
@@ -336,12 +360,12 @@ class RecordFrozenDeckTest(unittest.TestCase):
         (run_dir / "run.json").write_text(json.dumps(saved))
         return run_dir
 
-    def _record(self, run_dir):
+    def _record(self, run_dir, carry_forward=None):
         """``record`` over ``run_dir`` with every host side effect under the temporary root;
         returns the one record it wrote.  ``self.reads`` holds the committed blobs it read."""
         self.reads = []
         stage = self.root / "stage"
-        args = types.SimpleNamespace(run_id=run_dir.name, author="tester", supersedes=None)
+        args = types.SimpleNamespace(run_id=run_dir.name, author="tester", supersedes=carry_forward, carry_forward=carry_forward)
         with patch.multiple(rd, HERE=self.root / "sim" / "supply-ramp-top", BUILD=run_dir.parent), \
              patch.object(rd.cr, "committed_blob", side_effect=self._blob), \
              patch.object(rd.cr, "load_pin", return_value={"open_pdks_commit": "a" * 40}), \
@@ -463,6 +487,127 @@ class RecordFrozenDeckTest(unittest.TestCase):
         self.assertEqual(rec["absent_coverage"], self.man["reassert_diagnosis"]["absent_coverage"])
         self.assertNotIn("could not be graded", self._records()[1].read_text())
 
+    def _predecessor(self, run_dir, pid="pred-record"):
+        """A committed predecessor covering the whole planned matrix, served through ``self.files``:
+        the cases this run re-graded as it froze them (ungraded, on this run's decks, with its archived
+        requests), every other case exactly as PR #723 published it."""
+        pub = json.loads((rd.HERE / "records" / f"{UNGRADED_RECORD}.json").read_text())
+        meta = json.loads((run_dir / "run.json").read_text())
+        cases, inputs = [], {}
+        for k, c in enumerate(rd.build_matrix(self.man)):
+            if c["id"] in meta["cases"]:
+                cases.append({"id": c["id"], "role": c["role"], "point": c["point"], "rate": c["rate"], "variant": c["variant"],
+                              "check": None, "outcome": "ERROR (no waveform retrieved)", "job_id": f"klt-sim-old{k}", "state": "done"})
+                inputs[c["id"]] = meta["case_inputs"][c["id"]]
+                req = json.loads((run_dir / c["id"] / "request.json").read_text())
+                req.get("batch", {}).pop("capacity_wait_s", None)
+                req["options"].pop("waveform_vectors", None)
+                self.files[f"sim/supply-ramp-top/netlist-snapshots/{pid}/{c['id']}.request.json"] = json.dumps(req).encode()
+            else:
+                cases.append(next(x for x in pub["cases"] if x["id"] == c["id"]))
+                inputs[c["id"]] = pub["run_meta"]["case_inputs"][c["id"]]
+        pred = {"record_id": pid, "run_id": "pred-run", "git": {"sha": "feedb99", "branch": "feature/x", "dirty": False}, "cites": self.src,
+                "archived_netlist": {"snapshot_record": self.src}, "cases": cases,
+                "run_meta": {"case_roles": {c["id"]: c["role"] for c in rd.build_matrix(self.man)}, "case_inputs": inputs},
+                "links": {"artifact_manifest": "manifests/artifacts/supply-ramp-top-pred.manifest.json"}}
+        self.files[f"sim/supply-ramp-top/records/{pid}.json"] = json.dumps(pred).encode()
+        return pred
+
+    def _saved_snapshot(self, c):
+        """The snapshot deck with the testbench's own .save cards; the committed snapshot serves the same text,
+        so ``record`` rebuilds from it what ``_run`` prepared."""
+        snap = f"sim/supply-ramp-top/netlist-snapshots/{self.src}/as-drawn_{rd.sim_common.rate_tag(self.exact['rate'])}.spice"
+        with_saves = lambda rate: snapshot_deck(rate).replace("** sch_path: tb\n", "** sch_path: tb\n" + BASE_SAVES)
+        self.files[snap] = with_saves(self.exact["rate"]).encode()
+        return with_saves(c["rate"])
+
+    def test_a_carry_forward_record_covers_the_planned_matrix_with_the_predecessors_other_cases(self):
+        wave = full_waveform(self.root / "full.wave.json")
+        run_dir = self._run(self._saved_snapshot, report_of=lambda c: klt_report(wave, echoed=list(rd.GRADING_VECTORS)))
+        pred = self._predecessor(run_dir)
+        rec = self._record(run_dir, carry_forward=pred["record_id"])
+        planned = [c["id"] for c in rd.build_matrix(self.man)]
+        self.assertEqual([c["id"] for c in rec["cases"]], planned)  # 13 unique ids, in matrix order
+        self.assertEqual(len(set(planned)), 13)
+        by_id = {c["id"]: c for c in rec["cases"]}
+        rerun = json.loads((run_dir / "run.json").read_text())["cases"]
+        for c in pred["cases"]:
+            if c["id"] not in rerun:
+                self.assertEqual(by_id[c["id"]], c)  # carried verbatim, job id, worker PDK stamp and trace included
+                self.assertNotIn("waveform_vectors", by_id[c["id"]])
+            else:
+                self.assertIn("resetn", by_id[c["id"]]["check"])  # this run's own grade replaced the ungraded one
+                self.assertEqual(by_id[c["id"]]["waveform_vectors"], list(rd.GRADING_VECTORS))
+        cf = rec["carried_forward"]
+        self.assertEqual((cf["record"], cf["run_id"], len(cf["cases"]), [r["id"] for r in cf["regraded"]]),
+                         ("pred-record", "pred-run", 11, rerun))
+        self.assertTrue(all(r["deck_identical_to_predecessor"] for r in cf["regraded"]))
+        self.assertEqual([r["original_job_id"] for r in cf["regraded"]], [f"klt-sim-old{planned.index(i)}" for i in rerun])
+        for r in cf["regraded"]:
+            self.assertEqual(list(r["request_delta"]), [rd.EXPORT_KEY])  # the export subset is the only request difference
+            self.assertEqual(len(r["request_delta"][rd.EXPORT_KEY][1]), len(rd.GRADING_VECTORS))
+        self.assertEqual((cf["artifact_manifest"], cf["json"], cf["record_md"]),
+                         ("manifests/artifacts/supply-ramp-top-pred.manifest.json", "sim/supply-ramp-top/records/pred-record.json",
+                          "sim/supply-ramp-top/records/pred-record.md"))
+        self.assertEqual(rec["supersedes"], "pred-record")
+        self.assertEqual({k: v for k, v in rec["links"].items() if k.startswith("carried_forward")},
+                         {"carried_forward_record": cf["record_md"], "carried_forward_json": cf["json"],
+                          "carried_forward_artifact_manifest": cf["artifact_manifest"],
+                          "carried_forward_netlist_snapshots": cf["netlist_snapshots"]})
+        # the verdict is recomputed over all 13; the PDK block counts every job of both records
+        flags = rec["verdicts"][self.exact["point"]]["per_case_flags"]
+        self.assertEqual(sorted(flags), sorted(planned))
+        self.assertEqual((rec["pdk"]["fleet_pdk_jobs"], rec["pdk"]["fleet_pdk_reporting"]), (13, 11))
+        ar = rec["archived_netlist"]
+        self.assertEqual((ar["decks_prepared"], ar["planned_cases"], ar["attempts_evidenced"], ar["cases_measured"]), (2, 13, 2, 2))
+        # only this run's own bytes are archived and staged under the new record
+        self.assertEqual(sorted(p.name for p in (self.root / "sim" / "supply-ramp-top" / "netlist-snapshots").rglob("*") if p.is_file()),
+                         sorted(f"{i}{s}" for i in rerun for s in (".spice", ".request.json")))
+        md = self._records()[1].read_text()
+        self.assertIn("| case | role | point | rate (V/s) | variant | outcome | job id | state | graded by |", md)
+        self.assertEqual(md.count("carried from `pred-record` |"), 11)
+        self.assertEqual(md.count("| this run |"), 2)
+        self.assertIn("- **Grades carried forward**: 11 of the 13 case(s) are the published grades of record `pred-record`", md)
+        self.assertIn("of the 2 case(s) this run re-graded -- the other 11 of the 13 case(s) this record covers are carried forward", md)
+        self.assertIn("## Grade provenance (this run's re-grades beside the record it supersedes)", md)
+        self.assertIn("- **Waveform export**: `options.waveform_vectors` limited the waveform of 2 of the 13 case(s)", md)
+        self.assertIn("The other 11 case(s)' waveforms carried every vector of the plot.", md)
+        self.assertIn("original job `klt-sim-old0` (ERROR (no waveform retrieved))", md)
+        self.assertIn("request vs that record's archived one: `options.waveform_vectors`: absent -> 30 vectors", md)
+        self.assertIn("their `.klt-report.json`, `.log` and `.trace.csv.gz` are that record's evidence bytes", md)
+        self.assertIn("carried_forward_artifact_manifest: `manifests/artifacts/supply-ramp-top-pred.manifest.json`", md)
+        # the two cases PR #723 could not grade are carried as ungraded and stay disclosed
+        lost = [c["id"] for c in rec["cases"] if not rd.classify(c.get("check")).get("usable")]
+        self.assertEqual(sorted(lost), sorted(c["id"] for c in pub_ungraded()))
+        self.assertIn("2 of the 13 case(s) this run declared for it could not be graded", md)
+
+    def test_a_carry_forward_record_refuses_a_regraded_deck_that_is_not_the_predecessors(self):
+        run_dir = self._run(self._saved_snapshot)
+        pred = self._predecessor(run_dir)
+        pred["run_meta"]["case_inputs"][self.exact["id"]]["deck_sha256"] = "0" * 64
+        self.files[f"sim/supply-ramp-top/records/{pred['record_id']}.json"] = json.dumps(pred).encode()
+        with self.assertRaises(SystemExit) as cm:
+            self._record(run_dir, carry_forward=pred["record_id"])
+        self.assertIn(f"the deck submitted for `{self.exact['id']}` does not hash as the one record pred-record froze", str(cm.exception))
+        self.assertEqual(self._records(), [])
+
+    def test_a_plain_record_keeps_its_table_and_has_no_carried_forward_block(self):
+        run_dir = self._run(self._saved_snapshot, report_of=lambda c: klt_report(full_waveform(self.root / "full.wave.json"), echoed=list(rd.GRADING_VECTORS)))
+        rec = self._record(run_dir)
+        self.assertNotIn("carried_forward", rec)
+        self.assertFalse([k for k in rec["links"] if k.startswith("carried_forward")])
+        self.assertTrue(all("resetn" in c["check"] for c in rec["cases"]))
+        md = self._records()[1].read_text()
+        self.assertIn("| case | role | point | rate (V/s) | variant | outcome | job id | state |", md)
+        self.assertNotIn("graded by", md)
+        self.assertNotIn("Grades carried forward", md)
+        self.assertNotIn("Grade provenance", md)
+        self.assertIn("of 2 cases this run declared -- the manifest plans 13", md)
+        self.assertIn("- **Waveform export**: `options.waveform_vectors` limited the waveform of 2 of the 2 case(s) "
+                      "(`B_fs_27c_2p97v_5kVs__base__r5000`, `B_fs_27c_2p97v_5kVs__base__r2500`) to its deck's own `.save` set "
+                      "(30 vectors, echoed by the worker), which is every vector the grading reads (30:", md)
+        self.assertNotIn("carried every vector of the plot", md)  # every case of this record was exported as a subset
+
 
 TB_HEAD = "* tb\n** sch_path: tb\nBVDD VDD 0 V = min(v(VSETN), rate*time)\n"
 
@@ -529,7 +674,8 @@ class RunSubmitsCheckedInputsTest(unittest.TestCase):
 
     def _assert_submitted_the_checked_inputs(self, wait):
         """Every declared case reached the transport with exactly the deck and request its digest was frozen over,
-        the request the runner has always sent (the wait included, key order too), and the recorded digest of the deck as written."""
+        the request the runner has always sent plus the deck's own waveform export subset (the wait included, key
+        order too), and the recorded digest of the deck as written."""
         meta = json.loads((self.run_dir / "run.json").read_text())
         by_id = {c["id"]: c for c in self.cases}
         self.assertEqual(sorted(self.staged), sorted(meta["cases"]))
@@ -540,7 +686,7 @@ class RunSubmitsCheckedInputsTest(unittest.TestCase):
             frozen = meta["case_inputs"][cid]
             self.assertEqual(rd.hashlib.sha256(deck.encode()).hexdigest(), frozen["deck_sha256"], cid)
             self.assertEqual(rd.hashlib.sha256(json.dumps(without_wait(req), sort_keys=True).encode()).hexdigest(), frozen["request_sha256"], cid)
-            sent = rd.request_for(self.man, by_id[cid], capacity_wait_s=wait)
+            sent = rd.request_for(self.man, by_id[cid], capacity_wait_s=wait, vectors=rd.export_vectors(deck))
             self.assertEqual(req, sent, cid)
             self.assertEqual((self.run_dir / cid / "request.json").read_text(), json.dumps(sent, indent=2) + "\n", cid)
 
@@ -585,6 +731,24 @@ class RunSubmitsCheckedInputsTest(unittest.TestCase):
                 self.assertEqual((self.decks.call_count, self.reqs.call_count), (2, 2))
                 self._assert_submitted_the_checked_inputs(wait)
                 self.assertEqual([req["batch"].get("capacity_wait_s") for _, req in self.staged.values()], [wait or None] * 2)
+
+    def test_the_waveform_subset_rides_the_outgoing_request_and_its_digest(self):
+        """A snapshot deck with the testbench's own .save cards sends its saved set as `options.waveform_vectors`."""
+        rate = self.cases[0]["rate"]
+        key = f"sim/supply-ramp-top/netlist-snapshots/{self.src}/as-drawn_{rd.sim_common.rate_tag(rate)}.spice"
+        self.files[key] = snapshot_deck(rate).replace("** sch_path: tb\n", "** sch_path: tb\n" + BASE_SAVES).encode()
+        self.assertEqual(self._run(run_id="subset", only=[c["id"] for c in self.cases if c["rate"] == rate]), 0)
+        self._assert_submitted_the_checked_inputs(600.0)
+        meta = json.loads((self.run_dir / "run.json").read_text())
+        for cid, (deck, req) in self.staged.items():
+            self.assertEqual(req["options"]["waveform_vectors"], rd.saved_vectors(deck), cid)
+            self.assertEqual(rd.uncovered_vectors(req["options"]["waveform_vectors"]), [], cid)
+            self.assertEqual(list(req["options"])[-1], "waveform_vectors", cid)
+            frozen = meta["case_inputs"][cid]
+            self.assertEqual(rd.hashlib.sha256(json.dumps(without_wait(req), sort_keys=True).encode()).hexdigest(), frozen["request_sha256"], cid)
+        # a retry rebuilds the same request off the same deck, so the frozen digest still matches
+        self.assertEqual(self._run(run_id="subset", only=[c["id"] for c in self.cases if c["rate"] == rate], retry=True), 0)
+        self._assert_submitted_the_checked_inputs(600.0)
 
     def test_a_failed_retry_verification_refuses_before_any_case_is_submitted(self):
         self._run()
@@ -775,6 +939,284 @@ class FleetNgspiceTest(unittest.TestCase):
         )
         self.assertEqual(tools["fleet_ngspice"], "unknown")
         self.assertEqual(tools["fleet_runner_klt"], "unknown")
+
+
+class WaveformExportTest(unittest.TestCase):
+    """The request asks the worker for exactly the deck's own saved set (#724).
+
+    klt's default `save all` superseded the deck's `.save` cards, so PR #723's two chattering
+    cases exported every node of the flattened design and blew past `options.waveform_max_bytes`
+    with no grade.  `options.waveform_vectors` shrinks the artifact without touching the run,
+    but only a subset carrying every vector the grading reads may replace the full one:
+    `ramp_checker.analyze` skips a PHYS_NODE the waveform lacks instead of failing.
+    """
+
+    def test_every_frozen_deck_exports_every_vector_the_grading_reads(self):
+        """The AC's coverage check, over the committed decks the rerun actually submits."""
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        src = rd.source_record(man)
+        for case in rd.build_matrix(man):
+            base = rd.frozen_base(src, case["rate"], man["reassert_diagnosis"]["points"][case["point"]]["rate_v_per_s"])
+            exported = rd.export_vectors(rd.netlist_for(None, man, case, base))
+            self.assertIsInstance(exported, list, case["id"])
+            self.assertEqual(rd.uncovered_vectors(exported), [], case["id"])
+            self.assertEqual(set(exported), set(rd.GRADING_VECTORS), case["id"])  # and nothing the grading does not read
+
+    def test_the_grading_vectors_are_what_the_checker_and_the_event_ordering_read(self):
+        self.assertTrue({n for n in rd.rc.CORE if n != "time"} <= set(rd.GRADING_VECTORS))
+        self.assertTrue(set(rd.rc.PHYS_NODES) <= set(rd.GRADING_VECTORS))
+        self.assertTrue(set(rd.TIMELINE_NODES) <= set(rd.GRADING_VECTORS))
+        self.assertTrue(set(rd.EXTRA_SAVES) <= set(rd.GRADING_VECTORS))
+        self.assertTrue({n for n in rd.TRACE_COLS if n != "time"} <= set(rd.GRADING_VECTORS))
+        self.assertIn("v(xdut.ibias)", rd.GRADING_VECTORS)  # timeline's IBIAS samples
+        self.assertEqual(len(rd.GRADING_VECTORS), len(set(rd.GRADING_VECTORS)))
+        self.assertEqual(rd.uncovered_vectors(["v(vdd)"]), [n for n in rd.GRADING_VECTORS if n != "v(vdd)"])
+
+    def test_saved_vectors_reads_the_decks_own_cards(self):
+        deck = ("* tb\n" + BASE_SAVES + ".save all\n.SAVE V(XDUT.POR_RAW)\n.save v(a)\n+ v(b) v(a)\n"
+                ".subckt x\n.save v(inside)\n.ends\n.control\nsave v(not_a_card)\n.endc\n* .save v(commented)\n")
+        self.assertEqual(rd.saved_vectors(deck),
+                         ["v(vdd)", "v(resetn)", "i(bvdd)", "v(ptat)", "v(ctat)", "v(xdut.ibias)", "v(xdut.vref)", "v(xdut.bias_ok)",
+                          "v(xdut.por_raw)", "v(xdut.xbias.na)", "v(xdut.xbias.nb)", "v(xdut.xbias.pg)", "v(xdut.xbias.pb)",
+                          "v(xdut.xbias.nbg)", "v(xdut.xtemp.na)", "v(xdut.xtemp.nb)", "v(a)", "v(b)"])
+        self.assertEqual(rd.saved_vectors("* tb\n.save all\n.end\n"), [])
+        self.assertEqual(rd.saved_vectors(TestDeck.BASE), [])
+
+    def test_a_deck_saving_less_than_the_grading_reads_exports_every_vector(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        case = next(c for c in rd.build_matrix(man) if c["variant"] == "trtol7")
+        full = lambda saves: rd.netlist_for(None, man, case, base_deck(saves))
+        self.assertEqual(set(rd.export_vectors(full(BASE_SAVES))), set(rd.GRADING_VECTORS))
+        self.assertIsNone(rd.export_vectors(full(BASE_SAVES.replace(" v(xdut.xbias.nbg)", ""))))  # one PHYS_NODE short
+        self.assertIsNone(rd.export_vectors(full("")))  # only the diagnostic saves
+        self.assertIsNone(rd.export_vectors(full(".save all\n")))
+
+    def test_the_subset_is_the_last_options_key_and_changes_nothing_else(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        case = rd.build_matrix(man)[0]
+        plain = rd.request_for(man, case)
+        self.assertNotIn("waveform_vectors", plain["options"])
+        self.assertEqual(list(plain["options"]), ["timeout_s", "keep_artifacts", "waveforms"])  # the request every earlier run sent
+        sub = rd.request_for(man, case, vectors=["v(vdd)", "i(bvdd)"])
+        self.assertEqual(list(sub["options"]), ["timeout_s", "keep_artifacts", "waveforms", "waveform_vectors"])
+        self.assertEqual({k: v for k, v in sub.items() if k != "options"}, {k: v for k, v in plain.items() if k != "options"})
+
+    def test_case_inputs_reads_the_subset_off_the_assembled_deck(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        case = next(c for c in rd.build_matrix(man) if c["variant"] == "trtol7")
+        deck, req = rd.case_inputs(man, case, None, base_deck(BASE_SAVES))
+        self.assertEqual(req["options"]["waveform_vectors"], rd.saved_vectors(deck))
+        self.assertIn(".options method=gear trtol=7", deck)
+        self.assertNotIn("capacity_wait_s", req["batch"])
+        self.assertNotIn("waveform_vectors", rd.case_inputs(man, case, None, TestDeck.BASE)[1]["options"])
+
+    def test_prepared_request_for_rebuilds_the_request_over_the_prepared_deck(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        case = rd.build_matrix(man)[0]
+        deck, req = rd.case_inputs(man, case, None, base_deck(BASE_SAVES))
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "netlist.spice").write_text(deck)
+            self.assertEqual(rd.prepared_request_for(man, case, d), req)
+            (d / "request.json").write_text(json.dumps(req))
+            self.assertIsNone(rd.prepared_mismatch(d, deck, rd.prepared_request_for(man, case, d)))
+            self.assertEqual(rd.prepared_mismatch(d, deck, rd.request_for(man, case)), "the prepared request differs from the request built now")
+
+
+def base_deck(base_saves: str) -> str:
+    """A frozen-base deck in the shape ``frozen_base`` returns: the testbench's own cards, then the DUT splice marker."""
+    return "* tb\n.options method=gear trtol=50\n" + base_saves + "\n* temp_por_top -- generated by design/netlist.py\n.end\n"
+
+
+BASE_SAVES = (
+    ".save v(vdd) v(resetn) i(bvdd) v(ptat) v(ctat)\n"
+    ".save v(xdut.ibias) v(xdut.vref) v(xdut.bias_ok) v(xdut.por_raw)\n"
+    ".save v(xdut.xbias.na) v(xdut.xbias.nb) v(xdut.xbias.pg) v(xdut.xbias.pb) v(xdut.xbias.nbg)\n"
+    ".save v(xdut.xtemp.na) v(xdut.xtemp.nb)\n"
+)  # the testbench's own .save cards, as the committed snapshot decks carry them
+
+
+class LoadCaseWaveformExportTest(unittest.TestCase):
+    """``load_case`` records the worker's export echo and grades only a waveform that carries what was asked."""
+
+    def _case(self, tmp, asked, echo):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        case = rd.build_matrix(man)[0]
+        d = Path(tmp) / case["id"]
+        d.mkdir(parents=True)
+        (d / "request.json").write_text(json.dumps({"options": {"waveform_vectors": asked}}))
+        wave = rd.HERE / "selftest" / "single_release.wave.json"
+        (d / "report.json").write_text(json.dumps({
+            "status": "pass", "environment": {"remote": {"job_id": "j1", "runner_klt_version": "0.10.0"}},
+            "corners": [{"waveform_vectors": echo, "artifacts": {"waveform": str(wave)}}]}))
+        return rd.load_case(case, Path(tmp), man, Path(tmp) / "corners", False)
+
+    def test_a_waveform_lacking_a_requested_vector_is_not_graded(self):
+        have = [n for n in rd.sim_common.load_wave(rd.HERE / "selftest" / "single_release.wave.json") if n != "time"]
+        asked = have + ["v(xdut.vref)"]  # a PHYS_NODE `analyze` would otherwise skip silently
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._case(tmp, asked, asked)
+        self.assertEqual(rec["check"], {"verdict": "ERROR", "fail_codes": [], "detail": "waveform lacks ['v(xdut.vref)']"})
+        self.assertEqual(rec["outcome"], "ERROR (waveform lacks requested vectors)")
+        self.assertEqual(rec["waveform_vectors"], asked)
+        self.assertFalse(rd.classify(rec["check"])["usable"])
+
+    def test_a_complete_waveform_is_graded_with_its_echo_and_an_unfiltered_one_as_before(self):
+        wave = rd.HERE / "selftest" / "single_release.wave.json"
+        have = [n for n in rd.sim_common.load_wave(wave) if n != "time"]
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._case(tmp, have, have)
+            self.assertIn("resetn", rec["check"])
+            self.assertEqual(rec["waveform_vectors"], have)
+            plain = self._case(Path(tmp) / "plain", [], None)
+        self.assertIn("resetn", plain["check"])
+        self.assertIsNone(plain["waveform_vectors"])
+
+
+class CarryForwardPlanTest(unittest.TestCase):
+    """``carry_forward_plan``: a rerun of some cases beside a committed record's other ones (#724).
+
+    The plan is allowed only when both runs are the same experiment on the same frozen
+    inputs: the re-graded decks must hash as the predecessor's, and their requests may
+    differ from its archived ones in the waveform export alone.
+    """
+
+    def setUp(self):
+        self.man = rd.sim_common.load_manifest(rd.MANIFEST)
+        self.planned = rd.build_matrix(self.man)
+        self.ids = [c["id"] for c in self.planned]
+        self.src = rd.source_record(self.man)
+        self.snap = {"snapshot_record": self.src, "snapshot_dir": f"sim/supply-ramp-top/netlist-snapshots/{self.src}/"}
+        self.run_ids = self.ids[:2]
+        self.requests = {i: {"options": {"waveform_vectors": ["v(a)"]}, "batch": {}} for i in self.run_ids}
+        self.files = {}
+        for k, i in enumerate(self.ids):
+            self.files[f"sim/supply-ramp-top/netlist-snapshots/pred/{i}.request.json"] = json.dumps(
+                {"options": {}, "batch": {"capacity_wait_s": 1800}}).encode()
+        self.pred = {
+            "record_id": "pred", "run_id": "pred-run", "git": {"sha": "abc"}, "cites": self.src,
+            "archived_netlist": {"snapshot_record": self.src},
+            "cases": [{"id": i, "role": c["role"], "point": c["point"], "rate": c["rate"], "variant": c["variant"],
+                       "check": None, "outcome": "ERROR (no waveform retrieved)", "job_id": f"job-{k}"}
+                      for k, (i, c) in enumerate(zip(self.ids, self.planned))],
+            "run_meta": {"case_roles": {c["id"]: c["role"] for c in self.planned},
+                         "case_inputs": {i: {"deck_sha256": f"deck-{i}", "request_sha256": "r"} for i in self.ids}},
+            "links": {"artifact_manifest": "manifests/artifacts/pred.manifest.json"},
+        }
+        self.meta = {"cases": self.run_ids, "case_inputs": {i: {"deck_sha256": f"deck-{i}"} for i in self.run_ids},
+                     "netlist_snapshot": self.snap}
+
+    def _plan(self, pred=None, meta=None, requests=None, planned=None, snap="given"):
+        with patch.object(rd.cr, "committed_blob", side_effect=lambda rel, rev="HEAD": self.files.get(rel)):
+            return rd.carry_forward_plan(self.pred if pred is None else pred, self.meta if meta is None else meta,
+                                         self.planned if planned is None else planned,
+                                         self.requests if requests is None else requests, self.src,
+                                         self.snap if snap == "given" else snap)
+
+    def _refused(self, text, **kw):
+        with self.assertRaises(SystemExit) as cm:
+            self._plan(**kw)
+        self.assertIn(text, str(cm.exception))
+        return str(cm.exception)
+
+    def test_the_rerun_cases_are_regraded_and_every_other_case_carried_verbatim(self):
+        plan, carried = self._plan()
+        self.assertEqual(sorted(carried), sorted(self.ids[2:]))
+        self.assertEqual([plan["cases"], [r["id"] for r in plan["regraded"]]], [self.ids[2:], self.run_ids])
+        for i in self.ids[2:]:
+            self.assertEqual(carried[i], next(c for c in self.pred["cases"] if c["id"] == i))
+        for k, r in enumerate(plan["regraded"]):
+            self.assertEqual((r["original_job_id"], r["original_outcome"], r["deck_identical_to_predecessor"]), (f"job-{k}", "ERROR (no waveform retrieved)", True))
+            self.assertEqual(r["deck_sha256"], f"deck-{self.run_ids[k]}")
+            self.assertEqual(r["request_delta"], {rd.EXPORT_KEY: [None, ["v(a)"]]})  # the wait the predecessor sent is not an input
+        self.assertEqual((plan["record"], plan["run_id"], plan["git"], plan["artifact_manifest"]), ("pred", "pred-run", {"sha": "abc"}, "manifests/artifacts/pred.manifest.json"))
+        self.assertEqual(plan["json"], "sim/supply-ramp-top/records/pred.json")
+        self.assertEqual(plan["netlist_snapshots"], "sim/supply-ramp-top/netlist-snapshots/pred/")
+
+    def test_an_identical_request_is_carried_too(self):
+        self.requests = {i: {"options": {}, "batch": {}} for i in self.run_ids}
+        plan, _ = self._plan()
+        self.assertEqual([r["request_delta"] for r in plan["regraded"]], [{}, {}])
+
+    def test_a_live_build_run_carries_nothing(self):
+        self._refused("a live-build run shares no frozen decks", snap=None)
+
+    def test_a_predecessor_of_another_circuit_carries_nothing(self):
+        other = json.loads(json.dumps(self.pred))
+        other["archived_netlist"]["snapshot_record"] = "someone-else"
+        self._refused("diagnosed source", pred=other)
+        other = json.loads(json.dumps(self.pred))
+        other["cites"] = "other-source"
+        self._refused("diagnosed source", pred=other)
+
+    def test_a_case_the_predecessor_never_declared_cannot_be_regraded_beside_it(self):
+        self._refused("never declared: ['zzz']", requests={**self.requests, "zzz": {}},
+                      meta={**self.meta, "cases": self.run_ids + ["zzz"], "case_inputs": {**self.meta["case_inputs"], "zzz": {"deck_sha256": "d"}}})
+
+    def test_the_combined_evidence_must_cover_the_planned_matrix_exactly(self):
+        gap = self.planned + [{"id": "never-run", "role": "exact"}]
+        self._refused("uncovered ['never-run'], outside it []", planned=gap)
+        swapped = self.planned[:-1] + [{"id": "extra", "role": "exact"}]  # the last real case is planned nowhere, "extra" everywhere
+        self._refused(f"uncovered ['extra'], outside it ['{self.ids[-1]}']", planned=swapped)
+        self._refused("duplicate case ids", planned=self.planned + [self.planned[0]])
+
+    def test_a_carried_role_that_is_not_todays_matrix_role_refuses(self):
+        pred = json.loads(json.dumps(self.pred))
+        pred["run_meta"]["case_roles"][self.ids[2]] = "exact" if self.planned[2]["role"] != "exact" else "solver"
+        self._refused("carried case roles differ", pred=pred)
+
+    def test_a_regraded_deck_that_is_not_the_predecessors_refuses(self):
+        meta = json.loads(json.dumps(self.meta))
+        meta["case_inputs"][self.run_ids[1]]["deck_sha256"] = "0" * 64
+        self._refused(f"the deck submitted for `{self.run_ids[1]}` does not hash as the one record pred froze", meta=meta)
+
+    def test_missing_input_digests_on_either_side_refuse(self):
+        pred = json.loads(json.dumps(self.pred))
+        del pred["run_meta"]["case_inputs"][self.run_ids[0]]
+        self._refused("no frozen input digest", pred=pred)
+        meta = json.loads(json.dumps(self.meta))
+        del meta["case_inputs"][self.run_ids[0]]
+        self._refused("no frozen input digest", meta=meta)
+
+    def test_a_request_that_differs_by_more_than_the_export_refuses(self):
+        self.requests[self.run_ids[0]]["options"]["timeout_s"] = 9999
+        self._refused("by more than the waveform export: ['options.timeout_s', 'options.waveform_vectors']", requests=self.requests)
+
+    def test_an_unarchived_predecessor_request_refuses(self):
+        del self.files[f"sim/supply-ramp-top/netlist-snapshots/pred/{self.run_ids[0]}.request.json"]
+        self._refused("is not committed at HEAD")
+
+    def test_combine_cases_keeps_the_matrix_order_and_identity(self):
+        _, carried = self._plan()
+        own = [{"id": i, "check": {"mine": True}} for i in self.run_ids]
+        combined = rd.combine_cases(self.planned, carried, own)
+        self.assertEqual([c["id"] for c in combined], self.ids)
+        self.assertEqual([c for c in combined if c["id"] in self.run_ids], own)
+        self.assertIs(next(c for c in combined if c["id"] == self.ids[-1]), carried[self.ids[-1]])
+
+    def test_committed_record_reads_head_only(self):
+        with patch.object(rd.cr, "committed_blob", return_value=None), self.assertRaises(SystemExit) as cm:
+            rd.committed_record("none")
+        self.assertIn("--carry-forward: sim/supply-ramp-top/records/none.json is not committed at HEAD", str(cm.exception))
+        for blob in (b"[]", b'{"record_id": "x"}'):
+            with patch.object(rd.cr, "committed_blob", return_value=blob), self.assertRaises(SystemExit) as cm:
+                rd.committed_record("x")
+            self.assertIn("--carry-forward: sim/supply-ramp-top/records/x.json carries no record id or no case list", str(cm.exception))
+        with patch.object(rd.cr, "committed_blob", return_value=b"nope"), self.assertRaises(SystemExit) as cm:
+            rd.committed_record("x")
+        self.assertIn("is not a JSON record", str(cm.exception))
+        good = json.dumps({"record_id": "x", "cases": []}).encode()
+        with patch.object(rd.cr, "committed_blob", return_value=good) as blob:
+            self.assertEqual(rd.committed_record("x"), {"record_id": "x", "cases": []})
+        blob.assert_called_once_with("sim/supply-ramp-top/records/x.json")
+
+    def test_request_delta_names_the_leaves_that_differ(self):
+        was = {"options": {"timeout_s": 2400, "waveforms": True}, "batch": {"runner_version_check": "warn"}, "netlist": "netlist.spice"}
+        now = json.loads(json.dumps(was))
+        self.assertEqual(rd.request_delta(now, was), {})
+        now["options"]["waveform_vectors"] = ["v(a)"]
+        now["netlist"] = "other.spice"
+        self.assertEqual(rd.request_delta(now, was), {"netlist": ["netlist.spice", "other.spice"], "options.waveform_vectors": [None, ["v(a)"]]})
 
 
 class _Pdk:
