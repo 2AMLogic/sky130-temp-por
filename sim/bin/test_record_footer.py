@@ -69,6 +69,7 @@ import sim_common  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
 import run_early_assert as rea  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
+import run_glitch_solver as rgs  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
 import run_op_branch as rob  # noqa: E402
@@ -76,6 +77,7 @@ import run_pad_load as rpl  # noqa: E402
 import run_pnp_mismatch as rpnp  # noqa: E402
 import run_ramp_campaign as rr  # noqa: E402
 import run_reassert_diagnosis as rrd  # noqa: E402
+import run_release_delay_diagnosis as rrld  # noqa: E402
 import run_thresholds_campaign as rth  # noqa: E402
 
 cr = sim_common.load_corner_run()
@@ -91,6 +93,7 @@ RENDERERS = {
     "sim/bias-core-op-branch/run_op_branch.py": rob.render_record,
     "sim/brownout-top/run_brownout_campaign.py": rb.render_md,
     "sim/glitch-top/run_glitch_campaign.py": rg.render_md,
+    "sim/glitch-top/run_glitch_solver.py": rgs.render_md,
     "sim/iq-top/run_iq_campaign.py": riq.render_md,
     "sim/iq-top/run_iq_sensitivity.py": ris.render_md,
     "sim/pnp-mismatch/run_pnp_mismatch.py": rpnp.render_record,
@@ -99,6 +102,7 @@ RENDERERS = {
     f"sim/{rth.SLUG}/run_thresholds_campaign.py": rth.render_md,
     "sim/supply-ramp-top/run_ramp_campaign.py": rr.render_md,
     "sim/supply-ramp-top/run_reassert_diagnosis.py": rrd.render_md,
+    "sim/supply-ramp-top/run_release_delay_diagnosis.py": rrld.render_md,
 }
 
 # Where each renderer's source lives, for the source guards (same keys as above).
@@ -408,7 +412,7 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
 
     def renderer_sources(self) -> dict[str, str]:
         found = {name: path.read_text() for name, path in SOURCES.items()}
-        self.assertEqual(len(found), 12, "the table must name all twelve renderers")
+        self.assertEqual(len(found), 14, "the table must name all fourteen renderers")
         return found
 
     def runner_scripts(self) -> dict[str, str]:

@@ -30,11 +30,15 @@ no ceiling is proposed.
 from __future__ import annotations
 
 import argparse
+import difflib
 import functools
 import gzip
+import hashlib
 import json
 import os
+import re
 import statistics
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,6 +58,10 @@ cr = sim_common.load_corner_run()
 SLUG = "iq-top"
 MANIFEST = HERE / "experiment.json"
 DUT_NETLIST = sim_common.DUT_NETLIST
+DUT_PATH = "design/netlist/temp_por_top.spice"  # the committed DUT export, repo-relative
+DUT_MARK = "\n* temp_por_top --"  # where a generated deck's DUT section starts
+WORKING_TREE_DUT = {"kind": "working-tree", "path": DUT_PATH}
+_DUT: dict = {}  # set by select_dut(): {"source": {...}, "text": <committed bytes>} for a revision
 BUILD = REPO_ROOT / "sim" / "build" / SLUG
 STATES = ["por-iq", "iq-total"]  # the two historical states of the 45-point grid
 NATURAL = qc.NATURAL  # natural reset (issue #618): its own supply axis, its own run/record
@@ -99,8 +107,94 @@ def tb_netlist_head(state: str, run_dir: Path, pdk) -> str:
     return sim_common.netlist_tb_head(sch, run_dir / "tb" / STATE_TAG[state], pdk)
 
 
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def select_dut(revision: str | None, expected_sha256: str | None = None) -> dict:
+    """Choose which committed bytes of the DUT export this process uses (issue #679).
+
+    ``None`` is the working tree's ``design/netlist/temp_por_top.spice``: the as-drawn DUT
+    every earlier campaign ran on.  A revision reads that commit's copy with ``git show``
+    instead, so a successor can hold the circuit at the revision its superseded record
+    measured, with the PDK pin and tools varying; ``expected_sha256`` pins those bytes to the hash the
+    predecessor recorded.  Nothing here writes to the working tree.
+    """
+    if revision is None:
+        digest = sha256_text(DUT_NETLIST.read_text())
+        if expected_sha256 and digest != expected_sha256:  # a supplied hash is honored on every path
+            raise SystemExit(f"the working tree's {DUT_PATH} hashes to {digest}, not the expected {expected_sha256}; "
+                             "pass --dut-revision to run a committed revision's bytes")
+        _DUT.clear()
+        return {**WORKING_TREE_DUT, "sha256": digest}
+    git = lambda *a: subprocess.run(["git", *a], cwd=REPO_ROOT, capture_output=True)  # noqa: E731
+    full = git("rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")
+    if full.returncode:
+        raise SystemExit(f"DUT revision {revision!r} does not resolve to a commit")
+    blob = git("show", f"{full.stdout.decode().strip()}:{DUT_PATH}")
+    if blob.returncode:
+        raise SystemExit(f"{DUT_PATH} is not in commit {revision!r}")
+    digest = hashlib.sha256(blob.stdout).hexdigest()
+    if expected_sha256 and digest != expected_sha256:
+        raise SystemExit(f"DUT revision {revision!r} hashes to {digest}, not the expected {expected_sha256}")
+    source = {"kind": "committed-revision", "path": DUT_PATH, "revision": full.stdout.decode().strip(), "sha256": digest}
+    _DUT.clear()
+    _DUT.update(source=source, text=blob.stdout.decode())
+    return source
+
+
+def select_dut_for_run(run_dir: Path, revision: str | None, expected_sha256: str | None, what: str) -> dict:
+    """``select_dut`` for a command that continues a run (a retry, a local probe): bind the DUT to the run's own.
+
+    The circuit that was submitted is the one in the run's ``run.json`` (``dut_source``).  A run that
+    recorded a committed revision is re-read at that revision unless the caller names one, and a
+    named revision or hash must reproduce the recorded bytes.  A run from before ``dut_source``
+    existed cannot say which bytes it ran, so a revision override is declined and the working tree
+    is accepted only when it reproduces the DUT section of the run's saved decks.
+    """
+    meta_path = run_dir / "run.json"
+    recorded = (json.loads(meta_path.read_text()).get("dut_source") if meta_path.is_file() else None) or {}
+    want = recorded.get("sha256")
+    if recorded.get("kind") == "committed-revision":
+        src = select_dut(revision or recorded["revision"], expected_sha256 or want)
+    else:
+        if revision:
+            raise SystemExit(f"{what}: run {run_dir.name} did not record a committed DUT revision (a run from before "
+                             "--dut-revision existed, or a working-tree run), so a revision override cannot be matched "
+                             "to the bytes it submitted; drop --dut-revision")
+        src = select_dut(None, expected_sha256 or want)
+    if want and src["sha256"] != want:
+        raise SystemExit(f"{what}: the DUT ({src['sha256']}) differs from run {run_dir.name}'s recorded one ({want})")
+    if not want:  # legacy run: it must prove the selected DUT against a deck it saved
+        compared = 0
+        # Fleet-submitted decks only: <state>/<rate tag>/netlist.spice.  The local probe's own
+        # crosscheck/<tag>/netlist.spice (and xc/, tb/, retry/) is never evidence of what was submitted.
+        for deck in sorted(d for st in STATE_TAG for d in run_dir.glob(f"{st}/r*/netlist.spice")):
+            try:
+                parts = deck_parts(deck.read_text())
+            except (OSError, UnicodeError):
+                parts = None
+            if parts is None:
+                continue  # no DUT marker: not comparable evidence
+            if parts[1] != instrumented_dut():
+                raise SystemExit(f"{what}: the DUT section of {deck.relative_to(run_dir)} differs from the selected DUT; "
+                                 "this run's original bytes cannot be reproduced from the working tree")
+            compared += 1
+        if not compared:
+            raise SystemExit(f"{what}: run {run_dir.name} recorded no DUT hash and saved no parseable deck whose DUT section "
+                             "can be compared, so nothing shows the selected DUT is the one it submitted")
+        src = {**src, "verified_against_run_decks": compared}
+    return src
+
+
+def dut_source_text() -> str:
+    """The selected DUT export verbatim: a committed revision's bytes, else the working tree's file."""
+    text = _DUT.get("text")
+    return DUT_NETLIST.read_text() if text is None else text
+
+
 def instrumented_dut() -> str:
-    dut = sim_common.load_dut_netlist(DUT_NETLIST)
+    dut = sim_common.drop_end(dut_source_text())
     for find, repl in INSTRUMENT:
         if dut.count(find) != 1:
             raise SystemExit(f"instrumentation target not found exactly once in {DUT_NETLIST.name}: {find!r}")
@@ -118,7 +212,136 @@ def build_netlist(head: str, state: str, man: dict) -> str:
         "* fleet runner ignores options.ngspice_init (see experiment.json ngspice_note)\n"
         + sim_common.NOMODCHECK_CONTROL
     )
+    src = _DUT.get("source")
+    if src:  # said in the deck itself, so the saved evidence names its own circuit revision
+        banner += (f"* DUT source: committed revision {src['revision']} (sha256 {src['sha256']}), not the working tree's copy\n")
     return banner + head + "\n" + instrumented_dut()
+
+
+def deck_parts(deck: str) -> tuple[str, str] | None:
+    """A generated deck as ``(testbench section, DUT section)``; None when the DUT mark is absent."""
+    i = deck.find(DUT_MARK)
+    return None if i < 0 else (deck[:i + 1], deck[i + 1:])
+
+
+def nonempty(path: Path) -> bool:
+    """A request's `report.json` holds klt's stdout; a submit the fleet refused leaves it empty, and
+    the artifact store takes no empty object (its `klt.stderr` carries the refusal envelope)."""
+    return path.is_file() and path.stat().st_size > 0
+
+
+def compare_with_predecessor_deck(fresh: str, predecessor: str) -> dict | None:
+    """Like-for-like on the decks themselves (issue #679): is the DUT section the predecessor's bytes?
+
+    A successor run on a historical circuit revision must differ from the superseded record's
+    committed deck only in front of the DUT section (banner, and the testbench section the
+    submitting host's xschem netlists).  Both halves are reported: the DUT sections compared
+    byte for byte, and the testbench sections as their differing lines.  None when either deck
+    lacks the DUT mark.
+    """
+    a, b = deck_parts(fresh), deck_parts(predecessor)
+    if a is None or b is None:
+        return None
+    head_diff = [ln for ln in difflib.unified_diff(b[0].splitlines(), a[0].splitlines(), lineterm="", n=0)
+                 if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
+    return {"dut_section_identical": a[1] == b[1], "testbench_section_identical": a[0] == b[0],
+            "testbench_diff_lines": head_diff[:40], "n_testbench_diff_lines": len(head_diff)}
+
+
+def deck_comparison_lines(cmp: dict | None) -> list[str]:
+    """The like-for-like deck bullets of a record that supersedes another (nothing otherwise)."""
+    if not cmp:
+        return []
+    L = ["- **Deck vs. the superseded record's committed snapshot** (same DUT section is the like-for-like check, issue #679):"]
+    for name, c in cmp.items():
+        if c is None:
+            L.append(f"  - `{name}`: no comparable deck snapshot.")
+            continue
+        head = ("identical" if c["testbench_section_identical"]
+                else f"differs at {c['n_testbench_diff_lines']} line(s) (banner and the testbench section the submitting host netlists; the DUT section excluded)")
+        L.append(f"  - `{name}`: DUT section {'**byte-identical**' if c['dut_section_identical'] else '**DIFFERENT**'}; testbench section {head}.")
+        L += [f"    - `{ln}`" for ln in c["testbench_diff_lines"]]
+    return L
+
+
+def dut_held(cmp: dict | None) -> bool:
+    """True only when every compared deck's DUT section is byte-identical to the predecessor's saved deck."""
+    return bool(cmp) and all(c is not None and c.get("dut_section_identical") for c in cmp.values())
+
+
+def held_claim(cmp: dict | None) -> str:
+    """What a record may say about its circuit versus the predecessor's, from the deck comparison alone."""
+    if dut_held(cmp):
+        return "the circuit is held: each saved deck's DUT section is byte-identical to the superseded record's committed snapshot"
+    if cmp:
+        return ("the circuit is NOT confirmed held: a saved deck's DUT section differs from, or has no comparable counterpart in, "
+                "the superseded record's committed snapshot (see the deck comparison)")
+    return "the circuit is NOT confirmed held: no predecessor deck snapshot was compared"
+
+
+def known_version(v) -> str | None:
+    """A recorded tool version, or None for the missing values (empty, or the "unknown" that
+    `sim_common.joined_versions` returns for no observations)."""
+    v = str(v).strip() if v is not None else ""
+    return None if not v or v.lower() == "unknown" else v
+
+
+def tool_change_claim(supersedes: str | None, tools: dict | None, pdk: dict | None = None) -> str:
+    """Which tool/PDK versions differ from the superseded record, read from the two records' own
+    provenance blocks.  Empty without a predecessor: a record selecting a revision alone claims no change."""
+    if not supersedes:
+        return ""
+    try:
+        old = json.loads((HERE / "records" / f"{supersedes}.json").read_text())
+    except (OSError, ValueError):
+        return f"tool and PDK versions versus `{supersedes}` could not be compared (its record is unreadable)"
+    diffs, same, unknown = [], [], []
+    old_tools = old.get("tools") or {}
+    # The fleet engine that ran the grid: a current record carries tools.fleet_ngspice; an older one
+    # states it only in its fleet_note (the text "fleet ngspice <engine>").  Neither -> unknown, never "same".
+    old_fleet = known_version(old_tools.get("fleet_ngspice"))
+    if not old_fleet:
+        found = re.search(r"fleet ngspice (\S+?)(?:;|\s|$)", str(old.get("fleet_note") or ""))
+        old_fleet = found.group(1) if found else None
+    olds = {"ngspice": old_tools.get("ngspice"), "fleet_ngspice": old_fleet, "xschem": old_tools.get("xschem")}
+    for label, key in (("host ngspice", "ngspice"), ("fleet ngspice", "fleet_ngspice"), ("xschem", "xschem")):
+        a, b = known_version(olds[key]), known_version((tools or {}).get(key))
+        if a and b:
+            (same if a == b else diffs).append(f"{label} {str(a).split(' : ')[0]} -> {str(b).split(' : ')[0]}" if a != b else label)
+        else:
+            unknown.append(label)
+    oc, nc = (old.get("pdk") or {}).get("installed_commit"), (pdk or {}).get("installed_commit")
+    if oc and nc:
+        (same if oc == nc else diffs).append(f"open_pdks {oc[:12]} -> {nc[:12]}" if oc != nc else "open_pdks")
+    out = f"versus `{supersedes}` its provenance blocks show changed: {'; '.join(diffs) if diffs else 'nothing'}"
+    out += f" (unchanged: {', '.join(same)})" if same else ""
+    return out + (f" (not comparable, evidence missing from a record: {', '.join(unknown)})" if unknown else "")
+
+
+def variant_text(dut_source: dict | None, cmp: dict | None = None, supersedes: str | None = None, tools: dict | None = None, pdk: dict | None = None) -> str:
+    """The record's `Variant` bullet: which DUT bytes ran, then the one edit common to both."""
+    tail = "no netlist edit other than the 0 V attribution ammeters (see Attribution)"
+    src = dut_source or {}
+    if src.get("kind") == "committed-revision":
+        rel = f"; {tool_change_claim(supersedes, tools, pdk)}; {held_claim(cmp)}" if supersedes else ""
+        return (f"historical circuit revision -- `{DUT_PATH}` as committed at `{src.get('revision')}` (sha256 `{src.get('sha256')}`), "
+                f"read with `git show` and NOT the working tree's copy (issue #679{rel}); {tail}")
+    return f"as-drawn -- the committed `{DUT_PATH}` (XMN1 at L=20 W=0.42 since #101/#111); {tail}"
+
+
+def predecessor_deck_comparison(supersedes: str | None, decks: dict[str, str]) -> dict | None:
+    """``{deck name: compare_with_predecessor_deck(...)}`` against the superseded record's committed
+    snapshots; None without a superseded record or when it committed no deck to compare."""
+    if not supersedes:
+        return None
+    out = {}
+    for name, fresh in decks.items():
+        old = HERE / "netlist-snapshots" / supersedes / name
+        try:
+            out[name] = compare_with_predecessor_deck(fresh, old.read_text()) if old.is_file() else None
+        except (OSError, UnicodeError):
+            out[name] = None
+    return out
 
 
 def build_request(netlist_name: str, man: dict, backend: str, capacity_wait_s: float = 0, state: str | None = None) -> dict:
@@ -149,8 +372,12 @@ def cmd_run(args) -> int:
     pdk = cr.resolve_pdk(cr.load_pin())
     git_info = cr.git_state()
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
+    if not args.retry_failed:
+        select_dut(args.dut_revision, args.dut_sha256)  # validate before the run ID is reserved
     run_id, run_dir, now = sim_common.open_run(
         BUILD, args.run_id, git_info["sha"], reuse="require" if args.retry_failed else None)
+    dut_source = (select_dut_for_run(run_dir, args.dut_revision, args.dut_sha256, "retry")
+                  if args.retry_failed else select_dut(args.dut_revision, args.dut_sha256))
     states = args.state or STATES
     rate = man["measurement"]["rate_v_per_s"]
     work = list(states)
@@ -159,7 +386,7 @@ def cmd_run(args) -> int:
         say(f"retrying {len(work)} request(s) without a usable report, capacity_wait_s={args.wait_for_capacity}")
     heads = {s: tb_netlist_head(s, run_dir if not args.retry_failed else run_dir / "retry", pdk) for s in work}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "states": states, "klt_client": sim_common.klt_version(),
-            "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git_info}
+            "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": git_info, "dut_source": dut_source}
     if not args.retry_failed:
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
 
@@ -183,17 +410,21 @@ def cmd_crosscheck(args) -> int:
     pdk = cr.resolve_pdk(cr.load_pin())
     run_dir = BUILD / args.run_id
     run_dir.mkdir(parents=True, exist_ok=True)
+    dut_source = select_dut_for_run(run_dir, args.dut_revision, args.dut_sha256, "crosscheck")
     for state in args.state or STATES:
         d = run_dir / "crosscheck" / STATE_TAG[state]
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(build_netlist(tb_netlist_head(state, run_dir / "xc", pdk), state, man))
+        for stale in ("report.json", "klt.stderr", "dut_source.json"):  # an earlier probe's pair must not survive an interrupted repeat
+            (d / stale).unlink(missing_ok=True)
         req = build_request("netlist.spice", man, "local", 0, state)
         pv = probe_supply(man, state)
         req["corners"] = {"process": ["tt"], "supply_v": {"vset": [pv]}, "temperature_c": [27]}
         req["options"]["ngspice_init"] = sim_common.spiceinit_lines(SIM_DIR)
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
         say(f"[crosscheck] {state}: one local corner (tt/27C/{pv:g}V) on local ngspice")
-        p = sim_common.run_local_probe(d)
+        p = sim_common.run_local_probe(d)  # raises on timeout: no report, hence no sidecar
+        (d / "dut_source.json").write_text(json.dumps(dut_source, indent=2) + "\n")  # published with the completed report; the recorder checks it
         say(f"[crosscheck] {state}: exit {p.returncode}")
     return 0
 
@@ -227,7 +458,10 @@ def saved_voltage_nodes(deck: Path) -> set[str] | None:
     return nodes
 
 
-def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=()) -> dict:
+RAW_PROV = ("graded_from", "raw_points", "raw_variables", "raw_bytes", "raw_sha256")  # what grade_raw adds to grade()
+
+
+def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=(), raw_check=None) -> dict:
     rate = man["measurement"]["rate_v_per_s"]
     d = run_dir / state / sim_common.rate_tag(rate)
     req = {"state": state}
@@ -237,16 +471,42 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
     attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
     if attempts:
         req["failed_earlier_attempts"] = attempts
+        codes = sim_common.attempt_error_codes(d)  # the structured refusal code of each, so a replay keeps a confirmed refusal confirmed
+        if any(codes):
+            req["failed_earlier_attempt_codes"] = codes
     rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
     if rep is None:
+        # the client's own record of the submission (a timeout, an interrupted call) says why there is no report; a
+        # bare "NOT SUBMITTED" is only for a request nothing was ever attempted for
+        why = sim_common.request_failure(d, why)["outcome"]
         req["outcome"] = why
-        # A request that never reached the fleet leaves the pre-seeded "NOT SUBMITTED"
-        # per-point reason; one that was refused or failed after submission says so.
-        if why != sim_common.NOT_SUBMITTED:
+        code = sim_common.request_failure(d, "")["error_code"]  # klt's `error.code` (report.json, else klt.stderr); the outcome text alone never carries it
+        if code:
+            req["outcome_error_code"] = code
+        receipt = sim_common.launch_receipt(d)
+        if receipt and receipt["job_id"]:
+            req["job_id"] = receipt["job_id"]  # a known job whose report could not be collected keeps its id
+        # A request that never reached the fleet leaves the pre-seeded "NOT SUBMITTED" per-point reason.  Only an
+        # ESTABLISHED refusal (the fleet's own structured `batch_no_capacity`) says no corner ran.  Anything else
+        # without a report -- a client interrupted while waiting, a timeout, a job that exists but whose report could
+        # not be collected -- is inconclusive about whether any corner ran, so its points say exactly that.
+        if req.get("job_id") and why == sim_common.NOT_SUBMITTED:
+            # a receipt names a job but no report file exists at all (collection interrupted before it wrote one): the
+            # job is known, so the request is not "NOT SUBMITTED"; its current stays unknown and the record names the job
+            req["outcome"] = f"no report collected for job {req['job_id']} (receipt present, report file missing)"
+        if why != sim_common.NOT_SUBMITTED or req.get("job_id"):
+            if req.get("job_id"):
+                reason = f"report of job {req['job_id']} could not be collected (see request outcome); whether any corner ran is unknown"
+            elif sim_common._error_code(d) == "batch_no_capacity":
+                reason = "fleet refused/failed before any corner ran (see request outcome)"
+            else:
+                reason = "no report was collected for this request (see request outcome: the report is missing or its collection was interrupted); whether any corner ran is unknown"
             for pt in pts.values():
-                pt["reason"] = "fleet refused/failed before any corner ran (see request outcome)"
+                pt["reason"] = reason
         return {"requests": req, "points": pts}
     req.update(sim_common.fleet_job_fields(rep))
+    if sim_common.report_dict_interrupted(rep):
+        req["state"] = "interrupted"  # an interruption the corners report (no remote state) is the same event: the record must name it
     # Both PDK values this job's report carries, each under a key that says whose it is:
     # the stamp of the machine that RAN the corners (`sim_common.runner_pdk()`, the repo's
     # one reader of it) and, separately, the PDK the submitting CLIENT resolved for itself.
@@ -266,27 +526,101 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
                    "meas": {m["name"]: m.get("value") for m in c.get("measurements", [])},
                    "diagnostics": [f"{dg.get('severity')}/{dg.get('code')}: {scrub(dg.get('message', ''), run_dir)[:300]}" for dg in c.get("diagnostics", [])]})
         wp = Path(art["waveform"]) if art.get("waveform") else None
-        if wp is None or not wp.is_file():
+        rawp = Path(art["raw"]) if art.get("raw") else None
+        if wp is not None and wp.is_file():
+            try:
+                wave = qc.load_wave(wp)
+            except (ValueError, OSError, EOFError) as e:  # malformed/unreadable waveform: fail this point only
+                pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
+                continue
+            g = qc.grade(wave, state, c["supply_v"]["vset"], man)
+            if raw_check is not None and rawp is not None and rawp.is_file():
+                raw_check.append(rawfile_equivalence(rawp, state, c["supply_v"]["vset"], man, g, cid))  # evidence only: the JSON grade stands
+        elif rawp is not None and rawp.is_file():
+            # The runner kept its rawfile but delivered no JSON (klt skips the conversion of a rawfile over
+            # options.waveform_max_bytes): grade the rawfile itself, streamed with bounded memory (issue #679).
+            reduced: dict = {}
+            try:
+                g = grade_raw_cached(rawp, d.parent / "grade-cache", cid, state, c["supply_v"]["vset"], man)
+                reduced.update(g.pop("_reduced", {}))
+            except (ValueError, OSError, EOFError) as e:
+                # the attempt stays visible as a refused rawfile (graded_from + size), with its reason, never a grade
+                pt.update({"status": "nonconverged", "invalid_input": True, "graded_from": "rawfile-stream",
+                           "raw_bytes": rawp.stat().st_size, "reason": f"invalid input: waveform unreadable: {e}"})
+                continue
+            wave = reduced or None  # the first points and the settling windows at full resolution
+        else:
             pt.update({"status": "nonconverged", "reason": "no waveform retrieved: " + sim_common.classify_error(c, log_text)})
             continue
-        try:
-            wave = qc.load_wave(wp)
-        except (ValueError, OSError, EOFError) as e:  # malformed/unreadable waveform: fail this point only
-            pt.update({"status": "nonconverged", "invalid_input": True, "reason": f"invalid input: waveform unreadable: {e}"})
-            continue
-        g = qc.grade(wave, state, c["supply_v"]["vset"], man)
         pt.pop("reason", None)
         pt.update(g)
-        if saved_nodes is not None and wave.get("time") and not g.get("invalid_input"):
+        if saved_nodes is not None and wave and wave.get("time") and not g.get("invalid_input") and pt.get("graded_from") != "rawfile-stream":
             pt["initial_sample"] = qc.startup_observation(wave, man, initial_nodes, saved_nodes, pt["supply_v"])
         if g["status"] != "nonconverged":
             iq_meas = pt["meas"].get("iq_trail_neg")
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None
-        if not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
+        if not wave or not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
             continue
         keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)", qc.POR_RAW_VEC, "v(xdut.bias_ok)"]
         traces.setdefault(state, {})[cid] = thin_uniform(wave, [*keep, *initial_nodes])
     return {"requests": req, "points": pts}
+
+
+def grade_raw_cached(rawp: Path, cache_dir: Path, cid: str, state: str, vf: float, man: dict) -> dict:
+    """``iq_checker.grade_raw`` of ``rawp``, kept per rawfile under ``cache_dir`` once it has been streamed.
+
+    A multi-gigabyte rawfile takes minutes to grade, and a run directory is recorded more than once
+    (a second ``record`` after a late split was added).  The cache key is the rawfile's path, size and
+    content sha256 (never its mtime: a restore can preserve the timestamp of a different waveform), the
+    grading inputs (state, supply, the manifest) and the bytes of the two grading modules, so a
+    re-downloaded or replaced file, a changed manifest or a changed checker grades again.  Hashing the
+    bytes is a sequential read, far cheaper than streaming the waveform through the grader.  The returned dict
+    carries the reduced waveform under ``_reduced`` for the caller; nothing is cached for a rawfile
+    that could not be read.  A cache that cannot be read or written only costs a re-grade: the
+    grade is returned either way.
+    """
+    h = hashlib.sha256()
+    with rawp.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    key = {"path": str(rawp), "size": rawp.stat().st_size, "raw_sha256": h.hexdigest(), "state": state, "vf": vf,
+           "manifest_sha256": hashlib.sha256(json.dumps(man, sort_keys=True).encode()).hexdigest(),
+           "grader_sha256": [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in (qc, sim_common)]}
+    cf = cache_dir / (cid.replace("/", "_") + ".json")  # corner ids carry the fleet's "p/t/v" spelling
+    try:  # the whole lookup, the existence test included: an inaccessible cache directory raises from is_file()
+        cached = json.loads(cf.read_text()) if cf.is_file() else None
+    except (ValueError, OSError):  # corrupt or unreadable cache: grade the rawfile again (a cache is never evidence)
+        cached = None
+    if isinstance(cached, dict) and cached.get("key") == key and isinstance(cached.get("grade"), dict):
+        return {**cached["grade"], "_reduced": cached["reduced"]}
+    reduced: dict = {}
+    g = qc.grade_raw(rawp, state, vf, man, reduced=reduced)
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cf.write_text(json.dumps({"key": key, "grade": g, "reduced": reduced}, default=float))
+    except OSError:  # e.g. ENOSPC: the grade is already computed; failing to cache it must not reject the waveform
+        try:
+            cf.unlink()  # never leave a truncated entry behind
+        except OSError:
+            pass
+    return {**g, "_reduced": reduced}
+
+
+def rawfile_equivalence(rawp: Path, state: str, vf: float, man: dict, g: dict, cid: str) -> dict:
+    """One corner that klt converted AND kept the rawfile for: is the rawfile-stream grade the JSON grade?
+
+    The live check of `iq_checker.grade_raw` on real runner output (issue #679): the whole grade dict
+    must be equal, `onset` included, except the provenance keys `grade_raw` adds.
+    """
+    try:
+        gr = qc.grade_raw(rawp, state, vf, man)
+    except (ValueError, OSError, EOFError) as e:
+        return {"id": cid, "equal": False, "error": f"rawfile unreadable: {e}", "status": g["status"]}
+    stripped = {k: v for k, v in gr.items() if k not in RAW_PROV}
+    i0, i1 = g.get("i_total_a"), gr.get("i_total_a")
+    return {"id": cid, "equal": stripped == g, "status": g["status"], "raw_status": gr.get("status"), "i_total_a": i0, "raw_i_total_a": i1,
+            "rel": (abs(i0 - i1) / abs(i0)) if i0 and i1 else None, "raw_sha256": gr.get("raw_sha256"), "raw_points": gr.get("raw_points"),
+            "differing_keys": sorted(k for k in set(stripped) | set(g) if stripped.get(k) != g.get(k)) if stripped != g else []}
 
 
 def stats(vals: list[float]):
@@ -362,9 +696,10 @@ def render_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
-          "- **Variant**: as-drawn -- the committed `design/netlist/temp_por_top.spice` (XMN1 at L=20 W=0.42 since #101/#111); no netlist edit other than the 0 V attribution ammeters (see Attribution).",
+          f"- **Variant**: {variant_text(rec.get('dut_source'), rec.get('predecessor_deck_comparison'), rec.get('supersedes'), rec.get('tools'), rec.get('pdk'))}",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
+    L += deck_comparison_lines(rec.get("predecessor_deck_comparison"))
     L += [f"- **Fleet**: {rec['fleet_note']}",
           f"- **Corner matrix run**: process {', '.join(rec['matrix']['process'])}; temperature {rec['matrix']['temperature_c']} C; supply {rec['matrix']['supply_v']} V -- 45 points per state, 90 total; {rec['matrix']['n_with_value']} points have a settled-window value, {rec['matrix']['n_ok']} are `ok` (full declared grid; no subset).",
           "- **Statistical convention**: N/A (corner-matrix measurement)", ""]
@@ -457,9 +792,10 @@ def render_natural_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], SLUG, rec["experiment"]["title"])
     L += [f"- **Claim**: {rec['experiment']['claim']}",
-          "- **Variant**: as-drawn -- the committed `design/netlist/temp_por_top.spice`; no netlist edit other than the 0 V attribution ammeters (see Attribution), and NO reset clamp anywhere in the deck.",
+          f"- **Variant**: {variant_text(rec.get('dut_source'), rec.get('predecessor_deck_comparison'), rec.get('supersedes'), rec.get('tools'), rec.get('pdk'))}, and NO reset clamp anywhere in the deck.",
           f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`)"]
     L += sim_common.render_pdk_tools_repo_state(rec)
+    L += deck_comparison_lines(rec.get("predecessor_deck_comparison"))
     sg = rec.get("submit_git") or {}
     L += [f"- **Submitted from**: `{sg.get('sha')}` on `{sg.get('branch')}`" + (" (working tree dirty at submit time)" if sg.get("dirty") else " (clean working tree at submit time)"),
           f"- **Fleet**: {rec['fleet_note']}",
@@ -539,7 +875,10 @@ def render_natural_md(rec: dict) -> str:
     return "\n".join(L)
 
 
-def absent(pdk_d: dict) -> list[str]:
+XC_TOLERANCE = 0.02  # |fleet - local| / local at or below this counts as the cross-check agreeing
+
+
+def absent(pdk_d: dict, xc_agreed: bool = False) -> list[str]:
     """Five static limitations plus the one that depends on what this run observed.
 
     The PDK entry used to be a literal claiming the runner never reports its PDK commit.
@@ -549,7 +888,8 @@ def absent(pdk_d: dict) -> list[str]:
     halves are derived from this record's own `pdk` block now, through the shared
     renderer (`sim_common.fleet_pdk_sentence()`, issue #368), which also states what
     the commit comparison does not establish and closes on the evidence this record
-    does have: the local cross-check.
+    does have: the local cross-check, but only when a local value was actually compared with
+    a fleet value and agreed (``xc_agreed``); a rejected, unusable or disagreeing probe is not evidence.
     """
     return [
         "Constant-VDD settled current only: supply-ramp behavior (inrush, release timing) is sim/supply-ramp-top, not measured here.",
@@ -559,7 +899,8 @@ def absent(pdk_d: dict) -> list[str]:
         "No numeric ceiling is proposed; a follow-on decision record would use these records as evidence (DR-003 TBD-4/5/6).",
         sim_common.fleet_pdk_sentence(
             pdk_d, "agreement with the local cross-check is this record's only evidence"
-                   " on the library itself"),
+                   " on the library itself" if xc_agreed
+            else "no local cross-check agreed with a fleet value in this record, so the fleet waveforms are its only evidence on the library itself"),
     ]
 
 
@@ -642,7 +983,7 @@ def released_temp_core(man: dict) -> dict:
     return out
 
 
-def absent_natural(pdk_d: dict, man: dict, crosschecked: bool) -> list[str]:
+def absent_natural(pdk_d: dict, man: dict, crosschecked: bool, attempted: bool = False) -> list[str]:
     """What the natural-reset record does not cover (stated, not hidden)."""
     nr = man["natural_reset"]
     out = [
@@ -656,7 +997,9 @@ def absent_natural(pdk_d: dict, man: dict, crosschecked: bool) -> list[str]:
             pdk_d, "agreement with the local cross-check is this record's only evidence on the library itself" if crosschecked
             else "this record has no local cross-check, so the fleet waveforms are its only evidence on the library itself"),
     ]
-    if not crosschecked:
+    if not crosschecked and attempted:
+        out.insert(0, "No local cross-check agreed with a fleet value: every local probe was rejected, returned no usable waveform, had no fleet value to compare with, or disagreed (see the Local cross-check section), so no fleet value is cross-checked against a local engine.")
+    elif not crosschecked:
         out.insert(0, "No local cross-check: the single-corner local probe did not finish inside the submit worker's time limit (a shared dispatch host, not a simulation box), so no fleet value is cross-checked against a local engine.")
     return out
 
@@ -688,22 +1031,39 @@ def cmd_record(args) -> int:
         for name in ("netlist.spice", "request.json"):
             if (d / name).is_file():
                 (snap_dir / f"{st}.{name}").write_text(scrub((d / name).read_text(), run_dir))
-        if (d / "report.json").is_file():
+        if nonempty(d / "report.json"):  # a refused submit leaves klt's stdout empty; see nonempty()
             (corners_dir / f"{st}.klt-report.json").write_text(scrub((d / "report.json").read_text(), run_dir))
         if (d / "klt.stderr").is_file() and (d / "klt.stderr").read_text().strip():
             (corners_dir / f"{st}.klt.stderr").write_text(scrub((d / "klt.stderr").read_text(), run_dir))
         if st in traces:
             with gzip.open(corners_dir / f"{st}.traces.json.gz", "wt") as fh:
                 json.dump(traces[st], fh)
+    deck_cmp = None
+    if args.supersedes and all((snap_dir / f"{st}.netlist.spice").is_file() for st in states):
+        deck_cmp = predecessor_deck_comparison(args.supersedes, {f"{st}.netlist.spice": (snap_dir / f"{st}.netlist.spice").read_text() for st in states})
     # local cross-check (one corner per state, at that state's probe supply)
     xc = None
     parts = []
+    compared, agreed = [], []  # states whose local value was actually set against a fleet value / matched within tolerance
     host_ng = sim_common.host_ngspice_tag()
     for st in states:
         xp = run_dir / "crosscheck" / STATE_TAG[st] / "report.json"
         if not xp.is_file():
             continue
         pv = probe_supply(man, st)
+        probe_dut = xp.parent / "dut_source.json"  # written by crosscheck: which DUT the probe ran
+        try:
+            probe_meta = json.loads(probe_dut.read_text())
+        except (OSError, ValueError):
+            probe_meta = {}
+        probe_sha = probe_meta.get("sha256")
+        run_sha = (meta.get("dut_source") or {}).get("sha256")
+        if run_sha and probe_sha != run_sha:
+            parts.append(f"{st}: local probe NOT used -- it ran DUT {probe_sha or 'of unrecorded source'}, not the submitted run's {run_sha}.")
+            continue
+        if not run_sha and not probe_meta.get("verified_against_run_decks"):  # legacy run: the probe must carry deck evidence
+            parts.append(f"{st}: local probe NOT used -- the run recorded no DUT hash and the probe did not prove its DUT against a deck the run saved.")
+            continue
         try:
             xrep = json.loads(xp.read_text())
         except json.JSONDecodeError:
@@ -724,12 +1084,16 @@ def cmd_record(args) -> int:
             txt += f", contention {ua(g['contention_a'])} uA"
         if fl.get("i_total_a") is not None and g.get("i_total_a"):
             rel = abs(fl["i_total_a"] - g["i_total_a"]) / abs(g["i_total_a"])
-            txt += f"; fleet {fl.get('ngspice') or ''} status {fl['status']}, I = {ua(fl['i_total_a'])} uA; |fleet - local|/local = {rel:.3%} (tolerance for 'matches': 2%, stated here because the engines differ: {host_ng} local vs the fleet runner's)"
+            compared.append(st)
+            if rel <= XC_TOLERANCE:
+                agreed.append(st)
+            txt += f"; fleet {fl.get('ngspice') or ''} status {fl['status']}, I = {ua(fl['i_total_a'])} uA; |fleet - local|/local = {rel:.3%} (tolerance for 'matches': {XC_TOLERANCE:.0%}, stated here because the engines differ: {host_ng} local vs the fleet runner's)"
         else:
             txt += "; no fleet value for this point to compare with (fleet did not return it), so this probe is the only value for the typical corner and is NOT a cross-check of anything"
         parts.append(txt + ".")
     if parts:
         xc = {"text": " ".join(parts)}
+    xc_agreed = bool(compared) and len(agreed) == len(compared)  # independent of any diagnostic text in `xc`
     all_pts = [p for st in states for p in per[st]["points"].values()]
     # This record states the fleet/host split in its own top-level `fleet_note` (jobs included)
     # and names its DUT in `Netlist provenance`, so the shared notes are not repeated in `tools`.
@@ -749,6 +1113,8 @@ def cmd_record(args) -> int:
                   "json": f"sim/iq-top/records/{record_id}.json", "record": f"sim/iq-top/records/{record_id}.md"}
     common = {
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
+        "dut_source": meta.get("dut_source") or {**WORKING_TREE_DUT, "sha256": None},
+        "predecessor_deck_comparison": deck_cmp,
         "pdk": pdk_d,
         "tools": tools_d,
         "git": git_info, "fleet_note": fleet_note,
@@ -774,7 +1140,7 @@ def cmd_record(args) -> int:
             "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": nr["supply_v"],
                        "n_points": len(grid(man, NATURAL)), "n_with_value": sum(1 for p in all_pts if p.get("i_total_a") is not None),
                        "n_ok": sum(1 for p in all_pts if p["status"] == "ok")},
-            "definitions": DEFS_NATURAL, "absent_coverage": absent_natural(pdk_d, man, xc is not None), "not_proposed": nr["not_proposed"],
+            "definitions": DEFS_NATURAL, "absent_coverage": absent_natural(pdk_d, man, xc_agreed, xc is not None), "not_proposed": nr["not_proposed"],
             "links": {"testbench": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch", "manifest": "sim/iq-top/experiment.json",
                       "driver": "sim/iq-top/run_iq_campaign.py", "checker": "sim/iq-top/iq_checker.py", **links_tail},
         }
@@ -784,7 +1150,7 @@ def cmd_record(args) -> int:
             **common,
             "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
             "matrix": {**man["corners"], "n_points_per_state": 45, "n_with_value": sum(1 for p in all_pts if p.get("i_total_a") is not None), "n_ok": sum(1 for p in all_pts if p["status"] == "ok")},
-            "definitions": DEFS, "temp_iq": temp, "absent_coverage": absent(pdk_d),
+            "definitions": DEFS, "temp_iq": temp, "absent_coverage": absent(pdk_d, xc_agreed),
             "links": {"testbench_por": "sim/iq-top/testbench/tb_temp_por_iq_por.sch", "testbench_total": "sim/iq-top/testbench/tb_temp_por_iq_total.sch", "manifest": "sim/iq-top/experiment.json",
                       "driver": "sim/iq-top/run_iq_campaign.py", "checker": "sim/iq-top/iq_checker.py", **links_tail},
         }
@@ -832,6 +1198,13 @@ def cmd_selftest(args) -> int:
     return 0 if ok else 2
 
 
+def dut_args(parser: argparse.ArgumentParser) -> None:
+    """`--dut-revision` / `--dut-sha256`: run the DUT as committed at a revision (issue #679)."""
+    parser.add_argument("--dut-revision", help=f"run {DUT_PATH} as committed at this git revision instead of the working tree's copy "
+                        "(the circuit is whatever that revision holds; whether it matches a predecessor's deck is shown by the deck comparison)")
+    parser.add_argument("--dut-sha256", help="refuse unless the selected DUT bytes hash to this sha256 (the predecessor's recorded DUT hash)")
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -842,9 +1215,11 @@ def main(argv: list[str]) -> int:
     r.add_argument("--retry-failed", action="store_true")
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--allow-dirty", action="store_true", help="submit from a dirty tree (debugging only; such a run's source revision does not resolve)")
+    dut_args(r)
     x = sub.add_parser("crosscheck")
     x.add_argument("--run-id", required=True)
     x.add_argument("--state", action="append", choices=ALL_STATES)
+    dut_args(x)
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
     sim_common.add_record_args(c)

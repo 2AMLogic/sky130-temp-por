@@ -76,6 +76,103 @@ python3 sim/iq-top/run_iq_campaign.py record --run-id ID
 The grid is never run locally. A fleet refusal is recorded verbatim in the
 record and the issue stays open.
 
+## Re-qualifying a record under a new PDK pin (`--dut-revision`, issue #679)
+
+A successor that must answer "did the PDK re-pin move this result?" has to hold
+everything else still, the circuit included. `run` (both drivers) and `crosscheck`
+(`run_iq_campaign.py` only; the sensitivity driver has just `run` and `record`)
+take `--dut-revision REV [--dut-sha256 HEX]`: the DUT is then read with
+`git show REV:design/netlist/temp_por_top.spice` instead of from the working
+tree, `--dut-sha256` refuses bytes that are not the hash the superseded record
+states, and nothing in the tree is written. `record` takes no DUT flags: it reads the
+selection from the run's `run.json` and takes `--supersedes`. A `--retry-failed` run
+(or a `crosscheck` on an existing run) defaults to the run's recorded revision; a named
+revision or hash must reproduce the recorded bytes. The working tree's own copy stays
+the default, so an ordinary campaign's decks are unchanged byte for byte.
+
+```
+python3 sim/iq-top/run_iq_campaign.py run --dut-revision df85523 \
+    --dut-sha256 19a74ebf016da641cb286890b50cfa1d174d2c69ff8128a0df2f6c2d72b74e11 \
+    --wait-for-capacity 600
+python3 sim/iq-top/run_iq_campaign.py record --run-id ID --supersedes <old-record-id>
+```
+
+The deck then carries a `* DUT source:` banner line naming the revision, and
+`record --supersedes` compares each saved deck with the superseded record's
+committed snapshot: the DUT sections must be byte-identical (the like-for-like
+check), and the testbench sections' differing lines are listed, because that
+part is netlisted by the submitting host's xschem and may not reproduce an older
+netlister's bytes. The record's `Variant` bullet, its claim and a limitation say
+which revision ran. The as-drawn DUT keeps moving (#455), so such a record
+re-qualifies its predecessor; it is not a measurement of the working tree's
+design.
+
+### Standing of the cited records under the current pin (issue #679)
+
+`sim/pdk.json` pins open_pdks `f6eeac7…`. Shared report and signoff-manifest
+citations are left to the reconciliation issue; this table is where each cited
+`iq-top` record stands.
+
+| cited record | standing | successor / verification |
+|---|---|---|
+| `20261009-191705-df85523` (por-iq, iq-total, incremental temp-iq) | old pin, runner stamp not reported | superseded by `20261219-190229-5ef33d12`: DUT held at `df85523`, both fleet jobs stamp the pin |
+| `20261011-073715-9d8605a-solver-sensitivity` (E12) | old pin, runner stamp not reported | superseded by `20261219-212441-5ef33d12-solver-sensitivity` (102 of 135 fresh points graded), itself superseded by `20261220-051920-5ef33d12-solver-sensitivity`: DUT held at `df85523`, 135 of 135 fresh points graded, all 15 fleet runners stamp the pin; see the recovery note below |
+| `20261204-002335-58edda92-solver-sensitivity` (E12b) | new pin | reused: both stored fleet reports re-read from the artifact store, both runners stamp the pin |
+| `20261204-085238-5366e271-solver-sensitivity` (E12c) | new pin | reused: 10 of 10 stored fleet reports re-read, every runner stamps the pin |
+| `20261206-212751-d4cda11a` (natural reset) | new pin | reused: its stored fleet report re-read, the runner stamps the pin |
+| `20261009-182935-cf99f67-checker-selftest`, `20261009-191705-cb8343e-checker-selftest`, `20261206-210947-9e57e446-checker-selftest` | PDK-independent (synthetic currents) | superseded by `20261219-185500-…`, `20261219-185502-…` and `20261219-185505-8a0c4fad-checker-selftest`: every cited case re-run with the same expected and got verdict |
+
+**Tools changed with the PDK.** Both successors also moved the fleet ngspice
+(46 to 47) and the host xschem (3.4.4 to 3.4.7); the DUT sections of the saved
+decks are byte-identical to the predecessors' (5 of 5), the testbench sections
+are not asserted. So a difference is not attributable to the PDK alone. The
+append-only corrections `records/20261219-224000-5ef33d12-correction` (E10) and
+`records/20261219-224001-5ef33d12-solver-sensitivity-correction` (E12) replace
+the "only the PDK differs" claim and separate the E12 assembly directory from
+per-variant submission provenance (split job IDs kept, run-to-job mapping
+unknown). Cite each successor together with its correction.
+
+**E12 recovery (record `20261220-051920-5ef33d12-solver-sensitivity`, 2026-12-20).** The 33 fresh points of
+`20261219-212441-5ef33d12-solver-sensitivity` that had no settled-window value are
+recovered; none of them is a change in circuit behavior. (1) The 15 whose runner
+passed but whose waveform klt could not convert are graded from the rawfiles the
+same fleet jobs kept (`graded_from: rawfile-stream`): none is `ok` -- 8 `non-physical-branch`,
+7 `unsettled`. (2) The 18 of `trtol7/fs` and `reltol2e-4/ff` come from two fresh fleet jobs
+(`trtol7/fs` `klt-sim-9e756442f374`, `reltol2e-4/ff` `klt-sim-073d621c2599`) that the fleet accepted on
+2026-12-20 after refusing the splits (`batch_no_capacity`) eight times on 2026-12-19 and
+twice more on 2026-12-20; 12 of them grade from klt's JSON waveform and
+6 needed the rawfile grade too. Across the record 21 points
+(1.2-8.2 GB rawfiles, 83 GB in all) are graded from rawfiles:
+none is `ok` -- 14 `non-physical-branch`, 7 `unsettled`. The rawfile-stream grade equals the JSON grade on 114 of 114
+corners of this run that carry both (`recovery.raw_equivalence`). The predecessor's 102
+graded points are re-read from the same 13 fleet jobs: identical status and current at
+every one of them (max rel diff 0.0e+00);
+verdict changes 0, points still without a value 0,
+currents beyond the predeclared 1 % rule 0. Per variant, graded
+before -> now: `baseline` 45 -> 45, `reltol2e-4` 30 -> 45, `trtol7` 27 -> 45.
+Everything else is as the predecessor had it: the 13 re-collected splits are the same jobs,
+decks and requests (hash-checked before re-collection), and the two new splits were
+submitted with decks byte-identical to the campaign's recorded ones. Cite
+`20261219-212441-…` only together with `20261220-051920-5ef33d12-solver-sensitivity` and the corrections
+`20261219-224000-5ef33d12-correction` (E10) and
+`20261219-224001-5ef33d12-solver-sensitivity-correction` (E12),
+`20261220-075729-5ef33d12-correction` and `20261220-080706-5ef33d12-correction` (the last two correct
+the record's timestamps: none of its 15 jobs has a recorded submission time); the record's
+`citation_lineage` lists the two 2026-12-19 corrections, and the 2026-12-20 `080706` correction names the
+four-record citation chain; the `115118` correction identifies the four `NOT SUBMITTED / no report`
+rows of its collect history as import summaries, and the `133000` correction (which supersedes its
+pointer to scratch files) cites the durable evidence: the 2026-12-19 refusals and the client interruption
+of `klt-sim-10303e1dc0b4` are in the predecessor `20261219-212441-…` record's `failed_earlier_attempts` and
+outcomes, and their original stderr in its artifact manifest -- distinct from the 2026-12-20 attempts.
+
+`--dut-revision` / `--dut-sha256`: `crosscheck` and `run --retry-failed` bind to the
+DUT the run recorded; a run from before `dut_source` existed declines a revision
+override and accepts the working tree only if it reproduces its saved decks' DUT
+section. A supplied `--dut-sha256` is checked on every path.
+
+A runner stamp is read from `environment.remote.worker_environment.pdk` of
+the stored klt report, never from the submitting client's PDK resolution.
+
 ## Natural-reset por-iq (issue #618)
 
 **Ruling** (operator, 2026-12-06, attended `/fleet:decide` r27, slate F):
@@ -139,6 +236,40 @@ python3 sim/iq-top/run_iq_sensitivity.py run --run-id ID --retry-failed --varian
 python3 sim/iq-top/run_iq_sensitivity.py record --run-id ID
 ```
 
+### Re-collecting a finished campaign and grading an unconverted rawfile (issue #679)
+
+klt skips the JSON conversion of a `waveform.raw` over
+`options.waveform_max_bytes` (1 GiB) and keeps the rawfile
+(`waveform_too_large`). Such a corner has no `waveform.raw.json`, so `record`
+used to fall back to its `nonconverged` unknown while the runner had passed.
+`iq_checker.grade_raw` now streams that rawfile once with bounded memory and
+hands `grade` the first points, the settling windows and the last point, so
+every status-bearing number comes from the samples the JSON would have carried
+(`onset` is read from the whole timeline in a second pass over the
+trailing-out-of-bounds nodes). A point graded this way carries
+`graded_from: rawfile-stream` with the rawfile's sha256, size and point count;
+the rawfiles themselves are not stored. On an assembled run the recorder also
+grades every corner klt did convert from its rawfile and records whether the
+two grades are identical (`recovery.raw_equivalence`); a streamed grade is kept
+per rawfile under `<split>/iq-total/grade-cache/`, keyed by the file's
+content sha256, the grading inputs and the grading modules' bytes.
+
+```sh
+# Re-collect a finished split campaign's fleet jobs (klt sim --attach; nothing is submitted):
+python3 sim/iq-top/run_iq_sensitivity.py assemble --run-id ID \
+  --from-record sim/iq-top/records/RECORD.json
+# Add splits from sibling run directories of the same campaign (a resubmitted split by its own job id,
+# a refused attempt by its klt.stderr); --variant / --process select, --jobs 1 attaches one at a time:
+python3 sim/iq-top/run_iq_sensitivity.py assemble --run-id ID --add --jobs 1 --from-run sim/build/iq-top/sensitivity/SIBLING
+python3 sim/iq-top/run_iq_sensitivity.py record --run-id ID --supersedes RECORD
+```
+
+Every saved deck and request is checked against the campaign's recorded sha256
+values before anything is downloaded. A split already in the run directory with
+a usable report is refused; one whose attach died is re-collected and its dead
+attempt is archived as `attemptN/`. Pass the fresh `--variant` names to
+`record`: a record's `variants` list also names the control columns it joined.
+
 ## Current-DUT integration-method comparison (issue #619)
 
 The predeclared pair is `baseline` (Gear) and `trap50` (trapezoidal), both at
@@ -180,7 +311,9 @@ qualify for a measured maximum when the saved decks match apart from the
 declared solver option and the saved inputs match their recorded hashes.
 Verify the common runner PDK, saved request waits and the binding waveform’s
 independent `-i(BVDD)` mean before citing that maximum in the superseding
-decision record for #609. Otherwise TBD-6 stays open.
+decision record for #609. When the binding corner kept only a rawfile (no JSON
+waveform), that mean is integrated by streaming the rawfile; a binding corner
+with neither leaves the maximum unqualified, stated in the record's limitations. Otherwise TBD-6 stays open.
 
 Run `iq-total-619-20261204-042832` (record
 `20261204-085238-5366e271-solver-sensitivity`, ten fleet jobs, all with a

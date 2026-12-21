@@ -14,6 +14,10 @@ Usage
     sim/bin/corner-run.py sim/bias-core-smoke --process tt --temp 27 --supply 3.3 \\
         --subset-reason "one-point probe"                   # single point -> local klt
     sim/bin/corner-run.py sim/bias-core-smoke --dry-run      # print the klt requests
+    sim/bin/corner-run.py sim/bias-core-smoke --supersedes <old-id> \\
+        --netlist-snapshot sim/bias-core-smoke/netlist-snapshots/<old-id>.spice
+                                                            # like-for-like re-run of a
+                                                            # superseded record's own netlist
     sim/bin/corner-run.py --print-env                       # PDK env exports
 
 One request builder serves both backends. A full or multi-point matrix is
@@ -213,6 +217,23 @@ def default_author() -> str:
     return git("config", "user.email") or "unknown"
 
 
+def committed_blob(rel_path: str, rev: str = "HEAD") -> bytes | None:
+    """The bytes of `rel_path` (relative to the repo root) at `rev`, or None if it lacks it.
+
+    Reads the commit, not the index or the working copy: a staged or edited file
+    must not stand in for what the repository can show.
+    """
+    try:
+        return subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "cat-file", "blob", f"{rev}:{rel_path}"],
+            capture_output=True,
+            timeout=60,
+            check=True,
+        ).stdout
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+
 # --------------------------------------------------------------------------
 # experiment manifest
 # --------------------------------------------------------------------------
@@ -353,15 +374,97 @@ def build_matrix(exp: Experiment, args: argparse.Namespace, pin: dict) -> tuple[
 # --------------------------------------------------------------------------
 
 
-def netlist_body(netlist: Path) -> list[str]:
+def netlist_body(netlist: Path, text: str | None = None) -> list[str]:
     """Strip the trailing .end so the deck can wrap the netlist.
 
     Also rewrites the absolute path xschem stamps into its `** sch_path:`
     comment to a repo-relative one, so netlist snapshots are byte-comparable
     across machines and checkouts.
     """
-    text = netlist.read_text().replace(str(REPO_ROOT) + os.sep, "")
+    text = (netlist.read_text() if text is None else text).replace(str(REPO_ROOT) + os.sep, "")
     return [ln for ln in text.splitlines() if ln.strip().lower() != ".end"]
+
+
+def resolve_netlist_snapshot(
+    value: str, supersedes: str, exp_dir: Path
+) -> tuple[Path, str] | tuple[None, None]:
+    """The committed netlist snapshot `--netlist-snapshot` names, as (path, HEAD text).
+
+    That snapshot is run in place of netlisting the manifest's schematic: the
+    like-for-like re-run of a superseded record whose circuit has since changed
+    runs the netlist that record itself ran. The record cites this path as
+    archived evidence, so the deck run is the snapshot's bytes at HEAD (not the
+    index or working copy), the file must be a `sim/**/netlist-snapshots/*.spice`
+    that the working copy still matches, and the record named by `--supersedes`
+    (read from the same pinned commit) must itself have recorded that snapshot as its netlist -- otherwise the new
+    record would attribute the deck to a predecessor that never ran it.
+    """
+    if not value:
+        return None, None
+    path = Path(value).resolve()
+    if not path.is_file():
+        raise HarnessError(f"--netlist-snapshot: no such file: {path}")
+    try:
+        rel = path.relative_to(REPO_ROOT)
+    except ValueError:
+        raise HarnessError(
+            f"--netlist-snapshot: {path} is outside the repository {REPO_ROOT}"
+        ) from None
+    if path.parent.name != "netlist-snapshots" or path.suffix != ".spice":
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} is not a netlist snapshot (expected "
+            "sim/<experiment>/netlist-snapshots/<record-id>.spice)"
+        )
+    # one pinned commit for every Git read below: the snapshot and the predecessor's
+    # record are both read from it, never from the working copy
+    head = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "--verify", "HEAD^{commit}"],
+        capture_output=True, text=True, timeout=60,
+    ).stdout.strip()
+    if not head:
+        raise HarnessError("--netlist-snapshot: cannot resolve HEAD to pin the evidence read")
+    blob = committed_blob(rel.as_posix(), head)
+    if blob is None:
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} is not committed at HEAD; only a committed snapshot "
+            "is archived evidence a record can cite"
+        )
+    if path.read_bytes() != blob:
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} differs from its committed copy at HEAD; "
+            "commit or discard the change so the record runs the bytes it cites"
+        )
+    if not supersedes:
+        raise HarnessError(
+            "--netlist-snapshot needs --supersedes <record-id>: the snapshot is the "
+            "superseded record's own netlist, and the record says so"
+        )
+    pred = exp_dir.resolve() / "records" / f"{supersedes}.json"
+    try:
+        pred_rel = pred.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        raise HarnessError(
+            f"--netlist-snapshot: predecessor record {pred} is outside the repository"
+        ) from None
+    pred_blob = committed_blob(pred_rel, head)
+    if pred_blob is None:
+        raise HarnessError(
+            f"--netlist-snapshot: --supersedes {supersedes} ({pred_rel}) is not committed at "
+            "HEAD; only a committed record can own the snapshot"
+        )
+    try:
+        recorded = json.loads(pred_blob)["links"]["netlist_snapshot"]
+    except (ValueError, KeyError, TypeError):
+        raise HarnessError(
+            f"--netlist-snapshot: cannot read the netlist snapshot recorded by "
+            f"--supersedes {supersedes} ({pred_rel} at HEAD)"
+        ) from None
+    if recorded != rel.as_posix():
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} is not the snapshot record {supersedes} ran "
+            f"(it recorded {recorded})"
+        )
+    return path, blob.decode()
 
 
 # --------------------------------------------------------------------------
@@ -686,13 +789,6 @@ def _report_corner_key(c: dict, supply_param: str | None = None) -> tuple:
     elif supply_param:
         supply = (c.get("params") or {}).get(supply_param)
     return (c.get("process"), float(c["temperature_c"]), float(supply))
-
-
-def results_from_report(
-    exp: Experiment, matrix: list[Corner], report: dict, corners_dir: Path, timeout: int
-) -> list[dict]:
-    """Per-corner result dicts from a single-sweep report (see `results_from_reports`)."""
-    return results_from_reports(exp, matrix, [(sweep_units(exp)[0], report)], corners_dir, timeout)
 
 
 def results_from_reports(
@@ -1027,6 +1123,14 @@ def render_record(record: dict) -> str:
         f"- **Netlist provenance**: {r['experiment']['provenance']} "
         f"(`{r['experiment']['provenance_source']}`)"
     )
+    archived = r["experiment"].get("archived_netlist")
+    if archived:
+        lines.append(
+            f"- **Netlist source**: archived netlist snapshot `{archived['snapshot']}` -- the "
+            "superseded record's own frozen netlist, run unchanged for a like-for-like "
+            "comparison; the live testbench "
+            f"`{archived['live_testbench_not_netlisted']}` was not netlisted for this record"
+        )
     lines += sim_common.render_pdk_tools_repo_state(r)
     if r.get("batch"):
         b = r["batch"]
@@ -1110,6 +1214,8 @@ def render_record(record: dict) -> str:
     lines.append(f"  - **Overall: {'PASS' if r['overall_pass'] else 'FAIL'}**")
 
     links = [("Testbench", r["links"]["testbench"]), ("Netlist snapshot", r["links"]["netlist_snapshot"])]
+    if r["links"].get("archived_netlist"):
+        links.append(("Archived netlist snapshot run", r["links"]["archived_netlist"]))
     if r["links"].get("klt_envelope"):
         links += [
             ("klt envelope (preserved in the tree)", r["links"]["klt_envelope"]),
@@ -1155,6 +1261,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="why a subset of the full PVT matrix is acceptable (required for subsets)",
     )
     p.add_argument("--supersedes", default="", help="record id this run supersedes")
+    p.add_argument(
+        "--netlist-snapshot",
+        default="",
+        metavar="PATH",
+        help="committed sim/<experiment>/netlist-snapshots/<record-id>.spice to run in place of "
+        "netlisting the manifest's schematic: the like-for-like re-run of a superseded "
+        "record whose circuit has since changed runs that record's own frozen netlist. "
+        "The record names the archived snapshot and the live testbench it did not netlist",
+    )
     p.add_argument("--author", default="", help="record author (default: git user.email)")
     p.add_argument("--timeout", type=int, default=300, help="per-corner simulation timeout (s)")
     p.add_argument(
@@ -1234,6 +1349,7 @@ def main(argv: list[str]) -> int:
         )
 
     exp = load_experiment(Path(args.experiment))
+    archived, archived_text = resolve_netlist_snapshot(args.netlist_snapshot, args.supersedes, exp.dir)
     matrix, is_subset = build_matrix(exp, args, pin)
     if not matrix:
         raise HarnessError("empty corner matrix")
@@ -1279,13 +1395,18 @@ def main(argv: list[str]) -> int:
     run_dir = BUILD_DIR / exp.slug / record_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    netlist = netlist_with_klt(exp.schematic, run_dir, pdk)
-    body = netlist_body(netlist)
+    if archived is None:
+        netlist = netlist_with_klt(exp.schematic, run_dir, pdk)
+        body = netlist_body(netlist)
+    else:
+        body = netlist_body(archived, archived_text)
 
     print(f"experiment      : {exp.slug}")
     print(f"record id       : {record_id}")
     print(f"PDK             : {pdk.dir} (open_pdks {pdk.installed_commit})")
     print(f"testbench       : {exp.schematic.relative_to(REPO_ROOT)}")
+    if archived is not None:
+        print(f"netlist source  : archived snapshot {archived.relative_to(REPO_ROOT).as_posix()}")
     print(f"corner points   : {len(matrix)}" + (" (SUBSET)" if is_subset else " (full matrix)"))
     print(f"scratch run dir : {run_dir}")
 
@@ -1376,21 +1497,28 @@ def main(argv: list[str]) -> int:
             fleet_pdk_block(fleet["pdk_commits"], pdk.installed_commit, pin))
         tools["ngspice"] = fleet["ngspice"]
 
+    testbench_rel = str(exp.schematic.relative_to(REPO_ROOT))
+    experiment_record = {
+        "slug": exp.slug,
+        "title": exp.raw.get("title", exp.slug),
+        "claim": exp.raw["claim"],
+        "provenance": exp.raw.get("provenance", "schematic"),
+        "provenance_source": exp.raw.get("provenance_source", testbench_rel),
+        "statistical_convention": exp.raw.get("statistical_convention", "N/A"),
+    }
+    if archived is not None:
+        experiment_record["provenance_source"] = archived.relative_to(REPO_ROOT).as_posix()
+        experiment_record["archived_netlist"] = {
+            "snapshot": experiment_record["provenance_source"],
+            "live_testbench_not_netlisted": testbench_rel,
+        }
+
     record = {
         "record_id": record_id,
         "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or default_author(),
         "supersedes": args.supersedes,
-        "experiment": {
-            "slug": exp.slug,
-            "title": exp.raw.get("title", exp.slug),
-            "claim": exp.raw["claim"],
-            "provenance": exp.raw.get("provenance", "schematic"),
-            "provenance_source": exp.raw.get(
-                "provenance_source", str(exp.schematic.relative_to(REPO_ROOT))
-            ),
-            "statistical_convention": exp.raw.get("statistical_convention", "N/A"),
-        },
+        "experiment": experiment_record,
         "pdk": pdk_record,
         "tools": tools,
         "git": git_info,
@@ -1408,9 +1536,14 @@ def main(argv: list[str]) -> int:
         "spread_checks": spreads,
         "overall_pass": overall,
         "links": {
-            "testbench": str(exp.schematic.relative_to(REPO_ROOT)),
+            "testbench": testbench_rel,
             "manifest": str((exp.dir / "experiment.json").relative_to(REPO_ROOT)),
             "netlist_snapshot": str(snapshot.relative_to(REPO_ROOT)),
+            **(
+                {"archived_netlist": experiment_record["provenance_source"]}
+                if archived is not None
+                else {}
+            ),
             **(
                 {
                     "klt_envelope": str(preserved["report.json"].relative_to(REPO_ROOT)),

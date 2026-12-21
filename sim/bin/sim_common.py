@@ -139,11 +139,14 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
+import fcntl
 import functools
 import gzip
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -843,9 +846,35 @@ def fleet_pdk_sentence(fleet: dict, evidence_tail: str, *, mid_sentence: bool = 
     coverage = (f" -- {fleet['fleet_pdk_reporting']} of {fleet['fleet_pdk_jobs']} fleet jobs"
                 " reported a stamp"
                 if 0 < fleet["fleet_pdk_reporting"] < fleet["fleet_pdk_jobs"] else "")
+    limit = PIN_COMMIT_LIMIT_RUNNER_HASH if fleet.get("fleet_runner_models_lib_hash_reporting") else PIN_COMMIT_LIMIT
     return (f"{clause}{coverage}{', and ' if coverage else '; '}the verdict is recorded"
             f" as `pdk.fleet_matches_pin`. That comparison is of commits only, so "
-            f"{PIN_COMMIT_LIMIT}; {evidence_tail}.")
+            f"{limit}; {evidence_tail}.")
+
+
+def fleet_models_lib_evidence(fleet: dict) -> str:
+    """The evidence tail of the PDK sentence for a record whose fleet jobs may have reported what the RUNNER
+    loaded: a runner-side hash of the model library (`runner_models_lib_sha256`) and/or klt's runner-vs-client
+    comparison (`models_lib_comparison`).
+
+    Rendered only from what the reports carried: how many jobs gave each, out of how many ran, and the
+    comparison outcome(s) observed.  A job with neither is not described as having hashed or compared
+    anything; with no job reporting either, the honest negative -- the same text the fleet-only grids pass.
+    `fleet_pdk_sentence()` reads the same `fleet_runner_models_lib_hash_reporting` count to narrow its
+    hand-off, so the tail and the limit it follows cannot disagree about what the runners reported.
+    """
+    n, cmp_n = fleet["fleet_models_lib_jobs"], fleet["fleet_models_lib_reporting"]
+    hash_n = fleet.get("fleet_runner_models_lib_hash_reporting", 0)
+    if not cmp_n and not hash_n:
+        return "this record has no evidence on the runner's model library itself"
+    parts = [f"{hash_n} of {n} fleet jobs reported the runner's own hash of the model library it loaded"
+             if hash_n else
+             f"no fleet job reported a runner-side hash of the model library (0 of {n})"]
+    parts.append(f"klt's runner-vs-client library comparison was reported on {cmp_n} of {n} fleet jobs: "
+                 f"`{fleet['fleet_models_lib_comparison']}`"
+                 if cmp_n else
+                 f"klt reported no runner-vs-client library comparison (0 of {n})")
+    return "; ".join(parts) + " (`runner_pdk`, `models_lib_comparison` and `runner_models_lib_sha256` per job in the twin)"
 
 
 PIN_COMMIT_LIMIT = (
@@ -877,6 +906,15 @@ The runner does report a runner-scope hash -- `worker_environment.pdk.stamp_sha2
 open_pdks sources, not of the `sky130.lib.spice` the simulator loaded, so it answers the
 same question as the commit rather than a stronger one.
 """
+
+_CLIENT_ONLY = ("and the only model-library hash a klt report carries (`environment.models_lib_sha256`) "
+                "is client-scope")
+assert _CLIENT_ONLY in PIN_COMMIT_LIMIT, "PIN_COMMIT_LIMIT wording changed"
+PIN_COMMIT_LIMIT_RUNNER_HASH = PIN_COMMIT_LIMIT.replace(
+    _CLIENT_ONLY, "and the report-level hash (`environment.models_lib_sha256`) is client-scope")
+"""`PIN_COMMIT_LIMIT` for a record whose runners reported their own model-library hash: the client-scope sentence
+is narrowed to the report-level hash it describes, so it does not contradict the runner-side evidence in the tail."""
+
 
 
 @functools.lru_cache(maxsize=1)
@@ -1019,6 +1057,47 @@ def report_usable(report_path: Path, *, require_corner_result: bool = False) -> 
     )
 
 
+def report_interrupted(rp: Path) -> bool:
+    """A report that says the fleet reclaimed the job and no corner was observed: ``environment.remote.state`` ``interrupted``,
+    or every corner carrying klt's ``batch_job_interrupted`` diagnostic.  Such a report holds no result (the fleet's own
+    wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried."""
+    if not report_usable(rp):
+        return False
+    return report_dict_interrupted(json.loads(rp.read_text()))
+
+
+def report_dict_interrupted(rep: dict) -> bool:
+    """`report_interrupted`'s criteria applied to an already-parsed, usable klt report."""
+    if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
+        return True
+    corners = rep.get("corners") or []
+    return bool(corners) and all(any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics", [])) for c in corners)
+
+
+def launch_receipt(d: Path) -> dict | None:
+    """What a ``--submit-only`` launch receipt (``job.json``) in ``d`` says, or None when ``d`` holds none.
+
+    ``{"job_id": <id or None>, "refusal": None | {"code", "message"}}``: a receipt naming a job id is a launch
+    that may still be running (collect it); one without is a refused launch, whose klt error is the diagnostic
+    (``batch_no_capacity`` ...), taken from the receipt, else from ``klt.stderr``."""
+    f = d / "job.json"
+    if not f.is_file():
+        return None
+    body = _json_document(f.read_text())
+    body = body if isinstance(body, dict) else {}
+    job_id = body.get("job_id")
+    if job_id:
+        return {"job_id": job_id, "refusal": None}
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    if not err:
+        e = d / "klt.stderr"
+        env = _json_document(e.read_text()) if e.is_file() else None
+        err = env.get("error") if isinstance(env, dict) and isinstance(env.get("error"), dict) else {}
+        if not err and e.is_file():
+            err = {"message": e.read_text()[-300:].strip()}
+    return {"job_id": None, "refusal": {"code": err.get("code"), "message": str(err.get("message") or "launch refused (no job id, no klt error)")[:300]}}
+
+
 TRIAGE_CAP = 600
 
 # The one wording for "this request never reached the fleet".  Named, because a
@@ -1027,6 +1106,21 @@ TRIAGE_CAP = 600
 # because the "NOT SUBMITTED" prefix is asserted on by
 # sim/iq-top/test_solver_sensitivity.py.
 NOT_SUBMITTED = "NOT SUBMITTED / no report"
+
+#: What the submitting client observed of one `klt sim` run, kept beside the request: `{"outcome": "returned", "exit": N}`
+#: when klt returned, `{"outcome": "client_timeout", "timeout_s": N}` when the client gave up waiting.  A timeout leaves
+#: no `report.json`, which on its own reads as "never submitted"; this record is what tells the two apart.
+SUBMISSION_NAME = "submission.json"
+#: A replayed outcome's structured ``error.code`` where its reconstructed report/stderr cannot carry it verbatim (``assemble``).
+ERROR_CODE_NAME = "error-code.json"
+# an `assemble`d outcome's source identity: beside the current report, and (renamed) inside the attemptN/ it is archived to
+CURRENT_MARK = "current-imported-from.txt"
+IMPORT_MARK = "imported-from.txt"
+CLIENT_TIMEOUT = "CLIENT TIMEOUT"
+#: `{"outcome": "submitting"}` is written BEFORE klt is invoked and replaced when klt returns or times out.  Finding it
+#: with no report means the client was interrupted (or is still waiting) inside the call: a worker may have run.
+SUBMIT_UNRESOLVED = "SUBMIT UNRESOLVED"
+UNRESOLVED_OUTCOMES = ("client_timeout", "submitting")
 
 FLEET_JOB_KEYS = ("job_id", "instance_type", "lifecycle", "runner_klt_version",
                   "client_klt_version", "elapsed_seconds", "state")
@@ -1070,6 +1164,59 @@ def load_request_report(d: Path, run_dir: Path, repo_root: Path, cap: int = TRIA
         msg = str((rep.get("error") or {}).get("message", rep))[:cap]
         return None, "klt error (no corners reported): " + scrub(msg, run_dir, repo_root)
     return rep, None
+
+
+def request_failure(d: Path, why: str) -> dict:
+    """The cause of a request that yielded no gradeable report, as fields a record can carry.
+
+    `why` is `load_request_report()`'s reason.  Returns `{"outcome", "error_code", "submission"}`: `error_code` is the
+    structured `error.code` klt printed (`batch_no_capacity`, ...) from `report.json`, else from the `klt.stderr`
+    envelope, None when klt printed none -- the message alone ("fleet is full") never carries it; `submission` is
+    the client's own observation (`SUBMISSION_NAME`), None for a request written before it existed.  A client
+    timeout replaces the "NOT SUBMITTED" reason: no report exists because the client stopped waiting, not
+    because nothing was submitted.
+    """
+    code = _error_code(d)
+    sub = _submission_record(d)
+    if sub and sub.get("outcome") == "client_timeout":
+        why = (f"{CLIENT_TIMEOUT} (klt did not return within {sub.get('timeout_s')} s; no report was written, "
+               "so whether a worker ran is not established)")
+    elif sub and sub.get("outcome") == "submitting" and not (d / "report.json").is_file():
+        why = (f"{SUBMIT_UNRESOLVED} (klt was launched and never recorded a result: still running or interrupted; "
+               "no report was written, so whether a worker ran is not established)")
+    elif (sub and sub.get("outcome") == "returned" and not (d / "report.json").is_file()
+          and not (d / "job.json").is_file() and code != "batch_no_capacity"):
+        # klt returned but its result is not on disk (the write was interrupted, or the directory was copied without
+        # it): an attempted submission with no result and no affirmative refusal is unknown, never "not submitted"
+        why = (f"{SUBMIT_UNRESOLVED} (klt returned exit {sub.get('exit')} but no result was published; "
+               "whether a worker ran is not established)")
+    return {"outcome": why, "error_code": code, "submission": sub}
+
+
+def _error_code(d: Path) -> str | None:
+    """The structured `error.code` klt printed in `d/report.json`, else in `d/klt.stderr`; None when it printed none."""
+    for name in ("report.json", "klt.stderr"):
+        f = d / name
+        body = _json_document(f.read_text()) if f.is_file() else None
+        err = body.get("error") if isinstance(body, dict) else None
+        if isinstance(err, dict) and isinstance(err.get("code"), str):
+            return err["code"]
+    f = d / ERROR_CODE_NAME  # a replayed outcome's recorded code, when the reconstructed files cannot hold the envelope
+    try:
+        body = json.loads(f.read_text()) if f.is_file() else None
+    except json.JSONDecodeError:
+        body = None
+    return body["code"] if isinstance(body, dict) and isinstance(body.get("code"), str) else None
+
+
+def _submission_record(d: Path) -> dict | None:
+    """`d/submission.json` as a dict, None when absent or unreadable (a request written before it existed)."""
+    f = d / SUBMISSION_NAME
+    try:
+        sub = json.loads(f.read_text()) if f.is_file() else None
+    except json.JSONDecodeError:
+        sub = None
+    return sub if isinstance(sub, dict) else None
 
 
 def fleet_job_fields(report: dict) -> dict:
@@ -1118,6 +1265,18 @@ def attempt_message(ad: Path) -> str:
         if isinstance(body, dict) and body.get("state"):
             return (f"fleet job {body.get('job_id')} {body['state']}: {body.get('detail')} "
                     f"({body.get('elapsed_seconds')} s before the reclaim; {body.get('updated_at')}; no report: klt sim --job-status)")
+    sub = _submission_record(ad)
+    if sub and sub.get("outcome") == "client_timeout":
+        return (f"{CLIENT_TIMEOUT}: klt did not return within {sub.get('timeout_s')} s; no report, "
+                "whether a worker ran is not established")
+    if sub and sub.get("outcome") == "submitting" and not (ad / "report.json").is_file():
+        return f"{SUBMIT_UNRESOLVED}: klt was launched and never recorded a result; whether a worker ran is not established"
+    if (sub and sub.get("outcome") == "returned" and not (ad / "report.json").is_file()
+            and not (ad / "job.json").is_file() and _error_code(ad) != "batch_no_capacity"):
+        # the same attempted-but-unpublished wording `request_failure` gives the live request, so archiving it (or
+        # replaying a record that quotes it) keeps the exit code and the unknown execution status
+        return (f"{SUBMIT_UNRESOLVED}: klt returned exit {sub.get('exit')} but no result was published; "
+                "whether a worker ran is not established")
     for name in ("report.json", "klt.stderr"):
         f = ad / name
         if not f.is_file():
@@ -1145,9 +1304,58 @@ def attempt_messages(d: Path, run_dir: Path, repo_root: Path, cap: int = 400) ->
     return [scrub(attempt_message(ad), run_dir, repo_root)[:cap] for ad in sorted(d.glob("attempt*"), key=order)]
 
 
+def attempt_error_codes(d: Path) -> list[str | None]:
+    """The structured ``error.code`` of each ``attemptN/`` under ``d``, in `attempt_messages` order (None: klt printed none)."""
+    def order(p: Path) -> tuple[int, str]:
+        n = p.name[len("attempt"):]
+        return (int(n) if n.isdigit() else 0, p.name)
+
+    return [_error_code(ad) for ad in sorted(d.glob("attempt*"), key=order)]
+
+
+def refused_attempt_count(d: Path) -> int:
+    """How many of `d`'s archived attempts are ESTABLISHED refusals: the fleet's own structured `batch_no_capacity`.
+
+    A client timeout, an interrupted submit, a Spot reclaim or any other klt error is a failed attempt but not a
+    proven refusal -- whether a worker ran is not established -- so it is not counted here (`len(attempt_messages())`
+    counts them all)."""
+    n = 0
+    for ad in d.glob("attempt*"):
+        sub = _submission_record(ad)
+        if (sub or {}).get("outcome") in UNRESOLVED_OUTCOMES or (ad / FLEET_STATUS_NAME).is_file():
+            continue
+        n += _error_code(ad) == "batch_no_capacity"
+    return n
+
+
 def file_sha256(path: Path) -> str | None:
     """A file's sha256 hex digest, or None when it is not on disk (never an invented value)."""
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+def report_deck_mismatch(d: Path) -> str | None:
+    """Why the klt report in ``d`` was not produced from the deck prepared in ``d``, or None.
+
+    A report names the input it simulated (``provenance.input.content_hash``, role ``netlist``).
+    Comparing it with the sha256 of the prepared ``netlist.spice`` catches a report, or a deck,
+    filed under the wrong case, rate or circuit variant. A directory with no deck, no parseable
+    report, or a report that names no netlist hash has nothing to compare and returns None.
+    """
+    nl, rp = d / "netlist.spice", d / "report.json"
+    if not nl.is_file() or not rp.is_file():
+        return None
+    try:
+        rep = json.loads(rp.read_text())
+    except ValueError:
+        return None
+    inp = ((rep.get("provenance") or {}).get("input") or {}) if isinstance(rep, dict) else {}
+    want = inp.get("content_hash")
+    if not want or inp.get("role", "netlist") != "netlist":
+        return None
+    have = file_sha256(nl)
+    if str(want).removeprefix("sha256:") != have:
+        return f"the fleet report simulated input {str(want)[:19]}... but the prepared deck hashes sha256:{have[:12]}..."
+    return None
 
 
 def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple[str, float, float]], info: dict, t0: float, *,
@@ -1276,20 +1484,46 @@ def _next_attempt(d: Path) -> Path:
 
 
 def _archive_attempt(d: Path, keep_receipt: bool = False) -> Path | None:
-    """Move d's current report.json / klt.stderr / job.json into attemptN/ (N = the first free number): never overwritten.
+    """Move d's current report.json / klt.stderr / job.json / submission.json into attemptN/ (N = the first free number): never overwritten.
 
     `keep_receipt` leaves `job.json` in place: an attach re-reads the same job, so its launch receipt must stay
     reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.  Returns the attempt
     directory, or None when there was nothing to archive.
     """
-    names = [n for n in ("report.json", "klt.stderr", "job.json") if (d / n).is_file() and not (keep_receipt and n == "job.json")]
+    names = [n for n in ("report.json", "klt.stderr", "job.json", SUBMISSION_NAME, ERROR_CODE_NAME)
+             if (d / n).is_file() and not (keep_receipt and n == "job.json")]
     if not names:
         return None
     ad = _next_attempt(d)
     ad.mkdir()
-    for name in names:
-        shutil.move(str(d / name), str(ad / name))
+    try:
+        for name in names:  # the replayed code and the occurrence mark are the archived outcome's own: the next attempt must not read them
+            shutil.move(str(d / name), str(ad / name))
+        if (d / CURRENT_MARK).is_file():
+            shutil.move(str(d / CURRENT_MARK), str(ad / IMPORT_MARK))
+    except BaseException:
+        _unarchive_attempt(d, ad)  # a half-done archive leaves the previous outcome exactly where it was
+        raise
     return ad
+
+
+def _unarchive_attempt(d: Path, ad: Path) -> None:
+    """Undo `_archive_attempt`: put every file of `ad` back as d's current outcome and drop the empty attempt directory.
+
+    Best effort per file (a failure here must not mask the error being handled); an item that cannot be moved back
+    stays in `ad`, still reachable as the attempt it was archived into.
+    """
+    for src in sorted(ad.iterdir()):
+        dst = d / (CURRENT_MARK if src.name == IMPORT_MARK else src.name)
+        try:
+            if not dst.exists():
+                shutil.move(str(src), str(dst))
+        except OSError:
+            pass
+    try:
+        ad.rmdir()
+    except OSError:
+        pass
 
 
 def archive_interrupted(d: Path, status: dict) -> Path:
@@ -1316,8 +1550,59 @@ def _klt_report_status(stdout: str) -> str:
     return body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
 
 
+SUBMIT_TIMEOUT_S = 4 * 3600
+
+
+SUBMIT_LOCK_NAME = ".submit.lock"
+RUN_LOCK_NAME = ".run.lock"
+
+
+class SubmitInFlight(RuntimeError):
+    """Another process holds the submit lock of this request directory (an initial submit, a retry or an attach)."""
+
+
+@contextlib.contextmanager
+def submit_lock(d: Path, name: str = SUBMIT_LOCK_NAME):
+    """Exclusive, non-blocking lock on a request directory for the whole archive -> submit -> publish sequence.
+
+    A second writer of the same run/request (an overlapping `run --retry-failed`, an attach) would archive the first
+    writer's receipt, submit the same work twice and replace its report.  It is refused here instead, loudly.  The lock
+    is an OS `flock`, so it dies with its holder: a process that exited (or was killed) leaves nothing to clear, and
+    a retry after that is the normal recovery path.
+    """
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / name, "a") as fh:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SubmitInFlight(f"{d}: another process is submitting or collecting this request; "
+                                 "wait for it to exit, then retry") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def run_lock(run_dir: Path):
+    """Exclusive, non-blocking lock on a whole campaign run directory, held from work selection through publication.
+
+    The per-request `submit_lock` only serialises one request; two commands on the same run ID (an initial run and
+    `--retry-failed`, or two retries) would each select the same unusable work and the second would submit whatever
+    the first had not reached yet.  Raises `SubmitInFlight` when another process holds the run.
+    """
+    return submit_lock(run_dir, RUN_LOCK_NAME)
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Write `text` so `path` holds either its old content or all of the new, never a truncated file."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                    files: dict[str, str] | None = None, submit_only: bool = False) -> dict:
+                    files: dict[str, str] | None = None, submit_only: bool = False,
+                    return_client_timeout: bool = False, on_locked=None) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
     An earlier attempt's report.json/klt.stderr is archived to attemptN/, never
@@ -1335,53 +1620,113 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     gradeable until `attach_submitted()` has collected the job. A job can then outlive
     the session that launched it.
 
+    The client's own observation is recorded in `submission.json` before klt is invoked (`submitting`) and replaced
+    when klt returns (`returned`) or the client gives up (`client_timeout`), so a request left holding `submitting`
+    was interrupted inside the call.  A client timeout is re-raised (`subprocess.TimeoutExpired`, receipt already
+    written) unless `return_client_timeout`, which returns `{"exit": None, "status": "CLIENT-TIMEOUT"}` instead
+    for a caller that records the structured result.
+
     Returns `{"exit", "status"}`: klt's own exit code, and the report's `status` --
     `?` when the object carries none, `NO-JSON` when stdout is not a JSON object
     (klt failed ahead of its report; the diagnostic is the saved `klt.stderr`).
     A `--submit-only` run adds `"job_id"` (None when the launch was refused).
+
+    `on_locked()`, when given, runs once the submit lock is held AND the request has been durably prepared (the previous
+    attempt archived, `request.json` written), immediately before klt is invoked: a caller that records "this request was
+    submitted" in its own metadata does it there.  A refused lock (`SubmitInFlight`) or a preparation failure (an archive
+    or write that raises) therefore leaves that metadata describing the attempt that actually holds the directory, never a
+    request that was not put in place.  A raising callback stops the submit before klt runs.
     """
-    d.mkdir(parents=True, exist_ok=True)
-    _archive_attempt(d)
-    if netlist is not None:
-        (d / "netlist.spice").write_text(netlist)
-    for rel, text in (files or {}).items():
-        unit_file = d / rel
-        unit_file.parent.mkdir(parents=True, exist_ok=True)
-        unit_file.write_text(text)
-    (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+    with submit_lock(d):
+        return _submit_prepared_locked(d, netlist, request, submit_msg, done_label, files, submit_only, return_client_timeout, on_locked)
+
+
+def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
+                            files: dict[str, str] | None, submit_only: bool, return_client_timeout: bool, on_locked=None) -> dict:
+    # the files this preparation replaces, so a failure part-way leaves the previous attempt as it was: its report, receipt
+    # AND the deck/request it ran, never a new deck beside the old job's request.  They are read BEFORE anything is
+    # archived: an unreadable deck then fails with the previous attempt (receipt included) still in place.
+    targets = ([d / "netlist.spice"] if netlist is not None else []) + [d / rel for rel in (files or {})] + [d / "request.json"]
+    before = {t: (t.read_bytes() if t.is_file() else None) for t in targets}
+    ad = None
+    try:
+        ad = _archive_attempt(d)
+        if netlist is not None:
+            (d / "netlist.spice").write_text(netlist)
+        for rel, text in (files or {}).items():
+            unit_file = d / rel
+            unit_file.parent.mkdir(parents=True, exist_ok=True)
+            unit_file.write_text(text)
+        _write_atomic(d / "request.json", json.dumps(request, indent=2) + "\n")
+        if on_locked is not None:
+            on_locked()
+    except BaseException:
+        for t, data in before.items():
+            try:
+                if data is None:
+                    t.unlink(missing_ok=True)
+                else:
+                    _write_atomic(t, data.decode()) if t.name == "request.json" else t.write_bytes(data)
+            except OSError:
+                pass  # e.g. the read-only file that made the preparation fail: its content was never changed
+        if ad is not None:
+            _unarchive_attempt(d, ad)
+        raise
+    (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "submitting"}, indent=2) + "\n")
     cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "-o", str(d / "out"), "--format", "json"]
     if submit_only:
         cmd.append("--submit-only")
     say(f"[submit] {submit_msg}")
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
-    (d / "klt.stderr").write_text(p.stderr)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBMIT_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        # The client stopped waiting; nothing says whether a worker ran.  Keep whatever klt had printed, write no report
+        # (there is none), and record the timeout so the record never reads this request as "not submitted".
+        err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        # Atomic replacement: a failed write here must leave the `submitting` receipt intact (unknown), never truncate it.
+        _write_atomic(d / "klt.stderr", err)
+        _write_atomic(d / SUBMISSION_NAME, json.dumps({"outcome": "client_timeout", "timeout_s": SUBMIT_TIMEOUT_S}, indent=2) + "\n")
+        say(f"[done]   {done_label}: klt did not return within {SUBMIT_TIMEOUT_S} s (client timeout; worker execution unknown)")
+        if not return_client_timeout:
+            raise
+        res = {"exit": None, "status": "CLIENT-TIMEOUT"}
+        return {**res, "job_id": None} if submit_only else res
+    # Publish the result BEFORE the receipt says it was returned: an interruption between the two leaves `submitting`
+    # (unresolved: a worker may have run), never a `returned` receipt with no result behind it.
+    _write_atomic(d / "klt.stderr", p.stderr)
     if submit_only:
-        (d / "job.json").write_text(p.stdout)
+        _write_atomic(d / "job.json", p.stdout)
         try:
             body = json.loads(p.stdout)
         except json.JSONDecodeError:
             body = None
         res = {"exit": p.returncode, "status": _klt_report_status(p.stdout), "job_id": body.get("job_id") if isinstance(body, dict) else None}
     else:
-        (d / "report.json").write_text(p.stdout)
+        _write_atomic(d / "report.json", p.stdout)
         res = {"exit": p.returncode, "status": _klt_report_status(p.stdout)}
+    _write_atomic(d / SUBMISSION_NAME, json.dumps({"outcome": "returned", "exit": p.returncode}, indent=2) + "\n")
     say(f"[done]   {done_label}: exit {p.returncode}, report status {res['status']}")
     return res
 
 
-def attach_submitted(d: Path, job_id: str) -> dict:
+def attach_submitted(d: Path, job_id: str, *, locked: bool = False) -> dict:
     """Collect a `--submit-only` job of `d/request.json`: `klt sim --attach JOB_ID`, which never re-launches.
 
     Waits for the job (bounded by the request's own `batch.poll_timeout_s`) and writes its report as
     `report.json` exactly as the blocking submit would have; an earlier report of the job is archived
     like a retry's; the launch receipt (`job.json`) stays in place. Returns `{"job_id", "exit", "status"}`.
+
+    `locked=True` means the caller already holds `submit_lock(d)` (an `flock` is not re-entrant across file
+    descriptors, so taking it again would refuse the caller's own lock): the caller took ownership before it
+    changed anything in `d`, and the attach runs under that ownership.
     """
-    _archive_attempt(d, keep_receipt=True)
-    cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
-    say(f"[attach] {d.name}: fleet job {job_id}")
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
-    (d / "report.json").write_text(p.stdout)
-    (d / "klt.stderr").write_text(p.stderr)
+    with (contextlib.nullcontext() if locked else submit_lock(d)):
+        _archive_attempt(d, keep_receipt=True)
+        cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
+        say(f"[attach] {d.name}: fleet job {job_id}")
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
+        _write_atomic(d / "klt.stderr", p.stderr)
+        _write_atomic(d / "report.json", p.stdout)
     res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout)}
     say(f"[done]   {d.name}: exit {p.returncode}, report status {res['status']}")
     return res
@@ -1409,16 +1754,19 @@ def submit_request(
     request: dict,
     label: str,
     points: int,
+    on_locked=None,
 ) -> dict:
     """Write netlist.spice + request.json under run_dir/variant/rate_tag and run `klt sim --backend batch`.
 
     `label` is the text after the rate tag in the [submit] log line (e.g. ""
-    or " (axis)"); `points` is the caller's own point count.
+    or " (axis)"); `points` is the caller's own point count.  `on_locked` is
+    `submit_prepared`'s hook, called once the request directory's lock is held.
     """
     tag = rate_tag(rate)
     res = submit_prepared(
         run_dir / variant_name / tag, netlist, request,
         f"{variant_name} {tag}{label}: {points} points -> batch fleet", f"{variant_name} {tag}",
+        on_locked=on_locked,
     )
     return {"variant": variant_name, "rate": rate, "tag": tag, **res}
 
@@ -1983,6 +2331,170 @@ def load_wave(path: Path) -> dict[str, list[float]]:
     return cols
 
 
+def write_raw_fixture(path: Path, cols: dict) -> None:
+    """Write a synthetic waveform as an ngspice ASCII rawfile (``set filetype=ascii`` + ``write``).
+
+    The twin of ``write_wave_fixture`` for the streaming reader: ``cols`` is ``{name: samples}``
+    with the scale (``time``) first; every value is written with ``repr`` so the reader recovers
+    the exact double.  Point indices are right-aligned as ngspice prints them.
+    """
+    names = list(cols)
+    n = len(cols[names[0]])
+    width = max(2, len(str(max(n - 1, 0))))
+    lines = ["Title: synthetic rawfile", "Plotname: Transient Analysis", "Flags: real",
+             f"No. Variables: {len(names)}", f"No. Points: {n}", "Variables:"]
+    lines += [f"\t{i}\t{nm}\t{'time' if i == 0 else 'voltage'}" for i, nm in enumerate(names)]
+    lines.append("Values:")
+    for k in range(n):
+        lines.append(f"{k:>{width}}\t{cols[names[0]][k]!r}")
+        lines += [f"\t{cols[nm][k]!r}" for nm in names[1:]]
+        lines.append("")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+
+
+_RAW_HEADER_LINE_MAX = 1 << 20  # a header line longer than this is not an ngspice header
+
+
+def _scan_raw_header(fh, hasher=None) -> tuple[list[str], int, int | None]:
+    """Parse an open rawfile's header once: ``(names, npts, body offset)``; the offset is None when the file has no ``Values:`` line.
+
+    Reads line by line (each bounded), so a file with no ``Values:`` line stops at EOF having
+    buffered one line at a time, and returns the byte offset just past the ``Values:`` line
+    (LF or CRLF) -- where the body starts.  ``hasher`` is fed every byte consumed.
+    """
+    nvars = npts = None
+    names: list[str] = []
+    in_vars = False
+    offset = 0
+    found = False
+    while True:
+        raw = fh.readline(_RAW_HEADER_LINE_MAX)
+        if not raw:
+            break
+        offset += len(raw)
+        if hasher is not None:
+            hasher.update(raw)
+        line = raw.decode("ascii", "replace").strip()
+        if in_vars:
+            if not line:
+                continue
+            fields = line.split("\t")
+            if len(fields) < 3:
+                in_vars = False
+            else:
+                names.append(fields[1].lower())
+                continue
+        if line.startswith("No. Variables:"):
+            nvars = int(line.split(":", 1)[1])
+        elif line.startswith("No. Points:"):
+            npts = int(line.split(":", 1)[1])
+        elif line == "Variables:":
+            in_vars = True
+        elif line == "Values:":
+            found = True
+            break
+    if not nvars or npts is None or len(names) != nvars:
+        raise ValueError(f"malformed rawfile header: {len(names)} variable names for No. Variables {nvars}, No. Points {npts}")
+    return names, npts, (offset if found else None)
+
+
+def raw_header(path: Path) -> tuple[list[str], int]:
+    """Header of an ngspice ASCII rawfile: ``(lowercased variable names, declared point count)``.
+
+    The first variable is the scale (``time`` for a transient).  Raises ValueError when the
+    header carries no ``No. Variables``, ``No. Points``, ``Variables`` or ``Values`` card, or
+    declares no variables.  LF and CRLF line endings are both accepted.
+    """
+    with open(path, "rb") as fh:
+        names, npts, _ = _scan_raw_header(fh)
+    return names, npts
+
+
+def iter_raw_batches(path: Path, batch_points: int = 2048, hasher=None, columns=None):
+    """Stream an ngspice ASCII rawfile's ``Values:`` section as flat row-major batches.
+
+    Yields ``(n_points, values)`` with ``len(values) == n_points * n_columns``; memory is
+    bounded by one batch however large the file (a multi-gigabyte rawfile klt refused to
+    convert).  Without ``columns`` every value line is parsed with ``float``, so a
+    non-numeric token raises ValueError with the wording ``load_wave`` uses and a non-finite
+    sample raises ValueError with the wording ``validate_wave`` uses -- the two things that
+    make a JSON waveform ungradeable; a point with fewer than ``No. Variables`` values is
+    refused wherever it sits, inside a batch already yielded or not.  ``columns`` (variable
+    indices; the scale is always kept) restricts what is parsed and returned, for a reader
+    that no longer needs to validate.  ``hasher`` (a ``hashlib`` object) is fed the file's
+    bytes as they are read.
+    """
+    with open(path, "rb") as fh:
+        names, _, body = _scan_raw_header(fh, hasher)  # one bounded header parse; the body streams from its offset
+        if body is None:
+            raise ValueError("malformed rawfile: no Values section")
+        nv = len(names)
+        keep = list(range(nv)) if columns is None else [0, *sorted({int(c) for c in columns if 0 < int(c) < nv})]
+        keepset = set(keep)
+        full = columns is None
+        pending = b""
+        batch: list[float] = []
+        n = 0            # complete points in `batch`
+        pos = 0          # the column the next value line belongs to (0: a point's first line)
+        counted = 0      # points yielded so far (for the error wording)
+        while True:
+            chunk = fh.read(64 << 20)
+            if hasher is not None:
+                hasher.update(chunk)
+            data = pending + chunk if chunk else pending
+            if chunk:
+                cut = data.rfind(b"\n")
+                if cut < 0:
+                    pending = data
+                    continue
+                pending = data[cut + 1:]
+                lines = data[:cut].split(b"\n")
+            else:
+                lines = data.split(b"\n") if data else []
+            for ln in lines:
+                if ln.endswith(b"\r"):  # CRLF rawfile
+                    ln = ln[:-1]
+                if not ln:
+                    continue
+                if ln[0:1] == b"\t":
+                    col = pos
+                    pos += 1
+                    if col >= nv:
+                        raise ValueError(f"malformed waveform row {counted + n}: more than {nv} values")
+                    if col == 0:
+                        raise ValueError(f"malformed waveform row {counted + n}: a point does not start with the scale {names[0]}")
+                else:
+                    if pos:  # the previous point ended short: a row of the wrong length, wherever it sits in a batch
+                        raise ValueError(f"malformed waveform row {counted + n}: {pos} value(s) for {nv} variables")
+                    _, sep, val = ln.rpartition(b"\t")
+                    if not sep:
+                        raise ValueError(f"malformed waveform row {counted + n}: non-numeric value {ln!r} for {names[0]}")
+                    ln = val
+                    col, pos = 0, 1  # the first line holds the scale; the next value line is column 1
+                if col in keepset:
+                    try:
+                        x = float(ln)
+                    except ValueError:
+                        raise ValueError(f"malformed waveform row {counted + n}: non-numeric value {ln.strip()!r} for {names[col]}") from None
+                    if full and not math.isfinite(x):  # every spelling, and an overflowing exponent too (`1e999`)
+                        raise ValueError(f"invalid input: non-finite or non-numeric sample {x!r} in {names[col]} at index {counted + n}")
+                    batch.append(x)
+                if pos == nv:
+                    n += 1
+                    pos = 0
+                    if n == batch_points:
+                        yield n, batch
+                        counted += n
+                        batch, n = [], 0
+            if not chunk:
+                break
+    if n or pos:
+        if pos or len(batch) != n * len(keep):
+            raise ValueError(f"malformed waveform: {len(batch)} values for {n} points of {nv} variables")
+        yield n, batch
+
+
 # --------------------------------------------------------------------------
 # waveform primitives shared by the supply-ramp and brown-out checkers
 # --------------------------------------------------------------------------
@@ -2042,10 +2554,12 @@ def schmitt(t, y, lo, hi, init_high=False, t_from=0.0):
     return rises, falls
 
 
-def write_gz_rows(path: Path, header: str, rows) -> None:
-    """Write ``header`` then one ``%.6g`` CSV line per row to a gzip file (parents created)."""
+def write_gz_rows(path: Path, header: str, rows, time_fmt: str = ".6g") -> None:
+    """Write ``header`` then one ``%.6g`` CSV line per row to a gzip file (parents created).
+
+    ``time_fmt`` formats the first column (time) only; the default keeps every other caller's output unchanged."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [header] + [",".join(f"{x:.6g}" for x in r) for r in rows]
+    lines = [header] + [",".join(format(x, time_fmt if i == 0 else ".6g") for i, x in enumerate(r)) for r in rows]
     with gzip.open(path, "wt", compresslevel=9) as fh:
         fh.write("\n".join(lines) + "\n")
 

@@ -1,0 +1,3826 @@
+{
+ "absent_coverage": [
+  "Only the one point (and its solver-setting neighbours) is simulated; this is a focused diagnosis of one cross-record excursion, not a re-run of the 360-point campaign, and it re-grades no other point (#706 owns the other campaign gaps).",
+  "The predecessor's actual fleet binary (klt 0.5.0 composing for its own ngspice 46) cannot be reconstructed: the batch image enforces ngspice >= 47 and archives no older engine artifact. The ng46 cells use a build from the upstream release tarball with the batch image's configure flags; the klt version is the host client's for every cell, so a klt 0.5.0-vs-0.10 deck-composition effect is excluded only insofar as the ng46 cells reproduce the predecessor record exactly.",
+  "The cross-record ratio compares the same point in two records; it is NOT the full/half-rate quasi-staticity ratio the [0.8, 1.25] band was defined for, which is reported by the campaign records themselves and is not recomputed here.",
+  "The orthogonal ll/hh passive-skew axis and mismatch Monte Carlo are not exercised; no ratified ramp envelope exists (DR-003 Sec8).",
+  "Solver variants change integration settings only; none changes the circuit, and none removes the temp_core startup nonphysical-branch behaviour of #86 by construction, so a 'no physical-branch run exists' outcome is possible and is reported as such.",
+  "Adjacent-rate behaviour is read off the two committed records (not re-simulated) and is cited as context only."
+ ],
+ "attribution": {
+  "basis": "under each engine the old and new pin agree on release_delay_s within 1e-06 (ngspice 46: new-vs-old relative difference 0, ngspice 47: new-vs-old relative difference 0); the archived base-setting ng46 reproduction cells reproduce the predecessor record and the archived base-setting ng47 reproduction cells the successor within 1e-06 (solver-variant cells keep their own measured outcomes, see the branch section); the excursion follows the ngspice major and crosses the band on that axis alone (pin new: ng47/ng46 1.255524473, pin old: ng47/ng46 1.255524473)",
+  "verdict": "runner_toolchain"
+ },
+ "attribution_rules": {
+  "pdk_pin": "Under EACH engine the two PDK cells disagree beyond reproduce_rel_tol, AND each old-pin cell reproduces the predecessor within reproduce_rel_tol while each new-pin cell reproduces the successor: the excursion follows the pin.",
+  "runner_toolchain": "Under EACH engine the two PDK cells agree on release_delay_s within reproduce_rel_tol, AND each archived-base-setting ng46 reproduction cell (role `reproduce`, variant `base`) reproduces the predecessor record's release_delay_s within reproduce_rel_tol, AND each archived-base-setting ng47 reproduction cell reproduces the successor record's within reproduce_rel_tol (solver-variant and repeat cells are not part of this rule and keep their measured outcomes): the excursion follows the engine and the PDK pin contributes nothing at reproduction precision.",
+  "unresolved": "anything else; the record names the exact comparison that failed or is missing."
+ },
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "branch": {
+  "basis": [
+   "7 physical+resolved single-release run(s) at the exact rate: ngspice 46 trtol7 3.7196 ms, ngspice 46 tmax1u 3.7212 ms, ngspice 46 reltol2e-4-tmax1u 3.7200 ms, ngspice 47 trtol7 3.7194 ms, ngspice 47 reltol2e-4 3.7172 ms, ngspice 47 tmax1u 3.9599 ms, ngspice 47 reltol2e-4-tmax1u 3.7200 ms; release_delay_s range 3.717-3.96 ms (spread 6.53%; per engine: ngspice 46 3.72-3.721 ms; ngspice 47 3.717-3.96 ms); the committed predecessor value is inside and the successor value OUTSIDE that range; against their mean 3.754 ms the predecessor value stands at x0.9967 and the successor value at x1.2514",
+   "of the 16 released run(s) in this matrix, the successor record's value is reproduced (within 1e-06) by 3: ng47/base (reproduce), ng47/base (reproduce), ng47/base (repeat); the predecessor record's by 3: ng46/base (reproduce), ng46/base (reproduce), ng46/base (repeat)",
+   "under ngspice 46: 6 of 7 graded, 1 graded run(s) with no RESETn release in the window, 1 ungraded (no waveform returned), 3 physical+resolved run(s), release_delay_s spans 3.712-3.742 ms over the 5 released run(s) (max/min x1.0081)",
+   "under ngspice 47: 7 of 7 graded, 4 physical+resolved run(s), release_delay_s spans 3.712-4.698 ms over the 7 released run(s) (max/min x1.2657)"
+  ],
+  "verdict": "7 physical-branch run(s)"
+ },
+ "cases": [
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855324252,
+     "ctat_v": 47820.92095686191,
+     "ptat_v": 1.409267806157698e-05,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138604573
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9422347059910455,
+     "max_v": 1.116818766446116,
+     "min_v": 4.702912665910083e-05,
+     "post_release_p2p_v": 1.1664502697072976e-10,
+     "release_step_v": -0.03208961163460855,
+     "swings_gt_5mV": 3
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3032,
+    "physical": {
+     "isup_end_a": 0.0036037114308557286,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ctat)": {
+       "count": 2248,
+       "max": 48172.76105011303,
+       "min": 46641.12962994174
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 2248,
+       "max": -2547.496023878475,
+       "min": -2756.687490701513
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 1,
+       "max": -0.5157483436055875,
+       "min": -0.5157483436055875
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 3.2728444816844995e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 20,
+    "release_delay_s": 0.003741605192464135,
+    "resetn": {
+     "end_v": 2.997734571726745,
+     "max_during_ramp_v": 0.08290070985546608,
+     "max_v": 2.997977306862695,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.00377433363728098,
+     "t_release_s": 0.003775985752356215,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3032,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 51
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -0.003603717009802582,
+    "v(ctat)": 47820.92095686191,
+    "v(ptat)": 1.409267806157698e-05,
+    "v(resetn)": 2.997734571726745,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855324252,
+    "v(xdut.ibias)": 0.9422347059948755,
+    "v(xdut.por_raw)": 3.299999989771479,
+    "v(xdut.vref)": 1.249637138604573,
+    "v(xdut.xtemp.na)": -2716.110523373911,
+    "v(xdut.xtemp.nb)": 0.1283907435673354
+   },
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "reproduce__old__ng46__base",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30001,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99798,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "old",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "source": "--pdk-root flag",
+    "version": "open_pdks c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "reproduce",
+   "runtime_s": 15.251,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855324252,
+     "ctat_v": 47820.92095686191,
+     "ptat_v": 1.409267806157698e-05,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138604573
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9422347059910455,
+     "max_v": 1.116818766446116,
+     "min_v": 4.702912665910083e-05,
+     "post_release_p2p_v": 1.1664502697072976e-10,
+     "release_step_v": -0.03208961163460855,
+     "swings_gt_5mV": 3
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3032,
+    "physical": {
+     "isup_end_a": 0.0036037114308557286,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ctat)": {
+       "count": 2248,
+       "max": 48172.76105011303,
+       "min": 46641.12962994174
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 2248,
+       "max": -2547.496023878475,
+       "min": -2756.687490701513
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 1,
+       "max": -0.5157483436055875,
+       "min": -0.5157483436055875
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 3.2728444816844995e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 20,
+    "release_delay_s": 0.003741605192464135,
+    "resetn": {
+     "end_v": 2.997734571726745,
+     "max_during_ramp_v": 0.08290070985546608,
+     "max_v": 2.997977306862695,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.00377433363728098,
+     "t_release_s": 0.003775985752356215,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3032,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 51
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -0.003603717009802582,
+    "v(ctat)": 47820.92095686191,
+    "v(ptat)": 1.409267806157698e-05,
+    "v(resetn)": 2.997734571726745,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855324252,
+    "v(xdut.ibias)": 0.9422347059948755,
+    "v(xdut.por_raw)": 3.299999989771479,
+    "v(xdut.vref)": 1.249637138604573,
+    "v(xdut.xtemp.na)": -2716.110523373911,
+    "v(xdut.xtemp.nb)": 0.1283907435673354
+   },
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "reproduce__new__ng46__base",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30001,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99798,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "reproduce",
+   "runtime_s": 25.522,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855324529,
+     "ctat_v": 0.7833416237630201,
+     "ptat_v": -2.097668712443648,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138494052
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9422347059911834,
+     "max_v": 1.137473550905292,
+     "min_v": -5.697214317579047e-06,
+     "post_release_p2p_v": 1.1728873428040743e-10,
+     "release_step_v": -0.03208961162982571,
+     "swings_gt_5mV": 5
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3065,
+    "physical": {
+     "isup_end_a": 2.8428799397453272e-05,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 2083,
+       "max": -1.442135333880355,
+       "min": -2.266087006011737
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 8.157421496817633e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 4.440892098500626e-16,
+    "ramp_ok": true,
+    "ramp_samples": 14,
+    "release_delay_s": 0.004697676886760329,
+    "resetn": {
+     "end_v": 2.997734571726221,
+     "max_during_ramp_v": 0.08290070985497643,
+     "max_v": 2.997743007125859,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.004779251101728505,
+     "t_release_s": 0.004779394211654459,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3065,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 78
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842879939488063e-05,
+    "v(ctat)": 0.7833416237630201,
+    "v(ptat)": -2.097668712443648,
+    "v(resetn)": 2.997734571726221,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855324529,
+    "v(xdut.ibias)": 0.9422347059880098,
+    "v(xdut.por_raw)": 3.299999989771475,
+    "v(xdut.vref)": 1.249637138494052,
+    "v(xdut.xtemp.na)": 0.7833417132703302,
+    "v(xdut.xtemp.nb)": 0.7833424585696056
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "reproduce__old__ng47__base",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30014,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99774,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "old",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "source": "--pdk-root flag",
+    "version": "open_pdks c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "reproduce",
+   "runtime_s": 5.028,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855324529,
+     "ctat_v": 0.7833416237630201,
+     "ptat_v": -2.097668712443648,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138494052
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9422347059911834,
+     "max_v": 1.137473550905292,
+     "min_v": -5.697214317579047e-06,
+     "post_release_p2p_v": 1.1728873428040743e-10,
+     "release_step_v": -0.03208961162982571,
+     "swings_gt_5mV": 5
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3065,
+    "physical": {
+     "isup_end_a": 2.8428799397453272e-05,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 2083,
+       "max": -1.442135333880355,
+       "min": -2.266087006011737
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 8.157421496817633e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 4.440892098500626e-16,
+    "ramp_ok": true,
+    "ramp_samples": 14,
+    "release_delay_s": 0.004697676886760329,
+    "resetn": {
+     "end_v": 2.997734571726221,
+     "max_during_ramp_v": 0.08290070985497643,
+     "max_v": 2.997743007125859,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.004779251101728505,
+     "t_release_s": 0.004779394211654459,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3065,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 78
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842879939488063e-05,
+    "v(ctat)": 0.7833416237630201,
+    "v(ptat)": -2.097668712443648,
+    "v(resetn)": 2.997734571726221,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855324529,
+    "v(xdut.ibias)": 0.9422347059880098,
+    "v(xdut.por_raw)": 3.299999989771475,
+    "v(xdut.vref)": 1.249637138494052,
+    "v(xdut.xtemp.na)": 0.7833417132703302,
+    "v(xdut.xtemp.nb)": 0.7833424585696056
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "reproduce__new__ng47__base",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30014,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99774,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "reproduce",
+   "runtime_s": 5.179,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855324252,
+     "ctat_v": 47820.92095686191,
+     "ptat_v": 1.409267806157698e-05,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138604573
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9422347059910455,
+     "max_v": 1.116818766446116,
+     "min_v": 4.702912665910083e-05,
+     "post_release_p2p_v": 1.1664502697072976e-10,
+     "release_step_v": -0.03208961163460855,
+     "swings_gt_5mV": 3
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3032,
+    "physical": {
+     "isup_end_a": 0.0036037114308557286,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ctat)": {
+       "count": 2248,
+       "max": 48172.76105011303,
+       "min": 46641.12962994174
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 2248,
+       "max": -2547.496023878475,
+       "min": -2756.687490701513
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 1,
+       "max": -0.5157483436055875,
+       "min": -0.5157483436055875
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 3.2728444816844995e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 20,
+    "release_delay_s": 0.003741605192464135,
+    "resetn": {
+     "end_v": 2.997734571726745,
+     "max_during_ramp_v": 0.08290070985546608,
+     "max_v": 2.997977306862695,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.00377433363728098,
+     "t_release_s": 0.003775985752356215,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3032,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 51
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -0.003603717009802582,
+    "v(ctat)": 47820.92095686191,
+    "v(ptat)": 1.409267806157698e-05,
+    "v(resetn)": 2.997734571726745,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855324252,
+    "v(xdut.ibias)": 0.9422347059948755,
+    "v(xdut.por_raw)": 3.299999989771479,
+    "v(xdut.vref)": 1.249637138604573,
+    "v(xdut.xtemp.na)": -2716.110523373911,
+    "v(xdut.xtemp.nb)": 0.1283907435673354
+   },
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "repeat__old__ng46__base",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30001,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99798,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "old",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "source": "--pdk-root flag",
+    "version": "open_pdks c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "repeat",
+   "runtime_s": 15.302,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855324529,
+     "ctat_v": 0.7833416237630201,
+     "ptat_v": -2.097668712443648,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138494052
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9422347059911834,
+     "max_v": 1.137473550905292,
+     "min_v": -5.697214317579047e-06,
+     "post_release_p2p_v": 1.1728873428040743e-10,
+     "release_step_v": -0.03208961162982571,
+     "swings_gt_5mV": 5
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3065,
+    "physical": {
+     "isup_end_a": 2.8428799397453272e-05,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 2083,
+       "max": -1.442135333880355,
+       "min": -2.266087006011737
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 8.157421496817633e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 4.440892098500626e-16,
+    "ramp_ok": true,
+    "ramp_samples": 14,
+    "release_delay_s": 0.004697676886760329,
+    "resetn": {
+     "end_v": 2.997734571726221,
+     "max_during_ramp_v": 0.08290070985497643,
+     "max_v": 2.997743007125859,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.004779251101728505,
+     "t_release_s": 0.004779394211654459,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3065,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 78
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842879939488063e-05,
+    "v(ctat)": 0.7833416237630201,
+    "v(ptat)": -2.097668712443648,
+    "v(resetn)": 2.997734571726221,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855324529,
+    "v(xdut.ibias)": 0.9422347059880098,
+    "v(xdut.por_raw)": 3.299999989771475,
+    "v(xdut.vref)": 1.249637138494052,
+    "v(xdut.xtemp.na)": 0.7833417132703302,
+    "v(xdut.xtemp.nb)": 0.7833424585696056
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "repeat__new__ng47__base",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30014,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99774,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "repeat",
+   "runtime_s": 4.981,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.29999985532494,
+     "ctat_v": 0.783341623752357,
+     "ptat_v": 1.099868418719776,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138169102
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9422347059915233,
+     "max_v": 1.124619813563999,
+     "min_v": -0.00283112948662298,
+     "post_release_p2p_v": 1.1131695565325117e-10,
+     "release_step_v": -0.032089611597918455,
+     "swings_gt_5mV": 4
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3443,
+    "physical": {
+     "isup_end_a": 2.8421211352926183e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 2.4505263478883724e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 72,
+    "release_delay_s": 0.0037196261787132224,
+    "resetn": {
+     "end_v": 2.997734571726912,
+     "max_during_ramp_v": 0.1056549034578671,
+     "max_v": 2.997751072291122,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0037441314421921062,
+     "t_release_s": 0.0037441514677310737,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3443,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 171
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842121134920272e-05,
+    "v(ctat)": 0.783341623752357,
+    "v(ptat)": 1.099868418719776,
+    "v(resetn)": 2.997734571726912,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.29999985532494,
+    "v(xdut.ibias)": 0.9422347059669669,
+    "v(xdut.por_raw)": 3.299999989771484,
+    "v(xdut.vref)": 1.249637138169102,
+    "v(xdut.xtemp.na)": 0.7833417132599899,
+    "v(xdut.xtemp.nb)": 0.7833424585639506
+   },
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "solver__new__ng46__trtol7",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30008,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99775,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "PASS",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "41327ee47da39d7c32e7df274c4406971eaaaa9f80d629ddc91ffbf8b6c32474",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 25.725,
+   "variant": "trtol7"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855249819,
+     "ctat_v": 1.212492554954325e-08,
+     "ptat_v": 1.211191630760174e-08,
+     "vdd_v": 3.3,
+     "vref_v": 0.5459982170495696
+    },
+    "fail_codes": [
+     "no_release",
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.5469034901460978,
+     "max_v": 1.323642437387791,
+     "min_v": -0.0001988736904883512,
+     "post_release_p2p_v": null,
+     "release_step_v": null,
+     "swings_gt_5mV": 5
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3138,
+    "physical": {
+     "isup_end_a": -0.005567127646590504,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(xdut.xbias.nb)": {
+       "count": 3066,
+       "max": -816.8606640043697,
+       "min": -206616575.4651889
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 2.4877827761885853e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 50,
+    "release_delay_s": null,
+    "resetn": {
+     "end_v": 6.215167004384095e-10,
+     "max_during_ramp_v": 0.08236279500620855,
+     "max_v": 0.08236279500620855,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 0,
+     "n_reassert": 0,
+     "n_release": 0,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": null,
+     "t_release_s": null,
+     "vdd_at_release_v": null
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3138,
+     "n_reassert": 0,
+     "n_release": 0,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 241
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [
+     "no_release"
+    ],
+    "transition_verdict": "FAIL",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": 0.005567184882809217,
+    "v(ctat)": 1.212492554954325e-08,
+    "v(ptat)": 1.211191630760174e-08,
+    "v(resetn)": 6.215167004384095e-10,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855249819,
+    "v(xdut.ibias)": 0.5463821899679496,
+    "v(xdut.por_raw)": 3.299999989771593,
+    "v(xdut.vref)": 0.5459982170495696,
+    "v(xdut.xtemp.na)": 4.16087943903332e-07,
+    "v(xdut.xtemp.nb)": 0.1577297328509797
+   },
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "solver__new__ng46__reltol2e-4",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.546482,
+    "por_raw_max": 3.30001,
+    "resetn_end": 6.21517e-10,
+    "resetn_max": 0.0823628,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL (no_release)",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "b6c840d029567d7ac43014ac9516f7b6951406532288663d2da22b44f60f881f",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 24.823,
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.300007309488986,
+     "ctat_v": 0.5239733122818608,
+     "ptat_v": 5.035749263678452,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637135128731
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.942234706575539,
+     "max_v": 1.127359413474048,
+     "min_v": -0.001930864251859311,
+     "post_release_p2p_v": 0.0016879445479595079,
+     "release_step_v": -0.0320849172600266,
+     "swings_gt_5mV": 3
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 14043,
+    "physical": {
+     "isup_end_a": -0.007658297179060314,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 13235,
+       "max": 5.035755106185771,
+       "min": 4.695144969681736
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 1.5445136506756062e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 28,
+    "release_delay_s": 0.0037116651136862256,
+    "resetn": {
+     "end_v": 2.998451055104679,
+     "max_during_ramp_v": 0.08306141872051631,
+     "max_v": 2.999465834426134,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003727110250192982,
+     "t_release_s": 0.003727439786473296,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 14043,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 1291
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": 0.007648523174196092,
+    "v(ctat)": 0.5239733122818608,
+    "v(ptat)": 5.035749263678452,
+    "v(resetn)": 2.998451055104679,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.300007309488986,
+    "v(xdut.ibias)": 0.9422409124872788,
+    "v(xdut.por_raw)": 3.299999994146925,
+    "v(xdut.vref)": 1.249637135128731,
+    "v(xdut.xtemp.na)": 0.5236375988867586,
+    "v(xdut.xtemp.nb)": 0.4284032035572459
+   },
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "solver__new__ng46__trap",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942232,
+    "por_raw_max": 3.30029,
+    "resetn_end": 2.99741,
+    "resetn_max": 2.99947,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "c5d44cc7dfef29e41b407c6b1a6a83152714c1c34f77f39e8b6f0abd1fcd9751",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 55.383,
+   "variant": "trap"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855324363,
+     "ctat_v": 0.7833416237548966,
+     "ptat_v": 1.099868418859537,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138059709
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9422347059843467,
+     "max_v": 1.116818766446116,
+     "min_v": 4.702912665910083e-05,
+     "post_release_p2p_v": 8.186151756461868e-11,
+     "release_step_v": -0.03208961162813895,
+     "swings_gt_5mV": 3
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 1.000000000001e-06,
+    "n_samples": 15047,
+    "physical": {
+     "isup_end_a": 2.8421211349283785e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 2.4564679696468167e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 20,
+    "release_delay_s": 0.0037211777962546893,
+    "resetn": {
+     "end_v": 2.997734571725808,
+     "max_during_ramp_v": 0.08290070985546608,
+     "max_v": 2.997734916760186,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0037457424759511576,
+     "t_release_s": 0.003746077585567417,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15047,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 69
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842121134864761e-05,
+    "v(ctat)": 0.7833416237548966,
+    "v(ptat)": 1.099868418859537,
+    "v(resetn)": 2.997734571725808,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855324363,
+    "v(xdut.ibias)": 0.9422347059559226,
+    "v(xdut.por_raw)": 3.29999998977145,
+    "v(xdut.vref)": 1.249637138059709,
+    "v(xdut.xtemp.na)": 0.7833417132624589,
+    "v(xdut.xtemp.nb)": 0.7833424585643347
+   },
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "solver__new__ng46__tmax1u",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30003,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99773,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "PASS",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 36.98,
+   "variant": "tmax1u"
+  },
+  {
+   "check": null,
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    },
+    {
+     "code": "waveform_too_large",
+     "message": "waveform.raw is 2110094021 bytes, over options.waveform_max_bytes (1073741824); skipped the waveform.raw.json conversion (the raw file is kept at artifacts.raw, measurements are unaffected). To shrink it, set options.waveform_vectors to the signals you want as the waveform (measurements keep every s",
+     "severity": "warning"
+    }
+   ],
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "solver__new__ng46__reltol1e-4",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942222,
+    "por_raw_max": 3.34053,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99775,
+    "vdd_end": 3.3
+   },
+   "outcome": "ERROR (no gradeable waveform: dc_homotopy_recovery, waveform_too_large; .meas cards above are all it returned)",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "59e4e52d6a7539b464999ad4c7f6b57c3220a52171c86cfcb0840f32c54b9666",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 334.659,
+   "variant": "reltol1e-4"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855326223,
+     "ctat_v": 0.7833416237550561,
+     "ptat_v": 1.099868418851706,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138127086
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9422347059847732,
+     "max_v": 1.120059309914883,
+     "min_v": -0.002099751773979048,
+     "post_release_p2p_v": 8.127509776301167e-11,
+     "release_step_v": -0.0320896116222561,
+     "swings_gt_5mV": 4
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 1.000000000001e-06,
+    "n_samples": 15227,
+    "physical": {
+     "isup_end_a": 2.8421211349274512e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 2.3790773904842647e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 50,
+    "release_delay_s": 0.0037200423061333836,
+    "resetn": {
+     "end_v": 2.99773457172677,
+     "max_during_ramp_v": 0.08236279500620855,
+     "max_v": 2.997750869372098,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0037438330800382263,
+     "t_release_s": 0.0037439967709336592,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15227,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 124
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842121134713493e-05,
+    "v(ctat)": 0.7833416237550561,
+    "v(ptat)": 1.099868418851706,
+    "v(resetn)": 2.99773457172677,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855326223,
+    "v(xdut.ibias)": 0.9422347059405949,
+    "v(xdut.por_raw)": 3.29999998977145,
+    "v(xdut.vref)": 1.249637138127086,
+    "v(xdut.xtemp.na)": 0.7833417132625343,
+    "v(xdut.xtemp.nb)": 0.7833424585718873
+   },
+   "engine": "ng46",
+   "engine_observed": {
+    "binary": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "id": "solver__new__ng46__reltol2e-4-tmax1u",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30012,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99775,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "PASS",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "ca6ced72a62a8dd6f2fbb61a96d44a988f25692baffe431095c327c2a0fd4b5e",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 30.782,
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855325109,
+     "ctat_v": 0.7833416237585215,
+     "ptat_v": 1.099868418746721,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138383712
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9422347059922795,
+     "max_v": 1.124619874511384,
+     "min_v": -0.004913741414195946,
+     "post_release_p2p_v": 1.1519751819122348e-10,
+     "release_step_v": -0.03208961157573187,
+     "swings_gt_5mV": 4
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3422,
+    "physical": {
+     "isup_end_a": 2.8421211353121854e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 2.4505218817278282e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 72,
+    "release_delay_s": 0.0037194355822171006,
+    "resetn": {
+     "end_v": 2.997734571725128,
+     "max_during_ramp_v": 0.1056549034428346,
+     "max_v": 2.997751071654558,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003743940801034379,
+     "t_release_s": 0.0037439610290691235,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3422,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 174
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842121135043785e-05,
+    "v(ctat)": 0.7833416237585215,
+    "v(ptat)": 1.099868418746721,
+    "v(resetn)": 2.997734571725128,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855325109,
+    "v(xdut.ibias)": 0.942234705991152,
+    "v(xdut.por_raw)": 3.299999989771484,
+    "v(xdut.vref)": 1.249637138383712,
+    "v(xdut.xtemp.na)": 0.7833417132659166,
+    "v(xdut.xtemp.nb)": 0.7833424585628066
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "solver__new__ng47__trtol7",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30008,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99775,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "PASS",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "4b8ea271457b809a031b579f76fd94fcb3a9350a9d4d42556501f92c965cc3f4",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 5.127,
+   "variant": "trtol7"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855326211,
+     "ctat_v": 0.7833416237578599,
+     "ptat_v": 1.099868418756848,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138562513
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9422347059871058,
+     "max_v": 1.120059331819911,
+     "min_v": -0.00156821771072715,
+     "post_release_p2p_v": 1.313436026606496e-10,
+     "release_step_v": -0.03208961162955315,
+     "swings_gt_5mV": 4
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3265,
+    "physical": {
+     "isup_end_a": 2.8421211352622115e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 2.487815565082712e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 50,
+    "release_delay_s": 0.003717209277332138,
+    "resetn": {
+     "end_v": 2.997734571726412,
+     "max_during_ramp_v": 0.08236279501410627,
+     "max_v": 2.997750768629898,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0037420874329829653,
+     "t_release_s": 0.003742108136876476,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3265,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 132
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842121135132603e-05,
+    "v(ctat)": 0.7833416237578599,
+    "v(ptat)": 1.099868418756848,
+    "v(resetn)": 2.997734571726412,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855326211,
+    "v(xdut.ibias)": 0.9422347060104301,
+    "v(xdut.por_raw)": 3.299999989771466,
+    "v(xdut.vref)": 1.249637138562513,
+    "v(xdut.xtemp.na)": 0.7833417132654664,
+    "v(xdut.xtemp.nb)": 0.7833424585623829
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "solver__new__ng47__reltol2e-4",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.31145,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99775,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "PASS",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "37ab168130755f2160f9842147d5940cdba5b1ccc7f265ecfc590d26d238663b",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 4.977,
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299997516241154,
+     "ctat_v": 47825.34385961026,
+     "ptat_v": 3.287417248803298,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637123658914
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9422346947279587,
+     "max_v": 1.127359413663847,
+     "min_v": -0.001930864251740567,
+     "post_release_p2p_v": 0.009901571762164774,
+     "release_step_v": -0.03213453670713273,
+     "swings_gt_5mV": 14
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 10740,
+    "physical": {
+     "isup_end_a": 0.002339640176999495,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ctat)": {
+       "count": 2522,
+       "max": 47826.17951830807,
+       "min": 12876.1697025281
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 2522,
+       "max": -22.67859799692144,
+       "min": -2646.849134657699
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 96,
+       "max": -0.3126002875542123,
+       "min": -1.247706770797216
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 1.5445135487154802e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 4.440892098500626e-16,
+    "ramp_ok": true,
+    "ramp_samples": 28,
+    "release_delay_s": 0.0037116651375517693,
+    "resetn": {
+     "end_v": 2.997730831389395,
+     "max_during_ramp_v": 0.08306141872023756,
+     "max_v": 2.997887553009688,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003727110273038924,
+     "t_release_s": 0.003727439809463526,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 10740,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 128
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -0.002336384715633841,
+    "v(ctat)": 47825.34385961026,
+    "v(ptat)": 3.287417248803298,
+    "v(resetn)": 2.997730831389395,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299997516241154,
+    "v(xdut.ibias)": 0.9422296749924051,
+    "v(xdut.por_raw)": 3.299999999371444,
+    "v(xdut.vref)": 1.249637123658914,
+    "v(xdut.xtemp.na)": -22.98852181369701,
+    "v(xdut.xtemp.nb)": 2.288040133840954
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "solver__new__ng47__trap",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942234,
+    "por_raw_max": 3.30029,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99789,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "c6907168e580b8fe15ca1bb69e6c8390256f18ae137367a1cc4c37dbebc7a4d0",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 23.629,
+   "variant": "trap"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855324174,
+     "ctat_v": 0.7833416237499531,
+     "ptat_v": 1.099868418742463,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138212189
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9422347059849795,
+     "max_v": 1.137473550905292,
+     "min_v": -4.540515096098161e-05,
+     "post_release_p2p_v": 8.105449644801865e-11,
+     "release_step_v": -0.03208961163324231,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 1.000000000001e-06,
+    "n_samples": 15031,
+    "physical": {
+     "isup_end_a": 2.8421211349319625e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.249156667589536e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 4.440892098500626e-16,
+    "ramp_ok": true,
+    "ramp_samples": 14,
+    "release_delay_s": 0.00395991606513944,
+    "resetn": {
+     "end_v": 2.997734571726206,
+     "max_during_ramp_v": 0.08290070985497643,
+     "max_v": 2.99773476914001,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.004002407631815335,
+     "t_release_s": 0.004002743745847574,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15031,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 85
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842121134805087e-05,
+    "v(ctat)": 0.7833416237499531,
+    "v(ptat)": 1.099868418742463,
+    "v(resetn)": 2.997734571726206,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855324174,
+    "v(xdut.ibias)": 0.9422347059484419,
+    "v(xdut.por_raw)": 3.299999989771442,
+    "v(xdut.vref)": 1.249637138212189,
+    "v(xdut.xtemp.na)": 0.7833417132574905,
+    "v(xdut.xtemp.nb)": 0.7833424585571249
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "solver__new__ng47__tmax1u",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30003,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99773,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "PASS",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 10.793,
+   "variant": "tmax1u"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855326066,
+     "ctat_v": 0.02821039902657415,
+     "ptat_v": 1.409267587307862e-05,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138172074
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9422347059913564,
+     "max_v": 1.120865357331186,
+     "min_v": -0.0004909320622403512,
+     "post_release_p2p_v": 0.003953212447828203,
+     "release_step_v": -0.03210365477697885,
+     "swings_gt_5mV": 4
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 60413,
+    "physical": {
+     "isup_end_a": -0.006124786427833427,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(xdut.xtemp.nb)": {
+       "count": 1659,
+       "max": 4.963011143472502,
+       "min": 4.895746859067723
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 2.361827914265004e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 86,
+    "release_delay_s": 0.003718030181066033,
+    "resetn": {
+     "end_v": 2.997734571725713,
+     "max_during_ramp_v": 0.1090815121020948,
+     "max_v": 3.001389833742372,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003741648460208683,
+     "t_release_s": 0.0037417380005815956,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 60413,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 189
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": 0.006124775676322469,
+    "v(ctat)": 0.02821039902657415,
+    "v(ptat)": 1.409267587307862e-05,
+    "v(resetn)": 2.997734571725713,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855326066,
+    "v(xdut.ibias)": 0.9422347059434492,
+    "v(xdut.por_raw)": 3.29999998977147,
+    "v(xdut.vref)": 1.249637138172074,
+    "v(xdut.xtemp.na)": 0.02821053577828257,
+    "v(xdut.xtemp.nb)": 4.895746859067723
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "solver__new__ng47__reltol1e-4",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.3341,
+    "resetn_end": 2.99773,
+    "resetn_max": 3.00139,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "FAIL",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "eb006853edd0078728e45d415b10440cba52cc95b8efa9f4f13bad53dd4d2186",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 86.936,
+   "variant": "reltol1e-4"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.299999855323901,
+     "ctat_v": 0.7833416237509507,
+     "ptat_v": 1.099868418911873,
+     "vdd_v": 3.3,
+     "vref_v": 1.249637138083988
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9422347059841409,
+     "max_v": 1.120059331819911,
+     "min_v": -0.0009010320009431375,
+     "post_release_p2p_v": 9.538936307507129e-11,
+     "release_step_v": -0.03208961161867796,
+     "swings_gt_5mV": 4
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_RUNT": 0.33
+    },
+    "max_dt_s": 1.000000000001e-06,
+    "n_samples": 15220,
+    "physical": {
+     "isup_end_a": 2.8421211349250846e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 2.3790773101504436e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.3
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 50,
+    "release_delay_s": 0.0037199507241620034,
+    "resetn": {
+     "end_v": 2.997734571727039,
+     "max_during_ramp_v": 0.08236279501410627,
+     "max_v": 2.997750258902159,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003743741497263508,
+     "t_release_s": 0.003743780077542923,
+     "vdd_at_release_v": 3.3
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15220,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 131
+    },
+    "t_end_s": 0.01500726,
+    "tramp_s": 6.5999999999999995e-06,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "end_state": {
+    "i(bvdd)": -2.842121135177011e-05,
+    "v(ctat)": 0.7833416237509507,
+    "v(ptat)": 1.099868418911873,
+    "v(resetn)": 2.997734571727039,
+    "v(vdd)": 3.3,
+    "v(xdut.bias_ok)": 3.299999855323901,
+    "v(xdut.ibias)": 0.9422347059739135,
+    "v(xdut.por_raw)": 3.299999989771452,
+    "v(xdut.vref)": 1.249637138083988,
+    "v(xdut.xtemp.na)": 0.7833417132583497,
+    "v(xdut.xtemp.nb)": 0.7833424585580078
+   },
+   "engine": "ng47",
+   "engine_observed": {
+    "binary": "<home>/.local/opt/ngspice-47p1/bin/ngspice",
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "host": "local",
+    "ngspice_init": {
+     "lines": null,
+     "sha256": null,
+     "source": "none"
+    },
+    "probe": "ok",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   },
+   "id": "solver__new__ng47__reltol2e-4-tmax1u",
+   "klt_status": "pass",
+   "measurements": {
+    "ibias_end": 0.942235,
+    "por_raw_max": 3.30009,
+    "resetn_end": 2.99773,
+    "resetn_max": 2.99775,
+    "vdd_end": 3.3
+   },
+   "n_nodes": 439,
+   "outcome": "PASS",
+   "pdk": "new",
+   "pdk_observed": {
+    "backend": "local",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "netlist_sha256": "723e9c3603f27a5c8a21ea6caed15907e764f5b8148787528c2683259c651573",
+    "source": "--pdk-root flag",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "report_diagnostics": [
+    {
+     "code": "save_all_supersedes",
+     "severity": "warning"
+    }
+   ],
+   "role": "solver",
+   "runtime_s": 11.703,
+   "variant": "reltol2e-4-tmax1u"
+  }
+ ],
+ "cites": {
+  "predecessor": "20261010-015905-fbd6329",
+  "successor": "20261220-033253-662609a0"
+ },
+ "claim": "Issue #710 -- NOT a spec claim and NOT a ratified ramp envelope (DR-003 Sec8). Diagnoses the single cross-record release-delay excursion of the as-drawn supply-ramp campaign: point fs / -40 C / 3.30 V / 500 kV/s, release_delay_s 0.003741605192464135 s in predecessor record 20261010-015905-fbd6329 (open_pdks c6d73a35, fleet klt 0.5.0 / ngspice 46) -> 0.004697676886760329 s in successor record 20261220-033253-662609a0 (open_pdks f6eeac7, fleet klt 0.10.0 / ngspice 47), cross-record ratio 1.2555244728176536 against the retained [0.8, 1.25] band. The point is re-run on the frozen as-drawn_r500000 deck (identical Git blob in both records' snapshots) as single-corner LOCAL klt sim requests that cross the two open_pdks pins with the two ngspice majors, every cell graded from its full-resolution waveform with ramp_checker.py under the archived analysis window, measurement cards and solver settings. The attribution (pdk_pin | runner_toolchain | unresolved) and the branch statement are assigned mechanically by run_release_delay_diagnosis.py under the rules below. The band is retained, no spec changes, and no other point is re-graded (#706 owns the other campaign gaps).",
+ "comparison": {
+  "band": [
+   0.8,
+   1.25
+  ],
+  "cross_record": {
+   "in_band": false,
+   "predecessor_release_delay_s": 0.003741605192464135,
+   "predecessor_t_release_s": 0.003775985752356215,
+   "ratio_successor_over_predecessor": 1.2555244728176536,
+   "ratio_t_release": 1.2657341751546909,
+   "successor_release_delay_s": 0.004697676886760329,
+   "successor_t_release_s": 0.004779394211654459
+  },
+  "engine_divergence": {
+   "cases": [
+    "reproduce__new__ng46__base",
+    "reproduce__new__ng47__base"
+   ],
+   "end_state": {
+    "i(bvdd)": {
+     "ng46": -0.003603717009802582,
+     "ng47": -2.842879939488063e-05
+    },
+    "v(ctat)": {
+     "ng46": 47820.92095686191,
+     "ng47": 0.7833416237630201
+    },
+    "v(ptat)": {
+     "ng46": 1.409267806157698e-05,
+     "ng47": -2.097668712443648
+    },
+    "v(resetn)": {
+     "ng46": 2.997734571726745,
+     "ng47": 2.997734571726221
+    },
+    "v(vdd)": {
+     "ng46": 3.3,
+     "ng47": 3.3
+    },
+    "v(xdut.bias_ok)": {
+     "ng46": 3.299999855324252,
+     "ng47": 3.299999855324529
+    },
+    "v(xdut.ibias)": {
+     "ng46": 0.9422347059948755,
+     "ng47": 0.9422347059880098
+    },
+    "v(xdut.por_raw)": {
+     "ng46": 3.299999989771479,
+     "ng47": 3.299999989771475
+    },
+    "v(xdut.vref)": {
+     "ng46": 1.249637138604573,
+     "ng47": 1.249637138494052
+    },
+    "v(xdut.xtemp.na)": {
+     "ng46": -2716.110523373911,
+     "ng47": 0.7833417132703302
+    },
+    "v(xdut.xtemp.nb)": {
+     "ng46": 0.1283907435673354,
+     "ng47": 0.7833424585696056
+    }
+   },
+   "first_node_divergence": {
+    "coarser_run": "ng46",
+    "finer_run": "ng47",
+    "first": {
+     "ng46": 2.16217906161706,
+     "ng47": 2.155733757479885,
+     "node": "v(xdut.bias_ok)",
+     "t_s": 4.32008099473552e-06
+    },
+    "threshold_v": 0.001
+   },
+   "labels": [
+    "ng46",
+    "ng47"
+   ],
+   "pdk": "new",
+   "time_grid": {
+    "n_samples": [
+     3032,
+     3065
+    ],
+    "time_grid_first_differs_at_index": 8,
+    "time_grid_first_differs_at_s": 1.248523706755611e-06,
+    "time_grid_identical": false
+   }
+  },
+  "engine_effect": {
+   "new": {
+    "ratio_ng47_over_ng46": 1.2555244728176536
+   },
+   "old": {
+    "ratio_ng47_over_ng46": 1.2555244728176536
+   }
+  },
+  "pdk_effect": {
+   "ng46": {
+    "ratio_new_over_old": 1.0,
+    "rel_new_over_old": 0.0,
+    "waveform": {
+     "differing_sample_values": 0,
+     "identical": true,
+     "n_nodes": 439,
+     "n_samples": [
+      3032,
+      3032
+     ],
+     "node_sets_identical": true,
+     "time_grid_first_differs_at_index": null,
+     "time_grid_first_differs_at_s": null,
+     "time_grid_identical": true
+    },
+    "waveform_order": [
+     "reproduce__old__ng46__base",
+     "reproduce__new__ng46__base"
+    ]
+   },
+   "ng47": {
+    "ratio_new_over_old": 1.0,
+    "rel_new_over_old": 0.0,
+    "waveform": {
+     "differing_sample_values": 0,
+     "identical": true,
+     "n_nodes": 439,
+     "n_samples": [
+      3065,
+      3065
+     ],
+     "node_sets_identical": true,
+     "time_grid_first_differs_at_index": null,
+     "time_grid_first_differs_at_s": null,
+     "time_grid_identical": true
+    },
+    "waveform_order": [
+     "reproduce__old__ng47__base",
+     "reproduce__new__ng47__base"
+    ]
+   }
+  },
+  "physical_branch": {
+   "n": 7,
+   "per_engine_range": {
+    "ng46": [
+     0.0037196261787132224,
+     0.0037211777962546893
+    ],
+    "ng47": [
+     0.003717209277332138,
+     0.00395991606513944
+    ]
+   },
+   "predecessor_inside": true,
+   "predecessor_over_mean": 0.9967225935372723,
+   "predecessor_rel_offset": 0.003277406462727634,
+   "release_delay_s_range": [
+    0.003717209277332138,
+    0.00395991606513944
+   ],
+   "runs": [
+    {
+     "case": "solver__new__ng46__trtol7",
+     "engine": "ng46",
+     "release_delay_s": 0.0037196261787132224,
+     "t_release_s": 0.0037441514677310737,
+     "variant": "trtol7"
+    },
+    {
+     "case": "solver__new__ng46__tmax1u",
+     "engine": "ng46",
+     "release_delay_s": 0.0037211777962546893,
+     "t_release_s": 0.003746077585567417,
+     "variant": "tmax1u"
+    },
+    {
+     "case": "solver__new__ng46__reltol2e-4-tmax1u",
+     "engine": "ng46",
+     "release_delay_s": 0.0037200423061333836,
+     "t_release_s": 0.0037439967709336592,
+     "variant": "reltol2e-4-tmax1u"
+    },
+    {
+     "case": "solver__new__ng47__trtol7",
+     "engine": "ng47",
+     "release_delay_s": 0.0037194355822171006,
+     "t_release_s": 0.0037439610290691235,
+     "variant": "trtol7"
+    },
+    {
+     "case": "solver__new__ng47__reltol2e-4",
+     "engine": "ng47",
+     "release_delay_s": 0.003717209277332138,
+     "t_release_s": 0.003742108136876476,
+     "variant": "reltol2e-4"
+    },
+    {
+     "case": "solver__new__ng47__tmax1u",
+     "engine": "ng47",
+     "release_delay_s": 0.00395991606513944,
+     "t_release_s": 0.004002743745847574,
+     "variant": "tmax1u"
+    },
+    {
+     "case": "solver__new__ng47__reltol2e-4-tmax1u",
+     "engine": "ng47",
+     "release_delay_s": 0.0037199507241620034,
+     "t_release_s": 0.003743780077542923,
+     "variant": "reltol2e-4-tmax1u"
+    }
+   ],
+   "spread_rel": 0.06529274240418707,
+   "successor_inside": false,
+   "successor_over_mean": 1.2514096087963285,
+   "successor_rel_offset": 0.25140960879632834
+  },
+  "physicality": {
+   "n_cells": 18,
+   "n_measured": 17,
+   "nonphysical": [
+    "reproduce__old__ng46__base",
+    "reproduce__new__ng46__base",
+    "reproduce__old__ng47__base",
+    "reproduce__new__ng47__base",
+    "repeat__old__ng46__base",
+    "repeat__new__ng47__base",
+    "solver__new__ng46__reltol2e-4",
+    "solver__new__ng46__trap",
+    "solver__new__ng47__trap",
+    "solver__new__ng47__reltol1e-4"
+   ],
+   "physical_qualified": [
+    "solver__new__ng46__trtol7",
+    "solver__new__ng46__tmax1u",
+    "solver__new__ng46__reltol2e-4-tmax1u",
+    "solver__new__ng47__trtol7",
+    "solver__new__ng47__reltol2e-4",
+    "solver__new__ng47__tmax1u",
+    "solver__new__ng47__reltol2e-4-tmax1u"
+   ],
+   "physical_unqualified": []
+  },
+  "repeat": {
+   "new__ng47": {
+    "case": "repeat__new__ng47__base",
+    "first_run": "reproduce__new__ng47__base",
+    "measured": true,
+    "ratio_vs_first_run": 1.0,
+    "rel_vs_first_run": 0.0,
+    "release_delay_s": 0.004697676886760329,
+    "waveform": {
+     "differing_sample_values": 0,
+     "identical": true,
+     "n_nodes": 439,
+     "n_samples": [
+      3065,
+      3065
+     ],
+     "node_sets_identical": true,
+     "time_grid_first_differs_at_index": null,
+     "time_grid_first_differs_at_s": null,
+     "time_grid_identical": true
+    },
+    "waveform_order": [
+     "repeat__new__ng47__base",
+     "reproduce__new__ng47__base"
+    ]
+   },
+   "old__ng46": {
+    "case": "repeat__old__ng46__base",
+    "first_run": "reproduce__old__ng46__base",
+    "measured": true,
+    "ratio_vs_first_run": 1.0,
+    "rel_vs_first_run": 0.0,
+    "release_delay_s": 0.003741605192464135,
+    "waveform": {
+     "differing_sample_values": 0,
+     "identical": true,
+     "n_nodes": 439,
+     "n_samples": [
+      3032,
+      3032
+     ],
+     "node_sets_identical": true,
+     "time_grid_first_differs_at_index": null,
+     "time_grid_first_differs_at_s": null,
+     "time_grid_identical": true
+    },
+    "waveform_order": [
+     "repeat__old__ng46__base",
+     "reproduce__old__ng46__base"
+    ]
+   }
+  },
+  "reproduce": {
+   "new__ng46": {
+    "case": "reproduce__new__ng46__base",
+    "matches_predecessor": true,
+    "matches_successor": false,
+    "measured": true,
+    "ratio_over_predecessor": 1.0,
+    "ratio_over_successor": 0.7964798947771966,
+    "rel_vs_predecessor": 0.0,
+    "rel_vs_successor": 0.2035201052228034,
+    "release_delay_s": 0.003741605192464135,
+    "t_release_s": 0.003775985752356215
+   },
+   "new__ng47": {
+    "case": "reproduce__new__ng47__base",
+    "matches_predecessor": false,
+    "matches_successor": true,
+    "measured": true,
+    "ratio_over_predecessor": 1.2555244728176536,
+    "ratio_over_successor": 1.0,
+    "rel_vs_predecessor": 0.2555244728176536,
+    "rel_vs_successor": 0.0,
+    "release_delay_s": 0.004697676886760329,
+    "t_release_s": 0.004779394211654459
+   },
+   "old__ng46": {
+    "case": "reproduce__old__ng46__base",
+    "matches_predecessor": true,
+    "matches_successor": false,
+    "measured": true,
+    "ratio_over_predecessor": 1.0,
+    "ratio_over_successor": 0.7964798947771966,
+    "rel_vs_predecessor": 0.0,
+    "rel_vs_successor": 0.2035201052228034,
+    "release_delay_s": 0.003741605192464135,
+    "t_release_s": 0.003775985752356215
+   },
+   "old__ng47": {
+    "case": "reproduce__old__ng47__base",
+    "matches_predecessor": false,
+    "matches_successor": true,
+    "measured": true,
+    "ratio_over_predecessor": 1.2555244728176536,
+    "ratio_over_successor": 1.0,
+    "rel_vs_predecessor": 0.2555244728176536,
+    "rel_vs_successor": 0.0,
+    "release_delay_s": 0.004697676886760329,
+    "t_release_s": 0.004779394211654459
+   }
+  },
+  "reproduce_rel_tol": 1e-06,
+  "solver": {
+   "ng46": {
+    "max_over_min": 1.0080664817166587,
+    "n_graded": 6,
+    "n_no_release": 1,
+    "n_released": 5,
+    "n_ungraded": 1,
+    "spread_ms": [
+     3.7116651136862258,
+     3.741605192464135
+    ],
+    "variants": {
+     "base": {
+      "case": "reproduce__new__ng46__base",
+      "isup_end_a": 0.0036037114308557286,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 3032,
+      "outcome": "FAIL",
+      "physical": false,
+      "release_delay_s": 0.003741605192464135,
+      "resolved": true,
+      "runtime_s": 25.522,
+      "t_release_s": 0.003775985752356215,
+      "violations": [
+       "v(ctat)",
+       "v(xdut.xtemp.na)",
+       "v(xdut.xtemp.nb)"
+      ]
+     },
+     "reltol1e-4": {
+      "case": "solver__new__ng46__reltol1e-4",
+      "isup_end_a": null,
+      "measured": false,
+      "n_reassert": null,
+      "n_release": null,
+      "n_samples": null,
+      "outcome": "ERROR (no gradeable waveform: dc_homotopy_recovery, waveform_too_large; .meas cards above are all it returned)",
+      "physical": null,
+      "release_delay_s": null,
+      "resolved": false,
+      "runtime_s": 334.659,
+      "t_release_s": null,
+      "violations": []
+     },
+     "reltol2e-4": {
+      "case": "solver__new__ng46__reltol2e-4",
+      "isup_end_a": -0.005567127646590504,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 0,
+      "n_samples": 3138,
+      "outcome": "FAIL (no_release)",
+      "physical": false,
+      "release_delay_s": null,
+      "resolved": true,
+      "runtime_s": 24.823,
+      "t_release_s": null,
+      "violations": [
+       "v(xdut.xbias.nb)"
+      ]
+     },
+     "reltol2e-4-tmax1u": {
+      "case": "solver__new__ng46__reltol2e-4-tmax1u",
+      "isup_end_a": 2.8421211349274512e-05,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 15227,
+      "outcome": "PASS",
+      "physical": true,
+      "release_delay_s": 0.0037200423061333836,
+      "resolved": true,
+      "runtime_s": 30.782,
+      "t_release_s": 0.0037439967709336592,
+      "violations": []
+     },
+     "tmax1u": {
+      "case": "solver__new__ng46__tmax1u",
+      "isup_end_a": 2.8421211349283785e-05,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 15047,
+      "outcome": "PASS",
+      "physical": true,
+      "release_delay_s": 0.0037211777962546893,
+      "resolved": true,
+      "runtime_s": 36.98,
+      "t_release_s": 0.003746077585567417,
+      "violations": []
+     },
+     "trap": {
+      "case": "solver__new__ng46__trap",
+      "isup_end_a": -0.007658297179060314,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 14043,
+      "outcome": "FAIL",
+      "physical": false,
+      "release_delay_s": 0.0037116651136862256,
+      "resolved": true,
+      "runtime_s": 55.383,
+      "t_release_s": 0.003727439786473296,
+      "violations": [
+       "v(ptat)"
+      ]
+     },
+     "trtol7": {
+      "case": "solver__new__ng46__trtol7",
+      "isup_end_a": 2.8421211352926183e-05,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 3443,
+      "outcome": "PASS",
+      "physical": true,
+      "release_delay_s": 0.0037196261787132224,
+      "resolved": true,
+      "runtime_s": 25.725,
+      "t_release_s": 0.0037441514677310737,
+      "violations": []
+     }
+    }
+   },
+   "ng47": {
+    "max_over_min": 1.2656521298844694,
+    "n_graded": 7,
+    "n_no_release": 0,
+    "n_released": 7,
+    "n_ungraded": 0,
+    "spread_ms": [
+     3.711665137551769,
+     4.697676886760329
+    ],
+    "variants": {
+     "base": {
+      "case": "reproduce__new__ng47__base",
+      "isup_end_a": 2.8428799397453272e-05,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 3065,
+      "outcome": "FAIL",
+      "physical": false,
+      "release_delay_s": 0.004697676886760329,
+      "resolved": true,
+      "runtime_s": 5.179,
+      "t_release_s": 0.004779394211654459,
+      "violations": [
+       "v(ptat)"
+      ]
+     },
+     "reltol1e-4": {
+      "case": "solver__new__ng47__reltol1e-4",
+      "isup_end_a": -0.006124786427833427,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 60413,
+      "outcome": "FAIL",
+      "physical": false,
+      "release_delay_s": 0.003718030181066033,
+      "resolved": true,
+      "runtime_s": 86.936,
+      "t_release_s": 0.0037417380005815956,
+      "violations": [
+       "v(xdut.xtemp.nb)"
+      ]
+     },
+     "reltol2e-4": {
+      "case": "solver__new__ng47__reltol2e-4",
+      "isup_end_a": 2.8421211352622115e-05,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 3265,
+      "outcome": "PASS",
+      "physical": true,
+      "release_delay_s": 0.003717209277332138,
+      "resolved": true,
+      "runtime_s": 4.977,
+      "t_release_s": 0.003742108136876476,
+      "violations": []
+     },
+     "reltol2e-4-tmax1u": {
+      "case": "solver__new__ng47__reltol2e-4-tmax1u",
+      "isup_end_a": 2.8421211349250846e-05,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 15220,
+      "outcome": "PASS",
+      "physical": true,
+      "release_delay_s": 0.0037199507241620034,
+      "resolved": true,
+      "runtime_s": 11.703,
+      "t_release_s": 0.003743780077542923,
+      "violations": []
+     },
+     "tmax1u": {
+      "case": "solver__new__ng47__tmax1u",
+      "isup_end_a": 2.8421211349319625e-05,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 15031,
+      "outcome": "PASS",
+      "physical": true,
+      "release_delay_s": 0.00395991606513944,
+      "resolved": true,
+      "runtime_s": 10.793,
+      "t_release_s": 0.004002743745847574,
+      "violations": []
+     },
+     "trap": {
+      "case": "solver__new__ng47__trap",
+      "isup_end_a": 0.002339640176999495,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 10740,
+      "outcome": "FAIL",
+      "physical": false,
+      "release_delay_s": 0.0037116651375517693,
+      "resolved": true,
+      "runtime_s": 23.629,
+      "t_release_s": 0.003727439809463526,
+      "violations": [
+       "v(ctat)",
+       "v(xdut.xtemp.na)",
+       "v(xdut.xtemp.nb)"
+      ]
+     },
+     "trtol7": {
+      "case": "solver__new__ng47__trtol7",
+      "isup_end_a": 2.8421211353121854e-05,
+      "measured": true,
+      "n_reassert": 0,
+      "n_release": 1,
+      "n_samples": 3422,
+      "outcome": "PASS",
+      "physical": true,
+      "release_delay_s": 0.0037194355822171006,
+      "resolved": true,
+      "runtime_s": 5.127,
+      "t_release_s": 0.0037439610290691235,
+      "violations": []
+     }
+    }
+   }
+  },
+  "solver_ratio_ng47_over_ng46": {
+   "base": 1.2555244728176536,
+   "reltol1e-4": null,
+   "reltol2e-4": null,
+   "reltol2e-4-tmax1u": 0.9999753814704663,
+   "tmax1u": 1.0641566412454242,
+   "trap": 1.0000000064298753,
+   "trtol7": 0.9999487592335992
+  },
+  "who_reproduces": {
+   "n_released_runs": 16,
+   "predecessor": [
+    {
+     "case": "reproduce__old__ng46__base",
+     "engine": "ng46",
+     "physical": false,
+     "release_delay_s": 0.003741605192464135,
+     "role": "reproduce",
+     "variant": "base"
+    },
+    {
+     "case": "reproduce__new__ng46__base",
+     "engine": "ng46",
+     "physical": false,
+     "release_delay_s": 0.003741605192464135,
+     "role": "reproduce",
+     "variant": "base"
+    },
+    {
+     "case": "repeat__old__ng46__base",
+     "engine": "ng46",
+     "physical": false,
+     "release_delay_s": 0.003741605192464135,
+     "role": "repeat",
+     "variant": "base"
+    }
+   ],
+   "successor": [
+    {
+     "case": "reproduce__old__ng47__base",
+     "engine": "ng47",
+     "physical": false,
+     "release_delay_s": 0.004697676886760329,
+     "role": "reproduce",
+     "variant": "base"
+    },
+    {
+     "case": "reproduce__new__ng47__base",
+     "engine": "ng47",
+     "physical": false,
+     "release_delay_s": 0.004697676886760329,
+     "role": "reproduce",
+     "variant": "base"
+    },
+    {
+     "case": "repeat__new__ng47__base",
+     "engine": "ng47",
+     "physical": false,
+     "release_delay_s": 0.004697676886760329,
+     "role": "repeat",
+     "variant": "base"
+    }
+   ]
+  }
+ },
+ "disclosure": "Before this matrix was declared, four exploratory single-point probes (the four reproduction cells) were run by hand under sim/build/ (git-ignored scratch, not recorded evidence) to learn that both open_pdks pins and both ngspice majors were reachable on this host. They showed the engine, not the pin, moving the delay; the solver and repeat roles were then added to this declared matrix to test the branch hypothesis, and every cell below is re-run by the driver as this record's own evidence. The verdict rules were fixed before any declared cell ran.",
+ "frozen": {
+  "blob_verified": true,
+  "deck": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/as-drawn_r500000.spice",
+  "deck_git_blob": "16cfef630f97ad46dc9b1af101f151ac056a6677",
+  "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+  "request": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/as-drawn_r500000.request.json",
+  "request_sha256": "e4ed23c8d5f6f10447f57da29b2219cd334bfe4e91264bdd23d8961117204f52"
+ },
+ "git": {
+  "branch": "feature/issue-710",
+  "dirty": false,
+  "sha": "ad79c95a"
+ },
+ "links": {
+  "artifact_manifest": "manifests/artifacts/supply-ramp-top-20261220-134056-ad79c95a-release-delay-diagnosis.manifest.json",
+  "artifact_summary": "manifests/artifacts/supply-ramp-top-20261220-134056-ad79c95a-release-delay-diagnosis.summary.md",
+  "driver": "sim/supply-ramp-top/run_release_delay_diagnosis.py",
+  "frozen_deck": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/as-drawn_r500000.spice",
+  "frozen_request": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/as-drawn_r500000.request.json",
+  "json": "sim/supply-ramp-top/records/20261220-134056-ad79c95a-release-delay-diagnosis.json",
+  "manifest": "sim/supply-ramp-top/experiment.json",
+  "netlist_snapshots": "sim/supply-ramp-top/netlist-snapshots/20261220-134056-ad79c95a-release-delay-diagnosis/",
+  "predecessor_record": "sim/supply-ramp-top/records/20261010-015905-fbd6329.md",
+  "record": "sim/supply-ramp-top/records/20261220-134056-ad79c95a-release-delay-diagnosis.md",
+  "successor_record": "sim/supply-ramp-top/records/20261220-033253-662609a0.md"
+ },
+ "pdk": {
+  "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "matches_pin": true,
+  "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "roots_resolved_at_submit": {
+   "new": {
+    "models_lib": "<home>/.ciel/sky130A/libs.tech/combined/sky130.lib.spice",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "old": {
+    "models_lib": "<home>/.volare/sky130A/libs.tech/combined/sky130.lib.spice",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "version": "open_pdks c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+   }
+  },
+  "variant": "sky130A"
+ },
+ "pdks_declared": {
+  "new": {
+   "open_pdks_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+   "role": "the successor record's pin (sim/pdk.json)"
+  },
+  "old": {
+   "open_pdks_commit": "c6d73a35f524070e85faff4a6a9eef49553ebc2b",
+   "role": "the predecessor record's pin (sim/pdk.json before #188)"
+  }
+ },
+ "point": {
+  "id": "fs_-40c_3.30v",
+  "process": "fs",
+  "rate_v_per_s": 500000.0,
+  "supply_v": 3.3,
+  "temperature_c": -40
+ },
+ "record_context": {
+  "r100000": {
+   "predecessor": {
+    "isup_end_a": -0.004665847691325501,
+    "ngspice": "ngspice-46",
+    "physical_ok": false,
+    "release_delay_s": 0.003664078360579177
+   },
+   "rate_v_per_s": 100000.0,
+   "ratio_successor_over_predecessor": 0.9999773100137507,
+   "successor": {
+    "isup_end_a": 2.8421211352892627e-05,
+    "ngspice": "ngspice-47",
+    "physical_ok": true,
+    "release_delay_s": 0.003663995222691559
+   }
+  },
+  "r1e06": {
+   "predecessor": {
+    "isup_end_a": -0.0046658477081038575,
+    "ngspice": "ngspice-46",
+    "physical_ok": false,
+    "release_delay_s": 0.003927197559590618
+   },
+   "rate_v_per_s": 1000000.0,
+   "ratio_successor_over_predecessor": 1.0000234927042269,
+   "successor": {
+    "isup_end_a": -0.012351656899777942,
+    "ngspice": "ngspice-47",
+    "physical_ok": false,
+    "release_delay_s": 0.003927289820081326
+   }
+  },
+  "r500000": {
+   "predecessor": {
+    "isup_end_a": 0.0036037114308557286,
+    "ngspice": "ngspice-46",
+    "physical_ok": false,
+    "release_delay_s": 0.003741605192464135
+   },
+   "rate_v_per_s": 500000.0,
+   "ratio_successor_over_predecessor": 1.2555244728176536,
+   "successor": {
+    "isup_end_a": 2.8428799397453272e-05,
+    "ngspice": "ngspice-47",
+    "physical_ok": false,
+    "release_delay_s": 0.004697676886760329
+   }
+  }
+ },
+ "record_id": "20261220-134056-ad79c95a-release-delay-diagnosis",
+ "records": {
+  "predecessor": {
+   "end": {
+    "bias_ok_v": 3.299999855324252,
+    "ctat_v": 47820.92095686191,
+    "ptat_v": 1.409267806157698e-05,
+    "vdd_v": 3.3,
+    "vref_v": 1.249637138604573
+   },
+   "isup_end_a": 0.0036037114308557286,
+   "n_samples": 3032,
+   "ngspice": "ngspice-46",
+   "physical_ok": false,
+   "por_raw_t_rise_mid_s": 3.2728444816844995e-05,
+   "record_id": "20261010-015905-fbd6329",
+   "release_delay_s": 0.003741605192464135,
+   "t_release_mid_s": 0.00377433363728098,
+   "t_release_s": 0.003775985752356215,
+   "transition_verdict": "PASS",
+   "verdict": "FAIL",
+   "violations_after_t0": {
+    "v(ctat)": {
+     "count": 2248,
+     "max": 48172.76105011303,
+     "min": 46641.12962994174
+    },
+    "v(xdut.xtemp.na)": {
+     "count": 2248,
+     "max": -2547.496023878475,
+     "min": -2756.687490701513
+    },
+    "v(xdut.xtemp.nb)": {
+     "count": 1,
+     "max": -0.5157483436055875,
+     "min": -0.5157483436055875
+    }
+   }
+  },
+  "successor": {
+   "end": {
+    "bias_ok_v": 3.299999855324529,
+    "ctat_v": 0.7833416237630201,
+    "ptat_v": -2.097668712443648,
+    "vdd_v": 3.3,
+    "vref_v": 1.249637138494052
+   },
+   "isup_end_a": 2.8428799397453272e-05,
+   "n_samples": 3065,
+   "ngspice": "ngspice-47",
+   "physical_ok": false,
+   "por_raw_t_rise_mid_s": 8.157421496817633e-05,
+   "record_id": "20261220-033253-662609a0",
+   "release_delay_s": 0.004697676886760329,
+   "t_release_mid_s": 0.004779251101728505,
+   "t_release_s": 0.004779394211654459,
+   "transition_verdict": "PASS",
+   "verdict": "FAIL",
+   "violations_after_t0": {
+    "v(ptat)": {
+     "count": 2083,
+     "max": -1.442135333880355,
+     "min": -2.266087006011737
+    }
+   }
+  }
+ },
+ "run_id": "20261220-130822-c8167a5b",
+ "run_meta": {
+  "backend": "local",
+  "case_inputs": {
+   "repeat__new__ng47__base": {
+    "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "repeat__old__ng46__base": {
+    "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "request_sha256": "dce3f53f56f022944bbed605638e1dcb9b7ff26b5481d8cda175ca8dedc27375"
+   },
+   "reproduce__new__ng46__base": {
+    "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "reproduce__new__ng47__base": {
+    "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "reproduce__old__ng46__base": {
+    "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "request_sha256": "dce3f53f56f022944bbed605638e1dcb9b7ff26b5481d8cda175ca8dedc27375"
+   },
+   "reproduce__old__ng47__base": {
+    "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "request_sha256": "dce3f53f56f022944bbed605638e1dcb9b7ff26b5481d8cda175ca8dedc27375"
+   },
+   "solver__new__ng46__reltol1e-4": {
+    "deck_sha256": "59e4e52d6a7539b464999ad4c7f6b57c3220a52171c86cfcb0840f32c54b9666",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "solver__new__ng46__reltol2e-4": {
+    "deck_sha256": "b6c840d029567d7ac43014ac9516f7b6951406532288663d2da22b44f60f881f",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "solver__new__ng46__reltol2e-4-tmax1u": {
+    "deck_sha256": "ca6ced72a62a8dd6f2fbb61a96d44a988f25692baffe431095c327c2a0fd4b5e",
+    "request_sha256": "9b6e83270f870fe220323f7530b64c8ecd8692db2ad2e2d84f5529d4983f330e"
+   },
+   "solver__new__ng46__tmax1u": {
+    "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "request_sha256": "9b6e83270f870fe220323f7530b64c8ecd8692db2ad2e2d84f5529d4983f330e"
+   },
+   "solver__new__ng46__trap": {
+    "deck_sha256": "c5d44cc7dfef29e41b407c6b1a6a83152714c1c34f77f39e8b6f0abd1fcd9751",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "solver__new__ng46__trtol7": {
+    "deck_sha256": "41327ee47da39d7c32e7df274c4406971eaaaa9f80d629ddc91ffbf8b6c32474",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "solver__new__ng47__reltol1e-4": {
+    "deck_sha256": "eb006853edd0078728e45d415b10440cba52cc95b8efa9f4f13bad53dd4d2186",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "solver__new__ng47__reltol2e-4": {
+    "deck_sha256": "37ab168130755f2160f9842147d5940cdba5b1ccc7f265ecfc590d26d238663b",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "solver__new__ng47__reltol2e-4-tmax1u": {
+    "deck_sha256": "723e9c3603f27a5c8a21ea6caed15907e764f5b8148787528c2683259c651573",
+    "request_sha256": "9b6e83270f870fe220323f7530b64c8ecd8692db2ad2e2d84f5529d4983f330e"
+   },
+   "solver__new__ng47__tmax1u": {
+    "deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+    "request_sha256": "9b6e83270f870fe220323f7530b64c8ecd8692db2ad2e2d84f5529d4983f330e"
+   },
+   "solver__new__ng47__trap": {
+    "deck_sha256": "c6907168e580b8fe15ca1bb69e6c8390256f18ae137367a1cc4c37dbebc7a4d0",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   },
+   "solver__new__ng47__trtol7": {
+    "deck_sha256": "4b8ea271457b809a031b579f76fd94fcb3a9350a9d4d42556501f92c965cc3f4",
+    "request_sha256": "ca6b282dbf7006079f39efc3c189e99bc29109c83579e7b28bf1b28bf69ebc3d"
+   }
+  },
+  "case_roles": {
+   "repeat__new__ng47__base": "repeat",
+   "repeat__old__ng46__base": "repeat",
+   "reproduce__new__ng46__base": "reproduce",
+   "reproduce__new__ng47__base": "reproduce",
+   "reproduce__old__ng46__base": "reproduce",
+   "reproduce__old__ng47__base": "reproduce",
+   "solver__new__ng46__reltol1e-4": "solver",
+   "solver__new__ng46__reltol2e-4": "solver",
+   "solver__new__ng46__reltol2e-4-tmax1u": "solver",
+   "solver__new__ng46__tmax1u": "solver",
+   "solver__new__ng46__trap": "solver",
+   "solver__new__ng46__trtol7": "solver",
+   "solver__new__ng47__reltol1e-4": "solver",
+   "solver__new__ng47__reltol2e-4": "solver",
+   "solver__new__ng47__reltol2e-4-tmax1u": "solver",
+   "solver__new__ng47__tmax1u": "solver",
+   "solver__new__ng47__trap": "solver",
+   "solver__new__ng47__trtol7": "solver"
+  },
+  "cases": [
+   "reproduce__old__ng46__base",
+   "reproduce__new__ng46__base",
+   "reproduce__old__ng47__base",
+   "reproduce__new__ng47__base",
+   "repeat__old__ng46__base",
+   "repeat__new__ng47__base",
+   "solver__new__ng46__trtol7",
+   "solver__new__ng46__reltol2e-4",
+   "solver__new__ng46__trap",
+   "solver__new__ng46__tmax1u",
+   "solver__new__ng46__reltol1e-4",
+   "solver__new__ng46__reltol2e-4-tmax1u",
+   "solver__new__ng47__trtol7",
+   "solver__new__ng47__reltol2e-4",
+   "solver__new__ng47__trap",
+   "solver__new__ng47__tmax1u",
+   "solver__new__ng47__reltol1e-4",
+   "solver__new__ng47__reltol2e-4-tmax1u"
+  ],
+  "frozen_deck_sha256": "2e07a4acbf4710d333bb3aba8517455e3b5d25d31302a753e9f3c4187cf6238d",
+  "frozen_request_sha256": "e4ed23c8d5f6f10447f57da29b2219cd334bfe4e91264bdd23d8961117204f52",
+  "git": {
+   "branch": "feature/issue-710",
+   "dirty": false,
+   "sha": "c8167a5b"
+  },
+  "identities": {
+   "engine_binaries": {
+    "ng46": "/tmp/issue-710-ngspice46/inst/bin/ngspice",
+    "ng47": "<home>/.local/opt/ngspice-47p1/bin/ngspice"
+   },
+   "engines": {
+    "ng46": {
+     "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+     "version": "ngspice-46",
+     "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+    },
+    "ng47": {
+     "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+     "version": "ngspice-47",
+     "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+    }
+   },
+   "pdk_roots": {
+    "new": "<home>/.ciel",
+    "old": "<home>/.volare"
+   },
+   "pdks": {
+    "new": {
+     "models_lib": "<home>/.ciel/sky130A/libs.tech/combined/sky130.lib.spice",
+     "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+     "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+    },
+    "old": {
+     "models_lib": "<home>/.volare/sky130A/libs.tech/combined/sky130.lib.spice",
+     "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+     "version": "open_pdks c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+    }
+   },
+   "spice_lib_dirs": {
+    "ng46": "/tmp/issue-710-ngspice46/inst/share/ngspice",
+    "ng47": "<home>/.local/opt/ngspice-47p1/share/ngspice"
+   }
+  },
+  "jobs": 1,
+  "klt_client": "klt 0.10.8.dev337+g42cc26282bfe",
+  "klt_sim_backend_env": "batch",
+  "run_id": "20261220-130822-c8167a5b",
+  "run_results": [
+   {
+    "case": "reproduce__old__ng46__base",
+    "exit": 0,
+    "id": "reproduce__old__ng46__base",
+    "status": "pass"
+   },
+   {
+    "case": "reproduce__new__ng46__base",
+    "exit": 0,
+    "id": "reproduce__new__ng46__base",
+    "status": "pass"
+   },
+   {
+    "case": "reproduce__old__ng47__base",
+    "exit": 0,
+    "id": "reproduce__old__ng47__base",
+    "status": "pass"
+   },
+   {
+    "case": "reproduce__new__ng47__base",
+    "exit": 0,
+    "id": "reproduce__new__ng47__base",
+    "status": "pass"
+   },
+   {
+    "case": "repeat__old__ng46__base",
+    "exit": 0,
+    "id": "repeat__old__ng46__base",
+    "status": "pass"
+   },
+   {
+    "case": "repeat__new__ng47__base",
+    "exit": 0,
+    "id": "repeat__new__ng47__base",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng46__trtol7",
+    "exit": 0,
+    "id": "solver__new__ng46__trtol7",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng46__reltol2e-4",
+    "exit": 0,
+    "id": "solver__new__ng46__reltol2e-4",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng46__trap",
+    "exit": 0,
+    "id": "solver__new__ng46__trap",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng46__tmax1u",
+    "exit": 0,
+    "id": "solver__new__ng46__tmax1u",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng46__reltol1e-4",
+    "exit": 0,
+    "id": "solver__new__ng46__reltol1e-4",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng46__reltol2e-4-tmax1u",
+    "exit": 0,
+    "id": "solver__new__ng46__reltol2e-4-tmax1u",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng47__trtol7",
+    "exit": 0,
+    "id": "solver__new__ng47__trtol7",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng47__reltol2e-4",
+    "exit": 0,
+    "id": "solver__new__ng47__reltol2e-4",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng47__trap",
+    "exit": 0,
+    "id": "solver__new__ng47__trap",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng47__tmax1u",
+    "exit": 0,
+    "id": "solver__new__ng47__tmax1u",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng47__reltol1e-4",
+    "exit": 0,
+    "id": "solver__new__ng47__reltol1e-4",
+    "status": "pass"
+   },
+   {
+    "case": "solver__new__ng47__reltol2e-4-tmax1u",
+    "exit": 0,
+    "id": "solver__new__ng47__reltol2e-4-tmax1u",
+    "status": "pass"
+   }
+  ],
+  "started_utc": "2026-12-20T13:08:22Z"
+ },
+ "supersedes": null,
+ "timestamp": "2026-12-20T13:40:56Z",
+ "tools": {
+  "backend": "local",
+  "engines": {
+   "ng46": {
+    "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+    "declared_engine_version": "46",
+    "distinct_builds_observed": 1,
+    "observed_in": [
+     "reproduce__old__ng46__base",
+     "reproduce__new__ng46__base",
+     "repeat__old__ng46__base",
+     "solver__new__ng46__trtol7",
+     "solver__new__ng46__reltol2e-4",
+     "solver__new__ng46__trap",
+     "solver__new__ng46__tmax1u",
+     "solver__new__ng46__reltol1e-4",
+     "solver__new__ng46__reltol2e-4-tmax1u"
+    ],
+    "provenance_limit": "The fleet's historical ngspice-46 binary is not archived anywhere this run can reach (the batch image now enforces ngspice >= 47), so this cell runs a build made for this diagnosis from the upstream release tarball with the batch image's own configure flags; whether it is the predecessor's binary is NOT asserted -- the evidence that it stands in for that engine is that it reproduces the predecessor record's graded values at reproduction precision.",
+    "resolved_at_submit": {
+     "binary_sha256": "3c65786a7a5d8c0a439aa9b109052496d843c0739e17ac66c3f6516c9cd4df6b",
+     "version": "ngspice-46",
+     "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+    },
+    "role": "the predecessor record's fleet engine major",
+    "version": "46",
+    "version_banner": "******\n** ngspice-46 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2025, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Dec 20 12:46:39 UTC 2026\n******"
+   },
+   "ng47": {
+    "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+    "declared_engine_version": "47",
+    "distinct_builds_observed": 1,
+    "observed_in": [
+     "reproduce__old__ng47__base",
+     "reproduce__new__ng47__base",
+     "repeat__new__ng47__base",
+     "solver__new__ng47__trtol7",
+     "solver__new__ng47__reltol2e-4",
+     "solver__new__ng47__trap",
+     "solver__new__ng47__tmax1u",
+     "solver__new__ng47__reltol1e-4",
+     "solver__new__ng47__reltol2e-4-tmax1u"
+    ],
+    "provenance_limit": null,
+    "resolved_at_submit": {
+     "binary_sha256": "e12148baf532d879d2e2053cecc5b498680bd4156a0dc3f69ce4f83e741e1314",
+     "version": "ngspice-47",
+     "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+    },
+    "role": "the successor record's fleet engine major (the batch image's IHP artifact, ngspice-47p1, the same build the dispatch workers carry)",
+    "version": "47",
+    "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******"
+   }
+  },
+  "klt_client": "klt 0.10.8.dev337+g42cc26282bfe",
+  "ngspice_host": "ngspice-47 : Circuit level simulation program",
+  "platform": "Linux 7.0.0-1018-aws x86_64",
+  "python": "3.12.3"
+ },
+ "variants": {
+  "base": {
+   "description": "The archived deck byte-for-byte (testbench `.options method=gear trtol=50`, tmax 5 us) and the archived request with only the PVT axes narrowed to the one point; nothing added. Reproduction control for both records."
+  },
+  "reltol1e-4": {
+   "description": "A trailing `.options method=gear trtol=50 reltol=1e-4`.",
+   "options": "method=gear trtol=50 reltol=1e-4"
+  },
+  "reltol2e-4": {
+   "description": "A trailing `.options method=gear trtol=50 reltol=2e-4` (tighter relative tolerance; the #86 discriminator of the same name).",
+   "options": "method=gear trtol=50 reltol=2e-4"
+  },
+  "reltol2e-4-tmax1u": {
+   "description": "`reltol2e-4` options combined with maximum time step 1 us.",
+   "options": "method=gear trtol=50 reltol=2e-4",
+   "tmax_s": 1e-06
+  },
+  "tmax1u": {
+   "description": "The archived deck unchanged; maximum time step 1 us in the request's analysis line (5x finer than the archived 5 us).",
+   "tmax_s": 1e-06
+  },
+  "trap": {
+   "description": "A trailing `.options method=trap trtol=7` (trapezoidal instead of gear integration).",
+   "options": "method=trap trtol=7"
+  },
+  "trtol7": {
+   "description": "A trailing `.options method=gear trtol=7` appended to the frozen deck (tighter local-truncation-error acceptance; the #86 discriminator of the same name).",
+   "options": "method=gear trtol=7"
+  }
+ }
+}

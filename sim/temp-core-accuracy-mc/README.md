@@ -56,6 +56,11 @@ that sweep.
 <id> --supersedes <old record id>`); the record states the grading SHA next to
 the run SHA.
 
+On an archived-snapshot run (`--netlist-snapshot`), `--supersedes` names the record that owns the
+snapshot or, for a later regrade, a committed record of the same run on that snapshot whose per-unit
+fleet job ids are this run's; any other record is refused. A resume that only re-ran the nominal
+reference (no Monte Carlo block) does not count as a Monte Carlo submission at its default N.
+
 ## Measured: DR-007 degenerated-mirror variant (issue #284)
 
 `run --variant mirror-degen` rewrites the generated deck only (XMP1..3 L4 W8 -> W32, plus a series
@@ -71,6 +76,28 @@ python3 sim/temp-core-accuracy-mc/run_accuracy_mc.py run --run-id <id> --n 100 -
 python3 sim/temp-core-accuracy-mc/run_accuracy_mc.py run --run-id <id> --variant mirror-degen --n 100 --wait-for-capacity 600 --term nominal --term none --term mirror
 python3 sim/temp-core-accuracy-mc/run_accuracy_mc.py compare --run-id <id>
 ```
+
+## Re-running a superseded record like for like
+
+`run --netlist-snapshot <record-id>` ships that record's own committed decks instead of decks
+built from the live `design/netlist/` sources, which may by then be a later circuit revision. A
+`record` snapshot is flat (`netlist-snapshots/<record-id>/<term>[.<process>].spice`); a
+`compare` snapshot keeps each deck under its own deck name (`<record-id>/baseline/`,
+`<record-id>/<variant>/`). Every deck is read from the commit, never the working copy, and
+`record` / `compare` verify the run directory against those bytes before writing anything; the
+record they write must carry `--supersedes <that record-id>`. The record then has an
+`archived_netlist` block, a `Netlist source` line and an `archived_netlist` link.
+
+What a superseding record is to the one it replaces is read off the two records' `.json` twins,
+not stated by a literal: a re-grade of the same fleet outputs needs the same `run_id` *and* the same fleet job
+ids per unit (a resume keeps its run id and can add jobs); different job ids are a new fleet
+run, and missing or partly shared ids are reported as not established, never as a different
+run. A new fleet run's inputs (N, seed, term list and corner grid, guards, device
+groups) are each set beside the predecessor's, `equal` or `DIFFERS`. Both `.json` twins carry a
+`pdk` block: the recording host's install, every fleet runner's own PDK stamp, how many jobs
+reported one, `fleet_matches_pin`, and klt's runner-vs-client model-library comparison when the
+runners made one (`fleet_models_lib_comparison`; each job's own `runner_pdk`,
+`models_lib_comparison` and `runner_models_lib_sha256` sit under `fleet.<term>.jobs`).
 
 ## Cold start (from a clean checkout)
 
@@ -96,9 +123,11 @@ python3 sim/temp-core-accuracy-mc/run_accuracy_mc.py record --run-id <id>
 ```
 
 Raw fleet outputs land in the git-ignored `sim/build/temp-core-accuracy-mc/<run id>/`;
-`record` copies what is evidence (scrubbed netlists and requests, per-sample CSVs,
-nominal point logs) into the tracked tree. `record` refuses to overwrite an existing
-record id and refuses a run made from a dirty tree.
+`record` keeps what is evidence: scrubbed netlists and requests in the tracked tree, and
+per-sample CSVs, nominal point logs and each fleet job's own klt `report.json` (the runner's
+PDK stamp and model-library comparison) in the fleet artifact store (`sim/README.md`).
+`record` refuses to overwrite an existing record id and refuses a run made from a dirty
+tree.
 
 ## Layout
 

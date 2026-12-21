@@ -13,13 +13,16 @@ Stages (each is a subcommand):
            ``--backend batch``); raw outputs stay under sim/build/.
            --axis mc submits the mismatch Monte Carlo supplement instead
            (one request per (process, temperature), N mismatch samples each).
+           --replay-record <id> re-submits a committed record's OWN archived
+           decks instead of netlisting the live tree (issue #678).
   probe    ONE single-corner LOCAL run (``--backend local``): a debug probe /
            cross-check of the fleet result; never a grid.
   record   extract the edges from every retrieved waveform
            (threshold_extractor.py) and write the append-only evidence:
            netlist snapshots, per-point logs, change-triggered traces,
            markdown + JSON record.  An mc run writes the mismatch-distribution
-           record (per-corner mean/sigma, per-sample hysteresis) instead.
+           record (per-corner mean/sigma, per-sample hysteresis) instead; a
+           replay run writes its predecessor comparison beside the results.
   selftest run the extractor on synthetic sweeps with known answers.
 
 A batch submit failure is reported in the record; there is no local fallback.
@@ -28,8 +31,10 @@ A batch submit failure is reported in the record; there is no local fallback.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import functools
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -215,7 +220,7 @@ def submit_mc(unit: tuple[str, float, int], variant_name: str, head: str, mc: di
     res = sim_common.submit_prepared(
         d, netlist, req,
         f"{variant_name} mc {label}: N={mc['n_per_corner']} mismatch samples, seed {req['monte_carlo']['seed']} -> batch fleet",
-        f"{variant_name} mc {label}")
+        f"{variant_name} mc {label}", return_client_timeout=True)
     return {"variant": variant_name, "process": proc, "temperature_c": temp,
             "seed_offset": offset, "seed": req["monte_carlo"]["seed"], **res}
 
@@ -275,18 +280,869 @@ def submit(variant_name: str, rate: float, head: str, man: dict, run_dir: Path, 
     return sim_common.submit_request(variant_name, rate, run_dir, netlist, req, f" ({axis})", points)
 
 
+# --------------------------------------------------------------------------
+# replay of a superseded record's own archived decks (issue #678)
+# --------------------------------------------------------------------------
+
+
+def committed_head() -> str:
+    """HEAD's commit hash ("" when git cannot resolve it): the one revision every replay read is held to."""
+    return cr.git("rev-parse", "--verify", "HEAD^{commit}") or ""
+
+
+def snapshot_rel(record_id: str, name: str) -> str:
+    return f"sim/{SLUG}/netlist-snapshots/{record_id}/{name}"
+
+
+def load_predecessor(record_id: str) -> dict:
+    """The record a replay re-runs: its `.json` twin as COMMITTED at HEAD, never the working copy.
+
+    Only a committed record is archived evidence a replay may cite -- the rule
+    `corner-run.py --netlist-snapshot` applies -- so an edited working copy cannot stand
+    in for what the repository shows."""
+    head = committed_head()
+    blob = cr.committed_blob(f"sim/{SLUG}/records/{record_id}.json", head) if head else None
+    if blob is None:
+        raise SystemExit(f"--replay-record: sim/{SLUG}/records/{record_id}.json is not committed at HEAD; only a committed record can be replayed")
+    old = json.loads(blob)
+    if old.get("record_id") != record_id:
+        raise SystemExit(f"--replay-record: the committed record names itself {old.get('record_id')!r}, not {record_id!r}")
+    if (old.get("matrix") or {}).get("axis") == "mc":
+        raise SystemExit("--replay-record: the mismatch-MC axis replays through `run --axis mc` + `record --against-record`; "
+                         "--replay-record is for the deterministic corner-matrix records")
+    return old
+
+
+def predecessor_guard_tolerances(old: dict) -> list[float]:
+    """The numeric half-rate guard tolerance(s) the predecessor's own rows were graded with (`guard.tolerance_v`).
+
+    The definition TEXT states the tolerance, but the number that graded the rows is the one stored beside each grade;
+    a successor graded with another number is not the same grading even when every text matches."""
+    return sorted({g["tolerance_v"] for r in old.get("table") or [] if (g := r.get("guard") or {}).get("tolerance_v") is not None})
+
+
+def replay_agrees_with_manifest(old: dict, man: dict) -> None:
+    """Refuse a replay whose predecessor grid the live manifest no longer carries.
+
+    `record` grades a deterministic record with the live manifest's rates, process list
+    and temperatures (`analyze_variant`, `point_table`), so a replay is like-for-like
+    only while those equal the predecessor's own matrix.  A manifest that has moved on
+    is a reason to extend the replay, never to grade the old deck on a new grid."""
+    m = old["matrix"]
+    live = {"rates_v_per_s": [r for r, _ in all_rates(man)],
+            "process": processes(man, m.get("axis", "main")),
+            "temperature_c": man["corners"]["temperature_c"], "peak_v": man["sweep"]["peak_v"]}
+    for key, value in live.items():
+        if m.get(key) != value:
+            raise SystemExit(f"--replay-record {old['record_id']}: the live manifest's {key} {value!r} differs from the "
+                             f"predecessor's {m.get(key)!r}; the replay would not be graded on the predecessor's grid")
+    old_tol, live_tol = predecessor_guard_tolerances(old), man["grading"]["rate_guard_tolerance_v"]
+    if old_tol and old_tol != [live_tol]:
+        raise SystemExit(f"--replay-record {old['record_id']}: the live manifest's grading.rate_guard_tolerance_v {live_tol!r} V differs from the "
+                         f"half-rate guard tolerance the predecessor's rows were graded with ({old_tol!r} V); the replay would not be graded like-for-like")
+
+
+def replay_units(old: dict) -> list[dict]:
+    """One unit per sweep rate of a replayed record: its ARCHIVED deck and request, read from the commit at HEAD.
+
+    The deck is the record's own committed `netlist-snapshots/<record-id>/<variant>_<rate>.spice`
+    -- the circuit revision that record ran, whatever the live testbench and DUT exports
+    hold today -- so a replay changes the PDK (and the tool versions, which the record
+    states beside it) and nothing else.  A snapshot the record did not commit is refused:
+    a deck regenerated from the live tree would be a different circuit, not a replay."""
+    rid, variant = old["record_id"], old["variant"]["name"]
+    folder = f"sim/{SLUG}/netlist-snapshots/{rid}/"
+    recorded = (old.get("links") or {}).get("netlist_snapshots")
+    if recorded != folder:
+        raise SystemExit(f"--replay-record {rid}: the record names no committed netlist snapshot folder ({recorded!r}); its decks cannot be replayed")
+    head = committed_head()
+    units = []
+    for rate in old["matrix"]["rates_v_per_s"]:
+        tag = rate_tag(rate)
+        deck_rel = snapshot_rel(rid, f"{variant}_{tag}.spice")
+        req_rel = snapshot_rel(rid, f"{variant}_{tag}.request.json")
+        deck, req = cr.committed_blob(deck_rel, head), cr.committed_blob(req_rel, head)
+        if deck is None or req is None:
+            raise SystemExit(f"--replay-record {rid}: {deck_rel if deck is None else req_rel} is not committed at HEAD")
+        units.append({"rate_v_per_s": rate, "tag": tag, "deck": deck_rel, "deck_text": deck.decode(),
+                      "deck_sha256": hashlib.sha256(deck).hexdigest(),
+                      "request": req_rel, "request_dict": json.loads(req)})
+    return units
+
+
+def replay_request(predecessor_request: dict, capacity_wait_s: float) -> dict:
+    """The predecessor's request with ONE field replaced: `batch.capacity_wait_s`.
+
+    Models, corners, analysis, measurements and options are the predecessor's own, so
+    the replay asks the fleet for the same simulation inputs.  The capacity wait is how
+    long klt queues for a Spot instance, never a simulation input; the host rule (600 s
+    on every batch submit) governs the replay, and the predecessor's own value predates it."""
+    req = json.loads(json.dumps(predecessor_request))
+    batch = req.setdefault("batch", {})
+    if capacity_wait_s:
+        batch["capacity_wait_s"] = capacity_wait_s
+    else:
+        batch.pop("capacity_wait_s", None)
+    return req
+
+
+def request_equivalence(before: dict, after: dict) -> dict:
+    """Which top-level request keys differ between the predecessor's request and the replay's (pure).
+
+    `simulation_inputs_identical` holds only while every differing key is `batch` AND
+    that block differs in `capacity_wait_s` alone; anything else means the replay did
+    not ask the fleet for the predecessor's simulation, and the record says so."""
+    bb, ab = before.get("batch") or {}, after.get("batch") or {}
+    changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    batch_changed = sorted(k for k in set(bb) | set(ab) if bb.get(k) != ab.get(k))
+    return {"changed_keys": changed, "batch_fields_changed": batch_changed,
+            "capacity_wait_s": [bb.get("capacity_wait_s"), ab.get("capacity_wait_s")],
+            "simulation_inputs_identical": changed == [] or (changed == ["batch"] and set(batch_changed) <= {"capacity_wait_s"})}
+
+
+def submit_replay(variant: str, rate: float, unit: dict, predecessor_id: str, run_dir: Path, capacity_wait_s: float) -> dict:
+    """Re-submit ONE archived deck + request to the fleet, under run_dir/<variant>/<rate tag> like any other request."""
+    req = replay_request(unit["request_dict"], capacity_wait_s)
+    res = sim_common.submit_prepared(
+        run_dir / variant / unit["tag"], unit["deck_text"], req,
+        f"{variant} {unit['tag']} (replay of {predecessor_id}): archived deck sha256 {unit['deck_sha256'][:12]} -> batch fleet",
+        f"{variant} {unit['tag']}", return_client_timeout=True)
+    return {"variant": variant, "rate": rate, "tag": unit["tag"], **res}
+
+
+def replay_meta(old: dict, units: list[dict]) -> dict:
+    """The `replay` block of a replay run's run.json: what was re-submitted, by sha256."""
+    return {"record_id": old["record_id"], "variant": old["variant"]["name"], "axis": old["matrix"].get("axis", "main"),
+            "units": [{k: u[k] for k in ("rate_v_per_s", "tag", "deck", "deck_sha256", "request")} for u in units]}
+
+
+def replay_of_run(args, man: dict) -> tuple[dict, list[dict]] | tuple[None, None]:
+    """(predecessor record, replay units) of `run --replay-record`, or (None, None) for an ordinary run."""
+    record_id = args.replay_record
+    if args.retry_failed and record_id and not (args.run_id and (BUILD / args.run_id / "run.json").is_file()):
+        # a replay run writes run.json (binding it to its predecessor) before either rate is submitted, so a retry with
+        # none has no original run: refuse before any fan-out rather than submit decks no run.json names
+        if not args.run_id or not any((BUILD / args.run_id).glob("*/*")):
+            raise SystemExit(f"--replay-record {record_id}: --retry-failed needs the original replay run "
+                             f"({'--run-id' if not args.run_id else 'run ' + args.run_id} has no run.json); "
+                             "start a fresh replay without --retry-failed")
+        raise SystemExit(f"--replay-record {record_id}: run {args.run_id} holds submitted work but no run.json, so its "
+                         "predecessor cannot be established; a retry would mix decks of unknown origin. Start a fresh run")
+    if args.retry_failed and args.run_id and (BUILD / args.run_id / "run.json").is_file():
+        run_of = json.loads((BUILD / args.run_id / "run.json").read_text()).get("replay_of")  # a retry keeps the run's own decks
+        if record_id and run_of and record_id != run_of:
+            raise SystemExit(f"--replay-record {record_id}: run {args.run_id} is a replay of {run_of}, and a retry re-submits that "
+                             "run's own decks only; retry it without --replay-record or with the same record")
+        if record_id and not run_of:
+            raise SystemExit(f"--replay-record {record_id}: run {args.run_id} is not a replay, and a retry cannot turn it into one")
+        record_id = record_id or run_of
+    if not record_id:
+        return None, None
+    if args.axis != "main" or args.variant or args.mc_process or args.mc_seed is not None:
+        raise SystemExit("--replay-record takes none of --axis / --variant / --mc-process / --mc-seed: the replayed record's "
+                         "own axis, variant and grid are what is re-run")
+    old = load_predecessor(record_id)
+    replay_agrees_with_manifest(old, man)
+    return old, replay_units(old)
+
+
+METRICS = (("vpor_up", "vup"), ("vpor_down", "vdn"), ("hysteresis", "hys"))
+METRIC_LABEL = {"vpor_up": "VPOR-up", "vpor_down": "VPOR-down", "hysteresis": "hysteresis"}
+MARGIN_KEYS = ("rail_v", "margin_mv", "vpor_up_max_v", "vpor_up_max_corner", "vpor_up_min_v", "vpor_up_min_corner")
+MATRIX_KEYS = ("axis", "process", "temperature_c", "peak_v", "rates_v_per_s", "n_corners")
+TOOL_KEYS = ("fleet_ngspice", "fleet_runner_klt", "klt_client")
+COMPARISON_CAP = 40  # status / guard / beyond-tolerance changes listed in full; beyond that, counted only
+
+
+def earlier_attempts_cell(r: dict) -> str:
+    """`refused / not established` earlier submit attempts.  A refusal is the fleet's structured capacity refusal; a
+    client timeout, interrupted submit or any other failure is an attempt whose execution is not established.  A record
+    that predates `refused_earlier_attempts` cannot split them: its total is shown as not established."""
+    total = len(r.get("failed_earlier_attempts", []))
+    refused = r.get("refused_earlier_attempts")
+    return f"0 / {total}" if refused is None and total else f"{refused or 0} / {total - (refused or 0)}"
+
+
+def _delta(a, b):
+    return None if a is None or b is None else b - a
+
+
+def _changes(key: str, before, after) -> list[str]:
+    """`key old -> new` when they differ, `key` alone when they held; None renders as `unknown`."""
+    a, b = f"`{before}`" if before is not None else "`unknown`", f"`{after}`" if after is not None else "`unknown`"
+    return [key if a == b else f"{key} {a} -> {b}"]
+
+
+def ran_archived_deck(q: dict, archived_sha256: str) -> bool | None:
+    """Did the WORKER execute the archived deck?  True / False on worker evidence, None when there is none.
+
+    The only worker-side evidence is `remote.runner_netlist_closure`, and only when klt marks it
+    `netlist_closure_verified_by == "worker"`.  The outer `environment.netlist_sha256` is the submitting client's digest
+    of what it staged, so it never answers this; a report without worker evidence leaves execution identity unverified
+    (None), not "yes" and not "no"."""
+    closure = q.get("runner_netlist_closure_sha256") or []
+    if q.get("netlist_closure_verified_by") != "worker" or not closure:
+        return None
+    return closure == [archived_sha256]
+
+
+def confirmed_not_executed(q: dict) -> bool:
+    """True only for a CONFIRMED pre-launch failure: the fleet's own capacity refusal (the structured `error_code`
+    klt printed, never a substring of its message), or no report ever written and no submit attempt on record (no client timeout, no interrupted submit).  A
+    client timeout, an unreadable / truncated report or any other klt error leaves it unestablished whether a worker ran."""
+    if (q.get("submission") or {}).get("outcome") in sim_common.UNRESOLVED_OUTCOMES:
+        return False  # a client timeout, or a submit left `submitting` (interrupted / still in flight): a worker may have run
+    if q.get("error_code") == "batch_no_capacity":
+        return True
+    o = str(q.get("outcome") or "")
+    return o.startswith(sim_common.NOT_SUBMITTED) or o == "batch_no_capacity"  # a record written before `error_code` existed
+
+
+def predecessor_comparison(old: dict, new: dict, units: list[dict], submitted: dict[str, dict],
+                           old_reports: list[dict] | None, pin: dict, rate_guard_tolerance_v: float) -> dict:
+    """What a replay changed against the record it re-runs, and what it held (pure).
+
+    Every statement is computed from the two records, never asserted: the deck each
+    fleet job ran (sha256 of the archived deck against the one the runner reports for
+    the same request), the request fields, the corner matrix, the stated definitions
+    (which carry the campaign's tolerances), then per corner old / new / delta of the
+    three metrics with every status change, the binding corners and the low-rail margin.
+
+    `rate_guard_tolerance_v` is the campaign's ONE stated tolerance.  It is reported as
+    the reference scale of the cross-PDK deltas (`corners_beyond_rate_guard_tolerance`),
+    a flag for a follow-up and never a grade: no ratified VPOR window exists.
+    `old_reports` are the predecessor's own committed per-job klt reports
+    (`predecessor_reports()`), or None when it committed none; its fleet-PDK block is
+    derived from them here."""
+    reqs = {q["tag"]: q for q in new["requests"]}
+    decks = []
+    for u in units:
+        q = reqs.get(u["tag"]) or {}
+        closure = q.get("runner_netlist_closure_sha256") or []
+        decks.append({
+            "rate_v_per_s": u["rate_v_per_s"], "tag": u["tag"], "archived_deck": u["deck"],
+            "archived_deck_sha256": u["deck_sha256"], "submitted_deck_sha256": q.get("netlist_sha256_submitted"),
+            "client_reported_sha256": q.get("netlist_sha256_client_reported"),
+            "runner_netlist_closure_sha256": closure, "netlist_closure_verified_by": q.get("netlist_closure_verified_by"),
+            # True: a report loaded.  False: a CONFIRMED pre-launch failure (no report was ever written, or the fleet's own
+            # capacity refusal).  None: a result exists but could not be read (truncated / klt error) -- whether a worker ran
+            # is not established, so it is never counted or worded as "did not execute".
+            "executed": True if q.get("runner_pdk") is not None else (False if confirmed_not_executed(q) else None),
+            "runner_ran_archived_deck": ran_archived_deck(q, u["deck_sha256"]),
+            "archived_request": u["request"], "job_id": q.get("job_id"), "outcome": q.get("outcome"),
+            "error_code": q.get("error_code"), "submission": q.get("submission"),
+            "request": request_equivalence(u["request_dict"], submitted.get(u["tag"]) or {}),
+        })
+    om, nm = old.get("matrix") or {}, new.get("matrix") or {}
+    matrix = {"identical": all(om.get(k) == nm.get(k) for k in MATRIX_KEYS),
+              "differing_keys": [k for k in MATRIX_KEYS if om.get(k) != nm.get(k)]}
+    od, nd = old.get("definitions") or {}, new.get("definitions") or {}
+    differing = [k for k in sorted(set(od) | set(nd)) if od.get(k) != nd.get(k)]
+    definitions = {"identical": not differing, "differing_keys": differing,
+                   "old": {k: od.get(k) for k in differing}, "new": {k: nd.get(k) for k in differing}}
+    ot = {r["id"]: r for r in old.get("table") or []}
+    rows = []
+    for r in new["table"]:
+        o = ot.get(r["id"]) or {}
+        row = {"id": r["id"], "status_old": o.get("status"), "status_new": r["status"],
+               "guard_old": (o.get("guard") or {}).get("grade"), "guard_new": (r.get("guard") or {}).get("grade")}
+        for key, fld in METRICS:
+            a, b = o.get(fld), r.get(fld)
+            row[f"{key}_old_v"], row[f"{key}_new_v"], row[f"{key}_delta_v"] = a, b, _delta(a, b)
+        rows.append(row)
+    status_changes = [{"id": r["id"], "old": r["status_old"], "new": r["status_new"]} for r in rows if r["status_old"] != r["status_new"]]
+    guard_changes = [{"id": r["id"], "old": r["guard_old"], "new": r["guard_new"]} for r in rows if r["guard_old"] != r["guard_new"]]
+
+    # Every (corner, rate) point both records extracted -- the primary-rate table is only one of the two rates, and the
+    # half-rate segment is what the guard grade compares against, so a delta hidden there must not read as "none".
+    def edge_map(rec: dict) -> dict:
+        out = {}
+        for pt in rec.get("points") or []:
+            ex = pt.get("extract")
+            if ex:
+                # a metric exists only where the extractor ACCEPTED the edge (`result == "edge"`): an unresolved edge's
+                # provisional vdd_v, or a hysteresis computed against one, is not a measurement and never enters a delta
+                def accepted(seg):
+                    seg = seg or {}
+                    return seg.get("vdd_v") if seg.get("result", "edge") == "edge" else None
+                up_v, dn_v = accepted(ex.get("up")), accepted(ex.get("down"))
+                out[(pt["id"], pt["rate_v_per_s"])] = {"vpor_up": up_v, "vpor_down": dn_v,
+                                                       "hysteresis": ex.get("hysteresis_v") if up_v is not None and dn_v is not None else None}
+        return out
+
+    oe, ne = edge_map(old), edge_map(new)
+    primary_rate = (nm.get("rates_v_per_s") or [None])[0]
+    if oe:
+        # every (corner, rate) the two matrices define, not only those both records happen to carry an edge for: a point a
+        # capacity refusal left without an extract is a comparison that could not be made, and is counted as such
+        none_edges = {k: None for k, _ in METRICS}
+        keys = sorted({(r["id"], rate) for r in rows for rate in nm.get("rates_v_per_s") or []} | set(ne) | set(oe),
+                      key=lambda t: (t[0], -t[1]))
+        rate_rows = [{"id": cid, "rate_v_per_s": rate,
+                      **{f"{k}_delta_v": _delta(oe.get((cid, rate), none_edges)[k], ne.get((cid, rate), none_edges)[k]) for k, _ in METRICS}}
+                     for (cid, rate) in keys]
+    else:  # records that carry no per-point extracts: the primary-rate table is all there is to compare
+        rate_rows = [{"id": r["id"], "rate_v_per_s": primary_rate, **{f"{k}_delta_v": r[f"{k}_delta_v"] for k, _ in METRICS}} for r in rows]
+
+    # How much of the tolerance comparison could be made: a point is compared only when all three metrics have an edge in
+    # both records.  Everything the conclusion says about the tolerance is scoped to these points.
+    unmeasured = [{"id": r["id"], "rate_v_per_s": r["rate_v_per_s"]} for r in rate_rows
+                  if any(r[f"{k}_delta_v"] is None for k, _ in METRICS)]
+    comparison_coverage = {"expected": len(rate_rows), "compared": len(rate_rows) - len(unmeasured), "not_compared": unmeasured,
+                           # per metric: a valid edge on both sides of ONE metric is a comparison even when another is missing
+                           "per_metric_compared": {k: sum(1 for r in rate_rows if r[f"{k}_delta_v"] is not None) for k, _ in METRICS}}
+
+    def widest(key: str) -> dict | None:
+        vals = [(abs(r[f"{key}_delta_v"]), r["id"], r["rate_v_per_s"]) for r in rate_rows if r[f"{key}_delta_v"] is not None]
+        if not vals:
+            return None
+        top = max(vals, key=lambda t: t[0])
+        return {"max_abs_delta_v": top[0], "corner": top[1], "rate_v_per_s": top[2]}
+
+    # The exceedance reference is the guard the PREDECESSOR was graded with (its rows store the number); only when the
+    # predecessor stored none is this record's tolerance used, and then it is flagged as unverified.
+    old_tols = predecessor_guard_tolerances(old)
+    guard_tolerance = {"predecessor_v": old_tols, "this_record_v": rate_guard_tolerance_v,
+                       "held": (old_tols == [rate_guard_tolerance_v]) if old_tols else None,
+                       "edge_resolution_limit_v": tx.MAX_BRACKET_V}
+    reference_tol = old_tols[0] if len(old_tols) == 1 else rate_guard_tolerance_v
+    beyond = []
+    for r in rate_rows:
+        over = {k: r[f"{k}_delta_v"] for k, _ in METRICS
+                if r[f"{k}_delta_v"] is not None and abs(r[f"{k}_delta_v"]) > reference_tol}
+        if over:
+            beyond.append({"id": r["id"], "rate_v_per_s": r["rate_v_per_s"], **over})
+
+    def binding_view(b: dict | None) -> dict:
+        b = b or {}
+        return {"n_ok": b.get("n_ok"), "n_total": b.get("n_total"),
+                **{k: {f: b[k][f] for f in ("min_v", "min_corner", "max_v", "max_corner")} for k, _ in METRICS if k in b}}
+
+    ob, nb = binding_view(old.get("binding")), binding_view(new.get("binding"))
+    binding = {"old": ob, "new": nb,
+               "delta": {k: {"min_delta_v": _delta(ob[k]["min_v"], nb[k]["min_v"]), "max_delta_v": _delta(ob[k]["max_v"], nb[k]["max_v"]),
+                             "min_corner_changed": ob[k]["min_corner"] != nb[k]["min_corner"],
+                             "max_corner_changed": ob[k]["max_corner"] != nb[k]["max_corner"]}
+                         for k, _ in METRICS if k in ob and k in nb}}
+    omd, nmd = old.get("margin") or {}, new.get("margin") or {}
+    both = omd.get("margin_mv") is not None and nmd.get("margin_mv") is not None
+    margin = {"old": {k: omd.get(k) for k in MARGIN_KEYS}, "new": {k: nmd.get(k) for k in MARGIN_KEYS},
+              "margin_delta_mv": _delta(omd.get("margin_mv"), nmd.get("margin_mv")),
+              "sign_changed": (omd["margin_mv"] > 0) != (nmd["margin_mv"] > 0) if both else None}
+    op, npd = old.get("pdk") or {}, new.get("pdk") or {}
+    ot_, nt_ = old.get("tools") or {}, new.get("tools") or {}
+
+    def lib_hashes(items, *keys) -> list[str]:
+        return sorted({v for it in items or [] for k in keys if (v := (it or {}).get(k))})
+
+    def old_client_libs(reports) -> list[str]:
+        """The model-library hashes the predecessor's own reports carry (either field klt has used)."""
+        out = set()
+        for r in reports or []:
+            deck = (r.get("provenance") or {}).get("deck") or {}
+            out.add(str(deck.get("content_hash") or "").removeprefix("sha256:"))
+            out.add((r.get("environment") or {}).get("models_lib_sha256"))
+        return sorted(out - {None, ""})
+
+    old_lib = old_client_libs(old_reports) or lib_hashes(old.get("requests"), "models_lib_sha256_client")
+    new_client = lib_hashes(new["requests"], "models_lib_sha256_client")
+    new_runner = lib_hashes(new["requests"], "models_lib_sha256_runner")
+    # each job against ITS OWN client's hash: a runner that reported nothing is missing evidence, not a mismatch
+    # only a request that EXECUTED (its report loaded) is a job; a capacity refusal has no hashes to compare.  A hash that
+    # either side did not report makes the pair unavailable -- never a mismatch
+    executed = [q for q in new["requests"] if q.get("runner_pdk") is not None]
+    per_job = Counter("missing" if not q.get("models_lib_sha256_runner") or not q.get("models_lib_sha256_client") else
+                      "match" if q.get("models_lib_sha256_runner") == q.get("models_lib_sha256_client") else "differ"
+                      for q in executed)
+    runner_cover = {"jobs": len(executed), "matched": per_job["match"], "differed": per_job["differ"],
+                    "missing": per_job["missing"]}
+    provenance = {
+        "open_pdks": {"predecessor_client": op.get("installed_commit"), "successor_client": npd.get("installed_commit"),
+                      "successor_fleet": npd.get("fleet_pdk"), "successor_fleet_verdict": npd.get("fleet_matches_pin")},
+        "models_lib": {"predecessor_client_sha256": old_lib, "successor_client_sha256": new_client,
+                       "successor_runner_sha256": new_runner, "successor_runner_coverage": runner_cover,
+                       "client_libraries_identical": bool(old_lib and new_client and old_lib == new_client),
+                       "successor_runner_equals_client": bool(runner_cover["jobs"] and runner_cover["matched"] == runner_cover["jobs"])},
+        "tools": {k: {"old": ot_.get(k), "new": nt_.get(k)} for k in TOOL_KEYS},
+    }
+    if old_reports is not None:
+        old_fleet = sim_common.fleet_pdk_fields([sim_common.runner_pdk(rep) for rep in old_reports], pin) | {"source": "reports"}
+    elif any("runner_pdk" in q for q in old.get("requests") or []):
+        # a record minted since issue #678 keeps its raw reports in the artifact store but states each executed
+        # runner stamp in its own requests: reduce those with the same reader, so a replay of a replay keeps them
+        old_fleet = sim_common.fleet_pdk_fields([q.get("runner_pdk") for q in old["requests"]], pin) | {"source": "requests"}
+    else:
+        old_fleet = None
+    return {
+        "record_id": old["record_id"],
+        "deck_source": "archived snapshot selected for replay; the live testbench and DUT exports were not netlisted",
+        "archived_netlist": {"snapshot_dir": f"sim/{SLUG}/netlist-snapshots/{old['record_id']}/",
+                             "live_testbench_not_netlisted": new["variant"]["schematic"]},
+        "decks": decks,
+        "decks_ran_other_bytes": any(d["runner_ran_archived_deck"] is False for d in decks),
+        "decks_all_ran_as_archived": bool(decks) and all(d["runner_ran_archived_deck"] is True for d in decks),
+        "decks_execution_verified": bool(decks) and all(d["runner_ran_archived_deck"] is not None for d in decks),
+        "decks_execution_unverified": sum(1 for d in decks if d["executed"] is True and d["runner_ran_archived_deck"] is None),
+        "decks_not_executed": sum(1 for d in decks if d["executed"] is False),
+        "decks_result_unavailable": sum(1 for d in decks if d["executed"] is None),
+        "requests_all_equivalent": all(d["request"]["simulation_inputs_identical"] for d in decks),
+        "matrix": matrix, "definitions": definitions,
+        "rate_guard_tolerance_v": reference_tol, "guard_tolerance": guard_tolerance,
+        "corners": rows, "rate_points": rate_rows, "corners_missing_from_successor": sorted(set(ot) - {r["id"] for r in rows}),
+        "max_abs_delta": {k: widest(k) for k, _ in METRICS},
+        "status_changes": status_changes, "guard_grade_changes": guard_changes,
+        "corners_beyond_rate_guard_tolerance": beyond, "comparison_coverage": comparison_coverage,
+        "binding": binding, "margin": margin, "provenance": provenance,
+        "predecessor_fleet": old_fleet,
+    }
+
+
+def _runner_lib_clause(c: dict) -> str:
+    """Summarize per-job library hash matches, mismatches, and missing evidence."""
+    n = c["jobs"]
+    if n and c["matched"] == n:
+        return "every job's runner library sha256 equals its client's (klt's `models_lib_comparison` per request is in the `.json` twin)"
+    parts = [f"{c['matched']} of {n} jobs' runner library sha256 equal their client's"]
+    if c["differed"]:
+        parts.append(f"{c['differed']} DIFFER from their client's")
+    if c["missing"]:
+        parts.append(f"{c['missing']} lacked a comparable runner/client hash pair (no evidence either way)")
+    return ", ".join(parts)
+
+
+def predecessor_reports(old: dict) -> list[dict] | None:
+    """The predecessor's COMMITTED per-job klt reports (None when it committed none).
+
+    A record written before the fleet stamped its PDK carries no `fleet_*` fields, but
+    the klt reports it committed under `corners/<record-id>/<rate tag>/klt-report.json`
+    still say what each runner named and which library each client resolved.  They are
+    read at HEAD and reduced with the same `runner_pdk()` / `fleet_pdk_fields()` every
+    record uses, so the predecessor's verdict is derived from its evidence rather than
+    assumed from the client's pin."""
+    head = committed_head()
+    reports = []
+    for rate in old["matrix"]["rates_v_per_s"]:
+        blob = cr.committed_blob(f"sim/{SLUG}/corners/{old['record_id']}/{rate_tag(rate)}/klt-report.json", head) if head else None
+        if blob is None:
+            return None
+        try:
+            reports.append(json.loads(blob))
+        except ValueError:
+            return None
+    return reports
+
+
+def fleet_models_lib_fields(rec: dict) -> dict:
+    """The runner-side model-library coverage of a record, counted from its per-request fields
+    (`models_lib_comparison`, `models_lib_sha256_runner`) in the shape `sim_common.fleet_models_lib_evidence()` reads."""
+    reqs = [q for q in rec["requests"] if q.get("runner_pdk") is not None]  # executed jobs only, as `fleet_pdk_jobs` counts them
+    comparisons = [q.get("models_lib_comparison") or {} for q in reqs]
+    return {"fleet_models_lib_jobs": len(reqs),
+            "fleet_models_lib_reporting": sum(1 for c in comparisons if c.get("status")),
+            "fleet_models_lib_comparison": sim_common.joined_versions(comparisons, "status"),
+            "fleet_runner_models_lib_hash_reporting": sum(1 for q in reqs if q.get("models_lib_sha256_runner"))}
+
+
+def render_fleet_pdk(rec: dict) -> list[str]:
+    """The fleet-PDK sentence of a record whose `pdk` block carries the fleet half (records since issue #678).
+
+    The evidence tail and the commit-comparison hand-off are both derived from the runner-side hash and comparison
+    each request carries, so a record whose runners reported their own library hash is not rendered as having only
+    the client's."""
+    pdk = rec["pdk"]
+    if "fleet_matches_pin" not in pdk:
+        return []
+    fleet = {k: pdk[k] for k in ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")}
+    fleet |= fleet_models_lib_fields(rec)
+    return ["## Fleet PDK provenance (the machines that executed this grid)",
+            f"- {sim_common.fleet_pdk_sentence(fleet, sim_common.fleet_models_lib_evidence(fleet))}", ""]
+
+
+def _mv(x) -> str:
+    return "n/a" if x is None else f"{x * 1e3:+.2f}"
+
+
+def _s(x) -> str:
+    return "absent" if x is None else f"{x:g}"
+
+
+def _metric(key: str, x) -> str:
+    """A binding value in its table's unit: hysteresis in mV, the two thresholds in V."""
+    if x is None:
+        return "n/a"
+    return f"{x * 1e3:.1f}" if key == "hysteresis" else f"{x:.4f}"
+
+
+def _row_metric(key: str, r: dict, side: str) -> str:
+    return _metric(key, r[f"{key}_{side}_v"])
+
+
+def _or_unknown(x) -> str:
+    return "unknown" if x is None else str(x)
+
+
+def replay_deck_source(p: dict) -> str:
+    """The deck-source sentence, its execution claim gated on the worker evidence of every rate."""
+    base = "archived snapshot selected for replay; the live testbench and DUT exports were not netlisted"
+    if p.get("decks_ran_other_bytes"):
+        return base + "; NOT every job ran the archived bytes (worker-verified closure differs)"
+    if p["decks_all_ran_as_archived"]:
+        return "archived snapshot replayed byte-for-byte; the live testbench and DUT exports were not netlisted"
+    n_ne, n_ua = p.get("decks_not_executed", 0), p.get("decks_result_unavailable", 0)
+    if n_ne or n_ua:
+        bits = []
+        if n_ne:
+            bits.append(f"{n_ne} of {len(p['decks'])} job(s) did NOT EXECUTE (confirmed: no report came back)")
+        if n_ua:
+            bits.append(f"{n_ua} of {len(p['decks'])} job(s) have an unreadable or unavailable result, so whether a worker ran is not established")
+        return (base + "; " + "; ".join(bits) + f"; execution identity is unverified for {p['decks_execution_unverified']} that did")
+    return base + f"; execution identity is unverified for {p['decks_execution_unverified']} of {len(p['decks'])} job(s)"
+
+
+def render_predecessor(rec: dict) -> list[str]:
+    """The `Predecessor comparison` section of a replay record, every line read from `rec['predecessor']`."""
+    p = rec.get("predecessor")
+    if not p:
+        return []
+    rid = p["record_id"]
+    tol = p["rate_guard_tolerance_v"]
+    an = p["archived_netlist"]
+    L = [f"## Predecessor comparison (replay of `{rid}`)", ""]
+    like = bool(p["requests_all_equivalent"] and p["decks_all_ran_as_archived"])
+    # Source and execution are separate claims: "replayed byte-for-byte" / "like-for-like" hold only on worker evidence.
+    L.append(f"- **Deck source**: {replay_deck_source(p)}. Each request re-submitted one deck of `{rid}` from "
+             f"`{an['snapshot_dir']}` (sha256 below); the live testbench `{an['live_testbench_not_netlisted']}` and the DUT "
+             "exports were NOT netlisted, so the circuit revision is the predecessor's own"
+             + (" and the comparison below is like-for-like. What differs is stated under Provenance -- the PDK and the tool "
+                "versions, never claimed to be the PDK alone."
+                if like else
+                ". Like-for-like is NOT established -- see `Decks the fleet ran` below. What differs is stated under Provenance, "
+                "and is not claimed to be the PDK alone."))
+    if not p["requests_all_equivalent"]:
+        ran = "NOT every request is the predecessor's own simulation inputs -- see the table; the comparison below is not like-for-like where they differ."
+    elif p.get("decks_ran_other_bytes"):
+        ran = "NOT every job ran the archived bytes (worker-verified closure differs) -- see the table; the comparison below is not like-for-like where they differ."
+    elif p["decks_all_ran_as_archived"]:
+        ran = ("every job's worker-verified netlist closure (`remote.runner_netlist_closure`, `netlist_closure_verified_by: worker`) "
+               "equals the archived deck's sha256, and every request is the predecessor's own simulation inputs.")
+    elif not p["decks_execution_verified"]:
+        n_un, n_ne, n_ua = p["decks_execution_unverified"], p.get("decks_not_executed", 0), p.get("decks_result_unavailable", 0)
+        parts = []
+        # the client-side statement is derived from the same staged-digest comparison as the table's "submitted = archived" column
+        unver = [d for d in p["decks"] if d.get("executed", True) is True and d["runner_ran_archived_deck"] is None]
+        eq = [d for d in unver if d["submitted_deck_sha256"] == d["archived_deck_sha256"]]
+        ne = [d for d in unver if d["submitted_deck_sha256"] not in (None, d["archived_deck_sha256"])]
+        unk = len(unver) - len(eq) - len(ne)
+        client = []
+        if eq:
+            client.append(f"the submitted bytes equal the archived deck (client-side) for {len(eq)}")
+        if ne:
+            rates = ", ".join(f"{d['rate_v_per_s']:g}" for d in ne)
+            client.append(f"the submitted bytes DIFFER from the archived deck for {len(ne)} ({rates} V/s)")
+        if unk:
+            client.append(f"no staged deck digest exists for {unk}")
+        if n_ua:
+            parts.append(f"{n_ua} of {len(p['decks'])} job(s) have an unreadable or unavailable result (a truncated or unparseable report or a klt error): "
+                         "whether a worker ran them is not established")
+        if n_ne:
+            parts.append(f"{n_ne} of {len(p['decks'])} job(s) did NOT EXECUTE (a capacity refusal or failed submission: no report, so no "
+                         "worker evidence of any kind exists for them; the submitted-deck column is the local digest of the staged file only)")
+        if n_un:
+            parts.append(f"EXECUTION IDENTITY UNVERIFIED for {n_un} of {len(p['decks'])} job(s): no worker-verified netlist closure came back, "
+                         "so " + "; ".join(client) + "; what the worker executed is not evidenced")
+        ran = "; ".join(parts) + "; every request is the predecessor's own simulation inputs."
+    else:
+        ran = "NOT every job ran the archived bytes (worker-verified closure differs) -- see the table; the comparison below is not like-for-like where they differ."  # pragma: no cover - unreachable
+    L.append("- **Decks the fleet ran**: " + ran)
+    L.append("")
+    L.append("| rate (V/s) | archived deck (sha256) | submitted = archived | runner ran archived | job id | outcome | request vs predecessor |")
+    L.append("|---|---|---|---|---|---|---|")
+    for d in p["decks"]:
+        rq = d["request"]
+        note = "equivalent" if rq["simulation_inputs_identical"] else "DIFFERS in " + ", ".join(rq["changed_keys"])
+        if rq["capacity_wait_s"][0] != rq["capacity_wait_s"][1]:
+            note += (f" (only `batch.capacity_wait_s` {_s(rq['capacity_wait_s'][0])} -> {_s(rq['capacity_wait_s'][1])} s: "
+                     "a queue wait, never a simulation input)")
+        sub = d["submitted_deck_sha256"]
+        submitted_cell = "unknown (no staged deck)" if sub is None else "yes" if sub == d["archived_deck_sha256"] else "NO"
+        if d.get("executed", True) is None:
+            ran_cell = "unavailable (result unreadable; whether it ran is not established)"
+        elif d.get("executed", True):
+            ran_cell = {True: 'yes (worker closure)', False: 'NO (worker closure differs)', None: 'unverified (no worker closure)'}[d['runner_ran_archived_deck']]
+        else:
+            ran_cell = "not executed (no report)"
+        L.append(f"| {d['rate_v_per_s']:g} | `{d['archived_deck']}` (`{d['archived_deck_sha256'][:16]}...`) | "
+                 f"{submitted_cell} | {ran_cell} | {d.get('job_id')} | {d.get('outcome')} | {note} |")
+    L.append("")
+    mx = p["matrix"]
+    L.append("- **Corner matrix**: " + ("held -- axis, process list, temperatures, sweep peak, rates and point count equal the predecessor's."
+                                       if mx["identical"] else "DIFFERS in " + ", ".join(mx["differing_keys"]) + "."))
+    df = p["definitions"]
+    # a twin written before this block existed carries no numeric comparison: it renders as it was written, without a new claim
+    gt = p.get("guard_tolerance") or {"predecessor_v": [], "this_record_v": tol, "held": True, "edge_resolution_limit_v": None}
+    if df["identical"] and gt["held"] is not False:
+        L.append(f"- **Definitions and tolerances**: held -- every measurement-definition text (which states the {tol * 1e3:g} mV "
+                 "edge-resolution and half-rate-guard tolerances) equals the predecessor's, and the same extractor and grading code "
+                 "graded both records.")
+        if gt["held"] is None:
+            L.append(f"- **Half-rate guard tolerance**: the predecessor's rows store no numeric `guard.tolerance_v`, so this record's "
+                     f"{gt['this_record_v'] * 1e3:g} mV is the exceedance reference and its equality with the predecessor's grading is NOT verified.")
+    elif gt["held"] is False:
+        L.append("- **Definitions and tolerances**: the half-rate guard tolerance DIFFERS -- the predecessor's rows were graded with "
+                 + ", ".join(f"{x * 1e3:g} mV" for x in gt["predecessor_v"]) + f" (`guard.tolerance_v`), this record with {gt['this_record_v'] * 1e3:g} mV; "
+                 "its guard grades are not like-for-like, and the exceedance list below uses the predecessor's tolerance"
+                 + ("; the measurement-definition texts also DIFFER for " + ", ".join(f"`{k}`" for k in df["differing_keys"]) if not df["identical"] else "") + ".")
+    else:
+        L.append("- **Definitions and tolerances**: DIFFER for " + ", ".join(f"`{k}`" for k in df["differing_keys"])
+                 + " (old and new text in the `.json` twin).")
+    if gt.get("edge_resolution_limit_v") is not None:
+        L.append(f"- **Edge-resolution limit** (extractor `MAX_BRACKET_V`, a separate quantity from the guard tolerance): {gt['edge_resolution_limit_v'] * 1e3:g} mV "
+                 "of VDD between the samples bracketing an edge.")
+    oa = p["provenance"]["open_pdks"]
+    L.append(f"- **Provenance, open_pdks**: client-resolved pin `{_or_unknown(oa['predecessor_client'])}` -> "
+             f"`{_or_unknown(oa['successor_client'])}`; this record's runners: "
+             + sim_common.fleet_pdk_clause(oa["successor_fleet"] or "unknown", oa["successor_fleet_verdict"] or "not-reported") + ".")
+    held, moved = [], []
+    for key in TOOL_KEYS:
+        old, new = p["provenance"]["tools"][key]["old"], p["provenance"]["tools"][key]["new"]
+        (held if old == new else moved).extend(_changes(key, old, new))
+    tools_line = "changed -- " + "; ".join(moved) if moved else "no tool version differs"
+    L.append("- **Provenance, tools**: " + tools_line + ("; held -- " + ", ".join(held) if held else "") + ".")
+    ml = p["provenance"]["models_lib"]
+    old_libs, new_libs = ml["predecessor_client_sha256"], ml["successor_client_sha256"]
+    if not old_libs or not new_libs:
+        lib_line = ("a model-library hash is missing from one side's klt reports (predecessor client "
+                    + (", ".join(f"`{x}`" for x in old_libs) or "none") + "; this record's client "
+                    + (", ".join(f"`{x}`" for x in new_libs) or "none") + ")")
+    elif ml["client_libraries_identical"]:
+        lib_line = (f"the model library file (`sky130.lib.spice`) the two submitting clients resolved is byte-identical "
+                    f"(sha256 `{new_libs[0]}` in both records' klt reports)"
+                    + "; " + _runner_lib_clause(ml["successor_runner_coverage"])
+                    + ". The per-device include files carry no hash in either report: for them the reproduction below is the evidence")
+    else:
+        lib_line = ("the model library file DIFFERS between the two records' klt reports (predecessor client "
+                    + ", ".join(f"`{x}`" for x in old_libs) + "; this record's client " + ", ".join(f"`{x}`" for x in new_libs) + ")")
+    L.append(f"- **Provenance, model library**: {lib_line}.")
+    pf = p["predecessor_fleet"]
+    if pf:
+        pf_line = (sim_common.fleet_pdk_clause(pf["fleet_pdk"], pf["fleet_matches_pin"])
+                   + (f", derived from the executed runner stamps in `{rid}`'s own per-request records"
+                      if pf.get("source") == "requests" else
+                      f", derived from the per-job reports committed under `sim/{SLUG}/corners/{rid}/`"))
+    else:
+        pf_line = (f"`{rid}` committed no per-job klt report to derive a runner stamp from; its client-resolved pin is all "
+                   "its record states")
+    L.append(f"- **Predecessor's own fleet PDK**: {pf_line}.")
+    L.append("")
+    L.append(f"### Per-corner old / new (primary rate {rec['matrix']['rates_v_per_s'][0]:g} V/s; delta = successor - predecessor, mV)")
+    L.append("| corner | VPOR-up old (V) | new (V) | delta (mV) | VPOR-down old (V) | new (V) | delta (mV) | "
+             "hysteresis old (mV) | new (mV) | delta (mV) | guard old | new | status old | new |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for r in p["corners"]:
+        cells = [r["id"]]
+        for key, _ in METRICS:
+            cells += [_row_metric(key, r, "old"), _row_metric(key, r, "new"), _mv(r[f"{key}_delta_v"])]
+        cells += [r["guard_old"] or "-", r["guard_new"] or "-", str(r["status_old"]), str(r["status_new"])]
+        L.append("| " + " | ".join(cells) + " |")
+    L.append("")
+    for cid in p["corners_missing_from_successor"]:
+        L.append(f"- corner `{cid}` of the predecessor is ABSENT from this record.")
+    L.append("### Deltas, verdicts and tolerance")
+    widest = []
+    for key, _ in METRICS:
+        w = p["max_abs_delta"][key]
+        widest.append(f"{METRIC_LABEL[key]} {w['max_abs_delta_v'] * 1e3:.2f} mV at {w['corner']} ({w['rate_v_per_s']:g} V/s)" if w else f"{METRIC_LABEL[key]} n/a")
+    L.append("- **Largest absolute delta** (over the corner-and-rate points with a value in both records): " + ", ".join(widest) + ".")
+    cov0 = p.get("comparison_coverage")
+    if cov0:
+        pm0 = cov0.get("per_metric_compared")
+        pm0_txt = (" Per metric: " + ", ".join(f"{METRIC_LABEL[k]} {pm0[k]} of {cov0['expected']}" for k in METRIC_LABEL if k in pm0) + "."
+                   if pm0 else "")
+        L.append(f"- **Comparison coverage**: {cov0['compared']} of {cov0['expected']} (corner, rate) points had VPOR-up, VPOR-down and "
+                 "hysteresis edges in both records" + ("." if cov0["compared"] == cov0["expected"] else
+                 "; the rest (a missing or refused rate, or an edge the extractor did not find) are not compared on every metric and are listed in the `.json` twin.")
+                 + pm0_txt)
+    sc = p["status_changes"]
+    L.append("- **Status changes**: " + (
+        "none -- every corner carries the predecessor's status." if not sc else
+        "; ".join(f"`{c['id']}` {c['old']} -> {c['new']}" for c in sc[:COMPARISON_CAP])
+        + (f" (and {len(sc) - COMPARISON_CAP} more, in the `.json` twin)" if len(sc) > COMPARISON_CAP else "")))
+    gc = p["guard_grade_changes"]
+    L.append("- **Half-rate guard grade changes**: " + (
+        "none." if not gc else
+        "; ".join(f"`{c['id']}` {c['old']} -> {c['new']}" for c in gc[:COMPARISON_CAP])
+        + (f" (and {len(gc) - COMPARISON_CAP} more, in the `.json` twin)" if len(gc) > COMPARISON_CAP else "")))
+    beyond = p["corners_beyond_rate_guard_tolerance"]
+    head = (f"- **Against the campaign's stated tolerance** ({tol * 1e3:g} mV, the half-rate guard's -- the one tolerance this "
+            "campaign states, quoted here as the reference scale of the cross-PDK delta, not a ratified VPOR window): ")
+    cov = p.get("comparison_coverage")  # a twin written before the coverage count existed renders as it was written
+    partial = bool(cov and cov["compared"] < cov["expected"])
+    pm = (cov or {}).get("per_metric_compared")
+    uniform = bool(pm) and all(pm.get(k) == cov["compared"] for k in pm)  # every metric missing at the same points
+    if partial and pm and not uniform:
+        # per metric, not all-or-nothing: a metric with an edge in both records at a point WAS compared there
+        done = [f"{METRIC_LABEL[k]} at {pm[k]} of {cov['expected']}" for k in METRIC_LABEL if pm.get(k)]
+        gone = [METRIC_LABEL[k] for k in METRIC_LABEL if k in pm and not pm[k]]
+        scope = (" Assessed: " + (", ".join(done) if done else "no metric") + "; the rest (listed in the `.json` twin) could not be compared"
+                 + (f", and {', '.join(gone)} {'was' if len(gone) == 1 else 'were'} unavailable at every point" if gone else "") + ".")
+    else:
+        scope = (f" Only {cov['compared']} of {cov['expected']} (corner, rate) points had an edge in both records; the other "
+                 f"{cov['expected'] - cov['compared']} (listed in the `.json` twin) could not be compared." if partial else "")
+    pm_txt = ""
+    if cov and pm:
+        pm_txt = " Compared per metric: " + ", ".join(f"{METRIC_LABEL[k]} {pm[k]} of {cov['expected']}" for k in METRIC_LABEL if k in pm) + "."
+    if beyond:
+        listed = ["`" + b["id"] + f"` @ {b['rate_v_per_s']:g} V/s " + ", ".join(f"{METRIC_LABEL[k]} {b[k] * 1e3:+.2f} mV" for k in METRIC_LABEL if k in b)
+                  for b in beyond[:COMPARISON_CAP]]
+        more = f" (and {len(beyond) - COMPARISON_CAP} more, in the `.json` twin)" if len(beyond) > COMPARISON_CAP else ""
+        L.append(head + "; ".join(listed) + more + " -- outside the stated tolerance; a follow-up is required and nothing here relaxes the grading."
+                 + (pm_txt if partial else ""))
+    elif cov and pm and not any(pm.values()):
+        L.append(head + f"**NOT ASSESSED** -- no (corner, rate) point has an accepted edge on both sides for any metric (0 of {cov['expected']} compared), "
+                 "so no delta exists to hold against the tolerance, and nothing here supports a claim that it holds.")
+    elif cov and cov["compared"] == 0 and not pm:
+        L.append(head + f"**NOT ASSESSED** -- no (corner, rate) point has all three edges in both records (0 of {cov['expected']} compared), "
+                 "so no delta exists to hold against the tolerance, and nothing here supports a claim that it holds.")
+    elif partial:
+        L.append(head + "**none among the " + ("deltas" if pm and not uniform else "points") + " compared**"
+                 + ("" if pm and not uniform else f" ({cov['compared']} of {cov['expected']})") + f" -- the tolerance is NOT assessed for the rest.{scope}")
+    else:
+        L.append(head + "**none** -- no (corner, rate) point's old-to-new delta of VPOR-up, VPOR-down or hysteresis, at either swept rate, exceeds it.")
+    ob, nb, bd = p["binding"]["old"], p["binding"]["new"], p["binding"]["delta"]
+    L.append("")
+    L.append("### Binding corners and low-rail margin, old / new")
+    L.append(f"Clean, rate-consistent corners: {ob['n_ok']} of {ob['n_total']} (predecessor) -> {nb['n_ok']} of {nb['n_total']} (successor).")
+    L.append("")
+    L.append("| metric | min old | min new | delta (mV) | min corner old -> new | max old | max new | delta (mV) | max corner old -> new |")
+    L.append("|---|---|---|---|---|---|---|---|---|")
+    for key, _ in METRICS:
+        if key not in bd:
+            continue
+        unit = " mV" if key == "hysteresis" else " V"
+        L.append(f"| {METRIC_LABEL[key]}{unit} | {_metric(key, ob[key]['min_v'])} | {_metric(key, nb[key]['min_v'])} | {_mv(bd[key]['min_delta_v'])} | "
+                 f"{ob[key]['min_corner']} -> {nb[key]['min_corner']} | {_metric(key, ob[key]['max_v'])} | {_metric(key, nb[key]['max_v'])} | "
+                 f"{_mv(bd[key]['max_delta_v'])} | {ob[key]['max_corner']} -> {nb[key]['max_corner']} |")
+    mg = p["margin"]
+    if mg["old"].get("margin_mv") is not None and mg["new"].get("margin_mv") is not None:
+        L.append("")
+        L.append(f"Margin vs the DR-001 low rail ({mg['old']['rail_v']:g} V): {mg['old']['margin_mv']:+.0f} mV ({mg['old']['vpor_up_max_corner']}) -> "
+                 f"{mg['new']['margin_mv']:+.0f} mV ({mg['new']['vpor_up_max_corner']}), delta {mg['margin_delta_mv']:+.0f} mV; the sign is "
+                 + ("CHANGED." if mg["sign_changed"] else "unchanged."))
+    L.append("")
+    return L
+
+
+SUBMIT_GIT_FILE = "submit-git.json"
+
+
+def needs_retry(report: Path) -> bool:
+    """``--retry-failed`` work test: no usable report, or one the fleet reclaimed (``interrupted``) with no corner observed."""
+    return not sim_common.report_usable(report) or sim_common.report_interrupted(report)
+
+
+def stamp_submit_git(d: Path, git_info: dict) -> None:
+    """Record the commit a request was just submitted at, in the request's own directory, the moment its submit returns.
+
+    ``run*.json`` is written only after the whole fan-out; a retry interrupted before that write would otherwise leave a
+    now-successful job attributable only to an earlier attempt's commit.  Written for every attempt (a refusal, a stderr-only
+    refusal included), so the newest file always names the latest attempt's commit."""
+    d.mkdir(parents=True, exist_ok=True)
+    sim_common._write_atomic(d / SUBMIT_GIT_FILE, json.dumps({"sha": git_info["sha"], "dirty": bool(git_info.get("dirty"))}) + "\n")
+
+
+def submit_git_of_dir(d: Path) -> str | None:
+    f = d / SUBMIT_GIT_FILE
+    if not f.is_file():
+        return None
+    g = json.loads(f.read_text())
+    return g["sha"] + (" (DIRTY)" if g.get("dirty") else " (clean)")
+
+
+def submit_result_key(s: dict) -> tuple:
+    """Identity of one submitted request inside a run (deterministic: variant+tag; MC: process+temperature)."""
+    return (s.get("variant"), s.get("tag"), s.get("process"), s.get("temperature_c"))
+
+
+def carry_prior_retry_results(path: Path, results: list[dict]) -> list[dict]:
+    """This retry's submit results plus the earlier retries' results this one did not resubmit.
+
+    Every retry rewrites ``run.retry.json``; a later retry that submits nothing (every request already usable) or only
+    some of the work must not erase the earlier retry's record of WHICH commit a now-successful request ran at.  A carried
+    result keeps its own submit commit in ``git`` (the file's ``git`` describes only its last writer); a result this retry
+    resubmitted supersedes the earlier one.
+    """
+    if not path.is_file():
+        return results
+    prior = json.loads(path.read_text())
+    again = {submit_result_key(r) for r in results}
+    carried = [{**s, "git": s.get("git") or prior.get("git")} for s in prior.get("submit_results", [])
+               if submit_result_key(s) not in again]
+    return carried + results
+
+
+def submit_git_by_key(run_dir: Path, key_of) -> dict[str, str]:
+    """Submit commit of each request that was actually submitted, newest run file last.
+
+    ``key_of(result)`` names the request (None = not one of the requested units).  A result carries its own ``git`` when
+    ``carry_prior_retry_results`` kept it across a later retry; otherwise the file's ``git`` is the one it ran at.
+    """
+    out = {}
+    for mf in sorted(run_dir.glob("run*.json"), key=lambda p: p.stat().st_mtime):
+        m = json.loads(mf.read_text())
+        for s in m.get("submit_results", []):
+            key = key_of(s)
+            if key is not None and s.get("status") is not None:  # NO-JSON (stderr-only refusal) was still a submit attempt
+                g = s.get("git") or m["git"]
+                out[key] = g["sha"] + (" (DIRTY)" if g.get("dirty") else " (clean)")
+    return out
+
+
 def cmd_run(args) -> int:
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     man = sim_common.load_manifest(MANIFEST)
     pdk = cr.resolve_pdk(cr.load_pin())
     git_info = cr.git_state()
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
+    # A retry only ever opens an EXISTING run ("require"): it never creates a run directory, so it can never clean one up
+    # either -- a refused retry that raced an initial command's directory creation must not unlink that command's lock
+    # file and directory out from under it.
     run_id, run_dir, now = sim_common.open_run(
-        BUILD, args.run_id, git_info["sha"], reuse="allow" if args.retry_failed else None)
-    axis = args.axis
-    if args.retry_failed and (run_dir / "run.json").is_file():
+        BUILD, args.run_id, git_info["sha"], reuse="require" if args.retry_failed else None)
+    try:
+        # one writer per run ID, from predecessor resolution through publication: an overlapping retry would otherwise
+        # select the same unusable work and submit a queued rate twice, and a predecessor read before the lock can be
+        # stale by the time the work is selected (run.json may appear in between)
+        with sim_common.run_lock(run_dir):
+            if args.retry_failed and not (run_dir / "run.json").is_file() and not any(run_dir.glob("*/*")):
+                # A retry that finds its run directory empty has no original run to retry.  This is also the window in
+                # which an initial command (a replay included) has created the directory but not yet taken the lock or
+                # written run.json: selecting work now would submit live decks under a run ID the original is about to
+                # bind to archived ones.  Refuse before anything is submitted.
+                raise SystemExit(f"--retry-failed: run {run_id} has no run.json and no submitted work, so there is nothing to "
+                                 "retry (or its original command has not bound it yet); start the run without --retry-failed")
+            old, replay = replay_of_run(args, man)  # (None, None) unless --replay-record, or a retry of one
+            return _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now)
+    except sim_common.SubmitInFlight as exc:
+        raise SystemExit(f"run {run_id} is already being submitted by another command: {exc}")
+
+
+def _stamped(d: Path, git_info: dict, result: dict) -> dict:
+    stamp_submit_git(d, git_info)
+    return result
+
+
+def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> int:
+    axis = old["matrix"].get("axis", "main") if old else args.axis
+    if args.retry_failed and not old and (run_dir / "run.json").is_file():
         axis = json.loads((run_dir / "run.json").read_text()).get("axis", "main")  # a retry keeps the run's own axis
-    if axis == "mc":
+    mc, by_tag = None, None
+    if replay:
+        variants = [old["variant"]["name"]]
+        by_tag = {u["tag"]: u for u in replay}
+        work = [(variants[0], u["rate_v_per_s"]) for u in replay]
+        if args.retry_failed:
+            work = [(v, r) for v, r in work if needs_retry(run_dir / v / rate_tag(r) / "report.json")]
+    elif axis == "mc":
         if args.variant:
             raise SystemExit("--axis mc runs only the monte_carlo.variant (real-bias-core); drop --variant")
         variants = [man["monte_carlo"]["variant"]]
@@ -294,14 +1150,14 @@ def cmd_run(args) -> int:
         work = list(mc_units(man, mc))
         if args.retry_failed:
             work = [(p, t, o) for p, t, o in work
-                    if not sim_common.report_usable(mc_dir(run_dir, variants[0], p, t) / "report.json")]
+                    if needs_retry(mc_dir(run_dir, variants[0], p, t) / "report.json")]
     else:
         variants = args.variant or [v for v in man["variants"] if not v.endswith(("-postlayout", "-biaspex"))]  # post-layout variants only on explicit --variant
-        mc = None
         work = [(v, r) for v in variants for r, _ in all_rates(man)]
         if args.retry_failed:
-            work = [(v, r) for v, r in work if not sim_common.report_usable(run_dir / v / rate_tag(r) / "report.json")]
-    heads = {v: tb_netlist_head(man["variants"][v], run_dir / ("retry" if args.retry_failed else "."), pdk) for v in variants}
+            work = [(v, r) for v, r in work if needs_retry(run_dir / v / rate_tag(r) / "report.json")]
+    heads = ({} if replay else
+             {v: tb_netlist_head(man["variants"][v], run_dir / ("retry" if args.retry_failed else "."), pdk) for v in variants})
     meta = {
         "run_id": run_id,
         "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -313,6 +1169,10 @@ def cmd_run(args) -> int:
         "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
         "work": [list(item) for item in work],
     }
+    if replay:
+        meta["replay_of"] = old["record_id"]
+        meta["replay"] = replay_meta(old, replay)
+        meta["capacity_wait_s"] = args.wait_for_capacity
     if axis == "mc":
         meta.update({
             "monte_carlo": {"n_per_corner": mc["n_per_corner"], "seed": mc["seed"], "vary": mc["vary"],
@@ -323,18 +1183,29 @@ def cmd_run(args) -> int:
                             "requests": [{"process": p, "temperature_c": t, "seed_offset": o, "seed": mc_request_seed(mc, o)} for p, t, o in mc_units(man, mc)],
                             "request_sizing": mc_effective_prose(man, mc)["request_sizing"]},
         })
-    n_units = (f"{len(work)} requests x N={mc['n_per_corner']} mismatch samples"
-               if axis == "mc" else f"{len(work)} request(s)")
+    n_units = (f"{len(work)} archived deck(s) of {old['record_id']}" if replay else
+               f"{len(work)} requests x N={mc['n_per_corner']} mismatch samples" if axis == "mc" else f"{len(work)} request(s)")
     say(f"run id {run_id}: {n_units}")
-    if axis == "mc":
+    if replay and not args.retry_failed:
+        # bind the run to its predecessor BEFORE either rate is submitted: an interruption after one rate
+        # leaves a run.json whose `replay_of` a retry checks (retry selection reads it)
+        sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
+    if replay:
         results = sim_common.fan_out(
-            lambda u: submit_mc(u, variants[0], heads[variants[0]], mc, man, run_dir, args.wait_for_capacity), work, args.jobs)
+            lambda vr: _stamped(run_dir / vr[0] / rate_tag(vr[1]), git_info,
+                                submit_replay(vr[0], vr[1], by_tag[rate_tag(vr[1])], old["record_id"], run_dir, args.wait_for_capacity)),
+            work, args.jobs)
+    elif axis == "mc":
+        results = sim_common.fan_out(
+            lambda u: _stamped(mc_dir(run_dir, variants[0], u[0], u[1]), git_info,
+                               submit_mc(u, variants[0], heads[variants[0]], mc, man, run_dir, args.wait_for_capacity)), work, args.jobs)
     else:
         results = sim_common.fan_out(
-            lambda vr: submit(vr[0], vr[1], heads[vr[0]], man, run_dir, args.wait_for_capacity, axis), work, args.jobs)
-    meta["submit_results"] = results
+            lambda vr: _stamped(run_dir / vr[0] / rate_tag(vr[1]), git_info,
+                                submit(vr[0], vr[1], heads[vr[0]], man, run_dir, args.wait_for_capacity, axis)), work, args.jobs)
     path = run_dir / ("run.retry.json" if args.retry_failed else "run.json")
-    path.write_text(json.dumps(meta, indent=2) + "\n")
+    meta["submit_results"] = carry_prior_retry_results(path, results) if args.retry_failed else results
+    sim_common._write_atomic(path, json.dumps(meta, indent=2) + "\n")  # old content or all of the new, never truncated
     print(f"raw outputs: {run_dir}")
     return 0
 
@@ -635,16 +1506,28 @@ def mc_reproduction(old: dict, new: dict) -> dict:
                     diff[f] = {"old": a, "new": b}
             if diff:
                 mismatches.append({"corner": f"{nc['process']}/{nc['temperature_c']}C", "sample": ns["sample"], "fields": diff})
+    # Coverage: the loop above only visits samples the successor HAS, so a successor with no samples (every request timed
+    # out) or a missing corner would otherwise compare nothing and still look reproduced.  Every predecessor sample must
+    # be present in the successor for the pattern to count as reproduced.
+    new_keys = {(c["process"], c["temperature_c"], s["sample"]) for c in new["corners"] for s in c["samples"]}
+    old_keys = [(k[0], k[1], i) for k, smp in old_c.items() for i in smp]
+    missing = [k for k in old_keys if k not in new_keys]
+    new_corner_keys = {(c["process"], c["temperature_c"]) for c in new["corners"] if c["samples"]}
+    corners_missing = sorted(f"{p}/{t}C" for (p, t) in old_c if (p, t) not in new_corner_keys)
+    covered = bool(old_keys) and not missing
     out = {
         "against": old["record_id"],
         "tol_v": REPRO_TOL_V,
         "corners_compared": sum(1 for c in new["corners"] if (c["process"], c["temperature_c"]) in old_c),
+        "samples_expected": len(old_keys),
+        "samples_missing": len(missing),
+        "corners_missing": corners_missing,
         "samples_compared": n_cmp,
         "seeds_all_match": seeds_ok,
         "pattern_all_match": pattern_ok,
         "values_all_within_tol": values_ok,
         "max_abs_delta_v": max_delta,
-        "pattern_reproduced": seeds_ok and pattern_ok,
+        "pattern_reproduced": seeds_ok and pattern_ok and covered,
         "mismatch_count": len(mismatches),
         "mismatches": mismatches[:REPRO_MISMATCH_CAP],
     }
@@ -735,12 +1618,32 @@ def analyze_variant(variant: str, run_dir: Path, man: dict, corners_dir: Path) -
         attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
         if attempts:
             rq["failed_earlier_attempts"] = attempts
+            rq["refused_earlier_attempts"] = sim_common.refused_attempt_count(d)
+        # the local digest of the deck this client staged is local evidence: it exists whether or not the fleet ever ran
+        # the job, so a capacity refusal keeps it (None only when no staged file exists)
+        rq["netlist_sha256_submitted"] = sim_common.file_sha256(d / "netlist.spice")
         rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
         if rep is None:
-            rq["outcome"] = why
+            # the cause survives: klt's structured error code and the client's own submission outcome, not only the message
+            rq.update(sim_common.request_failure(d, why))
             requests.append(rq)
             continue
         rq.update(sim_common.fleet_job_fields(rep))
+        # per-job provenance (issue #678): the PDK install of the machine that RAN this job, the
+        # deck it reports against the one submitted, and klt's own library comparison
+        rq["runner_pdk"] = sim_common.runner_pdk(rep)
+        # `environment.netlist_sha256` is the SUBMITTING client's digest of what it staged (`netlist_sha256_scope: staged`);
+        # it is not evidence of what the worker executed.  The worker's own evidence is `remote.runner_netlist_closure`,
+        # and only when `remote.netlist_closure_verified_by == "worker"`: a collector accepts a worker report with no closure.
+        rq["netlist_sha256_client_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
+        rq["netlist_matches_report"] = (rq["netlist_sha256_submitted"] is not None
+                                        and rq["netlist_sha256_submitted"] == rq["netlist_sha256_client_reported"])
+        remote = (rep.get("environment") or {}).get("remote") or {}
+        rq["netlist_closure_verified_by"] = remote.get("netlist_closure_verified_by")
+        rq["runner_netlist_closure_sha256"] = [e.get("sha256") for e in remote.get("runner_netlist_closure") or [] if e.get("sha256")]
+        rq["models_lib_comparison"] = ((rep.get("environment") or {}).get("remote") or {}).get("models_lib_comparison")
+        rq["models_lib_sha256_client"] = (rep.get("environment") or {}).get("models_lib_sha256")
+        rq["models_lib_sha256_runner"] = ((rep.get("environment") or {}).get("remote") or {}).get("runner_models_lib_sha256")
         requests.append(rq)
         for c in rep["corners"]:
             proc, temp = c["process"], c["temperature_c"]
@@ -820,6 +1723,17 @@ def binding(rows: list[dict]) -> dict:
     return out
 
 
+def serialize_record(record: dict, render=None) -> tuple[str, str]:
+    """(`.json` text, `.md` text) of one record, the Markdown rendered from the SERIALIZED record.
+
+    ``sort_keys`` reorders every dict (and ``default=float`` coerces), and ``render_md`` walks some of them in order
+    (``definitions``), so rendering the in-memory dict can differ line-for-line from what a reader re-renders from the
+    ``.json`` twin.  Rendering the round-tripped record makes the two agree by construction.
+    """
+    record_json = json.dumps(record, indent=1, sort_keys=True, default=float) + "\n"
+    return record_json, (render or render_md)(json.loads(record_json))
+
+
 def render_md(rec: dict) -> str:
     man = rec["manifest_excerpt"]
     L = [f"# Record {rec['record_id']}", ""]
@@ -829,6 +1743,14 @@ def render_md(rec: dict) -> str:
     L.append(f"- **Bias treatment**: {rec['variant']['bias_treatment']}")
     duts = ', '.join('`' + (n if '/' in n else 'design/netlist/' + n) + '`' for n in rec['variant']['dut_netlists'])
     L.append(f"- **Netlist provenance**: {rec['variant'].get('provenance') or 'schematic'} (testbench `{rec['variant']['schematic']}`; DUT spliced from {duts})")
+    pre = rec.get("predecessor")
+    if pre:
+        ran = ("ran unchanged" if pre["decks_all_ran_as_archived"] else
+               "were selected for replay but NOT every job ran the archived bytes (worker-verified closure differs)" if pre.get("decks_ran_other_bytes") else
+               f"were selected for replay; execution identity is unverified for {pre['decks_execution_unverified']} of {len(pre['decks'])} job(s)")
+        L.append(f"- **Netlist source**: REPLAY of `{pre['archived_netlist']['snapshot_dir']}` -- the archived decks of `{pre['record_id']}` "
+                 f"{ran}; the live testbench `{pre['archived_netlist']['live_testbench_not_netlisted']}` was NOT netlisted "
+                 "(see Predecessor comparison)")
     L += sim_common.render_pdk_tools_repo_state(rec)
     rg = rec.get("run_git") or {}
     if rg:
@@ -848,12 +1770,13 @@ def render_md(rec: dict) -> str:
         L.append(f"- **{k}**: {v}")
     L.append("")
     L.append("## Fleet submissions")
-    L.append("| rate (V/s) | tstop (ms) | outcome | job id | runner klt | state | submitted at commit | refused earlier attempts |")
+    L.append("| rate (V/s) | tstop (ms) | outcome | job id | runner klt | state | submitted at commit | earlier attempts (refused / not established) |")
     L.append("|---|---|---|---|---|---|---|---|")
     for r in rec["requests"]:
         L.append(f"| {r['rate_v_per_s']:g} | {r['tstop_s'] * 1e3:.4g} | {r.get('outcome')} | {r.get('job_id')} | {r.get('runner_klt_version')} | {r.get('state')} | "
-                 f"{r.get('submit_git') or 'unknown'} | {len(r.get('failed_earlier_attempts', []))} |")
+                 f"{r.get('submit_git') or 'unknown'} | {earlier_attempts_cell(r)} |")
     L.append("")
+    L += render_fleet_pdk(rec)
     prim = man["primary_rate"]
     L.append(f"## Per-corner results (primary rate {prim:g} V/s; all {len(rec['table'])} process x temperature points)")
     L.append("| corner | VPOR-up (V) | VPOR-down (V) | hysteresis (mV) | up edge | down edge | half-rate guard (up/down delta, mV) | status |")
@@ -887,6 +1810,7 @@ def render_md(rec: dict) -> str:
         L.append("## Local single-corner cross-check (`--backend local`)")
         L.append(rec["probe"])
         L.append("")
+    L += render_predecessor(rec)
     L.append("## Absent coverage (stated, not hidden)")
     for a in rec["absent_coverage"]:
         L.append(f"- {a}")
@@ -1048,11 +1972,11 @@ def render_mc_md(rec: dict) -> str:
     L.append("- Seed offsets: " + mc["seed_offsets"])
     L.append("")
     L.append("## Fleet submissions (one request per (process, temperature))")
-    L.append("| request | N | seed (base + offset) | outcome | job id | runner klt | state | submitted at commit | refused earlier attempts |")
+    L.append("| request | N | seed (base + offset) | outcome | job id | runner klt | state | submitted at commit | earlier attempts (refused / not established) |")
     L.append("|---|---|---|---|---|---|---|---|---|")
     for r in rec["requests"]:
         L.append(f"| {r['process']}/{cr.fmt_temp(r['temperature_c'])}C | {mc['n_per_corner']} | {r.get('seed')} ({mc['seed']} + {r.get('seed_offset')}) | {r.get('outcome')} | "
-                 f"{r.get('job_id')} | {r.get('runner_klt_version')} | {r.get('state')} | {r.get('submit_git') or 'unknown'} | {len(r.get('failed_earlier_attempts', []))} |")
+                 f"{r.get('job_id')} | {r.get('runner_klt_version')} | {r.get('state')} | {r.get('submit_git') or 'unknown'} | {earlier_attempts_cell(r)} |")
     L.append("")
     L.append(f"## Per-corner mismatch distributions (N = {mc['n_per_corner']} samples per corner, Bessel (n-1) sigmas)")
     L.append("Hysteresis is per sample (VPOR-up - VPOR-down of ONE realisation). `resolution` is the statistical resolution of that corner's sigma, "
@@ -1160,6 +2084,11 @@ def render_mc_md(rec: dict) -> str:
                  f"{r['tol_v'] * 1e3:.1f} mV tolerance"
                  + (f" (max absolute delta {r['max_abs_delta_v'] * 1e3:.3f} mV)" if r["max_abs_delta_v"] is not None else "")
                  + ". A non-reproduction is stated here, never quietly re-baselined: the predecessor record stands as committed evidence.")
+        if r.get("samples_missing"):
+            L.append("")
+            L.append(f"Incomplete coverage: {r['samples_missing']} of the predecessor's {r['samples_expected']} samples are absent from "
+                     "this record, so the predecessor is not reproduced"
+                     + (f" (corners with no samples: {', '.join(r['corners_missing'])})" if r.get("corners_missing") else "") + ".")
         if r["mismatch_count"]:
             L.append("")
             L.append(f"Mismatching samples ({r['mismatch_count']}"
@@ -1208,6 +2137,48 @@ def mc_runner_pdks(reps) -> list[dict | None]:
     return [sim_common.runner_pdk(rep) for rep in reps]
 
 
+def stage_rate_evidence(d: Path, dest: Path, run_dir: Path) -> None:
+    """Stage one request's evidence for the artifact store: its klt report, or -- when klt returned none (a client timeout,
+    a failure ahead of its report, or a stderr-only refusal that left an EMPTY report.json) -- the submission receipt and klt's stderr, so the record can publish the unknown
+    execution outcome instead of the store refusing an empty manifest."""
+    report = d / "report.json"
+    has_report = report.is_file() and bool(report.read_text().strip())  # the submitter writes an empty report for empty stdout
+    # The superseded submits (`attemptN/`) are the evidence behind `refused_earlier_attempts` / `failed_earlier_attempts`:
+    # stage them whether or not the final attempt returned a report.
+    for ad in sorted(d.glob("attempt*")):
+        if not ad.is_dir():
+            continue
+        for diag in ("report.json", "klt.stderr", "submission.json", "job.json"):
+            f = ad / diag
+            if f.is_file() and f.read_text(errors="replace").strip():
+                (dest / ad.name).mkdir(parents=True, exist_ok=True)
+                (dest / ad.name / diag).write_text(scrub(f.read_text(errors="replace"), run_dir))
+    if has_report:
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "klt-report.json").write_text(scrub(report.read_text(), run_dir))
+        if sim_common.report_usable(report):
+            return
+        # stdout held text that is no klt report (diagnostic prose): the refusal envelope on stderr and the submission
+        # receipt are the evidence, so stage them beside it rather than let the two words stand for the outcome
+    for diag in ("submission.json", "klt.stderr"):
+        if (d / diag).is_file():
+            dest.mkdir(parents=True, exist_ok=True)
+            (dest / diag).write_text(scrub((d / diag).read_text(errors="replace"), run_dir))
+
+
+def stage_mc_requests(units, variant: str, run_dir: Path, snap_dir: Path, corners_dir: Path) -> None:
+    """Stage every MC request's evidence: its deck and request under ``snap_dir``, and under ``corners_dir/mc_<corner>``
+    the klt report when klt returned one -- otherwise (all-timeout, stderr-only refusal) the submission receipt, klt's stderr
+    and every superseded attempt, so a run whose requests all failed can still publish that evidence."""
+    for proc, temp, _ in units:
+        d = mc_dir(run_dir, variant, proc, temp)
+        tag = f"mc_{proc}_{cr.fmt_temp(temp)}c"
+        for name in ("netlist.spice", "request.json"):
+            if (d / name).is_file():
+                shutil.copyfile(d / name, snap_dir / f"{tag}.{name}")
+        stage_rate_evidence(d, corners_dir / tag, run_dir)
+
+
 def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
@@ -1225,12 +2196,8 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(SLUG, record_id)))
     v = man["variants"][variant]
     units = [(p, t, o) for p, t, o in mc_units(man, mc)]
-    submit_git = {}
-    for mf in sorted(run_dir.glob("run*.json"), key=lambda p: p.stat().st_mtime):
-        m = json.loads(mf.read_text())
-        for s in m.get("submit_results", []):
-            if s.get("process") and s.get("status") not in (None, "NO-JSON"):
-                submit_git[f"{s['process']}_{cr.fmt_temp(s['temperature_c'])}c"] = m["git"]["sha"] + (" (DIRTY)" if m["git"].get("dirty") else " (clean)")
+    submit_git = submit_git_by_key(
+        run_dir, lambda s: f"{s['process']}_{cr.fmt_temp(s['temperature_c'])}c" if s.get("process") else None)
     corners, requests, fleet_pdks, graded_reps = [], [], [], []
     for proc, temp, offset in units:
         d = mc_dir(run_dir, variant, proc, temp)
@@ -1241,11 +2208,13 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
         if attempts:
             rq["failed_earlier_attempts"] = attempts
-        rq["submit_git"] = submit_git.get(cid)
+            rq["refused_earlier_attempts"] = sim_common.refused_attempt_count(d)
+        rq["submit_git"] = submit_git_of_dir(d) or submit_git.get(cid)
         rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
         uc = corners_dir / cid
         if rep is None:
-            rq["outcome"] = why
+            rq.update(sim_common.request_failure(d, why))
+            why = rq["outcome"]
             st = {"result": f"NOT-RUN ({why})", "n_samples": 0, "n_valid": 0, "excluded": [], "sigma_resolution": None, "stats": None}
             requests.append(rq)
             corners.append({"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": []})
@@ -1259,8 +2228,7 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         corners.append({"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": samples})
     fleet_pdks = mc_runner_pdks(graded_reps)
     snap_dir.mkdir(parents=True)
-    for proc, temp, _ in units:
-        sim_common.snapshot_request_artifacts(mc_dir(run_dir, variant, proc, temp), f"mc_{proc}_{cr.fmt_temp(temp)}c", snap_dir, corners_dir, run_dir, REPO_ROOT)
+    stage_mc_requests(units, variant, run_dir, snap_dir, corners_dir)
     pdk_d, tools_d = sim_common.record_pdk_tools(
         pdk, pin, meta, [s for c in corners for s in c["samples"]], requests,
         lib_file=f"$PDK_ROOT/{pdk.variant}/{pin['ngspice_lib']} (fleet: models.pdk={pdk.variant}, models.lib={MODEL_LIB})",
@@ -1312,8 +2280,9 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         if not old_path.is_file():
             raise SystemExit(f"--against-record: {old_path} not found")
         record["reproduction"] = mc_reproduction(json.loads(old_path.read_text()), record)
-    (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
-    (rec_dir / f"{record_id}.md").write_text(render_mc_md(record))
+    record_json, markdown = serialize_record(record, render_mc_md)
+    (rec_dir / f"{record_id}.json").write_text(record_json)
+    (rec_dir / f"{record_id}.md").write_text(markdown)
     ok = sum(1 for c in corners if c["stats"]["result"] == "OK")
     repro_txt = ""
     if record.get("reproduction"):
@@ -1326,8 +2295,21 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
 
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
-    man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
+    if not (run_dir / "run.json").is_file():
+        raise SystemExit(f"record: run {args.run_id} has no run.json (nothing to record)")
+    # One stable run state from analysis through provenance and staging: a replay or retry still submitting this run
+    # rewrites run.json and the request directories, so a record read while it works could contradict the reports it
+    # archives.  Take the run lock (the writers' own) for the whole record -- deterministic and MC -- and refuse if held.
+    try:
+        with sim_common.run_lock(run_dir):
+            return _cmd_record_locked(args, run_dir)
+    except sim_common.SubmitInFlight as exc:
+        raise SystemExit(f"record: run {args.run_id} is being submitted or retried by another command: {exc}")
+
+
+def _cmd_record_locked(args, run_dir: Path) -> int:
+    man = sim_common.load_manifest(MANIFEST)
     meta = json.loads((run_dir / "run.json").read_text())
     if meta.get("axis") == "mc":
         return cmd_record_mc(args, man, run_dir, meta)
@@ -1339,6 +2321,17 @@ def cmd_record(args) -> int:
     now = datetime.now(timezone.utc)
     axis = meta.get("axis", "main")
     procs = processes(man, axis)
+    old = units = None
+    replay_of = meta.get("replay_of")
+    if replay_of:
+        if args.supersedes and args.supersedes != replay_of:
+            raise SystemExit(f"--supersedes {args.supersedes}: a replay of {replay_of} supersedes that record and no other")
+        args.supersedes = replay_of
+        old = load_predecessor(replay_of)
+        replay_agrees_with_manifest(old, man)
+        units = replay_units(old)
+        if args.variant and args.variant != [old["variant"]["name"]]:
+            raise SystemExit(f"--variant {args.variant}: the replay of {replay_of} ran {old['variant']['name']} and nothing else")
     ids = []
     for idx, variant in enumerate(args.variant or meta["variants"]):
         stamp = now if idx == 0 else datetime.now(timezone.utc)
@@ -1348,14 +2341,9 @@ def cmd_record(args) -> int:
         sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(SLUG, record_id)))
         res = analyze_variant(variant, run_dir, man, corners_dir)
         # per-request submit commit: a retried request ran at the retry's (clean) commit, not run.json's
-        submit_git = {}
-        for mf in sorted(run_dir.glob("run*.json"), key=lambda p: p.stat().st_mtime):
-            m = json.loads(mf.read_text())
-            for s in m.get("submit_results", []):
-                if s.get("variant") == variant and s.get("status") not in (None, "NO-JSON"):
-                    submit_git[s["tag"]] = m["git"]["sha"] + (" (DIRTY)" if m["git"].get("dirty") else " (clean)")
+        submit_git = submit_git_by_key(run_dir, lambda s: s["tag"] if s.get("variant") == variant else None)
         for rq in res["requests"]:
-            rq["submit_git"] = submit_git.get(rq["tag"])
+            rq["submit_git"] = submit_git_of_dir(run_dir / variant / rq["tag"]) or submit_git.get(rq["tag"])
         table = point_table(man, res["points"], procs)
         b = binding(table)
         margin = None
@@ -1375,9 +2363,7 @@ def cmd_record(args) -> int:
             if (d / "netlist.spice").is_file():
                 shutil.copyfile(d / "netlist.spice", snap_dir / f"{variant}_{rate_tag(rate)}.spice")
                 shutil.copyfile(d / "request.json", snap_dir / f"{variant}_{rate_tag(rate)}.request.json")
-            if (d / "report.json").is_file():
-                (corners_dir / rate_tag(rate)).mkdir(parents=True, exist_ok=True)
-                (corners_dir / rate_tag(rate) / "klt-report.json").write_text(scrub((d / "report.json").read_text(), run_dir))
+            stage_rate_evidence(d, corners_dir / rate_tag(rate), run_dir)
         probe_text = ""
         if args.probe_note_file:
             probe_text = Path(args.probe_note_file).read_text().strip()
@@ -1389,8 +2375,11 @@ def cmd_record(args) -> int:
             lib_file=f"$PDK_ROOT/{pdk.variant}/{pin['ngspice_lib']} (fleet: models.pdk={pdk.variant}, models.lib={MODEL_LIB})",
             xschem_note=None,
         )
+        # the fleet half of the `pdk` block (issue #678): what the machines that RAN the jobs
+        # reported, reduced with the one shared producer -- a request that never reached the
+        # fleet carries None and is not a job
+        pdk_d |= sim_common.fleet_pdk_fields([q.get("runner_pdk") for q in res["requests"]], pin)
         v = man["variants"][variant]
-        art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir)
         record = {
             "record_id": record_id,
             "timestamp": stamp.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1415,17 +2404,40 @@ def cmd_record(args) -> int:
             "absent_coverage": [c for c in man["absent_coverage"] if not (variant.endswith(("-postlayout", "-biaspex")) and c.startswith("Post-layout parasitics are not included"))]
             + (["Post-layout scope: only por_comparator is extracted (lumped RC star per net, vertical-overlap coupling only, no lateral coupling, no distributed RC); the MOS models are rewritten 01v8 -> g5v0d10v5 because the layout lacks the hvi marker; bias_core and the testbench stimulus are schematic-level."] if variant.endswith("-postlayout") else [])
             + (["Post-layout scope: only bias_core is extracted (lumped RC star per net, vertical-overlap coupling only, no lateral coupling, no distributed RC; the ~5.9 mm of res_xhigh_po bodies are the drawn-geometry model cards, so their own distributed capacitance is not extracted beyond the per-net lumped cap); the MOS models are rewritten 01v8 -> g5v0d10v5 because the layout lacks the hvi marker; por_comparator and the testbench stimulus are schematic-level."] if variant.endswith("-biaspex") else []),
-            "links": {
-                "testbench": "sim/" + SLUG + "/" + v["schematic"], "manifest": f"sim/{SLUG}/experiment.json", "driver": f"sim/{SLUG}/run_thresholds_campaign.py",
-                "extractor": f"sim/{SLUG}/threshold_extractor.py", "netlist_snapshots": f"sim/{SLUG}/netlist-snapshots/{record_id}/",
-                "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)), "artifact_summary": str(art_summary.relative_to(REPO_ROOT)), "json": f"sim/{SLUG}/records/{record_id}.json", "record": f"sim/{SLUG}/records/{record_id}.md",
-            },
         }
+        if old:
+            submitted = {}
+            for u in units:
+                path = run_dir / variant / u["tag"] / "request.json"
+                submitted[u["tag"]] = json.loads(path.read_text()) if path.is_file() else {}
+            record["predecessor"] = predecessor_comparison(
+                old, record, units, submitted, predecessor_reports(old), pin, man["grading"]["rate_guard_tolerance_v"])
+        record["links"] = {
+            "testbench": "sim/" + SLUG + "/" + v["schematic"], "manifest": f"sim/{SLUG}/experiment.json", "driver": f"sim/{SLUG}/run_thresholds_campaign.py",
+            "extractor": f"sim/{SLUG}/threshold_extractor.py", "netlist_snapshots": f"sim/{SLUG}/netlist-snapshots/{record_id}/",
+            "artifact_manifest": str(evidence_store.manifest_path(SLUG, record_id).relative_to(REPO_ROOT)),
+            "artifact_summary": str(evidence_store.summary_path(SLUG, record_id).relative_to(REPO_ROOT)),
+            "json": f"sim/{SLUG}/records/{record_id}.json", "record": f"sim/{SLUG}/records/{record_id}.md",
+        }
+        if old:
+            record["links"]["archived_netlist"] = record["predecessor"]["archived_netlist"]["snapshot_dir"]
+        record_json, markdown = serialize_record(record)  # rendered before anything is stored: a failure here leaves no manifest behind
+        evidence_store.store_or_exit(SLUG, record_id, corners_dir)
         rec_dir.mkdir(parents=True, exist_ok=True)
-        (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
-        (rec_dir / f"{record_id}.md").write_text(render_md(record))
+        (rec_dir / f"{record_id}.json").write_text(record_json)
+        (rec_dir / f"{record_id}.md").write_text(markdown)
         ids.append(record_id)
-        print(f"record {variant}: {record_id}  ({b['n_ok']}/{b['n_total']} corners with a clean result)")
+        replay_txt = ""
+        if old:
+            pc = record["predecessor"]
+            replay_txt = (f"  [replay of {old['record_id']}: decks ran as archived {pc['decks_all_ran_as_archived']} "
+                          f"(execution verified {pc['decks_execution_verified']}), "
+                          f"fleet {pc['provenance']['open_pdks']['successor_fleet_verdict']}, "
+                          f"{len(pc['status_changes'])} status change(s), {len(pc['corners_beyond_rate_guard_tolerance'])} point(s) beyond the {pc['rate_guard_tolerance_v'] * 1e3:g} mV reference "
+                          f"({pc['comparison_coverage']['compared']} of {pc['comparison_coverage']['expected']} points compared on all three metrics; per metric "
+                          + ", ".join(f"{k} {v}" for k, v in (pc['comparison_coverage'].get('per_metric_compared') or {}).items()) + ""
+                          + ("" if pc['comparison_coverage']['compared'] == pc['comparison_coverage']['expected'] else "; TOLERANCE NOT FULLY ASSESSED") + ")]")
+        print(f"record {variant}: {record_id}  ({b['n_ok']}/{b['n_total']} corners with a clean result){replay_txt}")
     return 0
 
 
@@ -1445,6 +2457,10 @@ def main(argv: list[str]) -> int:
     r.add_argument("--jobs", type=int, default=2, help="concurrent fleet submissions (max 2)")
     r.add_argument("--run-id")
     r.add_argument("--retry-failed", action="store_true")
+    r.add_argument("--replay-record", metavar="RECORD-ID",
+                   help="re-run a committed deterministic record's OWN archived decks (netlist-snapshots/<record-id>/) instead of netlisting the "
+                        "live tree, so the successor holds the circuit while the PDK pin changes (issue #678); pair with "
+                        "`record --supersedes <record-id>`. Takes none of --axis / --variant / --mc-process / --mc-seed")
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--allow-dirty", action="store_true", help="debugging only; such a run must not be recorded")
     p = sub.add_parser("probe")

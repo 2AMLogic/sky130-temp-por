@@ -92,8 +92,11 @@ current.
 | `experiment.json` | manifest: both classes, PVT axes, stimulus, grids, injection disclosure, grading |
 | `testbench/tb_temp_por_glitch.sch` | assembled-DUT testbench (BVDD + BGINJ from `.param`s) |
 | `glitch_checker.py` | pure-stdlib grader for both classes + synthetic cases (reuses `brownout_checker` primitives) |
-| `run_glitch_campaign.py` | `plan` / `run` / `probe` / `record` / `selftest` |
+| `run_glitch_campaign.py` | `plan` / `run` / `collect` / `probe` / `record` / `selftest`; `run --netlist-snapshot` is the like-for-like re-run of a superseded class record |
 | `selftest/test_glitch.py`, `selftest/*.wave.json.gz` | unit tests and committed synthetic fixtures |
+| `compare_records.py` | predecessor-to-successor mapping of two records of one class: verdict changes and old/new measured values per point |
+| `run_glitch_solver.py` | `plan` / `run` / `collect` / `record`: the numerical-setting (solver) disposition of a record pair's verdict moves, each moved point's own archived deck re-submitted under the default solver and under variants that differ in the deck's `.options` line only (issue #698) |
+| `selftest/test_glitch_solver.py` | unit tests of the solver-disposition driver (no simulation) |
 | `records/`, `corners/`, `netlist-snapshots/` | append-only evidence (one record per class) |
 
 ## Cold start
@@ -107,8 +110,39 @@ python3 sim/glitch-top/run_glitch_campaign.py probe --tag vdd_control --tstop 9e
 KLT_SIM_BACKEND=batch python3 sim/glitch-top/run_glitch_campaign.py run --run-id <id>
 python3 sim/glitch-top/run_glitch_campaign.py run --run-id <id> --retry-failed --wait-for-capacity 600
 python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id>    # writes both class records
+python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id> --only-class <class> --supersedes <that class's predecessor record>   # one class's successor record
 python3 sim/glitch-top/run_glitch_campaign.py selftest
 ```
+
+A blocking `run` submits two requests at a time and waits for each (about 5-30 min per
+request on the fleet). `run --submit-only` instead launches every selected request and
+returns at once, so the requests run on the fleet in parallel and outlive the session that
+launched them; `collect --run-id <id>` then attaches to each launched job (`klt sim
+--attach`, which never launches anything) and writes its report before `record`. A retry
+launches again only the requests that hold no report and no uncollected launch receipt: a
+request launched but not collected yet is kept for `collect`, never launched twice.
+
+### Like-for-like re-run of a superseded record
+
+```bash
+python3 sim/glitch-top/run_glitch_campaign.py run --netlist-snapshot <old-class-record-id> --submit-only --wait-for-capacity 600
+python3 sim/glitch-top/run_glitch_campaign.py collect --run-id <id>
+python3 sim/glitch-top/run_glitch_campaign.py record --run-id <id> --supersedes <old-class-record-id>
+```
+
+`run --netlist-snapshot <record-id>` re-qualifies one class under a new PDK pin without
+mixing in a circuit change: every declared request of that record's class is submitted on
+the netlist the superseded record itself archived under
+`netlist-snapshots/<record-id>/<request>.netlist.spice`, and the live testbench and
+`design/netlist/temp_por_top.spice` are not netlisted. The predecessor's record, its
+snapshots and their requests are read from `HEAD` (never the index or the working copy,
+which must still equal that commit); the predecessor's own record must show it submitted
+exactly those bytes and had the fleet report them back; and the request built from today's
+`experiment.json` must equal the one it ran, apart from the two transport guards
+(`batch.capacity_wait_s`, `options.timeout_s`) -- otherwise nothing is submitted. A retry
+cannot change a run's netlist source, `record` refuses a like-for-like run recorded under
+any other `--supersedes` or as the class that was not run, and the record's **Netlist
+source** line states how many submitted netlists are byte-identical to the archived ones.
 
 The grid goes to the Spot fleet as `klt sim` requests; never hand-launch `ngspice -b`
 loops. A refused/failed submit is recorded and its points stay `NOT_COVERED`; there
@@ -148,3 +182,104 @@ All 18 declared requests / 810 points were submitted to the Spot fleet and grade
 * The 5 class-B FAILs and the class-A UNRESOLVED cells are per-point in the records; no
   numeric envelope is claimed.
 
+## Like-for-like re-qualification under open_pdks `f6eeac7` (records `20261220-003725-7dd3d970-por_raw_inject`, `20261220-010140-be5276e9-vdd_level`)
+
+Both October class records were re-run by `run --netlist-snapshot` on the decks they themselves
+committed, so the circuit revision is theirs (`design/netlist` at `25e2978`, before the #455
+`bias_core` OK-detector resize) and the live design was not simulated. Each successor: 9 requests
+/ 405 points, 9 fleet jobs, every runner stamp `open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`
+(`fleet_matches_pin: match`, `stamp_scope: executed`), 9 of 9 submitted netlists byte-identical to
+the archived ones, 9 of 9 requests equal to the archived ones apart from the capacity wait.
+
+| Class | Record | PASS | FAIL | ERROR | NONPHYSICAL | UNRESOLVED |
+|---|---|---|---|---|---|---|
+| `por_raw_inject` | predecessor `20261012-113515-25e2978-por_raw_inject` | 152 | 0 | 0 | 172 | 81 |
+| | successor `20261220-003725-7dd3d970-por_raw_inject` | 153 | 0 | 0 | 171 | 81 |
+| `vdd_level` | predecessor `20261012-113515-25e2978-vdd_level` | 67 | 5 | 45 | 288 | 0 |
+| | successor `20261220-010140-be5276e9-vdd_level` | 65 | 5 | 0 | 335 | 0 |
+
+* On the points PASS in both records of a class (130 class A, 57 class B) the graded
+  measurements agree: stimulus dwell and POR_RAW minimum within 0.41 % and 3 uV (A), VDD
+  dwell and minimum identical (B), baseline delivered bias within 2e-9 uA, release before t0
+  within 0.09 %, release after t0 within 0.04 % (A; one class-B point, `vdd_slew_v1.2_h0.0002_s20000`
+  `ss_-40c_2.97v`, moves 9.24 to 10.76 ms).
+* Verdicts move only between PASS, NONPHYSICAL and UNRESOLVED except one class-B point:
+  class A 22 PASS to NONPHYSICAL, 23 NONPHYSICAL to PASS, 3 NONPHYSICAL to UNRESOLVED, 3
+  UNRESOLVED to NONPHYSICAL; class B 9 PASS to NONPHYSICAL, 7 NONPHYSICAL to PASS, 1 PASS to FAIL
+  (`vdd_cube_v2_h2em05_s50000` `sf_-40c_3.30v`, `reassert_after_recovery`), 1 FAIL to PASS
+  (`vdd_slew_v1.2_h0.0002_s20000` `ff_-40c_2.97v`), and the 45 points the predecessor lost to the
+  fleet's whole-job ceiling are graded NONPHYSICAL. Every NONPHYSICAL point carries the default-deck
+  solver-landing signature (supply current reversed, a node outside the rails band); the moved sets
+  are per-point in the records and the `compare_records.py` mapping, with no immunity claim.
+* `vdd_slew_v1.2_h0.0002_s200000` ran to completion this time (555 s on the fleet) with the
+  predecessor's own `options.timeout_s` 7200, which klt flags as above the fleet's 3600 s job
+  ceiling.
+* The checker self-test successor `20261219-190111-c1be0003-checker-selftest` supersedes
+  `20261011-182542-8895cf0-checker-selftest`: the same 29 synthetic cases (no simulation) give the
+  same verdicts and failure codes after the checker's grading blocks were shared with
+  `brownout_checker`.
+
+
+## Disposition of the verdict moves (issue #698; records `20261220-085751-8c67d6ec-*-solver-disposition`)
+
+The question the re-qualification above left open: of the points whose verdict moved between the October
+predecessor records and their `f6eeac7` successors -- 22 class-A and 9 class-B PASS to NONPHYSICAL, and the
+45 class-B corners of `vdd_slew_v1.2_h0.0002_s200000` that went ERROR to NONPHYSICAL -- is the non-physical
+landing a solver artifact or the circuit? `run_glitch_solver.py` answers it from live fleet runs only: each
+moved point's own committed deck (the successor's archived netlist, sha256-identical to the predecessor's) was
+re-submitted unchanged under the default solver (the control) and under two numerical variants that differ from
+that deck in its single `.options` line -- `klu` (the linear solver) and `trap` (the integration method) -- and
+every returned waveform graded with the unchanged checker. 11 request tags x 3 settings = 33 fleet jobs of 45
+corners each, every runner stamped `open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (klt 0.10.0 runner,
+ngspice-47); stimulus, circuit, corner matrix, `tstop`/`tmax` and every grading definition held fixed.
+`reltol2e-4-klu` is declared but was not submitted (48x the default runtime on the driver's local probe; the
+`sim/brownout-top` #153 pilots at that tolerance hit the fleet's 3600 s job ceiling), so a tightened-tolerance
+re-run of the points left unresolved here is a follow-up. No measurement definition in `experiment.json` changed.
+
+| Class | Record | moved points | SOLVER-ARTIFACT | PHYSICAL-LANDING-DISAGREES | NONPHYSICAL-IN-EVERY-RUN | control / `klu` / `trap` PASS-NONPHYSICAL over all 45-corner units |
+|---|---|---|---:|---:|---:|---|
+| `por_raw_inject` | `20261220-085751-8c67d6ec-por_raw_inject-solver-disposition` | 22 | 20 | 0 | 2 | 153-117 / 202-68 / 7-262 |
+| `vdd_level` | `20261220-085751-8c67d6ec-vdd_level-solver-disposition` | 54 (9 + 45) | 3 | 2 | 49 | 65-155 / 84-133 / 20-204 |
+
+* **The control reproduces the move.** Under the default solver all 76 points re-land NONPHYSICAL today
+  (`klt` job ids, per-point settled supply-current sign and saved-node rail checks are in each record's
+  disposition table), so each move is stable run-to-run on the pinned execution path, not run-to-run noise.
+* **Class A: solver artifact at 20 of 22 points.** KLU alone -- a linear-solver change only -- lands them
+  physical and PASSing within the agreement bands of the predecessor's PASS reading, while the control and
+  `trap` land them non-physical. The 2 others (`por_raw_cube_r1000_w0.0002_e2em05` `fs_27c_3.30v`,
+  `por_raw_cube_r1000_w2em05_e2em05` `sf_-40c_3.63v`) are non-physical under all three settings and stay
+  unresolved.
+* **Class B: 3 solver artifacts, 2 disagreeing physical landings, 49 non-physical under every setting.**
+  The 45 formerly-ERROR corners of `vdd_slew_v1.2_h0.0002_s200000` are non-physical under `default`, `klu`
+  and `trap` alike: the October outcome there was ERROR with no physicality result, so
+  what the October runs would have landed is unknown; today's landing is non-physical and its cause is unresolved. Two points land physical and PASS under `klu` but read differently
+  from the predecessor (`vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v`: no release after t0 where the predecessor
+  read 8.537 ms; `vdd_slew_v1.2_h0.0002_s20000` `sf_125c_3.63v`: release before t0 2.147 ms against 2.176 ms).
+* **`trap` is reported, not interpreted**: trapezoidal integration at the default `reltol` lands non-physical on
+  nearly every corner of both classes and does not discriminate.
+* One unit returned klt status `error`: `por_raw_edge_r1000_w0.0002_e0.0002` under `klu`, whose corner
+  `ss_-40c_2.97v` aborted with `timestep_too_small` at 12.64 ms (node `xdut.ibias`); its other 44 corners are graded.
+
+**The two named class-B points**, each run on the byte-identical historical successor deck
+(`20261220-051314-4f257961-vdd_level-deckrepeat-698`, an independent repeat through `run --netlist-snapshot`), on
+a deck netlisted from the current design including the #455 OK-detector resize
+(`20261220-051959-7c13b5bc-vdd_level-current-design-698`), and under each sweep setting (rows and fleet job ids
+in the `vdd_level` record's "two named class-B points" table):
+
+| point | saved reading | historical deck, default solver (3 fleet jobs: saved successor, repeat, sweep control) | historical deck, `klu` | current design, default solver | call |
+|---|---|---|---|---|---|
+| `vdd_cube_v2_h2em05_s50000` `sf_-40c_3.30v` | FAIL `reassert_after_recovery`, RESETn asserts 0.92 us after VDD recovered (8.0707 ms) | reproduces every time, to the digit | PASS, no assertion | PASS, no assertion | reproduces on the historical deck under the default solver; in the runs observed it did not appear on the current-design deck at this corner (a single corner and setting: **not shown to be a numerical artifact in general, nor ruled out elsewhere**) |
+| `vdd_slew_v1.2_h0.0002_s20000` `ss_-40c_2.97v` | release after t0 9.235 ms (predecessor) -> 10.762 ms (successor) | 10.762 ms every time, to the digit | NONPHYSICAL (asserts at 8.0028 ms, never releases; inconclusive) | NONPHYSICAL (two assertions); first release after t0 8.361181 ms, -0.874027 ms from the predecessor and -2.400847 ms from the successor, as measured; inconclusive | the successor value reproduces on the historical deck under the default solver; the predecessor's 9.235 ms is recovered by no run observed, and the two non-physical landings (`klu`, current design) are inconclusive rather than negative |
+
+A SOLVER-ARTIFACT call says a physical, agreeing landing exists at the point today and names every setting
+that landed it non-physical; it does not predict which landing a later default-deck run takes, and no behavioural
+verdict, immunity claim or coverage is added to the class records. The shared report and signoff-manifest
+reconciliation is left to #683.
+
+```bash
+python3 sim/glitch-top/run_glitch_solver.py plan                    # the moved points and the declared units
+python3 sim/glitch-top/run_glitch_solver.py run --variant default --variant klu --variant trap --jobs 2
+python3 sim/glitch-top/run_glitch_solver.py collect --run-id <id> --jobs 2
+python3 sim/glitch-top/run_glitch_solver.py record --run-id <id> --notes-file <notes> \
+    --named-record "<label>=<class-B campaign record>"            # one record per class; appends, never overwrites
+```

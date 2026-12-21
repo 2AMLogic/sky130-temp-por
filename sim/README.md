@@ -152,6 +152,7 @@ number, limit and verdict, for tooling):
 | Experiment | slug + title from the manifest |
 | Claim | which spec parameter/line this substantiates — `spec/target-spec.md` holds only DR-003's two ratified rows and no complete ratified table exists yet (`spec/porting-plan.md` §4 item 4), so every current record is harness bring-up / pre-spec evidence, stated as such in its own claim text |
 | Netlist provenance | `schematic` (`design/…`, `sim/…/testbench/…`) — `extracted` (post-layout) is not used yet, no layout exists in this repo |
+| DUT source | which bytes of the DUT export ran: the working tree's, or one committed revision read with `git show` (`sim/iq-top` `--dut-revision`, sha256 recorded) so a successor holds the circuit while the PDK pin changes (the tool versions can change too; a record states which, never "only the PDK") against the record it supersedes; such a record's `predecessor_deck_comparison` states whether each saved deck's DUT section is byte-identical to that record's committed deck |
 | PDK | variant + open_pdks commit actually used, whether it matches `sim/pdk.json`, and the model library path. On a fleet record the `pdk` block also carries `fleet_pdk` (the SET of open_pdks stamps the *runners* reported), `fleet_pdk_jobs`/`fleet_pdk_reporting` (its coverage) and `fleet_matches_pin` — a three-state `match`/`mismatch`/`not-reported` verdict of those stamps against the pin. `not-reported` is **not** a mismatch: it means no runner named a commit, so there was nothing to compare. An equal commit identifies the open_pdks build only; it is not proof the runner's model library is byte-identical to the host's, and `environment.models_lib_sha256` is client-scope, so it is not fleet-side evidence. |
 | Tools | ngspice / xschem / OS / python versions used |
 | Repo state | short sha, branch, and whether the working tree was dirty at run time |
@@ -189,6 +190,67 @@ record, snapshot and corner evidence, and point at the old one via
 **Supersedes**. Never overwrite, delete or relocate the old files. Live
 testbenches, campaign drivers, `experiment.json` and READMEs are not evidence
 and remain editable.
+
+**Re-running a superseded record whose circuit has since changed.** A
+like-for-like comparison has to change one thing, so
+`corner-run.py --netlist-snapshot sim/<experiment>/netlist-snapshots/<record-id>.spice`
+runs that record's own frozen netlist instead of netlisting the live
+testbench (whose DUT may now be a later circuit revision). Only a committed
+`netlist-snapshots/*.spice` file is accepted. The new record's
+`Netlist provenance` names the archived snapshot, a `Netlist source` line
+names it again together with the live testbench that was *not* netlisted,
+and the `.json` twin carries both under `experiment.archived_netlist`
+(`snapshot`, `live_testbench_not_netlisted`); `links.archived_netlist` points
+at the same file. Combine it with `--supersedes <that record-id>`.
+
+**A campaign record whose decks live per request.** `corner-run.py`'s
+snapshot is one deck; a fleet campaign such as `sim/por-comparator-thresholds`
+commits one deck and request per sweep rate under
+`netlist-snapshots/<record-id>/`. Its driver's `run --replay-record <id>`
+re-submits those archived decks instead of netlisting the live tree, and
+`record --supersedes <id>` writes a `predecessor` block (the archived deck's sha256
+against each worker's own verified netlist closure -- unverified, not assumed, when
+the worker returns none -- request equivalence, what held, what
+changed, per-corner old / new / delta) that the Markdown renders as a
+Predecessor comparison -- the same one-thing-changes rule, at campaign scope
+(issue #678).
+
+**The supply-ramp campaign replays the same way** (one deck per ramp rate, so
+the flag names the record, not a file). `sim/supply-ramp-top/run_ramp_campaign.py
+run --netlist-snapshot <record-id>` resubmits that committed record's own
+`netlist-snapshots/<record-id>/<variant>_<rate>.spice` decks byte-for-byte instead of
+netlisting the live testbench and splicing the live DUT export; without `--variant` it
+replays exactly the variant(s) that record ran. Every deck and request is read from
+HEAD, the predecessor's record must name that snapshot directory and variant, and each
+frozen request must equal what the live manifest builds minus `batch.capacity_wait_s`
+-- a drifted manifest refuses the replay rather than silently re-grading. `record`
+then refuses to be written without `--supersedes <record-id>`. The record's
+`experiment.archived_netlist` names the snapshot, and `archived_netlist_replay`
+carries each deck's sha256, whether the submitted deck matched it, the XMN1 line
+actually run and that deck's diff against a live build today (so a reader sees the
+circuit revision difference the PDK comparison is made against).
+`run_reassert_diagnosis.py run --netlist-snapshot <record-id>` splices each case's
+diagnostic additions into the source campaign's frozen deck the same way; its source
+record is `experiment.json`'s `reassert_diagnosis.source_record`. Every diagnosis
+request also carries `options.waveform_vectors` = its deck's own `.save` set (taken
+only when that set covers every vector the grading reads; otherwise the waveform is
+exported whole, as before): klt's default `save all` makes an unfiltered diagnosis
+waveform hold every node of the flattened design, which is how two cases of
+`20261220-133952-d81c4953-reassert-diagnosis` ran to 3.5 GB and 2.0 GB and came back
+ungraded. The saved set, the simulation and the measurements are untouched. A rerun of
+only such cases (`run --only CASE ...`) is recorded with `record --reuse <record-id>`,
+as in the solver sweep: the committed record's other cases are reused verbatim (a
+`reuse` block, a `graded by` matrix column, `reused_*` links), and the recorder refuses
+unless the re-graded decks hash as that record's and the requests differ from its
+archived ones only in the waveform export.
+
+`run_accuracy_mc.py` builds one deck per term instead of netlisting one testbench,
+so it carries the same switch in its own layout: `run --netlist-snapshot
+<record-id>` ships that record's committed decks, and `record --supersedes
+<record-id>` / `compare --supersedes <record-id>` verify the run directory
+against those bytes before writing. The record carries `archived_netlist`
+(`snapshot`, `snapshot_record`, `decks_verified`) and a `Netlist source` line;
+see `sim/temp-core-accuracy-mc/README.md`.
 
 ### Re-rendering a record from its twin
 
@@ -327,7 +389,7 @@ fetch needed to fix it.
 | `sim/bias-core-op-branch/` | bespoke `run_op_branch.py` | Issue #19: diagnoses the two `.op` FAILs in `bias-core-smoke`'s first record. Sweeps the supply in 10 mV steps at `tt`/27 °C under four *numerical* variants of the same circuit (KLU vs. sparse solver, gmin vs. source stepping, `.nodeset` seed) and checks each off-branch point for **physicality** (supply-current sign, internal-node magnitude). Verdict: solver artifact, not a second stable state. |
 | `sim/temp-core-startup/` | `sim/bin/corner-run.py` + `experiment.json` | Issue #22: `temp_core` (co-instantiated with `bias_core`, sharing `IBIAS` per DR-010) reaches its intended branch (`PTAT`/`CTAT` tracking `design/temp_core.md`'s own spot-check shape, positive supply current, loop nodes `NA`/`NB` inside the rails) from a **physical 0 V cold start**, `EN` tied high through the whole ramp, at the full 45-point PVT matrix. Replaces `design/temp_core.md`'s own retired cold-`.op` spot check, same class of fix as `bias-core-startup`. 42/45 PASS; 3 FAILs show the same non-physical (solver-artifact) signature `bias-core-op-branch` diagnosed for `bias_core` — see the record and `design/temp_core.md`. Not a spec claim. |
 | `sim/temp-core-startup-en-delayed/` | `sim/bin/corner-run.py` + `experiment.json` | Issue #22: same testbench and method as `temp-core-startup`, but `EN` is held low until well after the supply has ramped and settled, then released — the DR-002 startup ordering `temp_core` will actually see once `temp_por_top` drives it from `RESETn`. 42/45 PASS (a different 3-corner FAILing set, same non-physical signature). Not a spec claim. |
-| `sim/temp-core-startup-solver/` | bespoke `run_solver_sweep.py` (`klt sim` batch fleet) | Issue #86: solver / ramp-rate discrimination of the six `temp-core-startup*` FAILs. Full 45-point PVT matrix per (EN scenario, variant) over `trtol`, `reltol` and supply ramp time, graded with the unchanged `temp-core-startup*` windows plus the rule-4 physicality guards. Current record `20261010-200708-47b96e5` (supersedes `20261010-100955-292949a`): the six points did not re-land in any variant run — including the EN-high `base` deck control, which resolves the first sweep's deck-difference caveat; other points failed with the same non-physical signature, failing sets move with the setting, physical-branch landings agree to ~1e-9 V, no real failure found. 6 of 10 combos ran this run (EN-high complete; the four EN-delayed variants refused by the fleet over a ~4.5 h retry window — EN-delayed ramp coverage lives in the superseded record). Not a spec claim. |
+| `sim/temp-core-startup-solver/` | bespoke `run_solver_sweep.py` (`klt sim` batch fleet) | Issue #86: solver / ramp-rate discrimination of the six `temp-core-startup*` FAILs. Full 45-point PVT matrix per (EN scenario, variant) over `trtol`, `reltol` and supply ramp time, graded with the unchanged `temp-core-startup*` windows plus the rule-4 physicality guards. Current record `20261010-200708-47b96e5` (supersedes `20261010-100955-292949a`): the six points did not re-land in any variant run — including the EN-high `base` deck control, which resolves the first sweep's deck-difference caveat; other points failed with the same non-physical signature, failing sets move with the setting, physical-branch landings agree to ~1e-9 V, no real failure found. 6 of 10 combos ran this run (EN-high complete; the four EN-delayed variants refused by the fleet over a ~4.5 h retry window — EN-delayed ramp coverage lives in the superseded record). For an evidence re-qualification, `run --dut-snapshot <record-id>` takes every DUT subcircuit byte-for-byte from a prior record's frozen netlist snapshot, so the circuit is the predecessor's across a PDK re-pin (the record's Netlist provenance line says so and how the committed export differs), and `compare_records.py` states a predecessor-to-successor comparison from committed evidence only. Re-qualified under open_pdks `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` on that historical DUT by `20261219-205806-3d78c75b` (supersedes `20261010-100955-292949a`) and `20261219-210546-3d78c75b` (supersedes `20261010-200708-47b96e5`), 9 of 10 combos; completed to 10 of 10 by `20261220-061605-7aca1f60` (supersedes `20261219-205806-3d78c75b`) and `20261220-062236-7aca1f60` (supersedes `20261219-210546-3d78c75b`): the EN-delayed `trtol7` combo ran (1/45 PASS, one corner `nonconverged` -- ngspice `timestep_too_small`), and the 13 EN-delayed `reltol2e-4` corners whose full rawfile was too large to convert were graded from a bounded waveform artifact (`run --waveform-vectors`: `options.waveform_vectors` bounds what is exported, not what is solved; the other 32 grades reproduce the earlier job exactly). The eight combos a gap-closing run does not collect are taken from the superseded record's `.json` twin by `record --reuse`, each grade marked `reused_from`. Under the EN-delayed scenario the tightened-tolerance variants chatter (1e5--7e5 rows, loop nodes reversing tens of thousands of times after the EN release); 28 of those failures never settle with in-range nodes and a positive supply current, so they fail the unchanged settling windows without the non-physical signature and are left as needs-a-look. The one ungraded corner, `en-delayed__trtol7 / ff_-40c_2.97v`, was re-run alone on the fleet with `run --corner` (the deck, solver settings and grading unchanged) and recorded inside its combo by `record --reuse`, its other 44 grades kept and marked `reused_from` (`20261220-105549-45a02052`, supersedes `20261220-061605-7aca1f60`; `20261220-105553-45a02052`, supersedes `20261220-062236-7aca1f60`): the engine abort reproduced bit-for-bit (a byte-identical 435 686-row waveform, `timestep_too_small` at 5.5946 ms on `ben#branch`), so the corner stays `nonconverged` and its record carries the engine diagnostic and the waveform's end state. Correction to both successors' fleet-jobs line (append-only records left as published): it lists 10 jobs, but 11 contributed -- `klt-sim-99cad360a7b0` supplied 44 of the 45 `en-delayed__trtol7` grades (inherited via `reused_from`) and the retry job `klt-sim-ff1a3a02f8e4` supplied the other one. Operator ruling `d21-f20` (2026-12-21) accepts 449 of the 450 corner grades with that corner recorded as ungraded (unknown), never as a pass; the disposition sits at the head of both chains, written by `record_ruling_disposition.py` from committed evidence only (`20261221-040935-0e9f2ebe-ruling-disposition`, supersedes `20261220-105549-45a02052`; `20261221-040936-0e9f2ebe-ruling-disposition`, supersedes `20261220-105553-45a02052`): nothing ran, every grade, its `reused_from` and the six issue-point verdicts are carried forward unchanged, `acceptance` stays `partial`, and `compare_records.py` states each pair like-for-like with no grade change. Not a spec claim. |
 | `sim/pnp-mismatch/` | bespoke `run_pnp_mismatch.py` | Confirms both `MC_MM_SWITCH=1` (local mismatch) and `MC_PR_SWITCH=1` (global process Monte Carlo) produce non-degenerate samples against this repo's own PNP topology — a single `sky130_fd_pr__pnp_05v5_W3p40L3p40` vs. the real 1-vs-8-parallel array `bias_core`/`temp_core` actually use (not sky130-bandgap's small/large device-size pair, which this design does not have). |
 | `sim/temp-core-accuracy-mc/` | bespoke `run_accuracy_mc.py` (`klt sim` batch fleet, `monte_carlo`) | Issue #105: `temp_core` PTAT temperature error in degC under local mismatch (untrimmed and 1-point 27 C trim), per-term attribution (PNP, amp offset, resistor ratio, mirror, other) and all-terms aggregate; 3σ convention and unmeasured terms stated in `experiment.json`. Evidence toward DR-003 `[TBD-1]`, not a spec claim. See its `README.md`. |
 | `sim/temp-core-pad-load/` | bespoke `run_pad_load.py` (`klt sim` batch fleet, one request, `corners.params` per load case) | Issue #598: the cost of `temp_core`'s unbuffered PTAT/CTAT pads at the DR-005 proposed loads at one nominal corner (tt / 27 C / 3.3 V) under the `temp-core-startup` supply ramp -- the 1 TΩ / 0 F reference, 1 GΩ and 100 MΩ on each pad, 10 pF and 100 pF on each pad. Settled PTAT fractional change (signed), CTAT's voltage change, each pad's derived source resistance and the current-limited startup lag a capacitive load adds. Every pad-voltage measurement is tagged `spec_row: "sensor-output"` and carries no limit (DR-005 sets none; #599 owns the graded citation); the only limited measurements are the untagged operating-point guards. Evidence only. See its `README.md`. |

@@ -13,7 +13,13 @@ Run: python3 -I sim/iq-top/test_solver_sensitivity.py
 from __future__ import annotations
 
 import copy
+import argparse
+import errno
+import shutil
+import subprocess
+import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -29,6 +35,8 @@ import run_iq_sensitivity as rs  # noqa: E402
 
 MAN = rc.sim_common.load_manifest(rc.MANIFEST)
 SNAP = next((rc.HERE / "netlist-snapshots").glob("20261009-191705-df85523")) / "iq-total.netlist.spice"
+RECORDS = rs.HERE / "records"  # the committed records, read before any test patches HERE
+REPO = rc.REPO_ROOT
 TOL = rs.sens(MAN)["comparison_criterion"]["agreement_rel_tol"]
 
 
@@ -187,7 +195,9 @@ class SplitCampaign(unittest.TestCase):
         wave = qc.synth(rs.STATE, v, n=61, **params)
         path.write_text(json.dumps({"variables": [{"name": k} for k in wave], "points": list(zip(*wave.values()))}))
 
-    def fake_submit(self, name, rate, run_dir, deck, req, label, points):
+    def fake_submit(self, name, rate, run_dir, deck, req, label, points, on_locked=None):
+        if on_locked is not None:
+            on_locked()  # the real submit calls it once the split's lock is held
         d = run_dir / name / self.tag
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(deck)
@@ -202,6 +212,14 @@ class SplitCampaign(unittest.TestCase):
     def run_campaign(self, *flags):
         self.assertEqual(rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", *flags]), 0)
 
+    def test_a_rejected_dut_hash_does_not_reserve_the_run_id(self):
+        with self.assertRaises(SystemExit):
+            rs.main(["run", "--run-id", "pair", "--allow-dirty", "--dut-sha256", "0" * 64])
+        self.assertFalse(self.rd.exists())  # nothing was reserved or submitted
+        self.submit.assert_not_called()
+        self.run_campaign("--variant", "baseline", "--dut-sha256", rs.sha256(rc.DUT_NETLIST.read_text()))  # same ID now works
+        self.assertTrue(self.meta_path.is_file())
+
     def start_pair(self, split=True):
         self.run_campaign("--variant", "baseline", "--variant", "trap50", *(["--split-process"] if split else []))
         self.submit.reset_mock()
@@ -209,6 +227,613 @@ class SplitCampaign(unittest.TestCase):
     def record(self, *flags):
         self.assertEqual(rs.main(["record", "--run-id", "pair", "--author", "test", *flags]), 0)
         return json.loads(next((self.root / "records").glob("*.json")).read_text())
+
+    def test_a_failed_meta_publication_is_never_carried_by_a_sibling_split(self):
+        """The split whose `run.json` write fails rolls back; the sibling's later write must not publish its hash/time (review of #711)."""
+        real, failed = rs.sim_common._write_atomic, []
+
+        def flaky(path, text):
+            if Path(path) == self.meta_path and '"hashes"' in text and not failed:
+                failed.append(text)
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(path, text)
+        with patch.object(rs.sim_common, "_write_atomic", flaky):
+            self.run_campaign("--variant", "baseline", "--split-process")
+        self.assertEqual(len(failed), 1)
+        meta = json.loads(self.meta_path.read_text())
+        submitted = {k for k, r in zip((rs.request_key("baseline", p) for p in MAN["corners"]["process"]), meta["submit_results"]) if "error" not in r}
+        self.assertEqual(len(submitted), len(MAN["corners"]["process"]) - 1)
+        self.assertEqual(set(meta["hashes"]), submitted)
+        self.assertEqual(set(meta["submit_times"]), submitted)
+        for key in submitted:
+            self.assertEqual(meta["expected_hashes"][key], meta["hashes"][key])
+
+    def test_a_maximum_graded_from_a_rawfile_carries_its_own_sign_and_units_check(self):
+        self.start_pair()
+        cid = "tt_27c_3.30v"
+        for variant, i0 in (("baseline", 20.0e-6), ("trap50", 20.1e-6)):
+            d = self.rd / variant / "split-tt" / rs.STATE / self.tag
+            rep = json.loads((d / "report.json").read_text())
+            for c in rep["corners"]:
+                v = c["supply_v"]["vset"]
+                if rc.corner_id(c["process"], c["temperature_c"], v) == cid:
+                    raw = self.root / f"{variant}.raw"
+                    rc.sim_common.write_raw_fixture(raw, qc.synth(rs.STATE, v, n=61, i0=i0))
+                    c["artifacts"] = {"raw": str(raw)}  # klt kept the rawfile only
+            (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        peak = rec["comparison"]["summary"]["fresh_maximum"]
+        self.assertEqual((peak["variant"], peak["corner_id"]), ("trap50", cid))
+        check = next((c for c in rec["sign_units_check"] if (c["variant"], c["corner_id"]) == ("trap50", cid)), None)
+        self.assertIsNotNone(check)
+        self.assertEqual(check["source"], "rawfile")
+        self.assertAlmostEqual(check["independent_neg_ibvdd_mean_a"], 20.1e-6, places=12)
+        self.assertEqual(check["rendered_ua"], "20.100")
+
+    def test_each_split_is_dated_by_its_own_submit_not_the_campaign_start(self):
+        ticks = iter(range(100))
+
+        class Clock(rs.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return rs.datetime(2026, 12, 19, 22, 3, next(ticks), tzinfo=tz)
+
+        with patch.object(rs, "datetime", Clock):
+            self.start_pair()
+        meta = json.loads(self.meta_path.read_text())
+        times = meta["submit_times"]
+        self.assertEqual(len(times), len(set(times.values())))  # every split has its own time
+        self.assertEqual(len(times), 10)  # 2 variants x 5 processes, each recorded when its own lock was taken
+        for k, t in times.items():
+            variant, _, proc = k.partition("/split-")
+            self.assertEqual(rs._split_submitted_utc(meta, k, proc), t)
+
+    def test_a_record_made_with_variant_replays_its_selected_split(self):
+        self.start_pair()
+        with patch.object(rs.cr, "REPO_ROOT", self.root), patch.object(rs.rc, "REPO_ROOT", self.root):
+            rec = self.record("--variant", "baseline")
+            snaps = self.root / "netlist-snapshots" / rec["record_id"]  # HERE is the temp root in this fixture
+            self.assertTrue((snaps / "baseline.split-ff.request.json").is_file())
+            self.assertFalse((snaps / "trap50.split-ff.request.json").exists())  # recorded baseline only
+            self.assertIn("trap50/split-ff", rec["provenance"]["hashes"])  # but every split's inputs stay recorded
+            rec_path = next((self.root / "records").glob("*.json"))
+            attached = []
+            def fake_attach(d, job_id, **_kw):
+                attached.append(job_id)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}]}))
+                return {"job_id": job_id, "exit": 0, "status": "pass"}
+            jobs = {"job_id": {p: f"klt-sim-baseline-{p}" for p in ("ff", "fs", "ss", "sf", "tt")}}
+            rec_json = json.loads(rec_path.read_text())
+            rec_json["links"].update(netlist_snapshots=str(snaps.relative_to(self.root)), manifest=str((snaps / "experiment.json").relative_to(self.root)))
+            rec_json.setdefault("requests", {}).setdefault("baseline", {}).update(jobs)
+            rec_path.write_text(json.dumps(rec_json))
+            with patch.object(rs.sim_common, "attach_submitted", side_effect=fake_attach):
+                self.assertEqual(rs.main(["assemble", "--run-id", "again", "--from-record", str(rec_path),
+                                          "--variant", "baseline", "--process", "tt"]), 0)
+            self.assertEqual(attached, ["klt-sim-baseline-tt"])
+
+    def test_a_record_made_with_variant_replays_by_default_from_the_unedited_record(self):
+        self.start_pair()
+        (self.root / "sim").mkdir()
+        (self.root / "sim" / "iq-top").symlink_to(self.root)  # the record's repo-relative links resolve here, so the record needs no edit
+        for p in ("ff", "fs", "ss", "sf", "tt"):  # the fleet reports of the baseline splits carry their job ids
+            rp = self.rd / f"baseline/split-{p}" / rs.STATE / self.tag / "report.json"
+            rep = json.loads(rp.read_text())
+            rep["environment"] = {"remote": {"job_id": f"klt-sim-baseline-{p}"}}
+            rp.write_text(json.dumps(rep))
+        with patch.object(rs.cr, "REPO_ROOT", self.root), patch.object(rs.rc, "REPO_ROOT", self.root), \
+                patch.object(rs.rc, "MANIFEST", self.root / "experiment.json", create=True):
+            rec = self.record("--variant", "baseline")
+            rec_path = next((self.root / "records").glob("*.json"))
+            attached = []
+            def fake_attach(d, job_id, **_kw):
+                attached.append(job_id)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}]}))
+                return {"job_id": job_id, "exit": 0, "status": "pass"}
+            self.assertEqual(sorted(rec["requests"]["baseline"]["job_id"]), ["ff", "fs", "sf", "ss", "tt"])
+            with patch.object(rs.sim_common, "attach_submitted", side_effect=fake_attach):
+                # the documented command, no selector, the record exactly as `record` wrote it
+                self.assertEqual(rs.main(["assemble", "--run-id", "again", "--from-record", str(rec_path)]), 0)
+            self.assertEqual(sorted(attached), [f"klt-sim-baseline-{p}" for p in ("ff", "fs", "sf", "ss", "tt")])
+            meta = json.loads((self.root / "again" / "run.json").read_text())
+            self.assertEqual(sorted(meta["expected_hashes"]), sorted(rec["provenance"]["hashes"]))  # trap50 still binds a later import
+
+    def test_retry_defaults_to_the_recorded_historical_dut(self):
+        self.run_campaign("--variant", "baseline", "--split-process", "--dut-revision", "df85523")
+        self.submit.reset_mock()
+        (self.rd / "baseline/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "600")  # no --dut-revision: the run's own is used
+        self.submit.assert_called_once()
+        self.assertEqual(self.submit.call_args.args[0], "baseline/split-fs/iq-total")
+        with self.assertRaisesRegex(SystemExit, "differs|not the expected"):  # a mismatching hash is still refused
+            rs.main(["run", "--run-id", "pair", "--allow-dirty", "--retry-failed", "--dut-sha256", "0" * 64])
+
+    def assembled_fs_with_failed_attach(self):
+        """An assembled run whose baseline/fs split holds job A but whose collection failed; returns (key, split dir)."""
+        key = "baseline/split-fs"
+        self.start_pair()
+        rp = self.rd / key / rs.STATE / self.tag / "report.json"
+        rep = json.loads(rp.read_text())
+        rep["environment"] = {"remote": {"job_id": "job-A"}}
+        rp.write_text(json.dumps(rep))
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=RuntimeError("collection error")):
+            self.assertEqual(rs.main(["assemble", "--run-id", "asm", "--from-run", str(self.rd), "--variant", "baseline", "--process", "fs"]), 0)
+        meta = json.loads((self.root / "asm" / "run.json").read_text())
+        self.assertEqual(meta["assembled"]["jobs"][key], "job-A")
+        return key, self.root / "asm" / key / rs.STATE / self.tag
+
+    def retry_assembled(self, outcome):
+        def fake(name, rate, run_dir, deck, req, label, points, on_locked=None):
+            on_locked()
+            d = run_dir / name / self.tag
+            rs.sim_common._archive_attempt(d)  # the real submit archives the standing attempt, A's receipt with it
+            if outcome == "refused":
+                (d / "report.json").write_text("")
+                (d / "klt.stderr").write_text('{"error": {"code": "batch_no_capacity", "message": "full"}}\n')
+                return {"status": "NO-JSON"}
+            (d / "report.json").write_text(json.dumps({"status": "ok", "corners": [], "environment": {"remote": {"job_id": "job-B"}}}))
+            return {"status": "ok"}
+        self.submit.side_effect = fake
+        self.assertEqual(rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--variant", "baseline", "--split-process", "--process", "fs"]), 0)
+        return json.loads((self.root / "asm" / "run.json").read_text())
+
+    def test_a_refused_retry_of_an_assembled_split_leaves_it_no_job_and_no_submission_time(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        meta = self.retry_assembled("refused")
+        self.assertIsNone(meta["assembled"]["jobs"][key])
+        self.assertIsNone(meta["assembled"]["submitted_utc"][key])
+        self.assertIsNone(rs.sim_common.launch_receipt(d))
+        self.assertTrue(any(json.loads((ad / "job.json").read_text())["job_id"] == "job-A"
+                            for ad in d.glob("attempt*") if (ad / "job.json").is_file()))  # A stays in the archived attempt
+        self.assertIsNone(rs._assembly_source_fields(meta, "baseline")["split_submitted_utc"]["fs"])
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertIsNone(split["job_id"])
+        self.assertIsNone(split["submitted_utc"])
+
+    def test_a_retry_that_submits_nothing_keeps_the_assembled_splits_submission_time(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        asm_meta = self.root / "asm" / "run.json"
+        meta = json.loads(asm_meta.read_text())
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:55:43Z"
+        asm_meta.write_text(json.dumps(meta))
+        locked = rs.sim_common.SubmitInFlight("held")
+        self.submit.side_effect = lambda *a, **k: (_ for _ in ()).throw(locked)  # the split's submit lock is held: no fleet call
+        self.assertEqual(rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--variant", "baseline", "--split-process", "--process", "fs"]), 0)
+        meta = json.loads(asm_meta.read_text())
+        self.assertEqual(meta["assembled"]["jobs"][key], "job-A")
+        self.assertEqual(meta["assembled"]["submitted_utc"][key], "2026-12-19T18:55:43Z")
+
+    def test_a_retry_refused_its_submit_lock_records_no_hash_and_names_no_split(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        asm_meta = self.root / "asm" / "run.json"
+        before = json.loads(asm_meta.read_text())
+        self.submit.side_effect = lambda *a, on_locked=None, **k: (_ for _ in ()).throw(rs.sim_common.SubmitInFlight("held"))
+        self.assertEqual(rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--variant", "baseline", "--split-process", "--process", "fs"]), 0)
+        meta = json.loads(asm_meta.read_text())
+        self.assertEqual(meta["hashes"], before.get("hashes", {}))  # no planned hash is bound to a submit that never ran
+        retry = meta["retries"][-1]
+        self.assertEqual((retry["keys"], retry["processes"], retry["refused"]), ([], [], [key]))  # kept as history, dates nothing
+        self.assertEqual(meta["assembled"]["jobs"][key], before["assembled"]["jobs"][key])
+
+    def test_a_run_interrupted_after_its_first_split_is_recovered_by_retry(self):
+        # only `tt` submits; the rest of the planned fan-out never starts (the driver is interrupted)
+        def only_tt(name, rate, run_dir, deck, req, label, points, on_locked=None):
+            if name != "baseline/split-tt/iq-total":
+                raise KeyboardInterrupt
+            return self.fake_submit(name, rate, run_dir, deck, req, label, points, on_locked)
+        self.submit.side_effect = only_tt
+        with self.assertRaises(KeyboardInterrupt):
+            rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", "--split-process",
+                     "--variant", "baseline", "--variant", "trap50", "--process", "tt", "--process", "ff"])
+        meta = json.loads(self.meta_path.read_text())
+        self.assertEqual(sorted(meta["hashes"]), ["baseline/split-tt"])  # hashes bind only what actually ran
+        self.assertEqual(sorted(meta["expected_hashes"]),  # the plan, explicit process subset included, is persisted
+                         sorted(f"{v}/split-{p}" for v in ("baseline", "trap50") for p in ("tt", "ff")))
+        self.submit.reset_mock()
+        self.submit.side_effect = self.fake_submit
+        self.run_campaign("--retry-failed")
+        self.assertEqual(sorted(c.args[0] for c in self.submit.call_args_list),
+                         sorted(f"{v}/split-{p}/iq-total" for v in ("baseline", "trap50") for p in ("tt", "ff")
+                                if (v, p) != ("baseline", "tt")))  # the usable one is kept; none outside the subset appears
+
+    def with_job_ids(self, *processes):
+        """Give the baseline splits' fleet reports a job id, as the fleet does, so a replay can attach them."""
+        for p in processes:
+            rp = self.rd / f"baseline/split-{p}" / rs.STATE / self.tag / "report.json"
+            rep = json.loads(rp.read_text())
+            rep["environment"] = {"remote": {"job_id": f"klt-sim-baseline-{p}"}}
+            rp.write_text(json.dumps(rep))
+
+    @staticmethod
+    def fake_attach(d, job_id, **_kw):
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}],
+                                                   "environment": {"remote": {"job_id": job_id}}}))
+        return {"job_id": job_id, "exit": 0, "status": "pass"}
+
+    def test_a_successful_retry_at_another_wait_publishes_one_authoritative_request_hash(self):
+        key = "baseline/split-ff"
+        self.start_pair()
+        (self.rd / key / rs.STATE / self.tag / "report.json").unlink()  # the first attempt left nothing usable
+        self.run_campaign("--retry-failed", "--wait-for-capacity", "30")
+        meta = json.loads(self.meta_path.read_text())
+        man = json.loads((self.rd / "experiment.json").read_text())
+        retried = rs.request_hash(rs.build_variant_request(man, 30.0, "ff", "baseline"))
+        self.assertEqual(meta["hashes"][key]["request_sha256"], retried)
+        self.assertEqual(meta["expected_hashes"][key], meta["hashes"][key])  # the plan no longer contradicts the attempt
+        self.with_job_ids("ff")
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=self.fake_attach):
+            self.assertEqual(rs.main(["assemble", "--run-id", "again", "--from-run", str(self.rd),
+                                      "--variant", "baseline", "--process", "ff"]), 0)  # replays; no hash conflict
+
+    def test_retrying_a_partial_assembly_submits_only_what_it_selected(self):
+        self.start_pair()
+        self.with_job_ids("ff")
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=self.fake_attach):
+            self.assertEqual(rs.main(["assemble", "--run-id", "part", "--from-run", str(self.rd),
+                                      "--variant", "baseline", "--process", "ff"]), 0)
+        meta = json.loads((self.root / "part" / "run.json").read_text())
+        self.assertEqual(meta["submission_keys"], ["baseline/split-ff"])
+        self.assertIn("baseline/split-tt", meta["expected_hashes"])  # still retained to validate a later import
+        self.submit.reset_mock()
+        self.assertEqual(rs.main(["run", "--run-id", "part", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--wait-for-capacity", "600"]), 0)
+        self.assertLessEqual({c.args[0] for c in self.submit.call_args_list}, {"baseline/split-ff/iq-total"})
+
+    def assemble_partial(self):
+        self.start_pair()
+        self.with_job_ids("ff")
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=self.fake_attach):
+            self.assertEqual(rs.main(["assemble", "--run-id", "part", "--from-run", str(self.rd),
+                                      "--variant", "baseline", "--process", "ff"]), 0)
+        self.submit.reset_mock()
+        return self.root / "part" / "run.json"
+
+    def test_split_process_retry_of_a_partial_assembly_keeps_its_saved_selection(self):
+        self.assemble_partial()
+        self.assertEqual(rs.main(["run", "--run-id", "part", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--split-process", "--wait-for-capacity", "600"]), 0)
+        self.assertEqual([c.args[0] for c in self.submit.call_args_list], [])
+
+    def test_older_partial_assembly_retry_skips_a_variant_it_never_collected(self):
+        meta_path = self.assemble_partial()
+        meta = json.loads(meta_path.read_text())
+        del meta["submission_keys"]  # a run recorded before submission_keys existed
+        meta_path.write_text(json.dumps(meta))
+        self.assertEqual(rs.main(["run", "--run-id", "part", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                                  "--wait-for-capacity", "600"]), 0)
+        self.assertEqual([c.args[0] for c in self.submit.call_args_list], [])
+
+    def test_overlapping_runs_on_one_run_id_are_refused_by_the_campaign_lock(self):
+        self.start_pair()
+        with rs.sim_common.run_lock(self.rd):  # another process owns the campaign's run record
+            with self.assertRaises(SystemExit) as ctx:
+                rs.main(["run", "--run-id", "pair", "--allow-dirty", "--jobs", "1", "--retry-failed"])
+        self.assertIn("nothing was changed", str(ctx.exception))
+        self.submit.assert_not_called()
+        self.run_campaign("--retry-failed")  # the lock died with its holder: the retry is the normal recovery path
+
+    def test_a_record_of_a_missing_run_leaves_the_run_id_available(self):
+        with self.assertRaisesRegex(SystemExit, "no such run"):
+            rs.main(["record", "--run-id", "pair"])
+        self.assertFalse(self.rd.exists())  # the failed read created no lock directory
+        self.start_pair()  # the same ID still starts a run
+
+    def test_assembly_reads_its_source_run_under_the_source_campaign_lock(self):
+        self.start_pair()
+        self.with_job_ids("fs")
+        with rs.sim_common.run_lock(self.rd):  # an overlapping `run --retry-failed` owns the source run
+            for extra in ([],):
+                with self.assertRaises(SystemExit) as ctx:
+                    rs.main(["assemble", "--run-id", "asm", "--from-run", str(self.rd), *extra])
+                self.assertIn("nothing was changed", str(ctx.exception))
+        self.assertFalse((self.root / "asm").exists())  # nothing was reserved
+
+    def test_the_recovery_summary_reads_a_splits_current_outcome_not_the_assembled_one(self):
+        key = "baseline/split-fs"
+        asm = {"at_utc": "t", "from_record": None, "jobs": {key: None},
+               "results": [{"split": key, "job_id": None, "exit": 1, "status": "refused", "refused": True}]}
+        timeout = {"baseline": {"split_by_process": {"fs": {"outcome": rs.sim_common.CLIENT_TIMEOUT + " (klt did not return)"}}}}
+        text = "\n".join(rs.recovery_lines({"assembled": asm}, timeout))
+        self.assertIn(key, text)
+        self.assertNotIn("refused before launch", text)
+        self.assertIn("whether any corner ran is unknown", text)
+        refused = {"baseline": {"split_by_process": {"fs": {"outcome": "x", "outcome_error_code": "batch_no_capacity"}}}}
+        self.assertIn("refused before launch", "\n".join(rs.recovery_lines({"assembled": asm}, refused)))
+
+    def test_an_interrupted_refused_retry_replays_as_no_job_from_the_run_directory(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        # the retry's refusal is on disk and A's receipt is archived, but the driver died before updating the job map
+        rs.sim_common._archive_attempt(d)
+        (d / "report.json").write_text("")
+        (d / "klt.stderr").write_text('{"error": {"code": "batch_no_capacity", "message": "full"}}\n')
+        self.assertEqual(json.loads((self.root / "asm" / "run.json").read_text())["assembled"]["jobs"][key], "job-A")
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertIsNone(split["job_id"])
+        self.assertIsNone(split["submitted_utc"])
+
+    def test_a_retry_of_an_assembled_split_refuses_a_changed_capacity_wait(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        self.submit.reset_mock()
+        with self.assertRaisesRegex(SystemExit, "wait-for-capacity"):
+            rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed", "--wait-for-capacity", "30",
+                     "--variant", "baseline", "--split-process", "--process", "fs"])
+        self.submit.assert_not_called()
+
+    def interrupted_retry(self, key, d, outcome):
+        """The retry was recorded and its attempt is on disk, but the driver died before the job map was updated."""
+        asm_meta = self.root / "asm" / "run.json"
+        meta = json.loads(asm_meta.read_text())
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:55:43Z"
+        meta["retries"].append({"at_utc": "2026-12-20T09:00:00Z", "capacity_wait_s": 600, "split_process": True,
+                                "processes": ["fs"], "keys": [key]})
+        meta.setdefault("submit_times", {})[key] = "2026-12-20T09:00:00Z"  # no `results`: the batch never finished
+        asm_meta.write_text(json.dumps(meta))
+        rs.sim_common._archive_attempt(d)
+        if outcome == "ok":
+            (d / "report.json").write_text(json.dumps({"status": "ok", "corners": [], "environment": {"remote": {"job_id": "job-B"}}}))
+        elif outcome == "timeout":
+            (d / "klt.stderr").write_text("")
+            (d / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 60}))
+        else:
+            (d / "report.json").write_text("")
+            (d / "klt.stderr").write_text('{"error": {"code": "batch_no_capacity", "message": "full"}}\n')
+
+    def test_an_interrupted_successful_retry_replays_with_its_own_job_and_time(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        self.interrupted_retry(key, d, "ok")
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertEqual((split["job_id"], split["submitted_utc"]), ("job-B", "2026-12-20T09:00:00Z"))
+        meta = rs.reconcile_unfinished_retries(json.loads((self.root / "asm" / "run.json").read_text()), self.root / "asm")
+        self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]), ("job-B", "2026-12-20T09:00:00Z"))
+
+    def check_interrupted_retry_names_no_job(self, outcome):
+        key, d = self.assembled_fs_with_failed_attach()
+        self.interrupted_retry(key, d, outcome)
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertEqual((split["job_id"], split["submitted_utc"]), (None, None))
+        meta = rs.reconcile_unfinished_retries(json.loads((self.root / "asm" / "run.json").read_text()), self.root / "asm")
+        self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]), (None, None))
+
+    def test_an_interrupted_retry_that_timed_out_names_no_job_and_no_time(self):
+        self.check_interrupted_retry_names_no_job("timeout")
+
+    def test_an_interrupted_refused_retry_names_no_job_and_no_time_in_the_job_map(self):
+        self.check_interrupted_retry_names_no_job("refused")
+
+    def test_an_assembled_split_retries_at_its_own_recorded_wait_and_refuses_another(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        asm_meta = self.root / "asm" / "run.json"
+        meta = json.loads(asm_meta.read_text())
+        man = json.loads((self.root / "asm" / "experiment.json").read_text())
+        meta["capacity_wait_s"] = 600  # the campaign-wide wait; this split was refused and retried at 30 s
+        meta["hashes"][key]["request_sha256"] = rs.request_hash(rs.build_variant_request(man, 30.0, "fs", "baseline"))
+        asm_meta.write_text(json.dumps(meta))
+        argv = ["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed",
+                "--variant", "baseline", "--split-process", "--process", "fs"]
+        self.submit.reset_mock()
+        with self.assertRaisesRegex(SystemExit, "wait-for-capacity"):
+            rs.main([*argv, "--wait-for-capacity", "600"])
+        self.submit.assert_not_called()
+        self.submit.side_effect = lambda *a, on_locked=None, **k: (on_locked(), {"status": "ok"})[1]
+        self.assertEqual(rs.main([*argv, "--wait-for-capacity", "30"]), 0)
+        self.submit.assert_called_once()
+
+    def test_a_split_known_only_from_expected_hashes_is_checked_before_it_is_submitted(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        asm_meta = self.root / "asm" / "run.json"
+        meta = json.loads(asm_meta.read_text())
+        man = json.loads((self.root / "asm" / "experiment.json").read_text())
+        meta["expected_hashes"] = {key: {**meta["hashes"].pop(key),
+                                         "request_sha256": rs.request_hash(rs.build_variant_request(man, 30.0, "fs", "baseline"))}}
+        asm_meta.write_text(json.dumps(meta))
+        self.submit.reset_mock()
+        with self.assertRaisesRegex(SystemExit, "wait-for-capacity"):
+            rs.main(["run", "--run-id", "asm", "--allow-dirty", "--jobs", "1", "--retry-failed", "--wait-for-capacity", "600",
+                     "--variant", "baseline", "--split-process", "--process", "fs"])
+        self.submit.assert_not_called()
+
+    def test_a_successful_retry_of_an_assembled_split_names_its_own_job_and_time(self):
+        key, d = self.assembled_fs_with_failed_attach()
+        meta = self.retry_assembled("ok")
+        at = meta["submit_times"][key]
+        self.assertEqual(meta["assembled"]["jobs"][key], "job-B")
+        self.assertEqual(meta["assembled"]["submitted_utc"][key], at)
+        self.assertNotIn(key, meta["assembled"].get("job_records") or {})  # job-B is in no source record
+        self.assertEqual(rs._assembly_source_fields(meta, "baseline")["split_submitted_utc"]["fs"], at)
+        (split,) = rs._splits_from_run(self.root / "asm", lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertEqual((split["job_id"], split["submitted_utc"]), ("job-B", at))
+
+    def test_record_claims_solver_equivalence_only_from_matching_settings(self):
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        self.run_campaign("--variant", "trap50", "--dut-revision", "df85523")
+        rec = self.record("--supersedes", pred)
+        text = json.dumps(rec) + rs.render_md(rec)
+        self.assertNotIn("the same solver settings", text)
+        self.assertIn("`trap50` (", text)
+        self.assertIn("has no counterpart in it", text)
+        self.assertIn("variants it ran: baseline, reltol2e-4, trtol7", text)
+        self.assertIn("differs from the one run here", text)  # df85523 is not the working tree's DUT
+        self.assertNotIn("fleet ngspice ngspice-46 ->", text)  # no runner version recorded here: not a change
+        self.assertIn("not comparable, evidence missing from a record: fleet ngspice", text)
+
+    def test_settings_claim_distinguishes_same_different_and_unreadable(self):
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        opts = {"baseline": None, "trtol7": "method=gear trtol=7", "reltol2e-4": "method=gear trtol=7"}
+        claim = rs.solver_settings_claim(pred, list(opts), opts, rs.sens(MAN))
+        self.assertIn("`baseline` (method=gear trtol=50) has the same effective options as its `baseline`", claim)
+        self.assertIn("`trtol7` (method=gear trtol=7) has the same effective options", claim)
+        self.assertIn("`reltol2e-4` (method=gear trtol=7) differs from its `reltol2e-4` (method=gear trtol=50 reltol=2e-4)", claim)
+        self.assertIn("could not be compared", rs.solver_settings_claim("no-such-record", ["baseline"], {}))
+        # an inherited baseline is resolved from the recorded testbench line: a changed line is a difference,
+        # and no recorded line is "not compared", never "the same"
+        trap = {**rs.sens(MAN), "options_line_in_testbench": ".options method=trap trtol=50"}
+        self.assertIn("`baseline` (method=trap trtol=50) differs from its `baseline` (method=gear trtol=50)",
+                      rs.solver_settings_claim(pred, ["baseline"], {"baseline": None}, trap))
+        none = rs.solver_settings_claim(pred, ["baseline"], {"baseline": None}, {})
+        self.assertIn("could not be compared with its `baseline`", none)
+        self.assertNotIn("same effective options", none)
+        self.assertEqual(rs.solver_settings_claim(None, ["baseline"], {}), "")
+        same = {"sha256": rs.sha256(rc.DUT_NETLIST.read_text())}
+        self.assertIn("equals the working tree's current export", rs.working_tree_dut_claim(same))
+        self.assertIn("unknown", rs.working_tree_dut_claim({}))
+
+    def test_raw_only_corner_is_graded_from_the_rawfile_and_a_bare_one_stays_unknown(self):
+        self.start_pair()
+        meta = json.loads(self.meta_path.read_text())
+        meta["assembled"] = {"at_utc": "2026-12-20T03:17:10Z", "from_record": "pred", "from_runs": [], "jobs": {"baseline/split-ff": "klt-sim-a"}, "results": []}
+        self.meta_path.write_text(json.dumps(meta))
+        d = self.rd / "baseline/split-fs" / rs.STATE / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        c0, c1, c2, c3 = rep["corners"][:4]
+        raw0 = self.root / "c0.raw"  # klt kept the rawfile and converted nothing (issue #679: over options.waveform_max_bytes)
+        rc.sim_common.write_raw_fixture(raw0, qc.synth(rs.STATE, c0["supply_v"]["vset"], n=61))
+        c0["artifacts"] = {"raw": str(raw0)}
+        c1["artifacts"] = {}  # neither artifact: an explicit unknown, never a grade
+        bad = qc.synth(rs.STATE, c2["supply_v"]["vset"], n=61)
+        bad["i(bvdd)"][30] = float("nan")
+        raw2 = self.root / "c2.raw"
+        rc.sim_common.write_raw_fixture(raw2, bad)
+        c2["artifacts"] = {"raw": str(raw2)}  # a rawfile that cannot be graded says so, as the JSON would
+        raw3 = self.root / "c3.raw"  # converted AND rawfile kept: the live equivalence check of grade_raw
+        rc.sim_common.write_raw_fixture(raw3, qc.synth(rs.STATE, c3["supply_v"]["vset"], n=61))
+        c3["artifacts"] = {**c3["artifacts"], "raw": str(raw3)}
+        (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        pts = rec["points"]["baseline"]
+        cid = lambda c: rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+        p0 = pts[cid(c0)]
+        self.assertEqual((p0["status"], p0["graded_from"]), ("ok", "rawfile-stream"))
+        self.assertEqual((p0["raw_points"], p0["raw_variables"]), (61, len(bad)))
+        self.assertEqual(p0["raw_bytes"], raw0.stat().st_size)
+        self.assertEqual(p0["raw_sha256"], hashlib.sha256(raw0.read_bytes()).hexdigest())
+        self.assertIn("first_sample_sha256", p0["onset"])
+        self.assertNotIn("initial_sample", p0)  # reads the whole timeline; not claimed from the reduced waveform
+        json_sibling = next(p for i, p in pts.items() if i != cid(c0) and p["supply_v"] == c0["supply_v"]["vset"]
+                            and p["status"] == "ok" and p.get("graded_from") != "rawfile-stream")
+        for key in ("i_total_a", "prev_window_mean_a", "drift_rel", "pk_pk_rel", "subcell_a", "onset"):
+            self.assertEqual(p0[key], json_sibling[key], key)  # the same samples grade the same, JSON or rawfile
+        p1 = pts[cid(c1)]
+        self.assertEqual(p1["status"], "nonconverged")
+        self.assertTrue(p1["reason"].startswith("no waveform retrieved"), p1["reason"])
+        self.assertNotIn("i_total_a", p1)
+        p2 = pts[cid(c2)]
+        self.assertEqual((p2["status"], p2["invalid_input"]), ("nonconverged", True))
+        self.assertIn("non-finite", p2["reason"])
+        self.assertNotIn("onset", p2)
+        self.assertEqual(rec["recovery"]["raw_equivalence"], {"corners": 1, "equal": 1, "worst_rel": 0.0, "mismatches": []})
+        self.assertEqual([x["id"] for x in rec["recovery"]["raw_graded"]], [cid(c0)])  # only the successful grade is counted
+        rejected = rec["recovery"]["raw_rejected"]
+        self.assertEqual([(x["id"], x["status"], x["i_total_a"], x["raw_sha256"]) for x in rejected], [(cid(c2), "nonconverged", None, None)])
+        self.assertIn("non-finite", rejected[0]["reason"])
+        self.assertEqual(rec["recovery"]["assembled"]["jobs"], {"baseline/split-ff": "klt-sim-a"})
+        text = rs.render_md(rec)
+        self.assertIn("Re-covered evidence (issue #679)", text)
+        self.assertIn("1 point(s) graded from the runner's ASCII rawfile", text)
+        self.assertIn("1 more rawfile(s) were refused and stay unknown", text)
+        self.assertIn("Rawfile(s) refused, no grade (unknown, not a measured landing)", text)
+        self.assertIn(hashlib.sha256(raw0.read_bytes()).hexdigest(), text)
+        self.assertIn("`grade_raw` gave the identical grade as the JSON waveform at 1 of 1 corner(s)", text)
+        self.assertIn("`baseline/split-ff` -> `klt-sim-a`", text)
+        self.assertIn("- Collect history of the run directory (in order; a killed attach is kept", text)
+        lim = next(a for a in rec["limitations"] if "graded from the runner's ASCII rawfile" in a)
+        self.assertTrue(lim.startswith("1 point(s) are graded"), lim)
+        self.assertIn("1 more rawfile(s) were refused", lim)
+        self.assertIn("1 of 1 corner(s)", lim)
+
+    def cache_fault_record(self, fault):
+        self.start_pair()
+        d = self.rd / "baseline/split-fs" / rs.STATE / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        c1 = rep["corners"][1]
+        raw1 = self.root / "c1.raw"
+        rc.sim_common.write_raw_fixture(raw1, qc.synth(rs.STATE, c1["supply_v"]["vset"], n=61))
+        c1["artifacts"] = {"raw": str(raw1)}
+        (d / "report.json").write_text(json.dumps(rep))
+        cid = rc.corner_id(c1["process"], c1["temperature_c"], c1["supply_v"]["vset"])
+        cache = d.parent / "grade-cache"  # where the recorder keeps it
+        if fault == "read":  # an entry exists but cannot be read back
+            rc.grade_raw_cached(raw1, cache, cid, rs.STATE, c1["supply_v"]["vset"], MAN)
+            self.assertTrue(list(cache.glob("*.json")))
+        if fault == "dir":  # the directory itself is inaccessible: the existence test raises, not the read
+            cache.mkdir(parents=True, exist_ok=True)
+            cache.chmod(0o000)
+            self.addCleanup(cache.chmod, 0o755)
+        real_write, real_read = Path.write_text, Path.read_text
+
+        def write_text(self_, *a, **k):
+            if fault == "write" and self_.parent.name == "grade-cache":
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_write(self_, *a, **k)
+
+        def read_text(self_, *a, **k):
+            if fault == "read" and self_.parent.name == "grade-cache":
+                raise OSError(errno.EIO, "I/O error")
+            return real_read(self_, *a, **k)
+        with patch.object(Path, "write_text", write_text), patch.object(Path, "read_text", read_text):
+            rec = self.record()
+        pts = rec["points"]["baseline"] if "points" in rec else None
+        pt = next(x for x in (pts.values() if isinstance(pts, dict) else pts) if x["id"] == cid)
+        # the same grade as the direct, uncached one: an infrastructure error is never a rejected waveform
+        direct = qc.grade_raw(raw1, rs.STATE, c1["supply_v"]["vset"], MAN)
+        self.assertFalse(pt.get("invalid_input"))
+        self.assertNotIn("unreadable", pt.get("reason", ""))
+        self.assertEqual(pt.get("graded_from"), "rawfile-stream")
+        self.assertEqual((pt["status"], pt["i_total_a"]), (direct["status"], direct["i_total_a"]))
+        self.assertIsNotNone(pt["i_total_a"])
+        return cache
+
+    def test_a_cache_that_cannot_be_written_keeps_the_valid_rawfile_grade(self):
+        cache = self.cache_fault_record("write")
+        self.assertEqual(list(cache.glob("*.json")) if cache.is_dir() else [], [])  # no truncated entry left behind
+
+    def test_a_cache_that_cannot_be_read_falls_back_to_the_rawfile(self):
+        self.cache_fault_record("read")
+
+    def test_an_inaccessible_cache_directory_keeps_the_valid_rawfile_grade(self):
+        if os.geteuid() == 0:
+            self.skipTest("mode 000 does not stop root")
+        cache = self.cache_fault_record("dir")
+        self.assertTrue(cache.is_dir())
+
+    def test_unreadable_rawfile_is_kept_as_a_refusal_and_claims_follow_the_recorded_evidence(self):
+        self.start_pair()  # an ordinary (not assembled) run: the raw/JSON comparison is not run at all
+        d = self.rd / "baseline/split-fs" / rs.STATE / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        c0, c1, c2 = rep["corners"][:3]
+        raw0 = self.root / "c0.raw"  # truncated mid-sample: the reader raises
+        rc.sim_common.write_raw_fixture(raw0, qc.synth(rs.STATE, c0["supply_v"]["vset"], n=61))
+        raw0.write_bytes(raw0.read_bytes()[:len(raw0.read_bytes()) // 2])
+        c0["artifacts"] = {"raw": str(raw0)}
+        c0["diagnostics"] = [{"severity": "warning", "code": "waveform_too_large", "message": "rawfile over the limit"}]
+        raw1 = self.root / "c1.raw"  # valid, with no diagnostic saying why klt delivered no JSON
+        rc.sim_common.write_raw_fixture(raw1, qc.synth(rs.STATE, c1["supply_v"]["vset"], n=61))
+        c1["artifacts"] = {"raw": str(raw1)}
+        raw2 = self.root / "c2.raw"  # both artifacts, but no comparison was run
+        rc.sim_common.write_raw_fixture(raw2, qc.synth(rs.STATE, c2["supply_v"]["vset"], n=61))
+        c2["artifacts"] = {**c2["artifacts"], "raw": str(raw2)}
+        (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        cid = lambda c: rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+        r = rec["recovery"]
+        self.assertEqual([x["id"] for x in r["raw_graded"]], [cid(c1)])
+        (rej,) = r["raw_rejected"]
+        self.assertEqual((rej["id"], rej["status"], rej["i_total_a"], rej["raw_sha256"]), (cid(c0), "nonconverged", None, None))
+        self.assertIn("unreadable", rej["reason"])
+        self.assertEqual(r["raw_conversion"], {"rawfile_points": 2, "waveform_too_large": 1})
+        self.assertIs(r["raw_equivalence_checked"], False)
+        self.assertIsNone(r["raw_equivalence"])
+        text = rs.render_md(rec)
+        self.assertIn("1 more rawfile(s) were refused and stay unknown", text)
+        self.assertIn("`waveform_too_large` (a rawfile over `options.waveform_max_bytes`, 1 GiB) for 1 of 2", text)
+        self.assertIn("recorded no size-limit diagnostic", text)
+        self.assertIn("was run on this record", text)  # skipped, not "no corner had both artifacts"
+        self.assertNotIn("no corner had both", text)
+        lim = next(a for a in rec["limitations"] if "graded from the runner's ASCII rawfile" in a)
+        self.assertNotIn("klt skipped the conversion over 1 GiB", lim)
+        self.assertIn("1 of 2", lim)
 
     def test_general_retry_recovers_one_split_from_a_later_revision(self):
         self.start_pair()
@@ -235,6 +860,65 @@ class SplitCampaign(unittest.TestCase):
         self.run_campaign("--retry-failed")
         self.submit.assert_called_once()
         self.assertEqual(self.submit.call_args.args[0], "trap50/split-ss/iq-total")
+
+    def staged_whole_grid_conversion(self, *second):
+        """A whole-grid run with no usable corners, converted one process (ss) at a time."""
+        self.start_pair(split=False)
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--split-process", "--process", "ss")
+        self.submit.reset_mock()
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--split-process", *second)
+        return sorted(c.args[0] for c in self.submit.call_args_list)
+
+    def test_whole_grid_retry_converts_a_second_process_in_stages(self):
+        self.assertEqual(self.staged_whole_grid_conversion("--process", "ff"), ["trap50/split-ff/iq-total"])
+
+    def test_whole_grid_retry_converts_all_remaining_processes_in_stages(self):
+        got = self.staged_whole_grid_conversion()
+        self.assertEqual(got, sorted(f"trap50/split-{p}/iq-total" for p in ("tt", "ff", "sf", "fs")))
+
+    def saved_selection_pair(self):
+        """A split run saved for baseline/ff and trap50/fs only; the splits outside it have no report."""
+        self.start_pair()
+        meta = json.loads(self.meta_path.read_text())
+        meta["submission_keys"] = ["baseline/split-ff", "trap50/split-fs"]
+        self.meta_path.write_text(json.dumps(meta))
+        for key in ("baseline/split-fs", "trap50/split-ff", "trap50/split-ss"):
+            (self.rd / key / rs.STATE / self.tag / "report.json").unlink()
+
+    def test_retry_process_filter_stays_within_the_saved_split_pairs(self):
+        self.saved_selection_pair()
+        self.run_campaign("--retry-failed", "--process", "fs")  # baseline/fs was never part of the selection
+        self.submit.assert_not_called()
+        self.assertEqual(json.loads(self.meta_path.read_text())["submission_keys"], ["baseline/split-ff", "trap50/split-fs"])
+
+    def test_retry_variant_filter_stays_within_the_saved_split_pairs(self):
+        self.saved_selection_pair()
+        self.run_campaign("--retry-failed", "--variant", "trap50")  # trap50/ff and trap50/ss were never selected
+        self.submit.assert_not_called()
+
+    def test_retry_filters_still_retry_a_selected_split(self):
+        self.saved_selection_pair()
+        (self.rd / "trap50/split-fs" / rs.STATE / self.tag / "report.json").unlink()
+        self.run_campaign("--retry-failed", "--variant", "trap50", "--process", "fs")
+        self.submit.assert_called_once()
+        self.assertEqual(self.submit.call_args.args[0], "trap50/split-fs/iq-total")
+
+    def test_replay_from_a_run_without_a_manifest_snapshot_recovers_it_by_hash(self):
+        self.start_pair()
+        (self.rd / "experiment.json").unlink()
+        meta = json.loads(self.meta_path.read_text())
+        text = rc.MANIFEST.read_text()
+        edited = self.root / "edited.json"
+        edited.write_text("{}")
+        real = subprocess.run
+        def fake_git(cmd, *a, **kw):
+            if cmd[:2] == ["git", "cat-file"] and cmd[-1].endswith(":sim/iq-top/experiment.json"):
+                return SimpleNamespace(returncode=0, stdout=text)
+            return real(cmd, *a, **kw)
+        with patch.object(rc, "MANIFEST", edited), patch.object(rs.subprocess, "run", side_effect=fake_git):
+            (split,) = rs._splits_from_run(self.rd, lambda v, p: (v, p) == ("baseline", "fs"))
+        self.assertEqual(split["key"], "baseline/split-fs")
+        self.assertEqual(meta["manifest_sha256"], rs.sha256(text))
 
     def test_targeted_retry_replaces_only_the_timed_out_split(self):
         self.start_pair()
@@ -323,7 +1007,7 @@ class SplitCampaign(unittest.TestCase):
         original = self.meta_path.read_bytes()
         dut = self.root / "changed.spice"
         dut.write_text(rc.DUT_NETLIST.read_text() + "\nrload VDD VSS 33Meg\n")
-        with patch.object(rc, "DUT_NETLIST", dut), self.assertRaisesRegex(SystemExit, "DUT"):
+        with patch.object(rc, "DUT_NETLIST", dut), self.assertRaisesRegex(SystemExit, "DUT|hashes to"):
             self.run_campaign("--retry-failed")
         self.head.return_value = original_head() + "\nrload VDD VSS 33Meg\n"
         with self.assertRaisesRegex(SystemExit, "deck"):
@@ -369,7 +1053,8 @@ class SplitCampaign(unittest.TestCase):
         self.assertFalse(check["corner_id"].startswith("tt_"))
 
 
-    def test_physical_start_recorder_joins_only_target_pairs_and_requires_both_waveforms(self):
+    def prepare_physical_start(self, raw_cid=None, raw_wave=None):
+        """Run the 18-corner physical-start campaign against fixtures; `raw_cid` keeps that corner as a rawfile only."""
         control = rs.physical_start_control(MAN)
         snapshot = rc.REPO_ROOT / control["links"]["netlist_snapshots"] / "baseline.netlist.spice"
         deck = snapshot.read_text()
@@ -417,11 +1102,19 @@ class SplitCampaign(unittest.TestCase):
                     wave = {name: values[:20] for name, values in wave.items()}
                 waveform_path = split / f"{cid}.json"
                 corner["artifacts"] = {"waveform": str(waveform_path), "log": str(log)}
-                if cid != "fs_27c_3.30v":
+                if cid == raw_cid:  # klt converted nothing; the job kept the rawfile (issue #679)
+                    raw_path = split / f"{cid}.raw"
+                    rc.sim_common.write_raw_fixture(raw_path, raw_wave(wave) if raw_wave else wave)
+                    corner["artifacts"] = {"raw": str(raw_path), "log": str(log)}
+                elif cid != "fs_27c_3.30v":
                     waveform_path.write_text(json.dumps({"variables": [{"name": k} for k in wave],
                                                          "points": list(zip(*wave.values()))}))
             path.write_text(json.dumps(report))
         del control_traces["ss_27c_2.97v"]
+        return control_traces
+
+    def test_physical_start_recorder_joins_only_target_pairs_and_requires_both_waveforms(self):
+        control_traces = self.prepare_physical_start()
         with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
             record = self.record()
         pairs = record["pairs"]
@@ -443,6 +1136,43 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(record["input_errors"], {})
         self.assertIsNone(record["fresh_maximum"])
         self.assertIn("ff_-40c_3.63v", rs.render_md(record))
+
+    def test_physical_start_record_takes_supersedes_and_carries_lineage(self):
+        control_traces = self.prepare_physical_start()
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
+            record = self.record("--supersedes", pred)  # was KeyError: 'original_record'
+        self.assertEqual(record["supersedes"], pred)
+        self.assertEqual(record["links"]["original_record"], "sim/iq-top/records/20261009-191705-df85523.md")
+        self.assertNotIn("recovery", record)
+        self.assertEqual(len(list((self.root / "records").glob("*.md"))), 1)
+
+    def test_physical_start_rawfile_corner_records_its_limitation_without_claiming_equivalence(self):
+        control_traces = self.prepare_physical_start(raw_cid="tt_27c_3.30v")
+        with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
+            record = self.record()  # was KeyError: 'limitations'
+        rec = record["recovery"]
+        self.assertEqual([x["id"] for x in rec["raw_graded"]], ["tt_27c_3.30v"])
+        self.assertEqual(rec["raw_rejected"], [])
+        self.assertIsNone(rec["raw_equivalence"])  # not an assembled run: nothing was compared
+        (limit,) = record["limitations"]
+        self.assertIn("1 point(s) are graded from the runner's ASCII rawfile", limit)
+        self.assertIn("no live equivalence check", limit)
+        self.assertNotIn("`grade_raw` is the same grading", limit)
+        text = rs.render_md(record)
+        self.assertIn("## Limitations (stated, not hidden)", text)
+        self.assertIn("Re-covered evidence (issue #679)", text)
+        self.assertIn("no live equivalence check", text)
+
+    def test_raw_equivalence_statement_follows_the_measured_match_count(self):
+        none = rs.raw_equivalence_statement({"raw_equivalence": None})
+        self.assertIn("no live equivalence check", none)
+        self.assertNotIn("identical grade", none.replace("not shown equal", ""))
+        full = rs.raw_equivalence_statement({"raw_equivalence": {"corners": 2, "equal": 2, "worst_rel": 0.0, "mismatches": []}})
+        self.assertIn("2 of 2 corner(s)", full)
+        part = rs.raw_equivalence_statement({"raw_equivalence": {"corners": 1, "equal": 0, "worst_rel": 0.3, "mismatches": [{}]}})
+        self.assertIn("only 0 of 1", part)
+        self.assertIn("NOT shown equivalent", part)
 
     def test_physical_start_requires_comparable_executed_model_receipts(self):
         control = rs.physical_start_control(MAN)
@@ -501,6 +1231,2094 @@ class SplitCampaign(unittest.TestCase):
         self.submit.assert_called_once()
         request = self.submit.call_args.args[4]
         self.assertEqual((request["corners"]["temperature_c"], request["batch"]["capacity_wait_s"]), ([27], 600))
+
+
+class RawfileGrading(unittest.TestCase):
+    """grade_raw() is grade(load_wave(json)) of the same samples, for a rawfile klt left unconverted."""
+
+    PROV = ("graded_from", "raw_points", "raw_variables", "raw_bytes", "raw_sha256")
+
+    def pair(self, wave):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        raw, js = d / "w.raw", d / "w.json"
+        rc.sim_common.write_raw_fixture(raw, wave)
+        rc.sim_common.write_wave_fixture(js, {"variables": [{"name": k} for k in wave], "points": list(zip(*wave.values()))})
+        return raw, js
+
+    def assert_same_grade(self, wave, state, vf, name=""):
+        raw, js = self.pair(wave)
+        want = qc.grade(qc.load_wave(js), state, vf, MAN)
+        got = qc.grade_raw(raw, state, vf, MAN)
+        prov = {k: got.pop(k) for k in self.PROV}
+        self.assertEqual(got, want, name)
+        self.assertEqual(prov["graded_from"], "rawfile-stream")
+        self.assertEqual((prov["raw_points"], prov["raw_variables"]), (len(wave["time"]), len(wave)))
+        self.assertEqual(prov["raw_bytes"], raw.stat().st_size)
+        if prov["raw_sha256"] is not None:  # None when the stream stopped at the first invalid sample
+            self.assertEqual(prov["raw_sha256"], hashlib.sha256(raw.read_bytes()).hexdigest())
+        return want, got
+
+    def test_every_selftest_case_grades_the_same_from_the_rawfile(self):
+        for name, wave, state, vf, want in qc.selftest_cases(MAN):
+            if name == "invalid_unequal_columns":  # a ragged JSON row has no rawfile spelling
+                continue
+            g, _ = self.assert_same_grade(wave, state, vf, name)
+            self.assertEqual(g["status"], want, name)
+
+    def test_a_ragged_rawfile_point_is_unreadable_as_a_ragged_json_row_is(self):
+        wave = qc.synth(rs.STATE, 3.3, n=30)
+        raw, js = self.pair(wave)
+        lines = raw.read_text().split("\n")
+        del lines[lines.index("Values:") + 1 + 29 * (len(wave) + 1) + 1]  # the last point's i(BVDD) line
+        raw.write_text("\n".join(lines))
+        self.assertEqual(qc.grade(qc.load_wave(js), rs.STATE, 3.3, MAN)["status"], "ok")  # the JSON twin is whole
+        with self.assertRaisesRegex(ValueError, "malformed waveform"):
+            qc.grade_raw(raw, rs.STATE, 3.3, MAN)
+
+    def test_a_saved_column_named_itot_does_not_feed_the_derived_total_current(self):
+        wave = qc.synth(rs.STATE, 3.3)
+        wave["itot"] = [2e-3] * len(wave["time"])
+        want, _ = self.assert_same_grade(wave, rs.STATE, 3.3, "itot column")
+        self.assertEqual(want["status"], "ok")
+
+    def test_vectors_that_collide_once_normalized_are_refused_as_the_json_twin_refuses_them(self):
+        for upper in ("V(VDD)", "I(BVDD)"):
+            wave = qc.synth(rs.STATE, 3.3)
+            wave[upper] = list(wave[upper.lower()])
+            want, got = self.assert_same_grade(wave, rs.STATE, 3.3, upper)
+            self.assertEqual(want["status"], "nonconverged", upper)
+            self.assertTrue(want["invalid_input"], upper)
+
+    def test_onset_reads_the_whole_timeline_not_only_the_kept_points(self):
+        trim = "v(xdut.xtemp.ptat_trim)"
+        born = qc.synth(rs.STATE, 3.3)
+        born[trim] = [-7119.7] * len(born["time"])
+        departed = qc.synth(rs.STATE, 3.3)
+        t = departed["time"]
+        k = next(i for i, x in enumerate(t) if x >= 0.0029)
+        departed[trim] = [0.5 if i < k else 5.0 for i in range(len(t))]
+        returns = qc.synth(rs.STATE, 3.3)
+        k2 = len(t) // 2
+        returns[trim] = [(-1.0 if i == 0 else 0.5) if i < k2 else 4.4 for i in range(len(t))]
+        for name, w in (("born out of bounds", born), ("departs after the first sample", departed), ("returns inside, departs again", returns)):
+            want, got = self.assert_same_grade(w, rs.STATE, 3.3, name)
+            self.assertEqual(got["onset"]["first_exit"], want["onset"]["first_exit"], name)
+            self.assertEqual(got["onset"]["never_inside_bounds"], want["onset"]["never_inside_bounds"], name)
+        _, got = self.assert_same_grade(departed, rs.STATE, 3.3)
+        self.assertLess(got["onset"]["first_exit"]["t_s"], 0.02)  # dated at the departure (2.9 ms), not at the kept window (20 ms)
+
+    def test_non_uniform_grid_and_a_run_stopping_before_the_window(self):
+        self.assert_same_grade(qc.irregular_wave(), rs.STATE, 3.3, "irregular")
+        short = {k: v[:1500] for k, v in qc.synth("iq-total").items()}
+        want, _ = self.assert_same_grade(short, rs.STATE, 3.3, "short")
+        self.assertIn("simulation ended at", want["reason"])
+
+    def test_reduced_waveform_is_the_head_the_windows_and_the_last_point(self):
+        wave = qc.irregular_wave()
+        raw, _ = self.pair(wave)
+        reduced = {}
+        qc.grade_raw(raw, rs.STATE, 3.3, MAN, reduced=reduced)
+        t = reduced["time"]
+        pw = MAN["measurement"]["prev_window_s"]
+        self.assertEqual(t[-1], wave["time"][-1])
+        self.assertEqual(t[0], 0.0)
+        self.assertEqual(t, wave["time"][:qc.RAW_HEAD] + [x for x in wave["time"] if x >= pw[0]])
+
+    def test_samples_clustered_in_the_settling_windows_keep_bounded_rows_and_the_same_grade(self):
+        pw = MAN["measurement"]["prev_window_s"]
+        tw = MAN["measurement"]["trail_window_s"]
+        cap = qc.RAW_TRACE_ROWS
+        with patch.object(qc, "RAW_TRACE_ROWS", 40):
+            for n in (101, 1001, 3001):
+                wave = qc.synth(rs.STATE, 3.3, n=n)
+                lo, hi = pw[0], tw[1]
+                wave["time"] = [0.0] + [lo + (hi - lo) * k / (n - 1) for k in range(1, n - 1)] + [tw[1] + 1e-4]  # all but the first in the windows
+                for name in list(wave):
+                    if name != "time":
+                        wave[name] = [x * (1 + 1e-3 * (k % 7)) for k, x in enumerate(wave[name])]  # not constant: real extremes
+                raw, js = self.pair(wave)
+                reduced = {}
+                got = qc.grade_raw(raw, rs.STATE, 3.3, MAN, reduced=reduced)
+                want = qc.grade(qc.load_wave(js), rs.STATE, 3.3, MAN)
+                for k in self.PROV:
+                    got.pop(k)
+                self.assertEqual({k: v for k, v in got.items() if k != "onset"}, {k: v for k, v in want.items() if k != "onset"}, n)
+                self.assertLessEqual(len(reduced["time"]), qc.RAW_HEAD + 40 + 1, n)  # head + capped trace + the last point
+                self.assertEqual(reduced["time"][-1], wave["time"][-1])
+                self.assertEqual(reduced["time"][:qc.RAW_HEAD], wave["time"][:qc.RAW_HEAD])
+        self.assertGreater(cap, 40)
+
+    def test_a_rawfile_is_graded_once_per_content_and_reused_afterwards(self):
+        wave = qc.irregular_wave()
+        raw, _ = self.pair(wave)
+        cache = raw.parent / "grade-cache"
+        first = rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+        reduced = first.pop("_reduced")
+        self.assertEqual(reduced["time"][-1], wave["time"][-1])
+        self.assertEqual((cache / "fs_3.300V_125C.json").is_file(), True)
+        with patch.object(qc, "grade_raw", side_effect=AssertionError("streamed again")):
+            again = rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+        self.assertEqual({k: v for k, v in again.items() if k != "_reduced"}, first)
+        self.assertEqual(again["_reduced"], reduced)
+        other = rc.grade_raw_cached(raw, cache, "fs/2.970V/27C", rs.STATE, 2.97, MAN)  # another supply: another grade, another file
+        self.assertEqual((other["status"], other["vdd_trail_v"]), ("unsettled", 3.3))
+        self.assertEqual(sorted(p.name for p in cache.iterdir()), ["fs_2.970V_27C.json", "fs_3.300V_125C.json"])
+        with open(raw, "ab") as fh:  # the same path with other bytes is a new file
+            fh.write(b"\n")
+        os.utime(raw, ns=(0, 1))
+        fresh = rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+        self.assertEqual(fresh.pop("_reduced"), reduced)
+
+    def test_a_timestamp_preserving_replacement_is_graded_again(self):
+        raw, _ = self.pair(qc.irregular_wave())
+        cache = raw.parent / "grade-cache"
+        rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+        st = raw.stat()
+        data = bytearray(raw.read_bytes())
+        data[-1] ^= 0x01  # another waveform of the same size ...
+        raw.write_bytes(bytes(data))
+        os.utime(raw, ns=(st.st_atime_ns, st.st_mtime_ns))  # ... restored with the same path, size and mtime
+        with patch.object(qc, "grade_raw", wraps=qc.grade_raw) as spy:
+            try:
+                rc.grade_raw_cached(raw, cache, "fs/3.300V/125C", rs.STATE, 3.3, MAN)
+            except (ValueError, OSError, EOFError):
+                pass  # a replacement that no longer parses is refused by the grader, never given the old grade
+        self.assertEqual(spy.call_count, 1)  # never the previous waveform's cached grade
+
+    def test_oversized_input_is_streamed_in_bounded_batches(self):
+        wave = qc.synth(rs.STATE, 3.3, n=400)
+        raw, _ = self.pair(wave)
+        seen = []
+        for n, vals in rc.sim_common.iter_raw_batches(raw, batch_points=64):
+            seen.append((n, len(vals)))
+        self.assertEqual(sum(n for n, _ in seen), 400)
+        self.assertTrue(all(length == n * len(wave) for n, length in seen))
+        self.assertLessEqual(max(n for n, _ in seen), 64)
+
+
+class RetryPreparation(unittest.TestCase):
+    def test_an_unreadable_deck_fails_the_preparation_before_the_receipt_is_archived(self):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "netlist.spice").write_text("* old\n")
+        (d / "request.json").write_text("{}\n")
+        (d / "job.json").write_text(json.dumps({"job_id": "job-A"}))
+        (d / "report.json").write_text("")
+        (d / "netlist.spice").chmod(0o000)
+        self.addCleanup((d / "netlist.spice").chmod, 0o644)
+        with patch.object(rs.sim_common.subprocess, "run", side_effect=AssertionError("klt called")):
+            with self.assertRaises(PermissionError):
+                rs.sim_common.submit_prepared(d, "* new\n", {"x": 1}, "m", "l", submit_only=True)
+        self.assertEqual(json.loads((d / "job.json").read_text()), {"job_id": "job-A"})  # still the current receipt
+        self.assertEqual(list(d.glob("attempt*")), [])
+
+
+REAL_ATTACH = rs.sim_common.attach_submitted  # before any test patches it
+
+
+class AssembledRecovery(unittest.TestCase):
+    """assemble: re-collect a finished split campaign's fleet jobs into one run directory; nothing is submitted."""
+
+    DUT = "19a74ebf016da641cb286890b50cfa1d174d2c69ff8128a0df2f6c2d72b74e11"
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.build = self.root / "build"
+        self.enterContext(patch.object(rs, "BUILD", self.build))
+        self.enterContext(patch.object(rs, "HERE", self.root))
+        self.enterContext(patch.object(rs.cr, "REPO_ROOT", self.root))
+        self.enterContext(patch.object(rs.rc, "REPO_ROOT", self.root))
+        self.enterContext(patch.object(rs.evidence_store, "preflight_or_exit"))
+        self.enterContext(patch.object(rs.cr, "git_state", return_value={"sha": "deadbee", "branch": "feature/x", "dirty": False}))
+        self.enterContext(patch.object(rs.sim_common, "klt_version", return_value="test"))
+        self.manifest = rc.MANIFEST.read_text()
+        (self.root / "exp.json").write_text(self.manifest)
+        snap = self.root / "snap"
+        snap.mkdir()
+        self.hashes, jobs = {}, {}
+        for variant in ("baseline", "trtol7"):
+            deck = f"* deck {variant}\n"
+            (snap / f"{variant}.netlist.spice").write_text(deck)
+            for pr in ("ff", "fs"):
+                req = {"backend": "batch", "corners": {"process": [pr]}, "batch": {"capacity_wait_s": 600}}
+                (snap / f"{variant}.split-{pr}.request.json").write_text(json.dumps(req, indent=2, sort_keys=True))
+                self.hashes[f"{variant}/split-{pr}"] = {"deck_sha256": rs.sha256(deck), "request_sha256": rs.request_hash(req)}
+                jobs.setdefault(variant, {"job_id": {}})["job_id"][pr] = f"klt-sim-{variant}-{pr}"
+        self.pred = {"record_id": "pred-record", "timestamp": "2026-12-19T21:24:41Z", "fresh_variants": ["baseline", "trtol7"],
+                     "variants": ["baseline", "trtol7", "old_baseline"], "dut_source": {"kind": "committed-revision", "revision": "df85523", "sha256": self.DUT},
+                     "run_git": {"sha": "5ef33d12", "branch": "feature/x", "dirty": False},
+                     "provenance": {"dut_sha256": self.DUT, "testbench_sha256": "tb", "manifest_sha256": rs.sha256(self.manifest),
+                                    "capacity_wait_s": 600.0, "hashes": self.hashes},
+                     "requests": jobs, "links": {"netlist_snapshots": "snap", "manifest": "exp.json"}}
+        self.pred_path = self.root / "pred.json"
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.attached = []
+
+        def fake_attach(d, job_id, **_kw):
+            self.attached.append(job_id)
+            rs.sim_common._archive_attempt(d, keep_receipt=True)  # as the real attach does for a dead earlier attempt
+            (d / "out").mkdir(exist_ok=True)
+            (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [{"status": "ok"}], "environment": {"remote": {"job_id": job_id}}}))
+            return {"job_id": job_id, "exit": 0, "status": "pass"}
+
+        self.enterContext(patch.object(rs.sim_common, "attach_submitted", side_effect=fake_attach))
+        self.submit = self.enterContext(patch.object(rs.sim_common, "submit_request"))
+
+    def meta(self, run_id="rec"):
+        return json.loads((self.build / run_id / "run.json").read_text())
+
+    def test_record_splits_are_recollected_by_their_own_jobs_with_the_saved_inputs(self):
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        meta = self.meta()
+        self.assertEqual(sorted(self.attached), sorted(j for v in self.pred["requests"].values() for j in v["job_id"].values()))
+        self.assertEqual(meta["assembled"]["jobs"], {f"{v}/split-{p}": f"klt-sim-{v}-{p}" for v in ("baseline", "trtol7") for p in ("ff", "fs")})
+        self.assertEqual(meta["hashes"], self.hashes)
+        self.assertEqual((meta["dut_sha256"], meta["git"]), (self.DUT, self.pred["run_git"]))
+        self.assertEqual(meta["variants"], ["baseline", "trtol7"])  # fresh only: the record's `old_baseline` column is a control
+        self.assertEqual((self.build / "rec/experiment.json").read_text(), self.manifest)
+        d = self.build / "rec/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        self.assertEqual((d / "netlist.spice").read_text(), "* deck trtol7\n")
+        self.assertEqual(json.loads((d / "request.json").read_text())["corners"], {"process": ["fs"]})
+        self.assertEqual([r["status"] for r in meta["assembled"]["results"]], ["pass"] * 4)
+        self.submit.assert_not_called()
+
+    def _legacy_snapshots(self):
+        """Make the record a legacy one: one whole-grid request per variant, no split snapshots."""
+        snap = self.root / "snap"
+        for variant in ("baseline", "trtol7"):
+            whole = {"backend": "batch", "corners": {"process": ["ff", "fs"]}, "batch": {"capacity_wait_s": 600}}
+            (snap / f"{variant}.request.json").write_text(json.dumps(whole, indent=2))
+            for pr in ("ff", "fs"):
+                (snap / f"{variant}.split-{pr}.request.json").unlink()
+
+    def test_a_legacy_record_with_only_whole_grid_requests_replays_its_splits_by_narrowing_the_process_axis(self):
+        self._legacy_snapshots()
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        meta = self.meta()
+        self.assertEqual(meta["hashes"], self.hashes)
+        self.assertEqual(len(self.attached), 4)
+
+    def test_a_legacy_whole_grid_that_does_not_reproduce_the_split_hash_is_refused(self):
+        self._legacy_snapshots()
+        bad = {"backend": "batch", "corners": {"process": ["ff", "fs"]}, "batch": {"capacity_wait_s": 30}}
+        (self.root / "snap" / "baseline.request.json").write_text(json.dumps(bad))
+        with self.assertRaises(SystemExit) as cm:
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        self.assertIn("does not reproduce the split's recorded request hash", str(cm.exception))
+        self.assertEqual(self.attached, [])
+
+    def test_a_record_whose_linked_manifest_moved_on_is_graded_with_the_manifest_of_its_run_revision(self):
+        (self.root / "exp.json").write_text(self.manifest.replace("{", "{ ", 1))  # the linked file no longer hashes to the record's
+        with patch.object(rs, "submitted_manifest", return_value=self.manifest) as recovered:
+            self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        recovered.assert_called_once()
+        self.assertEqual(recovered.call_args.args[1], {"manifest_sha256": rs.sha256(self.manifest), "git": {"sha": "5ef33d12"}})
+        self.assertEqual((self.build / "rec/experiment.json").read_text(), self.manifest)
+
+    def test_a_record_of_one_variant_replays_its_selection_without_the_omitted_variants_snapshots(self):
+        # `record --variant baseline` snapshots only baseline but keeps every split's hashes in provenance
+        for pr in ("ff", "fs"):
+            (self.root / f"snap/trtol7.split-{pr}.request.json").unlink()
+        (self.root / "snap/trtol7.netlist.spice").unlink()
+        sel = ["--variant", "baseline"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "one", "--from-record", str(self.pred_path), *sel]), 0)
+        self.assertEqual(sorted(self.attached), ["klt-sim-baseline-ff", "klt-sim-baseline-fs"])
+        meta = self.meta("one")
+        self.assertEqual(sorted(meta["assembled"]["jobs"]), ["baseline/split-ff", "baseline/split-fs"])
+        self.assertEqual(sorted(meta["expected_hashes"]), sorted(self.hashes))  # the omitted variants still bind a later import
+        with self.assertRaises(FileNotFoundError):  # a selected split still needs its own snapshot
+            rs.main(["assemble", "--run-id", "two", "--from-record", str(self.pred_path), "--variant", "trtol7"])
+
+    def test_add_refuses_a_split_already_in_the_run_and_a_selection_refills_a_dead_one(self):
+        rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        with self.assertRaisesRegex(SystemExit, "already in"):
+            rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        dead = self.build / "rec/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        (dead / "report.json").write_text("")  # an attach that was killed leaves an empty report behind
+        (dead / "klt.stderr").write_text("klt sim: batch job klt-sim-trtol7-fs: done\n")
+        self.attached.clear()
+        with self.assertRaisesRegex(SystemExit, "already in"):  # the selection still holds a split that is fine
+            rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path), "--variant", "trtol7"])
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertEqual(self.attached, ["klt-sim-trtol7-fs"])
+        results = self.meta()["assembled"]["results"]
+        self.assertEqual(len(results), 5)
+        self.assertEqual((results[-1]["status"], "error" in results[-1]), ("pass", False))
+        self.assertEqual((dead / "attempt1/klt.stderr").read_text(), "klt sim: batch job klt-sim-trtol7-fs: done\n")  # the dead attempt kept
+
+    def test_a_split_whose_saved_inputs_moved_is_refused_before_any_attach(self):
+        (self.root / "snap/trtol7.netlist.spice").write_text("* edited deck\n")
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        self.assertEqual(self.attached, [])
+        self.assertFalse((self.build / "rec/trtol7").exists())
+
+    def test_sibling_run_splits_come_by_their_own_job_ids(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        sib = self.root / "sib-resubmitted"
+        (sib / "trtol7/split-fs/iq-total" / tag).mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        key = "trtol7/split-fs"
+        (sib / "run.json").write_text(json.dumps({"run_id": "sib", "hashes": {key: self.hashes[key]}, "capacity_wait_s": 600.0,
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        d = sib / key / "iq-total" / tag
+        (d / "netlist.spice").write_text("* deck trtol7\n")
+        (d / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-fresh"}}}))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        (self.build / "rec/trtol7/split-fs/iq-total" / tag / "report.json").write_text("")  # the record's split had no usable report
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(self.attached, ["klt-sim-fresh"])  # the sibling's own job, not the record's
+        meta = self.meta()
+        self.assertEqual(meta["assembled"]["jobs"][key], "klt-sim-fresh")
+        self.assertEqual([Path(r).name for r in meta["assembled"]["from_runs"]], ["sib-resubmitted"])
+
+    def test_a_failed_replacement_preparation_keeps_the_old_job_and_its_time_in_the_job_map(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        (d / "report.json").write_text("")  # job A's collection failed; its receipt stands
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        meta = self.meta()
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:55:43Z"
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        (d / "netlist.spice").chmod(0o444)  # the replacement's preparation cannot write the deck
+        self.addCleanup((d / "netlist.spice").chmod, 0o644)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        meta = self.meta()
+        self.assertIn("error", meta["assembled"]["results"][-1])
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-trtol7-fs")
+        self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]),
+                         ("klt-sim-trtol7-fs", "2026-12-19T18:55:43Z"))  # the receipt's job with its own time, never B's
+        self.assertEqual(meta["assembled"]["job_records"][key], "pred-record")  # and the record that names that job, never B's source
+
+    def test_disjoint_process_splits_of_one_variant_must_share_one_deck(self):
+        # two sibling runs of one campaign, one split each: each matches its own hashes, but built on different testbench loads
+        req = lambda pr: json.dumps({"backend": "batch", "corners": {"process": [pr]}, "batch": {"capacity_wait_s": 600}}, indent=2, sort_keys=True)
+        ff = self.sibling("sib-ff", "baseline/split-ff", "* deck baseline load 1k\n", req("ff"), job="klt-sim-ff")
+        fs = self.sibling("sib-fs", "baseline/split-fs", "* deck baseline load 10k\n", req("fs"), job="klt-sim-fs")
+        for sib in (ff, fs):
+            sm = json.loads((sib / "run.json").read_text())
+            sm["provenance"]["testbench_sha256"] = "tb"
+            (sib / "run.json").write_text(json.dumps(sm))
+        with self.assertRaisesRegex(SystemExit, "one variant has one deck"):  # combined import
+            rs.main(["assemble", "--run-id", "one", "--from-run", str(ff), "--from-run", str(fs)])
+        self.assertEqual(self.attached, [])
+        self.assertEqual(rs.main(["assemble", "--run-id", "two", "--from-run", str(ff)]), 0)
+        self.attached.clear()
+        with self.assertRaisesRegex(SystemExit, "one variant has one deck"):  # a later --add
+            rs.main(["assemble", "--add", "--run-id", "two", "--from-run", str(fs)])
+        self.assertEqual(self.attached, [])
+        self.assertEqual(sorted(self.meta("two")["assembled"]["jobs"]), ["baseline/split-ff"])
+        # the same deck across disjoint process keys is accepted
+        ok = self.sibling("sib-fs-ok", "baseline/split-fs", "* deck baseline load 1k\n", req("fs"), job="klt-sim-fs")
+        sm = json.loads((ok / "run.json").read_text())
+        sm["provenance"]["testbench_sha256"] = "tb"
+        (ok / "run.json").write_text(json.dumps(sm))
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "two", "--from-run", str(ok)]), 0)
+
+    def test_an_interrupted_replacement_replays_the_old_receipt_under_its_own_time(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
+        sm = json.loads((sib / "run.json").read_text())
+        sm["started_utc"] = "2026-12-20T04:03:13Z"
+        sm["submit_times"] = {key: "2026-12-20T04:03:13Z"}  # job B's own submission time (per-split receipt)
+        (sib / "run.json").write_text(json.dumps(sm))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        (d / "report.json").write_text("")  # job A's collection failed; its receipt stands
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        meta = self.meta()
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:00:00Z"  # job A's time
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        with patch.object(rs.sim_common, "fan_out", side_effect=KeyboardInterrupt):  # interrupted before any worker attaches
+            with self.assertRaises(KeyboardInterrupt):
+                rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)])
+        replayed = {s["key"]: s for s in rs._splits_from_run(self.build / "rec")}[key]
+        self.assertEqual((replayed["job_id"], replayed["submitted_utc"]), ("klt-sim-trtol7-fs", "2026-12-19T18:00:00Z"))
+        # once the replacement completes, nothing superseded is kept
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        meta = self.meta()
+        self.assertNotIn("superseded", meta["assembled"])
+        self.assertEqual((meta["assembled"]["jobs"][key], meta["assembled"]["submitted_utc"][key]), ("klt-sim-fresh", "2026-12-20T04:03:13Z"))
+
+    def test_sources_built_on_different_testbenches_are_not_one_campaign(self):
+        # one variant per run, same DUT and manifest, each matching its own deck -- but different schematic hashes, which
+        # `record` would publish as the first one's for every variant
+        req = lambda pr: json.dumps({"backend": "batch", "corners": {"process": [pr]}, "batch": {"capacity_wait_s": 600}}, indent=2, sort_keys=True)
+        a = self.sibling("sib-a", "baseline/split-fs", "* deck baseline load 1k\n", req("fs"), job="klt-sim-a")
+        b = self.sibling("sib-b2", "trtol7/split-fs", "* deck trtol7 load 10k\n", req("fs"), job="klt-sim-b")
+        for sib, tb in ((a, "tb-1k"), (b, "tb-10k")):
+            sm = json.loads((sib / "run.json").read_text())
+            sm["provenance"]["testbench_sha256"] = tb
+            (sib / "run.json").write_text(json.dumps(sm))
+        with self.assertRaisesRegex(SystemExit, "testbench sha256 differ"):  # combined import
+            rs.main(["assemble", "--run-id", "one", "--from-run", str(a), "--from-run", str(b)])
+        self.assertEqual(rs.main(["assemble", "--run-id", "two", "--from-run", str(a)]), 0)
+        self.attached.clear()
+        with self.assertRaisesRegex(SystemExit, "testbench sha256 differ"):  # a later --add
+            rs.main(["assemble", "--add", "--run-id", "two", "--from-run", str(b)])
+        self.assertEqual(self.attached, [])
+        self.assertEqual(self.meta("two")["testbench_sha256"], "tb-1k")  # unchanged by the refused add
+
+    def test_record_reconciles_an_interrupted_replacement_to_the_receipt_the_split_holds(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
+        sm = json.loads((sib / "run.json").read_text())
+        sm["started_utc"] = "2026-12-20T04:03:13Z"
+        sm["submit_times"] = {key: "2026-12-20T04:03:13Z"}  # job B's own submission time (per-split receipt)
+        (sib / "run.json").write_text(json.dumps(sm))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        (d / "report.json").write_text("")  # job A's collection failed; its receipt stands
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        meta = self.meta()
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:00:00Z"  # job A's time
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        with patch.object(rs.sim_common, "fan_out", side_effect=KeyboardInterrupt):  # interrupted before any worker attaches
+            with self.assertRaises(KeyboardInterrupt):
+                rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)])
+        raw = self.meta()["assembled"]  # on disk: the map already names B beside A's receipt
+        self.assertEqual((raw["jobs"][key], raw["submitted_utc"][key]), ("klt-sim-fresh", "2026-12-20T04:03:13Z"))
+        # what `record` reads (it reconciles first): the map, the receipt and the time are one attempt's, A's
+        rec_meta = rs.reconcile_unfinished_retries(self.meta(), self.build / "rec")
+        self.assertEqual((rec_meta["assembled"]["jobs"][key], rec_meta["assembled"]["submitted_utc"][key]),
+                         ("klt-sim-trtol7-fs", "2026-12-19T18:00:00Z"))
+        replayed = {s["key"]: s for s in rs._splits_from_run(self.build / "rec")}[key]
+        self.assertEqual((replayed["job_id"], replayed["submitted_utc"]), ("klt-sim-trtol7-fs", "2026-12-19T18:00:00Z"))
+        # a completed replacement is left alone
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        done = rs.reconcile_unfinished_retries(self.meta(), self.build / "rec")
+        self.assertEqual(done["assembled"]["jobs"][key], "klt-sim-fresh")
+
+    def check_interrupted_no_receipt_replacement(self, outcome):
+        """`assemble --add` of a source with NO job over a split holding job A, interrupted after the worker finished
+        (A's receipt archived, the no-receipt outcome standing) but before the parent saved the job map."""
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        request = (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        sib = self.sibling("sib-none", key, "* deck trtol7\n", request, refusal="" if outcome == "timeout" else self.refusal_text("full"))
+        if outcome == "timeout":
+            (sib / key / "iq-total" / tag / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 60}))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        (d / "report.json").write_text("")  # job A's collection failed; its receipt stands
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        meta = self.meta()
+        meta["assembled"].setdefault("submitted_utc", {})[key] = "2026-12-19T18:00:00Z"
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        real = rs.sim_common.fan_out
+
+        def finish_then_die(*a, **kw):
+            real(*a, **kw)  # the workers complete ...
+            raise KeyboardInterrupt  # ... the parent never saves their results
+
+        with patch.object(rs.sim_common, "fan_out", side_effect=finish_then_die):
+            with self.assertRaises(KeyboardInterrupt):
+                rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)])
+        self.assertFalse((d / "job.json").is_file())  # A's receipt is history now
+        raw = self.meta()["assembled"]
+        self.assertEqual(raw["jobs"][key], "klt-sim-trtol7-fs")  # on disk the map still names A
+        rec_meta = rs.reconcile_unfinished_retries(self.meta(), self.build / "rec")  # what `record` reads
+        self.assertEqual((rec_meta["assembled"]["jobs"][key], rec_meta["assembled"]["submitted_utc"][key]), (None, None))
+        self.assertEqual({s["key"]: s["job_id"] for s in rs._splits_from_run(self.build / "rec")}[key], None)
+        self.attached.clear()  # replaying the directory through the CLI attaches nothing for this split
+        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "rec")]), 0)
+        self.assertNotIn("klt-sim-trtol7-fs", self.attached)
+        self.assertIsNone(self.meta("replay")["assembled"]["jobs"][key])
+        # A stays in the split's history
+        self.assertTrue(any("klt-sim-trtol7-fs" in (a / "job.json").read_text() for a in d.glob("attempt*") if (a / "job.json").is_file()))
+
+    def test_an_interrupted_replacement_that_timed_out_does_not_replay_the_superseded_job(self):
+        self.check_interrupted_no_receipt_replacement("timeout")
+
+    def test_an_interrupted_replacement_that_was_refused_does_not_record_the_superseded_job(self):
+        self.check_interrupted_no_receipt_replacement("refused")
+
+    def test_an_added_record_is_cited_for_the_jobs_it_supplied(self):
+        key = "trtol7/split-fs"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None  # the first record never got this split back
+        self.pred_path.write_text(json.dumps(self.pred))
+        later = json.loads(json.dumps(self.pred))
+        later["record_id"] = "later-record"
+        later["requests"]["trtol7"]["job_id"]["fs"] = "klt-sim-later"
+        later_path = self.root / "later.json"
+        later_path.write_text(json.dumps(later))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(later_path),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        asm = self.meta()["assembled"]
+        self.assertEqual(asm["from_records"], ["pred-record", "later-record"])
+        self.assertEqual((asm["jobs"][key], asm["job_records"][key]), ("klt-sim-later", "later-record"))
+        self.assertEqual(asm["job_records"]["baseline/split-ff"], "pred-record")
+        text = "\n".join(rs.recovery_lines({"assembled": asm}))
+        self.assertIn("`pred-record`, `later-record`", text)
+        self.assertIn("`trtol7/split-fs` -> `klt-sim-later` (from record `later-record`)", text)
+
+    def test_a_refused_attempt_is_imported_as_the_splits_current_outcome_so_its_refusal_is_quoted(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        sib = self.root / "sib-refused"
+        key = "trtol7/split-fs"
+        d = sib / key / "iq-total" / tag
+        d.mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        (sib / "run.json").write_text(json.dumps({"run_id": "sib", "hashes": {key: self.hashes[key]},
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        (d / "netlist.spice").write_text("* deck trtol7\n")
+        (d / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        (d / "report.json").write_text("")  # klt's stdout: nothing
+        refusal = ('klt: batch job klt-sim-refused submitting to s3://<bucket>/jobs/klt-sim-refused\n'
+                   '{"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity", "message": "batch backend failed: 224 vCPU already running"}}\n')
+        (d / "klt.stderr").write_text(refusal)
+        self.pred["provenance"]["hashes"].pop(key)  # the record never got this split back
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        (self.root / "snap").mkdir(exist_ok=True)
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # the same refusal read again
+        target = self.build / "rec/trtol7/split-fs/iq-total" / tag
+        self.assertEqual((target / "klt.stderr").read_text(), refusal)  # the refusal stands as the split's current outcome, in full
+        self.assertEqual((target / "report.json").read_text(), "")
+        self.assertFalse((target / "attempt1").exists())  # the latest attempt is not history: one refusal, however often its source is imported
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [])
+        self.assertEqual(self.attached, [])  # no job to collect: nothing was attached
+
+    def test_a_record_splits_recorded_history_is_imported_with_its_source_record(self):
+        key = "trtol7/split-fs"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {
+            "failed_earlier_attempts": ["refusal A", "refusal B"], "outcome": "NO JSON (klt failed before a report existed): refusal C"}}
+        self.pred["requests"]["baseline"]["split_by_process"] = {"ff": {"failed_earlier_attempts": ["early A"], "outcome": "pass"}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = self.build / "rec" / key / "iq-total" / tag
+        self.assertEqual(rs.sim_common.attempt_messages(d, self.build / "rec", self.root),
+                         ["refusal A", "refusal B"])  # the final outcome is the split's current one, not history
+        self.assertEqual(rs.sim_common.load_request_report(d, self.build / "rec", self.root),
+                         (None, "NO JSON (klt failed before a report existed): refusal C"))
+        self.assertEqual((d / "attempt1" / rs.IMPORT_MARK).read_text().split("|")[1], "pred-record")
+        self.assertNotIn("klt-sim-trtol7-fs", self.attached)  # no job: nothing attached
+        self.assertEqual(rs.sim_common.attempt_messages(self.build / "rec/baseline/split-ff/iq-total" / tag, self.build / "rec", self.root), ["early A"])
+        self.assertIn("klt-sim-baseline-ff", self.attached)  # a split with a job keeps its history too
+
+    def test_a_replayed_unsuccessful_split_keeps_its_final_outcome_until_replaced_then_once_in_history(self):
+        key = "trtol7/split-fs"
+        final = "NO JSON (klt failed before a report existed): " + "x" * 500 + " client terminated"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"failed_earlier_attempts": ["early"], "outcome": final}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = self.build / "rec" / key / "iq-total" / tag
+        self.assertEqual(rs.sim_common.load_request_report(d, self.build / "rec", self.root), (None, final))  # untruncated, not "NOT SUBMITTED"
+        self.assertEqual(rs.sim_common.attempt_messages(d, self.build / "rec", self.root), ["early"])
+        man = json.loads(self.manifest)
+        req = rs.rc.analyze_state("iq-total", self.build / "rec" / key, man, {})["requests"]
+        self.assertEqual(req["outcome"], final)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path),
+                                 "--variant", "trtol7", "--process", "fs"]), 0)  # re-import: unchanged
+        self.assertEqual(rs.sim_common.load_request_report(d, self.build / "rec", self.root), (None, final))
+        self.assertEqual(len(rs.sim_common.attempt_messages(d, self.build / "rec", self.root)), 1)
+        # a replacement with a job: the original final failure is archived exactly once
+        sib = self.root / "sib-final"
+        sd = sib / key / "iq-total" / tag
+        sd.mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        (sib / "run.json").write_text(json.dumps({"run_id": "sib", "hashes": {key: self.hashes[key]},
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        (sd / "netlist.spice").write_text("* deck trtol7\n")
+        (sd / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        (sd / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-fresh"}}}))
+        d2 = self.build / "rec2" / key / "iq-total" / tag
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec2", "--from-record", str(self.pred_path), "--from-run", str(sib)]), 0)
+        self.assertEqual(len(rs.sim_common.attempt_messages(d2, self.build / "rec2", self.root, cap=10**6)), 2)  # early + the final, once
+
+    def test_an_interrupted_report_does_not_block_a_replacement_and_is_kept_as_an_attempt(self):
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        key = "trtol7/split-fs"
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        d = self.build / "rec" / key / "iq-total" / tag
+        interrupted = json.dumps({"status": "error", "environment": {"remote": {"state": "interrupted"}},
+                                  "corners": [{"status": "error", "diagnostics": [{"code": "batch_job_interrupted"}]}] * 9})
+        (d / "report.json").write_text(interrupted)
+        sib = self.root / "sib-replacement"
+        (sib / key / "iq-total" / tag).mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        (sib / "run.json").write_text(json.dumps({"run_id": "sib", "hashes": {key: self.hashes[key]},
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        sd = sib / key / "iq-total" / tag
+        (sd / "netlist.spice").write_text("* deck trtol7\n")
+        (sd / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        (sd / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-fresh"}}}))
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(self.attached, ["klt-sim-fresh"])
+        self.assertEqual((d / "attempt1/report.json").read_text(), interrupted)
+
+    REFUSAL = ('klt: batch job klt-sim-refused submitting to s3://<bucket>/jobs/klt-sim-refused\n'
+               '{"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity", "message": "batch backend failed: 224 vCPU already running"}}\n')
+    MESSAGE = "batch backend failed: 224 vCPU already running"
+
+    def refused_sibling(self, key="trtol7/split-fs"):
+        sib = self.sibling("sib-refused", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), refusal=self.REFUSAL)
+        self.pred["provenance"]["hashes"].pop(key)  # the record never got this split back
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        return sib, sib / key / "iq-total" / tag, self.build / "rec" / key / "iq-total" / tag
+
+    def test_a_refused_sibling_recollected_after_its_retry_counts_the_refusal_once(self):
+        sib, src, target = self.refused_sibling()
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [])
+        self.assertEqual((target / "klt.stderr").read_text(), self.REFUSAL)  # current until a replacement arrives
+        # the ordinary retry layout: the refusal archived as the sibling's attempt1/, a successful report in its place
+        (src / "attempt1").mkdir()
+        for n in ("klt.stderr", "report.json"):
+            (src / "attempt1" / n).write_text((src / n).read_text())
+        (src / "klt.stderr").unlink()
+        (src / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-retried"}}}))
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(self.attached, ["klt-sim-retried"])
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+
+    def test_two_separate_refusals_with_the_same_message_are_both_kept(self):
+        sib, src, target = self.refused_sibling()
+        (src / "attempt1").mkdir()  # the sibling met a second refusal with the same message: attempt1/ now, the new one current
+        (src / "attempt1" / "klt.stderr").write_text(self.REFUSAL)
+        (src / "attempt1" / "report.json").write_text("")
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])  # the first is history now
+        self.assertEqual((target / "klt.stderr").read_text(), self.REFUSAL)  # the second is current
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)  # re-reading adds nothing
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])
+        self.assertEqual((target / "klt.stderr").read_text(), self.REFUSAL)
+
+    def test_a_refusal_whose_archive_write_failed_is_archived_by_the_retry_exactly_once(self):
+        sib, src, target = self.refused_sibling()
+        (src / "attempt1").mkdir()  # the sibling retried: the refusal is its attempt1/, a collected job in its place
+        for n in ("klt.stderr", "report.json"):
+            (src / "attempt1" / n).write_text((src / n).read_text())
+        (src / "klt.stderr").unlink()
+        (src / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-retried"}}}))
+        real, calls = rs.sim_common._next_attempt, []
+
+        def flaky(d):  # the archive write fails once, as an I/O error would
+            calls.append(d)
+            if len(calls) == 1:
+                raise OSError("injected archive I/O error")
+            return real(d)
+
+        with patch.object(rs.sim_common, "_next_attempt", side_effect=flaky):
+            try:
+                rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)])
+            except (OSError, SystemExit):
+                pass
+            self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [])
+            self.assertEqual((target / "klt.stderr").read_text(), self.REFUSAL)  # nothing lost
+            self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-run", str(sib)]), 0)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), [self.MESSAGE])  # once
+        self.assertFalse((target / "klt.stderr").exists() and (target / "klt.stderr").read_text() == self.REFUSAL)  # no longer current
+
+    def test_a_refused_sibling_keeps_the_sources_full_outcome_and_every_corner_reason(self):
+        sib, src, target = self.refused_sibling()
+        man = json.loads(self.manifest)
+        req = rs.rc.analyze_state("iq-total", self.build / "rec/trtol7/split-fs", man, {})["requests"]
+        self.assertTrue(req["outcome"].startswith("NO JSON (klt failed before a report existed): "))
+        self.assertIn("batch_no_capacity", req["outcome"])
+        self.assertNotIn(rs.sim_common.NOT_SUBMITTED, req["outcome"])
+        src_req = rs.rc.analyze_state("iq-total", src.parents[1], man, {})["requests"]
+        self.assertEqual(req["outcome"], src_req["outcome"])  # the same outcome the source's own recorder reads
+
+    def test_importing_the_predecessor_first_then_a_replacement_archives_the_final_failure_once(self):
+        key = "trtol7/split-fs"
+        final = "NO JSON (klt failed before a report existed): " + "x" * 300 + " client terminated"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"failed_earlier_attempts": ["early"], "outcome": final}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        good = self.sibling("sib-good", key, deck, request, job="klt-sim-replacement")
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        # one combined import
+        self.assertEqual(rs.main(["assemble", "--run-id", "one", "--from-record", str(self.pred_path), "--from-run", str(good)]), 0)
+        # the predecessor first, the replacement added
+        self.assertEqual(rs.main(["assemble", "--run-id", "two", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "two", "--from-record", str(self.pred_path), "--from-run", str(good),
+                                 "--variant", "trtol7", "--process", "fs"]), 0)
+        def history(run):
+            d = self.build / run / key / "iq-total" / tag
+            return {p.name: {n: (p / n).read_text() for n in ("klt.stderr", "report.json") if (p / n).is_file()} for p in sorted(d.glob("attempt*"))}
+        h1, h2 = history("one"), history("two")
+        self.assertEqual(len(h1), 2)  # early + the final, once
+        self.assertEqual(h1, h2)  # the same attempts whichever order the sources arrived in
+        self.assertEqual(len(rs.sim_common.attempt_messages(self.build / "two" / key / "iq-total" / tag, self.build / "two", self.root, cap=10**6)), 2)
+
+    def test_assembly_dates_itself_and_each_split_by_its_own_submission_not_the_predecessors_write_time(self):
+        self.pred["variant_sources"] = {"baseline": {"started_utc": "2026-12-19T20:00:00Z", "retries": [
+            {"at_utc": "2026-12-19T21:00:00Z", "processes": ["fs"], "keys": ["baseline/split-fs"]}],
+            "split_submitted_utc": {"ff": "2026-12-19T20:00:00Z", "fs": "2026-12-19T21:00:00Z"}}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        meta = self.meta()
+        self.assertIsNone(meta["started_utc"])  # not the predecessor's write time
+        self.assertNotEqual(meta["started_utc"], self.pred["timestamp"])
+        sub = meta["assembled"]["submitted_utc"]
+        self.assertEqual((sub["baseline/split-ff"], sub["baseline/split-fs"]), ("2026-12-19T20:00:00Z", "2026-12-19T21:00:00Z"))
+        self.assertIsNone(sub["trtol7/split-ff"])  # the record does not say: unknown, never assumed
+        fields = rs._assembly_source_fields(meta, "trtol7")
+        self.assertEqual(fields["assembled_utc"], meta["assembled"]["at_utc"])
+        self.assertEqual(fields["split_submitted_utc"], {"ff": None, "fs": None})
+        label = rs._variant_source_label("trtol7", {"variant_sources": {"trtol7": {**fields, "run_id": "rec"}}})
+        self.assertIn("submission time not recorded", label)
+        self.assertNotIn("started", label)
+
+    def test_a_record_without_dut_source_keeps_its_dut_hash_and_a_bad_source_reserves_nothing(self):
+        del self.pred["dut_source"]
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-record", str(self.pred_path)]), 0)
+        src = self.meta("replay")["dut_source"]
+        self.assertEqual((src["kind"], src["sha256"], src["revision"]), ("unrecorded-revision", self.DUT, None))
+        self.assertIn("not recorded", rs.dut_phrase(src))
+        del self.pred["provenance"]["testbench_sha256"]
+        self.pred_path.write_text(json.dumps(self.pred))
+        with self.assertRaisesRegex(SystemExit, "testbench_sha256"):
+            rs.main(["assemble", "--run-id", "bad", "--from-record", str(self.pred_path)])
+        self.assertFalse((self.build / "bad").exists())  # the ID is still free
+
+    def test_split_selection_is_applied_before_two_sources_with_a_job_conflict(self):
+        key, ff = "trtol7/split-fs", "trtol7/split-ff"
+        sib = self.sibling("sib-both", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-fresh")
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = sib / ff / "iq-total" / tag  # the sibling also holds a completed ff, which the record's ff job conflicts with
+        d.mkdir(parents=True)
+        (d / "netlist.spice").write_text("* deck trtol7\n")
+        (d / "request.json").write_text((self.root / "snap/trtol7.split-ff.request.json").read_text())
+        (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-ff-sibling"}}}))
+        run = json.loads((sib / "run.json").read_text())
+        run["hashes"][ff] = self.hashes[ff]
+        (sib / "run.json").write_text(json.dumps(run))
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        with self.assertRaisesRegex(SystemExit, "appears in two sources, both with a job"):  # unselected: still the conflict
+            rs.main(["assemble", "--run-id", "rec0", "--from-record", str(self.pred_path), "--from-run", str(sib)])
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(sib),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertEqual(self.attached, ["klt-sim-fresh"])
+        self.assertEqual(self.meta()["assembled"]["jobs"], {key: "klt-sim-fresh"})
+
+    def sibling(self, name, key, deck, request_text, *, job=None, refusal=None):
+        """A sibling run directory with one split: a collected job, or a refused attempt's stderr."""
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        sib = self.root / name
+        d = sib / key / "iq-total" / tag
+        d.mkdir(parents=True)
+        (sib / "experiment.json").write_text(self.manifest)
+        own = {"deck_sha256": rs.sha256(deck), "request_sha256": rs.request_hash(json.loads(request_text))}  # its OWN, regenerated hashes
+        (sib / "run.json").write_text(json.dumps({"run_id": name, "hashes": {key: own},
+                                                 "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        (d / "netlist.spice").write_text(deck)
+        (d / "request.json").write_text(request_text)
+        if job:
+            (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": job}}}))
+        else:
+            (d / "report.json").write_text("")
+            (d / "klt.stderr").write_text(refusal)
+        return sib
+
+    def test_a_replacement_with_other_inputs_is_not_attached_under_the_original_split(self):
+        key = "trtol7/split-fs"
+        request = json.loads((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        request["solver"] = {"reltol": 1e-2}  # another solver option, hashes regenerated to match itself
+        sib = self.sibling("sib-moved", key, "* deck trtol7\n", json.dumps(request, indent=2, sort_keys=True), job="klt-sim-other")
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None  # the record never got this split back
+        self.pred_path.write_text(json.dumps(self.pred))
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # combined import
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(sib)])
+        self.assertEqual(self.attached, [])
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec2", "--from-record", str(self.pred_path)]), 0)
+        before = self.meta("rec2")
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # a later --add
+            rs.main(["assemble", "--add", "--run-id", "rec2", "--from-run", str(sib)])
+        self.assertEqual(self.meta("rec2")["hashes"], before["hashes"])
+        self.assertNotIn("klt-sim-other", self.attached)
+
+    def test_add_keeps_a_known_submission_time_when_the_same_job_is_imported_without_one(self):
+        rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)])
+        key, at = "trtol7/split-fs", "2026-12-20T19:24:17Z"
+        meta = self.meta("rec")
+        meta["assembled"].setdefault("submitted_utc", {})[key] = at
+        (self.build / "rec/run.json").write_text(json.dumps(meta))
+        dead = self.build / "rec" / key / "iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        (dead / "report.json").write_text("")  # a failed collection of the same job
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rec", "--from-record", str(self.pred_path),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        meta = self.meta("rec")
+        self.assertEqual(meta["assembled"]["submitted_utc"][key], at)
+
+    def test_a_replayed_run_keeps_each_jobs_source_record(self):
+        key = "trtol7/split-fs"
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(rs.main(["assemble", "--run-id", "again", "--from-run", str(self.build / "rec")]), 0)
+        self.assertEqual(self.meta("again")["assembled"]["job_records"][key], "pred-record")
+
+    def test_a_fleet_interruption_is_kept_once_on_the_record_and_run_routes(self):
+        key, tag = "baseline/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        self.pred["requests"]["baseline"]["split_by_process"] = {"fs": {"state": "interrupted"}}
+        self.pred_path.write_text(json.dumps(self.pred))
+
+        def dead_attach(d, job_id, **_kw):
+            raise RuntimeError("job no longer available")
+
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=dead_attach):
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "fs"])
+        d = self.build / "rec" / key / "iq-total" / tag
+        reports = [json.loads(p.read_text()) for p in sorted(d.glob("attempt*/report.json"))]
+        self.assertEqual([r["environment"]["remote"]["state"] for r in reports], ["interrupted"])
+        # the run-directory route: a collected report that says the job was interrupted is kept once as well
+        self.pred["requests"]["baseline"].pop("split_by_process")
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "ok", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "fs"]), 0)
+        (self.build / "ok" / key / "iq-total" / tag / "report.json").write_text(json.dumps(
+            {"status": "error", "environment": {"remote": {"job_id": "klt-sim-baseline-fs", "state": "interrupted"}}, "corners": [{"status": "error"}]}))
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=dead_attach):
+            rs.main(["assemble", "--run-id", "again", "--from-run", str(self.build / "ok"), "--variant", "baseline", "--process", "fs"])
+        d2 = self.build / "again" / key / "iq-total" / tag
+        self.assertEqual(len(list(d2.glob("attempt*/report.json"))), 1)
+
+    def test_an_interruption_reported_only_by_the_corners_is_kept_once_on_both_routes(self):
+        key, tag = "baseline/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        corner_only = {"status": "error", "environment": {"remote": {"job_id": "klt-sim-baseline-fs"}},
+                       "corners": [{"status": "error", "diagnostics": [{"code": "batch_job_interrupted"}]}]}
+        self.assertTrue(rs.sim_common.report_dict_interrupted(corner_only))  # no remote state: the corners say it
+
+        def dead_attach(d, job_id, **_kw):
+            raise RuntimeError("job no longer available")
+
+        # run route: the replayed directory keeps the interruption once beside the later collection failure
+        self.assertEqual(rs.main(["assemble", "--run-id", "ok", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "fs"]), 0)
+        (self.build / "ok" / key / "iq-total" / tag / "report.json").write_text(json.dumps(corner_only))
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=dead_attach):
+            rs.main(["assemble", "--run-id", "again", "--from-run", str(self.build / "ok"), "--variant", "baseline", "--process", "fs"])
+        d = self.build / "again" / key / "iq-total" / tag
+        self.assertEqual(len(list(d.glob("attempt*/report.json"))), 1)
+        # record route: the request record made from such a report names the interruption, and its replay keeps it once
+        with tempfile.TemporaryDirectory() as td:
+            man = json.loads(self.manifest)
+            p, t, v = next(iter(rs.rc.grid(man, rs.STATE)))
+            corner = {"process": p, "temperature_c": t, "supply_v": {"vset": v}, "status": "error",
+                      "diagnostics": [{"severity": "error", "code": "batch_job_interrupted", "message": "reclaimed"}]}
+            rd = Path(td) / rs.STATE / rs.sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+            rd.mkdir(parents=True)
+            (rd / "report.json").write_text(json.dumps({**corner_only, "corners": [corner]}))
+            self.assertEqual(rs.rc.analyze_state(rs.STATE, Path(td), man, {})["requests"]["state"], "interrupted")
+        self.pred["requests"]["baseline"]["split_by_process"] = {"fs": {"state": "interrupted"}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=dead_attach):
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "fs"])
+        d2 = self.build / "rec" / key / "iq-total" / tag
+        self.assertEqual(len(list(d2.glob("attempt*/report.json"))), 1)
+
+    def test_same_job_from_two_directories_keeps_the_known_record_in_either_order(self):
+        key = "trtol7/split-fs"
+        args = ["--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "withrec", "--from-record", str(self.pred_path), *args]), 0)
+        shutil.copytree(self.build / "withrec", self.build / "norec")
+        meta = json.loads((self.build / "norec" / "run.json").read_text())
+        meta["assembled"]["job_records"].pop(key)  # an original directory: no record names its job
+        (self.build / "norec" / "run.json").write_text(json.dumps(meta))
+        for run_id, order in (("ab", ("norec", "withrec")), ("ba", ("withrec", "norec"))):
+            argv = ["assemble", "--run-id", run_id]
+            for src in order:
+                argv += ["--from-run", str(self.build / src)]
+            self.assertEqual(rs.main([*argv, *args]), 0)
+            self.assertEqual(self.meta(run_id)["assembled"]["job_records"][key], "pred-record", order)
+
+    def test_add_refuses_a_destination_that_is_not_an_assembled_run(self):
+        sub = self.build / "submitting"
+        sub.mkdir(parents=True)
+        text = json.dumps({"run_id": "submitting", "split_process": True})
+        (sub / "run.json").write_text(text)
+        with self.assertRaisesRegex(SystemExit, "ASSEMBLED run"):
+            rs.main(["assemble", "--add", "--run-id", "submitting", "--from-record", str(self.pred_path)])
+        self.assertEqual((sub / "run.json").read_text(), text)  # nothing was changed
+
+    def test_a_replacement_whose_saved_inputs_conflict_with_its_own_record_is_not_attached(self):
+        key = "trtol7/split-fs"
+        deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        sib = self.sibling("sib-restored", key, deck, request, job="klt-sim-conflict")
+        other = json.loads(request)
+        other["solver"] = {"reltol": 1e-2}
+        meta = json.loads((sib / "run.json").read_text())  # the submission recorded another request; the scratch copy was restored
+        meta["hashes"][key]["request_sha256"] = rs.request_hash(other)
+        (sib / "run.json").write_text(json.dumps(meta))
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # combined import
+            rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(sib)])
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec2", "--from-record", str(self.pred_path)]), 0)
+        before = self.meta("rec2")["hashes"]
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # a later --add
+            rs.main(["assemble", "--add", "--run-id", "rec2", "--from-run", str(sib)])
+        self.assertEqual(self.meta("rec2")["hashes"], before)
+        self.assertNotIn("klt-sim-conflict", self.attached)
+
+    def test_every_refusal_of_a_split_is_kept_beside_its_replacement_job(self):
+        key = "trtol7/split-fs"
+        deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        refusal = lambda m: '{"error": {"code": "batch_no_capacity", "message": "%s"}}\n' % m
+        a = self.sibling("sib-a", key, deck, request, refusal=refusal("refusal A"))
+        b = self.sibling("sib-b", key, deck, request, refusal=refusal("refusal B"))
+        good = self.sibling("sib-good", key, deck, request, job="klt-sim-replacement")
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        target = self.build / "rec/trtol7/split-fs/iq-total" / tag
+        args = ["assemble", "--run-id", "rec", "--from-record", str(self.pred_path)]
+        self.assertEqual(rs.main(args + ["--from-run", str(a), "--from-run", str(b), "--from-run", str(good)]), 0)
+        self.assertEqual(rs.sim_common.attempt_messages(target, self.build / "rec", self.root), ["refusal A", "refusal B"])
+        self.assertIn("klt-sim-replacement", self.attached)
+        # the ordinary retry path: a successful sibling that already carries its own attempt1/ keeps that refusal
+        retry = self.sibling("sib-retry", key, deck, request, job="klt-sim-retry")
+        ad = retry / key / "iq-total" / tag / "attempt1"
+        ad.mkdir()
+        (ad / "klt.stderr").write_text(refusal("refusal C"))
+        (ad / "report.json").write_text("")
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec4", "--from-record", str(self.pred_path), "--from-run", str(retry)]), 0)
+        t4 = self.build / "rec4/trtol7/split-fs/iq-total" / tag
+        self.assertEqual(rs.sim_common.attempt_messages(t4, self.build / "rec4", self.root), ["refusal C"])
+
+    def test_a_refusal_survives_a_combined_import_with_the_predecessor_and_a_replacement(self):
+        key = "trtol7/split-fs"
+        refusal = '{"error": {"code": "batch_no_capacity", "message": "no capacity"}}\n'
+        deck, request = "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        refused = self.sibling("sib-refused", key, deck, request, refusal=refusal)
+        good = self.sibling("sib-good", key, deck, request, job="klt-sim-replacement")
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None  # the predecessor holds the split without a job
+        self.pred_path.write_text(json.dumps(self.pred))
+        target = self.build / "rec/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        # refused attempt alone (with the predecessor): the refusal is kept as the split's current outcome, nothing attached for it
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec", "--from-record", str(self.pred_path), "--from-run", str(refused)]), 0)
+        self.assertEqual((target / "klt.stderr").read_text(), refusal)
+        self.assertNotIn("klt-sim-replacement", self.attached)
+        # predecessor + refused attempt + successful replacement in one invocation: the refusal is kept AND the job is collected
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "rec3", "--from-record", str(self.pred_path), "--from-run", str(refused), "--from-run", str(good)]), 0)
+        t3 = self.build / "rec3/trtol7/split-fs/iq-total" / target.name
+        self.assertEqual((t3 / "attempt1/klt.stderr").read_text(), refusal)
+        self.assertIn("klt-sim-replacement", self.attached)
+        self.assertEqual(self.meta("rec3")["assembled"]["jobs"][key], "klt-sim-replacement")
+
+    def refusal_text(self, m):
+        return '{"error": {"code": "batch_no_capacity", "message": "%s"}}\n' % m
+
+    def order_fixture(self):
+        """The predecessor record holds refusals A (earlier) and B (final); returns the key, tag and the shared inputs."""
+        key = "trtol7/split-fs"
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {
+            "failed_earlier_attempts": ["refusal A"], "outcome": "klt error (no corners reported): refusal B"}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        return key, tag, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text()
+
+    def test_refusal_order_survives_a_combined_import_and_a_replayed_one(self):
+        key, tag, deck, request = self.order_fixture()
+        good = self.sibling("sib-good", key, deck, request, job="klt-sim-replacement")
+        ad = good / key / "iq-total" / tag / "attempt1"  # the replacement's own later refusal C
+        ad.mkdir()
+        (ad / "klt.stderr").write_text(self.refusal_text("refusal C"))
+        (ad / "report.json").write_text("")
+        def msgs(run):
+            return rs.sim_common.attempt_messages(self.build / run / key / "iq-total" / tag, self.build / run, self.root, cap=10**6)
+        self.assertEqual(rs.main(["assemble", "--run-id", "one", "--from-record", str(self.pred_path), "--from-run", str(good)]), 0)
+        self.assertEqual(msgs("one"), ["refusal A", "refusal B", "refusal C"])
+        # predecessor first, the replacement added afterwards, then the same import repeated: the same sequence
+        self.assertEqual(rs.main(["assemble", "--run-id", "two", "--from-record", str(self.pred_path)]), 0)
+        add = ["assemble", "--add", "--run-id", "two", "--from-record", str(self.pred_path), "--from-run", str(good), "--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(add), 0)
+        self.assertEqual(msgs("two"), ["refusal A", "refusal B", "refusal C"])
+
+    def test_refusal_order_survives_the_documented_two_step_command_sequence(self):
+        key, tag, deck, request = self.order_fixture()
+        def msgs(run):
+            return rs.sim_common.attempt_messages(self.build / run / key / "iq-total" / tag, self.build / run, self.root, cap=10**6)
+        def sibling_with_c(name, **kw):
+            sib = self.sibling(name, key, deck, request, **kw)
+            ad = sib / key / "iq-total" / tag / "attempt1"  # the sibling's own later refusal C
+            ad.mkdir()
+            (ad / "klt.stderr").write_text(self.refusal_text("refusal C"))
+            (ad / "report.json").write_text("")
+            return sib
+        for label, kw in (("replaced", {"job": "klt-sim-replacement"}), ("refused", {"refusal": self.refusal_text("refusal D")})):
+            sib = sibling_with_c(f"sib-{label}", **kw)
+            run = f"seq-{label}"
+            # assemble --from-record PREDECESSOR, then assemble --add --from-run SIBLING for the same run ID: no predecessor the second time
+            self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path)]), 0)
+            add = ["assemble", "--add", "--run-id", run, "--from-run", str(sib), "--variant", "trtol7", "--process", "fs"]
+            self.assertEqual(rs.main(add), 0)
+            self.assertEqual(msgs(run)[:3], ["refusal A", "refusal B", "refusal C"], label)
+
+    def test_replaying_a_record_with_its_own_assembled_directory_counts_each_attempt_once(self):
+        key, tag, deck, request = self.order_fixture()
+        d_of = lambda run: self.build / run / key / "iq-total" / tag
+        msgs = lambda run: rs.sim_common.attempt_messages(d_of(run), self.build / run, self.root, cap=10**6)
+        self.assertEqual(rs.main(["assemble", "--run-id", "first", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(msgs("first"), ["refusal A"])
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        # the record combined with the directory that imported it: every original occurrence once
+        self.assertEqual(rs.main(["assemble", "--run-id", "both", "--from-record", str(self.pred_path),
+                                  "--from-run", str(self.build / "first"), *fs]), 0)
+        self.assertEqual(msgs("both"), ["refusal A"])
+        self.assertEqual(self.fs_state("both")[0]["outcome"], self.fs_state("first")[0]["outcome"])
+        # ... and added to the directory it came from
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "first", "--from-record", str(self.pred_path),
+                                  "--from-run", str(self.build / "first"), *fs]), 0)
+        self.assertEqual(msgs("first"), ["refusal A"])
+        # distinct attempts with identical stderr still count separately
+        self.pred["requests"]["trtol7"]["split_by_process"]["fs"]["failed_earlier_attempts"] = ["refusal A", "refusal A"]
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "twice", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(msgs("twice"), ["refusal A", "refusal A"])
+        self.assertEqual(rs.main(["assemble", "--run-id", "twice2", "--from-record", str(self.pred_path),
+                                  "--from-run", str(self.build / "twice"), *fs]), 0)
+        self.assertEqual(msgs("twice2"), ["refusal A", "refusal A"])
+
+    def test_replaying_older_history_after_a_failed_replacement_attach_keeps_the_current_job(self):
+        key, tag, deck, request = self.order_fixture()
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "jj", "--from-record", str(self.pred_path)]), 0)
+        sib = self.sibling("sib-fresh", key, deck, request, job="klt-sim-fresh")
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--add", "--run-id", "jj", "--from-run", str(sib), *fs]), 0)
+        d = self.build / "jj" / key / "iq-total" / tag
+        self.assertEqual(self.meta("jj")["assembled"]["jobs"][key], "klt-sim-fresh")
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "jj", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(rs.sim_common.launch_receipt(d)["job_id"], "klt-sim-fresh")
+        self.assertEqual(self.meta("jj")["assembled"]["jobs"][key], "klt-sim-fresh")
+        self.assertEqual(self.fs_state("jj")[0].get("job_id"), "klt-sim-fresh")
+        last = [r for r in self.meta("jj")["assembled"]["results"] if r.get("split") == key][-1]
+        self.assertEqual(last["job_id"], "klt-sim-fresh")
+        self.assertNotIn("no job id recorded", "\n".join(rs.recovery_lines({"assembled": self.meta("jj")["assembled"]})))
+
+    def test_an_archived_submission_with_a_recorded_exit_keeps_its_diagnostic_and_replays(self):
+        key, tag, deck, request = self.order_fixture()
+        sib = self.receipt_only_sibling("sib-exit1")
+        sd = sib / key / "iq-total" / tag
+        (sd / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "returned", "exit": 1}))
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "ex", "--from-run", str(sib), *fs]), 0)
+        before = self.fs_state("ex")[0]["outcome"]
+        self.assertIn("returned exit 1", before)
+        good = self.sibling("sib-ex-job", key, deck, request, job="klt-sim-replacement")
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "ex", "--from-run", str(good), *fs]), 0)
+        history = rs.sim_common.attempt_messages(self.build / "ex" / key / "iq-total" / tag, self.build / "ex", self.root, cap=10**6)
+        self.assertEqual(len(history), 1)
+        self.assertTrue(history[0].startswith(rs.sim_common.SUBMIT_UNRESOLVED) and "returned exit 1" in history[0], history)
+        # a record that quotes the message replays to the same submission receipt
+        files = rs._message_files(history[0])
+        self.assertEqual(json.loads(files[rs.sim_common.SUBMISSION_NAME]), {"outcome": "returned", "exit": 1})
+
+    def refused_pair(self, where):
+        """A submitting run `pair` whose trtol7/fs was refused twice (A archived, B current), and a record made from it.
+
+        ``where`` is where klt's `batch_no_capacity` envelope sits in the current refusal: ``report.json`` or ``klt.stderr``."""
+        key, tag = "trtol7/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        pair = self.root / "pair"
+        shutil.rmtree(pair, ignore_errors=True)
+        d = pair / key / "iq-total" / tag
+        (d / "attempt1").mkdir(parents=True)
+        (pair / "experiment.json").write_text(self.manifest)
+        (pair / "run.json").write_text(json.dumps({"run_id": "pair", "hashes": {key: self.hashes[key]}, "capacity_wait_s": 600.0,
+                                                  "provenance": {"dut_sha256": self.DUT, "manifest_sha256": rs.sha256(self.manifest)}}))
+        (d / "netlist.spice").write_text("* deck trtol7\n")
+        (d / "request.json").write_text((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        env = lambda msg: json.dumps({"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity", "message": msg}})
+        (d / "attempt1/report.json").write_text("")
+        (d / "attempt1/klt.stderr").write_text(env("refusal A") + "\n")
+        if where == "report.json":
+            (d / "report.json").write_text(env("refusal B"))
+        else:
+            (d / "report.json").write_text("")
+            (d / "klt.stderr").write_text(env("refusal B") + "\n")
+        man = json.loads(self.manifest)
+        res = rs.analyze_variant("trtol7", pair, man, {})
+        pred = copy.deepcopy(self.pred)
+        pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": res["requests"]["split_by_process"]["fs"]}
+        self.pred_path.write_text(json.dumps(pred))
+        return pair, d
+
+    def test_a_record_and_the_run_it_was_recorded_from_count_each_refusal_once(self):
+        sel = ["--variant", "trtol7", "--process", "fs"]
+        for where in ("report.json", "klt.stderr"):
+            with self.subTest(where=where):
+                pair, _ = self.refused_pair(where)
+                for mode in ("combined", "incremental"):
+                    run = f"{where[:3]}-{mode}"
+                    if mode == "combined":
+                        argv = ["assemble", "--run-id", run, "--from-record", str(self.pred_path), "--from-run", str(pair), *sel]
+                        self.assertEqual(rs.main(argv), 0)
+                    else:
+                        self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), *sel]), 0)
+                        self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(pair), *sel]), 0)
+                    req, reasons, history, stderr = self.fs_state(run)
+                    self.assertEqual(history, ["refusal A"], (mode, history))  # A archived once
+                    self.assertIn("refusal B", req["outcome"])  # B is current, and not archived
+                    self.assertIn("refusal B", (stderr or "") + (self.build / run / "trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(
+                        json.loads(self.manifest)["measurement"]["rate_v_per_s"]) / "report.json").read_text())
+
+    def test_genuinely_repeated_refusals_with_the_same_text_are_all_kept_through_a_record(self):
+        pair, d = self.refused_pair("klt.stderr")
+        (d / "attempt2").mkdir()
+        for n in ("report.json", "klt.stderr"):
+            (d / "attempt2" / n).write_text((d / "attempt1" / n).read_text())  # the same refusal again, as its own attempt
+        man = json.loads(self.manifest)
+        res = rs.analyze_variant("trtol7", pair, man, {})
+        pred = json.loads(self.pred_path.read_text())
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": res["requests"]["split_by_process"]["fs"]}
+        self.pred_path.write_text(json.dumps(pred))
+        sel = ["--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "rep", "--from-record", str(self.pred_path), "--from-run", str(pair), *sel]), 0)
+        self.assertEqual(self.fs_state("rep")[2], ["refusal A", "refusal A"])
+
+    def test_a_confirmed_capacity_refusal_stays_confirmed_through_record_and_replay(self):
+        for where in ("report.json", "klt.stderr"):
+            with self.subTest(where=where):
+                pair, d = self.refused_pair(where)
+                pred = json.loads(self.pred_path.read_text())
+                recorded = pred["requests"]["trtol7"]["split_by_process"]["fs"]
+                self.assertEqual(recorded["outcome_error_code"], "batch_no_capacity")
+                self.assertEqual(recorded["failed_earlier_attempt_codes"], ["batch_no_capacity"])
+                run = f"code-{where[:3]}"
+                self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path),
+                                          "--variant", "trtol7", "--process", "fs"]), 0)
+                req, reasons, _, _ = self.fs_state(run)
+                self.assertEqual(req["outcome_error_code"], "batch_no_capacity")
+                self.assertTrue(reasons)
+                for r in reasons:
+                    self.assertIn("before any corner ran", r)
+                    self.assertNotIn("is unknown", r)
+                tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+                self.assertEqual(rs.sim_common.refused_attempt_count(self.build / run / "trtol7/split-fs/iq-total" / tag), 1)  # A, too
+
+    SEL = ["--variant", "trtol7", "--process", "fs"]
+
+    def renamed_copy(self, src, dest, run_id, texts=None):
+        """A copy of a submitting run directory under another name (and, optionally, another run id and refusal texts)."""
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src, dest)
+        meta = json.loads((dest / "run.json").read_text())
+        meta["run_id"] = run_id
+        meta.setdefault("provenance", {})["testbench_sha256"] = "tb"  # what a run-only assembly requires of its source
+        (dest / "run.json").write_text(json.dumps(meta))
+        for path in dest.rglob("*"):
+            if path.is_file() and path.name in ("report.json", "klt.stderr") and texts:
+                body = path.read_text()
+                for old, new in texts.items():
+                    body = body.replace(old, new)
+                path.write_text(body)
+        return dest
+
+    def test_a_record_and_its_source_replay_once_whatever_the_source_directory_is_called(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")  # run.json is unchanged: still run `pair`
+        shutil.rmtree(pair)
+        for mode in ("combined", "incremental"):
+            with self.subTest(mode=mode):
+                run = f"ren-{mode}"
+                if mode == "combined":
+                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), "--from-run", str(moved), *self.SEL]), 0)
+                else:
+                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), *self.SEL]), 0)
+                    self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(moved), *self.SEL]), 0)
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"])
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_two_runs_downloaded_under_the_same_directory_name_keep_their_own_attempts(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        one = self.renamed_copy(pair, self.root / "p1" / "download", "run-one", {"refusal A": "one A", "refusal B": "one B"})
+        two = self.renamed_copy(pair, self.root / "p2" / "download", "run-two", {"refusal A": "two A", "refusal B": "two B"})
+        self.assertEqual(rs.main(["assemble", "--run-id", "dl", "--from-run", str(one), "--from-run", str(two), *self.SEL]), 0)
+        req, _, history, _ = self.fs_state("dl")
+        seen = history + [req["outcome"]]
+        for text in ("one A", "one B", "two A", "two B"):
+            self.assertEqual(sum(text in m for m in seen), 1, (text, seen))
+
+    def legacy_record(self, run_id="pair"):
+        """The pair's record as an older recorder wrote it: no occurrence identities, only the run it came from."""
+        pred = json.loads(self.pred_path.read_text())
+        fs = pred["requests"]["trtol7"]["split_by_process"]["fs"]
+        fs.pop("failed_earlier_attempt_ids", None)
+        fs.pop("outcome_id", None)
+        pred["variant_sources"] = {"trtol7": {"run_id": run_id, "started_utc": "2026-12-19T20:00:00Z"}}
+        self.pred_path.write_text(json.dumps(pred))
+
+    def test_an_older_record_and_the_run_it_names_replay_once(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        for mode in ("combined", "incremental"):
+            with self.subTest(mode=mode):
+                run = f"leg-{mode}"
+                if mode == "combined":
+                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), "--from-run", str(moved), *self.SEL]), 0)
+                else:
+                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), *self.SEL]), 0)
+                    self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(moved), *self.SEL]), 0)
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"])
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_an_older_record_is_not_matched_to_a_run_it_does_not_name(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("some-other-run")
+        self.assertEqual(rs.main(["assemble", "--run-id", "other", "--from-record", str(self.pred_path), "--from-run", str(pair), *self.SEL]), 0)
+        self.assertEqual(self.fs_state("other")[2].count("refusal A"), 2)  # no provenance, so no claim they are one event
+
+    def test_an_overlap_that_cannot_be_told_apart_is_refused_not_counted(self):
+        pair, d = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")  # the record holds refusal A once
+        (d / "attempt2").mkdir()
+        for n in ("report.json", "klt.stderr"):
+            (d / "attempt2" / n).write_text((d / "attempt1" / n).read_text())  # the run holds A twice
+        with self.assertRaises(SystemExit) as ctx:
+            rs.main(["assemble", "--run-id", "amb", "--from-record", str(self.pred_path), "--from-run", str(pair), *self.SEL])
+        self.assertIn("cannot be told", str(ctx.exception))
+
+    def assemble_orders(self, run, record, runs):
+        """Import ``record`` and the run(s) it names in each order a user can: together, run then record, record then run then record again."""
+        add = lambda *a: self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, *a, *self.SEL]), 0)
+        frm = [x for r in runs for x in ("--from-run", str(r))]
+        if run.endswith("together"):
+            self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(record), *frm, *self.SEL]), 0)
+        elif run.endswith("run-first"):
+            self.assertEqual(rs.main(["assemble", "--run-id", run, *frm, *self.SEL]), 0)
+            add("--from-record", str(record))
+        else:  # record, then the run, then the same record replayed
+            self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(record), *self.SEL]), 0)
+            add(*frm)
+            add("--from-record", str(record))
+
+    def test_replaying_a_partial_assembled_run_keeps_the_record_to_run_mapping(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        self.assertEqual(rs.main(["assemble", "--run-id", "rp-direct", "--from-record", str(self.pred_path), "--from-run", str(moved), *self.SEL]), 0)
+        # the record alone, then that partial directory replayed into a fresh run, then the run the record names
+        self.assertEqual(rs.main(["assemble", "--run-id", "rp-first", "--from-record", str(self.pred_path), *self.SEL]), 0)
+        self.assertEqual(rs.main(["assemble", "--run-id", "rp-replay", "--from-run", str(self.build / "rp-first"), *self.SEL]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rp-replay", "--from-run", str(moved), *self.SEL]), 0)
+        for run in ("rp-direct", "rp-replay"):
+            req, _, history, _ = self.fs_state(run)
+            self.assertEqual(history, ["refusal A"], run)
+            self.assertIn("refusal B", req["outcome"])
+        a, b = (json.loads((self.build / r / "run.json").read_text())["assembled"]["legacy_runs"] for r in ("rp-direct", "rp-replay"))
+        self.assertEqual(a, b)
+
+    def test_a_partial_assembled_run_and_its_source_count_each_refusal_once_in_every_route(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        self.assertEqual(rs.main(["assemble", "--run-id", "partial", "--from-record", str(self.pred_path), *self.SEL]), 0)
+        partial = self.build / "partial"
+        # the record made from that partial run carries its record-to-run mapping, as `record` writes it (`recovery.assembled`)
+        res = rs.analyze_variant("trtol7", partial, json.loads(self.manifest), {})
+        rec = json.loads(self.pred_path.read_text())
+        rec["record_id"] = "rec-of-partial"
+        rec["requests"]["trtol7"]["split_by_process"] = {"fs": res["requests"]["split_by_process"]["fs"]}
+        rec["recovery"] = {"assembled": self.meta("partial")["assembled"]}
+        rec_path = self.root / "rec-of-partial.json"
+        rec_path.write_text(json.dumps(rec))
+        frm = lambda *runs: [x for r in runs for x in ("--from-run", str(r))]
+        routes = {
+            "partial-then-source": lambda run: [["assemble", "--run-id", run, *frm(partial, moved), *self.SEL]],
+            "source-then-partial": lambda run: [["assemble", "--run-id", run, *frm(moved, partial), *self.SEL]],
+            "partial-then-add-source": lambda run: [["assemble", "--run-id", run, *frm(partial), *self.SEL],
+                                                    ["assemble", "--add", "--run-id", run, *frm(moved), *self.SEL]],
+            "record-of-partial-with-source": lambda run: [["assemble", "--run-id", run, "--from-record", str(rec_path), *frm(moved), *self.SEL]],
+            "record-of-partial-then-add-source": lambda run: [["assemble", "--run-id", run, "--from-record", str(rec_path), *self.SEL],
+                                                              ["assemble", "--add", "--run-id", run, *frm(moved), *self.SEL]],
+        }
+        for name, argvs in routes.items():
+            with self.subTest(route=name):
+                run = f"pr-{name}"
+                for argv in argvs(run):
+                    self.assertEqual(rs.main(argv), 0)
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"], name)  # one archived occurrence, however the run was replayed
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_an_older_record_and_an_assembled_copy_of_its_source_count_each_refusal_once(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        # a copy assembled from the source has a run id of its own, yet its attempt marks still name the source
+        self.assertEqual(rs.main(["assemble", "--run-id", "copy", "--from-run", str(moved), *self.SEL]), 0)
+        copy_dir = self.build / "copy"
+        frm = lambda *runs: [x for r in runs for x in ("--from-run", str(r))]
+        routes = {
+            "record-and-source": [["assemble", "--run-id", "oc-source", "--from-record", str(self.pred_path), *frm(moved), *self.SEL]],
+            "record-and-copy": [["assemble", "--run-id", "oc-copy", "--from-record", str(self.pred_path), *frm(copy_dir), *self.SEL]],
+            "record-then-add-copy": [["assemble", "--run-id", "oc-add", "--from-record", str(self.pred_path), *self.SEL],
+                                     ["assemble", "--add", "--run-id", "oc-add", *frm(copy_dir), *self.SEL]],
+        }
+        for name, argvs in routes.items():
+            with self.subTest(route=name):
+                for argv in argvs:
+                    self.assertEqual(rs.main(argv), 0)
+                run = argvs[0][argvs[0].index("--run-id") + 1]
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"], name)
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_a_refused_add_publishes_no_job_and_a_later_replay_attaches_nothing(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        amb = self.renamed_copy(pair, self.root / "ambiguous-run", "pair")
+        key, tag = "trtol7/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = amb / key / "iq-total" / tag
+        (d / "attempt2").mkdir()
+        for n in ("report.json", "klt.stderr"):
+            if (d / "attempt1" / n).is_file():
+                (d / "attempt2" / n).write_text((d / "attempt1" / n).read_text())  # the run holds A twice; the record once
+        (d / "job.json").write_text(json.dumps({"job_id": "replacement-job"}))
+        self.assertEqual(rs.main(["assemble", "--run-id", "refused-add", "--from-record", str(self.pred_path), *self.SEL]), 0)
+        before = (self.build / "refused-add/run.json").read_text()
+        state = self.fs_state("refused-add")
+        with self.assertRaises(SystemExit) as ctx:
+            rs.main(["assemble", "--add", "--run-id", "refused-add", "--from-run", str(amb), *self.SEL])
+        self.assertIn("cannot be told", str(ctx.exception))
+        self.assertEqual((self.build / "refused-add/run.json").read_text(), before)  # the job map is as it was
+        self.assertFalse(self.meta("refused-add")["assembled"]["jobs"].get(key))
+        self.assertEqual(self.fs_state("refused-add"), state)
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "refused-add"), *self.SEL]), 0)
+        self.assertEqual(self.attached, [])
+
+    def test_a_client_timeout_keeps_the_fleets_error_code_through_record_and_replay(self):
+        pair, d = self.refused_pair("klt.stderr")
+        timeout = {"outcome": "client_timeout", "timeout_s": 14400}
+        for where in (d / "attempt1", d):  # klt printed its envelope, then the client gave up: a receipt beside the envelope
+            (where / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps(timeout))
+        res = rs.analyze_variant("trtol7", pair, json.loads(self.manifest), {})
+        recorded = res["requests"]["split_by_process"]["fs"]
+        self.assertEqual(recorded["outcome_error_code"], "batch_no_capacity")
+        self.assertEqual(recorded["failed_earlier_attempt_codes"], ["batch_no_capacity"])
+        pred = json.loads(self.pred_path.read_text())
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": recorded}
+        self.pred_path.write_text(json.dumps(pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "to-code", "--from-record", str(self.pred_path), *self.SEL]), 0)
+        run_d = self.build / "to-code/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        self.assertEqual(rs.sim_common._error_code(run_d / "attempt1"), "batch_no_capacity")  # the archived attempt
+        self.assertEqual(rs.sim_common._error_code(run_d), "batch_no_capacity")  # the current outcome
+        req, reasons, _, _ = self.fs_state("to-code")
+        self.assertEqual(req["outcome_error_code"], "batch_no_capacity")
+        for r in reasons:
+            self.assertIn("before any corner ran", r)
+
+    def test_an_older_record_and_its_run_replay_once_in_every_import_order(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        for order in ("together", "run-first", "record-run-record"):
+            with self.subTest(order=order):
+                run = f"ord-{order}"
+                self.assemble_orders(run, self.pred_path, [moved])
+                req, _, history, _ = self.fs_state(run)
+                self.assertEqual(history, ["refusal A"], order)
+                self.assertIn("refusal B", req["outcome"])
+
+    def test_two_older_records_naming_different_runs_keep_each_runs_attempts(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("other-run")  # a record of a different run, with the same wording
+        rec1 = self.root / "rec1.json"
+        first = json.loads(self.pred_path.read_text())
+        first["record_id"] = "rec-one"
+        rec1.write_text(json.dumps(first))
+        self.legacy_record("pair")
+        second = json.loads(self.pred_path.read_text())
+        second["record_id"] = "rec-two"
+        rec2 = self.root / "rec2.json"
+        rec2.write_text(json.dumps(second))
+        self.assertEqual(rs.main(["assemble", "--run-id", "two-recs", "--from-record", str(rec1), *self.SEL]), 0)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "two-recs", "--from-record", str(rec2), "--from-run", str(pair), *self.SEL]), 0)
+        req, _, history, _ = self.fs_state("two-recs")
+        self.assertEqual(history.count("refusal A"), 2, history)  # one per run
+        self.assertEqual(len(history), 3, history)  # A, B of the first record; A of the second; B is current
+        self.assertIn("refusal B", req["outcome"])
+
+    def test_a_matched_older_record_keeps_the_runs_capacity_refusal_code(self):
+        pair, _ = self.refused_pair("klt.stderr")
+        self.legacy_record("pair")
+        pred = json.loads(self.pred_path.read_text())
+        fs = pred["requests"]["trtol7"]["split_by_process"]["fs"]
+        fs.pop("failed_earlier_attempt_codes", None)
+        fs.pop("outcome_error_code", None)
+        self.pred_path.write_text(json.dumps(pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
+        for order in ("together", "run-first", "record-run-record"):
+            with self.subTest(order=order):
+                run = f"code-{order}"
+                self.assemble_orders(run, self.pred_path, [moved])
+                req, reasons, history, _ = self.fs_state(run)
+                d = self.build / run / "trtol7/split-fs/iq-total" / tag
+                self.assertEqual(history, ["refusal A"])
+                self.assertEqual(rs.sim_common._error_code(d / "attempt1"), "batch_no_capacity")
+                self.assertEqual(req["outcome_error_code"], "batch_no_capacity")
+                self.assertTrue(reasons)
+                for r in reasons:
+                    self.assertIn("before any corner ran", r)
+                    self.assertNotIn("is unknown", r)
+
+    def fs_state(self, run, key="trtol7/split-fs"):
+        """The recorder's view of one split: request outcome, per-corner reasons, history, and the standing stderr."""
+        man = json.loads(self.manifest)
+        sub = copy.deepcopy(man)
+        sub["corners"]["process"] = ["fs"]  # the other split's fake report carries no corners to grade
+        res = rc.analyze_state(rs.STATE, self.build / run / "trtol7/split-fs", sub, {})
+        req = res["requests"]
+        d = self.build / run / key / "iq-total" / rs.sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+        reasons = {p["reason"] for p in res["points"].values() if p["process"] == "fs"}
+        stderr = (d / "klt.stderr").read_text() if (d / "klt.stderr").is_file() else None
+        return req, reasons, rs.sim_common.attempt_messages(d, self.build / run, self.root, cap=10**6), stderr
+
+    def test_an_interrupted_client_without_a_receipt_leaves_every_reason_unknown(self):
+        # the committed December 19 predecessor's trtol7/fs: no structured job id, the outcome quotes the SIGTERM
+        interrupted = ("NO JSON (klt failed before a report existed): klt sim: client terminated by SIGTERM while waiting on job "
+                       "klt-sim-10303e1dc0b4 (region us-east-1); the remote job is left running -- the fleet has no cancel")
+        pred = copy.deepcopy(self.pred)
+        del pred["requests"]["trtol7"]["job_id"]["fs"]
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"outcome": interrupted}}
+        self.pred_path.write_text(json.dumps(pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "intr", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"]), 0)
+        req, reasons, _, _ = self.fs_state("intr")
+        self.assertIn("SIGTERM", req["outcome"])
+        self.assertNotIn("job_id", req)  # no receipt: the job named in the prose is not a structured id
+        self.assertTrue(reasons)
+        for r in reasons:
+            self.assertNotIn("before any corner ran", r)
+            self.assertIn("whether any corner ran is unknown", r)
+
+    def test_a_selector_naming_a_split_only_a_sibling_run_holds_leaves_the_records_other_splits_alone(self):
+        key, tag, deck, request = self.order_fixture()
+        sib = self.sibling("sib-sel", key, deck, request, job="klt-sim-replacement")
+        pred = json.loads(self.pred_path.read_text())
+        pred["variants"] = pred["fresh_variants"] = ["baseline"]  # `record --variant baseline`: snapshots for baseline only, every split's hashes kept
+        self.pred_path.write_text(json.dumps(pred))
+        for pr in ("ff", "fs"):
+            (self.root / f"snap/trtol7.split-{pr}.request.json").unlink()
+        (self.root / "snap/trtol7.netlist.spice").unlink()
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "sel", "--from-record", str(self.pred_path), "--from-run", str(sib),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertEqual(self.attached, ["klt-sim-replacement"])  # the selected split, once, from the sibling
+        self.assertEqual(sorted(self.meta("sel")["expected_hashes"]), sorted(self.hashes))  # the record's omitted hashes still bind it
+
+    def test_a_record_with_a_joined_control_replays_only_its_fresh_splits(self):
+        # `record --variant trtol7 --control-record ...`: `variants` also lists the historical control, whose job id is a
+        # whole-grid string, not a per-process dict; `fresh_variants` names what this record ran
+        pred = copy.deepcopy(self.pred)
+        pred["fresh_variants"] = ["trtol7"]
+        pred["requests"]["old_baseline"] = {"job_id": "klt-sim-whole-grid"}
+        for pr in ("ff", "fs"):
+            pred["provenance"]["hashes"][f"old_baseline/split-{pr}"] = {"deck_sha256": "x", "request_sha256": "y"}
+        self.pred_path.write_text(json.dumps(pred))
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "ctl", "--from-record", str(self.pred_path)]), 0)
+        self.assertEqual(sorted(self.attached), ["klt-sim-trtol7-ff", "klt-sim-trtol7-fs"])  # the fresh splits, once each
+
+    def test_a_known_job_whose_report_file_is_missing_is_not_called_not_submitted(self):
+        self.assertEqual(rs.main(["assemble", "--run-id", "miss", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"]), 0)
+        man = json.loads(self.manifest)
+        d = self.build / "miss/trtol7/split-fs/iq-total" / rs.sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+        (d / "report.json").unlink()  # a hard interruption after the receipt was written, before any report
+        (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-trtol7-fs"}))
+        req, reasons, _, _ = self.fs_state("miss")
+        self.assertEqual(req["job_id"], "klt-sim-trtol7-fs")
+        self.assertIn("klt-sim-trtol7-fs", req["outcome"])
+        self.assertNotIn(rs.sim_common.NOT_SUBMITTED, req["outcome"])
+        self.assertTrue(reasons and all("klt-sim-trtol7-fs" in r and "unknown" in r for r in reasons), reasons)
+        self.assertFalse(any(rs.sim_common.NOT_SUBMITTED in r for r in reasons))
+
+    def test_an_overlapping_collection_leaves_the_active_one_intact(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        a, b = self.exit1_attach()
+        with a, b:  # job A's collection holds the split (its receipt stands, no usable report)
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        sib = self.sibling("sib-b", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-replacement-b")
+        d = self.build / "fx" / key / "iq-total" / tag
+        snapshot = lambda: ({p.relative_to(self.build).as_posix(): p.read_text() for p in sorted(self.build.rglob("*"))
+                             if p.is_file() and p.name != rs.sim_common.SUBMIT_LOCK_NAME}, sorted(self.attached))
+        before = snapshot()
+        with rs.sim_common.submit_lock(d):  # job A's collection is in flight on this split
+            with self.assertRaisesRegex(SystemExit, "another process is submitting or collecting.*nothing was changed"):
+                rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs])
+        self.assertEqual(snapshot(), before)  # job map, receipt, report and attempts all still name A
+        self.assertEqual(self.meta("fx")["assembled"]["jobs"][key], "klt-sim-trtol7-fs")
+        self.assertEqual(rs.sim_common.launch_receipt(d)["job_id"], "klt-sim-trtol7-fs")
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs]), 0)  # free again: B takes over
+        self.assertEqual(self.meta("fx")["assembled"]["jobs"][key], "klt-sim-replacement-b")
+
+    def timeout_sibling(self, name):
+        """A sibling run whose trtol7/fs was a client timeout (no report), retried into a refusal (the timeout archived)."""
+        key, _, deck, request = self.order_fixture()
+        sib = self.sibling(name, key, deck, request, refusal=self.refusal_text("fleet full"))
+        d = sib / key / "iq-total" / rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        meta = json.loads((sib / "run.json").read_text())
+        meta["provenance"]["testbench_sha256"] = "tb"
+        (sib / "run.json").write_text(json.dumps(meta))
+        (d / "attempt1").mkdir()
+        (d / "attempt1" / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 14400}))
+        return sib, d
+
+    def test_an_imported_submission_timeout_stays_unknown_as_current_and_as_history(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        sib, d = self.timeout_sibling("sib-to")
+        self.assertEqual(rs.main(["assemble", "--run-id", "h", "--from-run", str(sib), *fs]), 0)
+        _, _, history, _ = self.fs_state("h")
+        self.assertTrue(history and history[0].startswith(rs.sim_common.CLIENT_TIMEOUT), history)  # not "unparseable report"
+        # the timeout as the split's CURRENT outcome: no report, only the client's record
+        for n in ("report.json", "klt.stderr"):
+            (d / n).unlink()
+        shutil.rmtree(d / "attempt1")
+        (d / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 14400}))
+        self.assertEqual(rs.main(["assemble", "--run-id", "c", "--from-run", str(sib), *fs]), 0)
+        req, reasons, _, _ = self.fs_state("c")
+        self.assertTrue(req["outcome"].startswith(rs.sim_common.CLIENT_TIMEOUT), req["outcome"])
+        self.assertTrue(reasons and all("whether any corner ran is unknown" in r for r in reasons), reasons)
+        self.assertEqual(rs.main(["assemble", "--run-id", "c2", "--from-run", str(self.build / "c"), *fs]), 0)  # replayed
+        self.assertEqual(self.fs_state("c2")[:3], self.fs_state("c")[:3])
+        # and a record that quotes the timeout replays to the same classification
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"outcome": req["outcome"], "failed_earlier_attempts": history}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "r", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(self.fs_state("r")[0]["outcome"], req["outcome"])
+        self.assertTrue(self.fs_state("r")[2][0].startswith(rs.sim_common.CLIENT_TIMEOUT))
+
+    def receipt_only_sibling(self, name):
+        """A sibling run whose trtol7/fs is a client timeout holding ONLY the client's record (no report, no stderr)."""
+        sib, d = self.timeout_sibling(name)
+        for n in ("report.json", "klt.stderr"):
+            (d / n).unlink()
+        shutil.rmtree(d / "attempt1")
+        (d / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "client_timeout", "timeout_s": 14400}))
+        return sib
+
+    def test_replaying_a_receipt_only_outcome_archives_nothing_more(self):
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        for outcome in ({"outcome": "client_timeout", "timeout_s": 14400}, {"outcome": "submitting"}, {"outcome": "returned", "exit": 1}):
+            with self.subTest(outcome=outcome):
+                sib = self.receipt_only_sibling("sib-r-" + outcome["outcome"])
+                tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+                (sib / "trtol7/split-fs/iq-total" / tag / rs.sim_common.SUBMISSION_NAME).write_text(json.dumps(outcome))
+                run = "rr-" + outcome["outcome"]
+                self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-run", str(sib), *fs]), 0)
+                d = self.build / run / "trtol7/split-fs/iq-total" / tag
+                attempts = lambda: sorted(p.name for p in d.glob("attempt*"))
+                self.assertEqual(attempts(), [])
+                for _ in range(2):
+                    self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(sib), *fs]), 0)
+                    self.assertEqual(attempts(), [])  # the same receipt is one event, however often its source is read
+                # the collection history, the request and the summary name the same outcome
+                req = self.fs_state(run)[0]["outcome"]
+                self.assertFalse(req.startswith(rs.sim_common.NOT_SUBMITTED), req)
+                standing = [r for r in self.meta(run)["assembled"]["results"] if r.get("split") == "trtol7/split-fs"]
+                self.assertTrue(standing and all(r["status"] == req for r in standing), (standing, req))
+                self.assertIn(req[:60], "\n".join(rs.recovery_lines({"assembled": self.meta(run)["assembled"]})))
+
+    def test_concurrent_additions_to_one_run_are_never_lost(self):
+        key_ff, key_fs = "baseline/split-ff", "trtol7/split-fs"
+        self.assertEqual(rs.main(["assemble", "--run-id", "cc", "--from-record", str(self.pred_path), "--variant", "baseline", "--process", "ff"]), 0)
+        add = lambda v, p: ["assemble", "--add", "--run-id", "cc", "--from-record", str(self.pred_path), "--variant", v, "--process", p]
+        run_json = self.build / "cc" / "run.json"
+        before = run_json.read_text()
+        with rs.sim_common.run_lock(self.build / "cc"):  # another writer owns the run record from its read to its publication
+            with self.assertRaisesRegex(SystemExit, "another process is submitting or collecting.*nothing was changed"):
+                rs.main(add("trtol7", "fs"))
+        self.assertEqual(run_json.read_text(), before)
+        real_open = rs.sim_common.open_run
+        refused = []
+        def interleaved(*a, **kw):  # a second writer arrives while the first is between its read and its write
+            out = real_open(*a, **kw)
+            if not refused:
+                with self.assertRaises(SystemExit) as cm:
+                    rs.main(add("baseline", "fs"))
+                refused.append(str(cm.exception))
+            return out
+        with patch.object(rs.sim_common, "open_run", side_effect=interleaved):
+            self.assertEqual(rs.main(add("trtol7", "fs")), 0)
+        self.assertTrue(refused and "nothing was changed" in refused[0], refused)
+        self.assertEqual(rs.main(add("baseline", "fs")), 0)  # the refused one retries once the first has published
+        meta = self.meta("cc")
+        for k in (key_ff, key_fs, "baseline/split-fs"):
+            self.assertIn(k, meta["assembled"]["jobs"])
+            self.assertIn(k, meta["hashes"])
+        self.assertEqual(sorted(r["split"] for r in meta["assembled"]["results"] if r.get("split")),
+                         sorted(["baseline/split-ff", key_fs, "baseline/split-fs"]))
+
+    def test_a_missing_file_in_an_unselected_split_does_not_block_recovering_a_selected_one(self):
+        key = "trtol7/split-fs"
+        sib = self.sibling("sib-sel", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), job="klt-sim-selected")
+        meta = json.loads((sib / "run.json").read_text())
+        meta["provenance"]["testbench_sha256"] = "tb"
+        meta["hashes"]["trtol7/split-ff"] = self.hashes["trtol7/split-ff"]  # declared, but its preparation failed: no files
+        (sib / "run.json").write_text(json.dumps(meta))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        (sib / "trtol7/split-ff/iq-total" / tag).mkdir(parents=True)
+        self.assertEqual(rs.main(["assemble", "--run-id", "sel", "--from-run", str(sib), "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertEqual(self.attached, ["klt-sim-selected"])
+        self.assertEqual(self.meta("sel")["expected_hashes"]["trtol7/split-ff"], self.hashes["trtol7/split-ff"])  # still binds later imports
+
+    def test_the_summary_says_refused_only_for_an_established_refusal(self):
+        text = lambda run: "\n".join(rs.recovery_lines({"assembled": self.meta(run)["assembled"]}))
+        interrupted = ("NO JSON (klt failed before a report existed): klt sim: client terminated by SIGTERM while waiting on job "
+                       "klt-sim-10303e1dc0b4 (region us-east-1); the remote job is left running -- the fleet has no cancel")
+        pred = copy.deepcopy(self.pred)
+        del pred["requests"]["trtol7"]["job_id"]["fs"]
+        pred["requests"]["trtol7"]["split_by_process"] = {"fs": {"outcome": interrupted}}
+        self.pred_path.write_text(json.dumps(pred))
+        self.assertEqual(rs.main(["assemble", "--run-id", "intr", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"]), 0)
+        md = text("intr")
+        self.assertNotIn("refused before launch", md)
+        self.assertNotIn("its fleet job was re-collected", md)
+        self.assertIn("SIGTERM", md)
+        self.assertIn("whether any corner ran is unknown", md)
+        key, tag, deck, request = self.order_fixture()
+        sib = self.sibling("sib-ref", key, deck, request, refusal=self.refusal_text("fleet full"))
+        self.assertEqual(rs.main(["assemble", "--run-id", "ref", "--from-record", str(self.pred_path), "--from-run", str(sib),
+                                  "--variant", "trtol7", "--process", "fs"]), 0)
+        self.assertIn("`trtol7/split-fs` -> no job (refused before launch)", text("ref"))
+
+    def test_replaying_an_older_source_keeps_the_latest_refusal_standing(self):
+        key, tag, deck, request = self.order_fixture()
+        sib = self.sibling("sib-d", key, deck, request, refusal=self.refusal_text("refusal D"))
+        ad = sib / key / "iq-total" / tag / "attempt1"  # the sibling's archived refusal C
+        ad.mkdir()
+        (ad / "klt.stderr").write_text(self.refusal_text("refusal C"))
+        (ad / "report.json").write_text("")
+        self.assertEqual(rs.main(["assemble", "--run-id", "rp", "--from-record", str(self.pred_path)]), 0)
+        add = ["assemble", "--add", "--run-id", "rp", "--from-run", str(sib), "--variant", "trtol7", "--process", "fs"]
+        self.assertEqual(rs.main(add), 0)
+        before = self.fs_state("rp")
+        self.assertEqual(before[2], ["refusal A", "refusal B", "refusal C"])
+        self.assertIn("refusal D", before[0]["outcome"])
+        self.assertTrue(before[1] and not any(rs.sim_common.NOT_SUBMITTED in r for r in before[1]))
+        for replay in (["assemble", "--add", "--run-id", "rp", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"],
+                       add):
+            self.assertEqual(rs.main(replay), 0)
+            self.assertEqual(self.fs_state("rp"), before, replay)
+
+    def test_an_attach_timeout_keeps_the_job_and_the_collection_error(self):
+        def timeout_at_attach(cmd, *a, **kw):
+            self.assertIn("--attach", cmd)
+            raise subprocess.TimeoutExpired(cmd, 4 * 3600)
+        with patch.object(rs.sim_common, "attach_submitted", new=REAL_ATTACH), \
+                patch.object(rs.sim_common.subprocess, "run", side_effect=timeout_at_attach):
+            self.assertEqual(rs.main(["assemble", "--run-id", "to", "--from-record", str(self.pred_path), "--variant", "trtol7", "--process", "fs"]), 0)
+        req, reasons, _, stderr = self.fs_state("to")
+        self.assertEqual(req["job_id"], "klt-sim-trtol7-fs")
+        self.assertIn("TimeoutExpired", req["outcome"])
+        self.assertIn("klt-sim-trtol7-fs", req["outcome"])
+        self.assertFalse(any(rs.sim_common.NOT_SUBMITTED in r for r in reasons | {req["outcome"]}))
+        self.assertTrue(reasons and all("klt-sim-trtol7-fs" in r and "could not be collected" in r and "unknown" in r for r in reasons), reasons)
+        self.assertFalse(any("before any corner ran" in r for r in reasons))
+        self.assertIn("TimeoutExpired", stderr)
+        results = self.meta("to")["assembled"]["results"]
+        entry = next(r for r in results if r.get("split") == "trtol7/split-fs")
+        self.assertEqual(entry["job_id"], "klt-sim-trtol7-fs")
+        self.assertIn("TimeoutExpired", entry["status"])
+        md = rs.recovery_lines({"assembled": self.meta("to")["assembled"]})
+        self.assertTrue(any("`klt-sim-trtol7-fs`" in l and "TimeoutExpired" in l for l in md))
+
+    def moved_fs_sibling(self, name="sib-moved"):
+        """A sibling run holding trtol7/split-fs with ANOTHER solver option, its own hashes regenerated to match itself."""
+        request = json.loads((self.root / "snap/trtol7.split-fs.request.json").read_text())
+        request["solver"] = {"reltol": 1e-2}
+        return self.sibling(name, "trtol7/split-fs", "* deck trtol7\n", json.dumps(request, indent=2, sort_keys=True), job="klt-sim-other")
+
+    def test_a_partial_campaign_keeps_the_expected_inputs_of_its_uncollected_splits_when_replayed(self):
+        base = ["--variant", "baseline"]
+        self.assertEqual(rs.main(["assemble", "--run-id", "part", "--from-record", str(self.pred_path), *base]), 0)
+        part = self.meta("part")
+        self.assertEqual(sorted(part["expected_hashes"]), sorted(self.hashes))  # the uncollected splits stay expected
+        sib = self.moved_fs_sibling()
+        self.attached.clear()
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # replayed run directory, then a replacement
+            rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "part")])
+            rs.main(["assemble", "--add", "--run-id", "replay", "--from-run", str(sib)])
+        self.assertNotIn("klt-sim-other", self.attached)
+        self.assertEqual(self.meta("replay")["expected_hashes"]["trtol7/split-fs"], self.hashes["trtol7/split-fs"])
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):  # both together
+            rs.main(["assemble", "--run-id", "both", "--from-run", str(self.build / "part"), "--from-run", str(sib)])
+        self.assertNotIn("klt-sim-other", self.attached)
+
+    def test_conflicting_declarations_of_a_split_are_refused_in_every_import_order(self):
+        self.assertEqual(rs.main(["assemble", "--run-id", "part", "--from-record", str(self.pred_path), "--variant", "baseline"]), 0)
+        part, sib = self.build / "part", self.moved_fs_sibling()
+        rx = "declare different inputs"
+        self.attached.clear()
+        for order in ((part, sib), (sib, part)):  # the partial campaign's expectation must bind whichever comes first
+            with self.assertRaisesRegex(SystemExit, rx if order[0] is sib else f"{rx}|does not reproduce its recorded hashes"):
+                rs.main(["assemble", "--run-id", f"o{order[0].name}", *[a for r in order for a in ("--from-run", str(r))]])
+        self.assertEqual(rs.main(["assemble", "--run-id", "inc", "--from-run", str(part)]), 0)
+        other = json.loads((sib / "run.json").read_text())["hashes"]["trtol7/split-fs"]
+        saved = json.loads((self.build / "inc" / "run.json").read_text())  # a destination that already holds the replacement's hash
+        saved["hashes"]["trtol7/split-fs"] = saved["expected_hashes"]["trtol7/split-fs"] = other
+        (self.build / "inc" / "run.json").write_text(json.dumps(saved))
+        for src in (["--from-run", str(part)], ["--from-record", str(self.pred_path), "--variant", "baseline"]):
+            with self.assertRaisesRegex(SystemExit, rx):  # incremental: the partial campaign's declaration still conflicts
+                rs.main(["assemble", "--add", "--run-id", "inc", *src])
+        self.assertNotIn("klt-sim-other", self.attached)
+
+    def test_a_records_uncollected_split_inputs_bind_a_replacement(self):
+        rec = json.loads(self.pred_path.read_text())
+        prov = rec["provenance"]
+        prov["hashes"] = {k: v for k, v in self.hashes.items() if k.startswith("baseline/")}
+        prov["expected_hashes"] = {k: v for k, v in self.hashes.items() if k.startswith("trtol7/")}
+        rec["requests"].pop("trtol7")
+        path = self.root / "partial-record.json"
+        path.write_text(json.dumps(rec))
+        sib = self.moved_fs_sibling()
+        with self.assertRaisesRegex(SystemExit, "does not reproduce its recorded hashes"):
+            rs.main(["assemble", "--run-id", "r1", "--from-record", str(path), "--from-run", str(sib)])
+        self.assertNotIn("klt-sim-other", self.attached)
+
+    def test_a_refusal_that_replaces_a_failed_collection_carries_neither_its_time_nor_a_generic_history_row(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        self.pred["variant_sources"] = {"trtol7": {"started_utc": "2026-12-19T20:00:00Z", "split_submitted_utc": {"fs": "2026-12-19T20:00:00Z"}}}
+        self.pred_path.write_text(json.dumps(self.pred))
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(self.meta("fx")["assembled"]["submitted_utc"][key], "2026-12-19T20:00:00Z")
+        refusal = self.refusal_text("224 vCPU already running")
+        sib = self.sibling("sib-refused", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), refusal=refusal)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs]), 0)
+        asm = self.meta("fx")["assembled"]
+        self.assertIsNone(asm["jobs"][key])
+        self.assertIsNone(asm["submitted_utc"][key])  # the superseded job's time does not stay on its refusal
+        self.assertEqual(rs._assembly_source_fields(self.meta("fx"), "trtol7")["split_submitted_utc"]["fs"], None)
+        last = [r for r in asm["results"] if r.get("split") == key][-1]
+        self.assertIsNone(last["job_id"])
+        self.assertNotEqual(last["status"], rs.sim_common.NOT_SUBMITTED)  # the saved outcome, not the generic one
+        self.assertIn("224 vCPU already running", last["status"])
+        text = "\n".join(rs.recovery_lines({"assembled": asm}))
+        self.assertIn("224 vCPU already running", text)  # the rendered history row says it too
+
+    def exit1_attach(self, calls=None):
+        """The real attach, its klt subprocess exiting 1 with empty stdout and a diagnostic on stderr."""
+        def run(cmd, *a, **kw):
+            if calls is not None:
+                calls.append(cmd[cmd.index("--attach") + 1])
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="attach failed: job vanished")
+        return patch.object(rs.sim_common, "attach_submitted", new=REAL_ATTACH), patch.object(rs.sim_common.subprocess, "run", side_effect=run)
+
+    def test_a_failed_collection_keeps_its_job_and_a_failed_replacement_does_not_inherit_it(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        req, _, _, _ = self.fs_state("fx")
+        self.assertEqual(req["job_id"], "klt-sim-trtol7-fs")  # first failure: the job is the receipt's, not lost
+        # a replacement job B whose collection fails the same way
+        self.pred["requests"]["trtol7"]["job_id"]["fs"] = None
+        self.pred_path.write_text(json.dumps(self.pred))
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        deck = "* deck trtol7\n"
+        request = (self.root / "snap/trtol7.split-fs.request.json").read_text()
+        sib = self.sibling("sib-b", key, deck, request, job="klt-sim-replacement-b")
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs]), 0)
+        d = self.build / "fx" / key / "iq-total" / tag
+        req, _, _, _ = self.fs_state("fx")
+        self.assertEqual(req["job_id"], "klt-sim-replacement-b")
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-replacement-b")
+        self.assertTrue(any(json.loads((ad / "job.json").read_text())["job_id"] == "klt-sim-trtol7-fs"
+                            for ad in d.glob("attempt*") if (ad / "job.json").is_file()))  # A's receipt travelled with A's attempt
+
+    def test_a_refused_replacement_takes_over_a_failed_collections_receipt_and_replay_keeps_both_outcomes(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+        d = self.build / "fx" / key / "iq-total" / tag
+        self.assertEqual(rs.sim_common.launch_receipt(d)["job_id"], "klt-sim-trtol7-fs")  # A's collection failed: its receipt stands
+        refusal = self.refusal_text("224 vCPU already running")
+        sib = self.sibling("sib-refused-after-a", key, "* deck trtol7\n", (self.root / "snap/trtol7.split-fs.request.json").read_text(), refusal=refusal)
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "fx", "--from-run", str(sib), *fs]), 0)
+        req, _, history, stderr = self.fs_state("fx")
+        self.assertNotIn("job_id", req)  # the refusal has no job: it is not paired with A
+        self.assertEqual(stderr, refusal)
+        self.assertIsNone(rs.sim_common.launch_receipt(d))
+        self.assertEqual(self.meta("fx")["assembled"]["jobs"][key], None)
+        self.assertTrue(any("attach failed: job vanished" in m for m in history), history)  # the collection failure is history
+        self.assertTrue(any(json.loads((ad / "job.json").read_text())["job_id"] == "klt-sim-trtol7-fs"
+                            for ad in d.glob("attempt*") if (ad / "job.json").is_file()))  # ... and it keeps A
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "fx"), *fs]), 0)
+        self.assertEqual(self.attached, [])  # replay does not attach A
+        req2, _, history2, stderr2 = self.fs_state("replay")
+        self.assertNotIn("job_id", req2)
+        self.assertEqual((stderr2, history2), (stderr, history))
+
+    def test_a_recorded_collection_failure_of_a_known_job_is_history_when_a_record_is_replayed(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        a, b = self.exit1_attach()
+        with a, b:
+            self.assertEqual(rs.main(["assemble", "--run-id", "fx", "--from-record", str(self.pred_path), *fs]), 0)
+        req, _, _, _ = self.fs_state("fx")
+        self.assertEqual(req["job_id"], "klt-sim-trtol7-fs")
+        self.assertTrue(req["outcome"].startswith(rs._UNGRADEABLE_PREFIXES))
+        self.pred["requests"]["trtol7"]["split_by_process"] = {"fs": req}  # the recorder's own request map
+        self.pred_path.write_text(json.dumps(self.pred))
+        self.attached.clear()
+        self.assertEqual(rs.main(["assemble", "--run-id", "rr", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(self.attached, ["klt-sim-trtol7-fs"])  # the known job is collected again
+        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+
+        def hist(run):  # the fake attach's report has no gradeable corner: read the archived history directly
+            return rs.sim_common.attempt_messages(self.build / run / key / "iq-total" / tag, self.build / run, self.root, cap=10**6)
+        history = hist("rr")
+        self.assertTrue(any("attach failed: job vanished" in m for m in history), history)
+        self.assertEqual(len(history), 1)  # archived once; it was the standing outcome of the run it was recorded from
+        self.assertEqual(rs.main(["assemble", "--run-id", "rr2", "--from-record", str(self.pred_path), *fs]), 0)
+        self.assertEqual(hist("rr2"), history)
+
+    def test_replaying_a_failed_collection_recovers_its_job_and_retries_it(self):
+        key = "trtol7/split-fs"
+        fs = ["--variant", "trtol7", "--process", "fs"]
+        for failure in ("exit1", "timeout"):
+            if failure == "exit1":
+                a, b = self.exit1_attach()
+            else:
+                a, b = patch.object(rs.sim_common, "attach_submitted", new=REAL_ATTACH), patch.object(
+                    rs.sim_common.subprocess, "run", side_effect=subprocess.TimeoutExpired("klt", 4 * 3600))
+            with a, b:
+                self.assertEqual(rs.main(["assemble", "--run-id", f"src-{failure}", "--from-record", str(self.pred_path), *fs]), 0)
+            self.attached.clear()
+            self.assertEqual(rs.main(["assemble", "--run-id", f"re-{failure}", "--from-run", str(self.build / f"src-{failure}"), *fs]), 0, failure)
+            self.assertEqual(self.attached, ["klt-sim-trtol7-fs"], failure)  # the known job is collected again
+            self.assertEqual(self.meta(f"re-{failure}")["assembled"]["jobs"][key], "klt-sim-trtol7-fs", failure)
+            tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
+            history = rs.sim_common.attempt_messages(self.build / f"re-{failure}" / key / "iq-total" / tag, self.build / f"re-{failure}", self.root, cap=10**6)
+            self.assertTrue(any("attach failed: job vanished" in m or "TimeoutExpired" in m for m in history), (failure, history))
+            self.assertFalse(any(rs.sim_common.NOT_SUBMITTED in m for m in history), failure)
+
+    def test_refusal_order_survives_an_incremental_import_of_an_advancing_sibling(self):
+        key, tag, deck, request = self.order_fixture()
+        sib = self.sibling("sib-adv", key, deck, request, refusal=self.refusal_text("refusal A"))
+        d = sib / key / "iq-total" / tag
+        meta = json.loads((sib / "run.json").read_text())
+        meta["provenance"]["testbench_sha256"] = "tb"  # a sibling alone must name the whole campaign identity
+        (sib / "run.json").write_text(json.dumps(meta))
+        def msgs(run):
+            return rs.sim_common.attempt_messages(self.build / run / key / "iq-total" / tag, self.build / run, self.root, cap=10**6)
+        self.assertEqual(rs.main(["assemble", "--run-id", "inc", "--from-run", str(sib)]), 0)  # current outcome: A
+        # the sibling moves on: A and B archived, C current
+        for n, m in ((1, "refusal A"), (2, "refusal B")):
+            (d / f"attempt{n}").mkdir()
+            (d / f"attempt{n}/klt.stderr").write_text(self.refusal_text(m))
+            (d / f"attempt{n}/report.json").write_text("")
+        (d / "klt.stderr").write_text(self.refusal_text("refusal C"))
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "inc", "--from-run", str(sib)]), 0)
+        self.assertEqual(msgs("inc"), ["refusal A", "refusal B"])  # history in the source's order; C is current
+        self.assertEqual((self.build / "inc" / key / "iq-total" / tag / "klt.stderr").read_text(), self.refusal_text("refusal C"))
+        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "inc", "--from-run", str(sib)]), 0)  # a repeat changes nothing
+        self.assertEqual(msgs("inc"), ["refusal A", "refusal B"])
+
+    def test_committed_e12_record_yields_its_splits_with_the_hash_check(self):
+        rec = json.loads((RECORDS / "20261219-212441-5ef33d12-solver-sensitivity.json").read_text())
+        sources = rs._splits_from_record(rec, REPO / rec["links"]["netlist_snapshots"])
+        self.assertEqual(len(sources), 15)
+        self.assertEqual(sum(s["job_id"] is None for s in sources), 2)  # trtol7/fs and reltol2e-4/ff never returned a report
+        for s in sources:
+            rs._check_split_bytes(s["key"], s["deck"], s["request"], s["hashes"])
+        self.assertEqual(rs._split_key("baseline"), None)
+        self.assertEqual(rs._split_key("trtol7/split-fs"), ("trtol7", "fs"))
+
+    def test_citation_lineage_keeps_the_corrections_of_the_superseded_and_the_e10_successor(self):
+        (self.root / "records").mkdir()
+        write = lambda rid, **d: (self.root / "records" / f"{rid}.json").write_text(json.dumps({"record_id": rid, **d}))
+        write("e12-succ", supersedes="e12-old")
+        write("e10-succ", supersedes="e10-orig")
+        write("e12-succ-correction", supersedes="e12-succ", kind="evidence-citation correction")
+        write("e10-succ-correction", supersedes="e10-succ", kind="evidence-citation correction")
+        write("unrelated", supersedes="other", kind="evidence-citation correction")
+        lin = rs.citation_lineage("e12-succ", "e10-orig")
+        self.assertEqual(lin, {"superseded": "e12-succ", "family": ["e10-succ", "e12-succ"],
+                               "corrections": ["e10-succ-correction", "e12-succ-correction"]})
+        self.assertIsNone(rs.citation_lineage(None, "e10-orig"))
+        committed = json.loads((RECORDS / "20261219-212441-5ef33d12-solver-sensitivity.json").read_text())
+        self.assertNotIn("Citation lineage", rs.render_md(committed))
+        md = rs.render_md({**committed, "citation_lineage": lin})
+        self.assertIn("- **Citation lineage**: cite this record together with the append-only corrections that stand for `e12-succ` and "
+                      "for the original record's other successor(s) (`e10-succ`): `e10-succ-correction`, `e12-succ-correction`; "
+                      "their text corrections carry over.", md)
+        with patch.object(rs, "HERE", RECORDS.parent):  # the committed records: both corrections of the PR #689 successors
+            real = rs.citation_lineage("20261219-212441-5ef33d12-solver-sensitivity", "20261009-191705-df85523")
+        self.assertEqual(real["family"], ["20261011-073715-9d8605a-solver-sensitivity", "20261219-190229-5ef33d12",
+                                          "20261219-212441-5ef33d12-solver-sensitivity"])  # the predecessor chain is walked, not just one link
+        self.assertEqual(real["corrections"], ["20261219-224000-5ef33d12-correction", "20261219-224001-5ef33d12-solver-sensitivity-correction"])
+
+    def test_lineage_walks_the_whole_chain_and_lists_every_correction_of_the_recovery_record(self):
+        with patch.object(rs, "HERE", RECORDS.parent):
+            lin = rs.citation_lineage("20261220-051920-5ef33d12-solver-sensitivity", "20261009-191705-df85523")
+        for rid in ("20261219-224001-5ef33d12-solver-sensitivity-correction", "20261220-075729-5ef33d12-correction",
+                    "20261220-080706-5ef33d12-correction", "20261220-115118-5ef33d12-correction",
+                    "20261220-133000-5ef33d12-correction"):
+            self.assertIn(rid, lin["corrections"])
+        self.assertIn("20261219-224000-5ef33d12-correction", lin["corrections"])
+
+    def test_replaying_the_committed_recovery_record_gives_no_job_the_predecessors_write_time(self):
+        rec = json.loads((RECORDS / "20261220-051920-5ef33d12-solver-sensitivity.json").read_text())
+        snap = self.root / "recovery-snap"
+        snap.mkdir()
+        for key in (rec.get("provenance") or {}).get("hashes", {}):
+            sp = rs._split_key(key)
+            if sp:
+                (snap / f"{sp[0]}.split-{sp[1]}.request.json").write_text("{}")
+                (snap / f"{sp[0]}.netlist.spice").write_text("")
+        splits = rs._splits_from_record(rec, snap)
+        self.assertEqual(len(splits), 15)
+        self.assertEqual({s["submitted_utc"] for s in splits}, {None})  # unknown, never 2026-12-19T21:24:41Z
+
+    def test_a_retry_dates_only_the_variant_and_process_it_named(self):
+        src = {"started_utc": "08:03:42Z", "retries": [{"at_utc": "08:03:43Z", "processes": ["fs"], "keys": ["trap50/split-fs"]}],
+               "submit_times": {"trap50/split-fs": "08:03:44Z", "baseline/split-fs": "08:03:42Z"}}
+        self.assertEqual(rs._split_submitted_utc(src, "trap50/split-fs", "fs"), "08:03:44Z")
+        self.assertEqual(rs._split_submitted_utc(src, "baseline/split-fs", "fs"), "08:03:42Z")
+        # no per-split receipt: the campaign's or a retry's shared time would predate the split's own submit call -> unknown
+        old = {"started_utc": "08:03:42Z", "retries": [{"at_utc": "08:03:43Z", "processes": ["fs"]}]}
+        self.assertIsNone(rs._split_submitted_utc(old, "baseline/split-fs", "fs"))
+        self.assertIsNone(rs._split_submitted_utc(old, "baseline/split-tt", "tt"))
+
+    def test_supersession_compares_a_predecessor_that_predates_fresh_variants(self):
+        # the original E12 record lists its runs under `variants` only (review of #711)
+        old = {"a": pt("ok", 2.0e-5), "b": pt("nonconverged", reason="x")}
+        new = {"a": pt("non-physical-branch", 2.0e-5), "b": pt("ok", 3.0e-5)}
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "legacy-solver-sensitivity.json").write_text(json.dumps({"variants": ["trtol7"], "points": {"trtol7": old}}))
+        out = rs.supersession_fields("legacy-solver-sensitivity", {"trtol7": {"points": new}}, ["trtol7"], 0.01)
+        self.assertEqual(out["per_variant"]["trtol7"]["graded_in_both"], 1)
+        self.assertEqual([x["id"] for x in out["recovered"]], ["b"])
+        self.assertEqual([(x["id"], x["from"], x["to"]) for x in out["verdict_changes"]], [("a", "ok", "non-physical-branch")])
+
+    def test_a_json_only_run_that_names_a_predecessor_still_gets_the_delta(self):
+        # no assembly, no rawfile-graded point: the comparison must still be computed and rendered (review of #711)
+        old = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}
+        new = {"a": pt("ok", 2.2e-5), "b": pt("ok", 2.0e-5)}
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old}}))
+        per = {"trtol7": {"points": new}}
+        rec = rs.recovery_fields({}, per, ["trtol7"], None, "pred-solver-sensitivity", 0.01)
+        self.assertEqual([x["id"] for x in rec["supersession"]["beyond_tolerance"]], ["a"])
+        self.assertIn("| trtol7 | 2 | 2 | 2 | 2 | 1.00e-01 |", "\n".join(rs.recovery_lines(rec)))
+        self.assertIsNone(rs.recovery_fields({}, per, ["trtol7"], None, None, 0.01))  # no predecessor named: nothing to report
+
+    def test_a_physical_start_predecessor_is_compared_through_its_corner_pairs(self):
+        # a physical-start record keeps its measurements in pairs[corner].fresh, not points[variant] (review of #711)
+        phys = rs.PHYSICAL_START
+        (rs.HERE / "records").mkdir(parents=True)
+        pred = {"fresh_variants": [phys], "pairs": {"a": {"fresh": pt("ok", 2.0e-5)}, "b": {"fresh": pt("ok", 2.0e-5)}}}
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps(pred))
+        new = {"a": pt("ok", 2.2e-5), "b": pt("ok", 2.0e-5)}
+        out = rs.supersession_fields("pred-solver-sensitivity", {phys: {"points": new}}, [phys], 0.01)
+        self.assertEqual([x["id"] for x in out["beyond_tolerance"]], ["a"])
+        self.assertEqual(out["per_variant"][phys]["graded_in_both"], 2)
+
+    def test_a_predecessor_sharing_no_fresh_variant_is_unavailable_not_zero_beyond_tolerance(self):
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(
+            json.dumps({"fresh_variants": ["baseline"], "points": {"baseline": {"a": pt("ok", 2.0e-5)}}}))
+        out = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": {"a": pt("ok", 2.2e-5)}}}, ["trtol7"], 0.01)
+        self.assertIn("unavailable", out)
+        self.assertNotIn("beyond_tolerance", out)
+        text = "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out}))
+        self.assertIn("unavailable", text)
+        self.assertNotIn("beyond the agreement rule: 0", text)
+
+    def test_record_refuses_while_another_command_holds_the_run(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        rd = root / "pair"
+        rd.mkdir()
+        args = SimpleNamespace(run_id="pair")
+        with patch.object(rs, "BUILD", root), patch.object(rs.evidence_store, "preflight_or_exit"), \
+                rs.sim_common.run_lock(rd):  # an overlapping retry/assemble owns the run
+            with self.assertRaises(SystemExit) as cm:
+                rs.cmd_record(args)
+        self.assertIn("nothing was recorded", str(cm.exception))
+
+    def test_supersession_max_rel_diff_is_unavailable_when_no_current_pair_qualifies(self):
+        old = {"a": pt("nonconverged", reason="x"), "b": pt("unsettled", 2.0e-5)}
+        new = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}  # a: no predecessor value; b: predecessor not `ok`
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old}}))
+        out = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": new}}, ["trtol7"], 0.01)
+        self.assertIsNone(out["per_variant"]["trtol7"]["max_rel_diff"])
+        text = "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out}))
+        self.assertIn("| trtol7 | 2 | 1 | 2 | 1 | N/A |", text)
+        # a measured exact match stays a measured zero
+        new2 = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}
+        old2 = {"a": pt("ok", 2.0e-5), "b": pt("ok", 2.0e-5)}
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old2}}))
+        out2 = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": new2}}, ["trtol7"], 0.01)
+        self.assertEqual(out2["per_variant"]["trtol7"]["max_rel_diff"], 0.0)
+        self.assertIn("| 2 | 2 | 2 | 0.00e+00 |", "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out2})))
+
+    def test_supersession_separates_recovered_moved_and_still_unknown_points(self):
+        old = {"a": pt("nonconverged", reason="no waveform retrieved: waveform_too_large"), "b": pt("ok", 2.0e-5), "c": pt("ok", 3.0e-5),
+               "d": pt("nonconverged", reason="NOT SUBMITTED / no report"), "e": pt("unsettled", 4.0e-5),
+               "f": pt("ok", 2.0e-5), "g": pt("non-physical-branch", 0.0), "h": pt("unsettled", 5.0e-5)}
+        new = {"a": pt("ok", 2.2e-5, graded_from="rawfile-stream"), "b": pt("ok", 2.0e-5), "c": pt("non-physical-branch", 3.03e-5),
+               "d": pt("nonconverged", reason="batch_no_capacity", klt_status=None), "e": pt("nonconverged", reason="simulation ended at 0.01 s"),
+               "f": pt("ok", 1.9801e-5), "g": pt("ok", 1.0e-5), "h": pt("non-physical-branch", 2.0e-5)}
+        (rs.HERE / "records").mkdir(parents=True)
+        (rs.HERE / "records" / "pred-solver-sensitivity.json").write_text(json.dumps({"fresh_variants": ["trtol7"], "points": {"trtol7": old}}))
+        out = rs.supersession_fields("pred-solver-sensitivity", {"trtol7": {"points": new}}, ["trtol7", "baseline"], 0.01)
+        v = out["per_variant"]["trtol7"]
+        self.assertEqual({k: x for k, x in v.items() if k != "max_rel_diff"}, {"points": 8, "graded_before": 6, "graded_now": 6, "graded_in_both": 5})
+        self.assertAlmostEqual(v["max_rel_diff"], 1.0 / 99.01 + 0.0, places=4)  # f: |20 - 19.801| / min = 1.005 % (smaller current)
+        self.assertEqual([x["id"] for x in out["recovered"]], ["a"])
+        self.assertEqual([(x["id"], x["from"], x["to"]) for x in out["verdict_changes"]], [("c", "ok", "non-physical-branch"), ("g", "non-physical-branch", "ok"), ("h", "unsettled", "non-physical-branch")])
+        self.assertEqual([x["id"] for x in out["still_unknown"]], ["d"])
+        self.assertEqual([x["id"] for x in out["no_longer_graded"]], ["e"])
+        # the 1 % rule is for two physical `ok` currents with the smaller as denominator: f is beyond it; c, g (zero
+        # predecessor, no ZeroDivisionError) and h (unsettled -> non-physical) have no agreement verdict
+        self.assertEqual([x["id"] for x in out["beyond_tolerance"]], ["f"])
+        self.assertIsNone(rs.supersession_fields(None, {"trtol7": {"points": new}}, ["trtol7"], 0.01))
+        text = "\n".join(rs.recovery_lines({"assembled": None, "raw_graded": [], "raw_equivalence": None, "supersession": out}))
+        self.assertIn("| trtol7 | 8 | 6 | 6 | 5 | 1.00e-02 |", text)
+        self.assertIn("beyond the agreement rule: 1: `f` `trtol7` 1.00e-02", text)
+        self.assertIn("`a` `trtol7` -> ok 22.000 uA", text)
+        self.assertIn("`c` `trtol7` ok -> non-physical-branch", text)
+        self.assertIn("Still without a value (unknown, not a measured landing): 1: `d` `trtol7` (no report): batch_no_capacity", text)
 
 
 class InvalidWaveforms(unittest.TestCase):
@@ -1079,6 +3897,167 @@ class LandingAccounting(unittest.TestCase):
         control_md = md.split("## Failure onset")[0]
         self.assertIn(f"- Same-deck control (deck sha256 `deck`): fresh `baseline` vs `{fresh[1]}` has NOT identical `ok` sets (24 vs 24;", control_md)
         self.assertIn("| baseline | 9 | 0 | 15 | 24 | 45 |", control_md)
+
+
+class HistoricalDut(unittest.TestCase):
+    """`--dut-revision` (issue #679): the circuit held at the superseded record's own revision."""
+
+    E12 = next((rc.HERE / "netlist-snapshots").glob("20261011-073715-9d8605a-solver-sensitivity"))
+    OLD_DUT = "19a74ebf016da641cb286890b50cfa1d174d2c69ff8128a0df2f6c2d72b74e11"  # the DUT sha256 record 20261011-073715-9d8605a states
+    SOURCE_LINE = f"* DUT source: committed revision df855239502ae41723ba4b5c0563ab1986f77231 (sha256 {OLD_DUT}), not the working tree's copy"
+
+    def tearDown(self):
+        rc.select_dut(None)
+
+    def test_default_is_the_working_tree_dut_and_the_deck_does_not_say_otherwise(self):
+        src = rc.select_dut(None)
+        self.assertEqual(src, {"kind": "working-tree", "path": rc.DUT_PATH, "sha256": rs.sha256(rc.DUT_NETLIST.read_text())})
+        deck = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        self.assertNotIn("* DUT source:", deck)
+        self.assertTrue(deck.endswith(rc.instrumented_dut()))
+        self.assertFalse(rc.compare_with_predecessor_deck(deck, (self.E12 / "baseline.netlist.spice").read_text())["dut_section_identical"])
+        self.assertEqual(rc.variant_text(src).split(";")[0], "as-drawn -- the committed `design/netlist/temp_por_top.spice` (XMN1 at L=20 W=0.42 since #101/#111)")
+
+    def _run(self, meta):
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        if meta is not None:
+            (d / "run.json").write_text(json.dumps(meta))
+        return d
+
+    def test_supplied_hash_is_honored_for_the_working_tree(self):
+        with self.assertRaises(SystemExit):
+            rc.select_dut(None, "0" * 64)
+        self.assertEqual(rc.select_dut(None, rs.sha256(rc.DUT_NETLIST.read_text()))["kind"], "working-tree")
+
+    def test_probe_and_retry_are_bound_to_the_runs_recorded_dut(self):
+        hist = rc.select_dut("df85523", self.OLD_DUT)
+        d = self._run({"dut_source": hist})
+        # no revision named: derived from the run, not the working tree
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "crosscheck"), hist)
+        self.assertEqual(rc.select_dut_for_run(d, "df85523", self.OLD_DUT, "retry"), hist)
+        # a different revision or hash cannot reproduce the recorded bytes
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, "HEAD", None, "retry")
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, None, "0" * 64, "crosscheck")
+
+    def test_legacy_run_without_dut_source_declines_a_revision_override(self):
+        d = self._run({"run_id": "legacy"})
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, "df85523", None, "retry")
+        # working tree accepted only when it reproduces the saved deck's DUT section
+        deck = d / "iq-total" / "r"
+        deck.mkdir(parents=True)
+        rc.select_dut("df85523")
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        with self.assertRaises(SystemExit):
+            rc.select_dut_for_run(d, None, None, "retry")
+        rc.select_dut(None)
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "retry")["kind"], "working-tree")
+
+    def test_legacy_run_without_comparable_deck_evidence_is_refused(self):
+        d = self._run({"run_id": "legacy"})
+        for what in ("retry", "crosscheck"):  # no saved deck at all
+            with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+                rc.select_dut_for_run(d, None, None, what)
+        deck = d / "iq-total" / "r"
+        deck.mkdir(parents=True)
+        (deck / "netlist.spice").write_text("* a deck without the DUT marker\n")  # unparseable
+        with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+            rc.select_dut_for_run(d, None, None, "retry")
+        (deck / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        self.assertGreaterEqual(rc.select_dut_for_run(d, None, None, "retry")["verified_against_run_decks"], 1)
+
+    def test_legacy_run_is_not_verified_by_the_local_probes_own_deck(self):
+        d = self._run({"run_id": "legacy"})
+        good = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        probe = d / "crosscheck" / "por"
+        probe.mkdir(parents=True)
+        (probe / "netlist.spice").write_text(good)  # the local probe's deck is not fleet evidence
+        for what in ("retry", "crosscheck"):
+            with self.assertRaisesRegex(SystemExit, "recorded no DUT hash"):
+                rc.select_dut_for_run(d, None, None, what)
+        rc.select_dut("df85523")  # a stale local deck beside a valid fleet deck must not mask or count
+        (probe / "netlist.spice").write_text(rs.build_variant_netlist(original_head(), "baseline", MAN))
+        rc.select_dut(None)
+        fleet = d / "iq-total" / "r1"
+        fleet.mkdir(parents=True)
+        (fleet / "netlist.spice").write_text(good)
+        self.assertEqual(rc.select_dut_for_run(d, None, None, "retry")["verified_against_run_decks"], 1)
+
+    def test_interrupted_repeat_probe_leaves_no_reusable_report_or_sidecar(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+        build = Path(tempfile.mkdtemp())
+        d = build / "run" / "crosscheck" / rc.STATE_TAG["por-iq"]
+        d.mkdir(parents=True)
+        for f in ("report.json", "klt.stderr", "dut_source.json"):
+            (d / f).write_text("{}")
+        with mock.patch.object(rc, "BUILD", build), \
+                mock.patch.object(rc.sim_common, "run_local_probe", side_effect=subprocess.TimeoutExpired("klt", 1)), \
+                mock.patch.object(rc, "tb_netlist_head", return_value=""), mock.patch.object(rc, "build_netlist", return_value=""), \
+                mock.patch.object(rc.cr, "resolve_pdk", return_value=None), mock.patch.object(rc.cr, "load_pin", return_value=None), \
+                mock.patch.object(rc, "select_dut_for_run", return_value={"kind": "working-tree", "sha256": "x"}):
+            args = argparse.Namespace(run_id="run", state=["por-iq"], dut_revision=None, dut_sha256=None)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                rc.cmd_crosscheck(args)
+        self.assertEqual([f.name for f in d.glob("*") if f.name in ("report.json", "klt.stderr", "dut_source.json")], [])
+
+    def test_revision_restores_the_predecessor_dut_bytes_and_names_them_in_deck_and_record(self):
+        src = rc.select_dut("df85523", self.OLD_DUT)
+        self.assertEqual(src, {"kind": "committed-revision", "path": rc.DUT_PATH, "revision": "df855239502ae41723ba4b5c0563ab1986f77231", "sha256": self.OLD_DUT})
+        deck = rs.build_variant_netlist(original_head(), "baseline", MAN)
+        self.assertIn("\n" + self.SOURCE_LINE + "\n** sch_path:", deck)
+        cmp = rc.compare_with_predecessor_deck(deck, (self.E12 / "baseline.netlist.spice").read_text())
+        self.assertEqual((cmp["dut_section_identical"], cmp["testbench_section_identical"], cmp["testbench_diff_lines"]),
+                         (True, False, ["+" + self.SOURCE_LINE, "+"]))
+        self.assertIn("historical circuit revision -- `design/netlist/temp_por_top.spice` as committed at `df855239502ae41723ba4b5c0563ab1986f77231`", rc.variant_text(src))
+        self.assertIn("the DUT as committed at `df855239502ae41723ba4b5c0563ab1986f77231`", rs.dut_phrase(src))
+        record = json.loads((rc.HERE / "records" / "20261011-073715-9d8605a-solver-sensitivity.json").read_text())
+        self.assertNotIn("DUT source", rs.render_md(record))
+        record["dut_source"] = src
+        record["predecessor_deck_comparison"] = rc.predecessor_deck_comparison(
+            "20261011-073715-9d8605a-solver-sensitivity", {"baseline.netlist.spice": deck, "trtol7.netlist.spice": deck, "absent.netlist.spice": deck})
+        md = rs.render_md(record)  # a revision selected with no predecessor: it compares nothing and claims no tool change
+        self.assertNotIn("NOT confirmed held", md)
+        self.assertNotIn("the circuit is held:", md)
+        self.assertNotIn("PDK re-qualification", md)
+        self.assertNotIn("tools differ", md)
+        self.assertEqual(rc.tool_change_claim(None, {}), "")
+        # a missing runner version ("unknown" from joined_versions) is not a change and not "same"
+        missing = rc.tool_change_claim("20261011-073715-9d8605a-solver-sensitivity", {"fleet_ngspice": "unknown"})
+        self.assertNotIn("fleet ngspice ngspice-46 -> unknown", missing)
+        self.assertIn("fleet ngspice", missing.split("not comparable")[-1])
+        self.assertIsNone(rc.known_version("unknown"))
+        self.assertEqual(rc.known_version("ngspice-47"), "ngspice-47")
+        pred = "20261011-073715-9d8605a-solver-sensitivity"
+        record["supersedes"] = pred
+        record["tools"] = {**record["tools"], "xschem": "XSCHEM V3.4.7"}
+        md = rs.render_md(record)
+        self.assertIn("NOT confirmed held:", md)  # one entry has no snapshot
+        self.assertIn("xschem XSCHEM V3.4.4 -> XSCHEM V3.4.7", md)  # derived from the two records
+        self.assertNotIn("the circuit is held:", md)
+        held = {k: v for k, v in record["predecessor_deck_comparison"].items() if v}
+        self.assertIn("the circuit is held: each saved deck's DUT section is byte-identical", rs.dut_suffix(src, held, pred))
+        self.assertIn("NOT confirmed held", rs.dut_suffix(src, {"x": {"dut_section_identical": False}}, pred))
+        self.assertIn("NOT confirmed held", rc.variant_text(src, None, pred))
+        self.assertIn("the circuit is held:", rc.variant_text(src, held, pred))
+        self.assertNotIn("held", rc.variant_text(src, held))  # no predecessor: no comparison claim
+        self.assertIn("- `baseline.netlist.spice`: DUT section **byte-identical**; testbench section differs at 2 line(s)", md)
+        self.assertIn("- `trtol7.netlist.spice`: DUT section **byte-identical**; testbench section differs at 4 line(s)", md)
+        self.assertIn("    - `-.options method=gear trtol=7`\n    - `+.options method=gear trtol=50`", md)
+        self.assertIn("- `absent.netlist.spice`: no comparable deck snapshot.", md)
+        self.assertIsNone(rc.predecessor_deck_comparison(None, {"x": deck}))
+
+    def test_a_revision_that_is_not_the_predecessor_dut_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "not the expected"):
+            rc.select_dut("HEAD", self.OLD_DUT)
+        with self.assertRaisesRegex(SystemExit, "does not resolve"):
+            rc.select_dut("no-such-revision-679")
+        self.assertEqual(rc.dut_source_text(), rc.DUT_NETLIST.read_text())
 
 
 if __name__ == "__main__":
