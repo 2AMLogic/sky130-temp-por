@@ -2863,6 +2863,27 @@
    "n_error": 1,
    "n_not_covered": 0
   },
+  "fleet_tools": {
+   "default": {
+    "ngspice_points": {
+     "ngspice-46": 945
+    },
+    "runner_klt_jobs": {
+     "0.5.0": 21
+    }
+   },
+   "ngspice_same": false,
+   "runner_klt_same": false,
+   "tightened": {
+    "ngspice_points": {
+     "ngspice-47": 945
+    },
+    "runner_klt_jobs": {
+     "0.10.0": 105,
+     "0.9.0": 3
+    }
+   }
+  },
   "points_compared": 945,
   "requests": [
    {
@@ -25501,6 +25522,7 @@
    }
   },
   "source_deck_drift": {
+   "basis": "submit commit of each arm (run_source.sha_full); the commit a record is written from is not an endpoint",
    "commits": [
     "3f6adb44 fix(sim): re-scope spiceinit provenance, group helper inlining, name sparse-grid cross product",
     "c4d7a4db docs+manifests: characterize the #455 fix; regenerate the full netlist set and re-attest items 1 and 9",
@@ -25509,6 +25531,12 @@
     "bf125674 design: fix bias_core OK-detector mismatch margin (issue #455)",
     "686a1a52 fix(pdk): re-pin open_pdks to f6eeac7 via ciel and refuse a mismatched tree"
    ],
+   "deck_inputs": [
+    "design/netlist",
+    "sim/brownout-top/testbench",
+    "sim/spiceinit",
+    "sim/pdk.json"
+   ],
    "paths": [
     "design/netlist/bias_core.spice",
     "design/netlist/por_output_chain.spice",
@@ -25516,9 +25544,17 @@
     "sim/pdk.json",
     "sim/spiceinit"
    ],
-   "record_sha": "3077881e0e4b5e8a0dc656d4bd593b0808ed193f",
    "source_record": "20261010-222529-41bde9f",
-   "source_sha": "bcf00bf9eb07e9861e53e04e1af5202de6d9b84b"
+   "source_sha": "bcf00bf9eb07e9861e53e04e1af5202de6d9b84b",
+   "tightened_later_submit_paths": [],
+   "tightened_later_submit_shas": [
+    "c913bb712aba131ad3786e2d77604464fa32dbc5",
+    "e6f940dd510162ef6d15fb33ce2e778088cd1f91",
+    "f931f9b703e58986e7fe13ad4d4c5d6717b5a273",
+    "e13cac3b49bb7660ee7e66f8839640b9f9dcdaf2"
+   ],
+   "tightened_later_submit_unknown": 0,
+   "tightened_sha": "b8e3aef24923537387bafe9b32176e03a4432a70"
   },
   "source_record": "20261010-222529-41bde9f",
   "targets": {
@@ -26837,8 +26873,8 @@
   "remote_branches": [
    "origin/feature/issue-153"
   ],
-  "sha": "3077881e",
-  "sha_full": "3077881e0e4b5e8a0dc656d4bd593b0808ed193f"
+  "sha": "0809bdfd",
+  "sha_full": "0809bdfdb3842cc708a747437b47249fa0877126"
  },
  "launch_ledger": {
   "abandoned": [
@@ -28741,14 +28777,14 @@
   "sha256": "6ee89e769ee0dc2cd03aded23658d5abe719c791c35071fe077225d86a7e122a"
  },
  "links": {
-  "artifact_manifest": "manifests/artifacts/brownout-top-20261221-152629-3077881e.manifest.json",
-  "artifact_summary": "manifests/artifacts/brownout-top-20261221-152629-3077881e.summary.md",
+  "artifact_manifest": "manifests/artifacts/brownout-top-20261221-184546-0809bdfd.manifest.json",
+  "artifact_summary": "manifests/artifacts/brownout-top-20261221-184546-0809bdfd.summary.md",
   "checker": "sim/brownout-top/brownout_checker.py",
   "driver": "sim/brownout-top/run_brownout_campaign.py",
-  "json": "sim/brownout-top/records/20261221-152629-3077881e.json",
+  "json": "sim/brownout-top/records/20261221-184546-0809bdfd.json",
   "manifest": "sim/brownout-top/experiment.json",
-  "netlist_snapshots": "sim/brownout-top/netlist-snapshots/20261221-152629-3077881e/",
-  "record": "sim/brownout-top/records/20261221-152629-3077881e.md",
+  "netlist_snapshots": "sim/brownout-top/netlist-snapshots/20261221-184546-0809bdfd/",
+  "record": "sim/brownout-top/records/20261221-184546-0809bdfd.md",
   "testbench": "sim/brownout-top/testbench/tb_temp_por_brownout.sch"
  },
  "matrix": {
@@ -161522,7 +161558,7 @@
    "temperature_c": 125
   }
  ],
- "record_id": "20261221-152629-3077881e",
+ "record_id": "20261221-184546-0809bdfd",
  "requests": [
   {
    "client_klt_version": "0.10.1.dev1253+g1d4c078e31e7, 0.10.1.dev1347+gc86a62848a16",
@@ -171855,9 +171891,9 @@
    ]
   },
   "restored_from_ledger": {
-   "at_utc": "2026-12-09T06:30:55Z",
+   "at_utc": "2026-12-21T16:47:19Z",
    "events": 470,
-   "host": "loom-crew-2",
+   "host": "loom-crew-6",
    "sha256": "6ee89e769ee0dc2cd03aded23658d5abe719c791c35071fe077225d86a7e122a"
   },
   "retries": null,
@@ -172022,6 +172058,7 @@
   "rationale": "Declared 2026-10-12, before any submission under this variant (tightened_rerun.variant_decision).  Same reltol=2e-4 that #150 showed resolves the nonphysical branch, plus `klu`: the fleet runner ignores options.ngspice_init, so every fleet run so far executed ngspice's SPARSE default solver even though sim/spiceinit selects KLU for every local run of this repo, and carrying `klu` on the declared .options line is the only netlist-level way to select it there.  ngspice announces 'Using KLU as Direct Linear Solver' on stdout, which the retrieved per-point logs carry (per-point field netlist_klu_announced) as proof the fleet engaged it.  Changing the linear solver changes the rounding path, so the variant is declared and reported as tolerance + solver together, never as reltol alone.  tmax and every stimulus/window/checker setting stay at the declared default; this is a deck/solver variant, not a circuit change."
  },
  "source_deck_drift": {
+  "basis": "submit commit of each arm (run_source.sha_full); the commit a record is written from is not an endpoint",
   "commits": [
    "3f6adb44 fix(sim): re-scope spiceinit provenance, group helper inlining, name sparse-grid cross product",
    "c4d7a4db docs+manifests: characterize the #455 fix; regenerate the full netlist set and re-attest items 1 and 9",
@@ -172030,6 +172067,12 @@
    "bf125674 design: fix bias_core OK-detector mismatch margin (issue #455)",
    "686a1a52 fix(pdk): re-pin open_pdks to f6eeac7 via ciel and refuse a mismatched tree"
   ],
+  "deck_inputs": [
+   "design/netlist",
+   "sim/brownout-top/testbench",
+   "sim/spiceinit",
+   "sim/pdk.json"
+  ],
   "paths": [
    "design/netlist/bias_core.spice",
    "design/netlist/por_output_chain.spice",
@@ -172037,9 +172080,17 @@
    "sim/pdk.json",
    "sim/spiceinit"
   ],
-  "record_sha": "3077881e0e4b5e8a0dc656d4bd593b0808ed193f",
   "source_record": "20261010-222529-41bde9f",
-  "source_sha": "bcf00bf9eb07e9861e53e04e1af5202de6d9b84b"
+  "source_sha": "bcf00bf9eb07e9861e53e04e1af5202de6d9b84b",
+  "tightened_later_submit_paths": [],
+  "tightened_later_submit_shas": [
+   "c913bb712aba131ad3786e2d77604464fa32dbc5",
+   "e6f940dd510162ef6d15fb33ce2e778088cd1f91",
+   "f931f9b703e58986e7fe13ad4d4c5d6717b5a273",
+   "e13cac3b49bb7660ee7e66f8839640b9f9dcdaf2"
+  ],
+  "tightened_later_submit_unknown": 0,
+  "tightened_sha": "b8e3aef24923537387bafe9b32176e03a4432a70"
  },
  "submit_failures": [],
  "summary": {
@@ -172231,7 +172282,7 @@
   }
  },
  "supersedes": null,
- "timestamp": "2026-12-21T15:26:29Z",
+ "timestamp": "2026-12-21T18:45:46Z",
  "tools": {
   "fleet_klu_points": 945,
   "fleet_ngspice": "ngspice-47",
