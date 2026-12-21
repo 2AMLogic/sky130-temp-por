@@ -2722,6 +2722,24 @@ def grade_cache_summary(run_id: str) -> dict | None:
                      "from the run directory. Each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle."}
 
 
+def _keep_accepted_job_id(row: dict, d: Path, standing: dict | None) -> None:
+    """Carry an accepted job's id into its row while its report has not arrived (before the first attach, or after an attach that left no report).
+
+    The report names the job once it exists.  Without one, the ledger's current fleet job for this declared job (else the ``--submit-only``
+    receipt's) is the accepted job: the row keeps that id and ``launch_pending``, so the job is outstanding, not a failed submission.  The
+    collection diagnostic and the uncovered grades are left as the walk gave them; a refused launch (no id anywhere) is unchanged.
+    """
+    if row.get("job_id"):
+        return
+    fid = (standing or {}).get("fleet_job_id")
+    if not fid:
+        rc = sim_common.launch_receipt(d)
+        fid = rc["job_id"] if rc else None
+    if fid:
+        row["job_id"] = fid
+        row["launch_pending"] = True
+
+
 def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool, ledger: dict | None = None) -> dict:
     """All 45 declared points of one request.  Every declared point appears exactly once, covered or not.
 
@@ -2769,6 +2787,7 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
         else:
             _refuse_pruned_waveforms(req, job, d)
             res = _walk_job(req, job, run_dir, man, row, corners_dir, write, job["job"])
+        _keep_accepted_job_id(row, d, (ledger or {}).get(ledger_key(req["tag"], job["job"])))
         for p in res["points"]:
             p["job_id"] = row.get("job_id")
             pts[p["id"]] = p
@@ -2783,9 +2802,10 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
         # one job = the request itself: the job row's provenance IS the request's (every record before the split)
         info.update({k: v for k, v in rows[0].items() if k not in ("job", "pilot", "corners")})
     else:
-        ran = [x for x in rows if x.get("job_id")]
+        named = [x for x in rows if x.get("job_id")]
+        ran = [x for x in named if not x.get("launch_pending")]  # a job with no report yet has no report-derived provenance to aggregate
         info["jobs"] = rows
-        info["job_id"] = [x["job_id"] for x in ran]
+        info["job_id"] = [x["job_id"] for x in named]
         info["elapsed_seconds"] = sum((x.get("elapsed_seconds") or 0.0) for x in ran) if ran else None
         info["state"] = ", ".join(sorted({str(x.get("state")) for x in ran})) if ran else None
         info["outcome"] = "pass" if rows and all(str(x.get("outcome")) == "pass" for x in rows) else \

@@ -3955,6 +3955,36 @@ class LostAttemptDisposition(RetryAfterInterruption):
         graded = [p for p in after["points"] if p["tag"] == "control" and p["id"] in pilot and p["outcome"] != "NOT_COVERED"]
         self.assertEqual(len(graded), 3)
 
+    def _assert_accepted_but_unreported_pilot_is_outstanding(self, fid):
+        pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
+        rec = self._record_superseding("20261010-222529-41bde9f")
+        mine = [p for p in rec["points"] if p["tag"] == "control" and p["id"] in pilot]
+        self.assertEqual({p["outcome"] for p in mine}, {"NOT_COVERED"}, "no grade without a report")
+        self.assertEqual([p["job_id"] for p in mine], [fid] * 3, "the accepted job stays identifiable on the point")
+        mapped = [r for r in rec["requalification"]["rows"] if r["tag"] == "control" and r["id"] in pilot]
+        self.assertEqual([r["successor_job_id"] for r in mapped], [fid] * 3)
+        self.assertEqual([f for f in rec.get("submit_failures") or [] if f["job"] == "control__tt_-40c"], [], "an accepted job is not a submit failure")
+
+    def test_an_accepted_job_with_no_report_yet_keeps_its_id_and_is_not_a_submit_failure(self):
+        """Review of f131b6a8: before the first attach, an accepted ``--submit-only`` job was recorded as ``NOT SUBMITTED`` with a null id."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        self.assertTrue(fid)
+        self._assert_accepted_but_unreported_pilot_is_outstanding(fid)
+
+    def test_an_accepted_job_whose_first_attach_left_no_report_keeps_its_id(self):
+        """Review of f131b6a8: a first attach that exits 1 with empty stdout leaves no report; the accepted id still survives."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "")):
+            try:
+                self._main(["collect", "--run-id", "r1", "--only-job", "control__tt_-40c"])
+            except SystemExit:
+                pass
+        self._assert_accepted_but_unreported_pilot_is_outstanding(fid)
+
     def test_a_poll_timeout_on_an_interrupted_job_within_grace_does_not_authorise_a_retry(self):
         """Review of 3ed8b400 (interrupted within grace): no ``batch_job_interrupted`` and no fleet status past the grace, so no completed interruption."""
         self._assert_poll_timeout_keeps_the_job_outstanding("interrupted")
