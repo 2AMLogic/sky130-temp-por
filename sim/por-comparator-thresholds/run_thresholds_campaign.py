@@ -1217,8 +1217,13 @@ def _fan_out_mc(fn, units, jobs: int) -> list[dict]:
             try:
                 results.append(fut.result())
             except Exception as err:  # noqa: BLE001 -- recorded, never swallowed
-                results.append({"process": unit[0], "temperature_c": unit[1], "error": repr(err)})
-                say(f"[error] submit {unit[0]}/{cr.fmt_temp(unit[1])}C raised: {err!r}")
+                failed = {"error": repr(err)}
+                if isinstance(unit, tuple) and len(unit) == 3:
+                    failed.update(process=unit[0], temperature_c=unit[1])
+                    say(f"[error] submit {unit[0]}/{cr.fmt_temp(unit[1])}C raised: {err!r}")
+                else:
+                    say(f"[error] submit {unit!r} raised: {err!r}")
+                results.append(failed)
     return results
 
 
