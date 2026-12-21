@@ -283,9 +283,28 @@ class RecordOfBothPopulations(unittest.TestCase):
             self.assertTrue(corner["stats"]["result"].startswith("NOT-RUN"))
             self.assertEqual(m.draw_accounting(corner, 1000)["missing"], 1000)
 
+    def test_the_whole_record_renders_with_the_new_blocks_added_to_a_committed_one(self):
+        rec = json.loads((HERE / "records" / "20261123-210355-a21a8ca0-real-bias-core-mismatch-mc.json").read_text())
+        rec["definitions"]["draw accounting"] = "requested = planned N"
+        rec["draw_accounting"] = {"nominal": [{"process": c["process"], "temperature_c": c["temperature_c"], "requested": 20,
+                                                "returned": 20, "measured": 20, "failed_release": 0, "excluded_other": 0, "missing": 0}
+                                               for c in rec["corners"]]}
+        rec["draw_accounting"]["control"] = [dict(a, requested=4, returned=4, missing=16) for a in rec["draw_accounting"]["nominal"]]
+        rec["control"] = {"role": "negative control", "mismatch_scale": 2.5, "mismatch_param": "mc_mm_switch",
+                          "expected_direction": "lower yield", "seed": Plan.CONTROL_SEED, "n_per_corner": 4, "vary": "mismatch",
+                          "independent_seed": True,
+                          "requests": [dict(r, population="control", mismatch_scale=2.5) for r in rec["requests"]],
+                          "runner_pdks": [], "corners": [dict(c) for c in rec["corners"]]}
+        rec["sample_storage"] = "compact"
+        md = m.render_mc_md(rec)
+        self.assertIn("## Draw accounting (planned against returned, per corner)", md)
+        self.assertIn("## Negative control: the known-bad comparator (issue #749)", md)
+        self.assertIn("| **240** |", md)
+        self.assertIn("Per-sample storage", md)
+
     def test_the_markdown_renders_both_populations_and_the_accounting(self):
         rec = {
-            "definitions": {"draw_accounting": "requested = planned N"},
+            "definitions": {"draw accounting": "requested = planned N"},
             "monte_carlo": {"seed": Plan.SEED},
             "draw_accounting": {"nominal": [{"process": "tt", "temperature_c": 27, "requested": 1000, "returned": 1000,
                                               "measured": 990, "failed_release": 9, "excluded_other": 1, "missing": 0}],

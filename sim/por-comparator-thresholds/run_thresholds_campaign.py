@@ -2128,7 +2128,7 @@ def render_control_accounting(rec: dict) -> list[str]:
     if not acc and not ctl:
         return []
     L = ["## Draw accounting (planned against returned, per corner)", ""]
-    L.append(rec["definitions"]["draw_accounting"] + ".")
+    L.append(rec["definitions"]["draw accounting"] + ".")
     L.append("")
     pops = [("nominal", acc.get("nominal", []), "nominal")]
     if ctl:
