@@ -1566,6 +1566,44 @@ def _fresh_grade(run_dir: Path, label: str, d: Path):
     return g if isinstance(g, dict) and g.get("report_sha256") and g["report_sha256"] == sim_common.file_sha256(d / "report.json") else None
 
 
+def checker_sha256() -> str:
+    return sim_common.file_sha256(Path(bc.__file__))
+
+
+def grading_provenance(man: dict, reqs: list[dict], run_dir: Path) -> dict:
+    """Which checker graded what this record reads, as far as the evidence says.
+
+    The commit a record is written from says nothing about a cached grade: that was made earlier, by
+    whatever checker the grading host held.  A cache that recorded no checker digest counts as unknown.
+    """
+    known: dict = {}
+    unknown = walked = 0
+    for req in reqs:
+        for job in plan_jobs(man, req):
+            d = job_dir(run_dir, req, job)
+            cached = _fresh_grade(run_dir, job_label(job), d)
+            if cached is None:
+                walked += sim_common.report_usable(d / "report.json")
+            elif cached.get("checker_sha256"):
+                known[cached["checker_sha256"]] = known.get(cached["checker_sha256"], 0) + 1
+            else:
+                unknown += 1
+    return {"jobs_from_cache": sum(known.values()) + unknown, "cached_checker_sha256": known, "cached_checker_unknown": unknown,
+            "jobs_graded_by_this_record": walked, "record_checker_sha256": checker_sha256()}
+
+
+def grading_md(g: dict, gp: dict | None) -> list[str]:
+    where = f"`{g['sha_full']}` (dirty when written: {g['dirty']}; pushed: {g['pushed_to_remote']})"
+    if not gp or not gp["jobs_from_cache"]:
+        return [f"- **Grading source commit** (checker/record written from): {where}"]
+    parts = [f"{n} job(s) by checker sha256 `{sha}`" for sha, n in sorted(gp["cached_checker_sha256"].items())]
+    if gp["cached_checker_unknown"]:
+        parts.append(f"{gp['cached_checker_unknown']} job(s) by an **unknown** checker revision (the cache records the grading time and host, not the checker)")
+    return [f"- **Record-writing commit** (this record was written from it; it does not identify the checker behind a cached grade): {where}",
+            f"- **Checker revision behind the grades**: {gp['jobs_from_cache']} job(s) were read from stored grade caches: " + "; ".join(parts)
+            + f". {gp['jobs_graded_by_this_record']} job(s) were graded while writing this record, by checker sha256 `{gp['record_checker_sha256']}`."]
+
+
 def stage_cached_grade(run_dir: Path, label: str, corners_dir: Path | None) -> None:
     """Copy a cached job's ``.log`` and trace files into the record's evidence stage, where a fresh walk would have written them."""
     src = grade_cache_dir(run_dir) / label
@@ -1595,6 +1633,7 @@ def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> di
     if _fresh_grade(run_dir, label, d) is not None:
         return None  # already graded for exactly this report
     cache.mkdir(parents=True, exist_ok=True)
+    checker = checker_sha256()  # the checker this grade is made with, kept in the cache for the record that reads it
     row = {"job": job["job"], "pilot": job["pilot"], "corners": [corner_id(*c) for c in job["corners"]]}
     rq = d / "request.json"
     if job["job"] is not None and rq.is_file():
@@ -1603,7 +1642,7 @@ def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> di
     rep = json.loads((d / "report.json").read_text())
     remote = (rep.get("environment") or {}).get("remote") or {}
     doc = {"label": label, "tag": req["tag"], "job": job["job"], "fleet_job_id": row.get("job_id"), "report_sha256": sim_common.file_sha256(d / "report.json"),
-           "graded_at_utc": _utc(), "host": _host(), "info": res["info"], "points": res["points"], "waveforms_pruned": []}
+           "graded_at_utc": _utc(), "host": _host(), "checker_sha256": checker, "info": res["info"], "points": res["points"], "waveforms_pruned": []}
     (cache / GRADE_CACHE_NAME).write_text(json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
     pruned = []
     for p in _waveform_paths(d, rep):
@@ -2224,7 +2263,7 @@ def render_md(rec: dict) -> str:
         L.append("- **Later submit batches into this run** (each refused deck drift since the first submit): "
                  + "; ".join(f"{at} from `{src.get('sha_full')}` (dirty {src.get('dirty')}, pushed {src.get('pushed_to_remote')}), {len(tags)} request(s) / {len(jobs)} job(s)"
                              + (f" at {sp.get('groups_per_job')} group(s) per job" if sp else "") for at, src, tags, jobs, sp in later))
-    L.append(f"- **Grading source commit** (checker/record written from): `{g['sha_full']}` (dirty at grading: {g['dirty']}; pushed: {g['pushed_to_remote']})")
+    L += grading_md(g, rec.get("grading_provenance"))
     dd = rec["deck_drift"]
     L.append("- **Deck inputs between the two commits** (" + ", ".join(f"`{x}`" for x in DECK_INPUTS) + "): "
              + ("identical (the submitted decks are the ones a checkout of either commit regenerates)" if dd == [] else f"CHANGED {dd}" if dd else "not determinable"))
@@ -2478,6 +2517,7 @@ def cmd_record(args) -> int:
         "tools": tools_d,
         "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift,
         "source_deck_drift": (comparison or {}).get("source_deck_drift"),
+        "grading_provenance": grading_provenance(man, reqs, run_dir),
         "run_meta": {**{k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects", "restored_from_ledger")},
                      "grade_cache": grade_cache_summary(args.run_id)},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],

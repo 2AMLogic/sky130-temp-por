@@ -2128,6 +2128,17 @@ class GradeAsCollected(_GradedRun):
         md = next((self.td / "here" / "records").glob("*.md")).read_text()
         self.assertIn("graded as collected", md)
         self.assertIn(f"`{self.TAG}/{self.label}`", md.split("graded as collected")[1][:400])
+        gp = rec["grading_provenance"]
+        self.assertEqual((gp["jobs_from_cache"], gp["cached_checker_sha256"]), (1, {rb.checker_sha256(): 1}))
+        self.assertIn("**Record-writing commit**", md)
+        self.assertNotIn("Grading source commit", md)
+
+    def test_a_cache_without_a_checker_digest_is_reported_as_unknown(self):
+        g = {"sha_full": "abc", "dirty": False, "pushed_to_remote": True}
+        gp = {"jobs_from_cache": 2, "cached_checker_sha256": {}, "cached_checker_unknown": 2, "jobs_graded_by_this_record": 0, "record_checker_sha256": "def"}
+        md = "\n".join(rb.grading_md(g, gp))
+        self.assertIn("2 job(s) by an **unknown** checker revision", md)
+        self.assertNotIn("checker/record written from", md)
 
 
 class GradeStore(_GradedRun):
