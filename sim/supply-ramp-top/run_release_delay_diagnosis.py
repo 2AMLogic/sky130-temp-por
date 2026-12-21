@@ -13,11 +13,11 @@ nonphysical temp_core startup branch (issue #86) moving?
 
 The matrix is declared in experiment.json (``release_delay_diagnosis``).  Every case is
 ONE single-corner ``klt sim --backend local`` request on the UNCHANGED frozen deck
-(solver variants append one ``.options`` card or change ``tmax`` only).  By default nothing goes to
-the batch fleet: its image enforces an engine floor above the predecessor's and carries
-only the current pin.  A manifest ``batch_cells`` block (absent in the committed manifest
-until a fleet run is recorded) routes exactly the cells the fleet can supply through ONE
-``klt sim --batch-set --wait-for-capacity 600``.  The engine binary reaches klt through
+(solver variants append one ``.options`` card or change ``tmax`` only).  Cells the batch fleet cannot supply
+(its image enforces an engine floor above the predecessor's and carries only the current pin) run locally.  The
+committed manifest's ``batch_cells`` block routes the eight cells the fleet CAN supply through ONE
+``klt sim --batch-set --wait-for-capacity 600``, so a default run submits those eight to the fleet and runs the rest
+locally; ``--fleet-only`` submits only the fleet cells.  The engine binary reaches klt through
 ``$KLT_NGSPICE_BINARY`` and the PDK root through ``--pdk-root``, so the archived request
 stays free of machine paths, and a local request pins ``models.pdk_version`` so klt refuses a
 tree that is not the declared revision (klt refuses that field on a batch request: a fleet case is checked against the worker's executed PDK stamp at grading time).  At record time every case's OBSERVED PDK, models
@@ -1713,6 +1713,16 @@ def observed_combo(c: dict) -> str:
     return f"{p}/{e}"
 
 
+def observed_pair(c: dict, declared: dict) -> tuple | None:
+    """(declared PDK pin label, declared engine major) the case's own evidence reports, or None when either half is not
+    reported or is not one of the declared values.  The requested label is never consulted."""
+    pdk, eng = observed_identity(c)
+    rev = re.search(r"[0-9a-f]{7,40}", str(pdk or "").lower())
+    labels = [k for k, v in declared["pdks"].items() if rev and v["open_pdks_commit"].lower().startswith(rev.group(0))]
+    majors = {v["engine_version"] for v in declared["engines"].values()}
+    return (labels[0], str(eng)) if len(labels) == 1 and eng is not None and str(eng) in majors else None
+
+
 def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
     """The manifest claim/disclosure with its run-description placeholders filled from the recorded cases.
 
@@ -1720,12 +1730,26 @@ def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
     measured (a release delay read off a reproduction cell).
     """
     f = run_facts(cases)
-    combos = {}
+    declared = block(sim_common.load_manifest(MANIFEST))
+    combos, unidentified, mismatched = {}, [], []
     for c in cases:
-        if c["id"] in f["executed"]:
-            combos.setdefault(observed_combo(c), []).append(c["id"])
+        if c["id"] not in f["executed"]:
+            continue
+        pair = observed_pair(c, declared)
+        if pair is None:
+            unidentified.append(c)
+        else:
+            combos.setdefault(f"{pair[0]}/ng{pair[1]}", []).append(c["id"])
+        if identity_flagged(c, "pdk version") or identity_flagged(c, "engine version"):
+            mismatched.append(c)
     executed = (f"{len(combos)} of the declared pin/engine combination(s) executed: "
                 + ", ".join(f"{k} ({len(v)} case(s))" for k, v in sorted(combos.items())) if combos else "no pin/engine combination executed")
+    executed += " [pairs counted from each case's observed PDK revision and engine major, not its requested label]" if combos else ""
+    if unidentified:
+        executed += f"; {len(unidentified)} executed case(s) have no identifiable declared pin/engine pair and credit no combination ({', '.join(sorted(observed_combo(c) for c in unidentified))})"
+    if mismatched:
+        executed += (f"; {len(mismatched)} executed case(s) did not run what they requested ("
+                     + ", ".join(sorted(f"{c['id']}: {observed_combo(c)}" for c in mismatched)) + ")")
     if f["unconfirmed"]:
         executed += f" ({len(f['unconfirmed'])} submitted case(s) returned no report and are not counted as executed)"
     if f["submission_unknown"]:
@@ -2014,22 +2038,34 @@ def engine_summary(man: dict, cases: list[dict], meta: dict) -> dict:
     d = block(man)
     engines = {}
     for name, spec in d["engines"].items():
-        # a case whose observed engine differs from (or lacks) the one it requested is not an observation of THIS engine: it is listed apart
-        ok = lambda c: c.get("engine_observed") and c["engine"] == name and not identity_flagged(c, "engine version")
-        conflicts = [{"id": c["id"], "observed_engine_version": observed_identity(c)[1], "observed_banner": (c.get("worker_observed") or c.get("engine_observed") or {}).get("version_banner")}
-                     for c in cases if c["engine"] == name and c.get("report_loaded") and identity_flagged(c, "engine version")]
-        seen = [c["engine_observed"] for c in cases if ok(c)]
+        # attribution to an engine follows what the case OBSERVED, not what it requested; a request that disagrees is kept as a conflict
+        major = spec["engine_version"]
+        def ran_here(c):
+            obs = observed_identity(c)[1]
+            return case_executed(c) and obs is not None and obs == major
+        conflicts = [{"id": c["id"], "requested_engine": c["engine"], "observed_engine_version": observed_identity(c)[1],
+                      "observed_banner": (c.get("worker_observed") or c.get("engine_observed") or {}).get("version_banner")}
+                     for c in cases if c.get("report_loaded") and identity_flagged(c, "engine version")
+                     and (c["engine"] == name or observed_identity(c)[1] == major)]
+        here = [c for c in cases if ran_here(c)]
+        sound = [c for c in here if c.get("engine_observed") and c["engine"] == name and not identity_flagged(c, "engine version")]
+        seen = [c["engine_observed"] for c in sound]
         # a build identity can be incomplete (a case whose hash was not observed): sort with None first, never compare None to str
         builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in seen}, key=lambda b: (b[0] is not None, b[0] or "", b[1]))
-        incomplete = [c["id"] for c in cases if ok(c) and not c["engine_observed"].get("binary_sha256")]
+        incomplete = [c["id"] for c in here if not (c.get("engine_observed") or {}).get("binary_sha256")]
+        lim = spec.get("provenance_limit")
+        if here and not sound:
+            lim = (f"{len(here)} case(s) observed ngspice {major} but the executable is not identified ({'no binary hash' if incomplete else 'the request named another engine'}), "
+                   f"so this record states nothing about the build" + (f"; the ngspice-{major} build, where one was used, is the one recorded in `{LOCAL_RECORD}`" if lim else ""))
+        elif not here:
+            lim = (f"no case of this engine ran in this record, so it states nothing about a build; the ngspice-{major} build, where one was used, "
+                   f"is the one recorded in `{LOCAL_RECORD}`") if lim else None
         engines[name] = {"declared_engine_version": spec["engine_version"], "role": spec["role"],
-                         "provenance_limit": (spec.get("provenance_limit") if any(c.get("engine_observed") and c["engine"] == name for c in cases) else
-                                              (f"no case of this engine ran in this record, so it states nothing about a build; the ngspice-{spec['engine_version']} build, where one was used, "
-                                               f"is the one recorded in `{LOCAL_RECORD}`") if spec.get("provenance_limit") else None),
+                         "provenance_limit": lim,
                          "version": next((s.get("version") for s in seen if s.get("version")), None),
                          "binary_sha256": builds[0][0] if len(builds) == 1 else None,
                          "version_banner": builds[0][1] if len(builds) == 1 else None,
-                         "distinct_builds_observed": len({b[0] for b in builds if b[0]}), "cases_without_binary_sha256": incomplete, "observed_in": [c["id"] for c in cases if ok(c)], "observed_conflicts": conflicts,
+                         "distinct_builds_observed": len({b[0] for b in builds if b[0]}), "cases_without_binary_sha256": incomplete, "observed_in": [c["id"] for c in here], "observed_conflicts": conflicts,
                          "resolved_at_submit": (meta.get("identities") or {}).get("engines", {}).get(name)}
     return engines
 

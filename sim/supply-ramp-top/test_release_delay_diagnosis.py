@@ -1510,7 +1510,7 @@ class RenderTest(unittest.TestCase):
         bv, bl = rd.branch_statement(man, cmp)
         engines = {k: {"version": k[2:], "binary_sha256": "ab" * 32, "observed_in": [c["id"] for c in cases if c["engine"] == k]} for k in d["engines"]}
         for c in cases:
-            c["engine_observed"], c["pdk_observed"] = {"version": c["engine"][2:], "binary_sha256": "ab" * 32}, {"version": "open_pdks x", "models_lib_sha256": "cd" * 32, "netlist_sha256": "ef" * 32}
+            c["engine_observed"], c["pdk_observed"] = {"version": c["engine"][2:], "binary_sha256": "ab" * 32}, {"version": "open_pdks " + d["pdks"][c["pdk"]]["open_pdks_commit"], "models_lib_sha256": "cd" * 32, "netlist_sha256": "ef" * 32}
         for v in engines.values():
             v["observed_in"] = [c["id"] for c in cases if c["engine"] == v["version"].replace("ngspice-", "")] or v["observed_in"]
         return {"record_id": "r", "cites": {"predecessor": "p", "successor": "s"}, "claim": d["claim"], "frozen": {"deck": d["frozen_deck"],
@@ -1682,7 +1682,7 @@ class RenderTest(unittest.TestCase):
             fleet = "__new__ng47__" in c["id"]
             c["pdk_observed"]["backend"] = "batch" if fleet else "local"
             c["fleet"] = {"job_id": f"job-{i}"} if fleet else None
-            c["worker_observed"] = {"pdk_stamp_text": "open_pdks w"} if fleet else None
+            c["worker_observed"] = {"pdk_stamp_text": "open_pdks w", "pdk_commit": rd.block(man)["pdks"]["new"]["open_pdks_commit"], "engine_version": "47"} if fleet else None
         gone = next(c for c in rec["cases"] if c["id"] == "reproduce__new__ng47__base")
         gone["engine_observed"]["binary_sha256"] = None
         rec["tools"]["engines"] = rd.engine_summary(man, rec["cases"], {})
@@ -1701,7 +1701,7 @@ class RenderTest(unittest.TestCase):
             fleet = "__new__ng47__" in c["id"]
             c["pdk_observed"]["backend"] = "batch" if fleet else None
             c["fleet"] = {"job_id": f"job-{i}"} if fleet else None
-            c["worker_observed"] = {"pdk_stamp_text": "open_pdks w", "models_lib_sha256": "ab" * 32, "models_lib_comparison": "match"} if fleet else None
+            c["worker_observed"] = {"pdk_commit": rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["pdks"]["new"]["open_pdks_commit"], "engine_version": "47", "pdk_stamp_text": "open_pdks w", "models_lib_sha256": "ab" * 32, "models_lib_comparison": "match"} if fleet else None
             c["submitted_models_pdk_version"] = None
             if not fleet:
                 c["outcome"], c["check"], c["klt_status"] = "NOT RUN (fleet-only)", None, None
@@ -2048,6 +2048,49 @@ class UnmeasuredCellWordingTest(RenderTest):
         self.assertEqual({x["observed_engine_version"] for x in eng["observed_conflicts"]}, {"46"})
         f = rd.run_facts(rec["cases"])
         self.assertTrue(set(bad) <= set(f["executed"]) or not f["executed"])  # still counted in the batch total, never dropped
+
+    def _restamp(self, rec, pdk, eng, only=lambda c: True):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        for c in rec["cases"]:
+            if c.get("report_loaded") and only(c):
+                c["pdk_observed"] = {**c["pdk_observed"], "version": f"open_pdks {rd.block(man)['pdks'][pdk]['open_pdks_commit']}"}
+                c["engine_observed"] = {**c["engine_observed"], "version": eng}
+                c["identity_problems"] = [f"pdk version: observed {pdk}, submitted {c['pdk']}"] if c["pdk"] != pdk else []
+                if c["engine"][2:] != eng:
+                    c["identity_problems"].append(f"engine version: observed {eng!r}, submitted {c['engine']}")
+        return rec
+
+    def test_coverage_counts_distinct_observed_pairs_not_requested_labels(self):
+        rec = self._restamp(self.record(), "old", "47")  # every case observed on old/ng47, whatever it requested
+        claim = rd.fill_claim("{executed_combos}", rec["cases"])
+        self.assertIn("1 of the declared pin/engine combination(s) executed: old/ng47 (18 case(s))", claim)
+        self.assertIn("did not run what they requested", claim)  # the request mismatch stays visible
+        mixed = self._restamp(self.record(), "old", "46", only=lambda c: c["engine"] == "ng46")
+        self.assertIn("3 of the declared pin/engine combination(s) executed: new/ng47 (", rd.fill_claim("{executed_combos}", mixed["cases"]))
+
+    def test_a_case_with_no_observed_identity_credits_no_combination(self):
+        rec = self.record()
+        for c in rec["cases"]:
+            c["pdk_observed"], c["identity_problems"] = {**c["pdk_observed"], "version": None}, ["pdk version: not observed"]
+        claim = rd.fill_claim("{executed_combos}", rec["cases"])
+        self.assertIn("no pin/engine combination executed", claim)
+        self.assertIn("have no identifiable declared pin/engine pair", claim)
+
+    def test_the_engine_summary_records_cases_that_observed_an_engine_they_did_not_request(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        rec = self.record()
+        fleet = [c for c in rec["cases"] if "__new__ng47__" in c["id"]]
+        for c in fleet:
+            c["worker_observed"] = {"pdk_commit": rd.block(man)["pdks"]["new"]["open_pdks_commit"], "engine_version": "46", "version_banner": "ngspice-46 worker"}
+            c["engine_observed"] = {"version": "46", "binary_sha256": None}
+            c["identity_problems"] = ["engine version: observed '46', submitted ngspice-47"]
+        eng = rd.engine_summary(man, rec["cases"], {})
+        self.assertEqual(sorted(eng["ng46"]["observed_in"]), sorted(c["id"] for c in rec["cases"] if c["id"] in {f["id"] for f in fleet} or (c["engine"] == "ng46")))
+        self.assertTrue({c["id"] for c in fleet} <= set(eng["ng46"]["observed_in"]))
+        self.assertEqual(sorted(x["id"] for x in eng["ng47"]["observed_conflicts"]), sorted(c["id"] for c in fleet))
+        self.assertFalse({c["id"] for c in fleet} & set(eng["ng47"]["observed_in"]))
+        self.assertNotIn("no case of this engine ran", eng["ng46"]["provenance_limit"] or "")
+        self.assertTrue({c["id"] for c in fleet} <= set(eng["ng46"]["cases_without_binary_sha256"]))
 
     def test_an_engine_with_no_executed_case_carries_no_build_provenance_limit(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)
