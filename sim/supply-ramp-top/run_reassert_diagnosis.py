@@ -21,7 +21,7 @@ Waveform export: every request carries ``options.waveform_vectors`` = its deck's
 the flattened design, which is what pushed two cases of PR #723 past ``options.waveform_max_bytes``
 with no grade; the subset is exactly what the grading reads, and the run is untouched.
 
-Grades carried forward (``record --carry-forward``): a run that re-submits only some cases of a
+Grades reused (``record --reuse``): a run that re-submits only some cases of a
 committed record (``run --only ...``) records beside its own grades that record's other cases as
 published, once it has checked both runs share the frozen decks and inputs.
 
@@ -826,7 +826,7 @@ def ungraded_coverage(cases: list[dict]) -> list[str]:
 
 
 # --------------------------------------------------------------------------
-# grades carried forward from a committed record
+# grades reused from a committed record
 # --------------------------------------------------------------------------
 
 #: the one request key a re-grade may add beside the predecessor's frozen inputs: the
@@ -839,13 +839,13 @@ def committed_record(record_id: str) -> dict:
     rel = f"sim/supply-ramp-top/records/{record_id}.json"
     blob = cr.committed_blob(rel)
     if blob is None:
-        raise SystemExit(f"--carry-forward: {rel} is not committed at HEAD")
+        raise SystemExit(f"--reuse: {rel} is not committed at HEAD")
     try:
         rec = json.loads(blob)
     except ValueError:
-        raise SystemExit(f"--carry-forward: {rel} is not a JSON record") from None
+        raise SystemExit(f"--reuse: {rel} is not a JSON record") from None
     if not isinstance(rec, dict) or not isinstance(rec.get("cases"), list) or not rec.get("record_id"):
-        raise SystemExit(f"--carry-forward: {rel} carries no record id or no case list")
+        raise SystemExit(f"--reuse: {rel} carries no record id or no case list")
     return rec
 
 
@@ -862,87 +862,86 @@ def request_delta(now: dict, was: dict) -> dict:
     return out
 
 
-def carry_forward_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src: str, snap: dict | None) -> tuple[dict, dict[str, dict]]:
-    """The grades a ``--carry-forward`` record takes from ``pred`` beside the ones this run re-graded.
+def reuse_plan(pred: dict, meta: dict, planned: list[dict], requests: dict, src: str, snap: dict | None) -> tuple[dict, dict[str, dict]]:
+    """The grades a ``--reuse`` record takes from ``pred`` beside the ones this run re-graded.
 
     ``pred`` is a committed diagnosis record; this run re-submitted some of its cases
-    (``meta["cases"]``), and every other case of ``pred`` is carried forward as published,
-    verbatim, so the record covers the whole planned matrix.  ``requests`` maps each
-    re-graded id to the request this run sent (no capacity wait).  Returns
-    ``(plan, {id: published case})``; ``plan`` is the record's ``carried_forward`` block.
-    Refuses, nothing published, unless both runs are the same experiment on the same frozen
-    inputs:
+    (``meta["cases"]``), and every other case of ``pred`` is reused as published, verbatim,
+    so the record covers the whole planned matrix.  ``requests`` maps each re-graded id to
+    the request this run sent (no capacity wait).  Returns ``(plan, {id: published case})``;
+    ``plan`` is the record's ``reuse`` block.  Refuses, nothing published, unless both runs
+    are the same experiment on the same frozen inputs:
 
-        a live-build run                no frozen decks for the carried grades to share
+        a live-build run                no frozen decks for the reused grades to share
         another ``cites`` / snapshot    the predecessor graded another circuit
         a re-graded case ``pred`` never declared, a planned case neither source covers,
                                         a source case outside the planned matrix, duplicate ids
-        a carried role that is not today's matrix role
+        a reused role that is not today's matrix role
         a re-graded deck whose sha256 is not the one ``pred`` froze for that case
         a re-graded request that differs from ``pred``'s archived one by more than
         ``options.waveform_vectors``
     """
     pid = pred["record_id"]
     if not snap:
-        raise SystemExit("--carry-forward: a live-build run shares no frozen decks with the record whose grades it would carry")
+        raise SystemExit("--reuse: a live-build run shares no frozen decks with the record whose grades it would reuse")
     ar = pred.get("archived_netlist") or {}
     if pred.get("cites") != src or ar.get("snapshot_record") != snap.get("snapshot_record"):
-        raise SystemExit(f"--carry-forward: record {pid} diagnosed source {pred.get('cites')} on snapshot {ar.get('snapshot_record')}, "
+        raise SystemExit(f"--reuse: record {pid} diagnosed source {pred.get('cites')} on snapshot {ar.get('snapshot_record')}, "
                          f"but this run replays {src} on {snap.get('snapshot_record')}")
     run_ids = list(meta["cases"])
     by_id = {c["id"]: c for c in pred["cases"]}
     planned_ids = [c["id"] for c in planned]
     if len(by_id) != len(pred["cases"]) or len(set(planned_ids)) != len(planned_ids):
-        raise SystemExit("--carry-forward: duplicate case ids in the predecessor record or the planned matrix")
+        raise SystemExit("--reuse: duplicate case ids in the predecessor record or the planned matrix")
     stray = [i for i in run_ids if i not in by_id]
     if stray:
-        raise SystemExit(f"--carry-forward: this run re-grades case(s) record {pid} never declared: {stray}")
-    carried = {c["id"]: c for c in pred["cases"] if c["id"] not in run_ids}
-    gap = [i for i in planned_ids if i not in carried and i not in run_ids]
-    extra = [i for i in list(carried) + run_ids if i not in set(planned_ids)]
+        raise SystemExit(f"--reuse: this run re-grades case(s) record {pid} never declared: {stray}")
+    reused = {c["id"]: c for c in pred["cases"] if c["id"] not in run_ids}
+    gap = [i for i in planned_ids if i not in reused and i not in run_ids]
+    extra = [i for i in list(reused) + run_ids if i not in set(planned_ids)]
     if gap or extra:
-        raise SystemExit(f"--carry-forward: the combined evidence must cover the planned matrix exactly: uncovered {gap}, outside it {extra}")
-    bad_roles = roles_mismatch(pred.get("run_meta") or {}, [c for c in planned if c["id"] in carried])
+        raise SystemExit(f"--reuse: the combined evidence must cover the planned matrix exactly: uncovered {gap}, outside it {extra}")
+    bad_roles = roles_mismatch(pred.get("run_meta") or {}, [c for c in planned if c["id"] in reused])
     if bad_roles:
-        raise SystemExit(f"--carry-forward: carried case roles differ from today's matrix, nothing published: {bad_roles}")
+        raise SystemExit(f"--reuse: reused case roles differ from today's matrix, nothing published: {bad_roles}")
     was_inputs = (pred.get("run_meta") or {}).get("case_inputs") or {}
     now_inputs = meta.get("case_inputs") or {}
     regraded = []
     for cid in run_ids:
         was, now = was_inputs.get(cid), now_inputs.get(cid)
         if not was or not now:
-            raise SystemExit(f"--carry-forward: no frozen input digest for `{cid}` in both records, so its inputs cannot be tied together")
+            raise SystemExit(f"--reuse: no frozen input digest for `{cid}` in both records, so its inputs cannot be tied together")
         if was["deck_sha256"] != now["deck_sha256"]:
-            raise SystemExit(f"--carry-forward: the deck submitted for `{cid}` does not hash as the one record {pid} froze; "
-                             "refusing to carry grades beside a different circuit")
+            raise SystemExit(f"--reuse: the deck submitted for `{cid}` does not hash as the one record {pid} froze; "
+                             "refusing to reuse grades beside a different circuit")
         rel = f"sim/supply-ramp-top/netlist-snapshots/{pid}/{cid}.request.json"
         blob = cr.committed_blob(rel)
         if blob is None:
-            raise SystemExit(f"--carry-forward: {rel} is not committed at HEAD; the re-graded request cannot be compared with the predecessor's")
+            raise SystemExit(f"--reuse: {rel} is not committed at HEAD; the re-graded request cannot be compared with the predecessor's")
         was_req = json.loads(blob)
         was_req.get("batch", {}).pop("capacity_wait_s", None)
         delta = request_delta(requests[cid], was_req)
         if set(delta) - {EXPORT_KEY}:
-            raise SystemExit(f"--carry-forward: the request submitted for `{cid}` differs from record {pid}'s by more than the waveform export: "
+            raise SystemExit(f"--reuse: the request submitted for `{cid}` differs from record {pid}'s by more than the waveform export: "
                              f"{sorted(delta)}; refusing to claim the same frozen inputs")
         regraded.append({"id": cid, "original_job_id": by_id[cid].get("job_id"), "original_outcome": by_id[cid].get("outcome"),
                          "deck_sha256": now["deck_sha256"], "deck_identical_to_predecessor": True, "request_delta": delta})
     plan = {
         "record": pid, "run_id": pred.get("run_id"), "git": pred.get("git"),
-        "cases": [c["id"] for c in pred["cases"] if c["id"] in carried],
+        "cases": [c["id"] for c in pred["cases"] if c["id"] in reused],
         "regraded": regraded,
         "artifact_manifest": (pred.get("links") or {}).get("artifact_manifest"),
         "json": f"sim/supply-ramp-top/records/{pid}.json",
         "record_md": f"sim/supply-ramp-top/records/{pid}.md",
         "netlist_snapshots": f"sim/supply-ramp-top/netlist-snapshots/{pid}/",
     }
-    return plan, carried
+    return plan, reused
 
 
-def combine_cases(planned: list[dict], carried: dict[str, dict], run_cases: list[dict]) -> list[dict]:
-    """The planned matrix in order: each case is this run's own grade or the published one carried forward."""
+def combine_cases(planned: list[dict], reused: dict[str, dict], run_cases: list[dict]) -> list[dict]:
+    """The planned matrix in order: each case is this run's own grade or the published one reused."""
     own = {c["id"]: c for c in run_cases}
-    return [own[c["id"]] if c["id"] in own else carried[c["id"]] for c in planned]
+    return [own[c["id"]] if c["id"] in own else reused[c["id"]] for c in planned]
 
 
 def asked_vectors(d: Path) -> list[str]:
@@ -1019,15 +1018,15 @@ def load_case(case, run_dir, man, corners_dir, write):
 def deck_scope(rec: dict) -> str:
     """Which of the record's cases this run itself prepared a deck for, for the deck-match bullet.
 
-    A record that carries grades forward covers more cases than this run submitted: the
-    decks counted in ``archived_netlist`` are the re-graded ones only, and the carried
+    A record that reuses another's grades covers more cases than this run submitted: the
+    decks counted in ``archived_netlist`` are the re-graded ones only, and the reused
     cases' decks are the predecessor record's to vouch for.
     """
-    cf = rec.get("carried_forward")
+    cf = rec.get("reuse")
     n = len(rec["cases"])
     if cf:
         return (f"of the {len(cf['regraded'])} case(s) this run re-graded -- the other {len(cf['cases'])} of the {n} case(s) "
-                f"this record covers are carried forward from `{cf['record']}`, whose own record states its decks' provenance")
+                f"this record covers are reused from `{cf['record']}`, whose own record states its decks' provenance")
     return f"of {n} cases this run declared{'' if rec['archived_netlist'].get('planned_cases', n) == n else ' -- the manifest plans ' + str(rec['archived_netlist']['planned_cases']) + ', the rest were not part of this run'}"
 
 
@@ -1038,24 +1037,24 @@ def netlist_provenance_lines(rec: dict) -> list[str]:
             f"- **Netlist provenance**: archived netlist snapshot `{ar['snapshot']}` -- the source campaign record `{ar['snapshot_record']}`'s own frozen decks (circuit revision as committed then); each case's deck is that base byte-for-byte plus only the disclosed diagnostic additions (the deck bytes are the campaign's; the pin and the runner toolchain are not asserted to be the only differences); decks under `netlist-snapshots/{rec['record_id']}/`",
             f"- **Spliced decks match the snapshot base**: {ar['spliced_decks_match_frozen_base']} ({deck_scope(rec)}: {ar['decks_prepared']} deck(s) prepared on disk -- the submitter writes the deck before calling klt, so a prepared deck is not a submission; {ar['attempts_evidenced']} case(s) with a submission attempt evidenced by a klt result or klt failure; {ar['cases_measured']} case(s) measured, i.e. with a retrieved waveform)",
         ]
-        return lines + grades_carried_lines(rec)
+        return lines + reused_grades_lines(rec)
     return [f"- **Netlist provenance**: schematic (`sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch`, DUT `design/netlist/temp_por_top.spice`, unchanged); decks under `netlist-snapshots/{rec['record_id']}/`"]
 
 
-def grades_carried_lines(rec: dict) -> list[str]:
-    """The one bullet a record that carries grades forward owes its reader (none for a plain record).
+def reused_grades_lines(rec: dict) -> list[str]:
+    """The one bullet a record that reuses another's grades owes its reader (none for a plain record).
 
     Says how many of the cases are another record's published grades, which record and
     manifest hold their evidence bytes, and that the re-graded cases went out on decks
     sha256-identical to that record's with a request differing only in the waveform export.
     """
-    cf = rec.get("carried_forward")
+    cf = rec.get("reuse")
     if not cf:
         return []
     regraded = [r["id"] for r in cf["regraded"]]
     deltas = sorted({k for r in cf["regraded"] for k in r["request_delta"]})
     return [
-        f"- **Grades carried forward**: {len(cf['cases'])} of the {len(rec['cases'])} case(s) are the published grades of record `{cf['record']}` "
+        f"- **Grades reused**: {len(cf['cases'])} of the {len(rec['cases'])} case(s) are the published grades of record `{cf['record']}` "
         f"(run `{cf['run_id']}`, git `{(cf.get('git') or {}).get('sha')}`; evidence bytes in its artifact manifest `{cf['artifact_manifest']}`), "
         f"copied verbatim with their job ids, worker PDK stamps and traces; the other {len(regraded)} case(s) ({', '.join(f'`{i}`' for i in regraded)}) "
         f"were re-graded by this run on decks sha256-identical to that record's (original job(s) "
@@ -1099,11 +1098,11 @@ def _delta_value(key: str, value) -> str:
 
 def grade_provenance_lines(rec: dict) -> list[str]:
     """The per-case section a record that carries grades forward renders: who graded what, on which job."""
-    cf = rec.get("carried_forward")
+    cf = rec.get("reuse")
     if not cf:
         return []
     by_id = {c["id"]: c for c in rec["cases"]}
-    L = ["## Grade provenance (this run's re-grades beside the record it supersedes)", "",
+    L = ["## Grade provenance (this run's re-grades beside the record it reuses)", "",
          f"- **This run** (`{rec['run_id']}`, git `{rec['git']['sha']}`) re-graded {len(cf['regraded'])} case(s):"]
     for r in cf["regraded"]:
         c = by_id[r["id"]]
@@ -1112,7 +1111,7 @@ def grade_provenance_lines(rec: dict) -> list[str]:
         L.append(f"  - `{r['id']}`: job `{c.get('job_id')}` ({c.get('state')}), deck sha256 `{r['deck_sha256'][:16]}`... identical to the one "
                  f"`{cf['record']}` froze for it; original job `{r['original_job_id']}` ({r['original_outcome']}); "
                  f"request vs that record's archived one: {delta}")
-    L += [f"- **Carried forward verbatim** from `{cf['record']}` (run `{cf['run_id']}`, git `{(cf.get('git') or {}).get('sha')}`): "
+    L += [f"- **Reused verbatim** from `{cf['record']}` (run `{cf['run_id']}`, git `{(cf.get('git') or {}).get('sha')}`): "
           f"{len(cf['cases'])} case(s), {', '.join(f'`{i}`' for i in cf['cases'])}; their `.klt-report.json`, `.log` and `.trace.csv.gz` "
           f"are that record's evidence bytes, under its artifact manifest `{cf['artifact_manifest']}`.", ""]
     return L
@@ -1134,11 +1133,11 @@ def fleet_pdk_line(pdk: dict) -> str:
 
 
 def render_md(rec):
-    cf = rec.get("carried_forward")
-    carried = set(cf["cases"]) if cf else None
-    # a record that carries grades forward marks each row with who graded it; a plain record keeps its table
+    cf = rec.get("reuse")
+    reused = set(cf["cases"]) if cf else None
+    # a record that reuses another's grades marks each row with who graded it; a plain record keeps its table
     by = (" graded by |", "---|") if cf else ("", "")
-    who = (lambda r: f" {'carried from `' + cf['record'] + '`' if r['id'] in carried else 'this run'} |") if cf else (lambda r: "")
+    who = (lambda r: f" {'reused from `' + cf['record'] + '`' if r['id'] in reused else 'this run'} |") if cf else (lambda r: "")
     L = [f"# Record {rec['record_id']}", "",
          f"- **Record ID**: {rec['record_id']}",
          f"- **Experiment**: `supply-ramp-top` -- re-assertion diagnosis (issue #142); cites source record `{rec['cites']}`",
@@ -1301,13 +1300,13 @@ def cmd_record(args) -> int:
         if bad:
             raise SystemExit(f"refusing to record: prepared inputs disagree with the frozen snapshot plus the declared additions, nothing published: {bad}")
     run_cases = [load_case(c, run_dir, man, corners_dir, True) for c in matrix]
-    # A record that carries a predecessor's grades forward covers the whole planned matrix:
-    # this run's own re-grades beside the predecessor's other cases, as published.
-    cf = carried = None
-    if args.carry_forward:
+    # A record that reuses a predecessor's grades covers the whole planned matrix: this run's own
+    # re-grades beside the predecessor's other cases, as published.
+    cf = reused = None
+    if args.reuse:
         requests = {c["id"]: prepared_request_for(man, c, run_dir / c["id"]) for c in matrix}
-        cf, carried = carry_forward_plan(committed_record(args.carry_forward), meta, planned, requests, src, snap)
-    cases = combine_cases(planned, carried, run_cases) if cf else run_cases
+        cf, reused = reuse_plan(committed_record(args.reuse), meta, planned, requests, src, snap)
+    cases = combine_cases(planned, reused, run_cases) if cf else run_cases
     archived = None
     if snap:
         archived = {
@@ -1321,7 +1320,7 @@ def cmd_record(args) -> int:
         }
     snap_dir.mkdir(parents=True, exist_ok=True)
     corners_dir.mkdir(parents=True, exist_ok=True)
-    for c in run_cases:  # only this run's own files: a carried case's bytes are its record's
+    for c in run_cases:  # only this run's own files: a reused case's bytes are its record's
         d = run_dir / c["id"]
         if (d / "netlist.spice").is_file():
             shutil.copyfile(d / "netlist.spice", snap_dir / f"{c['id']}.spice")
@@ -1360,15 +1359,15 @@ def cmd_record(args) -> int:
              "artifact_summary": str(art_summary.relative_to(camp.REPO_ROOT)) if art_summary else None,
              "json": f"sim/supply-ramp-top/records/{record_id}.json", "record": f"sim/supply-ramp-top/records/{record_id}.md"}
     if cf:
-        links.update({"carried_forward_record": cf["record_md"], "carried_forward_json": cf["json"],
-                      "carried_forward_artifact_manifest": cf["artifact_manifest"],
-                      "carried_forward_netlist_snapshots": cf["netlist_snapshots"]})
+        links.update({"reused_record": cf["record_md"], "reused_json": cf["json"],
+                      "reused_artifact_manifest": cf["artifact_manifest"],
+                      "reused_netlist_snapshots": cf["netlist_snapshots"]})
     record = {
         "record_id": record_id, "run_id": args.run_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or cr.default_author(), "supersedes": args.supersedes, "cites": src,
         "claim": claim, "git": git_info,
         "archived_netlist": archived,
-        **({"carried_forward": cf} if cf else {}),
+        **({"reuse": cf} if cf else {}),
         "pdk": pdk_d,
         "tools": tools_d,
         "run_meta": meta, "variants": d["variants"], "points": d["points"],
@@ -1381,7 +1380,7 @@ def cmd_record(args) -> int:
     (rec_dir / f"{record_id}.md").write_text(render_md(record))
     print(f"record {record_id}")
     if cf:
-        print(f"  grades carried forward from {cf['record']}: {len(cf['cases'])} case(s); re-graded here: {', '.join(r['id'] for r in cf['regraded'])}")
+        print(f"  grades reused from {cf['record']}: {len(cf['cases'])} case(s); re-graded here: {', '.join(r['id'] for r in cf['regraded'])}")
     for k, v in verdicts.items():
         print(f"  {k}: {v['verdict']} -- {v['basis']}")
     return 0
@@ -1404,10 +1403,10 @@ def main(argv):
     sim_common.add_capacity_wait_arg(r)
     c = sub.add_parser("record")
     c.add_argument("--run-id", required=True)
-    c.add_argument("--carry-forward", metavar="RECORD-ID",
-                   help="a committed diagnosis record whose cases this run did not re-grade are carried into this record as "
-                        "published (verbatim), so the record covers the whole planned matrix; the re-graded cases must go out "
-                        "on that record's own frozen decks, their requests differing only in the waveform export")
+    c.add_argument("--reuse", metavar="RECORD-ID",
+                   help="take the grades of every case this run did not re-grade from this committed record's .json twin, "
+                        "verbatim, so the record covers the whole planned matrix; the re-graded cases must go out on that "
+                        "record's own frozen decks, their requests differing only in the waveform export")
     sim_common.add_record_args(c)
     a = ap.parse_args(argv)
     return {"matrix": cmd_matrix, "run": cmd_run, "record": cmd_record}[a.cmd](a)

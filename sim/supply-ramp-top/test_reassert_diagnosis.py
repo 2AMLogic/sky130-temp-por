@@ -360,12 +360,12 @@ class RecordFrozenDeckTest(unittest.TestCase):
         (run_dir / "run.json").write_text(json.dumps(saved))
         return run_dir
 
-    def _record(self, run_dir, carry_forward=None):
+    def _record(self, run_dir, reuse=None):
         """``record`` over ``run_dir`` with every host side effect under the temporary root;
         returns the one record it wrote.  ``self.reads`` holds the committed blobs it read."""
         self.reads = []
         stage = self.root / "stage"
-        args = types.SimpleNamespace(run_id=run_dir.name, author="tester", supersedes=carry_forward, carry_forward=carry_forward)
+        args = types.SimpleNamespace(run_id=run_dir.name, author="tester", supersedes=reuse, reuse=reuse)
         with patch.multiple(rd, HERE=self.root / "sim" / "supply-ramp-top", BUILD=run_dir.parent), \
              patch.object(rd.cr, "committed_blob", side_effect=self._blob), \
              patch.object(rd.cr, "load_pin", return_value={"open_pdks_commit": "a" * 40}), \
@@ -521,11 +521,11 @@ class RecordFrozenDeckTest(unittest.TestCase):
         self.files[snap] = with_saves(self.exact["rate"]).encode()
         return with_saves(c["rate"])
 
-    def test_a_carry_forward_record_covers_the_planned_matrix_with_the_predecessors_other_cases(self):
+    def test_a_reuse_record_covers_the_planned_matrix_with_the_predecessors_other_cases(self):
         wave = full_waveform(self.root / "full.wave.json")
         run_dir = self._run(self._saved_snapshot, report_of=lambda c: klt_report(wave, echoed=list(rd.GRADING_VECTORS)))
         pred = self._predecessor(run_dir)
-        rec = self._record(run_dir, carry_forward=pred["record_id"])
+        rec = self._record(run_dir, reuse=pred["record_id"])
         planned = [c["id"] for c in rd.build_matrix(self.man)]
         self.assertEqual([c["id"] for c in rec["cases"]], planned)  # 13 unique ids, in matrix order
         self.assertEqual(len(set(planned)), 13)
@@ -533,12 +533,12 @@ class RecordFrozenDeckTest(unittest.TestCase):
         rerun = json.loads((run_dir / "run.json").read_text())["cases"]
         for c in pred["cases"]:
             if c["id"] not in rerun:
-                self.assertEqual(by_id[c["id"]], c)  # carried verbatim, job id, worker PDK stamp and trace included
+                self.assertEqual(by_id[c["id"]], c)  # reused verbatim, job id, worker PDK stamp and trace included
                 self.assertNotIn("waveform_vectors", by_id[c["id"]])
             else:
                 self.assertIn("resetn", by_id[c["id"]]["check"])  # this run's own grade replaced the ungraded one
                 self.assertEqual(by_id[c["id"]]["waveform_vectors"], list(rd.GRADING_VECTORS))
-        cf = rec["carried_forward"]
+        cf = rec["reuse"]
         self.assertEqual((cf["record"], cf["run_id"], len(cf["cases"]), [r["id"] for r in cf["regraded"]]),
                          ("pred-record", "pred-run", 11, rerun))
         self.assertTrue(all(r["deck_identical_to_predecessor"] for r in cf["regraded"]))
@@ -550,10 +550,10 @@ class RecordFrozenDeckTest(unittest.TestCase):
                          ("manifests/artifacts/supply-ramp-top-pred.manifest.json", "sim/supply-ramp-top/records/pred-record.json",
                           "sim/supply-ramp-top/records/pred-record.md"))
         self.assertEqual(rec["supersedes"], "pred-record")
-        self.assertEqual({k: v for k, v in rec["links"].items() if k.startswith("carried_forward")},
-                         {"carried_forward_record": cf["record_md"], "carried_forward_json": cf["json"],
-                          "carried_forward_artifact_manifest": cf["artifact_manifest"],
-                          "carried_forward_netlist_snapshots": cf["netlist_snapshots"]})
+        self.assertEqual({k: v for k, v in rec["links"].items() if k.startswith("reused_")},
+                         {"reused_record": cf["record_md"], "reused_json": cf["json"],
+                          "reused_artifact_manifest": cf["artifact_manifest"],
+                          "reused_netlist_snapshots": cf["netlist_snapshots"]})
         # the verdict is recomputed over all 13; the PDK block counts every job of both records
         flags = rec["verdicts"][self.exact["point"]]["per_case_flags"]
         self.assertEqual(sorted(flags), sorted(planned))
@@ -565,42 +565,43 @@ class RecordFrozenDeckTest(unittest.TestCase):
                          sorted(f"{i}{s}" for i in rerun for s in (".spice", ".request.json")))
         md = self._records()[1].read_text()
         self.assertIn("| case | role | point | rate (V/s) | variant | outcome | job id | state | graded by |", md)
-        self.assertEqual(md.count("carried from `pred-record` |"), 11)
+        self.assertEqual(md.count("reused from `pred-record` |"), 11)
         self.assertEqual(md.count("| this run |"), 2)
-        self.assertIn("- **Grades carried forward**: 11 of the 13 case(s) are the published grades of record `pred-record`", md)
-        self.assertIn("of the 2 case(s) this run re-graded -- the other 11 of the 13 case(s) this record covers are carried forward", md)
-        self.assertIn("## Grade provenance (this run's re-grades beside the record it supersedes)", md)
+        self.assertIn("- **Grades reused**: 11 of the 13 case(s) are the published grades of record `pred-record`", md)
+        self.assertIn("of the 2 case(s) this run re-graded -- the other 11 of the 13 case(s) this record covers are reused from `pred-record`", md)
+        self.assertIn("## Grade provenance (this run's re-grades beside the record it reuses)", md)
         self.assertIn("- **Waveform export**: `options.waveform_vectors` limited the waveform of 2 of the 13 case(s)", md)
         self.assertIn("The other 11 case(s)' waveforms carried every vector of the plot.", md)
         self.assertIn("original job `klt-sim-old0` (ERROR (no waveform retrieved))", md)
         self.assertIn("request vs that record's archived one: `options.waveform_vectors`: absent -> 30 vectors", md)
+        self.assertIn("- **Reused verbatim** from `pred-record`", md)
         self.assertIn("their `.klt-report.json`, `.log` and `.trace.csv.gz` are that record's evidence bytes", md)
-        self.assertIn("carried_forward_artifact_manifest: `manifests/artifacts/supply-ramp-top-pred.manifest.json`", md)
-        # the two cases PR #723 could not grade are carried as ungraded and stay disclosed
+        self.assertIn("reused_artifact_manifest: `manifests/artifacts/supply-ramp-top-pred.manifest.json`", md)
+        # the two cases PR #723 could not grade are reused as ungraded and stay disclosed
         lost = [c["id"] for c in rec["cases"] if not rd.classify(c.get("check")).get("usable")]
         self.assertEqual(sorted(lost), sorted(c["id"] for c in pub_ungraded()))
         self.assertIn("2 of the 13 case(s) this run declared for it could not be graded", md)
 
-    def test_a_carry_forward_record_refuses_a_regraded_deck_that_is_not_the_predecessors(self):
+    def test_a_reuse_record_refuses_a_regraded_deck_that_is_not_the_predecessors(self):
         run_dir = self._run(self._saved_snapshot)
         pred = self._predecessor(run_dir)
         pred["run_meta"]["case_inputs"][self.exact["id"]]["deck_sha256"] = "0" * 64
         self.files[f"sim/supply-ramp-top/records/{pred['record_id']}.json"] = json.dumps(pred).encode()
         with self.assertRaises(SystemExit) as cm:
-            self._record(run_dir, carry_forward=pred["record_id"])
-        self.assertIn(f"the deck submitted for `{self.exact['id']}` does not hash as the one record pred-record froze", str(cm.exception))
+            self._record(run_dir, reuse=pred["record_id"])
+        self.assertIn(f"--reuse: the deck submitted for `{self.exact['id']}` does not hash as the one record pred-record froze", str(cm.exception))
         self.assertEqual(self._records(), [])
 
-    def test_a_plain_record_keeps_its_table_and_has_no_carried_forward_block(self):
+    def test_a_plain_record_keeps_its_table_and_has_no_reuse_block(self):
         run_dir = self._run(self._saved_snapshot, report_of=lambda c: klt_report(full_waveform(self.root / "full.wave.json"), echoed=list(rd.GRADING_VECTORS)))
         rec = self._record(run_dir)
-        self.assertNotIn("carried_forward", rec)
-        self.assertFalse([k for k in rec["links"] if k.startswith("carried_forward")])
+        self.assertNotIn("reuse", rec)
+        self.assertFalse([k for k in rec["links"] if k.startswith("reused_")])
         self.assertTrue(all("resetn" in c["check"] for c in rec["cases"]))
         md = self._records()[1].read_text()
         self.assertIn("| case | role | point | rate (V/s) | variant | outcome | job id | state |", md)
         self.assertNotIn("graded by", md)
-        self.assertNotIn("Grades carried forward", md)
+        self.assertNotIn("Grades reused", md)
         self.assertNotIn("Grade provenance", md)
         self.assertIn("of 2 cases this run declared -- the manifest plans 13", md)
         self.assertIn("- **Waveform export**: `options.waveform_vectors` limited the waveform of 2 of the 2 case(s) "
@@ -1073,8 +1074,8 @@ class LoadCaseWaveformExportTest(unittest.TestCase):
         self.assertIsNone(plain["waveform_vectors"])
 
 
-class CarryForwardPlanTest(unittest.TestCase):
-    """``carry_forward_plan``: a rerun of some cases beside a committed record's other ones (#724).
+class ReusePlanTest(unittest.TestCase):
+    """``reuse_plan``: a rerun of some cases beside a committed record's other ones (#724).
 
     The plan is allowed only when both runs are the same experiment on the same frozen
     inputs: the re-graded decks must hash as the predecessor's, and their requests may
@@ -1108,7 +1109,7 @@ class CarryForwardPlanTest(unittest.TestCase):
 
     def _plan(self, pred=None, meta=None, requests=None, planned=None, snap="given"):
         with patch.object(rd.cr, "committed_blob", side_effect=lambda rel, rev="HEAD": self.files.get(rel)):
-            return rd.carry_forward_plan(self.pred if pred is None else pred, self.meta if meta is None else meta,
+            return rd.reuse_plan(self.pred if pred is None else pred, self.meta if meta is None else meta,
                                          self.planned if planned is None else planned,
                                          self.requests if requests is None else requests, self.src,
                                          self.snap if snap == "given" else snap)
@@ -1119,12 +1120,12 @@ class CarryForwardPlanTest(unittest.TestCase):
         self.assertIn(text, str(cm.exception))
         return str(cm.exception)
 
-    def test_the_rerun_cases_are_regraded_and_every_other_case_carried_verbatim(self):
-        plan, carried = self._plan()
-        self.assertEqual(sorted(carried), sorted(self.ids[2:]))
+    def test_the_rerun_cases_are_regraded_and_every_other_case_reused_verbatim(self):
+        plan, reused = self._plan()
+        self.assertEqual(sorted(reused), sorted(self.ids[2:]))
         self.assertEqual([plan["cases"], [r["id"] for r in plan["regraded"]]], [self.ids[2:], self.run_ids])
         for i in self.ids[2:]:
-            self.assertEqual(carried[i], next(c for c in self.pred["cases"] if c["id"] == i))
+            self.assertEqual(reused[i], next(c for c in self.pred["cases"] if c["id"] == i))
         for k, r in enumerate(plan["regraded"]):
             self.assertEqual((r["original_job_id"], r["original_outcome"], r["deck_identical_to_predecessor"]), (f"job-{k}", "ERROR (no waveform retrieved)", True))
             self.assertEqual(r["deck_sha256"], f"deck-{self.run_ids[k]}")
@@ -1133,13 +1134,13 @@ class CarryForwardPlanTest(unittest.TestCase):
         self.assertEqual(plan["json"], "sim/supply-ramp-top/records/pred.json")
         self.assertEqual(plan["netlist_snapshots"], "sim/supply-ramp-top/netlist-snapshots/pred/")
 
-    def test_an_identical_request_is_carried_too(self):
+    def test_an_identical_request_is_reused_too(self):
         self.requests = {i: {"options": {}, "batch": {}} for i in self.run_ids}
         plan, _ = self._plan()
         self.assertEqual([r["request_delta"] for r in plan["regraded"]], [{}, {}])
 
     def test_a_live_build_run_carries_nothing(self):
-        self._refused("a live-build run shares no frozen decks", snap=None)
+        self._refused("--reuse: a live-build run shares no frozen decks", snap=None)
 
     def test_a_predecessor_of_another_circuit_carries_nothing(self):
         other = json.loads(json.dumps(self.pred))
@@ -1160,10 +1161,10 @@ class CarryForwardPlanTest(unittest.TestCase):
         self._refused(f"uncovered ['extra'], outside it ['{self.ids[-1]}']", planned=swapped)
         self._refused("duplicate case ids", planned=self.planned + [self.planned[0]])
 
-    def test_a_carried_role_that_is_not_todays_matrix_role_refuses(self):
+    def test_a_reused_role_that_is_not_todays_matrix_role_refuses(self):
         pred = json.loads(json.dumps(self.pred))
         pred["run_meta"]["case_roles"][self.ids[2]] = "exact" if self.planned[2]["role"] != "exact" else "solver"
-        self._refused("carried case roles differ", pred=pred)
+        self._refused("reused case roles differ", pred=pred)
 
     def test_a_regraded_deck_that_is_not_the_predecessors_refuses(self):
         meta = json.loads(json.dumps(self.meta))
@@ -1187,24 +1188,24 @@ class CarryForwardPlanTest(unittest.TestCase):
         self._refused("is not committed at HEAD")
 
     def test_combine_cases_keeps_the_matrix_order_and_identity(self):
-        _, carried = self._plan()
+        _, reused = self._plan()
         own = [{"id": i, "check": {"mine": True}} for i in self.run_ids]
-        combined = rd.combine_cases(self.planned, carried, own)
+        combined = rd.combine_cases(self.planned, reused, own)
         self.assertEqual([c["id"] for c in combined], self.ids)
         self.assertEqual([c for c in combined if c["id"] in self.run_ids], own)
-        self.assertIs(next(c for c in combined if c["id"] == self.ids[-1]), carried[self.ids[-1]])
+        self.assertIs(next(c for c in combined if c["id"] == self.ids[-1]), reused[self.ids[-1]])
 
     def test_committed_record_reads_head_only(self):
         with patch.object(rd.cr, "committed_blob", return_value=None), self.assertRaises(SystemExit) as cm:
             rd.committed_record("none")
-        self.assertIn("--carry-forward: sim/supply-ramp-top/records/none.json is not committed at HEAD", str(cm.exception))
+        self.assertIn("--reuse: sim/supply-ramp-top/records/none.json is not committed at HEAD", str(cm.exception))
         for blob in (b"[]", b'{"record_id": "x"}'):
             with patch.object(rd.cr, "committed_blob", return_value=blob), self.assertRaises(SystemExit) as cm:
                 rd.committed_record("x")
-            self.assertIn("--carry-forward: sim/supply-ramp-top/records/x.json carries no record id or no case list", str(cm.exception))
+            self.assertIn("--reuse: sim/supply-ramp-top/records/x.json carries no record id or no case list", str(cm.exception))
         with patch.object(rd.cr, "committed_blob", return_value=b"nope"), self.assertRaises(SystemExit) as cm:
             rd.committed_record("x")
-        self.assertIn("is not a JSON record", str(cm.exception))
+        self.assertIn("--reuse: sim/supply-ramp-top/records/x.json is not a JSON record", str(cm.exception))
         good = json.dumps({"record_id": "x", "cases": []}).encode()
         with patch.object(rd.cr, "committed_blob", return_value=good) as blob:
             self.assertEqual(rd.committed_record("x"), {"record_id": "x", "cases": []})
