@@ -2207,6 +2207,30 @@ class PublishedOutcomeTest(unittest.TestCase):
         rec, _ = self.case_for(w)
         self.assertNotIn("UNRESOLVED", rec["outcome"].split("[")[0])
 
+    def test_a_release_after_the_requested_stop_is_not_graded_as_a_release(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        tstop = rd.requested_window(man)[1]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [(tstop + 3e-3, None)], hold=tstop + 8e-3)
+        rec, _ = self.case_for(w)
+        self.assertIsNotNone(rec["trace_end_before_crop_s"])
+        self.assertFalse(rec["outcome"].startswith("PASS"), rec["outcome"])
+        self.assertEqual(rec["check"]["resetn"]["n_release"], 0)
+        self.assertLessEqual(rec["_wave"]["time"][-1], tstop * (1 + 1e-6))
+
+    def test_a_midpoint_crossing_without_release_evidence_is_unresolved_on_a_short_trace(self):
+        pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]
+        vf = pt["supply_v"]
+        w = rd.rc._synth(vf, pt["rate_v_per_s"], [], hold=1e-3)
+        t0 = w["time"][-1] * 0.5
+        # RESETn crosses 50% of the rail, then holds at 60%: a midpoint delay exists, the 80% release threshold is never reached
+        w["v(resetn)"] = [0.0 if t < t0 else 0.6 * vf for t in w["time"]]
+        rec, _ = self.case_for(w)
+        self.assertIsNotNone(rec["check"]["release_delay_s"])
+        self.assertEqual(rec["check"]["resetn"]["n_release"], 0)
+        self.assertTrue(rec["outcome"].startswith("UNRESOLVED"), rec["outcome"])
+        self.assertTrue(rec["checker_outcome"].startswith("FAIL"))  # the raw checker verdict is preserved
+
     def test_unevidenced_ramp_is_excluded_not_pass(self):
         pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]
         w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"] * 2, [(1e-3, None)])

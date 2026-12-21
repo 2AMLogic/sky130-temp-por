@@ -908,6 +908,24 @@ def ramp_slope_evidenced(w: dict, vf: float, rate: float) -> bool:
     return any(0 < x <= tramp and lo <= rate * x <= hi and lo <= v <= hi for x, v in zip(t, vdd))
 
 
+def crop_to_window(w: dict, tstop: float | None) -> tuple[dict, float | None]:
+    """The trace limited to the requested analysis window, and the original end time when samples were dropped (else None).
+
+    A trace that runs past the archived stop is graded only up to that stop, so a release after it cannot count as one in the window.
+    The cut end is interpolated onto ``tstop`` so a trace that spans the window is not reported short."""
+    t = w.get("time") or []
+    if tstop is None or not t or t[-1] <= tstop * (1 + 1e-6):
+        return w, None
+    n = bisect.bisect_right(t, tstop * (1 + 1e-6))
+    out = {k: list(v[:n]) for k, v in w.items()}
+    if out["time"][-1] < tstop * (1 - 1e-6) and n < len(t):
+        out["time"].append(tstop)
+        for k, v in w.items():
+            if k != "time":
+                out[k].append(_interp_at(t, v, tstop))
+    return out, t[-1]
+
+
 def release_window_unknown(w: dict, res: dict, coverage: list, tstop: float | None) -> str | None:
     """Why a zero observed RESETn release count does NOT establish that RESETn never released (None when it does).  Missing time
     can hold the whole release pulse: a trace short of the requested end or late at the start, or any sample gap wider than the
@@ -1056,6 +1074,8 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         rec["check"] = None
         rec["diagnostics"].append({"severity": "error", "code": "waveform_unreadable", "message": s(f"waveform unreadable: {err!r}"[:300])})
         return rec
+    tstep, tstop, tstart = requested_window(man)
+    w, rec["trace_end_before_crop_s"] = crop_to_window(w, tstop)  # None = nothing dropped; else the raw trace ran past the requested stop
     res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
     if "ramp_ok" in res:  # the checker's flag stands only with a sample on the rising edge to establish the slope; its own value is kept
         res["ramp_ok_checker"] = res["ramp_ok"]
@@ -1064,7 +1084,6 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     rec["check"], rec["outcome"] = res, res["verdict"]
     rec["checker_outcome"] = res["verdict"]  # the checker's own verdict, kept for audit; the published outcome below is derived from the evidence
     rec["n_nodes"] = len(w) - 1
-    tstep, tstop, tstart = requested_window(man)
     rec["coverage_problems"] = coverage_problems(w, tstop, tstart, tstep)
     rec["startup_missing"] = startup_missing(w, tstop, tstart, tstep)
     gap = first_transition_gap(w, res) if "resetn" in res else None
@@ -1081,9 +1100,9 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         if res["release_delay_s"] is None:
             none = "no RESETn release in the window"
             rec["outcome"] = f"{res['verdict']} ({', '.join(res.get('transition_fail_codes') or [none])})"
-            if rec["release_window_unknown"]:  # a zero count over an uncovered window is not a no-release finding: do not publish the checker's code as one
-                rec["outcome"] = (f"UNRESOLVED (no RESETn release observed; release status unknown: {rec['release_window_unknown']}; "
-                                  f"checker: {res['verdict']})")
+        if rec["release_window_unknown"]:  # a zero release count over an uncovered window is not a no-release finding, whether or not a midpoint delay exists
+            rec["outcome"] = (f"UNRESOLVED (no RESETn release observed; release status unknown: {rec['release_window_unknown']}; "
+                              f"checker: {res['verdict']})")
     if "ramp_ok" in res and not res["ramp_ok"]:  # ramp not evidenced at the requested rate: excluded from comparison, so the case does not read PASS/FAIL
         why = "no mid-edge sample establishes the slope" if res.get("ramp_ok_checker") else "ramp error beyond the checker's tolerance"
         rec["outcome"] = f"EXCLUDED (supply ramp not evidenced at the requested rate: {why}; checker: {res['verdict']})"
