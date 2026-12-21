@@ -40,7 +40,9 @@ import json
 import shutil
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
+import os
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -78,7 +80,9 @@ GAP = {"combo": "en-delayed__trtol7", "corner": "ff_-40c_2.97v", "status": "nonc
 # The shape of the record the ruling disposes; a source that differs is not that record.
 ACCOUNTING = {"combos": 10, "corners": 450, "graded": 449, "ungraded": 1}
 
-NOW = datetime.now
+def NOW():
+    """The mint time: timezone-aware UTC, as the simulation driver's clock is (the `Z` suffix and the record id are UTC)."""
+    return datetime.now(timezone.utc)
 
 
 def write_bytes(path: Path, data: bytes) -> int:
@@ -410,6 +414,19 @@ def render_markdown(rec):
     return "\n".join(L) + "\n"
 
 
+def existing_dispositions(source_id):
+    """Ids of the committed records that already dispose `source_id` under this ruling."""
+    found = []
+    for js in sorted((EXP / "records").glob("*.json")):
+        try:
+            d = (json.loads(js.read_text()).get("disposition") or {})
+        except ValueError:
+            continue
+        if d.get("of_record") == source_id and (d.get("ruling") or {}).get("id") == RULING["id"]:
+            found.append(js.stem)
+    return found
+
+
 def cmd(args):
     sources = list(dict.fromkeys(args.source))
     if len(sources) != len(args.source):
@@ -425,6 +442,11 @@ def cmd(args):
     for source_id in sources:
         doc = load_source(source_id)
         validated.append((source_id, doc, check_source(source_id, doc), committed_evidence(source_id, doc)))
+    for source_id, *_ in validated:
+        existing = existing_dispositions(source_id)
+        if existing:
+            raise SystemExit(f"record {source_id} already has a disposition for ruling {RULING['id']} ({', '.join(existing)}); "
+                             "one disposition per chain, nothing is written")
     author = cr.default_author()
     plans, prev = [], None
     for source_id, doc, acc, stored in validated:
@@ -439,16 +461,31 @@ def cmd(args):
     rec_dir = EXP / "records"
     snaps = {rid: EXP / "netlist-snapshots" / rid for rid, _ in plans}
     rss.sim_common.refuse_existing([p for rid, _ in plans for p in (rec_dir / f"{rid}.md", rec_dir / f"{rid}.json", snaps[rid])])
-    for (source_id, doc, _, _), (rid, rec) in zip(validated, plans):
-        snap, src_snap = snaps[rid], EXP / "netlist-snapshots" / source_id
-        snap.mkdir(parents=True)
-        for name, sha in sorted(source_decks(source_id, doc).items()):
-            write_bytes(snap / name, (src_snap / name).read_bytes())
-            if hashlib.sha256((snap / name).read_bytes()).hexdigest() != sha:
-                shutil.rmtree(snap)
-                raise SystemExit(f"{name}: the copied deck does not hash to its source's {sha[:12]}...; {snap} removed")
-        (rec_dir / f"{rid}.json").write_text(json.dumps(rec, indent=2) + "\n")
-        (rec_dir / f"{rid}.md").write_text(render_markdown(rec))
+    # Everything is built and verified in a staging directory first; nothing is published until every chain is complete.
+    stage = Path(tempfile.mkdtemp(prefix=".stage-ruling-disposition-", dir=EXP))
+    published = []
+    try:
+        for (source_id, doc, _, _), (rid, rec) in zip(validated, plans):
+            src_snap, sdir = EXP / "netlist-snapshots" / source_id, stage / "snap" / rid
+            sdir.mkdir(parents=True)
+            for name, sha in sorted(source_decks(source_id, doc).items()):
+                write_bytes(sdir / name, (src_snap / name).read_bytes())
+                if hashlib.sha256((sdir / name).read_bytes()).hexdigest() != sha:
+                    raise SystemExit(f"{name}: the copied deck does not hash to its source's {sha[:12]}...; nothing is written")
+            (stage / f"{rid}.json").write_text(json.dumps(rec, indent=2) + "\n")
+            (stage / f"{rid}.md").write_text(render_markdown(rec))
+        for rid, _ in plans:
+            for src, dst in ((stage / "snap" / rid, snaps[rid]), (stage / f"{rid}.json", rec_dir / f"{rid}.json"),
+                             (stage / f"{rid}.md", rec_dir / f"{rid}.md")):
+                os.rename(src, dst)
+                published.append(dst)
+    except BaseException:
+        for dst in reversed(published):
+            shutil.rmtree(dst) if dst.is_dir() else dst.unlink()
+        raise
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    for rid, _ in plans:
         print(rid)
     return 0
 

@@ -43,6 +43,8 @@ sys.path.insert(0, str(HERE))
 import compare_records as cr  # noqa: E402
 import record_ruling_disposition as rd  # noqa: E402
 
+REAL_NOW = rd.NOW  # the Fixture replaces rd.NOW with a fake clock
+
 rss = rd.rss
 REPO = rd.EXP  # the committed tree: the corpus tests read it, the fixture tests point the module at a temp dir
 SOURCE = "20261220-105549-45a02052"
@@ -544,7 +546,7 @@ class WriteTest(Fixture):
         self.patch(rd, NOW=lambda: NOW)  # the same second again: the same id
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
             rd.main(["--source", SOURCE])
-        self.assertIn("append-only", str(cm.exception))
+        self.assertIn("already has a disposition", str(cm.exception))  # caught before the id collision (`refuse_existing` is the backstop)
         self.assertEqual({p: p.read_bytes() for p in before}, before)
 
     def test_a_source_without_a_deck_for_a_ran_combo_refuses_before_writing(self):
@@ -567,6 +569,54 @@ class WriteTest(Fixture):
             rd.main(["--source", SOURCE])
         self.assertIn("en-high__base.spice", str(cm.exception))
         self.assertEqual(self.tree(), before)
+
+    def test_a_repeat_for_a_disposed_source_refuses_and_writes_nothing(self):
+        self.run_cmd()
+        before = self.tree()
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            rd.main(["--source", SOURCE])
+        self.assertIn(RID, str(cm.exception))
+        self.assertEqual(self.tree(), before)
+
+    def test_a_copy_failure_on_the_second_chain_publishes_neither(self):
+        self.write_chain2()
+        real = rd.write_bytes
+
+        def corrupt(path, data):
+            return real(path, data + b"* torn\n" if path.name == "en-high__base.spice" and RID2 in path.parts[-2] else data)
+
+        self.patch(rd, "write_bytes", corrupt)
+        before = self.tree()
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            rd.main(["--source", SOURCE, "--source", SOURCE2])
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(sorted(p.name for p in self.exp.iterdir()), ["netlist-snapshots", "records"])
+
+    def test_a_publication_failure_removes_what_the_invocation_created(self):
+        self.write_chain2()
+        real, calls = rd.os.rename, []
+
+        def flaky(src, dst):
+            calls.append(dst)
+            if len(calls) == 5:
+                raise OSError("disk")
+            return real(src, dst)
+
+        self.patch(rd.os, "rename", flaky)
+        before = self.tree()
+        with self.assertRaises(OSError), contextlib.redirect_stdout(io.StringIO()):
+            rd.main(["--source", SOURCE, "--source", SOURCE2])
+        self.assertEqual(self.tree(), before)
+
+    def test_the_record_time_is_utc_whatever_the_local_zone(self):
+        import os, time
+        old = os.environ.get("TZ")
+        self.addCleanup(lambda: (os.environ.__setitem__("TZ", old) if old else os.environ.pop("TZ", None), time.tzset()))
+        os.environ["TZ"] = "America/Los_Angeles"
+        time.tzset()
+        t = REAL_NOW()
+        self.assertEqual(t.utcoffset(), timedelta(0))
+        self.assertLess(abs((t - datetime.now(timezone.utc)).total_seconds()), 5)
 
     def test_an_unknown_source_refuses(self):
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
