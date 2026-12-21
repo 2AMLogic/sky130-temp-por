@@ -3961,6 +3961,30 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertTrue(any(fid in m and "batch_poll_timeout" in m for m in row.get("failed_earlier_attempts") or []), "the timeout and old id are in the attempt history")
         self.assertIn(fid, json.dumps(rec["launch_ledger"]))
 
+    def test_a_pending_or_poll_timed_out_job_is_no_digest_mismatch_and_no_pdk_response_in_a_partial_record(self):
+        """Review of 4c299cd5: before any runner digest exists the record says pending (None), never a mismatch (False), and counts no runner response."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+
+        def check(rec, label):
+            ctl = next(q for q in rec["requests"] if q["tag"] == "control")
+            rows = ctl.get("jobs") or [ctl]
+            row = next(j for j in rows if j.get("job") in (None, "control__tt_-40c"))
+            self.assertEqual(row.get("job_id"), fid, f"{label}: the accepted fleet id is kept")
+            self.assertIsNone(row.get("netlist_matches_report"), f"{label}: no runner digest is neither a match nor a mismatch")
+            self.assertIsNot(ctl.get("netlist_matches_report"), False, label)
+            self.assertEqual(rec["pdk"]["fleet_pdk_jobs"], 0, f"{label}: no runner responded")
+            self.assertEqual(rec["pdk"]["fleet_pdk_reporting"], 0, label)
+            md = next((rec_dir / f"{rec['record_id']}.md" for rec_dir in [self.td / "here" / "records"] if (rec_dir / f"{rec['record_id']}.md").is_file()), None)
+            if md is not None:
+                self.assertNotIn("MISMATCH", md.read_text(), label)
+
+        check(self._record_superseding("20261010-222529-41bde9f"), "accepted, before first attach")
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._poll_timeout_attach("running")):
+            self._main(["collect", "--run-id", "r1", "--only-job", "control__tt_-40c"])
+        check(self._record_superseding("20261010-222529-41bde9f"), "after the poll timeout")
+
     def test_an_abandoned_poll_timed_out_running_job_is_history_in_a_partial_record(self):
         self._assert_abandoned_poll_timed_out_job_is_history("running")
 

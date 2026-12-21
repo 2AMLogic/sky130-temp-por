@@ -2873,9 +2873,12 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
         for k in ("instance_type", "lifecycle", "runner_klt_version", "client_klt_version"):
             info[k] = sim_common.joined_versions(rows, k) if ran else None
         info["corner_count"] = sum((x.get("corner_count") or 0) for x in ran) if ran else None
-        info["netlist_matches_report"] = all(x.get("netlist_matches_report") for x in ran) if ran else None
-        info["runner_pdk"] = ran[0]["runner_pdk"] if ran else {}
-        info["client_pdk_report"] = ran[0]["client_pdk_report"] if ran else {}
+        # only a job whose report returned a digest has a verdict: a pending or poll-only sibling is no evidence either way (None, never False)
+        verdicts = [x.get("netlist_matches_report") for x in named]
+        info["netlist_matches_report"] = False if any(v is False for v in verdicts) else True if verdicts and all(v is True for v in verdicts) else None
+        reported = [x for x in ran if "netlist_matches_report" in x]
+        info["runner_pdk"] = reported[0]["runner_pdk"] if reported else {}
+        info["client_pdk_report"] = reported[0]["client_pdk_report"] if reported else {}
         info["failed_earlier_attempts"] = [f"{x['job']}: {m}" for x in rows for m in x.get("failed_earlier_attempts") or []]
     return {"info": info, "points": out}
 
@@ -3572,8 +3575,10 @@ def render_md(rec: dict) -> str:
         reproduce = "identical (the submitted decks are the ones a checkout of either commit regenerates)"
     L.append("- **Deck inputs between the two commits** (" + ", ".join(f"`{x}`" for x in DECK_INPUTS) + "): "
              + (reproduce if dd == [] else f"CHANGED {dd}" if dd else "not determinable"))
-    nm = [q["tag"] for q in rec["requests"] if q.get("job_id") and not q.get("netlist_matches_report")]
-    L.append(f"- **Submitted netlist vs fleet report sha256**: " + ("all match" if not nm else f"MISMATCH for {nm}"))
+    nm = [q["tag"] for q in rec["requests"] if q.get("job_id") and q.get("netlist_matches_report") is False]
+    pend = [q["tag"] for q in rec["requests"] if q.get("job_id") and q.get("netlist_matches_report") is None]
+    L.append("- **Submitted netlist vs fleet report sha256**: " + ("MISMATCH for " + str(nm) if nm else "all match" if not pend else "no mismatch")
+             + (f"; NOT YET COMPARED (no runner digest returned) for {pend}" if pend else ""))
     L.append(f"- **Fleet runner**: klt `{t['fleet_runner_klt']}` / `{t['fleet_ngspice']}` (client klt `{t['klt_client']}`); {t['fleet_note']}")
     klu_n = t.get("fleet_klu_points")
     if klu_n is not None and (klu_n or "klu" in (rec.get("solver_variant") or {}).get("options_extra", [])):
@@ -3792,7 +3797,8 @@ def cmd_record(args) -> int:
     # The fleet half of the PDK block: the SET of stamps the runners that executed this
     # record's requests reported, with its coverage.  Each request's own stamp and the
     # client-resolved PDK it was submitted with stay beside that request under `requests`.
-    pdk_d.update(sim_common.fleet_pdk_fields((j.get("runner_pdk") for q in requests for j in (q.get("jobs") or [q])), pin))
+    # a job counts toward the PDK denominator only once a runner answered: a pending or poll-only job holds no stamp to be missing
+    pdk_d.update(sim_common.fleet_pdk_fields((j.get("runner_pdk") if "netlist_matches_report" in j else None for q in requests for j in (q.get("jobs") or [q])), pin))
     tools_d["fleet_klu_points"] = sum(1 for p in points if p.get("netlist_klu_announced"))
     decks = deck_provenance(source, requests, gi)
     cnt = declared_counts(man)
