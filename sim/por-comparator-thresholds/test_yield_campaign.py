@@ -48,6 +48,11 @@ def effective(plan=Plan):
                                                 "n": plan.CONTROL_N})
 
 
+def control_block_run_json_shape(plan=Plan):
+    """The `monte_carlo.control` block run.json records (`n_per_corner`), which `record` reads back."""
+    return {"mismatch_scale": plan.CONTROL_SCALE, "seed": plan.CONTROL_SEED, "n_per_corner": plan.CONTROL_N}
+
+
 class PlanSubmittedAsWritten(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -103,6 +108,9 @@ class PlanSubmittedAsWritten(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             m.mc_control_effective(self.mc, {"mismatch_scale": 2.5, "seed": self.mc["seed"], "n": 200})
         self.assertIn("overlap", str(cm.exception))
+
+    def test_the_block_run_json_records_reads_back_the_same(self):
+        self.assertEqual(m.mc_control_effective(self.mc, control_block_run_json_shape()), self.mc_c)
 
     def test_no_control_declared_is_none(self):
         self.assertIsNone(m.mc_control_effective(self.mc, None))

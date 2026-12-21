@@ -131,7 +131,8 @@ def mc_control_effective(mc: dict, control: dict | None) -> dict | None:
     refused here, before anything is submitted."""
     if not control:
         return None
-    out = {**mc, "seed": int(control["seed"]), "n_per_corner": int(control["n"]),
+    # `n` is the run flag's shape, `n_per_corner` the block run.json records (the record reads it back)
+    out = {**mc, "seed": int(control["seed"]), "n_per_corner": int(control.get("n", control.get("n_per_corner"))),
            "mismatch_scale": float(control["mismatch_scale"])}
     nominal_seeds = {mc_request_seed(mc, o) for _, _, o in mc_units_for(mc)}
     control_seeds = {mc_request_seed(out, o) for _, _, o in mc_units_for(out)}
