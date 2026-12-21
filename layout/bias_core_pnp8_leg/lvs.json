@@ -1,8 +1,14 @@
 {
-  "schema_version": 1,
+  "schema_version": 3,
   "engine": "klayout",
-  "layout": "bias_core_pnp8_leg.spice",
-  "reference": "bias_core_pnp8_leg.ref.spice",
+  "layout": {
+    "path": "layout/bias_core_pnp8_leg/bias_core_pnp8_leg.spice",
+    "scope": "repo"
+  },
+  "reference": {
+    "path": "layout/bias_core_pnp8_leg/bias_core_pnp8_leg.ref.spice",
+    "scope": "repo"
+  },
   "top": "BIAS_CORE_PNP8_LEG",
   "reference_top": "BIAS_CORE_PNP8_LEG",
   "reference_conversion": {
@@ -14,7 +20,7 @@
   "options": {
     "combine_devices": false,
     "combine_devices_per_circuit": null,
-    "combine_devices_max_attempts": 5,
+    "combine_devices_max_attempts": 25,
     "flatten_layout": false,
     "flatten_reference": false,
     "netgen_setup": null,
@@ -28,6 +34,7 @@
     "anchor_top_level_pins": null,
     "strict_top_level_pin_count": false,
     "compare_mos_flavour": false,
+    "ignore_mos_bulk": false,
     "supply_nets": [
       "GND",
       "VCC",
@@ -36,7 +43,8 @@
       "VPWR",
       "VSS"
     ],
-    "finfet_bulk": null
+    "finfet_bulk": null,
+    "normalize_stacks": false
   },
   "hints_applied": null,
   "constant_nets_applied": null,
@@ -49,18 +57,27 @@
     "instance_count": 0,
     "expected_nets": null,
     "unchecked_expected_pins": [],
+    "excluded_pins": [],
+    "well_pin_method": null,
+    "substrate_pin_method": null,
     "findings": [],
     "finding_count": 0
   },
   "body_verification": {
-    "status": "verified",
-    "reason": null,
+    "status": "unchecked",
+    "reason": "no MOS device was eligible for the body check: the layout's top circuit extracted no 'nfet' or 'pfet' device, under either the deck's generic class names or their compare_mos_flavour-suffixed variants (e.g. 'nfet__<flavour>'), so there was no body terminal to inspect and this run verified nothing about the device bodies",
     "device_classes": [],
     "device_count": 0,
+    "inspected_count": 0,
     "findings": [],
     "finding_count": 0
   },
+  "top_level_pin_anchoring": {
+    "enabled": false,
+    "anchored_pin_count": 0
+  },
   "device_parameter_coverage": [],
+  "mismatches_omitted": false,
   "mismatch_count": 1,
   "error_count": 0,
   "category_counts": {
@@ -84,36 +101,64 @@
       "matched": 2
     }
   },
+  "pin_set_difference": {
+    "deck_synthesized_layout_pins": [],
+    "layout_only_pins": [],
+    "layout_only_pins_count": 0,
+    "layout_only_pins_truncated": false,
+    "reference_only_pins": [],
+    "reference_only_pins_count": 0,
+    "reference_only_pins_truncated": false
+  },
+  "ignored_layers": [],
+  "warnings": [],
   "device_classes": [
     "nfet",
     "pfet",
     "pnp",
     "sky130_fd_pr__model__cap_mim",
     "sky130_fd_pr__model__cap_mim_m4",
-    "resistor"
+    "resistor",
+    "diode_pw2nd_05v5",
+    "diode_pw2nd_05v5_lvt",
+    "diode_pw2nd_05v5_nvt",
+    "diode_pw2nd_11v0",
+    "diode_pd2nw_05v5",
+    "diode_pd2nw_05v5_lvt",
+    "diode_pd2nw_05v5_hvt",
+    "diode_pd2nw_11v0"
   ],
   "environment": {
     "engine": "klayout",
-    "engine_version": "0.30.12",
+    "engine_version": "0.30.14",
     "netgen_binary": null,
     "layout_sha256": "73cc738b0d93cc97baec17d8fad0ba2a986864fb58405fccc292d70658fca87f",
-    "reference_sha256": "031efdc5aa51ef2e1d81ee6399c55cc3b9086174a530662d3fea3ba70cfaf1b9",
+    "layout_netlist_closure": [
+      {
+        "path": "layout/bias_core_pnp8_leg/bias_core_pnp8_leg.spice",
+        "scope": "repo",
+        "sha256": "73cc738b0d93cc97baec17d8fad0ba2a986864fb58405fccc292d70658fca87f"
+      }
+    ],
+    "reference_sha256": "1a13eaadd8c25cb17342bdeec3fe51d50d49d63c847898a1f86577b2e7dfb695",
     "extracted_netlist": null
   },
   "provenance": {
-    "klt_version": "0.7.1.dev1610+g758c6e224053",
-    "klayout_version": "0.30.12",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": {
       "name": "sky130",
-      "content_hash": "sha256:773f73886500d88310f3c3ebe671aad84de425473e9eb6b7ae5a22902416e973",
+      "content_hash": "sha256:cd1b585b69182eb6f9c540b988208779842f9431589af6598e9f3cb8391e4135",
       "released": false
     },
     "input": {
       "content_hash": "sha256:73cc738b0d93cc97baec17d8fad0ba2a986864fb58405fccc292d70658fca87f",
       "role": "netlist"
     },
-    "klayout_version_mismatch": false
+    "klayout_version_mismatch": true
   },
   "mismatches": [
     {
@@ -142,12 +187,16 @@
   "net_correspondence": [
     {
       "layout": "EC",
+      "layout_id": 0,
       "reference": "EC",
+      "reference_id": 0,
       "pin": true
     },
     {
       "layout": "VSS",
+      "layout_id": 1,
       "reference": "VSS",
+      "reference_id": 1,
       "pin": true
     }
   ]

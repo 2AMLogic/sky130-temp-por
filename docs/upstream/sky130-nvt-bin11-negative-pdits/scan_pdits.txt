@@ -1,0 +1,31 @@
+# scan_pdits.py: BSIM4 pdits scan of the installed sky130 FET cards (computed, not simulated)
+pdk_root: ~/.ciel/sky130A  (resolves to ~/.ciel/ciel/sky130/versions/f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7/sky130A)
+SOURCES:  open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7
+cards:    22 files named sky130_fd_pr__*.spice, 373 .model blocks; 373 bins scanned at 3 corners
+  note: model name sky130_fd_pr__nfet_20v0_base.0 is defined in 3 cards (nfet_20v0, nfet_20v0_iso, nfet_20v0_nvt)
+corners:  ss (sw_polycd = +5.5e-09 m, sw_activecd = +2.25e-08 m); tt (sw_polycd = +0 m, sw_activecd = +0 m); ff (sw_polycd = -5.5e-09 m, sw_activecd = -2.25e-08 m)
+formula:  pdits + lpdits/Leff + wpdits/Weff + ppdits/(Leff*Weff), Leff = L - 2*lint, Weff = W - 2*wint,
+          over each bin's own [lmin, lmax] x [wmin, wmax] on a 41 x 41 grid (one point when lpdits = wpdits = ppdits = 0);
+          pditsl / pditsd are left out: they are 0 on every bin scanned
+summary:
+  bins with nominal pdits < 0: 6  (nfet_05v0_nvt nhvnative_model.1; nfet_05v0_nvt nhvnative_model.3; nfet_05v0_nvt nhvnative_model.6; nfet_05v0_nvt nhvnative_model.8; nfet_05v0_nvt nhvnative_model.11; nfet_05v0_nvt nhvnative_model.13)
+  bins with min pdits_eff < 0 at ss: 4  (nfet_05v0_nvt nhvnative_model.1; nfet_05v0_nvt nhvnative_model.6; nfet_05v0_nvt nhvnative_model.10; nfet_05v0_nvt nhvnative_model.11)
+  bins with min pdits_eff < 0 at tt: 4  (nfet_05v0_nvt nhvnative_model.1; nfet_05v0_nvt nhvnative_model.6; nfet_05v0_nvt nhvnative_model.11; nfet_05v0_nvt nhvnative_model.14)
+  bins with min pdits_eff < 0 at ff: 6  (nfet_05v0_nvt nhvnative_model.1; nfet_05v0_nvt nhvnative_model.4; nfet_05v0_nvt nhvnative_model.6; nfet_05v0_nvt nhvnative_model.9; nfet_05v0_nvt nhvnative_model.11; nfet_05v0_nvt nhvnative_model.14)
+  bins with min pdits_eff < 0 at any of these corners: 7  (nfet_05v0_nvt nhvnative_model.1; nfet_05v0_nvt nhvnative_model.4; nfet_05v0_nvt nhvnative_model.6; nfet_05v0_nvt nhvnative_model.9; nfet_05v0_nvt nhvnative_model.10; nfet_05v0_nvt nhvnative_model.11; nfet_05v0_nvt nhvnative_model.14)
+rows: minimum pdits_eff per bin and corner (negative minimums only)
+  card                     model                    type  corner   lmin(um) lmax(um) wmin(um) wmax(um)     pdits        lpdits        wpdits        ppdits   lint(nm) wint(nm)   min pdits_eff   at L(um)  at W(um)
+  nfet_05v0_nvt            nhvnative_model.1        nmos  ss             8    25.25       10      101 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    63.80    67.50   -2.7327e-05*    25.2500    10.0000
+  nfet_05v0_nvt            nhvnative_model.1        nmos  tt             8    25.25       10      101 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    69.30    45.00   -2.6187e-05*    25.2500    10.0000
+  nfet_05v0_nvt            nhvnative_model.1        nmos  ff             8    25.25       10      101 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    74.80    22.50   -2.5046e-05*    25.2500    10.0000
+  nfet_05v0_nvt            nhvnative_model.4        nmos  ff             1        2       10      101 +3.7056e-02 -3.1748e-08 +0.0000e+00 +0.0000e+00    74.80    22.50   -2.7676e-04*     1.0000    10.0000
+  nfet_05v0_nvt            nhvnative_model.6        nmos  ss             8    25.25        1       10 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    63.80    67.50   -2.7327e-05*    25.2500     1.0000
+  nfet_05v0_nvt            nhvnative_model.6        nmos  tt             8    25.25        1       10 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    69.30    45.00   -2.6187e-05*    25.2500     1.0000
+  nfet_05v0_nvt            nhvnative_model.6        nmos  ff             8    25.25        1       10 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    74.80    22.50   -2.5046e-05*    25.2500     1.0000
+  nfet_05v0_nvt            nhvnative_model.9        nmos  ff             1        2        1       10 +3.7829e-02 -3.2396e-08 -7.6610e-09 +6.4265e-15    74.80    22.50   -3.7502e-04*     1.0000     1.0000
+  nfet_05v0_nvt            nhvnative_model.10       nmos  ss           0.9        1        1       10 +2.2022e-04 +0.0000e+00 -2.0040e-10 +0.0000e+00    63.80    67.50   -1.1457e-05*     0.9000     1.0000
+  nfet_05v0_nvt            nhvnative_model.11       nmos  ss             8    25.25     0.42        1 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    63.80    67.50   -2.7327e-05*    25.2500     0.4200
+  nfet_05v0_nvt            nhvnative_model.11       nmos  tt             8    25.25     0.42        1 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    69.30    45.00   -2.6187e-05*    25.2500     0.4200
+  nfet_05v0_nvt            nhvnative_model.11       nmos  ff             8    25.25     0.42        1 -2.6303e-03 +6.5394e-08 +0.0000e+00 +0.0000e+00    74.80    22.50   -2.5046e-05*    25.2500     0.4200
+  nfet_05v0_nvt            nhvnative_model.14       nmos  tt             1        2     0.42        1 +2.9410e-02 -2.5334e-08 +0.0000e+00 +0.0000e+00    69.30    45.00   -2.3055e-08*     1.0000     0.4200
+  nfet_05v0_nvt            nhvnative_model.14       nmos  ff             1        2     0.42        1 +2.9410e-02 -2.5334e-08 +0.0000e+00 +0.0000e+00    74.80    22.50   -3.8045e-04*     1.0000     0.4200

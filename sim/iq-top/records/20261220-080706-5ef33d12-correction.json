@@ -1,0 +1,16 @@
+{
+ "record_id": "20261220-080706-5ef33d12-correction",
+ "timestamp": "2026-12-20T08:07:06Z",
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "supersedes": "20261220-051920-5ef33d12-solver-sensitivity",
+ "kind": "evidence-citation correction",
+ "corrections": [
+  "Paragraph 3 of `20261220-075729-5ef33d12-correction` lists run-directory names with times decoded from their IDs under the heading \"Submission times of the fleet jobs\". That overstates what the evidence says. A run-directory ID date is when a directory was opened, not a confirmed job submission time. `iq-e12-679-20261219-185543` is the assembly directory shared by three driver invocations (see `20261219-224001-5ef33d12-solver-sensitivity-correction`, paragraph 2, which says the per-job mapping is unknown), so its date dates no individual job. The `iq-e12-trtol7-fs-679-\u2026` and `iq-e12-reltol-ff-679-\u2026` directories record opened directories; some attempts into them were refused (no job), and the record lists which splits got a job only by job ID. Read paragraph 3 as: directory-open dates only; confirmed per-job submission times are **not recorded** for any of the 15 jobs of `20261220-051920-5ef33d12-solver-sensitivity`.",
+  "Replaying `20261220-051920-5ef33d12-solver-sensitivity` through `assemble --from-record` previously gave every job the predecessor's write time `2026-12-19T21:24:41Z` (the loader read the older `variant_sources` entry). It now reads the record's own `recovery.assembled`, which carries no per-job times, so every replayed job's submission time is unknown, and a retry that named only a process no longer redates a sibling variant's job (retries now record the variant/process keys they named; an older retry entry without keys leaves the time unknown).",
+  "Citation chain for `20261220-051920-5ef33d12-solver-sensitivity`: it must be cited together with `20261219-224000-5ef33d12-correction` (E10), `20261219-224001-5ef33d12-solver-sensitivity-correction` (E12), `20261220-075729-5ef33d12-correction` and this record. No measurement is changed."
+ ],
+ "links": {
+  "record": "sim/iq-top/records/20261220-080706-5ef33d12-correction.md",
+  "json": "sim/iq-top/records/20261220-080706-5ef33d12-correction.json"
+ }
+}

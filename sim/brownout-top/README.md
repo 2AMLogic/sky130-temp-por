@@ -21,10 +21,10 @@ edit is not used (committed XMN1 is L=20 W=0.42).
 | `experiment.json` | the manifest: PVT axes, stimulus construction, the numeric exploratory grid and rationale, expansion policy, grading definitions, declared solver variants and the #153 tightened re-run set |
 | `testbench/tb_temp_por_brownout.sch` | assembled-DUT testbench; BVDD builds power-up + one dip from `.param`s |
 | `brownout_checker.py` | pure-stdlib waveform grader (+ synthetic cases) |
-| `run_brownout_campaign.py` | `plan` / `run` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant |
+| `run_brownout_campaign.py` | `plan` / `run` / `collect` / `restore` / `adopt` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches (`collect --grade` grades each job as it returns and drops its waveforms, `--only-job` collects named jobs); a job the fleet reports Spot-reclaimed is recorded from its status and submitted again by the next retry; every launch is appended to the run's launch ledger, from which `restore` / `adopt` rebuild a run directory on another host |
 | `selftest/test_brownout.py` | unit tests (axes independence, counts, accounting, append-only) |
 | `selftest/*.wave.json.gz` | committed synthetic fixtures re-graded by the tests/self-test |
-| `records/`, `corners/`, `netlist-snapshots/` | append-only evidence |
+| `records/`, `corners/`, `netlist-snapshots/`, `launch-ledger/` | append-only evidence (the launch ledger: one JSON event per fleet launch, adoption, refusal and attach) |
 
 ## Stimulus
 
@@ -128,31 +128,194 @@ variant**, not a circuit change. The variant and the re-run set were committed i
   decision.
 * Changed control verdicts are evidence. Both outcomes are kept, and control
   agreement is not a precondition for publishing.
+* **Fleet-job split** (operator ruling 2026-12-06, option a: fewer points per
+  job, same tolerance; `tightened_rerun.job_split`). The two 45-point KLU
+  pilots timed out like the SPARSE ones (`records/20261012-015426-2af9353-klu-pilot-timeout.md`),
+  so a 45-point request is no longer submitted as one job. Each request's 45
+  corners are grouped by (process, temperature): 15 groups of 3 starting
+  supplies. Each declared pilot group is its own single-group job; the other
+  groups of a process corner are packed into jobs of at most `groups_per_job`
+  groups (`groups_per_job` is 3, 9 points per job, since the 2026-12-07 pilot
+  measurement; it was 1 for the pilot stage). A job is one process corner x
+  its temperatures x every supply, so it
+  is exactly a klt corner matrix. Job id: `<tag>__<process>_<first temp>c[-<last temp>c]`.
+  The deck, `timeout_s`, stimulus and checker are the request's, unchanged.
+  Every point keeps its request tag and PVT identity and gains the job that ran
+  it and that job's fleet id.
+* **Waveform artifact cap** (`tightened_rerun.waveform_cap`, declared
+  2026-12-07 before the remainder was submitted). One pilot point
+  (`cube_v1.2_h0.0001_f50000_r10000` tt/27 C/3.63 V, job `klt-sim-842feeea6ef0`)
+  converged in 273 s but wrote a 1.44 GB `waveform.raw` over klt's default
+  1 GiB `options.waveform_max_bytes`, so klt skipped the waveform conversion
+  and the point is ERROR (ungraded). Every job submitted after the declaration
+  carries `options.waveform_max_bytes = 4294967296` (4 GiB). It is a klt
+  artifact-conversion option: the simulated deck, solver, stimulus, windows,
+  checker and physicality bounds are unchanged, and `waveform_vectors`,
+  `save_vectors` and `waveform_decimate` are not used (they change what the
+  physicality and resolution rules read). The three pilot jobs ran under the
+  default cap and are kept as they ran; each job's request snapshot and the
+  record's per-job `wave cap` column say which cap it ran under. A rawfile
+  over the declared cap stays ERROR with the `waveform_too_large` diagnostic
+  on record; the cap is not raised again inside a run.
 
 ```bash
-# pilot (tightened_rerun.pilot_tags) from a clean pushed commit, then project cost
-KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> \
-    --only control --only cube_v1.2_h0.0001_f50000_r10000
+# 1. pilot: ONLY the declared single-group timing jobs (job_split.pilot_groups), from a clean pushed commit.
+#    --submit-only launches them and returns at once, so the jobs outlive the session that launched them
+#    (a Builder step is often shorter than a fleet job)
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> --pilot --submit-only --wait-for-capacity 600
+
+# 1b. later, on the same host and worktree (the run directory is local, under sim/build/): attach to every
+#     launched job, wait for it and write its report; nothing is launched.  --grade grades each job as its
+#     attach returns and drops its waveform files (see "Grade cache")
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py collect --run-id <id> --grade
+
+# 2. measure the pilot corners and project EVERY declared job against the 3600 s limit (no submission)
 python3 sim/brownout-top/run_brownout_campaign.py cost --run-id <id>
-# remaining requests into the SAME run (refuses deck drift since the first submit; each batch's commit is recorded)
-KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> --retry-failed [--only <tag> ...]
-# grade + companion record; --compare-source defaults to tightened_rerun.source_record
+
+# 3. re-declare tightened_rerun.job_split.groups_per_job in experiment.json to the largest value whose
+#    every projected job fits the limit, and commit + push that before the remainder is submitted
+
+# 4. remainder into the SAME run (refuses before a projection exists; defers jobs projected over the limit)
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py run --variant reltol2e-4-klu --run-id <id> --retry-failed --wait-for-capacity 600 [--only <tag> ...]
+#    capacity refusals / lost jobs: repeat the same command (earlier attempts are archived)
+
+# 5. grade + companion record; --compare-source defaults to tightened_rerun.source_record
 python3 sim/brownout-top/run_brownout_campaign.py record --variant reltol2e-4-klu --run-id <id>
 ```
 
-`--retry-failed` submits every selected request that does not yet have a usable
-report, including requests that have never been submitted. Earlier attempts are
-archived.
+`--pilot` submits only the declared pilot jobs. The pilot jobs are the slowest
+default-deck (process, temperature) group of `control` and of
+`cube_v1.2_h0.0001_f50000_r10000`, plus that of the slowest request of the grid,
+`recovery_v1.2_h0.0001_f2000_r100000`, so each returns in about one tightened
+corner runtime. `cost` takes each measured pilot corner over the same point's
+default-deck runtime, applies the largest ratio to every corner, and
+list-schedules each job on the smallest whole-job parallelism the source record
+shows, plus the observed job overhead. A pilot that hit the limit yields only a
+lower bound and the projection says so. A job whose slowest corner alone is
+projected past the limit cannot be made to fit by any split; `cost` reports
+those jobs and their points.
+
+`--retry-failed` submits every selected job that does not yet have a usable
+report, including jobs never submitted. Before any non-pilot job goes out, the
+run must hold a `cost-projection-*.json` (`--allow-unprojected` overrides), and
+a job the latest projection puts over the limit is deferred rather than run
+into a certain timeout (`--allow-over-limit` submits it). A deferred, refused or
+timed-out job stays NOT_COVERED or ERROR with its attempt and outcome in the
+record. `--only-job <job id>` selects single declared jobs.
+
+`run --submit-only` launches each selected job with `klt sim --submit-only` and
+keeps the receipt as `job.json` in the job directory (`run.json` records
+`submit_mode`). A receipt is not a report, so nothing is gradeable until
+`collect --run-id <id>` has attached to the job (`klt sim --attach <job id>`,
+which waits for it) and written `report.json`. `collect` never launches: a
+receipt without a job id (a refused launch) and an already collected job are
+skipped and said so; `--reattach` attaches again and archives the earlier
+report. `--only-job <job id>` (repeatable) attaches to the named declared jobs
+only, so a long run is collected in chunks and each `collect --grade` stores its
+chunk's grades before the next chunk begins. `--retry-failed` refuses a run with
+launched-but-uncollected jobs, and keeps (says `[kept]`, never launches) a job
+the ledger records as collected whose report is not usable here — a failed
+attach, or a report left on another host; `collect` attaches to it again. The
+run directory is local to the host and worktree that submitted; from elsewhere,
+attach by hand with the same request:
+`klt sim <job dir>/request.json --backend batch --attach <job id> -o <job dir>/out --format json > <job dir>/report.json`,
+or rebuild the run directory (each job's `netlist.spice` and `request.json`
+from the same manifest, a `job.json` naming the fleet job id, and a `run.json`
+whose `source` is the commit the jobs were launched from) and let `collect`
+attach; `klt sim --job-status <job id>` says whether the fleet still holds the
+job. Nothing is re-launched either way.
+
+**Spot-reclaimed jobs.** The fleet runs on Spot instances. A reclaimed job's
+`status.json` says `interrupted`; klt's attach only polls it for
+`batch.interrupted_grace_s` (1800 s unless the request says otherwise) while the
+fleet's reconcile may relaunch it, and then reports every corner
+`batch_job_interrupted`. `collect` therefore asks the fleet for each job's state
+first (`klt sim --job-status`): a job that has been `interrupted` for longer
+than that grace is recorded in the launch ledger as collected from that status
+(the event's `basis` says so; no report exists), its receipt is archived as
+`attemptN/` with the status beside it, and nothing is attached — `run
+--retry-failed` submits the declared job again under a new fleet job id, and
+the record's earlier-attempts line names the reclamation. A job reclaimed inside
+the grace is attached as before, and `--reattach` attaches regardless. A job
+whose only report says `batch_job_interrupted` is submitted again by
+`--retry-failed` too, that report archived as the attempt's evidence; a
+whole-job timeout is not retried. Should the fleet's reconcile relaunch the old
+job after all, the resubmitted job is paid for twice — the exposure klt's own
+`--resume` accepts, bounded by the same grace.
+
+**Launch ledger** (`launch-ledger/<run-id>.jsonl`, in the repository). Every
+fleet launch is appended to the run's ledger as it happens: one JSON event per
+line with the declared job, the fleet job id, the deck and request sha256, the
+commit launched from and the klt receipt (`launched`, with the receipt;
+`refused`, with klt's error envelope). `collect` appends `collected` (fleet
+state, elapsed time, whether the report's deck and corners are this job's).
+The ledger is committed with the step, so a Builder step that ends before its
+fleet jobs return (twice on #153) no longer strands the receipts in a
+git-ignored run directory on its own host.
+
+```bash
+# on another host (fresh worktree): the run directory is rebuilt from the ledger before anything else
+python3 sim/brownout-top/run_brownout_campaign.py restore --run-id <id> [--variant <key>]   # explicit; `collect` and `run --retry-failed` do it themselves
+KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py collect --run-id <id> [--variant <key>]
+
+# fleet jobs whose launching host is gone: register them from the jobs' own uploaded inputs
+# (read-only: inputs/request.json + inputs/netlist.cir of each job's S3 prefix, an optional index.json)
+python3 sim/brownout-top/run_brownout_campaign.py adopt --run-id <id> --variant reltol2e-4-klu \
+    --job-inputs <dir> --source-sha <commit the jobs were launched from> [--abandon <fleet job id> ...]
+```
+
+`restore` regenerates each missing job's deck and request from the manifest and
+refuses unless they hash to the digests recorded at launch; the receipt is
+written back as `job.json`; `run.json` is created from the ledger's earliest
+launch (its source commit, the variant, the declared split) and says it was
+rebuilt. The `--retry-failed` guard against a double launch reads the ledger as
+well as the local receipts. `adopt` matches each fleet job to the **one**
+declared job whose deck hashes to its uploaded `netlist.cir` and whose corner
+matrix is its uploaded request's (the runner-side form klt uploads: deck renamed
+to `netlist.cir`, `local-parallel`, no `batch` block), requires every other
+request key to equal the regenerated one, takes the waveform cap from the job's
+own request (the pilot jobs ran under klt's default), rebuilds the job directory
+with a receipt naming the fleet job id, and appends `adopted`. `--abandon`
+records a fleet job that will never be collected (staged but never launched) and
+writes nothing for it, so the job is submitted afresh by the next
+`run --retry-failed`. Neither command launches anything. The record cites the
+ledger (path, sha256, event counts, each job's launch standing, refusals,
+abandoned fleet jobs). The run's committed pilot cost projections come back
+too: a record of the run (`run_meta.run_id`) copied them into its netlist
+snapshot, and `restore` copies each one the run directory lacks back in, so
+`--retry-failed` finds the projection its cost rule requires and `record`
+summarizes it.
+
+**Grade cache** (`collect --grade`). A 9-point tightened job brings home 6-14 GiB of
+waveform (`waveform.raw` and `waveform.raw.json` per corner) and the whole run is
+about 1 TiB, more than a worker holds at once, while the record needs each waveform
+once. With `--grade`, `collect` runs the record's own walk as each attach returns
+(the same `brownout_checker.py`, callbacks and `.log`/trace writers; there is one
+grading path) and keeps what the record keeps of the job under
+`sim/build/brownout-top/<run-id>/graded/<job>/`: its rows (`graded.json`, bound to
+the report's sha256), each graded point's `.log` and change-triggered trace. Only
+then are the waveform files removed from the job directory. `record` reads a job
+from the cache while the cache is fresh for the job's report and stages those files
+as evidence; a job without a cache is graded from its waveforms as before. A report
+whose waveforms are gone and whose cache is stale (a later `--reattach` replaced the
+report) or absent refuses rather than grading every corner ERROR `no waveform
+artifact`: attach and grade again. Every `graded` job is an event in the launch
+ledger (fleet job, report sha256, outcome counts, files and bytes dropped) and the
+record cites them; the deck and ngspice log each point's `.log` quotes stay in the
+job directory, and each job's outputs remain under its S3 prefix for the fleet's
+artifact lifecycle.
 
 The record carries `comparison` in its JSON twin, with one row per declared point.
 Each row holds the request tag, PVT id, role (`target` = source NONPHYSICAL,
 `control` = source PASS/FAIL) and selected/excluded status. It also holds the
 default and tightened verdicts, both physicality flags, both job ids, per-corner
 runtimes and fail codes. Per-request rows give job ids, elapsed time, fleet outcome,
-earlier attempts and NOT_COVERED/ERROR counts. The markdown twin renders the
-transition matrix, the changed controls, the per-request job table and the
+earlier attempts and NOT_COVERED/ERROR counts; with the split, each request also
+lists every declared job with its own fleet job id, state, elapsed time, outcome,
+earlier attempts and counts, and each point names the job that ran it. The markdown twin renders the
+transition matrix, the changed controls, the per-request and per-job job tables and the
 per-point table. The comparison refuses a broken join in either direction. A
-refused or unsubmitted request stays NOT_COVERED, and an uncovered control is
+refused or unsubmitted job stays NOT_COVERED, and an uncovered control is
 counted separately rather than as a changed verdict. The pilot cost projections
 (`cost-projection-*.json`) are copied into the netlist snapshot and summarized in
 the record. The default-deck record is never edited. The new record names it as
@@ -176,6 +339,8 @@ Spec/design are never edited to improve results; a failing cell is evidence.
 | `records/20261010-222529-41bde9f.md` (+ `.json`) | Declared 945-point grid, simulated at `bcf00bf` (21 fleet jobs) and graded at `41bde9f`. Deck inputs are identical between the two commits, and every submitted netlist's sha256 matches its fleet report. **PASS 267, FAIL 5, NONPHYSICAL 673, ERROR 0, UNRESOLVED 0, NOT_COVERED 0.** |
 | `records/20261010-222928-0265c45-checker-selftest.md` | Checker self-test: 16/16 synthetic cases give the expected verdict. |
 | `records/20261011-214916-183a3fc.md` (+ `.json`) | #153 tightened-solver (`reltol2e-4`) **pilot**, a companion of `20261010-222529-41bde9f`. It is not the re-grade. Two pilot requests (`control`, `cube_v1.2_h0.0001_f50000_r10000`; jobs `klt-sim-c3ba332c37d3`, `klt-sim-fd2409da90fb`) hit the fleet's enforced 3600 s whole-job limit, and klt discarded every corner. Each request was first refused 5 times at the shared fleet's concurrency cap. The cost rule held the other 19 requests back. **ERROR 90, NOT_COVERED 855; no tightened point graded.** The per-point comparison covers all 945 points. |
+| `records/20261012-015426-2af9353-klu-pilot-timeout.md` | The two `reltol2e-4-klu` 45-point pilot jobs (`klt-sim-b97aa43a40fe`, `klt-sim-51ab91d6e2e6`), written up on 2026-12-06 from the builder's report on #153. Both hit the 3600 s limit with 0 / 45 corners. Not graded and not a result. No snapshot exists and the fleet no longer holds either job. |
+| `records/20261207-171525-6cb5dd6c.md` (+ `.json`) | #153 `reltol2e-4-klu` **pilot stage** (Progress item 2), companion of `20261010-222529-41bde9f`. The three declared single-group pilot jobs (`control__tt_-40c` `klt-sim-91dac7423753` 139 s, `cube_v1.2_h0.0001_f50000_r10000__tt_27c` `klt-sim-842feeea6ef0` 285 s, `recovery_v1.2_h0.0001_f2000_r100000__tt_-40c` `klt-sim-304b8d5271c3` 163 s) all returned inside the 3600 s limit. **PASS 4, NONPHYSICAL 4, ERROR 1 of 9 points graded; 936 NOT_COVERED.** Not the re-grade: the projection from these corners (ratio x1.30, 7 runners, 32 s overhead) puts every declared 3-group job under the limit (largest 1390 s). The jobs were launched from `b8e3aef2` on another host and attached here by id; the one ERROR is the 1.44 GB `waveform.raw` over klt's default 1 GiB cap (`tightened_rerun.waveform_cap`). |
 
 How to read the graded record:
 

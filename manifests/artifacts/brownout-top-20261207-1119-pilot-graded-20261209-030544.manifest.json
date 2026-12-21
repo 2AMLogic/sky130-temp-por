@@ -1,0 +1,1089 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "bb39aeb97c4498b17dcf119649ecd3863c9ef5ebbcba8d9dc6ad68053409c726",
+      "size": 6482,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/bb/bb39aeb97c4498b17dcf119649ecd3863c9ef5ebbcba8d9dc6ad68053409c726",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_-40c_2.97v.log"
+    },
+    {
+      "sha256": "c590470caf9d38c56f7ae1acf884cf3ae55992c4dc9e7bacfb58c050d1dbaba2",
+      "size": 33189,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/c5/c590470caf9d38c56f7ae1acf884cf3ae55992c4dc9e7bacfb58c050d1dbaba2",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_-40c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "89262da660e59f3f169adb7d5cca29d79c8475fefa415ffeb3a4560e830f937a",
+      "size": 6480,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/89/89262da660e59f3f169adb7d5cca29d79c8475fefa415ffeb3a4560e830f937a",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_-40c_3.30v.log"
+    },
+    {
+      "sha256": "e4ff614584fef9072b1506f59a2566905280000228fedcc2043fef899e4edef0",
+      "size": 37488,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/e4/e4ff614584fef9072b1506f59a2566905280000228fedcc2043fef899e4edef0",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_-40c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "69eebc5946f315ec92a6ed4e772725f87b977f6ac6383b8ac6b15e5f92e6fcf2",
+      "size": 6482,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/69/69eebc5946f315ec92a6ed4e772725f87b977f6ac6383b8ac6b15e5f92e6fcf2",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_-40c_3.63v.log"
+    },
+    {
+      "sha256": "44bb77810596c12b424ce3e38e7cd0945f5864646a5992147dfce5a295b8a731",
+      "size": 39307,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/44/44bb77810596c12b424ce3e38e7cd0945f5864646a5992147dfce5a295b8a731",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_-40c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "2d97f8930f92d1ce24a3883ff6dd2b36dc1f56d0bff8b0e9faaf61d66b7a43bb",
+      "size": 6458,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/2d/2d97f8930f92d1ce24a3883ff6dd2b36dc1f56d0bff8b0e9faaf61d66b7a43bb",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_125c_2.97v.log"
+    },
+    {
+      "sha256": "5f6606a372b68ac299097fd90f25b9cbadd4cf11719097a784bdd6e11b91899f",
+      "size": 9465,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/5f/5f6606a372b68ac299097fd90f25b9cbadd4cf11719097a784bdd6e11b91899f",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_125c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "4da33b45f722f21dc2f8035262a39fe768c77606082d12b2580b73de5e5abfc4",
+      "size": 6461,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/4d/4da33b45f722f21dc2f8035262a39fe768c77606082d12b2580b73de5e5abfc4",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_125c_3.30v.log"
+    },
+    {
+      "sha256": "3d9be4ea3118d957def7f3135c5049ce9f2b496269a2537c6bf4b11ed2c76c95",
+      "size": 10806,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/3d/3d9be4ea3118d957def7f3135c5049ce9f2b496269a2537c6bf4b11ed2c76c95",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_125c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "a190d049a916b258ac2ce45b1e6223b9b5c498144870c92c81ab0c362cc7c4c5",
+      "size": 6469,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a1/a190d049a916b258ac2ce45b1e6223b9b5c498144870c92c81ab0c362cc7c4c5",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_125c_3.63v.log"
+    },
+    {
+      "sha256": "e8f4c93c9e2a6cc982a56ea75a7113a4e5c015e37d3f376bc808c5fe28d729ba",
+      "size": 20850,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/e8/e8f4c93c9e2a6cc982a56ea75a7113a4e5c015e37d3f376bc808c5fe28d729ba",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_125c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "d32d63971f2ff46f069a3bacaf5c11b7982bf9f1f38aade66b4526ac555e897a",
+      "size": 6462,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/d3/d32d63971f2ff46f069a3bacaf5c11b7982bf9f1f38aade66b4526ac555e897a",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_27c_2.97v.log"
+    },
+    {
+      "sha256": "64df7423feb5e847d1b0879f59c7a8252e832d12df9b16ec7a8ba01d71093bd0",
+      "size": 30334,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/64/64df7423feb5e847d1b0879f59c7a8252e832d12df9b16ec7a8ba01d71093bd0",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_27c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "a2f4fff43455524d8a3a73e891a8a5e5ab6b2fb11b796b2c9965b1836bab4002",
+      "size": 6461,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a2/a2f4fff43455524d8a3a73e891a8a5e5ab6b2fb11b796b2c9965b1836bab4002",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_27c_3.30v.log"
+    },
+    {
+      "sha256": "faba1dad6206b59cd2c9c2297989bfc26ebb2eb8956c916366792a148df8f0c6",
+      "size": 33236,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/fa/faba1dad6206b59cd2c9c2297989bfc26ebb2eb8956c916366792a148df8f0c6",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_27c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "597dcff333597d248d5a6e7ea89957565adfc0480ba9027b1f06c5ec639a9186",
+      "size": 6455,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/59/597dcff333597d248d5a6e7ea89957565adfc0480ba9027b1f06c5ec639a9186",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_27c_3.63v.log"
+    },
+    {
+      "sha256": "996f7286446b88e39b84642f941afcf935cc8df9c8b26aafd20908f362a8e5ea",
+      "size": 37636,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/99/996f7286446b88e39b84642f941afcf935cc8df9c8b26aafd20908f362a8e5ea",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/ff_27c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "15b003a4dd304ef23708af102a0e0ee02b80c7a2b406181e8f59b881193d286e",
+      "size": 39191,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/15/15b003a4dd304ef23708af102a0e0ee02b80c7a2b406181e8f59b881193d286e",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/graded.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "70c48e49eb924f7f2742e8d53f7cd2d9bb7c36d84f6a2cc6d9054ac6d104240c",
+      "size": 35770,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/70/70c48e49eb924f7f2742e8d53f7cd2d9bb7c36d84f6a2cc6d9054ac6d104240c",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c/report.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "cfcb8762b411b19c4596b8bc413d559bb367028f19ebd4894c8305f214dea7a4",
+      "size": 6482,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/cf/cfcb8762b411b19c4596b8bc413d559bb367028f19ebd4894c8305f214dea7a4",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_-40c_2.97v.log"
+    },
+    {
+      "sha256": "1b6ab6afb85aa53c1532551d4277ea7eb1dcba179c32146cb65ade197784d8dd",
+      "size": 35757,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/1b/1b6ab6afb85aa53c1532551d4277ea7eb1dcba179c32146cb65ade197784d8dd",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_-40c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "f07d675e8190387ac14fb1efa70fa2346605ecf9835f901ee0c3cd37c6c9e738",
+      "size": 6474,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/f0/f07d675e8190387ac14fb1efa70fa2346605ecf9835f901ee0c3cd37c6c9e738",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_-40c_3.30v.log"
+    },
+    {
+      "sha256": "4b1669dc92c9d8dbcd793f41956070696914c8b4de34a22caba416f71ddb101b",
+      "size": 39540,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/4b/4b1669dc92c9d8dbcd793f41956070696914c8b4de34a22caba416f71ddb101b",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_-40c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "6ecb6314159a2de564a73f137d32bbc6ba0e52da779db868d74a9c7257205033",
+      "size": 6475,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/6e/6ecb6314159a2de564a73f137d32bbc6ba0e52da779db868d74a9c7257205033",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_-40c_3.63v.log"
+    },
+    {
+      "sha256": "d1e207ad42a4e7bf77f1f25d22b489bdf88912d5ebd71d03dc8a3de4684fa4a3",
+      "size": 43159,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/d1/d1e207ad42a4e7bf77f1f25d22b489bdf88912d5ebd71d03dc8a3de4684fa4a3",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_-40c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "e6b0b1e8a5ee4b7a38f45aa70aa7a994d93b23490999227a7752c938d4a4f940",
+      "size": 6176,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/e6/e6b0b1e8a5ee4b7a38f45aa70aa7a994d93b23490999227a7752c938d4a4f940",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_125c_2.97v.log"
+    },
+    {
+      "sha256": "93b2ce05dc16bc6bc3cce3ac369c758e329a18acc87fa9e777d79fd819152b0f",
+      "size": 9140,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/93/93b2ce05dc16bc6bc3cce3ac369c758e329a18acc87fa9e777d79fd819152b0f",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_125c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "1ed1a54f23e1b91557a927b86c2311c86afaa09853271a4972b039a5b3d6f48f",
+      "size": 6177,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/1e/1ed1a54f23e1b91557a927b86c2311c86afaa09853271a4972b039a5b3d6f48f",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_125c_3.30v.log"
+    },
+    {
+      "sha256": "22fe6efae075020703c505274cd142894b566a4affdcafea3dac9a9bc9af812e",
+      "size": 10118,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/22/22fe6efae075020703c505274cd142894b566a4affdcafea3dac9a9bc9af812e",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_125c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "06af8112c881e5d7710013f363e80b78c12d3e525eaf53fc3c07f6b882bb4b79",
+      "size": 6178,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/06/06af8112c881e5d7710013f363e80b78c12d3e525eaf53fc3c07f6b882bb4b79",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_125c_3.63v.log"
+    },
+    {
+      "sha256": "64960a7b2dab502a039db4dce196833774a40322acf3e1f42f92c14d5e8b14b5",
+      "size": 10880,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/64/64960a7b2dab502a039db4dce196833774a40322acf3e1f42f92c14d5e8b14b5",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_125c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "839109a0dbeeeff21800d421f23d5c75d86ffa5616e63450555246d91f2648b9",
+      "size": 6455,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/83/839109a0dbeeeff21800d421f23d5c75d86ffa5616e63450555246d91f2648b9",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_27c_2.97v.log"
+    },
+    {
+      "sha256": "486571cf785abf9d43923d1d99851092cb234629ad0356e392593f71e09c13bd",
+      "size": 33087,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/48/486571cf785abf9d43923d1d99851092cb234629ad0356e392593f71e09c13bd",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_27c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "3d187aeb15117151bd0ccfc5862dbda7a8bf6a365942714a3aeb1ff2da185d4c",
+      "size": 6461,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/3d/3d187aeb15117151bd0ccfc5862dbda7a8bf6a365942714a3aeb1ff2da185d4c",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_27c_3.30v.log"
+    },
+    {
+      "sha256": "a93480682c1b716b9c2abfbbad1a132450d269c75414e56209b114736e08b7ba",
+      "size": 36280,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a9/a93480682c1b716b9c2abfbbad1a132450d269c75414e56209b114736e08b7ba",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_27c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "e093db4dd960c7fb9d7e77c18b09c9b2e6bae41f27fcbeac8631e8a36afffe8d",
+      "size": 6462,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/e0/e093db4dd960c7fb9d7e77c18b09c9b2e6bae41f27fcbeac8631e8a36afffe8d",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_27c_3.63v.log"
+    },
+    {
+      "sha256": "d6df932448313b9a14261650d43b0f2e0fd0aedc494eda837d595f85fa4862c4",
+      "size": 41694,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/d6/d6df932448313b9a14261650d43b0f2e0fd0aedc494eda837d595f85fa4862c4",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/fs_27c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "270bca862c348f01b8bae2bce365a0f6880ba47950a76ad434bf50129e7e01e8",
+      "size": 38481,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/27/270bca862c348f01b8bae2bce365a0f6880ba47950a76ad434bf50129e7e01e8",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/graded.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "9e1a89a43d40bbe8373a5cb72611de8c634258a7556ea29d5949e4f20fee8890",
+      "size": 34588,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/9e/9e1a89a43d40bbe8373a5cb72611de8c634258a7556ea29d5949e4f20fee8890",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c/report.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "431cf79c8bf264b9a5e6bc0574754fe682f06286e618ee53486080ba50b1653a",
+      "size": 38369,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/43/431cf79c8bf264b9a5e6bc0574754fe682f06286e618ee53486080ba50b1653a",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/graded.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "33d70bf93e514df8153230625c0ed967ec946bb7d90563792947826280506a8e",
+      "size": 34898,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/33/33d70bf93e514df8153230625c0ed967ec946bb7d90563792947826280506a8e",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/report.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "630b388c5cee2589a41f04c4e9c6080cc69497ab0102bce2c4edc9dac90e4fec",
+      "size": 6412,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/63/630b388c5cee2589a41f04c4e9c6080cc69497ab0102bce2c4edc9dac90e4fec",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_-40c_2.97v.log"
+    },
+    {
+      "sha256": "a9890efc6a97fddb4574b0eae6c8ca671dcfea94da86b74aee75e78fa5fa01f7",
+      "size": 35379,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a9/a9890efc6a97fddb4574b0eae6c8ca671dcfea94da86b74aee75e78fa5fa01f7",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_-40c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "24af946868d58ed39bd606192d1ff602fe389cf2fb8810cdceb06cde12e5edf5",
+      "size": 6419,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/24/24af946868d58ed39bd606192d1ff602fe389cf2fb8810cdceb06cde12e5edf5",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_-40c_3.30v.log"
+    },
+    {
+      "sha256": "40a4ec64c2a269df14604a1ab9ee44ef3872f3174f27bae8d82d874cd280456e",
+      "size": 33704,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/40/40a4ec64c2a269df14604a1ab9ee44ef3872f3174f27bae8d82d874cd280456e",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_-40c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "a18eb68ea259acfcf80ab352cd4f8c68a365ee73f715811d1dd43b198272cb6e",
+      "size": 6420,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a1/a18eb68ea259acfcf80ab352cd4f8c68a365ee73f715811d1dd43b198272cb6e",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_-40c_3.63v.log"
+    },
+    {
+      "sha256": "a699ceb5fb3f94622504bc8f748c409f98a6cd121226d4bcc14521c05aa46e6e",
+      "size": 37601,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a6/a699ceb5fb3f94622504bc8f748c409f98a6cd121226d4bcc14521c05aa46e6e",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_-40c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "bbf4135df24fa2114c1e3f0c4fc37c85592316efa956bedfe4079d7cc55cf748",
+      "size": 6556,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/bb/bbf4135df24fa2114c1e3f0c4fc37c85592316efa956bedfe4079d7cc55cf748",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_125c_2.97v.log"
+    },
+    {
+      "sha256": "205f4bf82be78ac3e645c9204601c33432e5134623f81e33d89b98af19d4c56e",
+      "size": 9686,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/20/205f4bf82be78ac3e645c9204601c33432e5134623f81e33d89b98af19d4c56e",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_125c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "580fc2be369a6319f6136be2eaa4ec0755b5b24b3383824a170ea9bed216ad02",
+      "size": 6562,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/58/580fc2be369a6319f6136be2eaa4ec0755b5b24b3383824a170ea9bed216ad02",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_125c_3.30v.log"
+    },
+    {
+      "sha256": "334250c404732cfdf7e2e1e7e794754e21f3ffc856012227c0232f23cc41d4fb",
+      "size": 17708,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/33/334250c404732cfdf7e2e1e7e794754e21f3ffc856012227c0232f23cc41d4fb",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_125c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "acfe5173dd7410bc9058dc120ce59976d520e9229a258dc9b57af2d3b92e103a",
+      "size": 6552,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/ac/acfe5173dd7410bc9058dc120ce59976d520e9229a258dc9b57af2d3b92e103a",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_125c_3.63v.log"
+    },
+    {
+      "sha256": "a77827f145bc76003cf139936baf97c46d084fd4846f7f65361f6e32371c6566",
+      "size": 11958,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a7/a77827f145bc76003cf139936baf97c46d084fd4846f7f65361f6e32371c6566",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_125c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "9df839f6d24725d3bcc16a212394421f064facffba17c01a4a2531b8452ac619",
+      "size": 6323,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/9d/9df839f6d24725d3bcc16a212394421f064facffba17c01a4a2531b8452ac619",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_27c_2.97v.log"
+    },
+    {
+      "sha256": "a16ff262df9de45389b25e8c60a6524dc0ae3f55097447242e4a78687a6bf263",
+      "size": 24522,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a1/a16ff262df9de45389b25e8c60a6524dc0ae3f55097447242e4a78687a6bf263",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_27c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "8283b7bddaadf7f2ac7ab3071766b6ba83ef17c2bfdc37adb413b339f4d2eb11",
+      "size": 6322,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/82/8283b7bddaadf7f2ac7ab3071766b6ba83ef17c2bfdc37adb413b339f4d2eb11",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_27c_3.30v.log"
+    },
+    {
+      "sha256": "0c474a1f4b8223a197930b9f1ce0a8526af2259c1443ea9641aefca190a861a9",
+      "size": 27437,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/0c/0c474a1f4b8223a197930b9f1ce0a8526af2259c1443ea9641aefca190a861a9",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_27c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "e089ce77c55a71813c0426e2798c3ded5ebf5e609ef6bd5684145d1c0bca51a7",
+      "size": 6322,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/e0/e089ce77c55a71813c0426e2798c3ded5ebf5e609ef6bd5684145d1c0bca51a7",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_27c_3.63v.log"
+    },
+    {
+      "sha256": "c7820b71e3055399e2ff184e221af7674809c3c3143f042abb034d193ada6d51",
+      "size": 30369,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/c7/c7820b71e3055399e2ff184e221af7674809c3c3143f042abb034d193ada6d51",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c/sf_27c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "5ad95b8e2e47570a7a2e874033a8803b2974ec613c27cc8b335625b8a91c46ad",
+      "size": 39369,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/5a/5ad95b8e2e47570a7a2e874033a8803b2974ec613c27cc8b335625b8a91c46ad",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/graded.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "72edbcb00b8d06b642b6280e2d2b33a05e08bf1ffbf5c619e2a517b03bb000f4",
+      "size": 35399,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/72/72edbcb00b8d06b642b6280e2d2b33a05e08bf1ffbf5c619e2a517b03bb000f4",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/report.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "6c7b35367dd064f1fee306a6b1f31a8a6c62fca19621ce753aadd1c73b56f546",
+      "size": 6420,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/6c/6c7b35367dd064f1fee306a6b1f31a8a6c62fca19621ce753aadd1c73b56f546",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_-40c_2.97v.log"
+    },
+    {
+      "sha256": "849fe3c023b9d8aafaab87a34cca14c424ff8ed1a8a2c6474bc2997d3f46a0a9",
+      "size": 34475,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/84/849fe3c023b9d8aafaab87a34cca14c424ff8ed1a8a2c6474bc2997d3f46a0a9",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_-40c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "aee7690e0c0726ce73e3f619ac0930af699202f6bccb52bdbb3756387c4384aa",
+      "size": 6419,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/ae/aee7690e0c0726ce73e3f619ac0930af699202f6bccb52bdbb3756387c4384aa",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_-40c_3.30v.log"
+    },
+    {
+      "sha256": "65ecaf12167643902990629fdba1a7b5f3b2b61d4a90c39b03c46d17920739fc",
+      "size": 38681,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/65/65ecaf12167643902990629fdba1a7b5f3b2b61d4a90c39b03c46d17920739fc",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_-40c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "200528cb4d412220c3accac61255afaed43ed9ece60ad55be13e2f6b4a393ee9",
+      "size": 6420,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/20/200528cb4d412220c3accac61255afaed43ed9ece60ad55be13e2f6b4a393ee9",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_-40c_3.63v.log"
+    },
+    {
+      "sha256": "4cefa2f551e0db048b2e05d870367e191d82d555ea6d7a48be7d8eacd1b71d2f",
+      "size": 42338,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/4c/4cefa2f551e0db048b2e05d870367e191d82d555ea6d7a48be7d8eacd1b71d2f",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_-40c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "831f7687a6d34e8e46fcda7818031eb069be9c277e3e37aef0eeda69177af8dd",
+      "size": 6544,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/83/831f7687a6d34e8e46fcda7818031eb069be9c277e3e37aef0eeda69177af8dd",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_125c_2.97v.log"
+    },
+    {
+      "sha256": "c170c96ff8b18ff7af9daba4459f68739f9ef1d6395ab97bf0651f34833a3451",
+      "size": 14596,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/c1/c170c96ff8b18ff7af9daba4459f68739f9ef1d6395ab97bf0651f34833a3451",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_125c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "e5157e6bbc59e4e6c7fbcedc47e96643b7af3442bfc05b352e45209208559604",
+      "size": 6550,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/e5/e5157e6bbc59e4e6c7fbcedc47e96643b7af3442bfc05b352e45209208559604",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_125c_3.30v.log"
+    },
+    {
+      "sha256": "acbaf31dec03b976963c1c325dc9cc51cee633e3a5bce95992fbff42d66c07bd",
+      "size": 18525,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/ac/acbaf31dec03b976963c1c325dc9cc51cee633e3a5bce95992fbff42d66c07bd",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_125c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "74fe1eaec6837eb35ce58fdd3ed8b2a00e6e954a04320c4a093490fb90dcfdbc",
+      "size": 6551,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/74/74fe1eaec6837eb35ce58fdd3ed8b2a00e6e954a04320c4a093490fb90dcfdbc",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_125c_3.63v.log"
+    },
+    {
+      "sha256": "7edc754934d2df2951a6c633a33062a36933e39c9c1e588540a6c7ae02b46da5",
+      "size": 22200,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/7e/7edc754934d2df2951a6c633a33062a36933e39c9c1e588540a6c7ae02b46da5",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_125c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "90af02b3371a1e79bc809a6b59b3acdb4ddd745b2e39ae4fdf2a14023b8f4def",
+      "size": 6469,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/90/90af02b3371a1e79bc809a6b59b3acdb4ddd745b2e39ae4fdf2a14023b8f4def",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_27c_2.97v.log"
+    },
+    {
+      "sha256": "54ac9f35425142cf70bc434ba3e85afdd464a5d2f14505d81d576945c3782686",
+      "size": 32805,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/54/54ac9f35425142cf70bc434ba3e85afdd464a5d2f14505d81d576945c3782686",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_27c_2.97v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "a33d7e5d0ed06791fc7d3d8573ffa4f9c0a497ee93476e931a1f00d679680fea",
+      "size": 6468,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/a3/a33d7e5d0ed06791fc7d3d8573ffa4f9c0a497ee93476e931a1f00d679680fea",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_27c_3.30v.log"
+    },
+    {
+      "sha256": "8caeb97a148ef3e9ad2c19f7d03c5d25f04d87a21849d8276ac62839743b4882",
+      "size": 35661,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/8c/8caeb97a148ef3e9ad2c19f7d03c5d25f04d87a21849d8276ac62839743b4882",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_27c_3.30v.trace.csv.gz",
+      "media_type": "text/csv"
+    },
+    {
+      "sha256": "7a8d1b6837ae60993f467a7837a117eaa7ae9e57599511cf59d25644e41ff143",
+      "size": 6469,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/7a/7a8d1b6837ae60993f467a7837a117eaa7ae9e57599511cf59d25644e41ff143",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_27c_3.63v.log"
+    },
+    {
+      "sha256": "7cc1f23016cfee8a38689a46d5c33aeaa628b527ff1a2affe392721c43943ab6",
+      "size": 39595,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.1.dev1347+gc86a62848a16",
+        "loom.repo": "2AMLogic/sky130-temp-por",
+        "commit": "5bd081111a8079612a1cdc03c58ef91e8af4209c"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-temp-por/7c/7cc1f23016cfee8a38689a46d5c33aeaa628b527ff1a2affe392721c43943ab6",
+      "name": "sim/.work/.stage/brownout-top/20261207-1119-pilot-graded-20261209-030544/recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c/ss_27c_3.63v.trace.csv.gz",
+      "media_type": "text/csv"
+    }
+  ]
+}

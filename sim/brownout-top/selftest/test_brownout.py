@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import contextlib
 import datetime as _dt
+import hashlib
+import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -181,18 +184,26 @@ class Accounting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             run_dir = Path(td)
             r = rb.plan_requests(MAN)[0]
-            (run_dir / r["tag"]).mkdir()
-            (run_dir / r["tag"] / "report.json").write_text(json.dumps({"status": "error", "error": {"message": "fleet capacity refused"}}))
+            jobs = rb.plan_jobs(MAN, r)
+            for j in jobs:  # every declared job of the request was refused by the fleet
+                rb.job_dir(run_dir, r, j).mkdir(parents=True)
+                (rb.job_dir(run_dir, r, j) / "report.json").write_text(json.dumps({"status": "error", "error": {"message": "fleet capacity refused"}}))
             res = rb.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)
             self.assertEqual({p["outcome"] for p in res["points"]}, {"NOT_COVERED"})
-            self.assertIn("capacity", res["info"]["outcome"])
+            self.assertEqual(len(res["info"]["jobs"]), len(jobs))
+            self.assertTrue(all("capacity" in j["outcome"] for j in res["info"]["jobs"]))
+            self.assertEqual(res["info"]["job_id"], [])  # no job reached the fleet
+            fails = rb.submit_failures([res["info"]])
+            self.assertEqual(len(fails), len(jobs))
+            self.assertEqual({f["job"] for f in fails}, {j["job"] for j in jobs})
 
     def test_klu_announcement_captured_from_runner_log(self):
         with tempfile.TemporaryDirectory() as td:
             run_dir = Path(td)
             r = rb.plan_requests(MAN)[0]
-            d = run_dir / r["tag"]
-            d.mkdir()
+            job = next(j for j in rb.plan_jobs(MAN, r) if ("tt", 27, 3.3) in j["corners"])
+            d = rb.job_dir(run_dir, r, job)
+            d.mkdir(parents=True)
             log = d / "ng.log"
             log.write_text("Circuit: tb\nUsing KLU as Direct Linear Solver\nngspice-46 done\n")
             (d / "report.json").write_text(json.dumps({
@@ -204,6 +215,78 @@ class Accounting(unittest.TestCase):
             self.assertEqual(len(graded), 1)
             self.assertEqual(graded[0]["outcome"], "ERROR")  # no waveform: never graded
             self.assertTrue(graded[0]["netlist_klu_announced"])
+            self.assertEqual((graded[0]["job"], graded[0]["job_id"]), (job["job"], "j1"))  # provenance: the job that ran it
+            self.assertEqual(sum(p["outcome"] == "NOT_COVERED" for p in res["points"]), 44)
+
+    def test_graded_corner_writes_its_trace_and_log_and_the_rest_stay_not_covered(self):
+        import gzip
+        with gzip.open(HERE / "recovery_ok.wave.json.gz", "rt") as fh:
+            r = {**rb.plan_requests(MAN)[0], **json.load(fh)["stimulus"]}  # the fixture's own dip: its waveform grades PASS
+        with tempfile.TemporaryDirectory() as td:
+            run_dir, corners_dir = Path(td), Path(td) / "corners"
+            job = next(j for j in rb.plan_jobs(MAN, r) if ("tt", 27, 3.3) in j["corners"])  # the declared job that owns this point
+            d = rb.job_dir(run_dir, r, job)
+            d.mkdir(parents=True)
+            netlist = rb.build_netlist("* head\n", r)
+            (d / "netlist.spice").write_text(netlist)
+            deck, log = d / "corner.spice", d / "ng.log"
+            deck.write_text(".temp 27\n.include netlist.spice\n")
+            log.write_text("Using KLU as Direct Linear Solver\nngspice-46 done\n")
+            (d / "report.json").write_text(json.dumps({
+                "status": "ok", "environment": {"netlist_sha256": hashlib.sha256(netlist.encode()).hexdigest(), "request_id": "req-1", "remote": {"job_id": "klt-sim-1", "state": "done"}},
+                "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": 27, "status": "ok", "runtime_s": 1.0,
+                             "artifacts": {"waveform": str(HERE / "recovery_ok.wave.json.gz"), "log": str(log), "deck": str(deck)},
+                             "diagnostics": [{"severity": "warning", "code": "ngspice_warn", "message": f"under {run_dir}"}], "measurements": [{"name": "vdd_min", "value": 1.2}]}]}))
+            res = rb.analyze_request(r, run_dir, MAN, corners_dir, write=True)
+            row = next(j for j in res["info"]["jobs"] if j["job"] == job["job"])
+            self.assertTrue(row["netlist_matches_report"])
+            self.assertNotIn("request_id", row)  # the brown-out request record carries no request_id or class key
+            self.assertEqual(res["info"]["job_id"], ["klt-sim-1"])
+            graded = [p for p in res["points"] if p["id"] == "tt_27c_3.30v"]
+            self.assertEqual(len(graded), 1)
+            p = graded[0]
+            self.assertNotIn("class", p)
+            self.assertEqual((p["outcome"], p["netlist_klu_announced"], p["ngspice"], p["measurements"]), ("PASS", True, "ngspice-46", {"vdd_min": 1.2}))
+            self.assertEqual(p["diagnostics"], [{"severity": "warning", "code": "ngspice_warn", "message": "under <build>"}])
+            self.assertEqual((p["job"], p["job_id"]), (job["job"], "klt-sim-1"))  # provenance: the job that ran it
+            self.assertTrue(p["stored_trace"]["agrees_with_full_resolution"])
+            rest = [q for q in res["points"] if q["id"] != "tt_27c_3.30v"]
+            self.assertEqual(len(rest), 44)
+            siblings = [q for q in rest if q["job"] == job["job"]]
+            self.assertEqual(len(siblings), len(job["corners"]) - 1)
+            self.assertEqual({(q["outcome"], q["reason"], q["job_id"]) for q in siblings}, {("NOT_COVERED", "corner absent from an otherwise returned report", "klt-sim-1")})
+            self.assertEqual({(q["outcome"], q["reason"], q["job_id"]) for q in rest if q["job"] != job["job"]}, {("NOT_COVERED", rb.sim_common.NOT_SUBMITTED, None)})
+            written = corners_dir / job["job"]
+            self.assertEqual(sorted(x.name for x in written.iterdir()), ["tt_27c_3.30v.log", "tt_27c_3.30v.trace.csv.gz"])
+            self.assertTrue((written / "tt_27c_3.30v.log").read_text().startswith(
+                f"# point: brownout-top {job['job']} tt_27c_3.30v\n# process=tt temp=27C start_supply=3.30V vlow=1.2 hold=0.0001s fall=50000V/s recovery=100000V/s tstop="))
+            with gzip.open(written / "tt_27c_3.30v.trace.csv.gz", "rt") as fh:
+                self.assertEqual(len(fh.read().splitlines()), p["stored_trace"]["rows"] + 1)
+            self.assertFalse((corners_dir / r["tag"]).exists())  # a split request writes under its jobs' names only
+
+    def test_without_a_declared_split_the_request_directory_is_walked_in_place(self):
+        man = json.loads(json.dumps(MAN))
+        del man["tightened_rerun"]["job_split"]
+        with tempfile.TemporaryDirectory() as td:
+            run_dir, corners_dir = Path(td), Path(td) / "corners"
+            r = rb.plan_requests(man)[0]
+            self.assertEqual([j["job"] for j in rb.plan_jobs(man, r)], [None])
+            d = run_dir / r["tag"]
+            d.mkdir()
+            log = d / "ng.log"
+            log.write_text("Using KLU as Direct Linear Solver\nngspice-46 done\n")
+            (d / "report.json").write_text(json.dumps({
+                "status": "ok", "environment": {"remote": {"job_id": "klt-sim-0", "state": "done", "elapsed_seconds": 1.0}},
+                "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": 27, "status": "error", "runtime_s": 1.0,
+                             "artifacts": {"log": str(log)}, "diagnostics": [], "measurements": []}]}))
+            res = rb.analyze_request(r, run_dir, man, corners_dir, write=False)
+            self.assertNotIn("jobs", res["info"])  # the request's own provenance: the layout of every record before the split
+            self.assertEqual(res["info"]["job_id"], "klt-sim-0")
+            got = {p["id"]: p for p in res["points"]}
+            self.assertEqual((len(got), got["tt_27c_3.30v"]["job"], got["tt_27c_3.30v"]["job_id"]), (45, None, "klt-sim-0"))
+            self.assertEqual(got["tt_27c_3.30v"]["netlist_klu_announced"], True)
+            rest = [q for q in res["points"] if q["id"] != "tt_27c_3.30v"]
+            self.assertEqual({(q["outcome"], q["reason"], q["job_id"]) for q in rest}, {("NOT_COVERED", "corner absent from an otherwise returned report", "klt-sim-0")})
 
     def test_record_id_collision_refuses_overwrite(self):
         fixed = _dt.datetime(2030, 1, 2, 3, 4, 5, tzinfo=_dt.timezone.utc)
@@ -497,7 +580,7 @@ class TightenedRerunRunner(unittest.TestCase):
                 rb.selected_rerun_tags(man)
 
     def _run(self, td, man, argv):
-        with mock.patch.object(rb, "BUILD", Path(td)), mock.patch.object(rb.sim_common, "load_manifest", return_value=man), \
+        with mock.patch.object(rb, "BUILD", Path(td)), mock.patch.object(rb, "HERE", Path(td) / "here"), mock.patch.object(rb.sim_common, "load_manifest", return_value=man), \
                 mock.patch.object(rb, "source_state", return_value=self.GI), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"), \
                 mock.patch.object(rb, "tb_netlist_head", side_effect=AssertionError("must refuse before netlisting")):
             return rb.main(argv)
@@ -560,7 +643,12 @@ class TightenedRerunRunner(unittest.TestCase):
             build, here = td / "build", td / "here"
             (build / "run1").mkdir(parents=True)
             here.mkdir()
-            (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "solver_variant": "reltol2e-4-klu", "source": {"dirty": False, "sha_full": "c" * 40}}))
+            split = rb.job_split_of(MAN)
+            (build / "run1" / "run.json").write_text(json.dumps(
+                {"klt_client": "test", "solver_variant": "reltol2e-4-klu", "source": {"dirty": False, "sha_full": "c" * 40},
+                 "job_split": {"groups_per_job": 1, "pilot_groups": split["pilot_groups"]},
+                 "retries": [{"at_utc": "2030-01-02T00:00:00Z", "source": {"sha_full": "d" * 40, "dirty": False, "pushed_to_remote": True}, "submitted_tags": ["control"], "submitted_jobs": ["control__ss_27c-125c"],
+                              "job_split": {"groups_per_job": 3, "pilot_groups": split["pilot_groups"]}, "deferred_over_limit": []}]}))
             (build / "run1" / "cost-projection-20300101-000000.json").write_text(json.dumps(
                 {"at_utc": "2030-01-01T00:00:00Z", "limit_s": 3600, "worst_ratio": 2.0, "n_over_limit": 0,
                  "pilots": [{"tag": "control", "job_id": "klt-sim-x", "default_elapsed_s": 450, "tightened_elapsed_s": 900, "elapsed_ratio": 2.0, "corner_sum_ratio": 1.9}],
@@ -577,11 +665,37 @@ class TightenedRerunRunner(unittest.TestCase):
             self.assertEqual((cmp["controls"]["n_changed"], cmp["controls"]["n_not_covered"]), (0, 272))  # uncovered is not "changed"
             self.assertEqual(cmp["targets"]["transitions"], {"NOT_COVERED": 673})
             self.assertEqual(len(cmp["accounting"]["requests_without_job"]), 21)
+            # the declared split: every job of every request is listed, none reached the fleet
+            n_jobs = sum(len(rb.plan_jobs(MAN, r)) for r in rb.plan_requests(MAN))
+            self.assertEqual((rec["matrix"]["n_jobs_declared"], rec["matrix"]["n_jobs_with_fleet_job"]), (n_jobs, 0))
+            a = cmp["accounting"]
+            self.assertEqual((a["jobs_declared"], a["jobs_with_fleet_job"], len(a["jobs_without_job"])), (n_jobs, 0, n_jobs))
+            self.assertEqual(a["jobs_without_job"][0], "cube_v2_h1em05_f2000_r10000/" + rb.plan_jobs(MAN, rb.plan_requests(MAN)[0])[0]["job"])
+            self.assertEqual(a["points_lacking_usable_result"], 945)
+            self.assertEqual(sum(len(q["tightened_jobs"]) for q in cmp["requests"]), n_jobs)
+            self.assertTrue(all(r["tightened_job_id"] is None for r in cmp["rows"]))
             self.assertEqual(rec["companion_of"], "20261010-222529-41bde9f")
             self.assertEqual(rec["solver_variant"]["options_extra"], ["reltol=2e-4", "klu"])
             md = next((here / "records").glob("*.md")).read_text()
             self.assertIn("Companion of", md)
             self.assertIn("Pilot runtime projection", md)
+            self.assertIn("3 starting supplies per group", md)
+            self.assertIn("Per-job fleet submissions", md)
+            self.assertIn("Tightened fleet jobs (the declared split", md)
+            # a run re-declared between its pilot batch and its remainder says both values, never just the first
+            self.assertIn("declared jobs of at most 1 in the first submit batch and 3 in the later one(s) (process, temperature) group(s)", md)
+            self.assertIn("Later submit batches into this run", md)
+            self.assertIn("at 3 group(s) per job", md)
+            self.assertEqual(rb.groups_per_job_text({"matrix": {"job_split": {"groups_per_job": 3}}, "run_meta": {"retries": [{"job_split": {"groups_per_job": 3}}]}}), "3")
+            self.assertEqual(rb.groups_per_job_text({"matrix": {"job_split": {"groups_per_job": 3}}, "run_meta": {}}), "3")
+            self.assertEqual(rb.groups_per_job_text({"matrix": {"job_split": {"groups_per_job": 1}}, "run_meta": {"retries": [{}, {"job_split": {"groups_per_job": 3}}, {"job_split": {"groups_per_job": 2}}]}}),
+                             "1 in the first submit batch and 2/3 in the later one(s)")
+            # the declared waveform cap is in the record, with the pilot jobs' own (default) cap in the per-job table
+            self.assertEqual(rec["waveform_cap"]["bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
+            self.assertIn("- **Waveform artifact cap**: `options.waveform_max_bytes` = 4 GiB (4294967296 B)", md)
+            self.assertIn("| wave cap | netlist = report |", md)
+            self.assertTrue(all(j["waveform_max_bytes"] is None for q in rec["requests"] for j in q.get("jobs") or []))  # no request on disk: klt default, not assumed
+            self.assertEqual(len(list((here / "netlist-snapshots").glob("*/run.json"))), 1)
             self.assertTrue(list((here / "netlist-snapshots").glob("*/cost-projection-*.json")))
 
     @unittest.skipUnless(TightenedRerunDeclared.SRC.is_file(), "source record not on disk")
@@ -590,6 +704,1405 @@ class TightenedRerunRunner(unittest.TestCase):
         got = subprocess.run(["git", "-C", str(rb.REPO_ROOT), "diff", "--quiet", "origin/main", "--",
                               "sim/brownout-top/records/20261010-222529-41bde9f.json", "sim/brownout-top/records/20261010-222529-41bde9f.md"], check=False)
         self.assertIn(got.returncode, (0, 128))  # 128 = no origin/main ref in this checkout (not a diff)
+
+
+class JobSplit(unittest.TestCase):
+    """The declared fleet-job split (issue #153, operator ruling 2026-12-06: fewer points per job, same tolerance)."""
+
+    GI = {"sha": "abc1234", "sha_full": "c" * 40, "branch": "t", "dirty": False, "pushed_to_remote": True, "remote_branches": []}
+
+    @staticmethod
+    def _man(**js):
+        man = json.loads(json.dumps(MAN))
+        man["tightened_rerun"]["job_split"].update(js)
+        return man
+
+    def test_declaration_records_the_ruling_and_keeps_the_tolerance(self):
+        rr, js = MAN["tightened_rerun"], MAN["tightened_rerun"]["job_split"]
+        self.assertIn("2026-12-06", js["decision"])
+        self.assertIn("option a", js["decision"])
+        self.assertEqual(js["groups_per_job"], 3)  # re-declared from the pilot stage's 1 per sizing_rule, once the pilots had been measured
+        self.assertIn("sizing_rule", js["groups_per_job_note"])
+        self.assertEqual((rr["variant"], rr["job_limit_s"]), ("reltol2e-4-klu", 3600))
+        self.assertEqual(MAN["solver_variants"]["reltol2e-4-klu"]["options_extra"], ["reltol=2e-4", "klu"])
+        self.assertIn("UNCHANGED", rr["physicality_bounds"])
+        self.assertEqual({g["tag"] for g in js["pilot_groups"]}, {"control", "cube_v1.2_h0.0001_f50000_r10000", "recovery_v1.2_h0.0001_f2000_r100000"})
+
+    def test_jobs_partition_every_request_exactly_once(self):
+        n = MAN["tightened_rerun"]["job_split"]["groups_per_job"]
+        for r in rb.plan_requests(MAN):
+            jobs = rb.plan_jobs(MAN, r)
+            flat = [c for j in jobs for c in j["corners"]]
+            self.assertEqual(sorted(flat), sorted(rb.corners_of(MAN)))
+            self.assertEqual(len(flat), 45)
+            self.assertEqual(len({j["job"] for j in jobs}), len(jobs))
+            pilots_here = {g["process"] for g in MAN["tightened_rerun"]["job_split"]["pilot_groups"] if g["tag"] == r["tag"]}
+            n_t = len(MAN["corners"]["temperature_c"])
+            self.assertEqual(len(jobs), sum(1 * (p in pilots_here) + -(-(n_t - (p in pilots_here)) // n) for p in MAN["corners"]["process"]))
+            for j in jobs:
+                self.assertEqual(len({c[0] for c in j["corners"]}), 1)  # one process corner: exactly a klt corner matrix
+                self.assertEqual(sorted({c[2] for c in j["corners"]}), sorted(MAN["corners"]["supply_v"]))  # every starting supply
+                self.assertEqual(len(j["corners"]), 3 * len(j["temperatures_c"]))
+                self.assertTrue(j["job"].startswith(r["tag"] + "__"))
+                self.assertEqual(len(j["temperatures_c"]), 1 if j["pilot"] else n if j["process"] not in pilots_here else n_t - 1)
+        pilots = [j for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r) if j["pilot"]]
+        self.assertEqual({(j["tag"], j["process"], j["temperatures_c"][0]) for j in pilots},
+                         {("control", "tt", -40), ("cube_v1.2_h0.0001_f50000_r10000", "tt", 27), ("recovery_v1.2_h0.0001_f2000_r100000", "tt", -40)})
+
+    def test_repacking_keeps_pilot_jobs_and_covers_the_rest(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        one, three = rb.plan_jobs(MAN, r), rb.plan_jobs(self._man(groups_per_job=3), r)
+        self.assertEqual([j for j in one if j["pilot"]], [j for j in three if j["pilot"]])
+        self.assertEqual([len(j["temperatures_c"]) for j in three if not j["pilot"]], [2, 3, 3, 3, 3])  # tt/-40 C is the pilot group
+        self.assertEqual(sorted(c for j in three for c in j["corners"]), sorted(rb.corners_of(MAN)))
+        self.assertEqual(len(three), 6)
+
+    def test_no_declared_split_is_one_job_per_request(self):
+        man = self._man()
+        del man["tightened_rerun"]["job_split"]
+        r = rb.plan_requests(man)[0]
+        jobs = rb.plan_jobs(man, r)
+        self.assertEqual(len(jobs), 1)
+        self.assertIsNone(jobs[0]["job"])
+        self.assertEqual(rb.job_dir(Path("/x"), r, jobs[0]), Path("/x") / r["tag"])
+        self.assertEqual(rb.build_job_request(jobs[0], r, man, "batch"), rb.build_request(r, man, "batch"))
+
+    def test_bad_split_refuses(self):
+        for bad in ({"groups_per_job": 0}, {"groups_per_job": 4}, {"groups_per_job": 1.5}, {"groups_per_job": True}):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                rb.plan_jobs(self._man(**bad), rb.plan_requests(MAN)[0])
+        for bad in ({"tag": "control", "process": "xx", "temperature_c": 27}, {"tag": "nope", "process": "tt", "temperature_c": 27},
+                    {"tag": "control", "process": "tt", "temperature_c": 4}):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                rb.plan_jobs(self._man(pilot_groups=[bad]), rb.plan_requests(MAN)[0])
+
+    def test_job_request_changes_only_the_corner_matrix(self):
+        r = rb.plan_requests(MAN)[0]
+        whole = rb.build_request(r, MAN, "batch", 600)
+        for j in rb.plan_jobs(MAN, r):
+            q = rb.build_job_request(j, r, MAN, "batch", 600)
+            self.assertEqual(q["corners"], {"process": [j["process"]], "supply_v": {"vset": MAN["corners"]["supply_v"]}, "temperature_c": j["temperatures_c"]})
+            self.assertEqual({k: v for k, v in q.items() if k != "corners"}, {k: v for k, v in whole.items() if k != "corners"})
+            self.assertEqual((q["options"]["timeout_s"], q["batch"]["capacity_wait_s"]), (7200, 600))
+            # the declared cap adds exactly one options key, nothing else
+            capped = rb.build_job_request(j, r, MAN, "batch", 600, waveform_max_bytes=MAN["tightened_rerun"]["waveform_cap"]["bytes"])
+            self.assertEqual(capped["corners"], q["corners"])
+            self.assertEqual(capped["options"], {**whole["options"], "waveform_max_bytes": MAN["tightened_rerun"]["waveform_cap"]["bytes"]})
+            self.assertEqual({k: v for k, v in capped.items() if k not in ("corners", "options")}, {k: v for k, v in whole.items() if k not in ("corners", "options")})
+            self.assertEqual(list(capped["options"]), list(whole["options"]) + ["waveform_max_bytes"])  # key order is recorded evidence
+        head = "* head\n.options method=gear trtol=50\n"
+        deck = rb.build_netlist(head, r, MAN, "reltol2e-4-klu")
+        self.assertIn(".options method=gear trtol=50 reltol=2e-4 klu", deck)
+
+    def test_waveform_cap_is_declared_and_carried_only_by_the_rerun_variant(self):
+        wc = MAN["tightened_rerun"]["waveform_cap"]
+        self.assertEqual((wc["bytes"], wc["bytes"] > 1444725193), (4 * 1024 ** 3, True))  # above the pilot rawfile that motivated it
+        for need in ("status", "decision", "evidence", "why_this_value", "what_it_does_not_change", "pilot_jobs"):
+            self.assertTrue(wc[need], need)
+        self.assertIn("klt-sim-842feeea6ef0", wc["evidence"])
+        self.assertIn("before the remainder is submitted", wc["status"])
+        # the deck is untouched by the cap: only the request's options differ
+        self.assertNotIn("waveform_max_bytes", rb.build_request(rb.plan_requests(MAN)[0], MAN, "batch").get("options", {}))
+        self.assertEqual(rb.waveform_cap_of(MAN, "reltol2e-4-klu"), wc["bytes"])
+        for other in (None, "default", "reltol2e-4"):
+            self.assertIsNone(rb.waveform_cap_of(MAN, other))
+        no_cap = self._man()
+        del no_cap["tightened_rerun"]["waveform_cap"]
+        self.assertIsNone(rb.waveform_cap_of(no_cap, "reltol2e-4-klu"))
+        for bad in (0, -1, 1.5, True, "4294967296"):
+            broken = self._man()
+            broken["tightened_rerun"]["waveform_cap"] = dict(wc, bytes=bad)
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                rb.waveform_cap_of(broken, "reltol2e-4-klu")
+
+    def test_submit_one_carries_the_declared_cap_for_the_rerun_variant_only(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        j = next(x for x in rb.plan_jobs(MAN, r) if x["pilot"])
+        seen = {}
+
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+            seen.update(request=request, netlist=netlist)
+            return {"exit": 0, "status": "submitted", "job_id": "klt-sim-x"}
+        head = "* head\n.options method=gear trtol=50\n"
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(rb.sim_common, "submit_prepared", side_effect=fake_submit):
+            rb.submit_one(r, j, head, MAN, Path(td), 600, "reltol2e-4-klu", True)
+            self.assertEqual(seen["request"]["options"]["waveform_max_bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
+            self.assertIn("reltol=2e-4 klu", seen["netlist"])
+            self.assertNotIn("waveform_max_bytes", seen["netlist"])
+            rb.submit_one(r, j, head, MAN, Path(td), 600, "default", True)
+            self.assertNotIn("waveform_max_bytes", seen["request"]["options"])
+            self.assertNotIn("reltol=2e-4", seen["netlist"])
+
+    def _run(self, td, argv, reports=None):
+        """cmd_run with the fleet replaced by a recorder; ``reports`` maps job label -> report klt would have written."""
+        calls = []
+
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+            jid = "klt-sim-" + hashlib.sha1(done.encode()).hexdigest()[:12]
+            calls.append({"label": done, "netlist": netlist, "request": request, "dir": d, "submit_only": submit_only})
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "netlist.spice").write_text(netlist)  # as submit_prepared writes them before klt runs
+            (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+            if submit_only:
+                (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": jid, "unit_count": len(request["corners"]["temperature_c"]) * len(request["corners"]["supply_v"]["vset"])}))
+                return {"exit": 0, "status": "submitted", "job_id": jid}
+            if reports and done in reports:
+                (d / "report.json").write_text(json.dumps(reports[done]))
+            return {"exit": 0, "status": "pass"}
+        with mock.patch.object(rb, "BUILD", Path(td)), mock.patch.object(rb, "HERE", Path(td) / "here"), mock.patch.object(rb, "source_state", return_value=self.GI), \
+                mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None), mock.patch.object(rb.cr, "resolve_pdk"), \
+                mock.patch.object(rb.cr, "load_pin"), mock.patch.object(rb, "tb_netlist_head", return_value="* head\n.options method=gear trtol=50\n"), mock.patch.object(rb, "deck_drift", return_value=[]), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), \
+                mock.patch.object(rb.sim_common, "submit_prepared", side_effect=fake_submit):
+            rb.main(argv)
+        return calls
+
+    PILOT = {"cube_v2_h1em05_f2000_r10000": 0}
+    USABLE = {"status": "pass", "environment": {"remote": {"job_id": "klt-sim-p", "state": "done", "elapsed_seconds": 900}}, "corners": []}
+
+    def test_pilot_run_submits_only_pilot_jobs_with_the_request_deck(self):
+        man = MAN
+        pilots = [j for r in rb.plan_requests(man) for j in rb.plan_jobs(man, r) if j["pilot"]]
+        with tempfile.TemporaryDirectory() as td:
+            calls = self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--wait-for-capacity", "600"], reports={j["job"]: self.USABLE for j in pilots})
+            self.assertEqual({c["label"] for c in calls}, {j["job"] for j in pilots})
+            self.assertEqual(len(calls), 3)
+            for c, j in zip(sorted(calls, key=lambda c: c["label"]), sorted(pilots, key=lambda j: j["job"])):
+                self.assertEqual(c["dir"], Path(td) / "r1" / j["tag"] / j["job"])
+                self.assertEqual(len(c["request"]["corners"]["temperature_c"]), 1)
+                self.assertEqual(len(j["corners"]), 3)
+                self.assertIn(f"request {j['tag']} (", c["netlist"])  # the request's own deck, variant applied
+                self.assertIn("reltol=2e-4 klu", c["netlist"])
+                self.assertEqual(c["request"]["batch"]["capacity_wait_s"], 600)
+                self.assertEqual(c["request"]["options"]["waveform_max_bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])  # the declared cap rides every rerun job
+            meta = json.loads((Path(td) / "r1" / "run.json").read_text())
+            self.assertEqual(meta["solver_variant"], "reltol2e-4-klu")
+            self.assertEqual(meta["job_split"]["groups_per_job"], MAN["tightened_rerun"]["job_split"]["groups_per_job"])
+            self.assertEqual(meta["submitted_jobs"], [j["job"] for j in pilots])
+            self.assertEqual(sorted(meta["submitted_tags"]), sorted({j["tag"] for j in pilots}))
+            self.assertEqual(meta["deferred_over_limit"], [])
+
+    def test_remainder_needs_a_projection_and_defers_over_limit_jobs(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            pilot_jobs = [j["job"] for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r) if j["pilot"]]
+            self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot"], reports={j: self.USABLE for j in pilot_jobs})
+            run = ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"]
+            with self.assertRaises(SystemExit) as cm:
+                self._run(td, run)
+            self.assertIn("cost projection", str(cm.exception))
+            # a projection with one job over the limit: that job is deferred, every other job is submitted once
+            all_jobs = [j for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r)]
+            over = next(j["job"] for j in all_jobs if not j["pilot"])
+            n_sub = len(all_jobs) - len(pilot_jobs) - 1
+            (td / "r1" / "cost-projection-20300101-000000.json").write_text(json.dumps(
+                {"scope": "jobs", "limit_s": 3600, "projection": [{"job": over, "over_limit": True}, {"job": "control__tt_-40c", "over_limit": False}]}))
+            calls = self._run(td, run)
+            labels = [c["label"] for c in calls]
+            self.assertEqual(len(labels), n_sub)  # every declared job - the pilot jobs (usable reports) - 1 deferred
+            self.assertEqual(len(set(labels)), n_sub)
+            self.assertNotIn(over, labels)
+            self.assertFalse({j for j in pilot_jobs} & set(labels))
+            meta = json.loads((td / "r1" / "run.json").read_text())
+            self.assertEqual(meta["retries"][0]["deferred_over_limit"], [over])
+            self.assertEqual(len(meta["retries"][0]["submitted_jobs"]), n_sub)
+            self.assertEqual(meta["job_split"]["pilot_groups"], MAN["tightened_rerun"]["job_split"]["pilot_groups"])
+            # --allow-over-limit submits the deferred job; --only-job selects exactly one declared job
+            calls = self._run(td, run + ["--allow-over-limit", "--only-job", over], reports={over: self.USABLE})
+            self.assertEqual([c["label"] for c in calls], [over])
+            # nothing left without a usable report -> no submit at all
+            calls = self._run(td, run + ["--allow-over-limit", "--only-job", over])
+            self.assertEqual(calls, [])
+            with self.assertRaises(SystemExit):
+                self._run(td, run + ["--only-job", "no-such-job"])
+
+    def test_pilot_flags_need_a_declared_split(self):
+        man = self._man()
+        del man["tightened_rerun"]["job_split"]
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(rb.sim_common, "load_manifest", return_value=man), self.assertRaises(SystemExit):
+                self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot"])
+            self.assertFalse((Path(td) / "r1").exists())
+
+    def test_submit_only_launches_and_collect_attaches_without_relaunching(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            pilots = sorted(j["job"] for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r) if j["pilot"])
+            calls = self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+            self.assertEqual(sorted(c["label"] for c in calls), pilots)
+            self.assertTrue(all(c["submit_only"] for c in calls))
+            self.assertTrue(all((c["dir"] / "job.json").is_file() and not (c["dir"] / "report.json").exists() for c in calls))
+            meta = json.loads((td / "r1" / "run.json").read_text())
+            self.assertEqual(meta["submit_mode"], "submit-only")
+            ids = {r["job"]: r["job_id"] for r in meta["submit_results"]}
+            self.assertEqual((sorted(ids), all(ids.values())), (pilots, True))
+            self.assertEqual(rb.read_pilot_jobs(MAN, td / "r1"), {})  # a receipt is not a report: nothing is gradeable until collected
+            with self.assertRaises(SystemExit) as cm:  # a retry before collecting would launch the same jobs twice
+                self._run(td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
+            self.assertIn("collect --run-id r1", str(cm.exception))
+            refused = td / "r1" / "control" / "control__zz_27c"  # a launch the fleet refused: a receipt without a job id
+            refused.mkdir(parents=True)
+            (refused / "job.json").write_text(json.dumps({"status": "error", "error": {"code": "batch_no_capacity"}}))
+            argv = []
+
+            real_attach = rb.sim_common.attach_submitted
+
+            def spy_attach(d, job_id):  # the real attach_submitted (archiving included); only klt itself is faked
+                argv.append((d, job_id))
+                return real_attach(d, job_id)
+
+            def fake_klt(cmd, capture_output, text, timeout):
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(self.USABLE), "")
+            with mock.patch.object(rb, "BUILD", td), mock.patch.object(rb, "HERE", td / "here"), mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach) as att, \
+                    mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_klt), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(rb.main(["collect", "--run-id", "r1"]), 0)
+                self.assertEqual(sorted(a[1] for a in argv), sorted(ids.values()))
+                self.assertEqual(sorted(a[0] for a in argv), sorted(c["dir"] for c in calls))
+                self.assertIn("control__zz_27c: its launch receipt names no job id", out.getvalue())
+                self.assertEqual(len(rb.read_pilot_jobs(MAN, td / "r1")), 3)  # collected: the pilot reports are where `cost` reads them
+                out.seek(0)
+                out.truncate(0)
+                rb.main(["collect", "--run-id", "r1"])
+                self.assertEqual(att.call_count, 3)
+                self.assertIn("nothing to collect", out.getvalue())
+                rb.main(["collect", "--run-id", "r1", "--reattach"])
+                self.assertEqual(att.call_count, 6)
+                self.assertTrue(all((c["dir"] / "job.json").is_file() for c in calls))  # the receipt survives attach: re-collect stays reachable
+            meta = json.loads((td / "r1" / "run.json").read_text())
+            self.assertEqual([sorted(r["job_id"] for r in c["results"]) for c in meta["collects"]], [sorted(ids.values()), sorted(ids.values())])
+            (td / "r2").mkdir()
+            (td / "r2" / "run.json").write_text(json.dumps({"run_id": "r2", "submit_mode": "blocking"}))
+            with mock.patch.object(rb, "BUILD", td), self.assertRaises(SystemExit):
+                rb.main(["collect", "--run-id", "r2"])  # a blocking run has nothing to attach to
+
+    def test_submit_only_and_attach_are_klts_asynchronous_forms(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "job"
+            cmds = []
+
+            def fake_run(cmd, capture_output, text, timeout):
+                cmds.append(cmd)
+                out = json.dumps({"status": "submitted", "job_id": "klt-sim-abc", "unit_count": 3}) if "--submit-only" in cmd else json.dumps({"status": "pass", "corners": []})
+                return subprocess.CompletedProcess(cmd, 0, out, "")
+            with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_run):
+                res = rb.sim_common.submit_prepared(d, "* head\n", {"backend": "batch"}, "pilot: launch", "pilot", submit_only=True)
+                self.assertEqual(res, {"exit": 0, "status": "submitted", "job_id": "klt-sim-abc"})
+                self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-abc")
+                self.assertFalse((d / "report.json").exists())
+                self.assertEqual((cmds[0][2], cmds[0][-1]), (str(d / "request.json"), "--submit-only"))
+                self.assertNotIn("--attach", cmds[0])
+                res = rb.sim_common.attach_submitted(d, "klt-sim-abc")
+                self.assertEqual(res, {"job_id": "klt-sim-abc", "exit": 0, "status": "pass"})
+            self.assertEqual((cmds[1][2], cmds[1][cmds[1].index("--attach") + 1], cmds[1][cmds[1].index("-o") + 1]), (str(d / "request.json"), "klt-sim-abc", str(d / "out")))
+            self.assertNotIn("--submit-only", cmds[1])
+            self.assertEqual(json.loads((d / "report.json").read_text())["status"], "pass")
+            refused = subprocess.CompletedProcess([], 1, json.dumps({"status": "error", "error": {"code": "batch_no_capacity"}}), "fleet full")
+            with mock.patch.object(rb.sim_common.subprocess, "run", return_value=refused):
+                res = rb.sim_common.submit_prepared(d, "* head\n", {"backend": "batch"}, "pilot: launch", "pilot", submit_only=True)
+            self.assertEqual((res["exit"], res["job_id"], res["status"]), (1, None, "error"))
+            self.assertEqual(json.loads(sorted(d.glob("attempt*/report.json"))[-1].read_text())["status"], "pass")  # the collected report was archived, not overwritten
+            self.assertTrue((d / "job.json").is_file())
+
+    def test_analyze_split_request_joins_jobs_and_keeps_missing_ones(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        jobs = rb.plan_jobs(MAN, r)
+        pilot, second, third = jobs[0], next(j for j in jobs if not j["pilot"]), [j for j in jobs if not j["pilot"]][1]
+        self.assertTrue(pilot["pilot"])
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            d = rb.job_dir(run_dir, r, pilot)
+            d.mkdir(parents=True)
+            (d / "report.json").write_text(json.dumps({
+                "status": "pass", "environment": {"remote": {"job_id": "klt-sim-p1", "state": "done", "elapsed_seconds": 900.0}}, "corner_count": 3,
+                "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "error", "runtime_s": 870.0, "artifacts": {}, "diagnostics": [], "measurements": []}
+                            for v in (2.97, 3.3, 3.63)]}))
+            d2 = rb.job_dir(run_dir, r, second)
+            d2.mkdir(parents=True)
+            cap = MAN["tightened_rerun"]["waveform_cap"]["bytes"]
+            (d / "request.json").write_text(json.dumps({"options": {"timeout_s": 7200, "waveform_max_bytes": cap}}))  # the pilot's own request names its cap
+            (d2 / "attempt1").mkdir()
+            (d2 / "attempt1" / "report.json").write_text(json.dumps({"status": "error", "error": {"message": "batch_no_capacity"}}))
+            (d2 / "report.json").write_text(json.dumps({"status": "error", "error": {"message": "batch_no_capacity: fleet full"}}))
+            res = rb.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)
+            pts = res["points"]
+            self.assertEqual(len(pts), 45)
+            self.assertEqual(len({p["id"] for p in pts}), 45)
+            self.assertEqual([p["id"] for p in pts], [rb.corner_id(*c) for c in rb.corners_of(MAN)])
+            got = {p["id"]: p for p in pts}
+            for _, t, v in pilot["corners"]:
+                p = got[rb.corner_id("tt", t, v)]
+                self.assertEqual((p["outcome"], p["job"], p["job_id"]), ("ERROR", pilot["job"], "klt-sim-p1"))
+                self.assertEqual(p["runtime_s"], 870.0)
+            for c in second["corners"]:
+                p = got[rb.corner_id(*c)]
+                self.assertEqual((p["outcome"], p["job"], p["job_id"]), ("NOT_COVERED", second["job"], None))
+                self.assertIn("fleet full", p["reason"])
+            self.assertTrue(all(got[rb.corner_id(*c)]["reason"] == rb.sim_common.NOT_SUBMITTED for c in third["corners"]))
+            info = res["info"]
+            self.assertEqual(len(info["jobs"]), len(jobs))
+            self.assertEqual((info["job_id"], info["elapsed_seconds"], info["state"]), (["klt-sim-p1"], 900.0, "done"))
+            self.assertEqual(info["outcome"], f"1/{len(jobs)} job(s) pass")
+            self.assertEqual(info["jobs"][1]["failed_earlier_attempts"], ["batch_no_capacity"])
+            # each job row names the cap its own request carried: the pilot's declared one, None where no request is on disk
+            self.assertEqual([j["waveform_max_bytes"] for j in info["jobs"]], [cap] + [None] * (len(jobs) - 1))
+            self.assertEqual([f["job"] for f in rb.submit_failures([info])], [j["job"] for j in jobs[1:]])
+            summ = rb.summarize(pts)
+            self.assertEqual((summ["total"]["ERROR"], summ["total"]["NOT_COVERED"]), (3, 42))
+
+    def test_analyze_refuses_a_corner_reported_twice_or_by_the_wrong_job(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        jobs = rb.plan_jobs(MAN, r)
+        a, b = jobs[0], next(j for j in jobs if not j["pilot"])
+        corner = lambda p, t, v: {"process": p, "supply_v": {"vset": v}, "temperature_c": t, "status": "error", "artifacts": {}, "diagnostics": [], "measurements": []}  # noqa: E731
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            for j, cs in ((a, a["corners"] + b["corners"][:1]),):
+                d = rb.job_dir(run_dir, r, j)
+                d.mkdir(parents=True)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [corner(*c) for c in cs]}))
+            with self.assertRaises(SystemExit):
+                rb.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)  # a corner outside its own job
+            import shutil
+            shutil.rmtree(rb.job_dir(run_dir, r, a))
+            for j in (a, b):
+                d = rb.job_dir(run_dir, r, j)
+                d.mkdir(parents=True)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "corners": [corner(*c) for c in j["corners"] + [(j["corners"][0])]] * 1}))
+            with self.assertRaises(SystemExit):
+                rb.analyze_request(r, run_dir, MAN, run_dir / "corners", write=False)  # the same corner twice inside one job
+
+    def test_comparison_carries_job_provenance_and_missing_job_accounting(self):
+        src = {"record_id": "s", "requests": [{"tag": "a", "job_id": "klt-sim-old-a", "elapsed_seconds": 100}],
+               "points": [_cpt("a", "p1", "NONPHYSICAL", 10.0, phys=False), _cpt("a", "p2", "PASS", 12.0, phys=True), _cpt("a", "p3", "NONPHYSICAL", 10.0, phys=False)]}
+
+        def pt(cid, outcome, job, job_id, runtime=None, phys=None, reason="fleet refused"):
+            p = _cpt("a", cid, outcome, runtime, phys)
+            p.update(job=job, job_id=job_id)
+            if outcome == "NOT_COVERED":
+                p["reason"] = reason
+            return p
+        rerun = [pt("p1", "PASS", "a__tt_-40c", "klt-sim-1", 20.0, phys=True), pt("p2", "FAIL", "a__tt_-40c", "klt-sim-1", 20.0, phys=True, ),
+                 pt("p3", "NOT_COVERED", "a__ss_27c", None, reason="NOT SUBMITTED / no report")]
+        reqs = [{"tag": "a", "job_id": ["klt-sim-1"], "elapsed_seconds": 900, "outcome": "1/2 job(s) pass", "jobs": [
+            {"job": "a__tt_-40c", "pilot": True, "corners": ["p1", "p2"], "job_id": "klt-sim-1", "state": "done", "elapsed_seconds": 900, "outcome": "pass", "failed_earlier_attempts": ["batch_no_capacity"], "waveform_max_bytes": None},
+            {"job": "a__ss_27c", "pilot": False, "corners": ["p3"], "job_id": None, "state": None, "elapsed_seconds": None, "outcome": "NOT SUBMITTED / no report", "failed_earlier_attempts": [], "waveform_max_bytes": 4 * 1024 ** 3}]}]
+        cmp = rb.build_comparison(src, rerun, reqs, {"key": "reltol2e-4-klu", "options_extra": ["reltol=2e-4", "klu"]}, ["a"])
+        rows = {(x["tag"], x["id"]): x for x in cmp["rows"]}
+        self.assertEqual((rows[("a", "p1")]["tightened_job"], rows[("a", "p1")]["tightened_job_id"]), ("a__tt_-40c", "klt-sim-1"))
+        self.assertEqual(rows[("a", "p3")]["tightened_job_id"], None)  # no fleet job: the point says so
+        self.assertEqual(rows[("a", "p2")]["tightened_outcome"], "FAIL")  # a changed control stays visible with its job
+        self.assertEqual(cmp["controls"]["changed"][0]["tightened_job_id"], "klt-sim-1")
+        a = cmp["accounting"]
+        self.assertEqual((a["jobs_declared"], a["jobs_with_fleet_job"], a["jobs_without_job"]), (2, 1, ["a/a__ss_27c"]))
+        self.assertEqual((a["points_lacking_usable_result"], a["requests_without_job"]), (1, []))
+        q = cmp["requests"][0]
+        self.assertEqual(q["tightened_job_id"], "klt-sim-1")
+        self.assertEqual([(j["job"], j["n_points"], j["not_covered"], len(j["earlier_attempts"])) for j in q["tightened_jobs"]],
+                         [("a__tt_-40c", 2, 0, 1), ("a__ss_27c", 1, 1, 0)])
+        self.assertEqual([j["waveform_max_bytes"] for j in q["tightened_jobs"]], [None, 4 * 1024 ** 3])  # each job keeps the cap it ran under
+        md = "\n".join(rb.render_comparison_md(cmp))
+        self.assertIn("| a__tt_-40c | yes | 2 | klt-sim-1 | done | 900 | pass | klt default | 0 | 0 | 1 |", md)
+        self.assertIn("| 4 GiB | 1 | 0 | 0 |", md)
+        self.assertIn("Tightened fleet jobs (the declared split", md)
+        self.assertIn("| a | a__ss_27c | no | 1 | None |", md)
+        self.assertIn("klt-sim-1", md)
+
+    def test_job_cost_projection_uses_worst_corner_ratio_and_flags_unfittable(self):
+        src = {"requests": [{"tag": "a", "elapsed_seconds": 100.0}, {"tag": "b", "elapsed_seconds": 400.0}],
+               "points": [{"tag": "a", "id": "tt_-40c_2.97v", "runtime_s": 10.0}, {"tag": "a", "id": "tt_-40c_3.30v", "runtime_s": 10.0}, {"tag": "a", "id": "tt_-40c_3.63v", "runtime_s": 10.0},
+                          {"tag": "a", "id": "ss_27c_2.97v", "runtime_s": 10.0}, {"tag": "a", "id": "ss_27c_3.30v", "runtime_s": 10.0}, {"tag": "a", "id": "ss_27c_3.63v", "runtime_s": 10.0},
+                          {"tag": "b", "id": "tt_-40c_2.97v", "runtime_s": 350.0}, {"tag": "b", "id": "tt_-40c_3.30v", "runtime_s": 350.0}, {"tag": "b", "id": "tt_-40c_3.63v", "runtime_s": 350.0}]}
+        src["requests"] = [{"tag": "a", "elapsed_seconds": 10.0}, {"tag": "b", "elapsed_seconds": 400.0}]  # parallelism 60/10 = 6 and 1050/400 = 2.6
+        pilots = {"a/a__tt_-40c": {"tag": "a", "job": "a__tt_-40c", "job_id": "klt-sim-1", "state": "done", "elapsed_seconds": 130.0, "timed_out": False,
+                                   "corners": {"tt_-40c_2.97v": 100.0, "tt_-40c_3.30v": 100.0, "tt_-40c_3.63v": 90.0}},
+                  "b/b__tt_-40c": {"tag": "b", "job": "b__tt_-40c", "job_id": "klt-sim-2", "state": "timeout", "elapsed_seconds": 3605.0, "timed_out": True,
+                                   "corners": {"tt_-40c_2.97v": None, "tt_-40c_3.30v": None, "tt_-40c_3.63v": None}}}
+        jobs = [{"tag": "a", "job": "a__tt_-40c", "pilot": True, "corners": [("tt", -40, 2.97), ("tt", -40, 3.3), ("tt", -40, 3.63)]},
+                {"tag": "a", "job": "a__ss_27c", "pilot": False, "corners": [("ss", 27, 2.97), ("ss", 27, 3.3), ("ss", 27, 3.63)]},
+                {"tag": "b", "job": "b__tt_-40c", "pilot": True, "corners": [("tt", -40, 2.97), ("tt", -40, 3.3), ("tt", -40, 3.63)]},
+                {"tag": "c", "job": "c__tt_-40c", "pilot": False, "corners": [("tt", -40, 2.97), ("tt", -40, 3.3), ("tt", -40, 3.63)]}]
+        res = rb.project_job_cost(src, pilots, jobs, 3600.0)
+        self.assertEqual(res["workers"], 2)  # the SMALLEST whole-job parallelism the source record shows (2.6 -> 2)
+        self.assertEqual(res["worst_measured_ratio"], 10.0)  # 100/10, 100/10, 90/9 -> the largest measured per-corner ratio
+        self.assertTrue(res["lower_bound"])
+        self.assertAlmostEqual(res["lower_bound_ratio"], (3605.0 - 30.0) / 350.0)  # a timed-out pilot: (elapsed - overhead) / its slowest default-deck corner
+        self.assertAlmostEqual(res["ratio"], res["lower_bound_ratio"])  # the lower bound exceeds the measured ratio, so it governs
+        self.assertAlmostEqual(res["overhead_s"], 30.0)  # 130 s elapsed - its longest corner (100 s)
+        p = {x["job"]: x for x in res["projection"]}
+        self.assertAlmostEqual(p["a__ss_27c"]["projected_elapsed_s"], 2 * 10.0 * res["ratio"] + 30.0)  # 3 corners on 2 runners, + overhead
+        self.assertFalse(p["a__ss_27c"]["over_limit"])
+        self.assertIsNone(p["c__tt_-40c"]["over_limit"])  # no default-deck runtime in the source: counted, not hidden
+        self.assertTrue(p["b__tt_-40c"]["corner_over_limit"])  # one corner alone outruns the limit: no split can fit it
+        self.assertTrue(p["b__tt_-40c"]["over_limit"])
+        self.assertEqual((res["n_unprojected"], res["n_corner_over_limit"], res["points_no_split_can_fit"]), (1, 1, 3))
+        done_only = rb.project_job_cost(src, {"a/a__tt_-40c": pilots["a/a__tt_-40c"]}, jobs, 3600.0)
+        self.assertFalse(done_only["lower_bound"])
+        self.assertEqual(done_only["ratio"], 10.0)
+        none = rb.project_job_cost(src, {}, jobs, 3600.0)  # nothing measured: nothing projected, nothing hidden
+        self.assertIsNone(none["ratio"])
+        self.assertEqual(none["n_unprojected"], 4)
+
+    def test_read_pilot_jobs_reads_only_declared_pilot_jobs(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td)
+            r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+            jobs = rb.plan_jobs(MAN, r)
+            for j in (jobs[0], next(x for x in jobs if not x["pilot"])):
+                d = rb.job_dir(run_dir, r, j)
+                d.mkdir(parents=True)
+                (d / "report.json").write_text(json.dumps({"status": "pass", "environment": {"remote": {"job_id": "klt-sim-x", "state": "done", "elapsed_seconds": 5.0}},
+                                                           "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": -40, "status": "pass", "runtime_s": 4.0}]}))
+            got = rb.read_pilot_jobs(MAN, run_dir)
+            self.assertEqual(list(got), [f"control/{jobs[0]['job']}"])
+            self.assertEqual(got[f"control/{jobs[0]['job']}"]["corners"], {"tt_-40c_3.30v": 4.0})
+            self.assertFalse(got[f"control/{jobs[0]['job']}"]["timed_out"])
+
+    @unittest.skipUnless(TightenedRerunDeclared.SRC.is_file(), "source record not on disk")
+    def test_every_pilot_group_is_the_slowest_default_deck_group_of_its_request(self):
+        src = json.loads(TightenedRerunDeclared.SRC.read_text())
+        sums: dict = {}
+        for p in src["points"]:
+            sums[(p["tag"], p["process"], p["temperature_c"])] = sums.get((p["tag"], p["process"], p["temperature_c"]), 0.0) + p["runtime_s"]
+        for g in MAN["tightened_rerun"]["job_split"]["pilot_groups"]:
+            groups = {k: v for k, v in sums.items() if k[0] == g["tag"]}
+            self.assertEqual(max(groups, key=groups.get), (g["tag"], g["process"], g["temperature_c"]))
+
+class LaunchLedger(unittest.TestCase):
+    """The launch ledger: every fleet launch's receipt, kept inside the repository (issue #153, the stranded remainder)."""
+
+    GI = JobSplit.GI
+    HEAD = "* head\n.options method=gear trtol=50\n"
+
+    def setUp(self):
+        self.td = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.td, ignore_errors=True)
+        patcher = mock.patch.object(rb, "HERE", self.td / "here")  # the ledger lives under HERE
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _patches(self, **extra):
+        """restore / adopt / collect outside ``JobSplit._run``: the run root, the host PDK lookup and klt redirected."""
+        out = io.StringIO()
+        stack = contextlib.ExitStack()
+        for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),
+                  mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), contextlib.redirect_stdout(out),
+                  *extra.values()]:
+            stack.enter_context(p)
+        return stack, out
+
+    def _main(self, argv, **extra):
+        """``rb.main`` under a fresh patch stack each call (an ExitStack cannot be re-entered)."""
+        stack, out = self._patches(**extra)
+        with stack:
+            rc = rb.main(argv)
+        return rc, out.getvalue()
+
+    def _texts(self, run_dir):
+        """Deck and request text per job directory, plus the parsed receipt (a restored one adds a ``restored_from_ledger`` note)."""
+        return {str(d.relative_to(run_dir)): {"files": {n: (d / n).read_text() for n in ("netlist.spice", "request.json")},
+                                              "receipt": {k: v for k, v in json.loads((d / "job.json").read_text()).items() if k != "restored_from_ledger"}}
+                for d in sorted([*run_dir.glob("*/"), *run_dir.glob("*/*/")]) if (d / "job.json").is_file()}
+
+    def test_submit_only_run_appends_a_launch_event_per_job(self):
+        calls = JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        events = rb.ledger_read("r1")
+        self.assertEqual((self.td / "here" / "launch-ledger" / "r1.jsonl").is_file(), True)
+        self.assertEqual([e["seq"] for e in events], [1, 2, 3])
+        self.assertEqual([e["event"] for e in events], ["launched"] * 3)
+        by_key = {f"{e['tag']}/{e['job']}": e for e in events}
+        for c in calls:
+            e = by_key[str(c["dir"].relative_to(self.td / "r1"))]
+            receipt = json.loads((c["dir"] / "job.json").read_text())
+            self.assertEqual((e["fleet_job_id"], e["receipt"]), (receipt["job_id"], receipt))
+            self.assertEqual((e["netlist_sha256"], e["request_sha256"]), (hashlib.sha256((c["dir"] / "netlist.spice").read_bytes()).hexdigest(),
+                                                                     hashlib.sha256((c["dir"] / "request.json").read_bytes()).hexdigest()))
+            self.assertEqual((e["source"]["sha_full"], e["capacity_wait_s"], e["waveform_max_bytes"]),
+                             (self.GI["sha_full"], 600, MAN["tightened_rerun"]["waveform_cap"]["bytes"]))
+            self.assertEqual((e["submit_mode"], e["refusal"], e["host"] != ""), ("submit-only", None, True))
+        jobs = rb.ledger_jobs("r1")
+        self.assertEqual(sorted(jobs), sorted(str(c["dir"].relative_to(self.td / "r1")) for c in calls))
+        self.assertTrue(all(s["pending"] and s["launches"][0] is s["receipt_event"] for s in jobs.values()))  # launched, not collected
+
+    def test_a_refused_launch_is_a_refused_event_without_a_job_id(self):
+        def fake_submit(d, netlist, request, msg, done, files=None, submit_only=False):
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "error", "error": {"code": "batch_no_capacity", "message": "fleet full"}}))
+            return {"exit": 1, "status": "error", "job_id": None}
+        stack, _ = self._patches(submit=mock.patch.object(rb.sim_common, "submit_prepared", side_effect=fake_submit),
+                                 tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD), state=mock.patch.object(rb, "source_state", return_value=self.GI),
+                                 drift=mock.patch.object(rb, "deck_drift", return_value=[]), store=mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None))
+        with stack:
+            rb.main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only"])
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["refused"] * 3)
+        self.assertTrue(all(e["fleet_job_id"] is None and e["refusal"]["code"] == "batch_no_capacity" and e["klt_exit"] == 1 for e in events))
+        self.assertEqual(events[0]["receipt"]["error"]["message"], "fleet full")  # klt's error envelope: the retry's failed_earlier_attempts
+        jobs = rb.ledger_jobs("r1")
+        self.assertEqual((len(jobs), all(s["fleet_job_id"] is None and not s["pending"] for s in jobs.values())), (3, True))
+
+    def test_restore_rebuilds_a_lost_run_directory_and_the_retry_guard_holds(self):
+        calls = JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        texts = self._texts(self.td / "r1")
+        ids = {k: v["receipt"]["job_id"] for k, v in texts.items()}
+        with self.assertRaises(SystemExit) as cm:  # the receipts are still here: the local guard refuses
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
+        self.assertIn("3 job(s) were launched with --submit-only and are not collected yet (first: control/control__tt_-40c)", str(cm.exception))
+        shutil.rmtree(self.td / "r1")  # the launching host's run directory is gone; only the ledger survives
+        HEAD = mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD)
+        rc, out = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=HEAD)
+        self.assertEqual(rc, 0)
+        self.assertIn("rebuilt 3 job director(y/ies)", out)
+        self.assertIn("3 launched and not collected", out)
+        self.assertIn("nothing launched", out)
+        self.assertEqual(self._texts(self.td / "r1"), texts)  # deck and request byte-identical to what was launched; the same receipt
+        for k in texts:
+            receipt = json.loads((self.td / "r1" / k / "job.json").read_text())
+            self.assertEqual((receipt["job_id"], receipt["restored_from_ledger"]["seq"] in (1, 2, 3)), (ids[k], True))
+        meta = json.loads((self.td / "r1" / "run.json").read_text())
+        self.assertEqual((meta["submit_mode"], meta["solver_variant"], meta["source"]["sha_full"]), ("submit-only", "reltol2e-4-klu", self.GI["sha_full"]))
+        self.assertEqual((meta["job_split"]["groups_per_job"], meta["restored_from_ledger"]["events"], len(meta["restored_from_ledger"]["sha256"])),
+                         (MAN["tightened_rerun"]["job_split"]["groups_per_job"], 3, 64))
+        # a retry of a run whose launched jobs are uncollected refuses, on the ledger's word, before anything is launched
+        submits = []
+        with mock.patch.object(rb.sim_common, "submit_prepared", side_effect=lambda *a, **k: submits.append(a) or {"exit": 0, "status": "pass"}), \
+                self.assertRaises(SystemExit) as cm:
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
+        self.assertIn("a retry would launch them twice", str(cm.exception))
+        self.assertEqual(submits, [])
+        # a deleted receipt does not open a second launch either: the ledger still holds the job
+        (self.td / "r1" / sorted(texts)[0] / "job.json").unlink()
+        with self.assertRaises(SystemExit) as cm:
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
+        self.assertIn("a retry would launch them twice", str(cm.exception))
+        self.assertEqual(self._texts(self.td / "r1"), texts)  # the retry restored the receipt it had just refused to launch beside
+        # collect restores from the ledger itself and attaches; nothing is launched
+        real_attach = rb.sim_common.attach_submitted
+        argv = []
+
+        def spy_attach(d, job_id):
+            argv.append(job_id)
+            return real_attach(d, job_id)
+
+        def fake_klt(cmd, capture_output, text, timeout):
+            if "--job-status" in cmd:  # collect asks the fleet for the job's state before it attaches
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"job_id": cmd[cmd.index("--job-status") + 1], "state": "done", "elapsed_seconds": 139}), "")
+            report = {"status": "pass", "environment": {"remote": {"job_id": cmd[cmd.index("--attach") + 1], "state": "done", "elapsed_seconds": 139.0},
+                                                        "netlist_sha256": hashlib.sha256((Path(cmd[2]).parent / "netlist.spice").read_bytes()).hexdigest()},
+                      "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "pass"} for v in (2.97, 3.3, 3.63)]}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(report), "")
+        shutil.rmtree(self.td / "r1")
+        rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu"],
+                             att=mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach),
+                             klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_klt), tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertIn("restored 3 launched job(s) of run r1 from", out)
+        self.assertIn("corners_match=False", out)  # said at collect time, recorded in the ledger
+        self.assertEqual(sorted(argv), sorted(ids.values()))
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched"] * 3 + ["collected"] * 3)
+        col = [e for e in events if e["event"] == "collected"]
+        self.assertTrue(all(e["state"] == "done" and e["elapsed_seconds"] == 139.0 and e["netlist_matches_report"] is True for e in col))
+        self.assertEqual(sorted(e["corners_match"] for e in col), [False, True, True])  # one fake report names a corner outside its job: said, recorded
+        self.assertTrue(all(not s["pending"] for s in rb.ledger_jobs("r1").values()))
+        summary = rb.ledger_summary("r1")
+        self.assertEqual((summary["events"], summary["event_counts"], summary["pending"], summary["path"]),
+                         (6, {"collected": 3, "launched": 3}, [], str(self.td / "here" / "launch-ledger" / "r1.jsonl")))  # outside the repo here: absolute
+        # collected: the retry no longer refuses on the ledger's word (it stops at the missing projection instead)
+        with mock.patch.object(rb.sim_common, "submit_prepared", side_effect=lambda *a, **k: {"exit": 0, "status": "pass"}), self.assertRaises(SystemExit) as cm:
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
+        self.assertIn("cost projection", str(cm.exception))
+
+    def test_restore_brings_back_the_runs_committed_cost_projections(self):
+        """A run directory rebuilt from the ledger lacks the pilot projection `--retry-failed` requires; the run's own record holds it."""
+        JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only"])
+        here = self.td / "here"
+        (here / "records").mkdir()
+        (here / "records" / "20261207-171525-abc1234.json").write_text(json.dumps({"record_id": "20261207-171525-abc1234", "run_meta": {"run_id": "r1"}}))
+        snap = here / "netlist-snapshots" / "20261207-171525-abc1234"
+        snap.mkdir(parents=True)
+        proj = {"run_id": "r1", "scope": "jobs", "limit_s": 3600, "projection": []}
+        (snap / "cost-projection-20261207-170507.json").write_text(json.dumps(proj))
+        (snap / "cost-projection-20261207-170508.json").write_text(json.dumps({**proj, "run_id": "r0"}))  # misfiled under this run's record: not this run's
+        (snap / "run.json").write_text("{}")  # the snapshot holds more than projections
+        (here / "records" / "20261011-214916-abc1234.json").write_text(json.dumps({"record_id": "20261011-214916-abc1234", "run_meta": {"run_id": "r0"}}))
+        (here / "records" / "damaged.json").write_text("{not json")  # said nothing about: skipped, not fatal
+        other = here / "netlist-snapshots" / "20261011-214916-abc1234"
+        other.mkdir(parents=True)
+        (other / "cost-projection-20261011-214812.json").write_text(json.dumps({**proj, "run_id": "r0"}))
+        HEAD = mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD)
+        rc, out = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=HEAD)
+        self.assertEqual(rc, 0)
+        self.assertIn("restored pilot cost projection cost-projection-20261207-170507.json", out)
+        self.assertEqual([p.name for p in (self.td / "r1").glob("cost-projection-*.json")], ["cost-projection-20261207-170507.json"])
+        self.assertEqual(json.loads((self.td / "r1" / "cost-projection-20261207-170507.json").read_text()), proj)
+        # a projection already in the run directory is never replaced, and nothing is said the second time
+        (self.td / "r1" / "cost-projection-20261207-170507.json").write_text("kept")
+        rc, out = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=HEAD)
+        self.assertEqual((rc, "restored pilot cost projection" in out, (self.td / "r1" / "cost-projection-20261207-170507.json").read_text()), (0, False, "kept"))
+        # the retry that needed it no longer stops at the missing projection: only the pending launches refuse
+        with self.assertRaises(SystemExit) as cm:
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed"])
+        self.assertIn("a retry would launch them twice", str(cm.exception))
+
+    def test_restore_refuses_a_deck_the_manifest_no_longer_reproduces(self):
+        JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only"])
+        p = self.td / "here" / "launch-ledger" / "r1.jsonl"
+        rows = [json.loads(ln) for ln in p.read_text().splitlines()]
+        rows[1]["netlist_sha256"] = "0" * 64
+        p.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+        shutil.rmtree(self.td / "r1")
+        with self._patches(tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))[0], self.assertRaises(SystemExit) as cm:
+            rb.main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        self.assertIn("the manifest regenerates netlist.spice with sha256", str(cm.exception))
+        self.assertEqual(([p for p in (self.td / "r1").rglob("job.json")], (self.td / "r1" / "run.json").is_file()), ([], False))  # every deck is verified before anything is written
+        p.write_text(p.read_text().splitlines()[0] + "\nnot json\n")
+        with self.assertRaises(SystemExit) as cm:
+            rb.ledger_read("r1")
+        self.assertIn("refusing a damaged launch ledger", str(cm.exception))
+        with self.assertRaises(SystemExit):  # a ledger naming a job the manifest does not declare
+            with mock.patch.object(rb, "HERE", self.td / "elsewhere"):
+                p2 = self.td / "elsewhere" / "launch-ledger"
+                p2.mkdir(parents=True)
+                p2.joinpath("r2.jsonl").write_text(json.dumps({"seq": 1, "at_utc": "t", "event": "launched", "tag": "control", "job": "control__zz_27c", "fleet_job_id": "klt-sim-z",
+                                                               "source": {"sha_full": "c" * 40}, "receipt": {"job_id": "klt-sim-z"}}) + "\n")
+                rb.restore_needed("r2", self.td / "r2", MAN, "reltol2e-4-klu")
+        self.assertEqual(rb.restore_needed("r3", self.td / "nope", MAN, "reltol2e-4-klu"), [])  # no ledger: nothing to rebuild
+
+    RECLAIMED = "cube_v1.2_h0.0001_f50000_r10000__tt_27c"
+    RECLAIM_KEY = f"cube_v1.2_h0.0001_f50000_r10000/{RECLAIMED}"
+    RECLAIM_DETAIL = "spot reclamation notice received; job did not complete \u2014 re-run it"
+
+    def _pilots(self):
+        """A pilot submit-only run: the launch receipts (label -> fleet job id) and each job directory."""
+        calls = JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        return {c["label"]: json.loads((c["dir"] / "job.json").read_text())["job_id"] for c in calls}
+
+    @staticmethod
+    def _fleet(status_of):
+        """A fake klt for ``collect``: ``--job-status`` answered by ``status_of(job id)``, ``--attach`` as a job that ran to done."""
+        def fake_klt(cmd, capture_output, text, timeout):
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(status_of(cmd[cmd.index("--job-status") + 1])), "")
+            report = {"status": "pass", "environment": {"remote": {"job_id": cmd[cmd.index("--attach") + 1], "state": "done", "elapsed_seconds": 139.0},
+                                                        "netlist_sha256": hashlib.sha256((Path(cmd[2]).parent / "netlist.spice").read_bytes()).hexdigest()},
+                      "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": -40, "status": "pass"} for v in (2.97, 3.3, 3.63)]}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(report), "")
+        return fake_klt
+
+    @staticmethod
+    def _done(jid):
+        return {"job_id": jid, "state": "done", "elapsed_seconds": 139}
+
+    def _reclaimed(self, age_s, **extra):
+        seen = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(seconds=age_s)
+        return {"state": "interrupted", "terminal": False, "detail": self.RECLAIM_DETAIL, "updated_at": seen.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "elapsed_seconds": 472, "stale": True, "stale_seconds": float(age_s), **extra}
+
+    def _collect(self, status_of, *flags):
+        argv, real_attach = [], rb.sim_common.attach_submitted
+
+        def spy_attach(d, job_id):  # the real attach_submitted; only klt itself is faked
+            argv.append(job_id)
+            return real_attach(d, job_id)
+
+        rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu", *flags],
+                             att=mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach),
+                             klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fleet(status_of)),
+                             tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        return rc, out, argv
+
+    def _retry(self):
+        """``run --retry-failed --submit-only`` with only klt faked: the real ``submit_prepared`` (archiving included), a new job id per launch."""
+        launched = []
+
+        def fake_klt(cmd, capture_output, text, timeout):
+            launched.append(Path(cmd[2]).parent.name)
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"schema_version": 1, "status": "submitted", "job_id": f"klt-sim-new-{len(launched)}"}), "")
+        stack, out = self._patches(klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_klt),
+                                   tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD), state=mock.patch.object(rb, "source_state", return_value=self.GI),
+                                   drift=mock.patch.object(rb, "deck_drift", return_value=[]), store=mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None))
+        with stack:
+            rc = rb.main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        return rc, out.getvalue(), launched
+
+    def test_a_spot_reclaimed_job_is_recorded_from_the_fleet_status_and_submitted_again(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        rc, out, attached = self._collect(lambda jid: self._reclaimed(3600, job_id=jid) if jid == gone else self._done(jid))
+        self.assertEqual(rc, 0)
+        self.assertEqual(sorted(attached), sorted(set(ids.values()) - {gone}))  # no attach: it would only poll out klt's grace to print the same state
+        self.assertIn(f"[reclaimed] {self.RECLAIM_KEY}: fleet job {gone} was reclaimed by Spot 472 s into its run", out)
+        d = self.td / "r1" / self.RECLAIM_KEY
+        # the receipt is archived as the attempt it was, the fleet's status beside it; the job directory is a never-submitted one again
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ["attempt1", "netlist.spice", "request.json"])
+        self.assertEqual(sorted(p.name for p in (d / "attempt1").iterdir()), ["fleet-status.json", "job.json"])
+        status = json.loads((d / "attempt1" / "fleet-status.json").read_text())
+        self.assertEqual((json.loads((d / "attempt1" / "job.json").read_text())["job_id"], status["state"]), (gone, "interrupted"))
+        self.assertEqual(rb.sim_common.attempt_messages(d, self.td / "r1", self.td),
+                         [f"fleet job {gone} interrupted: {self.RECLAIM_DETAIL} (472 s before the reclaim; {status['updated_at']}; no report: klt sim --job-status)"])
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched"] * 3 + ["collected"] * 3)
+        ev = next(e for e in events if e["event"] == "collected" and e["fleet_job_id"] == gone)
+        self.assertEqual((ev["state"], ev["elapsed_seconds"], ev["report_status"], ev["basis"], ev["fleet_status"]["detail"], ev["netlist_sha256"]),
+                         ("interrupted", 472, None, rb.JOB_STATUS_BASIS, self.RECLAIM_DETAIL, hashlib.sha256((d / "netlist.spice").read_bytes()).hexdigest()))
+        self.assertTrue(all(e["basis"] == rb.REPORT_BASIS for e in events if e["event"] == "collected" and e["fleet_job_id"] != gone))
+        jobs = rb.ledger_jobs("r1")
+        self.assertEqual((jobs[self.RECLAIM_KEY]["interrupted"], jobs[self.RECLAIM_KEY]["pending"], jobs[self.RECLAIM_KEY]["fleet_job_id"]),
+                         ({"basis": rb.JOB_STATUS_BASIS, "fleet_job_id": gone}, False, gone))
+        self.assertEqual(rb.ledger_summary("r1")["jobs"][self.RECLAIM_KEY]["interrupted"], jobs[self.RECLAIM_KEY]["interrupted"])
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])  # nothing a retry could launch twice
+        rc, out, submits = self._retry()
+        self.assertEqual((rc, submits), (0, [self.RECLAIMED]))  # the retry submits exactly the reclaimed job, under a new fleet job id
+        self.assertIn("retrying 1 job(s) without a usable report (variant reltol2e-4-klu), capacity_wait_s=600.0; 1 of them Spot-reclaimed on their last launch", out)
+        self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], "klt-sim-new-1")
+        self.assertTrue((d / "attempt1" / "fleet-status.json").is_file())  # the reclaimed attempt stays on record
+        s = rb.ledger_jobs("r1")[self.RECLAIM_KEY]
+        self.assertEqual(([e["fleet_job_id"] for e in s["launches"]], s["interrupted"], s["pending"]), ([gone, "klt-sim-new-1"], None, True))
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [self.RECLAIM_KEY])
+        with self.assertRaises(SystemExit) as cm:
+            self._retry()
+        self.assertIn(f"1 job(s) were launched with --submit-only and are not collected yet (first: {self.RECLAIM_KEY})", str(cm.exception))
+
+    def test_a_fresh_host_restores_nothing_for_a_reclaimed_launch_and_never_resubmits_a_collected_job(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        self._collect(lambda jid: self._reclaimed(3600, job_id=jid) if jid == gone else self._done(jid))
+        shutil.rmtree(self.td / "r1")  # the collecting host's run directory is gone; only the ledger survives
+        rc, out = self._main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"], tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertIn("rebuilt 2 job director(y/ies)", out)  # the two collected jobs' receipts, so `collect` can attach again; the reclaimed launch has nothing to attach to
+        self.assertFalse((self.td / "r1" / self.RECLAIM_KEY).exists())
+        self.assertIn("2 launched and not collected", out)
+        with self.assertRaises(SystemExit) as cm:  # and until they are attached again, the retry guard holds on the ledger's word
+            self._retry()
+        self.assertIn("2 job(s) were launched with --submit-only and are not collected yet", str(cm.exception))
+        rc, out, attached = self._collect(self._done)
+        self.assertEqual(sorted(attached), sorted(set(ids.values()) - {gone}))
+        rc, out, launched = self._retry()  # the two are collected: never launched twice; the reclaimed job is submitted again
+        self.assertEqual((rc, launched), (0, [self.RECLAIMED]))
+        self.assertNotIn("[kept]", out)
+
+    def test_a_job_whose_attach_failed_is_attached_again_never_launched_twice(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        argv, real_attach = [], rb.sim_common.attach_submitted
+
+        def spy_attach(d, job_id):
+            argv.append(job_id)
+            return real_attach(d, job_id)
+
+        def flaky_klt(cmd, capture_output, text, timeout):  # one attach fails: klt prints no report, its envelope goes to stderr
+            if "--attach" in cmd and cmd[cmd.index("--attach") + 1] == gone:
+                return subprocess.CompletedProcess(cmd, 1, "", json.dumps({"error": {"code": "outdir_locked", "message": "owned by another run"}}))
+            return self._fleet(self._done)(cmd, capture_output, text, timeout)
+        rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu"],
+                             att=mock.patch.object(rb.sim_common, "attach_submitted", side_effect=spy_attach),
+                             klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=flaky_klt),
+                             tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(sorted(argv), sorted(ids.values()))
+        ev = next(e for e in rb.ledger_read("r1") if e["event"] == "collected" and e["fleet_job_id"] == gone)
+        self.assertEqual((ev["state"], ev["basis"]), (None, rb.REPORT_BASIS))
+        rc, out, launched = self._retry()  # the job ran on the fleet; a retry attaches again rather than paying for it twice
+        self.assertEqual((rc, launched), (0, []))
+        self.assertIn(f"[kept]   {self.RECLAIM_KEY}: fleet job {gone} was collected before but holds no usable report here; `collect --run-id r1` attaches to it again, a retry would launch it twice", out)
+        rc, out, attached = self._collect(self._done)
+        self.assertEqual(attached, [gone])
+
+    def test_a_freshly_reclaimed_job_is_attached_and_reattach_attaches_regardless(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        rc, out, attached = self._collect(lambda jid: self._reclaimed(60, job_id=jid) if jid == gone else self._done(jid))
+        self.assertEqual(sorted(attached), sorted(ids.values()))  # inside klt's grace the attach waits for the fleet's reconcile, as klt designs it
+        self.assertNotIn("[reclaimed]", out)
+        self.assertTrue(all(e["basis"] == rb.REPORT_BASIS for e in rb.ledger_read("r1") if e["event"] == "collected"))
+        rc, out, attached = self._collect(lambda jid: self._reclaimed(3600, job_id=jid) if jid == gone else self._done(jid), "--reattach")
+        self.assertEqual(sorted(attached), sorted(ids.values()))  # past the grace too, when asked explicitly
+        self.assertNotIn("[reclaimed]", out)
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched"] * 3 + ["collected"] * 6)
+        self.assertTrue(all(not s["interrupted"] for s in rb.ledger_jobs("r1").values()))
+
+    def test_an_unknown_fleet_status_falls_back_to_the_attach(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        envelope = {"schema_version": 1, "error": {"command": "sim", "code": "batch_job_not_found", "message": "no batch job under jobs/"}}
+        rc, out, attached = self._collect(lambda jid: envelope if jid == gone else self._done(jid))
+        self.assertEqual(sorted(attached), sorted(ids.values()))  # klt's error envelope is "not known", never a state
+        self.assertNotIn("[reclaimed]", out)
+        self.assertTrue(all(e["basis"] == rb.REPORT_BASIS for e in rb.ledger_read("r1") if e["event"] == "collected"))
+
+    def test_a_report_that_says_reclaimed_is_submitted_again_and_kept_as_the_earlier_attempt(self):
+        ids = self._pilots()
+        gone = ids[self.RECLAIMED]
+        d = self.td / "r1" / self.RECLAIM_KEY
+
+        def attach_reclaimed(cmd, capture_output, text, timeout):  # the attach klt gives once its grace ran out: every corner batch_job_interrupted
+            if "--job-status" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(self._reclaimed(60, job_id=cmd[cmd.index("--job-status") + 1])), "")
+            report = {"status": "error", "environment": {"remote": {"job_id": cmd[cmd.index("--attach") + 1], "state": "interrupted", "elapsed_seconds": 472.0}},
+                      "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": 27, "status": "error",
+                                   "diagnostics": [{"severity": "error", "code": "batch_job_interrupted", "message": "reclaimed"}]} for v in (2.97, 3.3, 3.63)]}
+            return subprocess.CompletedProcess(cmd, 4, json.dumps(report), "")
+        real_attach = rb.sim_common.attach_submitted
+        rc, out = self._main(["collect", "--run-id", "r1", "--variant", "reltol2e-4-klu"],
+                             att=mock.patch.object(rb.sim_common, "attach_submitted", side_effect=real_attach),
+                             klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=attach_reclaimed),
+                             tb=mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD))
+        self.assertEqual(rc, 0)
+        self.assertTrue(rb.report_interrupted(d / "report.json"))
+        s = rb.ledger_jobs("r1")[self.RECLAIM_KEY]
+        self.assertEqual((s["interrupted"], s["pending"]), ({"basis": rb.REPORT_BASIS, "fleet_job_id": gone}, False))
+        self.assertEqual(rb.restore_needed("r1", self.td / "r1", MAN, "reltol2e-4-klu"), [])  # its receipt is here; a report exists, so a fresh host restores it
+        rc, out, launched = self._retry()
+        self.assertEqual((rc, sorted(launched)), (0, sorted(ids)))  # a report that holds no result: submitted again (every job here), each report archived as the earlier attempt
+        self.assertEqual(sorted(p.name for p in (d / "attempt1").iterdir()), ["job.json", "klt.stderr", "report.json"])
+        self.assertEqual((json.loads((d / "attempt1" / "report.json").read_text())["environment"]["remote"]["state"],
+                          json.loads((d / "job.json").read_text())["job_id"].startswith("klt-sim-new-"), (d / "report.json").is_file()), ("interrupted", True, False))
+        self.assertIn("3 of them Spot-reclaimed on their last launch", out)
+
+    def test_collect_only_job_narrows_the_attach_and_leaves_the_rest_pending(self):
+        ids = self._pilots()
+        rc, out, attached = self._collect(self._done, "--only-job", "control__tt_-40c")
+        self.assertEqual((rc, attached), (0, [ids["control__tt_-40c"]]))
+        with self.assertRaises(SystemExit) as cm:
+            JobSplit._run(self, self.td, ["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--retry-failed", "--submit-only"])
+        self.assertIn("2 job(s) were launched with --submit-only and are not collected yet", str(cm.exception))
+        rc, out, attached = self._collect(self._done, "--only-job", self.RECLAIMED, "--only-job", "recovery_v1.2_h0.0001_f2000_r100000__tt_-40c")
+        self.assertEqual(sorted(attached), sorted(set(ids.values()) - {ids["control__tt_-40c"]}))
+        self.assertIn("control/control__tt_-40c: already collected", out)
+        with self.assertRaises(SystemExit) as cm:
+            self._collect(self._done, "--only-job", "no-such-job")
+        self.assertIn("--only-job names no declared job of this manifest: ['no-such-job']", str(cm.exception))
+
+    def test_interrupted_predicates(self):
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "report.json"
+            self.assertFalse(rb.report_interrupted(rp))
+            for rep, want in [({"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}, True),
+                              ({"environment": {"remote": {"state": "interrupted"}}, "corners": []}, True),
+                              ({"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}, {"diagnostics": [{"code": "batch_job_timeout"}]}]}, False),
+                              ({"corners": [{"diagnostics": [{"code": "batch_job_timeout"}]}]}, False), ({"corners": []}, False)]:
+                with self.subTest(rep=rep):
+                    rp.write_text(json.dumps(rep))
+                    self.assertEqual(rb.report_interrupted(rp), want)
+        self.assertTrue(rb.interrupted_past_grace(self._reclaimed(3600), {}))
+        self.assertFalse(rb.interrupted_past_grace(self._reclaimed(60), {}))
+        self.assertFalse(rb.interrupted_past_grace(self._done("x"), {}))
+        self.assertFalse(rb.interrupted_past_grace(dict(self._reclaimed(3600), state="running"), {}))
+        self.assertTrue(rb.interrupted_past_grace(self._reclaimed(3600, updated_at="not a time"), {}))  # stale_seconds when updated_at does not parse
+        self.assertTrue(rb.interrupted_past_grace(self._reclaimed(60), {"batch": {"interrupted_grace_s": 30}}))  # the request's own grace wins
+        self.assertFalse(rb.interrupted_past_grace(self._reclaimed(3600), {"batch": {"interrupted_grace_s": 7200}}))
+        self.assertFalse(rb.interrupted_past_grace(dict(self._reclaimed(60), updated_at=None, stale_seconds=None), {}))
+
+    def _fleet_inputs(self, root, units, cap=True, timeout_s=7200):
+        """Per fleet job, what klt uploaded: the deck and the runner-side request form; plus the S3 listing's index."""
+        inputs = root / "inputs"
+        index = {}
+        for r, j in units:
+            fid = "klt-sim-" + hashlib.sha1(j["job"].encode()).hexdigest()[:12]
+            d = inputs / fid
+            d.mkdir(parents=True)
+            (d / "netlist.cir").write_text(rb.build_netlist(self.HEAD, r, MAN, "reltol2e-4-klu"))
+            rq = rb.build_job_request(j, r, MAN, "batch", 600, rb.waveform_cap_of(MAN, "reltol2e-4-klu") if cap else None)
+            rq.pop("batch")
+            rq.update(netlist="netlist.cir", backend="local-parallel")
+            if timeout_s != 7200:
+                rq["options"]["timeout_s"] = timeout_s
+            (d / "request.json").write_text(json.dumps(rq))
+            index[fid] = {"uploaded_at": "2026-12-07T17:23:14Z", "state": "done", "elapsed_seconds": 393}
+        (inputs / "index.json").write_text(json.dumps(index))
+        return inputs, index
+
+    def _counting_adopt_patches(self):
+        """Patches counting ``build_netlist`` calls and ``_sha`` calls on generated deck text (uploaded files are digested separately)."""
+        built = set()
+        real_build, real_sha = rb.build_netlist, rb._sha
+        def build(*a, **k):
+            deck = real_build(*a, **k)
+            built.add(deck)
+            return deck
+        builds = mock.Mock(side_effect=build)
+        deck_hashes = mock.Mock(side_effect=real_sha)
+        def sha(text):
+            if isinstance(text, str) and text in built:
+                deck_hashes(text)
+            return real_sha(text)
+        return builds, (lambda: deck_hashes.call_count), (mock.patch.object(rb, "build_netlist", builds), mock.patch.object(rb, "_sha", sha))
+
+    def test_adopt_registers_stranded_fleet_jobs_from_their_uploaded_inputs(self):
+        units = [(r, j) for r in rb.plan_requests(MAN) for j in rb.plan_jobs(MAN, r)][:4]  # one request's jobs: the same deck, four corner matrices
+        inputs, index = self._fleet_inputs(self.td, units)
+        fids = {j["job"]: "klt-sim-" + hashlib.sha1(j["job"].encode()).hexdigest()[:12] for r, j in units}
+        sha = subprocess.run(["git", "-C", str(rb.REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        HEAD = mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD)
+        abandon = fids[next(j["job"] for r, j in units if j["job"].endswith("sf_-40c-125c"))]
+        argv = ["adopt", "--run-id", "r9", "--variant", "reltol2e-4-klu", "--job-inputs", str(inputs), "--source-sha", sha, "--abandon", abandon]
+        tags = len(rb.selected_rerun_tags(MAN))  # one deck per declared request tag, however many jobs cut it (issue #729)
+        self.assertGreater(len(rb.declared_units(MAN, "reltol2e-4-klu")), tags)
+        builds, hashes, counting = self._counting_adopt_patches()
+        rc, out = self._main(argv, tb=HEAD, builds=counting[0], hashes=counting[1])
+        self.assertEqual(rc, 0)
+        self.assertEqual(builds.call_count, tags)
+        self.assertEqual(hashes(), tags)  # each generated deck is hashed once, not once per job or per ledger write
+        self.assertIn("adopted 3 fleet job(s), 1 abandoned, 0 left as they are", out)
+        self.assertIn("nothing launched", out)
+        events = rb.ledger_read("r9")
+        self.assertEqual(sorted(e["event"] for e in events), ["abandoned", "adopted", "adopted", "adopted"])
+        for e in events:
+            r, j = next((r, j) for r, j in units if j["job"] == e["job"])
+            self.assertEqual((e["source"]["sha_full"], e["source"]["pushed_to_remote"], e["launched_at"]), (sha, True, "2026-12-07T17:23:14Z"))
+            self.assertEqual(e["fleet_inputs"]["index"], index[e["fleet_job_id"]])
+            d = rb.job_dir(self.td / "r9", r, j)
+            if e["event"] == "adopted":
+                self.assertEqual(json.loads((d / "job.json").read_text())["job_id"], e["fleet_job_id"])
+                uploaded = inputs / e["fleet_job_id"] / "netlist.cir"
+                self.assertEqual((d / "netlist.spice").read_text(), uploaded.read_text())  # the deck that matched is the deck written
+                self.assertEqual(rb._sha((d / "netlist.spice").read_text()), hashlib.sha256(uploaded.read_bytes()).hexdigest())  # ... and it is the uploaded one's digest
+                self.assertEqual((d / "fleet-inputs" / "netlist.cir").read_bytes(), uploaded.read_bytes())
+                self.assertEqual(e["netlist_sha256"], e["fleet_inputs"]["netlist_sha256"])  # the ledger entry names that same deck
+                self.assertEqual(e["netlist_sha256"], hashlib.sha256(uploaded.read_bytes()).hexdigest())  # ... and that deck is the uploaded one, not merely self-consistent
+                self.assertEqual(json.loads((d / "request.json").read_text())["options"]["waveform_max_bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
+                self.assertTrue((d / "fleet-inputs" / "request.json").is_file())
+                self.assertEqual(e["waveform_max_bytes"], MAN["tightened_rerun"]["waveform_cap"]["bytes"])
+            else:
+                self.assertFalse(d.exists())
+                self.assertIn("never launched", e["reason"])
+        meta = json.loads((self.td / "r9" / "run.json").read_text())
+        self.assertEqual((meta["submit_mode"], meta["source"]["sha_full"], len(meta["submitted_jobs"]), meta["solver_variant"]), ("submit-only", sha, 3, "reltol2e-4-klu"))
+        jobs = rb.ledger_jobs("r9")
+        sf = "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__sf_-40c-125c"
+        self.assertEqual(sorted(k for k, s in jobs.items() if s["pending"]), sorted(k for k in jobs if k != sf))
+        self.assertEqual((jobs[sf]["fleet_job_id"], list(jobs[sf]["abandoned"])), (None, [abandon]))
+        builds, hashes, counting = self._counting_adopt_patches()
+        rc, out = self._main(argv, tb=HEAD, builds=counting[0], hashes=counting[1])  # adopting the same fleet jobs again changes nothing; the ledger never holds two launches of one job
+        self.assertEqual(rc, 0)
+        self.assertEqual(builds.call_count, tags)
+        self.assertEqual(hashes(), tags)
+        self.assertIn("adopted 0 fleet job(s), 0 abandoned, 4 left as they are", out)
+        self.assertEqual(len(rb.ledger_read("r9")), 4)
+        with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:  # an unknown commit refuses
+            rb.main([*argv, "--source-sha", "0" * 40])
+        self.assertIn("is not a commit of this repository", str(cm.exception))
+        bad = json.loads((inputs / abandon / "request.json").read_text())
+        bad["corners"]["process"] = ["xx"]
+        (inputs / abandon / "request.json").write_text(json.dumps(bad))
+        with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:  # so does a fleet job whose corner matrix is no declared job's
+            rb.main(argv)
+        self.assertIn("match 0 declared job(s)", str(cm.exception))
+        with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:  # and --abandon naming a fleet job that is not there
+            rb.main([*argv, "--abandon", "klt-sim-none"])
+        self.assertIn("absent from --job-inputs", str(cm.exception))
+        drifted, _ = self._fleet_inputs(self.td / "d", units[:1])  # an uploaded deck no declared deck hashes to: refused before anything is written
+        deck = drifted / fids[units[0][1]["job"]] / "netlist.cir"
+        deck.write_text(deck.read_text() + "* a line no declared deck carries\n")
+        with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:
+            rb.main(["adopt", "--run-id", "r10", "--variant", "reltol2e-4-klu", "--job-inputs", str(drifted), "--source-sha", sha])
+        self.assertIn(f"{deck.parent.name}: its uploaded deck and corner matrix match 0 declared job(s)", str(cm.exception))
+        self.assertFalse((self.td / "r10").exists())
+        self.assertFalse(rb.ledger_path("r10").exists())
+
+    def test_adopt_takes_the_waveform_cap_from_the_jobs_own_request_and_refuses_any_other_difference(self):
+        r = next(x for x in rb.plan_requests(MAN) if x["tag"] == "control")
+        pilot = next(j for j in rb.plan_jobs(MAN, r) if j["pilot"])
+        inputs, _ = self._fleet_inputs(self.td, [(r, pilot)], cap=False)  # launched before the cap was declared
+        sha = subprocess.run(["git", "-C", str(rb.REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        HEAD = mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD)
+        rc, _ = self._main(["adopt", "--run-id", "r8", "--variant", "reltol2e-4-klu", "--job-inputs", str(inputs), "--source-sha", sha], tb=HEAD)
+        self.assertEqual(rc, 0)
+        e = rb.ledger_read("r8")[0]
+        self.assertIsNone(e["waveform_max_bytes"])
+        self.assertNotIn("waveform_max_bytes", json.loads((rb.job_dir(self.td / "r8", r, pilot) / "request.json").read_text())["options"])
+        other, _ = self._fleet_inputs(self.td / "b", [(r, pilot)], timeout_s=99)
+        with self._patches(tb=HEAD)[0], self.assertRaises(SystemExit) as cm:
+            rb.main(["adopt", "--run-id", "r7", "--variant", "reltol2e-4-klu", "--job-inputs", str(other), "--source-sha", sha])
+        self.assertIn("differs from the regenerated one in ['options']", str(cm.exception))
+        self.assertFalse((self.td / "r7").exists())
+
+    @unittest.skipUnless(TightenedRerunDeclared.SRC.is_file(), "source record not on disk")
+    def test_record_cites_the_ledger_and_each_job_launch(self):
+        build, here = self.td / "build", self.td / "here"
+        (build / "run1").mkdir(parents=True)
+        here.mkdir()
+        split = rb.job_split_of(MAN)
+        (build / "run1" / "run.json").write_text(json.dumps(
+            {"klt_client": "test", "solver_variant": "reltol2e-4-klu", "submit_mode": "submit-only", "source": {"dirty": False, "sha_full": "c" * 40},
+             "job_split": {"groups_per_job": 3, "pilot_groups": split["pilot_groups"]}, "restored_from_ledger": {"host": "h", "at_utc": "t", "events": 3, "sha256": "x"}}))
+        req = rb.plan_requests(MAN)[0]
+        jobs = rb.plan_jobs(MAN, req)
+        src = {"sha": "c913bb7", "sha_full": "c" * 40}
+        for ev in ({"event": "launched", "tag": req["tag"], "job": jobs[0]["job"], "fleet_job_id": "klt-sim-1", "launched_at": "2026-12-07T17:23:14Z", "source": src, "host": "h1"},
+                   {"event": "refused", "tag": req["tag"], "job": jobs[1]["job"], "fleet_job_id": None, "refusal": {"code": "batch_no_capacity", "message": "fleet full"}, "source": src},
+                   {"event": "adopted", "tag": req["tag"], "job": jobs[2]["job"], "fleet_job_id": "klt-sim-9", "launched_at": "2026-12-07T17:23:38Z", "source": src, "host": "h2"},
+                   {"event": "abandoned", "tag": req["tag"], "job": jobs[3]["job"], "fleet_job_id": "klt-sim-8", "reason": "never launched"},
+                   {"event": "collected", "tag": req["tag"], "job": jobs[0]["job"], "fleet_job_id": "klt-sim-1", "state": "done", "elapsed_seconds": 393.0}):
+            rb.ledger_append("run1", ev)
+        ns = mock.Mock(run_id="run1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        with mock.patch.object(rb, "BUILD", build), mock.patch.object(rb, "source_state", return_value=self.GI), \
+                mock.patch.object(rb, "deck_drift", return_value=[]), _fake_store(), \
+                mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD):  # record rebuilds the two launched jobs from the ledger first
+            self.assertEqual(rb.cmd_record(ns), 0)
+        rec = json.loads(next((here / "records").glob("*.json")).read_text())
+        ll = rec["launch_ledger"]
+        self.assertEqual((ll["path"], ll["events"]), (str(here / "launch-ledger" / "run1.jsonl"), 5))  # outside the repo here: absolute
+        self.assertEqual(ll["event_counts"], {"abandoned": 1, "adopted": 1, "collected": 1, "launched": 1, "refused": 1})
+        self.assertEqual(ll["pending"], [f"{req['tag']}/{jobs[2]['job']}"])
+        self.assertEqual(len(ll["sha256"]), 64)
+        self.assertEqual(rec["run_meta"]["restored_from_ledger"]["host"], "h")
+        self.assertEqual(sorted(p.parent.name for p in (build / "run1").glob(f"{req['tag']}/*/job.json")), sorted(jobs[i]["job"] for i in (0, 2)))  # the launched and the adopted job, no other
+        rows = {j["job"]: j for j in rec["requests"][0]["jobs"]}
+        self.assertEqual((rows[jobs[0]["job"]]["launch"]["fleet_job_id"], rows[jobs[0]["job"]]["launch"]["collected_state"], rows[jobs[0]["job"]]["launch"]["pending"]),
+                         ("klt-sim-1", "done", False))
+        self.assertEqual((rows[jobs[1]["job"]]["launch"]["n_refused"], rows[jobs[1]["job"]]["launch"]["fleet_job_id"]), (1, None))
+        self.assertEqual((rows[jobs[3]["job"]]["launch"]["fleet_job_id"], rows[jobs[3]["job"]]["launch"]["abandoned"]), (None, ["klt-sim-8"]))
+        self.assertNotIn("launch", rows[jobs[4]["job"]])
+        md = next((here / "records").glob("*.md")).read_text()
+        self.assertIn("## Launch ledger", md)
+        self.assertIn("Run directory rebuilt from the launch ledger", md)
+        self.assertIn("| launch (ledger) |", md)
+        self.assertIn("| launched 2026-12-07T17:23:14Z from c913bb7, collected done |", md)
+        self.assertIn("- refused", md)
+        self.assertIn("abandoned `cube_v2_h1em05_f2000_r10000/", md)
+        self.assertEqual(rb._launch_text(None), "-")
+        self.assertEqual(rb._launch_text({"launch_event": None, "n_refused": 2}), "not launched, 2 refusal(s)")
+
+
+class _GradedRun(unittest.TestCase):
+    """Fixture: one declared pilot job of a submit-only run, attached by a fake ``klt sim --attach`` that installs its artifacts."""
+
+    GI = JobSplit.GI
+    TAG = "cube_v1.2_h0.0001_f50000_r10000"
+    CORNER = "tt_27c_3.30v"
+
+    def setUp(self):
+        import gzip
+        self.td = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.td, ignore_errors=True)
+        patcher = mock.patch.object(rb, "HERE", self.td / "here")  # the ledger lives under HERE
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        with gzip.open(HERE / "recovery_ok.wave.json.gz", "rt") as fh:
+            fx = json.load(fh)  # the fixture's own dip: its waveform grades PASS
+        real = rb.plan_requests
+        patcher = mock.patch.object(rb, "plan_requests", side_effect=lambda man: [{**x, **fx["stimulus"]} if x["tag"] == self.TAG else x for x in real(man)])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        run_dir = self.td / "r1"
+        self.req = next(x for x in rb.plan_requests(MAN) if x["tag"] == self.TAG)
+        self.job = next(j for j in rb.plan_jobs(MAN, self.req) if j["pilot"])  # the declared job that owns this point
+        self.label = rb.job_label(self.job)
+        self.d = rb.job_dir(run_dir, self.req, self.job)
+        self.d.mkdir(parents=True)
+        self.HEAD = "* head\n.options method=gear trtol=50\n"
+        self.netlist = rb.build_netlist(self.HEAD, self.req, MAN, "reltol2e-4-klu")
+        (self.d / "netlist.spice").write_text(self.netlist)
+        (self.d / "request.json").write_text(json.dumps(rb.build_job_request(self.job, self.req, MAN, "batch", 600, 2 ** 30), indent=2) + "\n")
+        (self.d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-1"}))
+        (run_dir / "run.json").write_text(json.dumps(
+            {"run_id": "r1", "submit_mode": "submit-only", "solver_variant": "reltol2e-4-klu", "klt_client": "test", "source": {"dirty": False, "sha_full": "c" * 40},
+             "job_split": {"groups_per_job": 1, "pilot_groups": rb.job_split_of(MAN)["pilot_groups"]}}))
+        # every receipt in a run directory has its launch event: what a host that never saw the directory rebuilds from
+        rb.ledger_append("r1", {"event": "launched", "tag": self.TAG, "job": self.job["job"], "fleet_job_id": "klt-sim-1", "solver_variant": "reltol2e-4-klu",
+                                "submit_mode": "submit-only", "capacity_wait_s": 600, "source": self.GI, "netlist_sha256": hashlib.sha256(self.netlist.encode()).hexdigest(),
+                                "request_sha256": rb.sim_common.file_sha256(self.d / "request.json"), "waveform_max_bytes": 2 ** 30, "launched_at": "2026-12-07T11:19:00Z",
+                                "receipt": json.loads((self.d / "job.json").read_text()), "refusal": None})
+        self.art = self.d / "out" / "artifacts" / "tt_2p300V_27C"
+
+    class MemStore:
+        """In-memory stand-in for the fleet artifact store: entry names as klt declares them, the bytes as staged, a real manifest file
+        (under a private root: the repository's manifests/artifacts/ is committed evidence)."""
+
+        def __init__(self, root):
+            self.root, self.objects, self.fetches, self.stores = root, {}, [], []
+            self.manifest = self.summary = None
+
+        def store(self, bench, store_id, stage_dir):
+            self.stores.append((bench, store_id, stage_dir))
+            entries = [{"name": f"stage/{store_id}/{p.relative_to(stage_dir)}", "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                       for p in sorted(stage_dir.rglob("*")) if p.is_file()]
+            self.manifest = self.root / "manifests" / "artifacts" / f"{bench}-{store_id}.manifest.json"
+            self.summary = self.manifest.with_name(f"{bench}-{store_id}.summary.md")
+            self.manifest.parent.mkdir(parents=True, exist_ok=True)
+            self.manifest.write_text(json.dumps({"schema_version": 1, "entries": entries}))
+            self.summary.write_text("summary\n")
+            self.objects[self.manifest.name] = {e["name"]: (stage_dir / e["name"].split(f"stage/{store_id}/")[1]).read_bytes() for e in entries}
+            return self.manifest, self.summary
+
+        def fetch(self, manifest, dest, prefix=None):
+            self.fetches.append((manifest.name, prefix))
+            n = 0
+            for name, data in self.objects[manifest.name].items():
+                if prefix and not name.startswith(prefix):
+                    continue
+                (dest / name).parent.mkdir(parents=True, exist_ok=True)
+                (dest / name).write_bytes(data)
+                n += 1
+            return n
+
+    def _store(self):
+        """The artifact store replaced by one ``MemStore`` per test (no broker, no klt), the stage under the test's own directory."""
+        if getattr(self, "ms", None) is None:
+            self.ms = self.MemStore(self.td)
+        return self.ms, [mock.patch.object(rb.evidence_store, "store_or_exit", side_effect=self.ms.store),
+                         mock.patch.object(rb.evidence_store, "fetch_run", side_effect=self.ms.fetch),
+                         mock.patch.object(rb.evidence_store, "stage_dir_for", side_effect=lambda bench, run_id: self.td / "stage" / run_id)]
+
+    def _fake_attach(self, cmd, capture_output, text, timeout):
+        """``klt sim --attach``: the job's report with its artifacts installed under the job directory, as klt leaves them."""
+        self.art.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(HERE / "recovery_ok.wave.json.gz", self.art / "waveform.raw.json.gz")
+        (self.art / "waveform.raw").write_text("binary rawfile\n")
+        deck, log = self.art / "corner.cir", self.art / "ngspice.log"
+        deck.write_text(".temp 27\n.include netlist.spice\n")
+        log.write_text("Using KLU as Direct Linear Solver\nngspice-46 done\n")
+        report = {"status": "pass", "environment": {"netlist_sha256": hashlib.sha256(self.netlist.encode()).hexdigest(),
+                                                    "remote": {"job_id": "klt-sim-1", "state": "done", "elapsed_seconds": 139.0}},
+                  "corners": [{"process": "tt", "supply_v": {"vset": 3.3}, "temperature_c": 27, "status": "pass", "runtime_s": 92.0,
+                               "artifacts": {"waveform": str(self.art / "waveform.raw.json.gz"), "raw": str(self.art / "waveform.raw"), "log": str(log), "deck": str(deck)},
+                               "diagnostics": [], "measurements": [{"name": "vdd_min", "value": 1.2}]}]}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(report), "")
+
+    def _collect(self, *flags):
+        out = io.StringIO()
+        _, store_patches = self._store()
+        with contextlib.ExitStack() as stack:
+            for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fake_attach),
+                      *store_patches, contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
+            rc = rb.main(["collect", "--run-id", "r1", *flags])
+        return rc, out.getvalue()
+
+
+class GradeAsCollected(_GradedRun):
+    """``collect --grade``: a job is graded as its attach returns and its waveforms dropped; ``record`` reads the grade cache.
+
+    A 9-point tightened job brings home 6-14 GiB of waveform and the whole run is about 1 TiB, more than a
+    worker holds at once.  The record needs each waveform once, so the walk the record would run happens
+    at collect time and keeps what the record keeps of it (per-point ``.log`` and trace, the job's rows).
+    """
+
+    def test_collect_grade_grades_each_attached_job_then_drops_its_waveforms(self):
+        cache = self.td / "r1" / "graded" / self.label
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertIn(f"[graded] {self.TAG}/{self.label}: PASS 1, NOT_COVERED 2; 2 waveform file(s)", out)
+        g = json.loads((cache / "graded.json").read_text())
+        self.assertEqual(g["report_sha256"], rb.sim_common.file_sha256(self.d / "report.json"))
+        p = next(x for x in g["points"] if x["id"] == self.CORNER)
+        self.assertEqual((p["outcome"], p["job"], p["netlist_klu_announced"]), ("PASS", self.job["job"], True))
+        self.assertTrue(p["stored_trace"]["agrees_with_full_resolution"])
+        self.assertNotIn("job_id", p)  # the walk's own rows: analyze_request stamps the fleet id, from a cache or a waveform alike
+        self.assertEqual((g["info"]["job_id"], g["info"]["state"], g["info"]["waveform_max_bytes"]), ("klt-sim-1", "done", 2 ** 30))
+        self.assertEqual(sorted(x.name for x in cache.iterdir()), ["graded.json", f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"])
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log"])  # the waveforms are gone; the deck and log stay
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched", "collected", "graded", "grade_stored"])
+        self.assertEqual((events[2]["tag"], events[2]["job"], events[2]["fleet_job_id"], events[2]["report_sha256"]),
+                         (self.TAG, self.job["job"], "klt-sim-1", g["report_sha256"]))
+        self.assertEqual(events[2]["outcomes"], {"NOT_COVERED": 2, "PASS": 1})
+        self.assertEqual((events[2]["waveform_files_pruned"], events[2]["waveform_bytes_pruned"]), (2, (HERE / "recovery_ok.wave.json.gz").stat().st_size + len("binary rawfile\n")))
+        # the record reads the cache and stages the evidence it kept: the same point a fresh grade gives
+        corners = self.td / "stage"
+        res = rb.analyze_request(self.req, self.td / "r1", MAN, corners, write=True)
+        q = next(x for x in res["points"] if x["id"] == self.CORNER)
+        self.assertEqual(q, {**p, "job_id": "klt-sim-1"})
+        row = next(j for j in res["info"]["jobs"] if j["job"] == self.job["job"])
+        self.assertEqual((row["job_id"], row["elapsed_seconds"], row["netlist_matches_report"]), ("klt-sim-1", 139.0, True))
+        staged = corners / self.label
+        self.assertEqual(sorted(x.name for x in staged.iterdir()), [f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"])
+        self.assertEqual((staged / f"{self.CORNER}.log").read_text(), (cache / f"{self.CORNER}.log").read_text())
+        # collecting again neither attaches, grades nor stores anything twice
+        rc, out = self._collect("--grade")
+        self.assertIn("nothing to collect", out)
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected", "graded", "grade_stored"])
+
+    def test_a_stale_or_absent_cache_over_pruned_waveforms_refuses_instead_of_grading_error(self):
+        self._collect("--grade")
+        rep = json.loads((self.d / "report.json").read_text())
+        rep["environment"]["remote"]["elapsed_seconds"] = 140.0
+        (self.d / "report.json").write_text(json.dumps(rep))  # a later --reattach replaced the report; the waveforms are already gone
+        with self.assertRaises(SystemExit) as cm:
+            rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage", write=True)
+        self.assertIn("--grade --reattach", str(cm.exception))
+        shutil.rmtree(self.td / "r1" / "graded")
+        with self.assertRaises(SystemExit) as cm:  # and with no cache at all: never a silent ERROR grade
+            rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage", write=True)
+        self.assertIn("waveform file(s) that are not on disk", str(cm.exception))
+
+    def test_collect_without_grade_keeps_the_waveforms_and_writes_no_cache(self):
+        rc, out = self._collect()
+        self.assertEqual((rc, rb.grade_cache_dir(self.td / "r1").exists()), (0, False))
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log", "waveform.raw", "waveform.raw.json.gz"])
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected"])
+
+    def test_record_cites_the_grade_cache(self):
+        self._collect("--grade")
+        ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI), \
+                mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb.evidence_store, "stage_dir_for", return_value=self.td / "record-stage"), \
+                _fake_store(), contextlib.redirect_stdout(io.StringIO()):  # a private stage dir: another record test may share this second's record id
+            self.assertEqual(rb.cmd_record(ns), 0)
+        rec = json.loads(next((self.td / "here" / "records").glob("*.json")).read_text())
+        gc = rec["run_meta"]["grade_cache"]
+        self.assertEqual((gc["jobs"], gc["waveform_files_pruned"], gc["waveform_bytes_pruned"] > 0), ([f"{self.TAG}/{self.label}"], 2, True))
+        self.assertEqual((gc["outcomes"], gc["per_job"][f"{self.TAG}/{self.label}"]["fleet_job_id"]), ({"NOT_COVERED": 2, "PASS": 1}, "klt-sim-1"))
+        self.assertEqual(rec["launch_ledger"]["event_counts"]["graded"], 1)
+        self.assertEqual(rec["points"][0]["outcome"], "NOT_COVERED")  # the walk itself is untouched: nothing else was collected
+        md = next((self.td / "here" / "records").glob("*.md")).read_text()
+        self.assertIn("graded as collected", md)
+        self.assertIn(f"`{self.TAG}/{self.label}`", md.split("graded as collected")[1][:400])
+
+
+class GradeStore(_GradedRun):
+    """The grade cache outlives its host (issue #153: a run directory was lost at a host boundary three times).
+
+    ``collect --grade`` stores what it kept of each job -- rows, per-point ``.log`` and trace, the report -- in the
+    fleet artifact store under one new manifest and cites it per job (``grade_stored``).  A run directory rebuilt
+    from the ledger on another host fetches it back, so ``record`` grades from the cache there without attaching
+    again and no waveform is downloaded twice.
+    """
+
+    def _restore(self):
+        out = io.StringIO()
+        ms, store_patches = self._store()
+        with contextlib.ExitStack() as stack:
+            for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD),
+                      *store_patches, contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
+            rc = rb.main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"])
+        return rc, out.getvalue()
+
+    def _files(self, d):
+        return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob("*")) if p.is_file()}
+
+    def test_collect_grade_stores_each_graded_job_and_cites_it(self):
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertIn("1 graded job(s) in the fleet artifact store", out)
+        ms, (bench, store_id, stage), label = self.ms, self.ms.stores[0], self.label
+        self.assertEqual((bench, store_id.startswith("r1-graded-"), stage, self._files(stage)), (rb.HERE.name, True, self.td / "stage" / store_id, {}))  # the stage is scratch: gone once stored
+        cache = self.td / "r1" / "graded" / label
+        files = {p.name: rb.sim_common.file_sha256(p) for p in sorted(cache.iterdir())}
+        files["report.json"] = rb.sim_common.file_sha256(self.d / "report.json")
+        self.assertEqual(sorted(files), sorted([self.CORNER + ".log", self.CORNER + ".trace.csv.gz", "graded.json", "report.json"]))
+        self.assertEqual(sorted(ms.objects[ms.manifest.name]), sorted(f"stage/{store_id}/{label}/{n}" for n in files))
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched", "collected", "graded", "grade_stored"])
+        st = events[3]
+        self.assertEqual((st["tag"], st["job"], st["fleet_job_id"], st["graded_seq"], st["report_sha256"]), (self.TAG, self.job["job"], "klt-sim-1", 3, events[2]["report_sha256"]))
+        self.assertEqual((st["store"]["id"], st["store"]["manifest"], st["store"]["summary"]), (store_id, str(ms.manifest), str(ms.summary)))
+        self.assertEqual(st["store"]["manifest_sha256"], rb.sim_common.file_sha256(ms.manifest))
+        self.assertEqual(st["store"]["prefix"], f"stage/{store_id}/{label}/")
+        self.assertEqual(st["store"]["entries"], files)  # what the manifest says klt stored: the ledger never invents a digest
+        self.assertTrue(st["host"])
+        summary = rb.grade_cache_summary("r1")["store"]
+        self.assertEqual((summary["jobs"], summary["manifests"], summary["per_job"][f"{self.TAG}/{label}"]["prefix"]), ([f"{self.TAG}/{label}"], [str(ms.manifest)], st["store"]["prefix"]))
+        self.assertEqual(rb._rel(rb.REPO_ROOT / "manifests" / "artifacts" / "x.manifest.json"), "manifests/artifacts/x.manifest.json")  # inside the repository the citation is repo-relative
+
+    def test_a_fresh_host_restores_the_grade_cache_and_the_report_from_the_store(self):
+        rc, _ = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        ms, store_id = self.ms, self.ms.stores[0][1]
+        cache = self._files(self.td / "r1" / "graded" / self.label)
+        report = (self.d / "report.json").read_bytes()
+        g = json.loads(cache["graded.json"])
+        n_events = len(rb.ledger_read("r1"))
+        shutil.rmtree(self.td / "r1")  # the collecting host's run directory is gone; the ledger and the store survive
+        rc, out = self._restore()
+        self.assertEqual(rc, 0)
+        self.assertIn("fetched 1 stored grade cache(s)", out)
+        self.assertIn(f"  fetched grade cache {self.TAG}/{self.label}", out)
+        self.assertEqual((self.d / "report.json").read_bytes(), report)
+        self.assertEqual((self.d / "netlist.spice").read_text(), self.netlist)
+        self.assertEqual(self._files(self.td / "r1" / "graded" / self.label), cache)  # the cache holds what the record stages; the report went back to the job directory
+        self.assertEqual(self._files(self.td / "r1" / "grade-fetch"), {})  # the fetch scratch is emptied
+        self.assertEqual(ms.fetches, [(ms.manifest.name, f"stage/{store_id}/{self.label}/")])
+        self.assertEqual(len(rb.ledger_read("r1")), n_events)  # a restore is not an event: nothing was launched, attached or graded
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [])  # its report is here: a retry would not launch it twice
+        res = rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage-rec", write=True)
+        p = next(x for x in g["points"] if x["id"] == self.CORNER)
+        q = next(x for x in res["points"] if x["id"] == self.CORNER)
+        self.assertEqual(q, {**p, "job_id": "klt-sim-1"})  # the point the collecting host graded, value for value
+        self.assertEqual(sorted(x.name for x in (self.td / "stage-rec" / self.label).iterdir()), [f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"])
+        for n in (f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"):
+            self.assertEqual((self.td / "stage-rec" / self.label / n).read_bytes(), cache[n])
+        out = io.StringIO()  # and collect neither attaches nor grades nor stores anything a second time
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=AssertionError("attached again")), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(rb.main(["collect", "--run-id", "r1", "--grade"]), 0)
+        self.assertIn("nothing to collect", out.getvalue())
+        self.assertEqual((len(ms.stores), len(ms.fetches), len(rb.ledger_read("r1"))), (1, 1, n_events))
+        # a tampered stored grade refuses: the ledger's digests, not the store's good intentions, decide what is restored
+        rows = [json.loads(ln) for ln in (self.td / "here" / "launch-ledger" / "r1.jsonl").read_text().splitlines()]
+        rows[3]["store"]["entries"]["graded.json"] = "0" * 64
+        (self.td / "here" / "launch-ledger" / "r1.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+        (self.d / "report.json").unlink()
+        shutil.rmtree(self.td / "r1" / "graded")
+        with self.assertRaises(SystemExit) as cm:
+            self._restore()
+        self.assertIn("did not restore to the digest the launch ledger recorded", str(cm.exception))
+        self.assertEqual(((self.d / "report.json").exists(), rb.grade_cache_dir(self.td / "r1").exists()), (False, False))  # nothing half-restored
+
+    def test_a_grade_that_was_never_stored_is_not_restored(self):
+        ms = self.MemStore(self.td)
+        out = io.StringIO()
+        with mock.patch.object(rb.evidence_store, "store_or_exit", side_effect=SystemExit("evidence not stored, nothing committed: broker down")) as store, \
+                mock.patch.object(rb.evidence_store, "fetch_run", side_effect=ms.fetch), \
+                mock.patch.object(rb.evidence_store, "stage_dir_for", side_effect=lambda bench, run_id: self.td / "stage" / run_id), \
+                mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fake_attach), \
+                contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:  # the put failed: said, and the ledger never cites a store that does not hold the job
+                rb.main(["collect", "--run-id", "r1", "--grade"])
+        self.assertIn("evidence not stored", str(cm.exception))
+        self.assertEqual(store.call_count, 1)
+        self.assertIn("[graded] cube_v1.2_h0.0001_f50000_r10000/", out.getvalue())  # the grade itself happened and is on record
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected", "graded"])
+        shutil.rmtree(self.td / "r1")
+        out = io.StringIO()
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"), \
+                mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD), \
+                mock.patch.object(rb.evidence_store, "fetch_run", side_effect=ms.fetch), contextlib.redirect_stdout(out):
+            self.assertEqual(rb.main(["restore", "--run-id", "r1", "--variant", "reltol2e-4-klu"]), 0)
+        self.assertIn("fetched 0 stored grade cache(s)", out.getvalue())
+        self.assertEqual((ms.fetches, rb.grade_cache_dir(self.td / "r1").exists(), (self.d / "report.json").exists()), ([], False, False))
+        res = rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage-rec", write=False)
+        self.assertEqual(next(x for x in res["points"] if x["id"] == self.CORNER)["outcome"], "NOT_COVERED")
+        self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [f"{self.TAG}/{self.label}"])  # so `collect` attaches to it again
+
+    def test_record_on_a_fresh_host_reads_the_stored_grade(self):
+        rc, _ = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        ms = self.ms
+        g = json.loads((self.td / "r1" / "graded" / self.label / "graded.json").read_text())
+        shutil.rmtree(self.td / "r1")
+        ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        _, store_patches = self._store()
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI),
+                      mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb, "tb_netlist_head", return_value=self.HEAD),
+                      mock.patch.object(rb.evidence_store, "preflight_or_exit", return_value=None),  # the fail-closed preflight has its own test; no broker on CI
+                      mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),  # $PDK_ROOT/sky130A is absent on CI
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"),  # restore_run -> _run_json_from_ledger shells out to `klt --version`; no klt on the self-checks runner
+                      *store_patches, contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
+            self.assertEqual(rb.cmd_record(ns), 0)
+        self.assertIn("restored 1 job director(y/ies) and fetched 1 stored grade cache(s)", out.getvalue())
+        rec = json.loads(next((self.td / "here" / "records").glob("*.json")).read_text())
+        self.assertEqual(rec["run_meta"]["restored_from_ledger"]["events"], 4)
+        p = next(x for x in g["points"] if x["id"] == self.CORNER)
+        rp = next(x for x in rec["points"] if x["id"] == self.CORNER and x.get("job") == self.job["job"])
+        self.assertEqual(rp, {k: v for k, v in {**p, "job_id": "klt-sim-1"}.items() if k in rp})  # the record's compact row: every field it keeps is the collecting host's, value for value
+        self.assertEqual((rp["outcome"], rp["job_id"]), (p["outcome"], "klt-sim-1"))
+        row = next(j for q in rec["requests"] for j in (q.get("jobs") or []) if j.get("job") == self.job["job"])
+        self.assertEqual((row["job_id"], row["elapsed_seconds"], row["netlist_matches_report"]), ("klt-sim-1", 139.0, True))
+        store = rec["run_meta"]["grade_cache"]["store"]
+        self.assertEqual((store["jobs"], store["manifests"]), ([f"{self.TAG}/{self.label}"], [str(ms.manifest.with_name(ms.fetches[0][0]))]))  # the collect's manifest, not the record's own
+        md = next((self.td / "here" / "records").glob("*.md")).read_text()
+        self.assertIn("Grades kept in the fleet artifact store", md)
+        self.assertIn(ms.fetches[0][0], md)
 
 
 if __name__ == "__main__":

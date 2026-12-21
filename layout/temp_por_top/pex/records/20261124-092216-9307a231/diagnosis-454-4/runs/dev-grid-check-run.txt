@@ -1,0 +1,35 @@
+######## A. nfet_01v8 ss: narrow-W / long-L region (bin 41 and its neighbours)
+## model sky130_fd_pr__nfet_01v8 corner ss  W=[0.42,0.43,0.45,0.48,0.5,0.55,0.6] L=[8,10,12,14,16,18,19,20]  2026-11-29T20:49:19Z
+FATAL   W=0.42   L=19     : Checking parameters for BSIM 4.5 model xd:nshort_model.41 Fatal: Pclm = -0.000756835 is not positive. Fatal error: detected during BSIM4v5.5.0 parameter checking for  
+FATAL   W=0.42   L=20     : Checking parameters for BSIM 4.5 model xd:nshort_model.41 Fatal: Pclm = -0.00432268 is not positive. Fatal error: detected during BSIM4v5.5.0 parameter checking for  
+## 56 cells, 2 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+######## B. nfet_01v8 ss: narrowest W across the other L bins
+## model sky130_fd_pr__nfet_01v8 corner ss  W=[0.42] L=[0.15,0.21,0.3,0.7,1.5,3,6]  2026-11-29T20:51:00Z
+## 7 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+######## C. nfet_01v8 ss: wider W at the long-L edge
+## model sky130_fd_pr__nfet_01v8 corner ss  W=[0.7,1,3,7] L=[8,20]  2026-11-29T20:51:12Z
+## 8 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+######## D. nfet_01v8 other corners: W=0.42 at L=8 and L=20
+## model sky130_fd_pr__nfet_01v8 corner tt  W=[0.42] L=[8,20]  2026-11-29T20:51:26Z
+## 2 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+## model sky130_fd_pr__nfet_01v8 corner ff  W=[0.42] L=[8,20]  2026-11-29T20:51:30Z
+## 2 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+## model sky130_fd_pr__nfet_01v8 corner sf  W=[0.42] L=[8,20]  2026-11-29T20:51:33Z
+## 2 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+## model sky130_fd_pr__nfet_01v8 corner fs  W=[0.42] L=[8,20]  2026-11-29T20:51:37Z
+## 2 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+######## E. pfet_01v8 ss: narrow-W across all L bins
+## model sky130_fd_pr__pfet_01v8 corner ss  W=[0.42,0.5,0.7,1,3] L=[0.15,0.3,0.7,1.5,3,6,14,20]  2026-11-29T20:51:40Z
+FATAL   W=0.42   L=20     : Checking parameters for BSIM 4.5 model xd:pshort_model.41 Fatal: Pclm = -0.00102272 is not positive. Fatal error: detected during BSIM4v5.5.0 parameter checking for  
+## 40 cells, 1 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+######## F. g5v0d10v5 n/p ss: coarse grid
+## model sky130_fd_pr__nfet_g5v0d10v5 corner ss  W=[0.42,0.5,1,3,10,20] L=[0.5,1,2,5,10,20]  2026-11-29T20:52:51Z
+## 36 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+## model sky130_fd_pr__pfet_g5v0d10v5 corner ss  W=[0.42,0.5,1,3,10,20] L=[0.5,1,2,5,10,20]  2026-11-29T20:53:54Z
+## 36 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+######## G. 01v8 n/p tt: coarse grid
+## model sky130_fd_pr__nfet_01v8 corner tt  W=[0.42,0.5,1,3] L=[0.15,0.5,1,2,5,14,20]  2026-11-29T20:54:58Z
+## 28 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+## model sky130_fd_pr__pfet_01v8 corner tt  W=[0.42,0.5,1,3] L=[0.15,0.5,1,2,5,14,20]  2026-11-29T20:55:48Z
+## 28 cells, 0 with a Fatal check, an aborted op or a timeout; failing cells kept under /tmp/d454-4-grid
+######## done 2026-11-29T20:56:38Z

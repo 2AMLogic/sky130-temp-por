@@ -1,0 +1,112 @@
+{
+  "run_id": "20261220-042119-ada887b6",
+  "started_utc": "2026-12-20T04:21:19Z",
+  "source": {
+    "sha": "ada887b6",
+    "branch": "feature/issue-698",
+    "dirty": false,
+    "sha_full": "ada887b67537d73b315920a84e459ca0b8e38598",
+    "pushed_to_remote": true,
+    "remote_branches": [
+      "origin/HEAD -> origin/main",
+      "origin/feature/issue-680",
+      "origin/feature/issue-696",
+      "origin/feature/issue-698",
+      "origin/feature/issue-700"
+    ]
+  },
+  "klt_client": "klt 0.10.8.dev231+g8dc62a87db67",
+  "klt_sim_backend_env": "batch",
+  "request_timeout_s": 7200,
+  "submit_mode": "submit-only",
+  "declared": {
+    "requests": 9,
+    "points_per_request": 45,
+    "points": 405
+  },
+  "submitted_tags": [
+    "vdd_cube_v2_h2em05_s50000",
+    "vdd_slew_v1.2_h0.0002_s20000"
+  ],
+  "netlist_source": {
+    "kind": "predecessor_snapshot",
+    "record": "20261220-010140-be5276e9-vdd_level",
+    "class": "vdd_level",
+    "commit": "ada887b67537d73b315920a84e459ca0b8e38598",
+    "netlist_sha256": {
+      "vdd_cube_v2_h2em05_s50000": "30da339cad8256b65a4736086c51d0835127f5b75c13edfc45f88f05cb6b87c4",
+      "vdd_cube_v2_h0.0002_s50000": "e03ea88e1194d19ee5c3f28daf1c4c2c416558b7f7dd96f15593f751a03e326e",
+      "vdd_cube_v1.2_h2em05_s50000": "88b8257959c7ec17393e9f6d2706e4d243ecbbbbd8c1f22337d72ef9bb2df240",
+      "vdd_cube_v1.2_h0.0002_s50000": "6e21ba05feab53dafc14e6e27cc8532a0361a205cc98e213698d267f9bcf5ad4",
+      "vdd_cube_v0.4_h2em05_s50000": "35bb3d383952c985631d57491d21ba383264c1ceb2b59cc8fa1befff7420e51a",
+      "vdd_cube_v0.4_h0.0002_s50000": "73c03160b7462f20f4e14a86eb90111493929d0308bf02fc3370ec61141e4a79",
+      "vdd_slew_v1.2_h0.0002_s20000": "1f6ba470aab350a9840aa4470c43d7adcfd279d1dcac5f056e671812d7a9e182",
+      "vdd_slew_v1.2_h0.0002_s200000": "5adb24991d3b4ec8aa954d751d711dc0eaa9a56b7c0ceb4059b12aabce642428",
+      "vdd_control": "54f81ab0ebd8415b562d4e3b9dd6546827ecbbccd55486292142247e523ab33f"
+    },
+    "paths": {
+      "vdd_cube_v2_h2em05_s50000": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_cube_v2_h2em05_s50000.netlist.spice",
+      "vdd_cube_v2_h0.0002_s50000": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_cube_v2_h0.0002_s50000.netlist.spice",
+      "vdd_cube_v1.2_h2em05_s50000": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_cube_v1.2_h2em05_s50000.netlist.spice",
+      "vdd_cube_v1.2_h0.0002_s50000": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_cube_v1.2_h0.0002_s50000.netlist.spice",
+      "vdd_cube_v0.4_h2em05_s50000": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_cube_v0.4_h2em05_s50000.netlist.spice",
+      "vdd_cube_v0.4_h0.0002_s50000": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_cube_v0.4_h0.0002_s50000.netlist.spice",
+      "vdd_slew_v1.2_h0.0002_s20000": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_slew_v1.2_h0.0002_s20000.netlist.spice",
+      "vdd_slew_v1.2_h0.0002_s200000": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_slew_v1.2_h0.0002_s200000.netlist.spice",
+      "vdd_control": "sim/glitch-top/netlist-snapshots/20261220-010140-be5276e9-vdd_level/vdd_control.netlist.spice"
+    }
+  },
+  "submit_results": [
+    {
+      "tag": "vdd_cube_v2_h2em05_s50000",
+      "exit": 1,
+      "status": "NO-JSON",
+      "job_id": null
+    },
+    {
+      "tag": "vdd_slew_v1.2_h0.0002_s20000",
+      "exit": 1,
+      "status": "NO-JSON",
+      "job_id": null
+    }
+  ],
+  "retries": [
+    {
+      "at_utc": "2026-12-20T04:36:41Z",
+      "capacity_wait_s": 3300.0,
+      "results": [
+        {
+          "tag": "vdd_slew_v1.2_h0.0002_s20000",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-41fc87c1d199"
+        }
+      ]
+    }
+  ],
+  "collects": [
+    {
+      "at_utc": "2026-12-20T04:59:02Z",
+      "results": [
+        {
+          "tag": "vdd_cube_v2_h0.0002_s50000",
+          "job_id": "klt-sim-a21ab341b6e6",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "tag": "vdd_cube_v2_h2em05_s50000",
+          "job_id": "klt-sim-16ca3b667bb0",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "tag": "vdd_slew_v1.2_h0.0002_s20000",
+          "job_id": "klt-sim-41fc87c1d199",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    }
+  ]
+}

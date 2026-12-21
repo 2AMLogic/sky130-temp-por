@@ -16,8 +16,9 @@ them in a left-hand channel, one metal plane per crossing net:
 VDD, VSS, RESETn, PTAT and CTAT are declared as top-level pins. No padring,
 seal ring or other chip-level structure (out of scope).
 
-Reproduce (klt `0.9.2`, commit `046ba74652fc`, `layout/pdk.json`'s
-`klt_commit_pin`):
+Reproduce (klt `0.10.1.dev489+gae519b7923a1`, commit `ae519b7923a1`,
+`layout/pdk.json`'s `klt_commit_pin` since #643; `0.9.2` / `046ba74652fc`
+before it):
 
     python3 layout/bin/compose-cell.py layout/temp_por_top/cell.json --check
 
@@ -60,7 +61,17 @@ All artifacts below were produced by this re-render (#453) at one klt build:
   `erc_coverage.checked_by_well_assertion`; neither was skipped as degenerate.
   The declaration is falsifiable: pointing `nwell_nt` at `VDD` in a scratch
   copy returns the two `erc.missing_tie` findings. VDD and VSS are each one
-  island at the top. Run as `klt erc <gds> <spec> --deck sky130`: klt `0.9.2`
+  island at the top. The `nets[]` entry for `NT` declares `"islands": 2`
+  (#501): since the `bias_core` family's labels were upper-cased to match their
+  reference netlists, the label text `NT` legitimately names two distinct nets
+  at the top — `temp_core`'s `XMI1`/`XMI2` source-tie net (the one
+  `nwell_nt` grades, scoped by its well boxes) and `bias_core`'s mirror-amp
+  `NT` — two disconnected conductor groups by design, the same
+  flat-name-space sharing `temp_core` and `por_comparator` already had for
+  `NA`/`N1`/`NBG` before the rename. That declaration is falsifiable too:
+  a scratch copy declaring `"islands": 3` returns the
+  `erc.unconnected_net` NT finding (and the undeclared spec returns it for
+  the implicit `1`). Run as `klt erc <gds> <spec> --deck sky130`: klt `0.9.2`
   needs the deck (or hand-asserted `ties[].isolation_boxes`) to decide
   substrate isolation for `erc.supply_short` — without it the check reports
   `substrate_isolation_undecidable` and signoff item 11 goes `unmet`. Antenna
@@ -68,7 +79,7 @@ All artifacts below were produced by this re-render (#453) at one klt build:
   `antenna_tables_omitted: false`), and **the p-substrate tie class is still
   not checked** (unexpressible, disclosed in the spec's `ties_disclosure`; see
   `layout/bias_core/erc-supply-spec.md`).
-- **LVS: `match`, 153/153 devices, 71/71 nets — `XMASSIST` included, no
+- **LVS: `match`, 154/154 devices, 71/71 nets — `XMASSIST` included, no
   exclusion.** The top is recomposed from the current leaf stream (PR #419),
   so the native-Vt `massist` device is drawn, extracted (drain `RESETn`, gate
   `VDD`, source/bulk `VSS`, `L=25 W=1` um) and compared against the
@@ -93,3 +104,53 @@ All artifacts below were produced by this re-render (#453) at one klt build:
 Items 3, 4 and 11 of the signoff manifest cite this block's `drc.json`,
 `lvs.json` and `erc.json` (#259), and render as the signoff report states: 3,
 4 and 11 `met`, item 4 with no exclusion.
+
+## Re-render after the #455 OK-detector change (issue #473)
+
+Recomposed from the re-rendered `bias_core` (new `XMOKH`; `BIAS_OK` pin at `y=130.0`) with
+`klt 0.9.2`: DRC clean, `klt erc` clean, LVS `match` 154/154 devices, 71/71 nets (was 153/153 with no
+`XMOKH`). The item-2 attestation, manifest pins and signoff report were re-rendered with it.
+
+## Re-render at the `difftap.10` pin (issue #643)
+
+`layout/pdk.json` moved to the git commit `ae519b7923a1`
+(`0.10.1.dev489+gae519b7923a1`, KLayout `0.30.14`), the earliest klt build
+that draws the `bjt_array` base well 0.20 um past its base-tie taps and
+checks sky130 `difftap.10` as `tap.enclosed.nwell.1` (0.18 um asked). The
+re-rendered `bias_core` and `temp_core` streams were placed unchanged: the
+top's bbox, ports and 13 route legs are identical to the #473 render.
+
+- **DRC: clean, 0 violations over 115 rules**, `tap.enclosed.nwell.1`
+  among them. The stream committed at `0.9.2` reads 28 findings under this
+  deck (15 under `bias__bias_core`, 13 under `temp__temp_core`).
+- **ERC: `erc_status: clean`, 0 findings**, re-run as `klt erc <gds> <spec>
+  --deck sky130`; the `NT` two-island declaration and both well ties are
+  unchanged, and the 52 substrate bodies are the same set.
+- **LVS: `match`, 154/154 devices, 71/71 nets.** One count moved:
+  `counts.pins` 10 -> 9. The label-promoted sub-circuit pin `NC|ec` on
+  `temp__temp_core` (the placed `pnp8_leg` emitter net) is no longer a
+  top-level pin; this build keeps it internal to the `temp__temp_core`
+  instance, still paired with the reference's `TEMP_NC`. It was never a
+  designed top-level pin (those
+  are VDD, VSS, RESETn, PTAT and CTAT), and no device or net correspondence
+  changes. The envelope also carries fields `0.9.2` did not write: a
+  `pin_set_difference` diagnostic naming 7 layout-only and 3 reference-only
+  pin spellings (`VDD|VDD` vs `VDD`, `EN|RESETN` vs `RESETN`; `BIAS_OK`,
+  `IBIAS`, `POR_RAW` and `VREF` are top-level layout pins the reference
+  subckt does not declare), `body_verification` (115 devices inspected,
+  `verified`), a 4-entry `device_parameter_coverage`, an empty `warnings`
+  list, and a `dead_metal_summary` (`0.9.2` reported none: 12 li1
+  clusters, 10.79 um2). `extract.json` reports `pin_count` 9.
+
+`temp_core` is 3.54 um wider at this build (the `res_array` end-contact
+extension described in `layout/README.md`); the top's right edge stays
+where the un-re-rendered `por_comparator` sets it, 7998.47 um. The item-2
+attestation, the manifest pins for items 2, 3 and 11, and the signoff
+report were re-rendered with this GDS (`sha256:576e195a…1943c11e`); the
+report itself is still rendered with the CI build, klt `0.9.2` (see
+`manifests/README.md`). The committed `pex/` records predate this stream
+and were not re-run.
+
+The pin contains klayout-tools#6185 (`89b2cc61a9c4`), so the 5 V `hvi`
+re-render above no longer waits on a klt release -- only on #467. Nothing
+was re-drawn for it here and the compare is still flavour-blind.

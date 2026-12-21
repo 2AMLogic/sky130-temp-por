@@ -1,0 +1,120 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: *lib ~/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+Initial Transient Solution
+--------------------------
+
+Node                                   Voltage
+----                                   -------
+vsetn                                      3.3
+vdd                                          0
+xdut.xbias.na                      -2.7721e-73
+xdut.xbias.pg                      3.05644e-64
+xdut.xbias.nbtop                   7.87255e-67
+xdut.vref                          2.67304e-72
+xdut.xbias.nbg                     6.93311e-73
+xdut.xbias.nb                      7.87255e-67
+xdut.xbias.ec                      7.87256e-67
+xdut.xbias.er                      2.67305e-72
+xdut.xbias.pb                     -4.41155e-82
+xdut.ibias                        -1.42515e-18
+xdut.xbias.nt                       1.5464e-94
+xdut.xbias.n1                      2.51799e-91
+xdut.xbias.n2                      1.93688e-92
+xdut.xbias.nz                      1.93688e-92
+xdut.xbias.ks1                     4.55094e-76
+xdut.xbias.ks2                   -3.74461e-208
+xdut.xbias.ks3                     -1.0029e-51
+xdut.xbias.ks4                    -1.03891e-30
+xdut.xbias.nkg                    -3.32451e-19
+xdut.xbias.nkm                      7.0283e-94
+xdut.xbias.tok                    -1.26135e-27
+xdut.xbias.noko                   -4.11802e-24
+xdut.xbias.nokl                   -5.83014e-31
+xdut.xbias.nokx                   -2.21633e-19
+xdut.bias_ok                         1.081e-20
+xdut.xcmp.bias_okb                -3.32082e-21
+xdut.xcmp.nbg                     -4.21192e-19
+xdut.xcmp.sns                                0
+xdut.xcmp.snsb                               0
+xdut.xcmp.n1                      -7.99846e-20
+xdut.xcmp.tn                      -1.30835e-19
+xdut.xcmp.na                       1.03478e-19
+xdut.xcmp.cmpo                     8.55505e-20
+xdut.xcmp.vdda                    -2.24829e-23
+xdut.por_raw                        8.2788e-20
+xdut.xpor.pdn                     -4.87161e-90
+xdut.xpor.ndl                     -3.26354e-99
+xdut.xpor.ndgp                     3.89434e-22
+xdut.xpor.ndg                     -4.41359e-19
+xdut.xpor.ndgn                     4.42619e-19
+xdut.xpor.pgdg                    -3.14204e-19
+xdut.xpor.pgdgb                    1.95204e-18
+xdut.xpor.nts                       9.6145e-23
+xdut.xpor.tim                      9.92969e-20
+xdut.xpor.nd1                     -2.29077e-20
+xdut.xpor.trip                    -4.92065e-20
+resetn                            -1.01583e-17
+xdut.xpor.rstb                     3.67314e-19
+xdut.xpor.nnand                   -1.31898e-18
+xdut.xtemp.nbg                    -4.61677e-19
+xdut.xtemp.enb                    -1.09534e-18
+xdut.xtemp.pb                     -2.24224e-19
+xdut.xtemp.pcas                   -1.52346e-20
+xdut.xtemp.nt                      1.70969e-19
+xdut.xtemp.n1                      8.56032e-20
+xdut.xtemp.na                       2.6678e-19
+xdut.xtemp.n2                      5.10599e-19
+xdut.xtemp.nb                      8.53082e-39
+xdut.xtemp.pg                      -3.1989e-18
+xdut.xtemp.nz                      5.10599e-19
+xdut.xtemp.m1d                    -2.86619e-22
+xdut.xtemp.m2d                      -4.455e-41
+xdut.xtemp.m3d                     8.83328e-47
+ptat                               5.66375e-52
+xdut.xtemp.nd                     -9.36299e-19
+xdut.xtemp.nr                      1.32623e-23
+ctat                                2.6678e-19
+xdut.xtemp.nc                      8.53082e-39
+xdut.xtemp.ptat_trim               8.22905e-53
+bvdd#branch                       -1.78505e-29
+vset#branch                                  0
+
+ Reference value :  0.00000e+00 Reference value :  6.63856e-04 Reference value :  2.83511e-03 Reference value :  2.83677e-03 Reference value :  2.83930e-03 Reference value :  5.37735e-03 Reference value :  8.09735e-03 Reference value :  1.08373e-02 Reference value :  1.36273e-02 Reference value :  1.63973e-02 Reference value :  1.91573e-02 Reference value :  2.19273e-02 Reference value :  2.47073e-02 Reference value :  2.74773e-02
+No. of Data Rows : 3068
+
+  Measurements for Transient Analysis
+
+t_release_v_ih      =   2.83593e-03
+
+vdd30               =  3.30000e+00
+ptat30              =  1.41391e+00
+ctat30              =  6.58604e-01
+r_end               =  3.01087e+00
+r_10m               =  3.01087e+00
+r_20m               =  3.01087e+00
+vmax                =  3.01092e+00 at=  2.83766e-03
+ptat_0m             =  5.66375e-52
+ptat_1m             =  1.78169e-08
+ptat_2m             =  1.68872e-08
+ptat_5m             =  1.41391e+00
+ptat_10m            =  1.41391e+00
+ctat_0m             =  2.66780e-19
+ctat_5m             =  6.58604e-01
+resetn_0m           =  -1.01583e-17
+ptattrim_0m         =  8.22905e-53
+ptattrim_5m         =  2.05432e-01
+ptattrim_30m        =  2.05432e-01
+ibias_0m            =  -1.42515e-18
+ibias_5m            =  8.35554e-01
+ibias_30m           =  8.35554e-01
+vref_30m            =  1.25839e+00
+biasok_30m          =  3.30000e+00
+ngspice-47 done

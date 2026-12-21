@@ -4,22 +4,70 @@
   "evidence": {
     "1": {
       "file": "manifests/attestations/item-1.json",
-      "content_hash": "sha256:13dc6afd01e28779093fd3cd7659cb9460f959334f985b4e5cea43ac26cde34d"
+      "content_hash": "sha256:5d4d45694979ffa42fb07a86ed4f4048099aa8f96e61e09f4df427f60afc3f25"
     },
     "2": {
       "file": "manifests/attestations/item-2.json",
-      "content_hash": "sha256:807e41b3745592854b1f8e005c1e60a9314d22f909de684993b782501f775d59"
+      "content_hash": "sha256:60701fabbff41726cb76412b9cb485fa12a499d6d68c8a7a94cf506063764224"
     },
     "3": {
       "file": "layout/temp_por_top/drc.json",
-      "content_hash": "sha256:746e20de5eb873458d15ec7830b45d9bd919db6a4bb1dabae752341be48157e5"
+      "content_hash": "sha256:576e195ab9b2879a06270e698b8bb996e96f7199de8c5c9856d30e291943c11e"
     },
     "4": {
       "file": "layout/temp_por_top/lvs.json"
     },
+    "5": [
+      {
+        "file": "sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json",
+        "rows": ["por-thresholds"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1e06/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r100000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r50000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r10000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r5000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1000/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json",
+        "rows": ["supply-ramp"]
+      },
+      {
+        "file": "sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
+      }
+    ],
+    "6": [
+      {
+        "file": "manifests/yield/por-thresholds-vup-a21a8ca0/report.json",
+        "rows": ["por-thresholds"]
+      }
+    ],
     "9": {
       "file": "manifests/attestations/item-9.json",
-      "content_hash": "sha256:4e09863f4632c2dfd3d619340037312f7dd32268c64578bb3f0ed1fc59ab51d3"
+      "content_hash": "sha256:66aae4aa27d629cc8de2d1af7ebfdd3f1aba80a0e08bc639985b7eecd275b03f"
     },
     "10": {
       "file": "manifests/attestations/item-10.json",
@@ -28,11 +76,32 @@
     "11": [
       {
         "file": "layout/temp_por_top/erc.json",
-        "content_hash": "sha256:746e20de5eb873458d15ec7830b45d9bd919db6a4bb1dabae752341be48157e5"
+        "content_hash": "sha256:576e195ab9b2879a06270e698b8bb996e96f7199de8c5c9856d30e291943c11e"
       },
       {
         "file": "layout/temp_por_top/lvs.json"
       }
+    ]
+  },
+  "spec_rows": {
+    "5": [
+      {"id": "operating-temperature"},
+      {"id": "temperature-error", "ratified": false},
+      {
+        "id": "sensor-output",
+        "ratified": false,
+        "gap": "no testbench drives the PTAT/CTAT pads at the DR-005 pad loads; the bench is #598 and the row's ratification (DR-005) is #137"
+      },
+      {"id": "por-thresholds", "ratified": false},
+      {"id": "por-hysteresis", "ratified": false},
+      {"id": "supply"},
+      {"id": "iq", "ratified": false},
+      {"id": "supply-ramp", "ratified": false}
+    ],
+    "6": [
+      {"id": "temperature-error", "ratified": false},
+      {"id": "por-thresholds", "ratified": false},
+      {"id": "por-hysteresis", "ratified": false}
     ]
   }
 }

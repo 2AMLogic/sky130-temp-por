@@ -12,6 +12,17 @@ Subcommands
              batch``).  Refuses a dirty tree or an unpushed source SHA unless
              ``--allow-dirty``; the state is recorded either way.  A submit
              failure is kept as evidence -- there is NO local fallback.
+             ``--submit-only`` launches the selected jobs and returns at once
+             (each receipt is kept as ``job.json``); ``collect`` attaches later.
+  collect    attach to every launched (``--submit-only``) job of a run and
+             write its report; ``klt sim --attach`` never launches anything.
+             ``--grade`` grades each job as its attach returns (the record's
+             own walk) and drops its waveform files from the run directory:
+             the rows, per-point ``.log`` and trace stay in the run's grade
+             cache, which ``record`` reads while it is fresh for the report.
+             A job the fleet reports Spot-reclaimed (``klt sim --job-status``)
+             is recorded from that status, not attached; ``run --retry-failed``
+             submits it again.  ``--only-job`` collects named jobs only.
   probe      ONE single-corner LOCAL request (``--backend local``): netlist /
              channel-name validation only, never a grid.
   record     grade every retrieved waveform with brownout_checker.py and write
@@ -21,12 +32,39 @@ Subcommands
   selftest   run the checker's synthetic cases and write a self-test record.
   cost       (issue #153) project the tightened-solver rerun's per-job fleet time
              from pilot reports already in a run directory; no submission.
+  restore    (issue #153) rebuild a run directory's missing job directories from
+              the run's launch ledger (the ledger is the receipt of every fleet
+              launch, kept inside the repository); ``collect`` and
+              ``run --retry-failed`` do this themselves first.
+  adopt      (issue #153) register fleet jobs whose launching host is gone, from
+              the jobs' own uploaded inputs (``inputs/request.json`` +
+              ``inputs/netlist.cir`` read from the job's S3 prefix); verifies
+              each one against the declared job it is matched to.  Launches
+              nothing.
+
+Launch ledger (issue #153): every fleet launch is appended, as it happens, to
+``launch-ledger/<run-id>.jsonl`` inside the repository (one JSON event per
+line) -- declared job, fleet job id, deck and request digests, the commit it
+was launched from, the klt receipt.  The run directory stays git-ignored, but
+the receipt of what was launched no longer lives only in it: a step that ends
+before its fleet jobs return (twice on #153) no longer strands the collection
+on its own host.
 
 Solver variants (issue #153): ``run/probe/record --variant <key>`` select a
 variant declared in experiment.json ``solver_variants``; only the declared
 extra ``.options`` are appended to the testbench's options line.  A tightened
 run is restricted to ``tightened_rerun.rerun_tags`` and its record carries a
 per-point default-vs-tightened comparison against the source record.
+
+Fleet jobs (issue #153, operator ruling 2026-12-06 -- option a, fewer points
+per job): ``tightened_rerun.job_split`` in experiment.json declares how each
+45-point request is cut into fleet jobs that fit the runner's whole-job limit.
+Every job is one process corner x its temperatures x every starting supply, so
+it is exactly a klt corner matrix; the jobs partition the request.  The deck is
+the request's deck, unchanged.  Each job keeps its request tag and PVT identity
+and gets its own fleet job id; ``run --pilot`` submits only the declared pilot
+jobs, ``cost`` projects every job from their measured per-corner runtime, and
+the remainder (``run --retry-failed``) is refused until that projection exists.
 
 Append-only: ``record`` and ``selftest`` refuse to overwrite any existing path.
 """
@@ -39,7 +77,10 @@ import hashlib
 import json
 import os
 import shutil
+import socket
+import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -65,7 +106,6 @@ MODEL_LIB = sim_common.MODEL_LIB
 say = sim_common.say
 fmt = sim_common.fmt
 corner_id = sim_common.corner_id
-scrub = functools.partial(sim_common.scrub, repo_root=REPO_ROOT)
 
 
 def corners_of(man: dict) -> list[tuple[str, float, float]]:
@@ -210,25 +250,521 @@ def build_request(req: dict, man: dict, backend: str, capacity_wait_s: float = 0
     )
 
 
-def submit_one(req: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None) -> dict:
-    """Submit one request; klt waits out a fleet capacity refusal itself (``batch.capacity_wait_s``).
+# --------------------------------------------------------------------------
+# declared fleet jobs (issue #153, operator ruling 2026-12-06: fewer points per job)
+# --------------------------------------------------------------------------
 
-    An earlier attempt's report is archived (attemptN/), never overwritten or hidden.
+
+def corner_groups(man: dict) -> list[tuple[str, float]]:
+    """(process, temperature) groups in matrix order; a group holds every starting supply."""
+    c = man["corners"]
+    return [(p, t) for p in c["process"] for t in c["temperature_c"]]
+
+
+def job_split_of(man: dict) -> dict:
+    """``tightened_rerun.job_split``, validated; ``{}`` when no split is declared (one job per request)."""
+    js = (man.get("tightened_rerun") or {}).get("job_split") or {}
+    if js:
+        n = js.get("groups_per_job")
+        n_t = len(man["corners"]["temperature_c"])
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= n_t:
+            raise SystemExit(f"tightened_rerun.job_split.groups_per_job must be an integer in 1..{n_t} (declared: {n!r})")
+    return js
+
+
+def _job(man: dict, req: dict, proc: str, temps: list[float], pilot: bool) -> dict:
+    span = f"{cr.fmt_temp(temps[0])}c" + (f"-{cr.fmt_temp(temps[-1])}c" if len(temps) > 1 else "")
+    return {"job": f"{req['tag']}__{proc}_{span}", "tag": req["tag"], "process": proc, "temperatures_c": list(temps), "pilot": pilot,
+            "corners": [(proc, t, v) for t in temps for v in man["corners"]["supply_v"]]}
+
+
+def plan_jobs(man: dict, req: dict) -> list[dict]:
+    """The declared fleet jobs of one request; together they partition the request's 45 corners.
+
+    Without ``tightened_rerun.job_split`` the request is ONE job (``job`` None: the request's own
+    directory, the layout of every record before the split).  With it the corners are grouped by
+    (process, temperature) -- 15 groups x 3 starting supplies -- each declared pilot group is its
+    own single-group job, and the remaining groups of a process corner, in matrix order, are packed
+    consecutively into jobs of at most ``groups_per_job`` groups.  A job never spans two process
+    corners, so it is exactly expressible as a klt corner matrix.  The deck, stimulus, tstop, tmax
+    and timeout declaration are the request's, unchanged: only the corner matrix shrinks.
     """
+    js = job_split_of(man)
+    c = man["corners"]
+    if not js:
+        return [{"job": None, "tag": req["tag"], "process": None, "temperatures_c": list(c["temperature_c"]), "pilot": False, "corners": corners_of(man)}]
+    pilots = {(g["tag"], g["process"], float(g["temperature_c"])) for g in js.get("pilot_groups") or []}
+    known = {(r["tag"], p, t) for r in plan_requests(man) for p, t in corner_groups(man)}
+    if pilots - known:
+        raise SystemExit(f"tightened_rerun.job_split.pilot_groups names undeclared request/group(s): {sorted(pilots - known)}")
+    jobs = []
+    for p in c["process"]:
+        rest = []
+        for pp, t in corner_groups(man):
+            if pp != p:
+                continue
+            if (req["tag"], p, t) in pilots:
+                jobs.append(_job(man, req, p, [t], True))
+            else:
+                rest.append(t)
+        for i in range(0, len(rest), js["groups_per_job"]):
+            jobs.append(_job(man, req, p, rest[i:i + js["groups_per_job"]], False))
+    flat = [x for j in jobs for x in j["corners"]]
+    if sorted(flat) != sorted(corners_of(man)) or len(flat) != len(set(flat)):
+        raise SystemExit(f"{req['tag']}: the declared jobs do not partition the corner matrix exactly once -- refusing")
+    names = [j["job"] for j in jobs]
+    if len(set(names)) != len(names):
+        raise SystemExit(f"{req['tag']}: fleet job id collision in the declared split")
+    return jobs
+
+
+def job_dir(run_dir: Path, req: dict, job: dict) -> Path:
+    """A job's run directory: the request's own when the request is one job, else a sub-directory named after the job."""
     d = run_dir / req["tag"]
+    return d if job["job"] is None else d / job["job"]
+
+
+def job_label(job: dict) -> str:
+    return job["job"] or job["tag"]
+
+
+def build_job_request(job: dict, req: dict, man: dict, backend: str, capacity_wait_s: float = 0, waveform_max_bytes: int | None = None) -> dict:
+    """The request's fleet request with the corner matrix cut down to one declared job.  Nothing else differs.
+
+    ``waveform_max_bytes`` (``tightened_rerun.waveform_cap``, see ``waveform_cap_of``) adds klt's
+    ``options.waveform_max_bytes`` artifact-conversion cap; it is not part of the simulated deck.
+    """
+    r = build_request(req, man, backend, capacity_wait_s)
+    if job["job"] is not None:
+        r["corners"] = job_matrix(man, job)
+    if waveform_max_bytes is not None:
+        r["options"]["waveform_max_bytes"] = waveform_max_bytes
+    return r
+
+
+def job_matrix(man: dict, job: dict) -> dict:
+    """One declared job's corner matrix: its process corner x its temperatures x every starting supply."""
+    c = man["corners"]
+    return {"process": [job["process"]], "supply_v": {"vset": list(c["supply_v"])}, "temperature_c": list(job["temperatures_c"])}
+
+
+def waveform_cap_of(man: dict, variant_key: str | None) -> int | None:
+    """``tightened_rerun.waveform_cap.bytes`` for the declared rerun variant; None for every other variant.
+
+    Only the rerun variant's fleet jobs carry the cap: the default deck's request and the local
+    probe stay byte-identical to the source record's.  A declared value that is not a positive
+    integer refuses before anything is submitted.
+    """
+    rr = man.get("tightened_rerun") or {}
+    cap = (rr.get("waveform_cap") or {}).get("bytes")
+    if cap is None or variant_key != rr.get("variant"):
+        return None
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+        raise SystemExit(f"tightened_rerun.waveform_cap.bytes must be a positive integer byte count (declared: {cap!r})")
+    return cap
+
+
+def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capacity_wait_s: float = 0, variant_key: str | None = None,
+               submit_only: bool = False) -> dict:
+    """Submit one declared job; klt waits out a fleet capacity refusal itself (``batch.capacity_wait_s``).
+
+    An earlier attempt's report is archived (attemptN/), never overwritten or hidden.  With
+    ``submit_only`` the job is only launched (``klt sim --submit-only``) and its receipt is kept as
+    ``job.json``; ``collect`` attaches to it later, so the job can outlive this session.
+    """
+    d = job_dir(run_dir, req, job)
     res = sim_common.submit_prepared(
-        d, build_netlist(head, req, man, variant_key), build_request(req, man, "batch", capacity_wait_s),
-        f"{req['tag']}: {declared_counts(man)['points_per_request']} points -> batch fleet", req["tag"])
-    return {"tag": req["tag"], **res}
+        d, build_netlist(head, req, man, variant_key),
+        build_job_request(job, req, man, "batch", capacity_wait_s, waveform_cap_of(man, variant_key)),
+        f"{job_label(job)}: {len(job['corners'])} points -> batch fleet" + (" (launch only)" if submit_only else ""), job_label(job), submit_only=submit_only)
+    return {"tag": req["tag"], "job": job["job"], **res}
+
+
+# --------------------------------------------------------------------------
+# launch ledger (issue #153)
+# --------------------------------------------------------------------------
+
+LEDGER_NAME = "launch-ledger"
+LAUNCH_EVENTS = ("launched", "adopted")
+# The keys of a fleet job's uploaded request (klt's runner-side form) that must equal the client
+# request this runner regenerates.  ``netlist``/``backend`` differ by construction (klt renames the
+# deck to netlist.cir and the job instance runs ``local-parallel``) and the ``batch`` block is
+# client-only, so neither is compared.
+FLEET_REQUEST_KEYS = ("models", "corners", "analysis", "measurements", "options")
+_ledger_lock = threading.Lock()
+
+
+def _utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _host() -> str:
+    return os.environ.get("LOOM_HOST_ID") or socket.gethostname()
+
+
+def _sha(text: str | bytes) -> str:
+    return hashlib.sha256(text.encode() if isinstance(text, str) else text).hexdigest()
+
+
+def _json_text(doc) -> str:
+    return json.dumps(doc, indent=2) + "\n"
+
+
+def ledger_path(run_id: str) -> Path:
+    """A run's launch ledger: one JSON event per line, inside the repository (committed with the step)."""
+    return HERE / LEDGER_NAME / f"{run_id}.jsonl"
+
+
+def _rel(p: Path) -> str:
+    """A ledger path as the repository cites it (relative when it lies inside it)."""
+    try:
+        return str(p.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(p)
+
+
+def ledger_key(tag: str, job: str | None) -> str:
+    """A declared job's ledger key: ``<tag>/<job>`` with a split, the request tag without one (the run-directory layout)."""
+    return f"{tag}/{job}" if job else tag
+
+
+def ledger_append(run_id: str, event: dict) -> dict:
+    """Append one event to a run's launch ledger; returns it as written (``seq``, ``at_utc``, ``host``, ``run_id`` added).
+
+    Thread-safe (``fan_out`` launches from a pool): one line per event, written whole under the lock.
+    """
+    p = ledger_path(run_id)
+    with _ledger_lock:
+        n = sum(1 for ln in p.read_text().splitlines() if ln.strip()) if p.is_file() else 0
+        row = {"seq": n + 1, "at_utc": _utc(), "host": _host(), "run_id": run_id, **event}
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a") as fh:
+            fh.write(json.dumps(row, sort_keys=True) + "\n")
+    return row
+
+
+def ledger_read(run_id: str) -> list[dict]:
+    """A run's ledger events in file order (oldest first); ``[]`` when there is none.  A damaged line refuses."""
+    p = ledger_path(run_id)
+    if not p.is_file():
+        return []
+    out = []
+    for i, ln in enumerate(p.read_text().splitlines(), 1):
+        if not ln.strip():
+            continue
+        try:
+            row = json.loads(ln)
+        except json.JSONDecodeError as err:
+            raise SystemExit(f"{p}: line {i} is not JSON ({err}) -- refusing a damaged launch ledger") from err
+        if not isinstance(row, dict) or not {"seq", "event", "tag", "job", "fleet_job_id"} <= set(row):
+            raise SystemExit(f"{p}: line {i} is not a launch-ledger event -- refusing a damaged launch ledger")
+        out.append(row)
+    return out
+
+
+def ledger_jobs(run_id: str) -> dict:
+    """Fold a run's ledger into one row per declared job (keyed ``<tag>/<job>``).
+
+    Each row keeps every event of a kind and derives the job's standing: ``launches`` (``launched`` and
+    ``adopted`` events, oldest launch first by the fleet's own launch time), ``refused``, ``collected``
+    (by fleet job id), ``abandoned`` (by fleet job id), ``fleet_job_id`` (the current launch: None once
+    abandoned), ``pending`` (launched, not collected, not abandoned: a retry must not launch it twice),
+    ``interrupted`` (the current launch ended by Spot reclamation, with the ``basis`` that says so) and
+    ``receipt_event`` (the event a restored ``job.json`` is written from).
+    """
+    out: dict = {}
+    for e in ledger_read(run_id):
+        s = out.setdefault(ledger_key(e["tag"], e.get("job")), {"key": ledger_key(e["tag"], e.get("job")), "tag": e["tag"], "job": e.get("job"), "events": []})
+        s["events"].append({"seq": e["seq"], "at_utc": e["at_utc"], "event": e["event"], "fleet_job_id": e.get("fleet_job_id")})
+        if e["event"] == "collected":
+            s.setdefault("collected", {}).setdefault(e.get("fleet_job_id"), []).append(e)
+        elif e["event"] == "abandoned":
+            s.setdefault("abandoned", {})[e.get("fleet_job_id")] = e
+        else:
+            s.setdefault(e["event"], []).append(e)
+    for s in out.values():
+        s["launches"] = sorted([*s.get("launched", []), *s.get("adopted", [])], key=lambda e: (e.get("launched_at") or e["at_utc"], e["seq"]))
+        cur = s["launches"][-1] if s["launches"] else None
+        fid = cur.get("fleet_job_id") if cur else None
+        if fid in s.get("abandoned", {}):
+            cur, fid = None, None
+        s["fleet_job_id"] = fid
+        s["pending"] = bool(fid) and fid not in s.get("collected", {})
+        last = [e for e in [*s["launches"], *s.get("refused", [])]]
+        s["receipt_event"] = cur if cur else (max(last, key=lambda e: e["seq"]) if last else None)
+        # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
+        # batch_job_interrupted, after --reattach) or only the fleet's status (collect's job_status probe) records it
+        col = (s.get("collected", {}).get(fid) or [None])[-1] if fid else None
+        s["interrupted"] = {"fleet_job_id": fid, "basis": col.get("basis")} if (col or {}).get("state") == "interrupted" else None
+    return out
+
+
+def ledger_summary(run_id: str) -> dict | None:
+    """The launch ledger of a run as a record cites it: path, digest, counts and one standing per declared job.  None without a ledger."""
+    p = ledger_path(run_id)
+    if not p.is_file():
+        return None
+    events = ledger_read(run_id)
+    jobs = ledger_jobs(run_id)
+
+    def standing(s: dict) -> dict:
+        cur = s["launches"][-1] if s["launches"] else None
+        col = (s.get("collected", {}).get(s["fleet_job_id"]) or [None])[-1] if s["fleet_job_id"] else None
+        return {"tag": s["tag"], "job": s["job"], "fleet_job_id": s["fleet_job_id"], "launch_event": cur["event"] if cur else None,
+                "launched_at": cur.get("launched_at") if cur else None, "launch_source_sha": (cur.get("source") or {}).get("sha") if cur else None,
+                "launch_host": cur.get("host") if cur else None, "collected_at": col["at_utc"] if col else None, "collected_state": (col or {}).get("state"),
+                "interrupted": s["interrupted"], "pending": s["pending"], "n_launches": len(s["launches"]), "n_refused": len(s.get("refused", [])),
+                "abandoned": sorted(s.get("abandoned", {})), "last_event": s["events"][-1]["event"]}
+
+    def refusal(e: dict) -> dict:
+        r = e.get("refusal") or {}
+        return {"at_utc": e["at_utc"], "tag": e["tag"], "job": e.get("job"), "code": r.get("code"), "message": (r.get("message") or "")[:200], "status": e.get("status")}
+    return {"path": _rel(p), "sha256": sim_common.file_sha256(p), "events": len(events),
+            "event_counts": {k: sum(1 for e in events if e["event"] == k) for k in sorted({e["event"] for e in events})},
+            "jobs": {k: standing(s) for k, s in sorted(jobs.items())},
+            "refusals": [refusal(e) for e in events if e["event"] == "refused"],
+            "abandoned": [{"tag": e["tag"], "job": e.get("job"), "fleet_job_id": e.get("fleet_job_id"), "reason": e.get("reason"), "at_utc": e["at_utc"]}
+                          for e in events if e["event"] == "abandoned"],
+            "pending": [k for k, s in sorted(jobs.items()) if s["pending"]]}
+
+
+def _receipt_body(d: Path, name: str) -> dict | None:
+    try:
+        body = json.loads((d / name).read_text()) if (d / name).is_file() else None
+    except json.JSONDecodeError:
+        body = None
+    return body if isinstance(body, dict) else None
+
+
+def ledger_launch(run_id: str, req: dict, job: dict, run_dir: Path, variant_key: str | None, capacity_wait_s: float, res: dict, gi: dict,
+                  submit_only: bool) -> dict:
+    """Record one submit as the ledger event it is: ``launched`` (fleet job id, receipt) or ``refused`` (no job id)."""
+    d = job_dir(run_dir, req, job)
+    body = _receipt_body(d, "job.json" if submit_only else "report.json")
+    remote = ((body or {}).get("environment") or {}).get("remote") or {}
+    fleet = res.get("job_id") or remote.get("job_id")
+    err = (body or {}).get("error") or {}
+    request = _receipt_body(d, "request.json") or {}
+    stderr = (d / "klt.stderr").read_text()[-300:] if (d / "klt.stderr").is_file() else ""
+    ev = {"event": "launched" if fleet else "refused", "tag": req["tag"], "job": job["job"], "fleet_job_id": fleet, "solver_variant": variant_key,
+          "submit_mode": "submit-only" if submit_only else "blocking", "capacity_wait_s": capacity_wait_s, "klt_exit": res.get("exit"), "status": res.get("status"),
+          "source": {k: gi.get(k) for k in ("sha", "sha_full", "branch", "dirty", "pushed_to_remote")}, "klt_client": sim_common.klt_version(),
+          "netlist_sha256": sim_common.file_sha256(d / "netlist.spice"), "request_sha256": sim_common.file_sha256(d / "request.json"),
+          "waveform_max_bytes": (request.get("options") or {}).get("waveform_max_bytes"), "launched_at": (body or {}).get("launched_at"),
+          "receipt": body if (submit_only and body) else None,
+          "refusal": None if fleet else {"code": err.get("code"), "message": str(err.get("message") or stderr)[:300]},
+          "collect": None if submit_only else {"state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": (body or {}).get("status")}}
+    return ledger_append(run_id, ev)
+
+
+def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> dict:
+    """Record one attach: the report's fleet state, whether its deck is the one on disk, and whether it ran this job's corners."""
+    rep = _receipt_body(d, "report.json") or {}
+    remote = (rep.get("environment") or {}).get("remote") or {}
+    mine = {corner_id(*c) for c in job["corners"]}
+    try:
+        got = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep.get("corners") or []}
+    except (TypeError, KeyError):
+        got = set()
+    sub = sim_common.file_sha256(d / "netlist.spice")
+    reported = (rep.get("environment") or {}).get("netlist_sha256")
+    return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": res.get("job_id"), "klt_exit": res.get("exit"),
+                                  "status": res.get("status"), "state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"),
+                                  "report_status": rep.get("status"), "netlist_sha256": sub, "report_netlist_sha256": reported,
+                                  "netlist_matches_report": sub is not None and sub == reported,
+                                  "corners_match": (got == mine) if got else None, "basis": REPORT_BASIS})
+
+
+#: How a ``collected`` event learned the job's state: from the report klt attached, or from the fleet's own
+#: ``status.json`` (``klt sim --job-status``) for a Spot-reclaimed job that never produced one.
+REPORT_BASIS = "report"
+JOB_STATUS_BASIS = "klt sim --job-status (the fleet reports the job interrupted; no report exists: the job never completed)"
+
+
+def ledger_interrupted(run_id: str, req: dict, job: dict, d: Path, job_id: str, status: dict) -> dict:
+    """Record a Spot-reclaimed launch as collected on the fleet's own word: its ``status.json``, read by ``job_status``.
+
+    The job produced no report and never will, so there is nothing to grade; an attach would only poll until
+    klt's ``batch.interrupted_grace_s`` runs out and then print what the status already says.  The event keeps the
+    status fields and the digest of the deck that was launched, and says it has no report (``basis``).
+    """
+    return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": job_id, "klt_exit": None,
+                                  "status": "interrupted", "state": status.get("state"), "elapsed_seconds": status.get("elapsed_seconds"), "report_status": None,
+                                  "netlist_sha256": sim_common.file_sha256(d / "netlist.spice"), "report_netlist_sha256": None,
+                                  "netlist_matches_report": None, "corners_match": None, "basis": JOB_STATUS_BASIS,
+                                  "fleet_status": {k: status.get(k) for k in ("job_id", "state", "terminal", "known_state", "detail", "started_at", "updated_at",
+                                                                              "elapsed_seconds", "stale", "stale_seconds")}})
+
+
+def interrupted_past_grace(status: dict, request: dict) -> bool:
+    """A fleet status that says ``interrupted`` and has not changed for longer than klt's interrupted grace.
+
+    klt keeps an attach polling a reclaimed job for ``batch.interrupted_grace_s`` (its default, 1800 s) in case the
+    fleet's reconcile relaunches it; past that window klt itself resubmits the job under a new id.  The age is
+    taken from the status's own ``updated_at`` (``stale_seconds`` when that does not parse).
+    """
+    if status.get("state") != "interrupted":
+        return False
+    try:
+        seen = datetime.strptime(status["updated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - seen).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        age = status.get("stale_seconds")
+    grace = (request.get("batch") or {}).get("interrupted_grace_s")
+    grace = grace if isinstance(grace, (int, float)) and not isinstance(grace, bool) else 1800.0
+    return isinstance(age, (int, float)) and not isinstance(age, bool) and age >= grace
+
+
+report_interrupted = sim_common.report_interrupted  # shared with the glitch driver
+
+
+def declared_requests(man: dict, variant_key: str | None) -> list[dict]:
+    """Every declared request the variant may run: the whole matrix, or the predeclared rerun set for the rerun variant."""
+    reqs = plan_requests(man)
+    if variant_key != "default" and (man.get("tightened_rerun") or {}).get("variant") == variant_key:
+        allowed = set(selected_rerun_tags(man))
+        reqs = [r for r in reqs if r["tag"] in allowed]
+    return reqs
+
+
+def declared_units(man: dict, variant_key: str | None) -> dict:
+    """``(tag, job id) -> (request, job)`` for every declared job the variant may run."""
+    return {(r["tag"], j["job"]): (r, j) for r in declared_requests(man, variant_key) for j in plan_jobs(man, r)}
+
+
+def restore_needed(run_id: str, run_dir: Path, man: dict, variant_key: str | None) -> list[tuple]:
+    """The ledger's jobs with no directory here yet: ``[(key, req, job, event), ...]``.  An existing directory is never rebuilt."""
+    declared = declared_units(man, variant_key)
+    out = []
+    for key, s in sorted(ledger_jobs(run_id).items()):
+        ev = s.get("receipt_event")
+        if ev is None or (ev["event"] == "refused" and ev.get("receipt") is None):
+            continue  # nothing to attach to and no refusal receipt to keep: a blocking submit left nothing to restore
+        if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
+            continue  # a Spot-reclaimed launch recorded from the fleet's status: no report exists or will arrive, so there is nothing to attach to
+        if (s["tag"], s["job"]) not in declared:
+            raise SystemExit(f"launch ledger {ledger_path(run_id).name} names {key}, which the manifest does not declare -- refusing")
+        req, job = declared[(s["tag"], s["job"])]
+        d = job_dir(run_dir, req, job)
+        if not ((d / "job.json").is_file() or (d / "report.json").is_file()):
+            out.append((key, req, job, ev))
+    return out
+
+
+def restore_apply(run_id: str, run_dir: Path, man: dict, variant_key: str, head: str, plan: list[tuple]) -> dict:
+    """Rebuild the job directories ``restore_needed`` listed, then ``run.json`` when missing.
+
+    The deck and request are regenerated from the manifest and must hash to the digests the ledger recorded at
+    launch (a deck the manifest no longer reproduces refuses); the receipt klt printed at launch is written back
+    as ``job.json``.  ``run.json`` is created from the ledger's earliest launch: its source commit, the variant,
+    the declared split.  Nothing is launched.
+    """
+    built = []
+    for key, req, job, ev in plan:  # every deck and request is regenerated and verified before anything is written
+        netlist = build_netlist(head, req, man, variant_key)
+        request = _json_text(build_job_request(job, req, man, "batch", ev.get("capacity_wait_s") or 0, ev.get("waveform_max_bytes")))
+        for name, text, sha in (("netlist.spice", netlist, ev.get("netlist_sha256")), ("request.json", request, ev.get("request_sha256"))):
+            if sha and _sha(text) != sha:
+                raise SystemExit(f"{key}: the manifest regenerates {name} with sha256 {_sha(text)[:12]}, but the ledger recorded {sha[:12]} at launch -- "
+                                 "refusing to restore a job whose deck or request is not the one the fleet ran")
+        receipt = ev.get("receipt") if ev.get("receipt") is not None else {"schema_version": 1, "status": "submitted", "job_id": ev.get("fleet_job_id")}
+        built.append((key, job_dir(run_dir, req, job), netlist, request,
+                      _json_text({**receipt, "restored_from_ledger": {"path": _rel(ledger_path(run_id)), "seq": ev["seq"], "at_utc": ev["at_utc"]}})))
+    created = []
+    for key, d, netlist, request, receipt in built:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(netlist)
+        (d / "request.json").write_text(request)
+        (d / "job.json").write_text(receipt)
+        created.append(key)
+    run_json = _run_json_from_ledger(run_id, run_dir, man, variant_key)
+    return {"created": created, "events": len(ledger_read(run_id)), "run_json": run_json}
+
+
+def _run_json_from_ledger(run_id: str, run_dir: Path, man: dict, variant_key: str) -> dict | None:
+    """``run.json`` for a run directory rebuilt from its ledger: the earliest launch's source commit, the variant, the declared split.
+
+    Written only when missing (an existing ``run.json`` is never touched); its ``restored_from_ledger`` block
+    names the ledger and its digest.  None when the ledger is empty or the file already exists.
+    """
+    if (run_dir / "run.json").is_file():
+        return None
+    events = ledger_read(run_id)
+    first = min((e for e in events if e["event"] in (*LAUNCH_EVENTS, "refused")), key=lambda e: e["seq"], default=None)
+    if first is None:
+        return None
+    split = job_split_of(man)
+    run_json = {"run_id": run_id, "started_utc": first["at_utc"], "source": first.get("source") or {}, "klt_client": first.get("klt_client") or sim_common.klt_version(),
+                "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "declared": declared_counts(man), "solver_variant": variant_key,
+                "capacity_wait_s": first.get("capacity_wait_s"), "submit_mode": "submit-only",
+                "job_split": {"groups_per_job": split.get("groups_per_job"), "pilot_groups": list(split.get("pilot_groups") or [])} if split else None,
+                "submitted_tags": list(dict.fromkeys(e["tag"] for e in events if e["event"] in LAUNCH_EVENTS)),
+                "submitted_jobs": list(dict.fromkeys(ledger_key(e["tag"], e.get("job")) for e in events if e["event"] in LAUNCH_EVENTS)), "deferred_over_limit": [],
+                "restored_from_ledger": {"at_utc": _utc(), "host": _host(), "events": len(events), "sha256": sim_common.file_sha256(ledger_path(run_id))}}
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run.json").write_text(_json_text(run_json))
+    return run_json
+
+
+def restore_run(run_id: str, run_dir: Path, man: dict, variant_key: str, pdk=None) -> dict:
+    """``restore_needed`` + ``restore_apply`` (the PDK and the testbench netlist are resolved only when something is to be rebuilt),
+    then ``restore_grades``: the stored grade caches and reports of jobs this run directory lacks, and
+    ``restore_cost_projections``: the run's committed pilot cost projections."""
+    plan = restore_needed(run_id, run_dir, man, variant_key)
+    if not plan:
+        res = {"created": [], "events": len(ledger_read(run_id)), "run_json": None}
+    else:
+        res = restore_apply(run_id, run_dir, man, variant_key, tb_netlist_head(run_dir / "restore", pdk or cr.resolve_pdk(cr.load_pin())), plan)
+    res["grades"] = restore_grades(run_id, run_dir, man, variant_key)
+    res["projections"] = restore_cost_projections(run_id, run_dir)
+    return res
+
+
+def restore_cost_projections(run_id: str, run_dir: Path) -> list[str]:
+    """Copy a run's committed pilot cost projections from its records' netlist snapshots into a run directory that lacks them.
+
+    ``run --retry-failed`` submits no non-pilot job of a split run before a ``cost-projection-*.json`` exists in the run
+    directory, and ``record`` summarizes the ones it finds there.  A run directory rebuilt from the ledger on another host
+    holds none, while each record of the run copied them into ``netlist-snapshots/<record id>/``.  A record belongs to the
+    run when its ``run_meta.run_id`` and the projection's own ``run_id`` say so; a projection already in the run directory is
+    never replaced.  The file names copied; nothing is projected or launched.
+    """
+    copied = []
+    for rp in sorted((HERE / "records").glob("*.json")):
+        try:
+            rec = json.loads(rp.read_text())
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(rec, dict) or (rec.get("run_meta") or {}).get("run_id") != run_id:
+            continue
+        for cf in sorted((HERE / "netlist-snapshots" / rp.stem).glob("cost-projection-*.json")):
+            if (run_dir / cf.name).is_file():
+                continue
+            try:
+                own = json.loads(cf.read_text()).get("run_id")
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            if own != run_id:
+                continue
+            run_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(cf, run_dir / cf.name)
+            copied.append(cf.name)
+    return copied
+
+
+def pending_launches(run_id: str, run_dir: Path) -> list[str]:
+    """Jobs launched (``--submit-only``, here or on another host) and not collected: a retry would launch them twice.
+
+    The local receipts are the run directory's own; the launch ledger adds the ones another host launched,
+    unless a report for that job has arrived here since.
+    """
+    pending = [str(p.parent.relative_to(run_dir)) for p in launched_receipts(run_dir) if not (p.parent / "report.json").is_file()]
+    return sorted(set(pending) | {k for k, s in ledger_jobs(run_id).items() if s["pending"] and not (run_dir / k / "report.json").is_file()})
 
 
 # --------------------------------------------------------------------------
 # provenance
 # --------------------------------------------------------------------------
-
-
-def file_sha256(path: Path) -> str | None:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
 # Inputs that shape the simulated deck.  If any of them differs between the
@@ -278,6 +814,20 @@ def cmd_run(args) -> int:
         drift = deck_drift((meta.get("source") or {}).get("sha_full"), gi.get("sha_full"))
         if drift is None or drift:
             raise SystemExit(f"refusing to continue run {run_id}: deck inputs differ from (or cannot be compared with) its first submit commit: {drift}")
+    if args.retry_failed:
+        # the launch ledger is the cross-host receipt: rebuild what another host launched before the
+        # pending guard below judges anything, so no pending launch hides in a run directory that is gone
+        restored = restore_run(run_id, run_dir, man, variant_key, pdk)
+        if restored["created"]:
+            say(f"restored {len(restored['created'])} launched job(s) of run {run_id} from {_rel(ledger_path(run_id))} (fleet job ids from the ledger; nothing launched)")
+        if restored["grades"]:
+            say(f"fetched {len(restored['grades'])} stored grade cache(s) of run {run_id} from the fleet artifact store (their reports are here now; nothing launched)")
+        if restored["projections"]:
+            say(f"restored {len(restored['projections'])} pilot cost projection(s) of run {run_id} from its records' netlist snapshots")
+        pending = pending_launches(run_id, run_dir)
+        if pending:
+            raise SystemExit(f"refusing to continue run {run_id}: {len(pending)} job(s) were launched with --submit-only and are not collected yet "
+                             f"(first: {pending[0]}); run `collect --run-id {run_id}` first -- a retry would launch them twice")
     reqs = plan_requests(man)
     rerun = man.get("tightened_rerun") or {}
     if variant_key != "default" and rerun.get("variant") == variant_key:
@@ -289,26 +839,95 @@ def cmd_run(args) -> int:
         reqs = [r for r in reqs if r["tag"] in args.only]
         if not reqs:
             raise SystemExit("--only matched no declared request")
+    split = job_split_of(man)
+    if (args.pilot or args.only_job) and not split:
+        raise SystemExit("--pilot / --only-job need a declared tightened_rerun.job_split")
+    units = [(r, j) for r in reqs for j in plan_jobs(man, r)]
+    if args.only_job:
+        want = set(args.only_job)
+        unknown = want - {j["job"] for _, j in units}
+        if unknown:
+            raise SystemExit(f"--only-job names no declared job of the selected request(s): {sorted(unknown)}")
+        units = [(r, j) for r, j in units if j["job"] in want]
+    if args.pilot:
+        units = [(r, j) for r, j in units if j["pilot"]]
+        if not units:
+            raise SystemExit("--pilot matched no declared pilot job (tightened_rerun.job_split.pilot_groups)")
+    if args.retry_failed:
+        retry, kept = [], []
+        standing = ledger_jobs(run_id)
+        for r, j in units:
+            # submitted again: no usable report (never launched, refused, abandoned), a launch the fleet reports
+            # Spot-reclaimed, or a report that says so (no corner observed)
+            key = ledger_key(r["tag"], j["job"])
+            s = standing.get(key) or {}
+            rp = job_dir(run_dir, r, j) / "report.json"
+            if (s.get("interrupted") or {}).get("basis") == JOB_STATUS_BASIS:
+                retry.append((r, j, True))
+            elif report_interrupted(rp):
+                retry.append((r, j, True))
+            elif not sim_common.report_usable(rp):
+                if s.get("fleet_job_id") in s.get("collected", {}):
+                    kept.append(f"{key}: fleet job {s['fleet_job_id']} was collected before but holds no usable report here")  # attached again, never launched twice
+                else:
+                    retry.append((r, j, False))
+        units = [(r, j) for r, j, _ in retry]
+        n_reclaimed = sum(1 for _, _, x in retry if x)
+        say(f"retrying {len(units)} job(s) without a usable report (variant {variant_key}), capacity_wait_s={args.wait_for_capacity}"
+            + (f"; {n_reclaimed} of them Spot-reclaimed on their last launch" if n_reclaimed else ""))
+        for line in kept:
+            say(f"[kept]   {line}; `collect --run-id {run_id}` attaches to it again, a retry would launch it twice")
+    deferred = []
+    if split and any(not j["pilot"] for _, j in units):
+        # the declared cost rule: pilot jobs are timed and EVERY job is projected against the
+        # per-job limit before any non-pilot job is submitted; a job projected over the limit is
+        # deferred with that projection on record, not run into a certain whole-job timeout
+        projections = sorted(run_dir.glob("cost-projection-*.json"))
+        if not projections and not args.allow_unprojected:
+            raise SystemExit(f"refusing to submit non-pilot job(s) of a split run before a pilot cost projection exists: run `cost --run-id {run_id}` "
+                             "once the pilot jobs return (tightened_rerun.cost_rule in experiment.json); --allow-unprojected overrides")
+        if projections and not args.allow_over_limit:
+            latest = json.loads(projections[-1].read_text())
+            over = {x["job"] for x in latest.get("projection", []) if x.get("over_limit")}
+            deferred = [job_label(j) for _, j in units if j["job"] in over]
+            units = [(r, j) for r, j in units if j["job"] not in over]
+            if deferred:
+                say(f"deferring {len(deferred)} job(s) the latest projection puts over the limit ({projections[-1].name}; --allow-over-limit submits them)")
+    if not units and deferred:
+        print(f"nothing to submit for run {run_id}: {len(deferred)} selected job(s) deferred as projected over the limit")
+        (run_dir / "deferred-over-limit.json").write_text(json.dumps({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "jobs": deferred}, indent=2) + "\n")
+        return 0
+    if not units:
+        print(f"nothing to submit for run {run_id}: every selected job already has a usable report")
+        return 0
     if not args.retry_failed:
         run_dir.mkdir(parents=True)
-    if args.retry_failed:
-        reqs = [r for r in reqs if not sim_common.report_usable(run_dir / r["tag"] / "report.json")]
-        say(f"retrying {len(reqs)} request(s) without a usable report (variant {variant_key}), capacity_wait_s={args.wait_for_capacity}")
     head = tb_netlist_head(run_dir / ("retry" if args.retry_failed else "."), pdk)
+    snap = {"groups_per_job": split.get("groups_per_job"), "pilot_groups": list(split.get("pilot_groups") or [])} if split else None
     if meta is None:
         meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "klt_client": sim_common.klt_version(),
                 "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "declared": declared_counts(man), "solver_variant": variant_key, "capacity_wait_s": args.wait_for_capacity,
-                "submitted_tags": [r["tag"] for r in reqs]}
+                "submit_mode": "submit-only" if args.submit_only else "blocking",
+                "job_split": snap, "submitted_tags": list(dict.fromkeys(r["tag"] for r, _ in units)), "submitted_jobs": [job_label(j) for _, j in units],
+                "deferred_over_limit": deferred}
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2) + "\n")
-    say(f"run id {run_id}: {len(reqs)} request(s), solver variant {variant_key}")
-    results = sim_common.fan_out(
-        lambda r: submit_one(r, head, man, run_dir, args.wait_for_capacity, variant_key),
-        reqs, args.jobs)
+    elif snap and (meta.get("job_split") or {}).get("pilot_groups") != snap["pilot_groups"]:
+        raise SystemExit(f"refusing to continue run {run_id}: tightened_rerun.job_split.pilot_groups differ from its first submit "
+                         f"({(meta.get('job_split') or {}).get('pilot_groups')} -> {snap['pilot_groups']}); the pilot jobs already in the run would no longer be declared")
+    say(f"run id {run_id}: {len(units)} fleet job(s) over {len(meta['submitted_tags'])} request(s), solver variant {variant_key}"
+        + (f", {snap['groups_per_job']} group(s) per job" if snap else "") + (", launch only (--submit-only)" if args.submit_only else ""))
+    def launch(u):
+        res = submit_one(u[0], u[1], head, man, run_dir, args.wait_for_capacity, variant_key, args.submit_only)
+        ledger_launch(run_id, u[0], u[1], run_dir, variant_key, args.wait_for_capacity, res, gi, args.submit_only)
+        return res
+    results = sim_common.fan_out(launch, units, args.jobs, label=lambda u: job_label(u[1]))
     old = json.loads((run_dir / "run.json").read_text()) if args.retry_failed else meta
     if args.retry_failed:
         old.setdefault("retries", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "capacity_wait_s": args.wait_for_capacity,
-                                             "source": gi, "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
-                                             "submitted_tags": [r["tag"] for r in reqs], "results": results})
+                                              "source": gi, "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
+                                              "submit_mode": "submit-only" if args.submit_only else "blocking",
+                                              "job_split": snap, "submitted_tags": list(dict.fromkeys(r["tag"] for r, _ in units)),
+                                              "submitted_jobs": [job_label(j) for _, j in units], "deferred_over_limit": deferred, "results": results})
     else:
         old["submit_results"] = results
     (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
@@ -350,6 +969,207 @@ def project_cost(src_rec: dict, pilots: dict, tags: list[str], limit_s: float) -
             "n_over_limit": sum(1 for p in proj if p["over_limit"]), "n_unprojected": sum(1 for p in proj if p["over_limit"] is None)}
 
 
+def job_timed_out(rep: dict) -> bool:
+    """A fleet report whose job hit the whole-job limit (status state or klt's per-corner diagnostic)."""
+    remote = (rep.get("environment") or {}).get("remote") or {}
+    return remote.get("state") == "timeout" or any(dg.get("code") == "batch_job_timeout" for c in rep.get("corners", []) for dg in c.get("diagnostics", []))
+
+
+def launched_receipts(run_dir: Path) -> list[Path]:
+    """The launch receipts (``job.json``) of a ``--submit-only`` run: one per job directory, archived attempts excluded."""
+    return sorted([*run_dir.glob("*/job.json"), *run_dir.glob("*/*/job.json")])
+
+
+def cmd_collect(args) -> int:
+    """Attach to every launched (``--submit-only``) job of a run that holds no usable report yet and write its report.
+
+    ``klt sim --attach`` waits for each job and never launches anything; a receipt without a job id
+    (a refused launch) and a job already collected are skipped and said so.  Each attach is recorded
+    in the run's ``collects`` and in the launch ledger.  A run directory missing jobs the ledger says
+    were launched (another host launched them) is rebuilt from the ledger first.
+
+    Before an attach the fleet is asked for the job's state (``klt sim --job-status``): a job Spot reclaimed
+    past klt's interrupted grace, which the fleet's reconcile has not relaunched, is recorded as collected
+    from that status and its receipt archived as the attempt it was -- an attach would only poll out the
+    grace to print the same state -- so ``run --retry-failed`` submits the declared job again.  ``--reattach``
+    attaches regardless.  ``--only-job`` narrows a collect to the named declared jobs, so a long run can be
+    collected in chunks whose grades are each stored (``--grade``) before the next chunk begins.
+    """
+    man = sim_common.load_manifest(MANIFEST)
+    run_dir = BUILD / args.run_id
+    rp = run_dir / "run.json"
+    if not rp.is_file() and not ledger_read(args.run_id):
+        raise SystemExit(f"{rp} does not exist and run {args.run_id} has no launch ledger")
+    variant_key = args.variant or (json.loads(rp.read_text()).get("solver_variant") if rp.is_file() else None)
+    if not variant_key:
+        raise SystemExit(f"give --variant when run {args.run_id} has no run.json yet")
+    restored = restore_run(args.run_id, run_dir, man, variant_key)
+    if restored["created"]:
+        say(f"restored {len(restored['created'])} launched job(s) of run {args.run_id} from {_rel(ledger_path(args.run_id))} (fleet job ids from the ledger; nothing launched)")
+    if restored["grades"]:
+        say(f"fetched {len(restored['grades'])} stored grade cache(s) of run {args.run_id} from the fleet artifact store (cited in the launch ledger; nothing attached)")
+    if restored["projections"]:
+        say(f"restored {len(restored['projections'])} pilot cost projection(s) of run {args.run_id} from its records' netlist snapshots")
+    meta = json.loads(rp.read_text())
+    if meta.get("submit_mode") != "submit-only":
+        raise SystemExit(f"run {args.run_id} was not launched with --submit-only; there is nothing to attach to")
+    receipts = launched_receipts(run_dir)
+    if not receipts:
+        raise SystemExit(f"no launch receipt (job.json) under {run_dir}")
+    declared = {ledger_key(r["tag"], j["job"]): (r, j) for (r, j) in declared_units(man, meta.get("solver_variant")).values()}
+    if args.only_job and set(args.only_job) - {j["job"] for _, j in declared.values()}:
+        raise SystemExit(f"--only-job names no declared job of this manifest: {sorted(set(args.only_job) - {j['job'] for _, j in declared.values()})}")
+    units = []
+    for rpath in receipts:
+        d = rpath.parent
+        try:
+            job_id = json.loads(rpath.read_text()).get("job_id")
+        except json.JSONDecodeError:
+            job_id = None
+        name = str(d.relative_to(run_dir))
+        if not job_id:
+            say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
+        elif sim_common.report_usable(d / "report.json") and not args.reattach:
+            say(f"[skip]   {name}: already collected (--reattach attaches again)")
+        elif name not in declared:
+            raise SystemExit(f"{name}: a launch receipt for no declared job of this manifest -- refusing to attach an unknown job")
+        elif args.only_job and declared[name][1]["job"] not in args.only_job:
+            continue
+        else:
+            units.append((d, job_id, *declared[name]))
+    if not units:
+        print(f"nothing to collect for run {args.run_id}")
+        return 0
+    say(f"attaching to {len(units)} fleet job(s) of run {args.run_id}; klt waits for each, nothing is launched")
+    graded: list[tuple[dict, dict, dict]] = []  # (request, job, graded event): stored together once every attach has returned
+
+    def attach(u):
+        d, job_id, req, job = u
+        name = str(d.relative_to(run_dir))
+        if not args.reattach:
+            # the fleet's own word first: a job Spot reclaimed past klt's interrupted grace is recorded without an
+            # attach (which would only poll out that grace to print the same state); --reattach attaches regardless
+            status = sim_common.job_status(d, job_id)
+            if status and interrupted_past_grace(status, json.loads((d / "request.json").read_text())):
+                sim_common.archive_interrupted(d, status)
+                ev = ledger_interrupted(args.run_id, req, job, d, job_id, status)
+                say(f"[reclaimed] {name}: fleet job {job_id} was reclaimed by Spot {ev['elapsed_seconds']} s into its run and the fleet has not "
+                    "relaunched it; recorded in the launch ledger from `klt sim --job-status`, nothing attached -- `run --retry-failed` submits it again")
+                return {"job_id": job_id, "exit": None, "status": "interrupted", "reclaimed": True}
+        res = sim_common.attach_submitted(d, job_id)
+        ev = ledger_collected(args.run_id, req, job, d, res)
+        if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
+            say(f"[warn]   {name}: fleet job {job_id} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
+                "against this job's deck and corner matrix (recorded in the launch ledger)")
+        if args.grade:
+            # the record's own walk, now, while the waveforms are here; what it keeps stays in the run's grade cache
+            g = grade_job(args.run_id, req, job, run_dir, man)
+            if g is None:
+                say(f"[skip]   {name}: " + ("no usable report to grade" if not sim_common.report_usable(d / "report.json") else "already graded for this report"))
+            else:
+                gev = ledger_append(args.run_id, g)
+                graded.append((req, job, gev))
+                say(f"[graded] {name}: " + ", ".join(f"{k} {n}" for k, n in g["outcomes"].items())
+                    + f"; {g['waveform_files_pruned']} waveform file(s) ({g['waveform_bytes_pruned'] / 1024 ** 3:.2f} GiB) dropped after grading")
+        return res
+    results = sim_common.fan_out(attach, units, args.jobs, label=lambda u: str(u[0].relative_to(run_dir)))
+    if graded:
+        # what was kept of each job leaves this host: a step that ends here no longer takes the grades with it
+        st = store_grades(args.run_id, graded, run_dir)
+        say(f"[stored] {st['jobs']} graded job(s) in the fleet artifact store under {_rel(st['manifest'])}; each cited in the launch ledger ({STORE_EVENT})")
+    old = json.loads((run_dir / "run.json").read_text())
+    old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results})
+    (run_dir / "run.json").write_text(json.dumps(old, indent=2) + "\n")
+    print(f"raw outputs: {run_dir}")
+    return 0
+
+
+def read_pilot_jobs(man: dict, run_dir: Path) -> dict:
+    """Every declared pilot job that returned a report: ``"<tag>/<job>"`` -> its measured fleet evidence.
+
+    ``corners`` maps corner id -> the runtime the runner measured for it on the tightened deck (a job
+    that hit the whole-job limit reports an error entry per corner and no usable runtime).
+    """
+    out = {}
+    for r in plan_requests(man):
+        for j in plan_jobs(man, r):
+            if not j["pilot"]:
+                continue
+            rp = job_dir(run_dir, r, j) / "report.json"
+            if not sim_common.report_usable(rp):
+                continue
+            rep = json.loads(rp.read_text())
+            remote = (rep.get("environment") or {}).get("remote") or {}
+            out[f"{r['tag']}/{j['job']}"] = {
+                "tag": r["tag"], "job": j["job"], "job_id": remote.get("job_id"), "state": remote.get("state"),
+                "elapsed_seconds": remote.get("elapsed_seconds"), "instance_type": remote.get("instance_type"), "timed_out": job_timed_out(rep),
+                "corners": {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]): c.get("runtime_s") for c in rep.get("corners", [])}}
+    return out
+
+
+def project_job_cost(src_rec: dict, pilots: dict, jobs: list[dict], limit_s: float) -> dict:
+    """Project every declared job's tightened fleet elapsed time from per-corner pilot measurements.
+
+    ``pilots`` is ``read_pilot_jobs`` over the run; ``jobs`` is ``plan_jobs`` over the rerun set.
+    The per-corner ratio is the tightened runtime over the SAME point's default-deck runtime in the
+    source record; the LARGEST measured ratio is applied to every corner's default-deck runtime,
+    whichever corner it favours (conservative).  A job's projection is the list-scheduling makespan
+    of its projected corner runtimes over ``workers`` parallel runners -- the smallest whole-job
+    parallelism the source record shows (corner-runtime sum / elapsed) -- plus the largest job
+    overhead the completed pilots show (elapsed minus the job's longest corner).  A pilot that hit
+    the job limit lost its corner runtimes: it contributes only a LOWER bound, (elapsed - overhead)
+    over its slowest default-deck corner, and the whole projection is marked ``lower_bound``.
+    A job whose ``corner_over_limit`` is true holds a corner that alone outruns the limit: no
+    split of the request can make that job fit.
+    """
+    src_rt = {(p["tag"], p["id"]): p.get("runtime_s") for p in src_rec.get("points", [])}
+    sum_by: dict = {}
+    for (tag, _), rt in src_rt.items():
+        sum_by[tag] = sum_by.get(tag, 0.0) + (rt or 0.0)
+    par = [sum_by[q["tag"]] / q["elapsed_seconds"] for q in src_rec.get("requests", []) if q.get("elapsed_seconds") and sum_by.get(q["tag"])]
+    workers = max(1, int(min(par))) if par else 1
+    done = [p for p in pilots.values() if not p["timed_out"]]
+    overhead = max((p["elapsed_seconds"] - max((x or 0.0) for x in p["corners"].values()) for p in done
+                    if p.get("elapsed_seconds") and p["corners"]), default=0.0)
+    ratios, lost = [], []
+    for key, p in pilots.items():
+        mine = [(cid, rt) for cid, rt in p["corners"].items() if rt and src_rt.get((p["tag"], cid))]
+        d = [src_rt[(p["tag"], cid)] for cid in p["corners"] if src_rt.get((p["tag"], cid))]
+        if p["timed_out"] or not mine:
+            lost.append({"pilot": key, "job_id": p["job_id"], "elapsed_s": p["elapsed_seconds"],
+                         "lower_bound_ratio": ((p["elapsed_seconds"] - overhead) / min(d)) if (d and p.get("elapsed_seconds")) else None})
+        else:
+            ratios += [rt / src_rt[(p["tag"], cid)] for cid, rt in mine]
+    worst = max(ratios) if ratios else None
+    lb = max((x["lower_bound_ratio"] for x in lost if x["lower_bound_ratio"]), default=None)
+    ratio = max((x for x in (worst, lb) if x is not None), default=None)
+
+    def makespan(rts: list[float]) -> float:
+        load = [0.0] * workers
+        for x in sorted(rts, reverse=True):
+            i = load.index(min(load))
+            load[i] += x
+        return max(load)
+
+    proj = []
+    for j in jobs:
+        d = [src_rt.get((j["tag"], corner_id(*c))) for c in j["corners"]]
+        rts = [x * ratio for x in d] if (ratio is not None and all(d)) else None
+        est = makespan(rts) + overhead if rts is not None else None
+        slow = max(rts) + overhead if rts is not None else None
+        proj.append({"tag": j["tag"], "job": j["job"], "pilot": j["pilot"], "n_points": len(d), "default_corner_sum_s": sum(d) if all(d) else None,
+                     "projected_elapsed_s": est, "over_limit": None if est is None else est > limit_s,
+                     "slowest_corner_projected_s": slow, "corner_over_limit": None if slow is None else slow > limit_s})
+    return {"basis": "per-corner pilot runtime over the same point's default-deck runtime (largest measured ratio, applied to every corner), "
+                     "list-scheduled on the smallest whole-job parallelism the source record shows, plus the largest observed job overhead",
+            "limit_s": limit_s, "workers": workers, "overhead_s": overhead, "ratio": ratio, "worst_measured_ratio": worst, "lower_bound_ratio": lb,
+            "lower_bound": bool(lost), "pilots": list(pilots.values()), "lost_pilots": lost, "projection": proj,
+            "n_over_limit": sum(1 for x in proj if x["over_limit"]),
+            "n_unprojected": sum(1 for x in proj if x["over_limit"] is None),
+            "n_corner_over_limit": sum(1 for x in proj if x["corner_over_limit"]),
+            "points_no_split_can_fit": sum(x["n_points"] for x in proj if x["corner_over_limit"])}
+
+
 def cmd_cost(args) -> int:
     """Pilot-based runtime projection for the tightened rerun (no submission; reads pilot reports of an existing run)."""
     man = sim_common.load_manifest(MANIFEST)
@@ -357,35 +1177,208 @@ def cmd_cost(args) -> int:
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
     src_rec = json.loads((REPO_ROOT / rr["source_record"]).read_text())
-    pilots = {}
-    for tag in selected_rerun_tags(man):
-        rp = run_dir / tag / "report.json"
-        if not sim_common.report_usable(rp):
-            continue
-        rep = json.loads(rp.read_text())
-        remote = (rep.get("environment") or {}).get("remote") or {}
-        timed_out = remote.get("state") == "timeout" or any(dg.get("code") == "batch_job_timeout" for c in rep.get("corners", []) for dg in c.get("diagnostics", []))
-        pilots[tag] = {"elapsed_s": remote.get("elapsed_seconds"), "corner_runtime_sum_s": sum((c.get("runtime_s") or 0.0) for c in rep.get("corners", [])),
-                       "timed_out": timed_out, "job_id": remote.get("job_id"), "instance_type": remote.get("instance_type"), "state": remote.get("state")}
-    if not pilots:
-        raise SystemExit(f"no usable pilot report under {run_dir}")
     limit = float(args.limit_s) if args.limit_s else float(rr.get("job_limit_s", 7200))
-    res = project_cost(src_rec, pilots, selected_rerun_tags(man), limit)
-    res["limit_source"] = f"--limit-s {args.limit_s:g} ({args.limit_note or 'no note given'})" if args.limit_s else "experiment.json tightened_rerun.job_limit_s"
-    for p in res["pilots"]:
-        p.update({k: pilots[p["tag"]][k] for k in ("job_id", "instance_type", "state")})
+    limit_source = f"--limit-s {args.limit_s:g} ({args.limit_note or 'no note given'})" if args.limit_s else f"{MANIFEST.name} tightened_rerun.job_limit_s"
     now = datetime.now(timezone.utc)
-    res.update({"at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run_id": args.run_id, "solver_variant": meta.get("solver_variant"), "source_record": rr["source_record"]})
+    if job_split_of(man):
+        pilots = read_pilot_jobs(man, run_dir)
+        if not pilots:
+            raise SystemExit(f"no usable pilot job report under {run_dir}")
+        jobs = [j for r in plan_requests(man) if r["tag"] in set(selected_rerun_tags(man)) for j in plan_jobs(man, r)]
+        res = project_job_cost(src_rec, pilots, jobs, limit)
+        res["groups_per_job"] = job_split_of(man).get("groups_per_job")
+        for p in res["pilots"]:
+            print(f"pilot {p['tag']}/{p['job']} job {p['job_id']} ({p['state']}) elapsed {fmt(p['elapsed_seconds'], '.0f')} s; "
+                  + ("HIT THE JOB LIMIT, corner runtimes lost" if p["timed_out"] else "corner runtimes " + ", ".join(f"{cid} {fmt(rt, '.0f')} s" for cid, rt in p["corners"].items())))
+        for x in res["lost_pilots"]:
+            if x["lower_bound_ratio"]:
+                print(f"  {x['pilot']}: ratio is at least x{x['lower_bound_ratio']:.2f} (lower bound from a {fmt(x['elapsed_s'], '.0f')} s timeout)")
+        print(f"ratio x{'>=' if res['lower_bound'] else ''}{fmt(res['ratio'], '.2f')}{' (LOWER BOUND: a pilot hit the job limit)' if res['lower_bound'] else ''}"
+              f" on {res['workers']} runner(s); job overhead {fmt(res['overhead_s'], '.0f')} s; limit {res['limit_s']:.0f} s")
+        for x in res["projection"]:
+            print(f"  {x['job']:<58} {x['n_points']:>2} pts  default sum {fmt(x['default_corner_sum_s'], '.0f'):>6} s -> projected {fmt(x['projected_elapsed_s'], '.0f'):>6} s"
+                  f"{'  OVER LIMIT' if x['over_limit'] else ''}{'  CORNER ALONE OVER LIMIT' if x['corner_over_limit'] else ''}{'  (pilot)' if x['pilot'] else ''}")
+        print(f"{res['n_over_limit']} job(s) projected over the limit; {res['n_corner_over_limit']} job(s) ({res['points_no_split_can_fit']} point(s)) hold a corner "
+              f"that alone outruns it; {res['n_unprojected']} not projected")
+    else:
+        pilots = {}
+        for tag in selected_rerun_tags(man):
+            rp = run_dir / tag / "report.json"
+            if not sim_common.report_usable(rp):
+                continue
+            rep = json.loads(rp.read_text())
+            remote = (rep.get("environment") or {}).get("remote") or {}
+            timed_out = remote.get("state") == "timeout" or any(dg.get("code") == "batch_job_timeout" for c in rep.get("corners", []) for dg in c.get("diagnostics", []))
+            pilots[tag] = {"elapsed_s": remote.get("elapsed_seconds"), "corner_runtime_sum_s": sum((c.get("runtime_s") or 0.0) for c in rep.get("corners", [])),
+                           "timed_out": timed_out, "job_id": remote.get("job_id"), "instance_type": remote.get("instance_type"), "state": remote.get("state")}
+        if not pilots:
+            raise SystemExit(f"no usable pilot report under {run_dir}")
+        res = project_cost(src_rec, pilots, selected_rerun_tags(man), limit)
+        res["limit_source"] = limit_source
+        for p in res["pilots"]:
+            p.update({k: pilots[p["tag"]][k] for k in ("job_id", "instance_type", "state")})
+        for p in res["pilots"]:
+            print(f"pilot {p['tag']:<36} job {p['job_id']} ({p['state']}) elapsed {fmt(p['default_elapsed_s'], '.0f')} -> {fmt(p['tightened_elapsed_s'], '.0f')} s "
+                  f"(x{'>=' if p['timed_out'] else ''}{fmt(p['elapsed_ratio'], '.2f')}); corner-sum x{fmt(p['corner_sum_ratio'], '.2f')}")
+        print(f"worst ratio x{'>=' if res['lower_bound'] else ''}{fmt(res['worst_ratio'], '.2f')}{' (LOWER BOUND: a pilot hit the job limit)' if res['lower_bound'] else ''}; limit {res['limit_s']:.0f} s")
+        for p in res["projection"]:
+            print(f"  {p['tag']:<36} default {fmt(p['default_elapsed_s'], '.0f'):>6} s -> projected {fmt(p['projected_tightened_elapsed_s'], '.0f'):>6} s"
+                  f"{'  OVER LIMIT' if p['over_limit'] else ''}{'  (pilot)' if p['pilot'] else ''}")
+        print(f"{res['n_over_limit']} request(s) projected over the limit")
+    res.update({"at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run_id": args.run_id, "solver_variant": meta.get("solver_variant"), "source_record": rr["source_record"],
+                "scope": "jobs" if job_split_of(man) else "requests"})
+    res.setdefault("limit_source", limit_source)
     out = run_dir / f"cost-projection-{now:%Y%m%d-%H%M%S}.json"
     out.write_text(json.dumps(res, indent=2) + "\n")
-    for p in res["pilots"]:
-        print(f"pilot {p['tag']:<36} job {p['job_id']} ({p['state']}) elapsed {fmt(p['default_elapsed_s'], '.0f')} -> {fmt(p['tightened_elapsed_s'], '.0f')} s "
-              f"(x{'>=' if p['timed_out'] else ''}{fmt(p['elapsed_ratio'], '.2f')}); corner-sum x{fmt(p['corner_sum_ratio'], '.2f')}")
-    print(f"worst ratio x{'>=' if res['lower_bound'] else ''}{fmt(res['worst_ratio'], '.2f')}{' (LOWER BOUND: a pilot hit the job limit)' if res['lower_bound'] else ''}; limit {res['limit_s']:.0f} s")
-    for p in res["projection"]:
-        print(f"  {p['tag']:<36} default {fmt(p['default_elapsed_s'], '.0f'):>6} s -> projected {fmt(p['projected_tightened_elapsed_s'], '.0f'):>6} s"
-              f"{'  OVER LIMIT' if p['over_limit'] else ''}{'  (pilot)' if p['pilot'] else ''}")
-    print(f"{res['n_over_limit']} request(s) projected over the limit; written {out}")
+    print(f"written {out}")
+    return 0
+
+
+def cmd_restore(args) -> int:
+    """Rebuild a run directory from its launch ledger: the explicit form of what ``collect`` and ``run --retry-failed`` do first."""
+    man = sim_common.load_manifest(MANIFEST)
+    run_dir = BUILD / args.run_id
+    rp = run_dir / "run.json"
+    variant_key = args.variant or (json.loads(rp.read_text()).get("solver_variant") if rp.is_file() else None)
+    if not variant_key:
+        raise SystemExit(f"give --variant: run {args.run_id} has no run.json to read it from")
+    variant_of(man, variant_key)
+    if not ledger_read(args.run_id):
+        raise SystemExit(f"run {args.run_id} has no launch ledger at {ledger_path(args.run_id)}")
+    res = restore_run(args.run_id, run_dir, man, variant_key)
+    jobs = ledger_jobs(args.run_id)
+    print(f"run {args.run_id}: {res['events']} ledger event(s) over {len(jobs)} declared job(s); rebuilt {len(res['created'])} job director(y/ies) "
+          f"and fetched {len(res['grades'])} stored grade cache(s) under {run_dir} from {_rel(ledger_path(args.run_id))}; "
+          f"{len(pending_launches(args.run_id, run_dir))} launched and not collected (`collect --run-id {args.run_id}` attaches to them); nothing launched")
+    for key in res["created"]:
+        print(f"  restored {key}: fleet job {jobs[key]['fleet_job_id']}")
+    for key in res["grades"]:
+        print(f"  fetched grade cache {key}")
+    for name in res["projections"]:
+        print(f"  restored pilot cost projection {name}")
+    return 0
+
+
+def adopted_source(args) -> dict:
+    """The git state of the commit adopted jobs were launched from, resolved with git; never assumed open or pushed."""
+    sha = (args.source_sha or "").strip()
+    if not sha:
+        raise SystemExit("--source-sha is required: the commit the adopted jobs were launched from (the run refuses a dirty or unpushed tree at submit)")
+    p = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "--verify", "--quiet", sha + "^{commit}"], capture_output=True, text=True)
+    full = p.stdout.strip()
+    if p.returncode != 0 or len(full) != 40:
+        raise SystemExit(f"--source-sha {sha!r} is not a commit of this repository")
+    contains = subprocess.run(["git", "-C", str(REPO_ROOT), "branch", "-r", "--contains", full], capture_output=True, text=True).stdout
+    return {"sha": full[:7], "sha_full": full, "branch": None, "dirty": False, "pushed_to_remote": bool(contains.strip()),
+            "remote_branches": [b.strip() for b in contains.splitlines()][:5],
+            "basis": "the commit named by --source-sha, resolved with git; the run refuses a dirty or unpushed tree at submit"}
+
+
+def cmd_adopt(args) -> int:
+    """Register fleet jobs launched by a step whose run directory is gone (their receipts stranded on another host).
+
+    ``--job-inputs DIR`` holds, per fleet job, the inputs klt uploaded for it -- ``DIR/<fleet job id>/netlist.cir`` and
+    ``DIR/<fleet job id>/request.json``, read from the job's S3 prefix ``inputs/`` -- and optionally ``DIR/index.json``
+    (``{fleet job id: {...}}``, e.g. the prefix's upload time and ``status.json`` as read; kept as evidence).  Each job is
+    matched to the ONE declared job whose regenerated deck hashes to its uploaded deck and whose corner matrix is its
+    uploaded request's; every other key of the uploaded request must equal the regenerated one.  Every declared request's
+    deck is built once per invocation (all of a request's jobs run the same deck) and indexed by digest under each of its
+    jobs; the deck that matched is the one written and the one whose digest the ledger entry names, so the local deck is
+    never a later read of the DUT export than the deck the fleet ran.  A fleet job named with
+    ``--abandon`` is recorded as abandoned (``--abandon-reason``) and nothing is written for it.  Every adopted job is
+    appended to the run's launch ledger as an ``adopted`` event and its job directory is rebuilt (deck, request, a receipt
+    naming the fleet job id), so ``collect`` attaches to it.  Launches nothing; an existing job directory is never touched.
+    """
+    man = sim_common.load_manifest(MANIFEST)
+    run_dir = BUILD / args.run_id
+    rp = run_dir / "run.json"
+    meta = json.loads(rp.read_text()) if rp.is_file() else {}
+    variant_key = args.variant or meta.get("solver_variant")
+    if not variant_key:
+        raise SystemExit("give --variant: the solver variant the adopted jobs were launched with (run.json is absent)")
+    if meta and meta.get("solver_variant") != variant_key:
+        raise SystemExit(f"run {args.run_id} was submitted with solver variant '{meta.get('solver_variant')}'; refusing to mix variants in one run")
+    variant_of(man, variant_key)
+    ids = sorted(p.name for p in args.job_inputs.iterdir() if p.is_dir()) if args.job_inputs.is_dir() else []
+    if not ids:
+        raise SystemExit(f"--job-inputs {args.job_inputs} holds no <fleet job id>/ directory")
+    unknown = set(args.abandon or []) - set(ids)
+    if unknown:
+        raise SystemExit(f"--abandon names fleet job(s) absent from --job-inputs: {sorted(unknown)}")
+    index_path = args.job_inputs / "index.json"
+    index = json.loads(index_path.read_text()) if index_path.is_file() else {}
+    source = adopted_source(args)
+    head = tb_netlist_head(run_dir / "adopt", cr.resolve_pdk(cr.load_pin()))
+    decks: dict = {}
+    for r in declared_requests(man, variant_key):
+        deck = build_netlist(head, r, man, variant_key)
+        deck_sha = _sha(deck)
+        for j in plan_jobs(man, r):
+            decks.setdefault(deck_sha, []).append((r, j, deck))
+    known = ledger_jobs(args.run_id)
+    adopted, abandoned, kept = [], [], []
+    for fid in ids:
+        d = args.job_inputs / fid
+        nl, rq = d / "netlist.cir", d / "request.json"
+        if not (nl.is_file() and rq.is_file()):
+            raise SystemExit(f"{fid}: {d} lacks netlist.cir or request.json (the job's uploaded inputs)")
+        fleet_req = json.loads(rq.read_text())
+        sha = sim_common.file_sha256(nl)
+        cands = [(r, j, deck) for r, j, deck in decks.get(sha, []) if fleet_req.get("corners") == job_matrix(man, j)]
+        if len(cands) != 1:
+            raise SystemExit(f"{fid}: its uploaded deck and corner matrix match {len(cands)} declared job(s) of the manifest, need exactly one -- refusing to guess")
+        req, job, deck = cands[0]
+        key = ledger_key(req["tag"], job["job"])
+        info = index.get(fid) or {}
+        base = {"tag": req["tag"], "job": job["job"], "fleet_job_id": fid, "solver_variant": variant_key, "source": source,
+                "launched_at": info.get("uploaded_at") or args.launched_at, "evidence": args.evidence, "klt_client": sim_common.klt_version(),
+                "fleet_inputs": {"netlist_sha256": sha, "request_sha256": sim_common.file_sha256(rq), "index": info}}
+        s = known.get(key) or {}
+        if fid in (args.abandon or []):
+            if fid in s.get("abandoned", {}):
+                kept.append(f"{key}: {fid} (already abandoned in the ledger)")
+            else:
+                ledger_append(args.run_id, {**base, "event": "abandoned", "reason": args.abandon_reason})
+                abandoned.append(f"{key}: {fid}")
+            continue
+        if any(e.get("fleet_job_id") == fid for e in s.get("launches", [])):
+            kept.append(f"{key}: {fid} (already in the ledger)")
+            continue
+        others = sorted({e["fleet_job_id"] for e in s.get("launches", []) if e.get("fleet_job_id") and e.get("fleet_job_id") != fid})
+        if others:
+            raise SystemExit(f"{key}: the launch ledger already names fleet job(s) {others} for this job; refusing to adopt {fid} beside them")
+        cap = (fleet_req.get("options") or {}).get("waveform_max_bytes")
+        request = build_job_request(job, req, man, "batch", args.wait_for_capacity, cap)
+        bad = [k for k in FLEET_REQUEST_KEYS if json.loads(json.dumps(request.get(k))) != fleet_req.get(k)]
+        if bad:
+            raise SystemExit(f"{fid}: its uploaded request differs from the regenerated one in {bad} -- refusing to adopt it as {key}")
+        jd = job_dir(run_dir, req, job)
+        if (jd / "job.json").is_file() or (jd / "report.json").is_file():
+            kept.append(f"{key}: {jd.name} already has a receipt or a report here")
+            continue
+        jd.mkdir(parents=True, exist_ok=True)
+        (jd / "netlist.spice").write_text(deck)
+        (jd / "request.json").write_text(_json_text(request))
+        (jd / "fleet-inputs").mkdir(exist_ok=True)
+        shutil.copyfile(nl, jd / "fleet-inputs" / "netlist.cir")
+        shutil.copyfile(rq, jd / "fleet-inputs" / "request.json")
+        receipt = {"schema_version": 1, "status": "submitted", "job_id": fid, "unit_count": len(job["corners"]), "launched_at": base["launched_at"],
+                   "request_sha256": base["fleet_inputs"]["request_sha256"], "adopted": {"at_utc": _utc(), "evidence": args.evidence}}
+        (jd / "job.json").write_text(_json_text(receipt))
+        ledger_append(args.run_id, {**base, "event": "adopted", "capacity_wait_s": args.wait_for_capacity, "waveform_max_bytes": cap,
+                                    "netlist_sha256": sha, "request_sha256": _sha(_json_text(request)), "receipt": receipt})
+        adopted.append(f"{key}: {fid}")
+    run_json = _run_json_from_ledger(args.run_id, run_dir, man, variant_key)
+    print(f"run {args.run_id}: adopted {len(adopted)} fleet job(s), {len(abandoned)} abandoned, {len(kept)} left as they are; ledger {_rel(ledger_path(args.run_id))}")
+    for line in adopted:
+        print(f"  adopted   {line}")
+    for line in abandoned:
+        print(f"  abandoned {line}")
+    for line in kept:
+        print(f"  kept      {line}")
+    if run_json:
+        print(f"run.json written from the ledger: source {run_json['source'].get('sha_full')}, solver variant {variant_key}")
+    print(f"nothing launched; `collect --run-id {args.run_id}` attaches to the adopted jobs")
     return 0
 
 
@@ -424,77 +1417,387 @@ def cmd_probe(args) -> int:
 # --------------------------------------------------------------------------
 
 
-def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool) -> dict:
-    """All 45 declared points of one request.  Every declared point appears, covered or not."""
-    d = run_dir / req["tag"]
+def _uncovered(req: dict, job: dict, p, t, v, why: str, job_id=None) -> dict:
+    return {"id": corner_id(p, t, v), "tag": req["tag"], "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED",
+            "job": job["job"], "job_id": job_id, "reason": why}
+
+
+def _point_log_header(label: str, st: dict, tstop: float):
+    """The per-point ``.log`` header of one job: ``label`` is the job id, or the request tag without a split."""
+    def log_header(c, pt, proc, temp, vf):
+        return [f"# point: {SLUG} {label} {pt['id']}",
+                f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V vlow={st['vlow']:g} hold={st['th']:g}s fall={st['sf']:g}V/s recovery={st['sr']:g}V/s tstop={tstop:.6g}s",
+                f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
+    return log_header
+
+
+def _refuse_broken_partition(req: dict, job: dict, d: Path, mine: set, claimed: set) -> None:
+    """Refuse a job report that names a corner outside the job, or one another declared job (or this report twice) already delivered.
+
+    Read before the walk, so a broken partition refuses the request before any trace or log is written.
+    """
+    rp = d / "report.json"
+    if not sim_common.report_usable(rp):
+        return
+    seen = set()
+    for c in json.loads(rp.read_text()).get("corners", []):
+        cid = corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+        if cid not in mine:
+            raise SystemExit(f"{req['tag']}/{job_label(job)}: the report names corner {cid} outside this job's declared corners -- refusing a broken partition")
+        if cid in claimed or cid in seen:
+            raise SystemExit(f"{req['tag']}: corner {cid} is reported by more than one declared job -- refusing a broken partition")
+        seen.add(cid)
+    claimed |= seen
+
+
+def _walk_job(req: dict, job: dict, run_dir: Path, man: dict, row: dict, corners_dir: Path | None, write: bool, subdir: str | None) -> dict:
+    """One declared job's walk: the request's grade, compress and trace callbacks over the job's own directory and corners.
+
+    ``subdir`` None walks the request's own directory (no declared split); a split passes the job id.  The
+    one grading path of this driver, shared by ``analyze_request`` (the record) and ``grade_job`` (a job
+    graded as it is collected).
+    """
+    st = stim_of(req)
+    t_obs = man["stimulus"]["observation_after_recovery_s"]
+    return sim_common.walk_request(
+        req, run_dir, REPO_ROOT, job["corners"], row, st["t0"],
+        grade=lambda wave, vf: bc.analyze(wave, vf, st, t_obs),
+        compress=bc.compress, transitions=bc.transitions_from_stored, write_trace=bc.write_trace,
+        log_header=_point_log_header(job_label(job), st, tstop_of(req, man)),
+        row_keys={"job": job["job"]},
+        point_fields=lambda c, log_text: {"netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None)},
+        corners_dir=corners_dir, write=write, subdir=subdir, out_name=job_label(job))
+
+
+def _waveform_paths(d: Path, rep: dict) -> list[Path]:
+    """The waveform files a collected report names under its job directory: ``artifacts.waveform`` (the JSON the checker reads) and ``artifacts.raw``."""
+    out = []
+    for c in rep.get("corners", []) if isinstance(rep, dict) else []:
+        art = c.get("artifacts") or {}
+        for k in ("waveform", "raw"):
+            if art.get(k):
+                p = Path(art[k])
+                if p.is_absolute() and d in p.parents and p not in out:
+                    out.append(p)
+    return out
+
+def _refuse_pruned_waveforms(req: dict, job: dict, d: Path) -> None:
+    """Refuse a report that names waveforms nobody holds: a corner would grade ERROR ``no waveform artifact`` and read as a simulation failure.
+
+    It happens when a job's waveforms were dropped after it was graded (``collect --grade``) and the grade
+    cache is stale (the report was replaced by a later attach) or gone with the run directory.  The fix is
+    to attach and grade again, never to record an ERROR the runner did not produce.
+    """
+    rp = d / "report.json"
+    if not sim_common.report_usable(rp):
+        return
+    try:
+        rep = json.loads(rp.read_text())
+    except json.JSONDecodeError:
+        return
+    gone = [p for p in _waveform_paths(d, rep) if not p.is_file()]
+    if gone:
+        raise SystemExit(f"{req['tag']}/{job_label(job)}: its report names {len(gone)} waveform file(s) that are not on disk (first: {gone[0].name}) and this "
+                         "report has no fresh grade cache -- the waveforms were dropped after an earlier grade, or the run directory was rebuilt; "
+                         f"attach and grade the job again: `collect --run-id <id> --grade --reattach`")
+
+
+# --------------------------------------------------------------------------
+# grade cache (issue #153): a job graded as it is collected
+# --------------------------------------------------------------------------
+
+GRADE_CACHE_NAME = "graded.json"
+
+
+def grade_cache_dir(run_dir: Path) -> Path:
+    """A run's grade cache: one directory per declared job graded by ``collect --grade`` (``graded/<job>/graded.json`` plus its ``.log`` and trace files)."""
+    return run_dir / "graded"
+
+
+def _fresh_grade(run_dir: Path, label: str, d: Path):
+    """The cached grade of job ``label`` when it is fresh for the report in ``d`` (same sha256); None otherwise."""
+    p = grade_cache_dir(run_dir) / label / GRADE_CACHE_NAME
+    if not p.is_file() or not sim_common.report_usable(d / "report.json"):
+        return None
+    try:
+        g = json.loads(p.read_text())
+    except json.JSONDecodeError:
+        return None
+    return g if isinstance(g, dict) and g.get("report_sha256") and g["report_sha256"] == sim_common.file_sha256(d / "report.json") else None
+
+
+def stage_cached_grade(run_dir: Path, label: str, corners_dir: Path | None) -> None:
+    """Copy a cached job's ``.log`` and trace files into the record's evidence stage, where a fresh walk would have written them."""
+    src = grade_cache_dir(run_dir) / label
+    if corners_dir is None or not src.is_dir():
+        return
+    (corners_dir / label).mkdir(parents=True, exist_ok=True)
+    for f in sorted(src.iterdir()):
+        if f.is_file() and f.name != GRADE_CACHE_NAME:
+            shutil.copyfile(f, corners_dir / label / f.name)
+
+
+def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> dict | None:
+    """Grade one collected job now and drop its waveforms; returns the ``graded`` ledger event, or None without a usable report.
+
+    A 9-point tightened job brings home 6-14 GiB of waveform (two files per corner) and the whole
+    run is about 1 TiB, more than any worker holds at once.  The record needs each waveform once, so
+    ``collect --grade`` runs the record's own walk (``_walk_job``: same checker, same callbacks) as
+    the attach returns and keeps what the record keeps of the job -- its rows and each point's
+    ``.log`` and trace -- under ``graded/<job>/``; the waveform files are removed only after the
+    cache is written.  ``record`` reads the cache while it is fresh for the job's report.
+    """
+    d = job_dir(run_dir, req, job)
+    if not sim_common.report_usable(d / "report.json"):
+        return None
+    label = job_label(job)
+    cache = grade_cache_dir(run_dir) / label
+    if _fresh_grade(run_dir, label, d) is not None:
+        return None  # already graded for exactly this report
+    cache.mkdir(parents=True, exist_ok=True)
+    row = {"job": job["job"], "pilot": job["pilot"], "corners": [corner_id(*c) for c in job["corners"]]}
+    rq = d / "request.json"
+    if job["job"] is not None and rq.is_file():
+        row["waveform_max_bytes"] = (json.loads(rq.read_text()).get("options") or {}).get("waveform_max_bytes")
+    res = _walk_job(req, job, run_dir, man, row, grade_cache_dir(run_dir), True, job["job"])
+    rep = json.loads((d / "report.json").read_text())
+    remote = (rep.get("environment") or {}).get("remote") or {}
+    doc = {"label": label, "tag": req["tag"], "job": job["job"], "fleet_job_id": row.get("job_id"), "report_sha256": sim_common.file_sha256(d / "report.json"),
+           "graded_at_utc": _utc(), "host": _host(), "info": res["info"], "points": res["points"], "waveforms_pruned": []}
+    (cache / GRADE_CACHE_NAME).write_text(json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
+    pruned = []
+    for p in _waveform_paths(d, rep):
+        if p.is_file():
+            pruned.append({"file": str(p.relative_to(d)), "bytes": p.stat().st_size})
+            p.unlink()
+    doc["waveforms_pruned"] = pruned
+    (cache / GRADE_CACHE_NAME).write_text(json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
+    return {"event": "graded", "tag": req["tag"], "job": job["job"], "fleet_job_id": row.get("job_id"), "report_sha256": doc["report_sha256"],
+            "state": remote.get("state"), "elapsed_seconds": remote.get("elapsed_seconds"), "report_status": rep.get("status"),
+            "outcomes": _outcome_counts(res["points"]), "cache": _rel(cache / GRADE_CACHE_NAME),
+            "waveform_files_pruned": len(pruned), "waveform_bytes_pruned": sum(x["bytes"] for x in pruned)}
+
+STORE_EVENT = "grade_stored"
+
+
+def store_grades(run_id: str, graded: list[tuple[dict, dict, dict]], run_dir: Path) -> dict | None:
+    """Put what ``collect --grade`` kept of each job into the fleet artifact store and cite it per job.
+
+    ``graded`` is ``[(request, job, graded ledger event), ...]``.  One NEW manifest per collect
+    (``manifests/artifacts/<slug>-<run-id>-graded-<UTC>.{manifest.json,summary.md}``; never merged into or edited
+    afterwards, so the committed evidence stays append-only) holds every job staged under its label:
+    ``graded.json``, each point's ``.log`` and trace, and the report the grade is bound to.  Each job then gets
+    a ``grade_stored`` event naming the manifest and its digest, the job's entry prefix in it and the sha256 of
+    every entry -- what ``restore_grades`` fetches on a host that never saw the waveforms.  The staged copy is
+    removed once it is stored.  None when nothing was graded.
+    """
+    if not graded:
+        return None
+    store_id = f"{run_id}-graded-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
+    stage = evidence_store.stage_dir_for(HERE.name, store_id)
+    for req, job, _ in graded:
+        dst = stage / job_label(job)
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in sorted((grade_cache_dir(run_dir) / job_label(job)).iterdir()):
+            if f.is_file():
+                shutil.copyfile(f, dst / f.name)
+        shutil.copyfile(job_dir(run_dir, req, job) / "report.json", dst / "report.json")
+    manifest, summary = evidence_store.store_or_exit(HERE.name, store_id, stage)
+    by_label: dict = {}
+    for e in json.loads(manifest.read_text()).get("entries", []):
+        parts = e["name"].split("/")
+        by_label.setdefault(parts[-2], {})[parts[-1]] = {"entry": e["name"], "sha256": e["sha256"]}
+    shutil.rmtree(stage)
+    manifest_sha = sim_common.file_sha256(manifest)
+    stored = []
+    for req, job, ev in graded:
+        label = job_label(job)
+        ent = by_label.get(label)
+        if not ent or "graded.json" not in ent or "report.json" not in ent:
+            raise SystemExit(f"{req['tag']}/{label}: {manifest.name} holds no complete grade for this job -- refusing to cite a store that lacks it")
+        stored.append(ledger_append(run_id, {"event": STORE_EVENT, "tag": req["tag"], "job": job["job"], "fleet_job_id": ev.get("fleet_job_id"), "graded_seq": ev["seq"],
+                                            "report_sha256": ev["report_sha256"], "klt_client": sim_common.klt_version(),
+                                            "store": {"id": store_id, "manifest": _rel(manifest), "summary": _rel(summary), "manifest_sha256": manifest_sha,
+                                                      "prefix": next(iter(ent.values()))["entry"].rsplit("/", 1)[0] + "/",
+                                                      "entries": {k: v["sha256"] for k, v in sorted(ent.items())}}}))
+    return {"id": store_id, "manifest": manifest, "summary": summary, "jobs": len(stored)}
+
+
+def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> list[str]:
+    """Fetch the stored grade caches this run directory lacks: the ``"<tag>/<job>"`` keys fetched.
+
+    A job whose latest ``graded`` event a ``grade_stored`` event answers, and whose report is not on disk (the
+    run directory was rebuilt here, or the job was graded on another host), gets its entries back from the
+    manifest the ledger cites: ``klt artifact get`` writes a file only when it re-hashes to the manifest digest,
+    and each file is hashed again against the ledger's own digest before it moves into the run's grade cache.
+    The report then goes back into the job directory, where ``_fresh_grade`` binds it to the grade.  A report
+    already on disk is never replaced: a cache that does not match it is the walk's to refuse.  A job graded
+    but never stored (the put failed, or it was graded before the store existed) is left alone: it has to be
+    attached and graded again.  Launches and attaches nothing.
+    """
+    declared = declared_units(man, variant_key)
+    fetched = []
+    for key, s in sorted(ledger_jobs(run_id).items()):
+        ev = (s.get("graded") or [None])[-1]
+        st = next((x for x in reversed(s.get(STORE_EVENT, [])) if x.get("graded_seq") == ev["seq"]), None) if ev else None
+        if st is None:
+            continue
+        req, job = declared[(s["tag"], s["job"])]
+        d = job_dir(run_dir, req, job)
+        if (d / "report.json").is_file():
+            continue
+        store = st["store"]
+        label = job_label(job)
+        manifest = REPO_ROOT / store["manifest"]
+        if sim_common.file_sha256(manifest) != store["manifest_sha256"]:
+            raise SystemExit(f"{key}: {store['manifest']} does not hash to the digest launch ledger {_rel(ledger_path(run_id))} recorded for it (seq {st['seq']}) -- "
+                             "refusing a changed manifest")
+        scratch = run_dir / "grade-fetch" / store["id"]
+        try:
+            evidence_store.fetch_run(manifest, scratch, store["prefix"])
+        except evidence_store.StoreError as err:
+            raise SystemExit(f"{key}: {err}") from err
+        got = scratch / store["prefix"]
+        files = {}
+        for name, sha in store["entries"].items():
+            p = got / name
+            if sim_common.file_sha256(p) != sha:
+                raise SystemExit(f"{key}: {store['manifest']}#{store['prefix']}{name} did not restore to the digest the launch ledger recorded -- refusing")
+            files[name] = p
+        cache = grade_cache_dir(run_dir) / label
+        shutil.rmtree(cache, ignore_errors=True)  # a stale cache: the report it was bound to is not the one restored
+        cache.mkdir(parents=True)
+        d.mkdir(parents=True, exist_ok=True)
+        for name, p in files.items():
+            # the report goes back to the job directory (the record stages its scrubbed twin itself); the cache holds what the record stages as-is
+            shutil.move(str(p), str(d / name if name == "report.json" else cache / name))
+        shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
+        if _fresh_grade(run_dir, label, d) is None:
+            raise SystemExit(f"{key}: the report restored from {store['manifest']} is not the one its stored grade is bound to -- refusing")
+        fetched.append(key)
+    return fetched
+
+
+def _outcome_counts(points: list[dict]) -> dict:
+    n: dict = {}
+    for p in points:
+        n[p["outcome"]] = n.get(p["outcome"], 0) + 1
+    return {k: n[k] for k in OUTCOMES if k in n}
+
+
+def grade_cache_summary(run_id: str) -> dict | None:
+    """The ``graded`` and ``grade_stored`` events of a run's ledger as the record cites them; None when no job was graded as collected."""
+    events = ledger_read(run_id)
+    ev = [e for e in events if e["event"] == "graded"]
+    if not ev:
+        return None
+    per_job = {ledger_key(e["tag"], e.get("job")): {"fleet_job_id": e.get("fleet_job_id"), "outcomes": e.get("outcomes"), "waveform_files_pruned": e.get("waveform_files_pruned")} for e in ev}
+    stored = {ledger_key(e["tag"], e.get("job")): {k: (e.get("store") or {}).get(k) for k in ("id", "manifest", "manifest_sha256", "prefix")}
+              for e in events if e["event"] == STORE_EVENT and isinstance(e.get("store"), dict)}
+    return {"jobs": list(per_job), "per_job": per_job,
+            "waveform_files_pruned": sum(e.get("waveform_files_pruned") or 0 for e in ev),
+            "waveform_bytes_pruned": sum(e.get("waveform_bytes_pruned") or 0 for e in ev),
+            "outcomes": {k: sum((e.get("outcomes") or {}).get(k, 0) for e in ev) for k in OUTCOMES if any((e.get("outcomes") or {}).get(k) for e in ev)},
+            "store": {"jobs": sorted(stored), "manifests": sorted({v["manifest"] for v in stored.values() if v["manifest"]}), "per_job": stored,
+                      "basis": "collect --grade put what it kept of each job (rows, per-point .log and trace, the report) into the fleet artifact store under one new "
+                               "manifest per collect and cited it per job (`grade_stored`: manifest, its sha256, the job's entry prefix and digests); `restore` fetches a "
+                               "job's entries back, re-hashes them against the ledger and writes its report into the job directory, so a host that never saw the "
+                               "waveforms grades from the cache. A job graded but never stored is attached and graded again."},
+            "basis": "collect --grade ran the record's own walk as each attach returned and kept each job's rows, per-point .log and trace "
+                     "(run-local grade cache, read by `record` while fresh for the job's report sha256); the waveform files were then dropped "
+                     "from the run directory. Each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle."}
+
+
+def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool, ledger: dict | None = None) -> dict:
+    """All 45 declared points of one request.  Every declared point appears exactly once, covered or not.
+
+    One ``sim_common.walk_request`` per declared job (the walk the glitch driver shares), each over
+    the job's own directory and its own slice of the matrix.  A split request
+    (``tightened_rerun.job_split``) reads every declared job's own directory and a point carries the
+    job that ran it (``job``) and that job's fleet id (``job_id``, None when that job never reached
+    the fleet); the request's ``jobs`` rows hold each job's own provenance, attempts and outcome.
+    A corner reported by two jobs, by a job it was not declared in, or one outside the declared
+    matrix, refuses the request: the partition is broken.  ``ledger`` (the run's launch ledger,
+    folded by ``ledger_jobs``) adds each job's launch standing to its row.
+
+    A job that ``collect --grade`` graded as it was collected is read from the run's grade cache when
+    the cache is fresh for the job's report (same sha256): the same rows the walk gave then, and with
+    ``write`` the ``.log`` and trace it kept are staged in place of ones a fresh walk would write.
+    A stale or absent cache falls back to the walk, which refuses waveforms that were dropped.
+    """
     st = stim_of(req)
     declared = corners_of(man)
     info = {"tag": req["tag"], "kind": req["kind"], "stimulus": st, "tstop_s": tstop_of(req, man), "tmax_s": tmax_of(req, man)}
-    attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
-    if attempts:
-        info["failed_earlier_attempts"] = attempts
-    rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
-    pts = []
-    if rep is None:
-        info["outcome"] = why
-        for p, t, v in declared:
-            pts.append({"id": corner_id(p, t, v), "tag": req["tag"], "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED", "reason": why})
-        return {"info": info, "points": pts}
-    info["netlist_sha256_submitted"] = file_sha256(d / "netlist.spice")
-    info["netlist_sha256_reported"] = (rep.get("environment") or {}).get("netlist_sha256")
-    info["netlist_matches_report"] = info["netlist_sha256_submitted"] is not None and info["netlist_sha256_submitted"] == info["netlist_sha256_reported"]
-    info.update(sim_common.fleet_job_fields(rep))
-    # Both PDK values this job's report carries, each under a key that says whose it is:
-    # the stamp of the machine that RAN the corners (`sim_common.runner_pdk()`, the repo's
-    # one reader of it) and, separately, the PDK the submitting CLIENT resolved for
-    # itself.  This record used to store the client's value as `pdk.fleet_pdk_report`
-    # (issue #328); only a request that reached the fleet carries either key at all, so a
-    # request that never ran is not counted as a job that reported no stamp.
-    info["runner_pdk"] = sim_common.runner_pdk(rep)
-    info["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
-    seen = set()
-    for c in rep.get("corners", []):
-        proc, vf, temp = c["process"], c["supply_v"]["vset"], c["temperature_c"]
-        cid = corner_id(proc, temp, vf)
-        seen.add(cid)
-        art = c.get("artifacts") or {}
-        wave_path = Path(art["waveform"]) if art.get("waveform") else None
-        log_text = Path(art["log"]).read_text() if art.get("log") and Path(art["log"]).is_file() else ""
-        pt = {"id": cid, "tag": req["tag"], "process": proc, "temperature_c": temp, "supply_v": vf, "klt_status": c.get("status"), "runtime_s": c.get("runtime_s"),
-              "ngspice": sim_common.fleet_ngspice(log_text),
-              "netlist_klu_announced": True if "Using KLU as Direct Linear Solver" in log_text else (False if log_text else None), "measurements": {m["name"]: m.get("value") for m in c.get("measurements", [])},
-              "diagnostics": [{"severity": dg.get("severity"), "code": dg.get("code"), "message": scrub(dg.get("message", ""), run_dir)[:400]} for dg in c.get("diagnostics", [])]}
-        wave, load_err = None, None
-        if wave_path is not None and wave_path.is_file():
-            try:
-                wave = sim_common.load_wave(wave_path)
-            except Exception as err:  # noqa: BLE001
-                load_err = f"waveform unreadable: {err!r}"
-        res = bc.analyze(wave, vf, st, man["stimulus"]["observation_after_recovery_s"])
-        if wave is None:
-            res["detail"] = load_err or "no waveform artifact for this corner"
-            res["error_class"] = sim_common.classify_error(c, log_text)
-        pt["outcome"] = res["verdict"]
-        pt["check"] = res
-        if wave is not None and res["verdict"] != "ERROR":
-            rows = bc.compress(wave)
-            stt = bc.transitions_from_stored(rows, vf, st["t0"])
-            pt["stored_trace"] = {"rows": len(rows), "full_samples": len(wave["time"]), "n_assert": stt["n_assert"], "n_release": stt["n_release"],
-                                  "agrees_with_full_resolution": stt["n_assert"] == res["resetn"]["n_assert"] and stt["n_release"] == res["resetn"]["n_release_after_t0"]}
+    jobs = plan_jobs(man, req)
+    pts: dict = {}
+    rows = []
+    claimed: set = set()
+    for job in jobs:
+        label = job_label(job)
+        mine = [corner_id(*c) for c in job["corners"]]
+        d = job_dir(run_dir, req, job)
+        _refuse_broken_partition(req, job, d, set(mine), claimed)
+        row = {"job": job["job"], "pilot": job["pilot"], "corners": list(mine)}
+        if ledger is not None and ledger_key(req["tag"], job["job"]) in ledger:
+            # the launch standing the ledger recorded for this job (fleet job, launch time and commit, collected state)
+            row["launch"] = ledger[ledger_key(req["tag"], job["job"])]
+        if jobs[0]["job"] is not None:
+            # a split run: the cap this job's request was submitted under (tightened_rerun.waveform_cap;
+            # None = klt's default, every job launched before the declaration) -- read from the request, never assumed
+            rq = d / "request.json"
+            row["waveform_max_bytes"] = (json.loads(rq.read_text()).get("options") or {}).get("waveform_max_bytes") if rq.is_file() else None
+        cached = _fresh_grade(run_dir, label, d)
+        if cached is not None:
+            row = {**cached["info"], **({"launch": row["launch"]} if "launch" in row else {})}
+            res = {"info": row, "points": cached["points"]}
             if write:
-                bc.write_trace(corners_dir / req["tag"] / f"{cid}.trace.csv.gz", rows)
-        if write:
-            header = [f"# point: {SLUG} {req['tag']} {cid}",
-                      f"# process={proc} temp={cr.fmt_temp(temp)}C start_supply={vf:.2f}V vlow={st['vlow']:g} hold={st['th']:g}s fall={st['sf']:g}V/s recovery={st['sr']:g}V/s tstop={tstop_of(req, man):.6g}s",
-                      f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
-            (corners_dir / req["tag"]).mkdir(parents=True, exist_ok=True)
-            (corners_dir / req["tag"] / f"{cid}.log").write_text(sim_common.point_log(c, header, run_dir, REPO_ROOT))
-        pts.append(pt)
+                stage_cached_grade(run_dir, label, corners_dir)
+        else:
+            _refuse_pruned_waveforms(req, job, d)
+            res = _walk_job(req, job, run_dir, man, row, corners_dir, write, job["job"])
+        for p in res["points"]:
+            p["job_id"] = row.get("job_id")
+            pts[p["id"]] = p
+        rows.append(row)
+    out = []
     for p, t, v in declared:
         cid = corner_id(p, t, v)
-        if cid not in seen:
-            pts.append({"id": cid, "tag": req["tag"], "process": p, "temperature_c": t, "supply_v": v, "outcome": "NOT_COVERED", "reason": "corner absent from an otherwise returned report"})
-    return {"info": info, "points": pts}
+        out.append(pts.pop(cid) or _uncovered(req, {"job": None}, p, t, v, "not part of any declared job"))
+    if pts:
+        raise SystemExit(f"{req['tag']}: job report(s) name corner(s) outside the declared matrix: {sorted(pts)} -- refusing")
+    if jobs[0]["job"] is None:
+        # one job = the request itself: the job row's provenance IS the request's (every record before the split)
+        info.update({k: v for k, v in rows[0].items() if k not in ("job", "pilot", "corners")})
+    else:
+        ran = [x for x in rows if x.get("job_id")]
+        info["jobs"] = rows
+        info["job_id"] = [x["job_id"] for x in ran]
+        info["elapsed_seconds"] = sum((x.get("elapsed_seconds") or 0.0) for x in ran) if ran else None
+        info["state"] = ", ".join(sorted({str(x.get("state")) for x in ran})) if ran else None
+        info["outcome"] = "pass" if rows and all(str(x.get("outcome")) == "pass" for x in rows) else \
+            f"{sum(1 for x in rows if str(x.get('outcome')) == 'pass')}/{len(rows)} job(s) pass"
+        for k in ("instance_type", "lifecycle", "runner_klt_version", "client_klt_version"):
+            info[k] = sim_common.joined_versions(rows, k) if ran else None
+        info["corner_count"] = sum((x.get("corner_count") or 0) for x in ran) if ran else None
+        info["netlist_matches_report"] = all(x.get("netlist_matches_report") for x in ran) if ran else None
+        info["runner_pdk"] = ran[0]["runner_pdk"] if ran else {}
+        info["client_pdk_report"] = ran[0]["client_pdk_report"] if ran else {}
+        info["failed_earlier_attempts"] = [f"{x['job']}: {m}" for x in rows for m in x.get("failed_earlier_attempts") or []]
+    return {"info": info, "points": out}
+
+
+def submit_failures(requests: list[dict]) -> list[dict]:
+    """Declared jobs that never got a fleet job id and ended in a non-passing outcome.
+
+    Refused by the fleet, never submitted, or klt failing ahead of its report: each is recorded with
+    its request tag and job, never dropped (a split request has one row per job).
+    """
+    out = []
+    for q in requests:
+        for j in q.get("jobs") or [dict(q, job=None)]:
+            if j.get("job_id") is None and j.get("outcome") and j["outcome"] not in ("ok", "OK", "PASS", "pass"):
+                out.append({"tag": q["tag"], "job": j.get("job"), "reason": j["outcome"]})
+    return out
 
 
 OUTCOMES = ("PASS", "FAIL", "ERROR", "NONPHYSICAL", "UNRESOLVED", "NOT_COVERED")
@@ -548,6 +1851,29 @@ def _physical_flag(p: dict):
     return ((p.get("check") or {}).get("physical") or {}).get("ok")
 
 
+def _job_ids(x):
+    """A request's fleet job id(s) as one display string; None when it never reached the fleet."""
+    if isinstance(x, (list, tuple)):
+        return ", ".join(str(i) for i in x) or None
+    return x
+
+
+def _launch_text(l: dict | None) -> str:
+    """A job's launch standing from the ledger, for the per-job table: ``adopted 2026-12-07T17:23:14Z from c913bb71, not collected``."""
+    if not l:
+        return "-"
+    if not l.get("launch_event"):
+        return "not launched" + (f", {l['n_refused']} refusal(s)" if l.get("n_refused") else "")
+    return (f"{l['launch_event']} {l.get('launched_at') or 'time unknown'} from {l.get('launch_source_sha') or '?'}"
+            + (", Spot-reclaimed, no result" if l.get("interrupted") and l.get("collected_at") else
+               f", collected {l['collected_state']}" if l.get("collected_at") else ", not collected"))
+
+
+def _cap_label(x) -> str:
+    """A job's ``options.waveform_max_bytes`` for display: ``4 GiB``; ``klt default`` when its request carried none (every job launched before tightened_rerun.waveform_cap)."""
+    return "klt default" if x is None else f"{x / 1024 ** 3:g} GiB"
+
+
 def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | None = None, variant: dict | None = None,
                      selected_tags: list[str] | None = None) -> dict:
     """Join the source (default-deck) record with this run's tightened points on (request tag, corner id).
@@ -557,6 +1883,8 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
     NOT_COVERED rows (kept, never dropped).  ``selected_tags`` is the predeclared rerun set (request
     tags); a point outside it is still listed, with ``selected`` False, so nothing disappears.
     Roles: a source-NONPHYSICAL point is a ``target``, a source-physical point a ``control``.
+    A split run's rows carry the declared job that ran the point (``tightened_job``) and that
+    job's fleet id; its per-request rows list every declared job with its own fleet provenance.
     """
     src: dict = {}
     for p in src_rec.get("points", []):
@@ -579,7 +1907,11 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
                      "selected": True if sel is None else p["tag"] in sel,
                      "default_outcome": s.get("outcome"), "tightened_outcome": outcome,
                      "default_physical": _physical_flag(s), "tightened_physical": _physical_flag(p),
-                     "default_job_id": (src_jobs.get(p["tag"]) or {}).get("job_id"), "tightened_job_id": (new_jobs.get(p["tag"]) or {}).get("job_id"),
+                     "default_job_id": _job_ids((src_jobs.get(p["tag"]) or {}).get("job_id")),
+                     # a split point names its own job's fleet id (None when that job never ran); a whole-request
+                     # point (no ``job`` key, every record before the split) takes its request's
+                     "tightened_job": p.get("job"),
+                     "tightened_job_id": _job_ids(p.get("job_id") if "job" in p else (new_jobs.get(p["tag"]) or {}).get("job_id")),
                      "default_runtime_s": s.get("runtime_s"), "tightened_runtime_s": p.get("runtime_s"),
                      "default_fail_codes": list((s.get("check") or {}).get("fail_codes") or []),
                      "tightened_fail_codes": list((p.get("check") or {}).get("fail_codes") or []),
@@ -611,20 +1943,33 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
     for tag in dict.fromkeys(r["tag"] for r in rows):
         sq, nq = src_jobs.get(tag) or {}, new_jobs.get(tag) or {}
         mine = [r for r in rows if r["tag"] == tag]
+        job_rows = []
+        for j in nq.get("jobs") or []:
+            jm = [r for r in mine if r.get("tightened_job") == j["job"]]
+            job_rows.append({"job": j["job"], "pilot": j.get("pilot"), "n_points": len(jm), "fleet_job_id": j.get("job_id"), "state": j.get("state"),
+                             "elapsed_s": j.get("elapsed_seconds"), "outcome": j.get("outcome"), "earlier_attempts": j.get("failed_earlier_attempts") or [],
+                             "waveform_max_bytes": j.get("waveform_max_bytes"),
+                             "not_covered": sum(r["tightened_outcome"] == "NOT_COVERED" for r in jm), "error": sum(r["tightened_outcome"] == "ERROR" for r in jm)})
         req_rows.append({"tag": tag, "selected": mine[0]["selected"], "n_points": len(mine),
                          "n_targets": sum(r["role"] == "target" for r in mine), "n_controls": sum(r["role"] == "control" for r in mine),
                          "default_job_id": sq.get("job_id"), "default_elapsed_s": sq.get("elapsed_seconds"),
-                         "tightened_job_id": nq.get("job_id"), "tightened_elapsed_s": nq.get("elapsed_seconds"),
+                         "tightened_job_id": _job_ids(nq.get("job_id")), "tightened_elapsed_s": nq.get("elapsed_seconds"),
                          "tightened_fleet_outcome": nq.get("outcome"), "tightened_earlier_attempts": nq.get("failed_earlier_attempts") or [],
                          "tightened_not_covered": sum(r["tightened_outcome"] == "NOT_COVERED" for r in mine),
-                         "tightened_error": sum(r["tightened_outcome"] == "ERROR" for r in mine)})
+                         "tightened_error": sum(r["tightened_outcome"] == "ERROR" for r in mine),
+                         "tightened_jobs": job_rows})
     sel_rows = [r for r in rows if r["selected"]]
     accounting = {"selected_points": len(sel_rows), "selected_targets": sum(r["role"] == "target" for r in sel_rows),
                   "excluded_points": len(rows) - len(sel_rows),
                   "unselected_targets": sum(1 for r in rows if r["role"] == "target" and not r["selected"]),
                   "tightened_not_covered": sum(r["tightened_outcome"] == "NOT_COVERED" for r in rows),
                   "tightened_error": sum(r["tightened_outcome"] == "ERROR" for r in rows),
+                  "points_lacking_usable_result": sum(r["tightened_outcome"] in ("NOT_COVERED", "ERROR") for r in rows),
                   "requests_without_job": [q["tag"] for q in req_rows if q["selected"] and not q["tightened_job_id"]]}
+    all_jobs = [dict(j, tag=q["tag"]) for q in req_rows for j in q["tightened_jobs"]]
+    accounting.update({"jobs_declared": len(all_jobs), "jobs_with_fleet_job": sum(1 for j in all_jobs if j["fleet_job_id"]),
+                       "jobs_without_job": [f"{j['tag']}/{j['job']}" for j in all_jobs if not j["fleet_job_id"]],
+                       "jobs_timed_out": [f"{j['tag']}/{j['job']}" for j in all_jobs if str(j.get("state")) == "timeout"]})
     solver = None
     if variant is not None:
         solver = {"default": {"key": "default", "options_extra": []},
@@ -655,6 +2000,11 @@ def render_comparison_md(cmp: dict) -> list[str]:
         L.append(f"- **Accounting**: {a['selected_points']} selected point(s) ({a['selected_targets']} source-NONPHYSICAL targets), {a['excluded_points']} excluded "
                  f"({a['unselected_targets']} of them targets); tightened NOT_COVERED {a['tightened_not_covered']}, ERROR {a['tightened_error']}; "
                  f"selected requests with no tightened fleet job: {', '.join(a['requests_without_job']) or 'none'}.")
+        if a.get("jobs_declared"):
+            L.append(f"- **Declared fleet jobs** (split per `tightened_rerun.job_split`): {a['jobs_declared']} job(s), {a['jobs_with_fleet_job']} with a fleet job id; "
+                     f"{len(a['jobs_without_job'])} without one ({', '.join(a['jobs_without_job']) or 'none'}); {len(a['jobs_timed_out'])} hit the whole-job limit"
+                     f" ({', '.join(a['jobs_timed_out']) or 'none'}); {a['points_lacking_usable_result']} point(s) still lack a usable tightened result (NOT_COVERED or ERROR)"
+                     + (f"; {len(a['deferred_over_limit'])} job(s) deferred as projected over the limit ({', '.join(a['deferred_over_limit'])})" if a.get("deferred_over_limit") else "") + ".")
     if cmp.get("solver"):
         sv = cmp["solver"]["tightened"]
         L.append(f"- **Solver settings**: default = the testbench's declared `.options method=gear trtol=50`; tightened `{sv['key']}` = the same line + `{' '.join(sv['options_extra'])}`.")
@@ -671,26 +2021,49 @@ def render_comparison_md(cmp: dict) -> list[str]:
             L.append(f"| {q['tag']} | {'yes' if q['selected'] else 'no'} | {q['n_targets']} / {q['n_controls']} | {q['default_job_id']} | {fmt(q['default_elapsed_s'], '.0f')} | "
                      f"{q['tightened_job_id']} | {fmt(q['tightened_elapsed_s'], '.0f')} | {str(q['tightened_fleet_outcome'])[:60]} | {q['tightened_not_covered']} | {q['tightened_error']} | {len(q['tightened_earlier_attempts'])} |")
         L.append("")
+        if any(q.get("tightened_jobs") for q in cmp["requests"]):
+            L.append("### Tightened fleet jobs (the declared split; one row per job)")
+            L.append("")
+            L.append("| request | job | pilot | points | fleet job | state | elapsed (s) | fleet outcome | wave cap | NOT_COVERED | ERROR | earlier attempts |")
+            L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+            for q in cmp["requests"]:
+                for j in q.get("tightened_jobs", ()):
+                    L.append(f"| {q['tag']} | {j['job']} | {'yes' if j['pilot'] else 'no'} | {j['n_points']} | {j['fleet_job_id']} | {j['state']} | {fmt(j['elapsed_s'], '.0f')} | "
+                             f"{str(j['outcome'])[:60]} | {_cap_label(j.get('waveform_max_bytes'))} | {j['not_covered']} | {j['error']} | {len(j['earlier_attempts'])} |")
+            L.append("")
     if c["changed"]:
         L.append("### Changed control points (source physical)")
         L.append("")
-        L.append("| request | point | default | tightened | tightened physical | default note | tightened note |")
-        L.append("|---|---|---|---|---|---|---|")
+        L.append("| request | point | default | tightened | tightened physical | tightened fleet job | default note | tightened note |")
+        L.append("|---|---|---|---|---|---|---|---|")
         for r in c["changed"]:
-            L.append(f"| {r['tag']} | {r['id']} | {r['default_outcome']} | {r['tightened_outcome']} | {r['tightened_physical']} | {r.get('default_note', '')} | {r['tightened_note']} |")
+            L.append(f"| {r['tag']} | {r['id']} | {r['default_outcome']} | {r['tightened_outcome']} | {r['tightened_physical']} | {r.get('tightened_job_id')} | {r.get('default_note', '')} | {r['tightened_note']} |")
         L.append("")
     L.append("### Per-point comparison")
     L.append("")
     L.append("Physical = the checker's physicality flag under the unchanged bounds (None = not graded: NOT_COVERED or ERROR).")
     L.append("")
-    L.append("| request | point | role | default | tightened | physical default -> tightened | runtime default -> tightened (s) | tightened note |")
-    L.append("|---|---|---|---|---|---|---|---|")
+    L.append("| request | point | role | default | tightened | physical default -> tightened | runtime default -> tightened (s) | tightened fleet job | tightened note |")
+    L.append("|---|---|---|---|---|---|---|---|---|")
     for r in cmp["rows"]:
         rt_s = f"{fmt(r['default_runtime_s'], '.0f')} -> {fmt(r['tightened_runtime_s'], '.0f')}" if r.get("tightened_runtime_s") else fmt(r["default_runtime_s"], ".0f")
         role = r.get("role", "") + ("" if r.get("selected", True) else " (excluded)")
-        L.append(f"| {r['tag']} | {r['id']} | {role} | {r['default_outcome']} | {r['tightened_outcome']} | {r.get('default_physical')} -> {r['tightened_physical']} | {rt_s} | {r['tightened_note']} |")
+        L.append(f"| {r['tag']} | {r['id']} | {role} | {r['default_outcome']} | {r['tightened_outcome']} | {r.get('default_physical')} -> {r['tightened_physical']} | {rt_s} | {r.get('tightened_job_id')} | {r['tightened_note']} |")
     L.append("")
     return L
+
+
+def groups_per_job_text(rec: dict) -> str:
+    """The ``groups_per_job`` a split run's submit batches used, for the record's Fleet-jobs line.
+
+    One value when every batch declared the same split; otherwise the first batch's and each later
+    batch's (a run is re-declared between its pilot and its remainder under ``tightened_rerun.sizing_rule``).
+    """
+    first = ((rec.get("matrix") or {}).get("job_split") or {}).get("groups_per_job")
+    later = sorted({(b.get("job_split") or {}).get("groups_per_job") for b in (rec.get("run_meta") or {}).get("retries") or []} - {None})
+    if not later or later == [first]:
+        return str(first)
+    return f"{first} in the first submit batch and {'/'.join(str(x) for x in later)} in the later one(s)"
 
 
 def render_md(rec: dict) -> str:
@@ -702,10 +2075,29 @@ def render_md(rec: dict) -> str:
     t, g = rec["tools"], rec["git"]
     rs = rec["run_source"]
     L.append(f"- **Simulation source commit** (grid submitted from): `{rs.get('sha_full')}` (dirty at submit: {rs.get('dirty')}; pushed to a remote branch at submit: {rs.get('pushed_to_remote')})")
-    later = [(x.get("at_utc"), x.get("source") or {}, x.get("submitted_tags") or []) for x in (rec.get("run_meta") or {}).get("retries") or [] if x.get("source")]
+    rl = (rec.get("run_meta") or {}).get("restored_from_ledger")
+    if rl:
+        L.append(f"- **Run directory rebuilt from the launch ledger** on {rl.get('host')} at {rl.get('at_utc')} ({rl.get('events')} event(s), ledger sha256 `{rl.get('sha256')}`): "
+                 "the fleet job ids below come from the ledger, not from this host's receipts")
+    gc = (rec.get("run_meta") or {}).get("grade_cache")
+    if gc:
+        oc = ", ".join(f"{k} {n}" for k, n in (gc.get("outcomes") or {}).items())
+        L.append(f"- **Jobs graded as collected** (`collect --grade`): {len(gc['jobs'])} job(s) ({', '.join(f'`{j}`' for j in gc['jobs'])}) were graded by the record's own walk "
+                 f"as their attach returned and read back from the run's grade cache (fresh for each report's sha256): {oc}. After grading, {gc['waveform_files_pruned']} waveform "
+                 f"file(s) ({gc['waveform_bytes_pruned'] / 1024 ** 3:.1f} GiB) were dropped from the run directory; the per-point `.log` and trace of every such point are in this "
+                 "record's evidence, and each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle.")
+        gs = gc.get("store") or {}
+        if gs.get("jobs"):
+            L.append(f"- **Grades kept in the fleet artifact store**: {len(gs['jobs'])} job(s) ({', '.join(f'`{j}`' for j in gs['jobs'])}) under "
+                     f"{', '.join(f'`{m}`' for m in gs['manifests'])} (rows, per-point `.log` and trace, and the report each grade is bound to; one new manifest per "
+                     "collect, each job cited in the launch ledger by manifest digest and entry digests). A host that never saw the waveforms fetches a job's entries "
+                     "back, re-hashes them against the ledger and grades from them; a job graded but never stored is attached and graded again.")
+    later = [(x.get("at_utc"), x.get("source") or {}, x.get("submitted_tags") or [], x.get("submitted_jobs") or [], x.get("job_split") or {}) for x in
+             (rec.get("run_meta") or {}).get("retries") or [] if x.get("source")]
     if later:
         L.append("- **Later submit batches into this run** (each refused deck drift since the first submit): "
-                 + "; ".join(f"{at} from `{s.get('sha_full')}` (dirty {s.get('dirty')}, pushed {s.get('pushed_to_remote')}), {len(tags)} request(s)" for at, s, tags in later))
+                 + "; ".join(f"{at} from `{src.get('sha_full')}` (dirty {src.get('dirty')}, pushed {src.get('pushed_to_remote')}), {len(tags)} request(s) / {len(jobs)} job(s)"
+                             + (f" at {sp.get('groups_per_job')} group(s) per job" if sp else "") for at, src, tags, jobs, sp in later))
     L.append(f"- **Grading source commit** (checker/record written from): `{g['sha_full']}` (dirty at grading: {g['dirty']}; pushed: {g['pushed_to_remote']})")
     dd = rec["deck_drift"]
     L.append("- **Deck inputs between the two commits** (" + ", ".join(f"`{x}`" for x in DECK_INPUTS) + "): "
@@ -720,9 +2112,21 @@ def render_md(rec: dict) -> str:
     m = rec["matrix"]
     L.append("- **Corner matrix**: process " + ", ".join(m["process"]) + "; temperature " + ", ".join(f"{cr.fmt_temp(x)} C" for x in m["temperature_c"]) + "; starting supply " + ", ".join(f"{v:.2f} V" for v in m["supply_v"]))
     L.append(f"- **Declared**: {m['n_requests']} request(s) x {m['points_per_request']} = {m['n_points']} points; {m['n_requests_submitted']} request(s) with a usable report; {m['n_points_graded']} points graded, {m['n_points_not_covered']} NOT_COVERED (never counted as covered).")
+    if m.get("job_split"):
+        supplies_per_group = len(m["supply_v"])
+        supply_label = "supply" if supplies_per_group == 1 else "supplies"
+        L.append(f"- **Fleet jobs**: every request is submitted as declared jobs of at most {groups_per_job_text(rec)} (process, temperature) group(s), "
+                 f"{supplies_per_group} starting {supply_label} per group, "
+                 f"per the operator ruling of 2026-12-06 (option a: fewer points per job, same tolerance; experiment.json `tightened_rerun.job_split`): "
+                 f"{m.get('n_jobs_declared')} job(s) declared, {m.get('n_jobs_with_fleet_job')} reached the fleet, {m.get('n_jobs_timed_out', 0)} hit the whole-job limit. "
+                 "A pilot job is a declared single-group timing job; its points count like any other.")
     sv = rec.get("solver_variant") or {}
     if sv.get("key", "default") != "default":
         L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); circuit, stimulus, windows, tmax, checker and physicality bounds unchanged. {sv.get('label', '')}")
+    wc = rec.get("waveform_cap")
+    if wc:
+        L.append(f"- **Waveform artifact cap**: `options.waveform_max_bytes` = {_cap_label(wc['bytes'])} ({wc['bytes']} B) on every job submitted after the declaration in experiment.json `tightened_rerun.waveform_cap`; "
+                 f"jobs launched before it ran under klt's default 1 GiB and are kept as they ran (per-job `wave cap` column below). A klt artifact-conversion cap, not part of the simulated deck: a rawfile over it is ERROR with the `waveform_too_large` diagnostic on record.")
     L.append("- **Statistical convention**: N/A (corner-matrix check)")
     L.append("- **PTAT/CTAT loading**: open (no output buffer exists); RESETn unloaded; no ideal bias/sensor substitution; committed XMN1 L=20 W=0.42, no diagnostic edits.")
     L.append("")
@@ -743,8 +2147,44 @@ def render_md(rec: dict) -> str:
     L.append("|" + "---|" * (10 + len(OUTCOMES)))
     for r in rec["requests"]:
         st, c = r["stimulus"], s["by_request"][r["tag"]]
-        L.append(f"| {r['tag']} | {r['kind']} | {st['vlow']:g} | {st['th']:g} | {st['sf']:g} | {st['sr']:g} | {r['tstop_s'] * 1e3:.4g} | {r['tmax_s'] * 1e6:.3g} | {str(r.get('outcome'))[:60]} | {r.get('job_id')} | " + " | ".join(str(c[o]) for o in OUTCOMES) + " |")
+        L.append(f"| {r['tag']} | {r['kind']} | {st['vlow']:g} | {st['th']:g} | {st['sf']:g} | {st['sr']:g} | {r['tstop_s'] * 1e3:.4g} | {r['tmax_s'] * 1e6:.3g} | {str(r.get('outcome'))[:60]} | {_job_ids(r.get('job_id'))} | " + " | ".join(str(c[o]) for o in OUTCOMES) + " |")
     L.append("")
+    if any(r.get("jobs") for r in rec["requests"]):
+        L.append("## Per-job fleet submissions (the declared split)")
+        L.append("Each request's 45 points are cut into declared jobs (one process corner x its temperatures x every starting supply). `job` is the declared job id, `pilot` marks a declared timing pilot job; an earlier attempt is a refused or failed submit that was archived, never overwritten.")
+        L.append("")
+        L.append("| request | job | pilot | points | fleet job | instance | state | elapsed (s) | fleet outcome | wave cap | netlist = report | earlier attempts | launch (ledger) |")
+        L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for r in rec["requests"]:
+            for j in r.get("jobs") or []:
+                L.append(f"| {r['tag']} | {j['job']} | {'yes' if j.get('pilot') else 'no'} | {len(j['corners'])} | {j.get('job_id')} | {j.get('instance_type')} | {j.get('state')} | {fmt(j.get('elapsed_seconds'), '.0f')} | "
+                         f"{str(j.get('outcome'))[:60]} | {_cap_label(j.get('waveform_max_bytes'))} | {j.get('netlist_matches_report')} | {len(j.get('failed_earlier_attempts') or [])} | {_launch_text(j.get('launch'))} |")
+        L.append("")
+        L.append("`wave cap` is the `options.waveform_max_bytes` the job's request carried (`klt default` = 1 GiB, every job launched before `tightened_rerun.waveform_cap` was declared): a klt artifact-conversion cap, not part of the simulated deck.")
+        L.append("")
+    ll = rec.get("launch_ledger")
+    if ll:
+        L.append("## Launch ledger")
+        L.append("")
+        c = ll.get("event_counts") or {}
+        L.append(f"`{ll['path']}` (sha256 `{ll['sha256']}`, {ll['events']} event(s) when this record was written: "
+                 + ", ".join(f"{k} {c[k]}" for k in sorted(c)) + ") is the receipt of every fleet launch of this run, appended as each launch, "
+                 "refusal, adoption or attach happened: declared job, fleet job id, deck and request digests, the commit launched from, the klt receipt. "
+                 "It lives in the repository so a step that ends before its fleet jobs return does not strand the collection on its own host.")
+        L.append("")
+        L.append(f"Launched and not collected when this record was written: {len(ll.get('pending') or [])} job(s)" + (f" ({', '.join(ll['pending'])})" if ll.get("pending") else "") + ".")
+        L.append("")
+        L.append("| declared job | launch | fleet job | launched at | launch commit | launch host | collected at | fleet state | refusals |")
+        L.append("|---|---|---|---|---|---|---|---|---|")
+        for k, s in (ll.get("jobs") or {}).items():
+            L.append(f"| {k} | {s.get('launch_event') or 'not launched'} | {s.get('fleet_job_id')} | {s.get('launched_at')} | {s.get('launch_source_sha')} | {s.get('launch_host')} | "
+                     f"{s.get('collected_at')} | {s.get('collected_state')} | {s.get('n_refused', 0)} |")
+        L.append("")
+        for f in ll.get("refusals") or []:
+            L.append(f"- refused {f['at_utc']} `{f['tag']}{'' if f.get('job') is None else '/' + f['job']}`: {f.get('code') or f.get('status')} {f.get('message', '')[:160]}")
+        for f in ll.get("abandoned") or []:
+            L.append(f"- abandoned `{f['tag']}{'' if f.get('job') is None else '/' + f['job']}` fleet job {f.get('fleet_job_id')} (recorded {f['at_utc']}): {f.get('reason')}")
+        L.append("")
     L.append("## Per-corner table")
     L.append("Columns: outcome; asserts = RESETn assertions after t0; req = required-to-assert (dwell below V_MUST); VDD@assert; t_assert/t_release (ms, absolute); baseline ok; Ibias delivered baseline / min / end (uA, = +id of XMPIB); IBIAS node baseline / min (V); max sample gap vs required (us); note = failure codes, else unresolved reasons or error class.")
     for r in rec["requests"]:
@@ -780,6 +2220,14 @@ def render_md(rec: dict) -> str:
         L.append("## Pilot runtime projection (made before the remaining requests were submitted)")
         L.append("")
         for cp in rec["cost_projections"]:
+            if cp.get("scope") == "jobs":
+                L.append(f"- {cp.get('at_utc')} (per-job projection at {cp.get('groups_per_job')} group(s) per job): " + "; ".join(
+                    f"`{p['tag']}/{p['job']}` fleet job {p.get('job_id')} ({p.get('state')}) {fmt(p.get('elapsed_seconds'), '.0f')} s, "
+                    + ("hit the whole-job limit, corner runtimes lost" if p.get("timed_out") else "corner runtimes " + ", ".join(f"{cid} {fmt(rt, '.0f')} s" for cid, rt in (p.get("corners") or {}).items()))
+                    for p in cp["pilots"])
+                    + f". Ratio x{'>=' if cp.get('lower_bound') else ''}{fmt(cp.get('ratio'), '.2f')} on {cp.get('workers')} runner(s), job overhead {fmt(cp.get('overhead_s'), '.0f')} s, against the {cp['limit_s']:.0f} s per-job limit: "
+                    + f"{cp.get('n_over_limit')} job(s) projected over it, {cp.get('n_corner_over_limit')} job(s) ({cp.get('points_no_split_can_fit')} point(s)) holding a corner that alone outruns it, {cp.get('n_unprojected')} not projected. Basis: {cp.get('basis')}.")
+                continue
             L.append(f"- {cp.get('at_utc')}: pilots " + ", ".join(f"`{p['tag']}` job {p.get('job_id')} {fmt(p['default_elapsed_s'], '.0f')} -> {fmt(p['tightened_elapsed_s'], '.0f')} s ({p.get('state') or 'done'}; elapsed x{'>=' if p.get('timed_out') else ''}{fmt(p['elapsed_ratio'], '.2f')}, corner-sum x{fmt(p['corner_sum_ratio'], '.2f')})" for p in cp["pilots"])
                      + (f"; limit from {cp['limit_source']}" if cp.get("limit_source") else "") + f"; worst ratio x{'>=' if cp.get('lower_bound') else ''}{fmt(cp['worst_ratio'], '.2f')}{' (lower bound: a pilot hit the job limit, its corner runtimes were lost)' if cp.get('lower_bound') else ''} against the {cp['limit_s']:.0f} s per-job limit; {cp['n_over_limit']} request(s) projected over it. "
                      + "Projected max: " + fmt(max((p["projected_tightened_elapsed_s"] or 0) for p in cp["projection"]), ".0f") + " s.")
@@ -789,7 +2237,7 @@ def render_md(rec: dict) -> str:
     if rec.get("submit_failures"):
         L.append("## Fleet submit failures / refusals (recorded, no local fallback)")
         for f in rec["submit_failures"]:
-            L.append(f"- `{f['tag']}`: {f['reason']}")
+            L.append(f"- `{f['tag']}{'' if f.get('job') is None else '/' + f['job']}`: {f['reason']}")
         L.append("")
     L.append("## Absent coverage (stated, not hidden)")
     for a in rec["absent_coverage"]:
@@ -818,14 +2266,27 @@ def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
     man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
-    meta = json.loads((run_dir / "run.json").read_text())
-    run_variant = meta.get("solver_variant", "default")
-    variant_key = args.variant or run_variant or "default"
-    if variant_key != run_variant:
-        raise SystemExit(f"run {args.run_id} was submitted with solver variant '{run_variant}', not '{variant_key}'")
+    rp = run_dir / "run.json"
+    if not rp.is_file() and not ledger_read(args.run_id):
+        raise SystemExit(f"{rp} does not exist and run {args.run_id} has no launch ledger")
+    run_variant = json.loads(rp.read_text()).get("solver_variant", "default") if rp.is_file() else None
+    variant_key = args.variant or run_variant
+    if not variant_key:
+        raise SystemExit(f"give --variant when run {args.run_id} has no run.json yet")
     variant = variant_of(man, variant_key)
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
+    # a host that never saw this run grades it from the ledger and the grade store: the job directories and
+    # the stored grades are rebuilt here first (nothing is launched or attached)
+    restored = restore_run(args.run_id, run_dir, man, variant_key, pdk)
+    if restored["created"] or restored["grades"]:
+        say(f"restored {len(restored['created'])} job director(y/ies) and fetched {len(restored['grades'])} stored grade cache(s) of run {args.run_id} "
+            f"from {_rel(ledger_path(args.run_id))} (nothing launched, nothing attached)")
+    if restored["projections"]:
+        say(f"restored {len(restored['projections'])} pilot cost projection(s) of run {args.run_id} from its records' netlist snapshots")
+    meta = json.loads(rp.read_text())
+    if run_variant is not None and variant_key != run_variant:
+        raise SystemExit(f"run {args.run_id} was submitted with solver variant '{run_variant}', not '{variant_key}'")
     gi = source_state()
     drift = deck_drift((meta.get("source") or {}).get("sha_full"), gi.get("sha_full"))
     sim_common.refuse_unrecordable(gi, drift, args.allow_dirty, args.allow_deck_drift)
@@ -836,13 +2297,14 @@ def cmd_record(args) -> int:
     snap_dir = HERE / "netlist-snapshots" / record_id
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(HERE.name, record_id)))
     reqs = plan_requests(man)
+    ledger = ledger_summary(args.run_id)
     points, requests = [], []
     for r in reqs:
-        res = analyze_request(r, run_dir, man, corners_dir, write=True)
+        res = analyze_request(r, run_dir, man, corners_dir, write=True, ledger=(ledger or {}).get("jobs"))
         points += res["points"]
         requests.append(res["info"])
-        src = run_dir / r["tag"]
-        sim_common.snapshot_request_artifacts(src, r["tag"], snap_dir, corners_dir, run_dir, REPO_ROOT)
+        for j in plan_jobs(man, r):
+            sim_common.snapshot_request_artifacts(job_dir(run_dir, r, j), job_label(j), snap_dir, corners_dir, run_dir, REPO_ROOT)
     snap_dir.mkdir(parents=True, exist_ok=True)
     if (run_dir / "run.json").is_file():
         shutil.copyfile(run_dir / "run.json", snap_dir / "run.json")
@@ -850,12 +2312,12 @@ def cmd_record(args) -> int:
     for cf in cost_files:
         shutil.copyfile(cf, snap_dir / cf.name)
     cost_projections = [json.loads(cf.read_text()) for cf in cost_files]
-    fails = sim_common.submit_failures(requests)
+    fails = submit_failures(requests)
     pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, points, requests)
     # The fleet half of the PDK block: the SET of stamps the runners that executed this
     # record's requests reported, with its coverage.  Each request's own stamp and the
     # client-resolved PDK it was submitted with stay beside that request under `requests`.
-    pdk_d.update(sim_common.fleet_pdk_fields((q.get("runner_pdk") for q in requests), pin))
+    pdk_d.update(sim_common.fleet_pdk_fields((j.get("runner_pdk") for q in requests for j in (q.get("jobs") or [q])), pin))
     tools_d["fleet_klu_points"] = sum(1 for p in points if p.get("netlist_klu_announced"))
     cnt = declared_counts(man)
     n_graded = sum(1 for p in points if p["outcome"] != "NOT_COVERED")
@@ -871,20 +2333,30 @@ def cmd_record(args) -> int:
         src_rec = json.loads(src_path.read_text())
         comparison = build_comparison(src_rec, points, requests, variant, selected_rerun_tags(man) if rerun.get("variant") == variant["key"] else None)
         t, c = comparison["targets"], comparison["controls"]
+        deferred = list(meta.get("deferred_over_limit") or [])
+        for batch in meta.get("retries") or []:
+            deferred += batch.get("deferred_over_limit") or []
+        comparison["accounting"]["deferred_over_limit"] = sorted(set(deferred))
         say(f"comparison vs {comparison['source_record']}: {comparison['points_compared']} points; targets {t['n']} -> {t['transitions']}; controls {c['n']} with {c['n_changed']} changed, {c.get('n_error', 0)} ERROR, {c.get('n_not_covered', 0)} NOT_COVERED")
     art_manifest, art_summary = evidence_store.store_or_exit(HERE.name, record_id, corners_dir)
     ph = man["grading"]
     record = {
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,
-        "solver_variant": variant, "comparison": comparison, "cost_projections": cost_projections,
+        "solver_variant": variant, "comparison": comparison, "cost_projections": cost_projections, "launch_ledger": ledger,
+        "waveform_cap": rerun.get("waveform_cap") if (rerun.get("variant") == variant["key"] and rerun.get("waveform_cap")) else None,
         "companion_of": (comparison or {}).get("source_record"),
         "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
         "pdk": pdk_d,
         "tools": tools_d,
-        "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift, "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "retries")},
+        "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift,
+        "run_meta": {**{k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects", "restored_from_ledger")},
+                     "grade_cache": grade_cache_summary(args.run_id)},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
                    "n_requests": cnt["requests"], "points_per_request": cnt["points_per_request"], "n_points": cnt["points"],
                    "n_requests_submitted": sum(1 for q in requests if q.get("job_id")), "n_points_graded": n_graded, "n_points_not_covered": cnt["points"] - n_graded,
+                   "job_split": meta.get("job_split"), "n_jobs_declared": sum(len(q.get("jobs") or []) for q in requests) or None,
+                   "n_jobs_with_fleet_job": sum(1 for q in requests for j in (q.get("jobs") or []) if j.get("job_id")) if any(q.get("jobs") for q in requests) else None,
+                   "n_jobs_timed_out": sum(1 for q in requests for j in (q.get("jobs") or []) if str(j.get("state")) == "timeout") if any(q.get("jobs") for q in requests) else None,
                    "is_subset": n_graded != cnt["points"], "subset_reason": None if n_graded == cnt["points"] else "see NOT_COVERED rows and submit failures"},
         "definitions": {"levels": ph["levels"], "assertion": ph["assertion"], "detectability": ph["detectability"], "baseline": ph["baseline"], "recovery": ph["recovery"],
                         "delivered bias": ph["delivered_bias"], "resolution": ph["resolution"], "physicality": ph["physicality"], "verdicts": ph["verdicts"],
@@ -894,7 +2366,7 @@ def cmd_record(args) -> int:
         "absent_coverage": absent(man), "follow_on": Path(args.notes_file).read_text().strip() if args.notes_file else "",
         "links": {"testbench": "sim/brownout-top/testbench/tb_temp_por_brownout.sch", "manifest": "sim/brownout-top/experiment.json",
                   "driver": "sim/brownout-top/run_brownout_campaign.py", "checker": "sim/brownout-top/brownout_checker.py",
-                  "netlist_snapshots": f"sim/brownout-top/netlist-snapshots/{record_id}/", "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)), "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
+                  "netlist_snapshots": f"sim/brownout-top/netlist-snapshots/{record_id}/", "artifact_manifest": _rel(art_manifest), "artifact_summary": _rel(art_summary),
                   "json": f"sim/brownout-top/records/{record_id}.json", "record": f"sim/brownout-top/records/{record_id}.md"},
     }
     rec_dir.mkdir(parents=True, exist_ok=True)
@@ -938,9 +2410,37 @@ def main(argv: list[str]) -> int:
     r.add_argument("--run-id")
     r.add_argument("--variant", help="declared solver variant key (experiment.json solver_variants); default deck if omitted")
     r.add_argument("--only", action="append", help="submit only this declared request tag (repeatable); the rest stay NOT_COVERED")
+    r.add_argument("--only-job", action="append", help="submit only this declared fleet job id (repeatable; needs tightened_rerun.job_split)")
+    r.add_argument("--pilot", action="store_true", help="submit only the declared pilot jobs (tightened_rerun.job_split.pilot_groups) for timing")
     r.add_argument("--retry-failed", action="store_true")
+    r.add_argument("--submit-only", action="store_true", help="launch each selected job and return at once (klt sim --submit-only); collect later with `collect --run-id`")
+    r.add_argument("--allow-unprojected", action="store_true", help="submit non-pilot jobs of a split run without a pilot cost projection on disk (the declared cost rule is otherwise enforced)")
+    r.add_argument("--allow-over-limit", action="store_true", help="submit the jobs the latest cost projection puts over the per-job limit (they are deferred by default)")
     sim_common.add_capacity_wait_arg(r)
     r.add_argument("--allow-dirty", action="store_true")
+    a = sub.add_parser("collect")
+    a.add_argument("--run-id", required=True, help="a run launched with `run --submit-only`; attaches to each of its jobs and writes the reports")
+    a.add_argument("--jobs", type=int, default=2, help="concurrent attaches (max 2)")
+    a.add_argument("--reattach", action="store_true", help="attach again to jobs that already hold a usable report (the earlier report is archived); also attach to a job the fleet reports Spot-reclaimed")
+    a.add_argument("--only-job", action="append", help="attach only to this declared fleet job id (repeatable); the other launched jobs stay uncollected")
+    a.add_argument("--variant", help="needed only when the run has no run.json yet: the solver variant it was launched with")
+    a.add_argument("--grade", action="store_true",
+                   help="grade each job as its attach returns (the record's own walk) and drop its waveform files from the run directory; "
+                        "the rows, per-point .log and trace stay in the run's grade cache for `record`")
+    e = sub.add_parser("restore")
+    e.add_argument("--run-id", required=True, help="rebuild this run's missing job directories from sim/brownout-top/launch-ledger/<run-id>.jsonl; nothing is launched")
+    e.add_argument("--variant", help="needed only when the run has no run.json yet")
+    a = sub.add_parser("adopt")
+    a.add_argument("--run-id", required=True)
+    a.add_argument("--variant", help="needed only when the run has no run.json yet: the solver variant the fleet jobs were launched with")
+    a.add_argument("--job-inputs", type=Path, required=True,
+                   help="directory holding <fleet job id>/netlist.cir + <fleet job id>/request.json as uploaded to the fleet (read from the job's S3 prefix inputs/), plus an optional index.json")
+    a.add_argument("--source-sha", required=True, help="the commit the adopted jobs were launched from")
+    a.add_argument("--abandon", action="append", help="record this fleet job of --job-inputs as abandoned (never attached); repeatable")
+    a.add_argument("--abandon-reason", default="staged on the fleet but never launched; the client that staged it is gone")
+    a.add_argument("--evidence", default="identity established from the job's uploaded inputs (netlist.cir + request.json read from its S3 prefix)")
+    a.add_argument("--launched-at", help="launch time of the batch when index.json gives none")
+    sim_common.add_capacity_wait_arg(a)
     x = sub.add_parser("probe")
     x.add_argument("--tag", required=True)
     x.add_argument("--variant", help="declared solver variant key (experiment.json solver_variants); default deck if omitted")
@@ -954,19 +2454,18 @@ def main(argv: list[str]) -> int:
     c.add_argument("--variant", help="must match the solver variant the run was submitted with (run.json solver_variant)")
     c.add_argument("--compare-source", help="path to the source (default-deck) record .json; writes a per-point default-vs-tightened comparison into this record")
     c.add_argument("--notes-file")
-    c.add_argument("--author")
-    c.add_argument("--supersedes")
+    sim_common.add_record_args(c)
     c.add_argument("--allow-dirty", action="store_true")
     c.add_argument("--allow-deck-drift", action="store_true", help="record even though deck inputs changed since the submit commit (stated in the record)")
     s = sub.add_parser("selftest")
-    s.add_argument("--author")
-    s.add_argument("--supersedes")
+    sim_common.add_record_args(s)
     k = sub.add_parser("cost")
     k.add_argument("--run-id", required=True, help="run holding the tightened pilot reports; projects every predeclared rerun request against tightened_rerun.job_limit_s")
     k.add_argument("--limit-s", type=float, help="project against this per-job limit instead (e.g. the limit the fleet harness actually enforced); recorded with --limit-note")
     k.add_argument("--limit-note", help="where the --limit-s value comes from")
     args = ap.parse_args(argv)
-    return {"plan": cmd_plan, "run": cmd_run, "probe": cmd_probe, "record": cmd_record, "selftest": cmd_selftest, "cost": cmd_cost}[args.cmd](args)
+    return {"plan": cmd_plan, "run": cmd_run, "collect": cmd_collect, "restore": cmd_restore, "adopt": cmd_adopt, "probe": cmd_probe, "record": cmd_record,
+            "selftest": cmd_selftest, "cost": cmd_cost}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,13 @@
+* Issue #454 diagnosis-454-5: one sky130_fd_pr__nfet_05v0_nvt at X.xpor.XMASSIST's geometry (L = 25 um,
+* W = 1 um), section .ss of the pinned PDK library, 27 C, Vgs = Vds = Vbs = 0, one operating point,
+* no `set ng_nomodcheck`: ngspice's BSIM4 parameter check is left on. Same deck as dev-nvt-tt.cir
+* except the library section.
+.lib ~/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+.temp 27
+XD d g s b sky130_fd_pr__nfet_05v0_nvt L=25 W=1
+VG g 0 0
+VS s 0 0
+VB b 0 0
+VD d 0 0
+.op
+.end

@@ -14,6 +14,7 @@
     "sim/brownout-top/experiment.json",
     "sim/brownout-top/run_brownout_campaign.py",
     "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
+    "sim/dr003-rows-startup-check/experiment.json",
     "sim/glitch-top/experiment.json",
     "sim/glitch-top/run_glitch_campaign.py",
     "sim/glitch-top/testbench/tb_temp_por_glitch.sch",
@@ -21,6 +22,7 @@
     "sim/iq-top/run_iq_campaign.py",
     "sim/iq-top/run_iq_sensitivity.py",
     "sim/iq-top/testbench/tb_temp_por_iq_por.sch",
+    "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch",
     "sim/iq-top/testbench/tb_temp_por_iq_total.sch",
     "sim/native-device-characterization/experiment.json",
     "sim/native-device-characterization/testbench/tb_native_device_char.sch",
@@ -59,12 +61,12 @@
   "pins": {
     "pdk": {
       "name": "sky130A",
-      "revision": "c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+      "revision": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
     },
     "tools": {
       "ngspice": "46",
       "xschem": "3.4.7",
-      "klt": "0.7.1.dev1610+g758c6e224053"
+      "klt": "0.9.2"
     }
   }
 }

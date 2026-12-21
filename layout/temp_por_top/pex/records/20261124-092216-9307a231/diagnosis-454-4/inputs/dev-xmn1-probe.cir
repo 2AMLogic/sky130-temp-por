@@ -1,0 +1,48 @@
+* Issue #454 diagnosis-454-4: the one device whose 01v8 substitution alone aborts
+* the ss/3.300V/27C operating point (X.xpor.XMN1, see ../README.md), in both MOS
+* models, at X.xpor.XMN1's exact instance parameters from the schematic DUT.
+* Vgs = Vbs = 0 (the bias the device has at the 0 V rail); Vds stepped through
+* 0 and +/-1 uV ... +/-100 mV. The printed quantities are the BSIM4 instance
+* parameters of the inner device: id, gds, gm, gbs, gbd, vth, von, vdsat.
+.lib ~/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+.temp 27
+XD5  d5  g5  s5  0 sky130_fd_pr__nfet_g5v0d10v5 L=20 W=0.42 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.69047619047619 nrs=0.69047619047619 sa=0 sb=0 sd=0 mult=1 m=1
+XD18 d18 g18 s18 0 sky130_fd_pr__nfet_01v8     L=20 W=0.42 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 nrd=0.69047619047619 nrs=0.69047619047619 sa=0 sb=0 sd=0 mult=1 m=1
+VG5  g5  0 0
+VS5  s5  0 0
+VD5  d5  0 0
+VG18 g18 0 0
+VS18 s18 0 0
+VD18 d18 0 0
+.control
+set ng_nomodcheck
+op
+echo "==== threshold-related parameters at Vds = 0 ===="
+let th5   = @d5.msky130_fd_pr__nfet_g5v0d10v5[vth]
+let th18  = @d18.msky130_fd_pr__nfet_01v8[vth]
+let von5  = @d5.msky130_fd_pr__nfet_g5v0d10v5[von]
+let von18 = @d18.msky130_fd_pr__nfet_01v8[von]
+let vt05  = @d5.msky130_fd_pr__nfet_g5v0d10v5[vth0]
+let vt018 = @d18.msky130_fd_pr__nfet_01v8[vth0]
+print th5 th18 von5 von18 vt05 vt018
+foreach v 0 1u -1u 10u -10u 100u -100u 1m -1m 10m -10m 100m -100m
+  alter vd5 dc = $v
+  alter vd18 dc = $v
+  op
+  echo "==== Vds = $v ===="
+  let id5    = @d5.msky130_fd_pr__nfet_g5v0d10v5[id]
+  let gds5   = @d5.msky130_fd_pr__nfet_g5v0d10v5[gds]
+  let gm5    = @d5.msky130_fd_pr__nfet_g5v0d10v5[gm]
+  let gbs5   = @d5.msky130_fd_pr__nfet_g5v0d10v5[gbs]
+  let gbd5   = @d5.msky130_fd_pr__nfet_g5v0d10v5[gbd]
+  let id18   = @d18.msky130_fd_pr__nfet_01v8[id]
+  let gds18  = @d18.msky130_fd_pr__nfet_01v8[gds]
+  let gm18   = @d18.msky130_fd_pr__nfet_01v8[gm]
+  let gbs18  = @d18.msky130_fd_pr__nfet_01v8[gbs]
+  let gbd18  = @d18.msky130_fd_pr__nfet_01v8[gbd]
+  print id5 gds5 gm5 gbs5 gbd5
+  print id18 gds18 gm18 gbs18 gbd18
+end
+quit
+.endc
+.end

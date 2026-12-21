@@ -1,0 +1,72 @@
+{
+  "slug": "temp-core-pad-load",
+  "title": "temp_core PTAT/CTAT pad loading: what the unbuffered pads cost at the DR-005 proposed loads (nominal corner)",
+  "issue": 598,
+  "claim": "Issue #598 -- INFORMATIONAL, not a spec claim and no spec/ edit. DR-005 (b) delivers PTAT and CTAT unbuffered, proposes a 1 GOhm consumer load on PTAT 'to be confirmed or moved by the evidence', and asks for the measured cost of having no buffer at 1 GOhm, 100 MOhm and a small Cload on each pad, at one nominal corner. This bench supplies that measurement: with temp_core and bias_core sharing IBIAS, each pad loaded to VSS by a stated R and C, the settled PTAT fractional gain change against the 1 TOhm / 0 F reference (signed), CTAT's voltage change, and the transient lag a capacitive load adds under the sim/temp-core-startup supply ramp. DR-005 supplies no numeric pass/fail bound on loading error, so no limit is graded here; the graded citation is #599's.",
+  "statistical_convention": "N/A (one deterministic transient per load case at one operating point; no distribution claim)",
+  "provenance": "schematic",
+  "provenance_source": "design/netlist/{bias_core,temp_core}.spice (committed exports of design/*.sch), spliced unchanged into the bench deck run_pad_load.py generates",
+  "spec_row": "sensor-output",
+  "operating_point": {
+    "process": "tt",
+    "temperature_c": 27,
+    "supply_v": 3.3,
+    "note": "the single nominal corner DR-005 (b.3) asks for; no PVT or mismatch campaign (out of scope, #598)"
+  },
+  "stimulus": {
+    "kind": "supply ramp from a 0 V cold start, EN tied to VDD through the whole ramp (scenario A of #22, sim/temp-core-startup/testbench/tb_temp_core_startup.sch)",
+    "source": "V1 VDD 0 PWL(0 0 'tramp' 'vsup' 'tstop' 'vsup')",
+    "tramp_s": 0.0001,
+    "tstop_s": 0.01,
+    "rate_v_per_s": 33000,
+    "analysis_args": "10u 10m uic",
+    "analysis_note": "the sim/temp-core-startup deck (method=gear, trtol=50) with ngspice's default reltol; tstep 10 us is also the solver's maximum step",
+    "note": "a physical power-up (uic, all nodes at 0 V) rather than a cold .op, per sim/README.md branch-selection rule 2; the same stimulus and sample times for every case so the C > 0 and C = 0 transients are directly comparable"
+  },
+  "reference_case": "ref",
+  "sample_times_s": [0.0001, 0.00012, 0.00015, 0.0002, 0.0003, 0.0005, 0.001, 0.002, 0.005, 0.01],
+  "sample_times_note": "the first is the end of the supply ramp (tramp); the last is tstop, the settled value every resistive comparison uses. ngspice evaluates .meas tran FIND ... AT at the requested times, interpolating between saved transient points when needed. The intermediate times trace the settling window in which a capacitive load shows.",
+  "cases": [
+    {"id": "ref", "r_ptat_ohm": 1e12, "c_ptat_f": 0, "r_ctat_ohm": 1e12, "c_ctat_f": 0,
+     "note": "DR-005 (b.1) reference load: 1 TOhm, 0 F on both pads"},
+    {"id": "ptat_1g", "r_ptat_ohm": 1e9, "c_ptat_f": 0, "r_ctat_ohm": 1e12, "c_ctat_f": 0,
+     "note": "the proposed pad-load requirement, DR-005 (b.2), on PTAT only"},
+    {"id": "ptat_100m", "r_ptat_ohm": 1e8, "c_ptat_f": 0, "r_ctat_ohm": 1e12, "c_ctat_f": 0,
+     "note": "on PTAT only: 100 MOhm draws ten times the current of the proposed 1 GOhm load at the same pad voltage"},
+    {"id": "ctat_1g", "r_ptat_ohm": 1e12, "c_ptat_f": 0, "r_ctat_ohm": 1e9, "c_ctat_f": 0,
+     "note": "same two finite resistances on CTAT only"},
+    {"id": "ctat_100m", "r_ptat_ohm": 1e12, "c_ptat_f": 0, "r_ctat_ohm": 1e8, "c_ctat_f": 0,
+     "note": "same two finite resistances on CTAT only"},
+    {"id": "both_1g", "r_ptat_ohm": 1e9, "c_ptat_f": 0, "r_ctat_ohm": 1e9, "c_ctat_f": 0,
+     "note": "a consumer loading both pads at the proposal: checks the per-pad effects add"},
+    {"id": "both_100m", "r_ptat_ohm": 1e8, "c_ptat_f": 0, "r_ctat_ohm": 1e8, "c_ctat_f": 0,
+     "note": "a consumer loading both pads at 100 MOhm"},
+    {"id": "cap_10p", "r_ptat_ohm": 1e12, "c_ptat_f": 1e-11, "r_ctat_ohm": 1e12, "c_ctat_f": 1e-11,
+     "note": "the small-capacitance case: 10 pF (a pad, a probe or an ADC input) on each pad, reference resistance kept"},
+    {"id": "cap_100p", "r_ptat_ohm": 1e12, "c_ptat_f": 1e-10, "r_ctat_ohm": 1e12, "c_ctat_f": 1e-10,
+     "note": "ten times the small case, to show the lag scaling with C"}
+  ],
+  "operating_point_guards": {
+    "scope": "graded by klt on every case at tstop, from the windows sim/temp-core-startup and sim/temp-core-accuracy-mc use; a case failing any guard has an unusable operating point and is reported as such, never compared as if it were on the intended branch. These are harness liveness windows, NOT spec limits: they carry no spec_row and nothing in this record is a pass/fail against the sensor-output row.",
+    "ptat_V": [0.3, 2.6],
+    "ctat_V": [0.2, 1.1],
+    "na_V": [-1.0, 4.7],
+    "nb_V": [-1.0, 4.7],
+    "na_nb_abs_diff_V": [0.0, 0.1],
+    "isup_A": [1e-08, 5e-05],
+    "bias_ok_V": [2.0, 3.7],
+    "settled_V": [0.0, 0.001]
+  },
+  "not_measured": [
+    "any corner other than tt / 27 C / 3.3 V, mismatch, or Monte Carlo (out of scope, #598)",
+    "a pass/fail bound on loading error (DR-005 supplies none; #599 owns the graded citation once #137 releases one)",
+    "charge-sharing droop from a switched-capacitive consumer (the load here is a passive R and C to VSS)",
+    "pad, ESD and package parasitics of a real pad (the loads are ideal elements)",
+    "the EN-released-after-power-up ordering (scenario B, sim/temp-core-startup-en-delayed/)"
+  ],
+  "cites": {
+    "decision_record": "spec/decision-records/DR-005-temp-buffer-scope-and-load-assumption.md",
+    "startup_stimulus": "sim/temp-core-startup/testbench/tb_temp_core_startup.sch",
+    "core_connections_and_guards": "sim/temp-core-accuracy-mc/run_accuracy_mc.py"
+  }
+}

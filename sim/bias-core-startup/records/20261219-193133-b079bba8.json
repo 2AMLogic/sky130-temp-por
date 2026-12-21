@@ -1,0 +1,3652 @@
+{
+  "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+  "backend": "batch",
+  "batch": {
+    "client_pdk_version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "fleet_pdk_name": "sky130A",
+    "fleet_pdk_version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "job_id": "klt-sim-f9409630ee6c",
+    "klt_client": "klt 0.10.8.dev181+g8f1595df284f",
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "remote": {
+      "capacity_wait": {
+        "attempts": 3,
+        "requested_s": 1800.0,
+        "source": "request",
+        "waited_s": 168.487
+      },
+      "client_collected_at": "2026-12-19T19:36:11.406630Z",
+      "client_klt_version": "0.10.8.dev181+g8f1595df284f",
+      "client_launched_at": "2026-12-19T19:35:07.513115Z",
+      "client_status_terminal_at": "2026-12-19T19:36:09.905492Z",
+      "client_submitted_at": "2026-12-19T19:31:36.746835Z",
+      "concurrency": "1",
+      "elapsed_seconds": 32,
+      "exit_code": "0",
+      "image_profile": "sim",
+      "instance_type": "m6i.4xlarge",
+      "job_ceiling": {
+        "basis": "conservative_serial_bound",
+        "check": "warn",
+        "exceeds_ceiling": true,
+        "image_profile": "sim",
+        "job_bound_s": 13620.0,
+        "job_unit_count": 45,
+        "max_job_seconds": 3600.0,
+        "max_job_seconds_source": "fleet_config",
+        "max_units_per_job": 11,
+        "overhead_s": 120.0,
+        "per_unit_timeout_s": 300,
+        "recommended_hosts": 5,
+        "unit_count": 45,
+        "warning": "batch job bound 13620s (options.timeout_s 300s x 45 units + 120s; a conservative fully-serial upper bound, not a runtime estimate) exceeds the fleet's whole-job ceiling of 3600s (max_job_seconds from fleet_config); a job still running at the ceiling is killed and every unit is reported batch_job_timeout. Set request.remote.hosts to at least 5 to run one job per shard of at most 11 units, each within the ceiling"
+      },
+      "job_id": "klt-sim-f9409630ee6c",
+      "lifecycle": "spot",
+      "models_lib_comparison": {
+        "status": "match"
+      },
+      "netlist_closure_verified_by": "worker",
+      "physical_cores": "8",
+      "provider": "aws-batch-fleet",
+      "region": "us-east-1",
+      "runner_compatibility": "match",
+      "runner_corner_section_libs": null,
+      "runner_klt_version": "0.10.0",
+      "runner_model_inputs": null,
+      "runner_models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+      "runner_netlist_closure": [
+        {
+          "sha256": "6505242a866a7b1716909ba803cbca8e49b510af99627b8d8e8ef4a67ba50d62"
+        }
+      ],
+      "runner_osdi_preload": null,
+      "runner_request_features": {
+        "missing": [],
+        "required": [
+          "measurements[].expr",
+          "corners.params"
+        ],
+        "status": "supported"
+      },
+      "spot": true,
+      "state": "done",
+      "worker_environment": {
+        "capture": "ok",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+        "diagnostics": [],
+        "engine_build_comparison": {
+          "digest": "mismatch",
+          "status": "mismatch",
+          "warning": "the worker's ngspice --version banner differs from the local binary's; build options (e.g. FFT linkage) may differ, so results derived from them can differ from a local run"
+        },
+        "image_manifest": null,
+        "model_inputs": null,
+        "ngspice_init": {
+          "lines": [
+            "set num_threads=1"
+          ],
+          "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+          "source": "thread_pin"
+        },
+        "omp_num_threads": null,
+        "pdk": {
+          "install": null,
+          "models_staged": false,
+          "root": "/opt/pdk",
+          "stamp_scheme": "sources-sha256",
+          "stamp_scope": "executed",
+          "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+          "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "store_layout": "flat",
+          "variant": "sky130A"
+        },
+        "pdk_stamp_comparison": {
+          "status": "match"
+        },
+        "simulator": {
+          "binary_sha256": "b53a1e335ff21d2f323fcc433dc74e6d3f28f8e1004ed3525c8511c3cf784c9e",
+          "binary_source": "PATH",
+          "requested_binary": "ngspice",
+          "selected_path": "/usr/local/bin/ngspice",
+          "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Mon Dec  7 11:16:27 UTC 2026\n******\n",
+          "version_probe": "ok"
+        },
+        "threads_per_worker": 1
+      }
+    },
+    "runner_klt": "0.10.0",
+    "status": "pass",
+    "submissions": [
+      {
+        "fleet_pdk_version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "job_id": "klt-sim-f9409630ee6c",
+        "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+        "ngspice": "ngspice 47 (fleet)",
+        "remote": {
+          "capacity_wait": {
+            "attempts": 3,
+            "requested_s": 1800.0,
+            "source": "request",
+            "waited_s": 168.487
+          },
+          "client_collected_at": "2026-12-19T19:36:11.406630Z",
+          "client_klt_version": "0.10.8.dev181+g8f1595df284f",
+          "client_launched_at": "2026-12-19T19:35:07.513115Z",
+          "client_status_terminal_at": "2026-12-19T19:36:09.905492Z",
+          "client_submitted_at": "2026-12-19T19:31:36.746835Z",
+          "concurrency": "1",
+          "elapsed_seconds": 32,
+          "exit_code": "0",
+          "image_profile": "sim",
+          "instance_type": "m6i.4xlarge",
+          "job_ceiling": {
+            "basis": "conservative_serial_bound",
+            "check": "warn",
+            "exceeds_ceiling": true,
+            "image_profile": "sim",
+            "job_bound_s": 13620.0,
+            "job_unit_count": 45,
+            "max_job_seconds": 3600.0,
+            "max_job_seconds_source": "fleet_config",
+            "max_units_per_job": 11,
+            "overhead_s": 120.0,
+            "per_unit_timeout_s": 300,
+            "recommended_hosts": 5,
+            "unit_count": 45,
+            "warning": "batch job bound 13620s (options.timeout_s 300s x 45 units + 120s; a conservative fully-serial upper bound, not a runtime estimate) exceeds the fleet's whole-job ceiling of 3600s (max_job_seconds from fleet_config); a job still running at the ceiling is killed and every unit is reported batch_job_timeout. Set request.remote.hosts to at least 5 to run one job per shard of at most 11 units, each within the ceiling"
+          },
+          "job_id": "klt-sim-f9409630ee6c",
+          "lifecycle": "spot",
+          "models_lib_comparison": {
+            "status": "match"
+          },
+          "netlist_closure_verified_by": "worker",
+          "physical_cores": "8",
+          "provider": "aws-batch-fleet",
+          "region": "us-east-1",
+          "runner_compatibility": "match",
+          "runner_corner_section_libs": null,
+          "runner_klt_version": "0.10.0",
+          "runner_model_inputs": null,
+          "runner_models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+          "runner_netlist_closure": [
+            {
+              "sha256": "6505242a866a7b1716909ba803cbca8e49b510af99627b8d8e8ef4a67ba50d62"
+            }
+          ],
+          "runner_osdi_preload": null,
+          "runner_request_features": {
+            "missing": [],
+            "required": [
+              "measurements[].expr",
+              "corners.params"
+            ],
+            "status": "supported"
+          },
+          "spot": true,
+          "state": "done",
+          "worker_environment": {
+            "capture": "ok",
+            "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+            "diagnostics": [],
+            "engine_build_comparison": {
+              "digest": "mismatch",
+              "status": "mismatch",
+              "warning": "the worker's ngspice --version banner differs from the local binary's; build options (e.g. FFT linkage) may differ, so results derived from them can differ from a local run"
+            },
+            "image_manifest": null,
+            "model_inputs": null,
+            "ngspice_init": {
+              "lines": [
+                "set num_threads=1"
+              ],
+              "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+              "source": "thread_pin"
+            },
+            "omp_num_threads": null,
+            "pdk": {
+              "install": null,
+              "models_staged": false,
+              "root": "/opt/pdk",
+              "stamp_scheme": "sources-sha256",
+              "stamp_scope": "executed",
+              "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+              "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+              "store_layout": "flat",
+              "variant": "sky130A"
+            },
+            "pdk_stamp_comparison": {
+              "status": "match"
+            },
+            "simulator": {
+              "binary_sha256": "b53a1e335ff21d2f323fcc433dc74e6d3f28f8e1004ed3525c8511c3cf784c9e",
+              "binary_source": "PATH",
+              "requested_binary": "ngspice",
+              "selected_path": "/usr/local/bin/ngspice",
+              "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Mon Dec  7 11:16:27 UTC 2026\n******\n",
+              "version_probe": "ok"
+            },
+            "threads_per_worker": 1
+          }
+        },
+        "request": "batch",
+        "runner_klt": "0.10.0",
+        "status": "pass"
+      }
+    ]
+  },
+  "corners": [
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.974,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.249622
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.719942e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.555329e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.977,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.249754
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 9.105658e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.589661e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.975,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.24982
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.202629e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.623387e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.925,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.25766
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.450198e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969999
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.121578e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.923,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.257816
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.607985e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299999
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.155084e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.922,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.257869
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.450687e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629999
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.18834e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.922,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.259512
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.906872e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969937
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.140537e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.922,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.259749
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.53586e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299938
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.144076e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "tt_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.472,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/tt_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.25979
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.536496e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629938
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.147734e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "tt",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.250264
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.868144e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.553622e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.250391
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.259435e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.586781e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.571,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.250454
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.501666e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.617987e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.258233
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.825538e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969999
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.107303e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.258384
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.92193e-12
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.13884e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.523,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.258432
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.236351e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.169951e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.472,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.260037
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.497198e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969969
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.137083e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.260266
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.306442e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299969
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.140391e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ss_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.475,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ss_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.260302
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.014342e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.62997
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.143652e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ss",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.523,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.248956
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.015895e-09
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.618368e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.249092
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.96948e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.691637e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.249162
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.585028e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.776009e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.523,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.257062
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.429488e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969999
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.211045e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.257224
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.278267e-11
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299999
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.290807e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.257281
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.047742e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629999
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.382127e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.523,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.258964
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.096956e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969871
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.155013e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.472,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.259208
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.30036e-11
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299872
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.16447e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "ff_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.473,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/ff_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.259255
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.319693e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629872
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.175325e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "ff",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.246777
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.584979e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.699999e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.246907
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.846596e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.736033e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.572,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.246972
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.525648e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.77149e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.255269
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.002672e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969997
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.26255e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.572,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.255424
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.236356e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299997
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.297082e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.523,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.255475
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.385596e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629997
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.332356e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.257551
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.343208e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969702
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.157083e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.257787
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.391298e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299708
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.161127e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "sf_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/sf_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.257828
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.51934e-11
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.62971
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.165377e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "sf",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_-40c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_-40c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.250739
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.006597e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.408909e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 2.97,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_-40c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_-40c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.250873
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.248557e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.441831e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.3,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_-40c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_-40c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.25094
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.765028e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 7.474388e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.63,
+      "temperature_c": -40.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_27c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_27c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.258564
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.811695e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 8.979392e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 2.97,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_27c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_27c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.258722
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 5.903567e-11
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.011542e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.3,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_27c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.521,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_27c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.258775
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.164666e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 9.043859e-07
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.63,
+      "temperature_c": 27.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_125c_2.97v",
+      "diagnostics": [],
+      "elapsed_s": 3.52,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_125c_2.97v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.260234
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 4.19309e-11
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.97
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 2.969986
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.126086e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 2.97,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_125c_3.30v",
+      "diagnostics": [],
+      "elapsed_s": 3.522,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_125c_3.30v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.26047
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.520284e-10
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.3
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.299986
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.129411e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.3,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    },
+    {
+      "batch_status": "pass",
+      "corner_id": "fs_125c_3.63v",
+      "diagnostics": [],
+      "elapsed_s": 3.571,
+      "killed_by_signal": null,
+      "killed_by_signal_name": null,
+      "log": "sim/.work/.stage/bias-core-startup/20261219-193133-b079bba8/fs_125c_3.63v.log",
+      "measurements": [
+        {
+          "expr": "v(vref)[nlast]",
+          "max": 1.4,
+          "min": 1.0,
+          "name": "vref",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 1.260511
+        },
+        {
+          "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+          "max": 0.001,
+          "min": 0.0,
+          "name": "vref_settled",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 6.200773e-11
+        },
+        {
+          "expr": "v(ibias)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "ibias",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.63
+        },
+        {
+          "expr": "v(bias_ok)[nlast]",
+          "max": 3.7,
+          "min": 2.0,
+          "name": "bias_ok",
+          "pass": true,
+          "reason": "",
+          "unit": "V",
+          "value": 3.629986
+        },
+        {
+          "expr": "-i(v1)[nlast]",
+          "max": 1e-05,
+          "min": 1e-08,
+          "name": "isup",
+          "pass": true,
+          "reason": "",
+          "unit": "A",
+          "value": 1.132826e-06
+        }
+      ],
+      "ngspice_exit": 0,
+      "pass": true,
+      "process": "fs",
+      "supply_v": 3.63,
+      "temperature_c": 125.0,
+      "timed_out": false,
+      "timeout_s": 300
+    }
+  ],
+  "experiment": {
+    "claim": "Issue #19 -- NOT a spec claim (spec/target-spec.md does not exist yet, spec/porting-plan.md Sec4 item 4). Substantiates that bias_core reaches its intended operating branch (VREF ~1.25 V, ~1 uA quiescent draw, BIAS_OK asserted) from a physical 0 V cold start at every point of the full 45-point PVT matrix -- i.e. that the on-die startup kick reliably breaks the degenerate zero-current state without any solver assistance. This is the branch-selection counterpart to sim/bias-core-smoke/, whose cold `.op` cannot make that claim: a `.op` has no initial state, so which branch it lands on is chosen by ngspice's gmin-stepping continuation rather than by the circuit. See sim/bias-core-op-branch/ for the measured evidence that the two spurious `.op` points in sim/bias-core-smoke/records/20260825-214036-a9cac4b.md are solver artifacts, not a second stable state.",
+    "provenance": "schematic",
+    "provenance_source": "sim/bias-core-startup/testbench/tb_bias_core_startup.sch",
+    "slug": "bias-core-startup",
+    "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+    "title": "bias_core cold-start branch selection: transient supply ramp from 0 V across the full PVT matrix"
+  },
+  "git": {
+    "branch": "feature/issue-673",
+    "dirty": false,
+    "sha": "b079bba8"
+  },
+  "links": {
+    "artifact_manifest": "manifests/artifacts/bias-core-startup-20261219-193133-b079bba8.manifest.json",
+    "artifact_summary": "manifests/artifacts/bias-core-startup-20261219-193133-b079bba8.summary.md",
+    "json": "sim/bias-core-startup/records/20261219-193133-b079bba8.json",
+    "manifest": "sim/bias-core-startup/experiment.json",
+    "netlist_snapshot": "sim/bias-core-startup/netlist-snapshots/20261219-193133-b079bba8.spice",
+    "record": "sim/bias-core-startup/records/20261219-193133-b079bba8.md",
+    "testbench": "sim/bias-core-startup/testbench/tb_bias_core_startup.sch"
+  },
+  "matrix": {
+    "is_subset": false,
+    "n_points": 45,
+    "point_ids": [
+      "tt_-40c_2.97v",
+      "tt_-40c_3.30v",
+      "tt_-40c_3.63v",
+      "tt_27c_2.97v",
+      "tt_27c_3.30v",
+      "tt_27c_3.63v",
+      "tt_125c_2.97v",
+      "tt_125c_3.30v",
+      "tt_125c_3.63v",
+      "ss_-40c_2.97v",
+      "ss_-40c_3.30v",
+      "ss_-40c_3.63v",
+      "ss_27c_2.97v",
+      "ss_27c_3.30v",
+      "ss_27c_3.63v",
+      "ss_125c_2.97v",
+      "ss_125c_3.30v",
+      "ss_125c_3.63v",
+      "ff_-40c_2.97v",
+      "ff_-40c_3.30v",
+      "ff_-40c_3.63v",
+      "ff_27c_2.97v",
+      "ff_27c_3.30v",
+      "ff_27c_3.63v",
+      "ff_125c_2.97v",
+      "ff_125c_3.30v",
+      "ff_125c_3.63v",
+      "sf_-40c_2.97v",
+      "sf_-40c_3.30v",
+      "sf_-40c_3.63v",
+      "sf_27c_2.97v",
+      "sf_27c_3.30v",
+      "sf_27c_3.63v",
+      "sf_125c_2.97v",
+      "sf_125c_3.30v",
+      "sf_125c_3.63v",
+      "fs_-40c_2.97v",
+      "fs_-40c_3.30v",
+      "fs_-40c_3.63v",
+      "fs_27c_2.97v",
+      "fs_27c_3.30v",
+      "fs_27c_3.63v",
+      "fs_125c_2.97v",
+      "fs_125c_3.30v",
+      "fs_125c_3.63v"
+    ],
+    "points": [
+      [
+        "tt",
+        -40.0,
+        2.97
+      ],
+      [
+        "tt",
+        -40.0,
+        3.3
+      ],
+      [
+        "tt",
+        -40.0,
+        3.63
+      ],
+      [
+        "tt",
+        27.0,
+        2.97
+      ],
+      [
+        "tt",
+        27.0,
+        3.3
+      ],
+      [
+        "tt",
+        27.0,
+        3.63
+      ],
+      [
+        "tt",
+        125.0,
+        2.97
+      ],
+      [
+        "tt",
+        125.0,
+        3.3
+      ],
+      [
+        "tt",
+        125.0,
+        3.63
+      ],
+      [
+        "ss",
+        -40.0,
+        2.97
+      ],
+      [
+        "ss",
+        -40.0,
+        3.3
+      ],
+      [
+        "ss",
+        -40.0,
+        3.63
+      ],
+      [
+        "ss",
+        27.0,
+        2.97
+      ],
+      [
+        "ss",
+        27.0,
+        3.3
+      ],
+      [
+        "ss",
+        27.0,
+        3.63
+      ],
+      [
+        "ss",
+        125.0,
+        2.97
+      ],
+      [
+        "ss",
+        125.0,
+        3.3
+      ],
+      [
+        "ss",
+        125.0,
+        3.63
+      ],
+      [
+        "ff",
+        -40.0,
+        2.97
+      ],
+      [
+        "ff",
+        -40.0,
+        3.3
+      ],
+      [
+        "ff",
+        -40.0,
+        3.63
+      ],
+      [
+        "ff",
+        27.0,
+        2.97
+      ],
+      [
+        "ff",
+        27.0,
+        3.3
+      ],
+      [
+        "ff",
+        27.0,
+        3.63
+      ],
+      [
+        "ff",
+        125.0,
+        2.97
+      ],
+      [
+        "ff",
+        125.0,
+        3.3
+      ],
+      [
+        "ff",
+        125.0,
+        3.63
+      ],
+      [
+        "sf",
+        -40.0,
+        2.97
+      ],
+      [
+        "sf",
+        -40.0,
+        3.3
+      ],
+      [
+        "sf",
+        -40.0,
+        3.63
+      ],
+      [
+        "sf",
+        27.0,
+        2.97
+      ],
+      [
+        "sf",
+        27.0,
+        3.3
+      ],
+      [
+        "sf",
+        27.0,
+        3.63
+      ],
+      [
+        "sf",
+        125.0,
+        2.97
+      ],
+      [
+        "sf",
+        125.0,
+        3.3
+      ],
+      [
+        "sf",
+        125.0,
+        3.63
+      ],
+      [
+        "fs",
+        -40.0,
+        2.97
+      ],
+      [
+        "fs",
+        -40.0,
+        3.3
+      ],
+      [
+        "fs",
+        -40.0,
+        3.63
+      ],
+      [
+        "fs",
+        27.0,
+        2.97
+      ],
+      [
+        "fs",
+        27.0,
+        3.3
+      ],
+      [
+        "fs",
+        27.0,
+        3.63
+      ],
+      [
+        "fs",
+        125.0,
+        2.97
+      ],
+      [
+        "fs",
+        125.0,
+        3.3
+      ],
+      [
+        "fs",
+        125.0,
+        3.63
+      ]
+    ],
+    "process": [
+      "tt",
+      "ss",
+      "ff",
+      "sf",
+      "fs"
+    ],
+    "subset_reason": "",
+    "supply_v": [
+      2.97,
+      3.3,
+      3.63
+    ],
+    "temperature_c": [
+      -40.0,
+      27.0,
+      125.0
+    ]
+  },
+  "overall_pass": true,
+  "pdk": {
+    "fleet_matches_pin": "match",
+    "fleet_pin_limit": "an equal open_pdks commit is not proof that the runner's model library is byte-identical to this host's -- it identifies the open_pdks build, not a hash of the `sky130.lib.spice` the runner loaded, and the only model-library hash a klt report carries (`environment.models_lib_sha256`) is client-scope (`models_lib_sha256_scope: \"client\"`), taken on the submitting host, so it is not fleet-side evidence about the runner's library",
+    "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "lib_file": "libs.tech/combined/sky130.lib.spice (resolved on the runner)",
+    "local_installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "matches_pin": true,
+    "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "root": "/home/ubuntu/.ciel",
+    "variant": "sky130A"
+  },
+  "record_id": "20261219-193133-b079bba8",
+  "spread_checks": [
+    {
+      "measurement": "vref",
+      "min_spread": 0.005,
+      "n": 45,
+      "note": "Same corner-blindness guard as sim/bias-core-smoke/: if every corner returns the same settled vref, the .lib/.temp injection is not taking effect.",
+      "observed_spread": 0.013733999999999913,
+      "pass": true,
+      "reason": ""
+    }
+  ],
+  "supersedes": "20261121-114436-50e1d37f",
+  "timestamp": "2026-12-19T19:31:33Z",
+  "tools": {
+    "ngspice": "ngspice 47 (fleet)",
+    "platform": "Linux 7.0.0-1018-aws x86_64",
+    "python": "3.12.3",
+    "xschem": "XSCHEM V3.4.7"
+  }
+}

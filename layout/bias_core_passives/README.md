@@ -16,7 +16,7 @@ Unlike `bias_core_pnp8_leg`'s 8:1 matched-ratio PNP group or
 
 | Device | Ports (device-card order) | Value |
 |---|---|---|
-| `XRT` | `NBTOP` `NB` `VSS` | `res_xhigh_po`, `L=17.5um` (17.5kΩ) |
+| `XRT` | `NBTOP` `NB` `VSS` | `res_xhigh_po`, `L=350.0um` (350kΩ; was `17.5` before #455, re-rendered in #473) |
 | `XR1` | `NB` `EC` `VSS` | `res_xhigh_po`, `L=350.0um` (350kΩ) |
 | `XR2` | `VREF` `ER` `VSS` | `res_xhigh_po`, `L=4104.0um` (4.104MΩ) |
 | `XRZ` | `NZ` `N2` `VSS` | `res_xhigh_po`, `L=1016.0um` (1.016MΩ) |
@@ -84,13 +84,13 @@ cell's own LVS run.
 ## Verification
 
 - **`klt drc --deck sky130`: clean, 0 violations.**
-- **`klt extract --deck sky130`: 6 devices, 11 nets** (`ec`, `er`, `n2`,
-  `nb`, `nbtop`, `nokx`, `nz`, `pg`, `vdd`, `vref`, `vsubs` — exactly the
+- **`klt extract --deck sky130`: 6 devices, 11 nets** (`ec`, `er`, `N2`,
+  `NB`, `nbtop`, `nokx`, `NZ`, `PG`, `vdd`, `vref`, `vsubs` — exactly the
   Test Plan's named net list, `VSS` recovered as `vsubs` per the "Routing"
   section above). `device_counts` reads `{"res_xhigh_po": 4,
   "sky130_fd_pr__model__cap_mim": 2}`, and every resistor's own `r_ohm`
   matches `L / W * 2000` (sky130's `res_xhigh_po` sheet rho) exactly —
-  `17500`/`350000`/`1016000`/`4104000` Ω for `L=17.5`/`350.0`/`1016.0`/
+  `350000`/`350000`/`1016000`/`4104000` Ω for `L=350.0`/`350.0`/`1016.0`/
   `4104.0` respectively.
 - **Update (issue #81): `klt lvs` now reads `match`, with 6/6 devices,
   11/11 nets and 0 errors** (`lvs.json` at the `0ce8c64842d9` pin). The
@@ -151,14 +151,14 @@ cell's own LVS run.
      defeating its own stated purpose for exactly that case.
   2. **`klt extract`'s SPICE netlist writer drops a MiM capacitor's
      device-class/model-name token from its `C` card entirely.** Every
-     resistor `R` card correctly carries a trailing model name
-     (`R$3 nbtop nb vsubs 17500 res_xhigh_po`), but every capacitor `C` card
-     does not (`C$1 nz pg 8.152e-13` — no fifth token at all, confirmed in
-     this cell's own committed `bias_core_passives.spice`). Read back by
-     `NetlistSpiceReader` (as `klt lvs` does for both sides), a `C` card
-     with no model name becomes the generic `CAP` class rather than the
-     specific `sky130_fd_pr__model__cap_mim` a reference declares — so no
-     capacitor in any composed cell using `cap_array` can ever be paired
+     resistor card correctly carries its device-class name
+     (`X$3 nbtop NB vsubs res_xhigh_po r=350000 L=350U W=2U`), but every
+     capacitor `C` card does not (`C$1 NZ PG 8.152e-13` — no fifth token at all,
+     confirmed in this cell's own committed `bias_core_passives.spice`).
+     Read back by `NetlistSpiceReader` (as `klt lvs` does for both sides), a
+     `C` card with no model name becomes the generic `CAP` class rather than
+     the specific `sky130_fd_pr__model__cap_mim` a reference declares — so
+     no capacitor in any composed cell using `cap_array` can ever be paired
      against a class-carrying reference, independent of gap 1 above.
 
   Both are generic, design-independent `klayout-tools` gaps, filed per this

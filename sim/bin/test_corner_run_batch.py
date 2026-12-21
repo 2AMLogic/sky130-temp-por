@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Batch-backend tests for corner-run.py (issue #219). Stdlib only, no SPICE, no PDK.
 
-`klt` is a stub executable on PATH: it answers `--version` and `sim` the way the
+`klt` is a stub executable on PATH (the tracked fixture
+`sim/bin/fixtures/corner-batch/klt`): it answers `--version` and `sim` the way the
 real verb's outputs are shaped, so request construction, report-to-result
 mapping, record rendering and the no-local-fallback failure path are all
 exercised without a fleet.
@@ -14,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
@@ -29,6 +29,7 @@ sys.path.insert(0, str(BIN))
 
 import sim_common  # noqa: E402
 import evidence_store  # noqa: E402
+from klt_fixture import FixtureSelectionTests, SharedHelperDefinitionsTests, klt_first, make_pdk  # noqa: E402
 
 cr = sim_common.load_corner_run()
 
@@ -37,38 +38,7 @@ PINNED = PIN["open_pdks_commit"]
 LOCAL_COMMIT = "e" * 40          # this host's own install, parked on a batch record
 EXPERIMENT = REPO / "sim" / "bias-core-smoke"
 
-STUB_KLT = """#!/usr/bin/env python3
-import json, os, sys
-args = sys.argv[1:]
-if args[:1] == ["--version"]:
-    print("klt 9.9.9-stub")
-    sys.exit(0)
-assert args[0] == "sim" and "--backend" in args and args[args.index("--backend") + 1] == "batch"
-open(os.environ["STUB_KLT_LOG"], "a").write(json.dumps(args) + "\\n")
-if os.environ.get("STUB_KLT_FAIL"):
-    sys.stderr.write("batch_no_capacity: fleet refused the job\\n")
-    sys.exit(2)
-capfail = os.environ.get("STUB_KLT_CAPFAIL")
-if capfail:
-    n = int(open(capfail).read().strip() or "0")
-    if n < int(os.environ.get("STUB_KLT_CAPFAIL_TIMES", "1")):
-        open(capfail, "w").write(str(n + 1))
-        sys.stderr.write(json.dumps({"error": {"message": "launch refused: BATCH_MAX_CONCURRENT_INSTANCES cap reached"}}) + "\\n")
-        sys.exit(2)
-sys.stdout.write(open(os.environ["STUB_KLT_REPORT"]).read())
-"""
-
-
-def make_pdk() -> "cr.Pdk":
-    root = Path("/nonexistent/pdk-root")
-    return cr.Pdk(
-        pin=PIN,
-        root=root,
-        variant="sky130A",
-        dir=root / "sky130A",
-        installed_commit=PINNED,
-        lib_file=root / "sky130A" / PIN["ngspice_lib"],
-    )
+STUB_KLT = BIN / "fixtures" / "corner-batch" / "klt"
 
 
 class FixedDatetime(datetime):
@@ -179,14 +149,23 @@ class RequestConstruction(unittest.TestCase):
         self.assertEqual(req["analysis"], {"kind": "op", "args": ""})
         self.assertEqual(req["options"]["timeout_s"], 300)
         self.assertEqual(
-            [m["name"] for m in req["measurements"]], [m.name for m in self.exp.measurements]
+            [m["name"] for m in req["measurements"]],
+            [cr.MEAS_PREFIX + m.name for m in self.exp.measurements],
         )
         self.assertNotIn("spice", req["measurements"][0])  # `expr` form: .meas cannot do op
 
     def test_explicit_point_list_is_not_a_grid(self):
         subset = [cr.Corner("tt", 27.0, 3.3), cr.Corner("ss", -40.0, 2.97), cr.Corner("ff", 125.0, 3.63)]
-        with self.assertRaises(cr.HarnessError):
+        with self.assertRaises(cr.HarnessError) as raised:
             cr.batch_axes(subset)
+        msg = str(raised.exception)
+        # the diagnostic names the required cross product (3 x 3 x 3 = 27)...
+        self.assertIn("3 process", msg)
+        self.assertIn("3 temperature", msg)
+        self.assertIn("3 supply", msg)
+        self.assertIn("27 corners", msg)
+        # ...and no longer advises `--backend local`, which a grid refuses
+        self.assertNotIn("--backend local", msg)
 
     def test_batch_netlist_leaves_lib_temp_and_supply_to_klt(self):
         text = cr.build_batch_netlist(self.exp, ["V1 VDD 0 'vsup'", "R1 VDD 0 1k"], self.matrix)
@@ -196,9 +175,10 @@ class RequestConstruction(unittest.TestCase):
         self.assertNotIn(".lib", cards)
         self.assertNotIn(".temp", cards)
         self.assertTrue(text.rstrip().endswith(".end"))
-        # the local path gets `set ng_nomodcheck` from sim/spiceinit; the runner
-        # ignores ngspice_init, so the batch netlist must carry its own control
-        # block or native-device decks abort on the BSIM parameter check
+        # the fleet runner ignores options.ngspice_init (sim_common.FLEET_NOTE) and
+        # neither backend stages sim/spiceinit, so the netlist itself carries a
+        # `set ng_nomodcheck` control block or native-device decks abort on the
+        # BSIM parameter check
         self.assertIn("set ng_nomodcheck", text)
 
 
@@ -206,11 +186,14 @@ class ReportMapping(unittest.TestCase):
     def setUp(self):
         self.exp = cr.load_experiment(EXPERIMENT)
         self.matrix = full_matrix(self.exp)
+        self.units = cr.sweep_units(self.exp)
         self.corners_dir = REPO / "sim" / "bias-core-smoke" / "corners" / "TEST"
 
     def test_results_have_the_local_schema_and_apply_manifest_limits(self):
         report = fake_report(self.matrix)
-        results = cr.results_from_report(self.exp, self.matrix, report, self.corners_dir, 300)
+        results = cr.results_from_reports(
+            self.exp, self.matrix, [(u, report) for u in self.units], self.corners_dir, 300
+        )
         self.assertEqual(len(results), 45)
         self.assertTrue(all(r["pass"] for r in results))
         local_keys = {
@@ -220,14 +203,18 @@ class ReportMapping(unittest.TestCase):
         }
         self.assertTrue(local_keys <= set(results[0]))
         out_of_window = fake_report(self.matrix, vref=2.0)
-        bad = cr.results_from_report(self.exp, self.matrix, out_of_window, self.corners_dir, 300)
+        bad = cr.results_from_reports(
+            self.exp, self.matrix, [(u, out_of_window) for u in self.units], self.corners_dir, 300
+        )
         self.assertFalse(any(r["pass"] for r in bad))
         self.assertIn("above max", bad[0]["measurements"][0]["reason"])
 
     def test_corner_missing_from_report_fails_not_passes(self):
         missing = self.matrix[7].id
         report = fake_report(self.matrix, drop=missing)
-        results = cr.results_from_report(self.exp, self.matrix, report, self.corners_dir, 300)
+        results = cr.results_from_reports(
+            self.exp, self.matrix, [(u, report) for u in self.units], self.corners_dir, 300
+        )
         failed = [r["corner_id"] for r in results if not r["pass"]]
         self.assertEqual(failed, [missing])
 
@@ -238,17 +225,13 @@ class ReportMapping(unittest.TestCase):
 
 class SubmitWithStubbedKlt(unittest.TestCase):
     def setUp(self):
+        path = klt_first(STUB_KLT, os.environ["PATH"])
         self.tmp = Path(tempfile.mkdtemp(prefix="corner-run-batch-"))
-        bindir = self.tmp / "bin"
-        bindir.mkdir()
-        klt = bindir / "klt"
-        klt.write_text(STUB_KLT)
-        klt.chmod(klt.stat().st_mode | stat.S_IXUSR)
         self.log = self.tmp / "klt.log"
         self.exp = cr.load_experiment(EXPERIMENT)
         self.matrix = full_matrix(self.exp)
         self.saved_env = dict(os.environ)
-        os.environ["PATH"] = f"{bindir}{os.pathsep}{os.environ['PATH']}"
+        os.environ["PATH"] = path
         os.environ["STUB_KLT_LOG"] = str(self.log)
         report = self.tmp / "report.json"
         report.write_text(json.dumps(fake_report(self.matrix)))
@@ -281,6 +264,20 @@ class SubmitWithStubbedKlt(unittest.TestCase):
             )
         self.assertIn("batch_no_capacity: fleet refused the job", str(ctx.exception))
         self.assertIn("not falling back to a local grid", str(ctx.exception))
+        self.assertEqual(len(self.log.read_text().splitlines()), 1)  # no retry via another path
+
+    def test_stdout_that_is_json_but_not_an_object_surfaces_the_fleet_diagnostic(self):
+        """A refused submit whose stdout is `[]` reaches this check instead of raising
+        from the submit helper (issue #530): the diagnostic is quoted, not lost."""
+        os.environ["STUB_KLT_FAIL"] = "1"
+        os.environ["STUB_KLT_FAIL_STDOUT"] = "[]"
+        with self.assertRaises(cr.HarnessError) as ctx:
+            cr.submit_batch(
+                self.exp, self.matrix, "* netlist\n.end\n", self.request(), self.tmp / "run"
+            )
+        self.assertIn("status NO-JSON", str(ctx.exception))
+        self.assertIn("klt stdout (verbatim): []", str(ctx.exception))
+        self.assertIn("batch_no_capacity: fleet refused the job", str(ctx.exception))
         self.assertEqual(len(self.log.read_text().splitlines()), 1)  # no retry via another path
 
     def test_request_carries_capacity_wait_and_zero_disables_it(self):
@@ -394,9 +391,78 @@ class SubmitWithStubbedKlt(unittest.TestCase):
         block = cr.fleet_pdk_block(fleet["pdk"]["installed_commit"], LOCAL_COMMIT, PIN)
         self.assertEqual(block["fleet_matches_pin"], "not-reported")
 
+    # ------------------------------------------------------------------
+    # a multi-sweep experiment submits one fleet job per sweep (issue #327)
+    # ------------------------------------------------------------------
+
+    def two_sweep_fleet(self, commit1, commit2):
+        """Submit twice through the real `submit_batch`, each report stamped by its own
+        runner, and fold them the way `main()` does."""
+        subs = []
+        for i, commit in enumerate((commit1, commit2), start=1):
+            rep = fake_report(self.matrix, fleet_commit=commit)
+            rep["environment"]["remote"]["job_id"] = f"job-{i}"
+            rep["environment"]["engine_version"] = f"4{i}"
+            Path(os.environ["STUB_KLT_REPORT"]).write_text(json.dumps(rep))
+            _, info = cr.submit_batch(
+                self.exp, self.matrix, "* netlist\n.end\n", self.request(),
+                self.tmp / "run", subdir=f"batch-sweep{i}",
+            )
+            subs.append((f"batch-sweep{i}", info))
+        return cr.merge_fleet(subs)
+
+    def multi_record(self, fleet):
+        rec = self.minimal_record(fleet, fleet_commit=PINNED)
+        pdk = {"variant": "sky130A", **fleet["pdk"]}
+        pdk.update(cr.fleet_pdk_block(fleet["pdk_commits"], LOCAL_COMMIT, PIN))
+        rec["pdk"] = pdk
+        rec["tools"]["ngspice"] = fleet["ngspice"]
+        return rec
+
+    def test_an_off_pin_second_sweep_makes_the_record_a_mismatch(self):
+        fleet = self.two_sweep_fleet(PINNED, "0" * 40)
+        rec = self.multi_record(fleet)
+        self.assertEqual(rec["pdk"]["fleet_matches_pin"], "mismatch")
+        self.assertIs(rec["pdk"]["matches_pin"], False)
+        self.assertIn("0" * 40, rec["pdk"]["installed_commit"])
+        self.assertIn(PINNED, rec["pdk"]["installed_commit"])
+        self.assertIn("MISMATCH", cr.render_record(rec))
+
+    def test_an_unstamped_first_sweep_does_not_hide_an_off_pin_second(self):
+        fleet = self.two_sweep_fleet("unknown", "0" * 40)
+        self.assertEqual(
+            cr.fleet_pdk_block(fleet["pdk_commits"], LOCAL_COMMIT, PIN)["fleet_matches_pin"],
+            "mismatch",
+        )
+
+    def test_both_sweeps_on_pin_keep_every_submissions_provenance(self):
+        fleet = self.two_sweep_fleet(PINNED, PINNED)
+        rec = self.multi_record(fleet)
+        self.assertEqual(rec["pdk"]["fleet_matches_pin"], "match")
+        self.assertEqual(rec["pdk"]["installed_commit"], PINNED)
+        subs = rec["batch"]["submissions"]
+        self.assertEqual([x["job_id"] for x in subs], ["job-1", "job-2"])
+        for x in subs:
+            self.assertEqual(x["installed_commit"], PINNED)
+            self.assertEqual(x["models_lib_sha256"], "ab" * 32)
+            self.assertEqual(x["remote"]["runner_klt_version"], "0.7.1-runner")
+        self.assertEqual(rec["tools"]["ngspice"], "ngspice 41 (fleet) / ngspice 42 (fleet)")
+        text = cr.render_record(rec)
+        self.assertIn("Fleet submissions (one per sweep)", text)
+        self.assertIn("job-1", text)
+        self.assertIn("job-2", text)
+        self.assertIn(f"open_pdks {PINNED}", text.split("Fleet submissions")[1])
+
+    def test_fleet_pdk_block_takes_one_commit_or_many(self):
+        self.assertEqual(cr.fleet_pdk_block(PINNED, LOCAL_COMMIT, PIN)["fleet_matches_pin"], "match")
+        self.assertEqual(
+            cr.fleet_pdk_block([PINNED, "0" * 40], LOCAL_COMMIT, PIN)["fleet_matches_pin"], "mismatch"
+        )
+
     def minimal_record(self, fleet, fleet_commit):
-        results = cr.results_from_report(
-            self.exp, self.matrix, fake_report(self.matrix), EXPERIMENT / "corners" / "TEST", 300
+        units = cr.sweep_units(self.exp)
+        results = cr.results_from_reports(
+            self.exp, self.matrix, [(u, fake_report(self.matrix)) for u in units], EXPERIMENT / "corners" / "TEST", 300
         )
         pdk = {"variant": "sky130A", **fleet["pdk"], "installed_commit": fleet_commit}
         pdk.update(cr.fleet_pdk_block(fleet_commit, LOCAL_COMMIT, PIN))
@@ -424,6 +490,22 @@ class SubmitWithStubbedKlt(unittest.TestCase):
             "backend": "batch",
             "batch": fleet["batch"],
         }
+
+
+class StubSelection(FixtureSelectionTests, unittest.TestCase):
+    """Issue #539: the submit tests run the tracked stub or do not run at all.
+
+    A stub that is merely first on PATH is not enough.  Where it cannot be executed,
+    PATH lookup goes on to the next entry and whatever `klt` is there answers -- on a
+    dispatch worker, the installed client.  So `setUp` checks what `klt` resolves to,
+    on the PATH the submit itself will use, and that the stub executes, before the
+    first call; when either fails it stops, naming the expected and the resolved path.
+
+    The tests are the shared ones (klt_fixture.py); this class names the submit
+    `setUp` they exercise, so running this file alone still covers it."""
+
+    SUBMIT = (SubmitWithStubbedKlt, "test_submit_records_fleet_provenance")
+    TARGETS = ((SUBMIT, STUB_KLT),)
 
 
 class RefuseExistingHelper(unittest.TestCase):
@@ -566,6 +648,846 @@ class MainRecordCollision(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertIn(f"{existing} exists -- sim/ is append-only", proc.stderr)
+
+
+ALL_EXPERIMENTS = [
+    "bias-core-smoke", "bias-core-startup", "temp-core-startup",
+    "temp-core-startup-en-delayed", "native-device-characterization",
+    "por-output-chain-deglitch", "dr003-rows-startup-check",
+]
+
+
+def unit_report(exp, unit, matrix, supply_key="va", param=None, drop=None, decoys=()):
+    """A klt report for one sweep unit: every owned measurement mid-window, so a
+    value that lands in the wrong place or goes missing changes the grade."""
+    corners = []
+    for c in matrix:
+        if c.id == drop:
+            continue
+        ms = []
+        for m in unit.measurements:
+            lo = m.min if m.min is not None else 0.0
+            hi = m.max if m.max is not None else lo + 1.0
+            ms.append({"name": cr.MEAS_PREFIX + m.name, "value": (lo + hi) / 2, "unit": m.unit})
+        ms += [{"name": cr.MEAS_PREFIX + n, "value": v, "unit": ""} for n, v in decoys]
+        row = {
+            "process": c.process, "temperature_c": c.temp_c, "status": "pass",
+            "runtime_s": 1.0, "measurements": ms, "diagnostics": [],
+        }
+        if param:
+            row["params"] = {param: c.supply_v}
+        else:
+            row["supply_v"] = {supply_key: c.supply_v}
+        corners.append(row)
+    return {"status": "pass", "corners": corners}
+
+
+class AllManifestsBuildRequests(unittest.TestCase):
+    """Issue #327: every corner-runner manifest becomes a runnable klt request."""
+
+    def test_every_manifest_builds_a_request_for_its_full_matrix(self):
+        for slug in ALL_EXPERIMENTS:
+            exp = cr.load_experiment(REPO / "sim" / slug)
+            matrix = full_matrix(exp)
+            units = cr.sweep_units(exp)
+            self.assertTrue(units, slug)
+            for unit in units:
+                req = cr.build_batch_request(exp, make_pdk(), matrix, 300, unit=unit)
+                self.assertEqual(req["backend"], "batch", slug)
+                self.assertEqual(req["analysis"]["kind"], unit.analysis.split()[0], slug)
+                for m in req["measurements"]:
+                    self.assertTrue(m["name"].startswith(cr.MEAS_PREFIX), (slug, m["name"]))
+                    self.assertNotRegex(m["expr"], r"\bnlast\b|\bdc\d+\.", (slug, m["expr"]))
+
+    def test_local_request_is_the_same_request_without_the_batch_block(self):
+        exp = cr.load_experiment(REPO / "sim" / "temp-core-startup")
+        point = [cr.Corner("tt", 27.0, 3.3)]
+        fleet = cr.build_batch_request(exp, make_pdk(), point, 300, 600)
+        local = cr.build_batch_request(exp, make_pdk(), point, 300, 600, backend="local")
+        self.assertEqual(local["backend"], "local")
+        self.assertNotIn("batch", local)
+        fleet.pop("batch"), fleet.pop("backend"), local.pop("backend")
+        self.assertEqual(fleet, local)
+
+    def test_measurement_names_cannot_shadow_circuit_nodes(self):
+        # klt runs `let <name> = <expr>` in the node-vector plot; an unprefixed
+        # `ptat` would replace v(ptat) with a scalar and zero every later guard.
+        exp = cr.load_experiment(REPO / "sim" / "temp-core-startup")
+        req = cr.build_batch_request(exp, make_pdk(), full_matrix(exp), 300)
+        names = {m["name"] for m in req["measurements"]}
+        self.assertIn("meas_ptat", names)
+        self.assertNotIn("ptat", names)
+
+    def test_startup_helper_is_inlined_at_every_use(self):
+        exp = cr.load_experiment(REPO / "sim" / "temp-core-startup")
+        req = cr.build_batch_request(exp, make_pdk(), full_matrix(exp), 300)
+        by = {m["name"]: m["expr"] for m in req["measurements"]}
+        self.assertEqual(by["meas_ptat"], "v(ptat)[(length(v(ptat))-1)]")
+        self.assertEqual(
+            by["meas_ptat_settled"],
+            "abs(v(ptat)[(length(v(ptat))-1)] - v(ptat)[(length(v(ptat))-1)-100])",
+        )
+
+    def test_helper_substitution_keeps_multiplication_grouping(self):
+        # a helper used multiplicatively must stay grouped when inlined:
+        # `nlast*2` is `(length(v(x))-1)*2`, not `length(v(x))-1*2` (= length-2)
+        self.assertEqual(
+            cr.request_expr("nlast*2", {"nlast": "length(v(x))-1"}),
+            "(length(v(x))-1)*2",
+        )
+        # an index helper in brackets keeps working with the grouping too
+        self.assertEqual(
+            cr.request_expr("v(x)[nlast-100]", {"nlast": "length(v(x))-1"}),
+            "v(x)[(length(v(x))-1)-100]",
+        )
+
+    def test_startup_supply_is_a_parameter_axis_at_both_ends_of_the_range(self):
+        for slug in ("bias-core-startup", "temp-core-startup", "temp-core-startup-en-delayed",
+                     "dr003-rows-startup-check"):
+            exp = cr.load_experiment(REPO / "sim" / slug)
+            req = cr.build_batch_request(exp, make_pdk(), full_matrix(exp), 300)
+            self.assertEqual(req["corners"]["params"], {"vsup": [2.97, 3.3, 3.63]}, slug)
+            self.assertNotIn("supply_v", req["corners"], slug)  # an alter cannot move a PWL source
+            for end in (2.97, 3.63):
+                one = cr.build_batch_request(exp, make_pdk(), [cr.Corner("tt", 27.0, end)], 300)
+                self.assertEqual(one["corners"]["params"], {"vsup": [end]}, slug)
+            text = cr.build_batch_netlist(
+                exp, ["V1 VDD 0 PWL(0 0 'tramp' 'vsup' 'tstop' 'vsup')"], full_matrix(exp)
+            )
+            self.assertIn(".param vsup=3.3", text)  # the param the axis re-points
+
+
+class NativeTwoSweeps(unittest.TestCase):
+    def setUp(self):
+        self.exp = cr.load_experiment(REPO / "sim" / "native-device-characterization")
+        self.matrix = full_matrix(self.exp)
+        self.units = cr.sweep_units(self.exp)
+        self.out = REPO / "sim" / "native-device-characterization" / "corners" / "TEST"
+
+    def test_each_sweep_is_its_own_request_with_its_own_measurements(self):
+        self.assertEqual([u.analysis for u in self.units], ["dc vg -1.0 2.0 0.001", "dc vsw 0 3.63 0.001"])
+        reqs = [cr.build_batch_request(self.exp, make_pdk(), self.matrix, 300, unit=u) for u in self.units]
+        vg, vsw = ({m["name"] for m in r["measurements"]} for r in reqs)
+        self.assertEqual(vg, {"meas_vth_n05l25", "meas_vth_n05l8", "meas_vth_n03l08"})
+        self.assertFalse(vg & vsw)
+        self.assertEqual(len(vg) + len(vsw), len(self.exp.measurements))
+        for r in reqs:
+            self.assertEqual(r["corners"]["supply_v"], {"va": [2.97, 3.3, 3.63]})
+
+    def reports(self, **kw):
+        return [(u, unit_report(self.exp, u, self.matrix, **kw)) for u in self.units]
+
+    def test_join_is_by_corner_not_by_report_order(self):
+        reports = self.reports()
+        for _, rep in reports:
+            rep["corners"].reverse()
+        reports[1][1]["corners"].sort(key=lambda c: (c["temperature_c"], c["process"]))
+        results = cr.results_from_reports(self.exp, self.matrix, reports, self.out, 300)
+        self.assertEqual(len(results), 45)
+        self.assertTrue(all(r["pass"] for r in results), [r["corner_id"] for r in results if not r["pass"]])
+
+    def test_measurement_ownership_is_enforced_on_the_report(self):
+        # a sweep-2 report that also carries a wild vth value must not be graded
+        reports = [(u, unit_report(self.exp, u, self.matrix, decoys=[("vth_n05l25", 99.0)] if i else ()))
+                   for i, u in enumerate(self.units)]
+        results = cr.results_from_reports(self.exp, self.matrix, reports, self.out, 300)
+        self.assertTrue(all(r["pass"] for r in results))
+
+    def test_a_dropped_sweep_result_fails_that_corner_only(self):
+        victim = self.matrix[11].id
+        reports = [self.reports()[0], (self.units[1], unit_report(self.exp, self.units[1], self.matrix, drop=victim))]
+        results = cr.results_from_reports(self.exp, self.matrix, reports, self.out, 300)
+        self.assertEqual([r["corner_id"] for r in results if not r["pass"]], [victim])
+        bad = next(r for r in results if r["corner_id"] == victim)
+        self.assertIn("sweep2=missing", bad["batch_status"])
+        self.assertTrue(any("not reported" in c["reason"] for c in bad["measurements"]))
+
+    def test_a_missing_required_measurement_cannot_pass(self):
+        reports = self.reports()
+        for c in reports[0][1]["corners"]:
+            c["measurements"] = c["measurements"][1:]  # drop vth_n05l25 everywhere
+        results = cr.results_from_reports(self.exp, self.matrix, reports, self.out, 300)
+        self.assertFalse(any(r["pass"] for r in results))
+
+
+class BackendSelection(unittest.TestCase):
+    def ns(self, **kw):
+        base = dict(quick=False, backend="auto")
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def test_auto_sends_a_grid_to_the_fleet_and_one_point_to_local(self):
+        grid = [cr.Corner("tt", 27.0, 3.3), cr.Corner("ss", 27.0, 3.3)]
+        self.assertEqual(cr.resolve_backend(self.ns(), grid), "batch")
+        self.assertEqual(cr.resolve_backend(self.ns(), grid[:1]), "local")
+        self.assertEqual(cr.resolve_backend(self.ns(backend="batch"), grid), "batch")
+
+    def test_quick_is_always_local(self):
+        pts = [cr.Corner("tt", 27.0, 3.3), cr.Corner("ff", 125.0, 3.63)]
+        self.assertEqual(cr.resolve_backend(self.ns(quick=True), pts), "local")
+        self.assertEqual(cr.resolve_backend(self.ns(quick=True, backend="local"), pts), "local")
+
+    def test_explicit_local_grid_is_refused_with_a_pointer_to_the_fleet(self):
+        grid = [cr.Corner("tt", 27.0, 3.3), cr.Corner("ss", 27.0, 3.3)]
+        with self.assertRaises(cr.HarnessError) as ctx:
+            cr.resolve_backend(self.ns(backend="local"), grid)
+        self.assertIn("--backend batch", str(ctx.exception))
+        self.assertEqual(cr.resolve_backend(self.ns(backend="local"), grid[:1]), "local")
+
+    def test_default_backend_is_auto_not_local(self):
+        self.assertEqual(cr.parse_args([]).backend, "auto")
+
+
+class StopAfterSimulation(Exception):
+    pass
+
+
+class CliDispatch(unittest.TestCase):
+    """`main()` routes the selection to the right backend, once per request, and a
+    refused local grid launches nothing. The simulators are fakes that count calls;
+    evidence storage aborts the run before anything is written."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="corner-run-dispatch-")
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.exp_dir = root / "experiment"
+        self.exp_dir.mkdir()
+        manifest = json.loads((EXPERIMENT / "experiment.json").read_text())
+        manifest["schematic"] = "tb.sch"
+        (self.exp_dir / "experiment.json").write_text(json.dumps(manifest))
+        (self.exp_dir / "tb.sch").write_text("v {xschem}\n")
+        self.batch_calls, self.local_calls, self.netlists = [], [], []
+
+        def fake_netlist(schematic, out_dir, pdk):
+            self.netlists.append(schematic)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            f = out_dir / "tb.spice"
+            f.write_text("V1 VDD 0 'vsup'\nR1 VDD 0 1k\n.end\n")
+            return f
+
+        def fake_batch(exp, matrix, netlist, request, run_dir, subdir="batch"):
+            self.batch_calls.append((list(matrix), request))
+            return fake_report(matrix), {
+                "pdk": {"installed_commit": PINNED, "lib_file": "x"}, "ngspice": "ngspice (fleet)",
+                "batch": {"job_id": "j", "status": "pass", "runner_klt": "r", "fleet_pdk_version": "v"},
+            }
+
+        def fake_local(exp, pdk, corner, netlist, request, run_dir, subdir):
+            self.local_calls.append((corner, request))
+            return fake_report([corner])
+
+        def stop(*a, **k):
+            raise StopAfterSimulation()
+
+        for patch in (
+            mock.patch.object(cr, "datetime", FixedDatetime),
+            mock.patch.object(cr, "git_state", lambda: {"sha": "deadbee", "branch": "t", "dirty": False}),
+            mock.patch.object(cr, "resolve_pdk", lambda pin: make_pdk()),
+            mock.patch.object(cr, "REPO_ROOT", root),
+            mock.patch.object(cr, "BUILD_DIR", root / "build"),
+            mock.patch.object(cr, "netlist_with_klt", fake_netlist),
+            mock.patch.object(cr, "submit_batch", fake_batch),
+            mock.patch.object(cr, "run_local", fake_local),
+            mock.patch.object(evidence_store, "STAGE_ROOT", root / ".stage"),
+            mock.patch.object(evidence_store, "MANIFEST_DIR", root / ".manifests"),
+            mock.patch.object(evidence_store, "preflight", lambda: None),
+            mock.patch.object(evidence_store, "store_run", stop),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_main(self, *argv):
+        with self.assertRaises(StopAfterSimulation):
+            cr.main([str(self.exp_dir), *argv])
+
+    def test_bare_invocation_is_one_fleet_submission_and_no_local_run(self):
+        self.run_main()
+        self.assertEqual(len(self.batch_calls), 1)
+        self.assertEqual(len(self.batch_calls[0][0]), 45)
+        self.assertEqual(self.local_calls, [])
+
+    def test_a_single_selected_point_is_one_local_run(self):
+        self.run_main("--process", "tt", "--temp", "27", "--supply", "3.3", "--subset-reason", "probe")
+        self.assertEqual(self.batch_calls, [])
+        self.assertEqual([c.id for c, _ in self.local_calls], ["tt_27c_3.30v"])
+        self.assertEqual(self.local_calls[0][1]["backend"], "local")
+
+    def test_quick_visits_exactly_the_listed_points_in_order(self):
+        exp = json.loads((self.exp_dir / "experiment.json").read_text())
+        want = [cr.Corner(p, float(t), float(v)).id for p, t, v in exp["quick_subset"]]
+        self.run_main("--quick", "--subset-reason", "liveness")
+        self.assertEqual([c.id for c, _ in self.local_calls], want)
+        self.assertEqual(self.batch_calls, [])
+
+    def test_a_multi_point_selection_without_backend_goes_to_the_fleet(self):
+        self.run_main("--process", "tt,ss", "--subset-reason", "two processes")
+        self.assertEqual(len(self.batch_calls), 1)
+        self.assertEqual(self.local_calls, [])
+
+    def test_explicit_local_grid_is_refused_before_anything_launches(self):
+        with self.assertRaises(cr.HarnessError) as ctx:
+            cr.main([str(self.exp_dir), "--backend", "local"])
+        self.assertIn("--backend batch", str(ctx.exception))
+        self.assertEqual((self.batch_calls, self.local_calls, self.netlists), ([], [], []))
+
+    def test_subset_reason_is_still_required(self):
+        with self.assertRaises(cr.HarnessError):
+            cr.main([str(self.exp_dir), "--process", "tt"])
+        self.assertEqual((self.batch_calls, self.local_calls), ([], []))
+
+    def test_dry_run_prints_requests_and_submits_nothing(self):
+        with mock.patch("builtins.print") as out:
+            self.assertEqual(cr.main([str(self.exp_dir), "--dry-run"]), 0)
+        text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args)
+        self.assertIn("klt sim request", text)
+        self.assertEqual((self.batch_calls, self.local_calls), ([], []))
+        self.assertFalse((self.exp_dir / "records").exists())
+
+    def test_fleet_submit_errors_surface_verbatim(self):
+        def boom(*a, **k):
+            raise cr.HarnessError("batch submit produced no usable report: batch_no_capacity")
+        with mock.patch.object(cr, "submit_batch", boom):
+            with self.assertRaises(cr.HarnessError) as ctx:
+                cr.main([str(self.exp_dir)])
+        self.assertIn("batch_no_capacity", str(ctx.exception))
+        self.assertEqual(self.local_calls, [])
+
+
+# ----------------------------------------------------------------------
+# archived netlist snapshots (issue #673): a like-for-like re-run of a
+# superseded record whose circuit has since changed runs that record's own
+# committed netlist instead of netlisting the live testbench
+# ----------------------------------------------------------------------
+
+ARCHIVED_SNAPSHOT = "sim/old-experiment/netlist-snapshots/20260101-000000-oldbeef.spice"
+OLD_ID = "20260101-000000-oldbeef"
+ARCHIVED_BODY = "** sch_path: sim/experiment/tb.sch\nV1 VDD 0 'vsup'\nR_OLD VDD 0 7k\n"
+
+
+class ArchivedNetlistSnapshot(unittest.TestCase):
+    """`--netlist-snapshot` ships the committed snapshot's own bytes and the record
+    names it. The simulator is a fake that captures the netlist; the evidence store
+    writes its two committed files into the tmp repo, so `main()` runs to the end."""
+
+    REC_ID = "20260101-120000-deadbee"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="corner-run-snapshot-")
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.root = root
+        self.exp_dir = root / "sim" / "experiment"
+        self.exp_dir.mkdir(parents=True)
+        manifest = json.loads((EXPERIMENT / "experiment.json").read_text())
+        manifest["schematic"] = "tb.sch"
+        (self.exp_dir / "experiment.json").write_text(json.dumps(manifest))
+        (self.exp_dir / "tb.sch").write_text("v {xschem}\n")
+        self.archived = root / ARCHIVED_SNAPSHOT
+        self.archived.parent.mkdir(parents=True)
+        self.archived.write_text(ARCHIVED_BODY + ".end\n")
+        # the predecessor's record, naming the snapshot it ran
+        pred = self.exp_dir / "records" / f"{OLD_ID}.json"
+        pred.parent.mkdir()
+        pred.write_text(json.dumps({"links": {"netlist_snapshot": ARCHIVED_SNAPSHOT}}))
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "seed")
+        self.netlists, self.shipped = [], []
+
+        def fake_netlist(schematic, out_dir, pdk):
+            self.netlists.append(schematic)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            f = out_dir / "tb.spice"
+            f.write_text("V1 VDD 0 'vsup'\nR_LIVE VDD 0 1k\n.end\n")
+            return f
+
+        def fake_batch(exp, matrix, netlist, request, run_dir, subdir="batch"):
+            self.shipped.append(netlist)
+            return fake_report(matrix), {
+                "pdk": {"installed_commit": PINNED, "lib_file": "x"}, "ngspice": "ngspice (fleet)",
+                "batch": {"job_id": "j", "status": "pass", "runner_klt": "r", "klt_client": "klt stub",
+                          "fleet_pdk_name": "sky130A", "fleet_pdk_version": "v",
+                          "client_pdk_version": "c", "models_lib_sha256": "ab" * 32},
+            }
+
+        def fake_store(bench, run_id, stage_dir):
+            manifest = evidence_store.manifest_path(bench, run_id)
+            summary = evidence_store.summary_path(bench, run_id)
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text("{}\n")
+            summary.write_text("summary\n")
+            return manifest, summary
+
+        for patch in (
+            mock.patch.object(cr, "datetime", FixedDatetime),
+            mock.patch.object(cr, "git_state", lambda: {"sha": "deadbee", "branch": "t", "dirty": False}),
+            mock.patch.object(cr, "resolve_pdk", lambda pin: make_pdk()),
+            mock.patch.object(cr, "REPO_ROOT", root),
+            mock.patch.object(cr, "BUILD_DIR", root / "build"),
+            mock.patch.object(cr, "tool_versions",
+                              lambda: {"ngspice": "n", "xschem": "x", "platform": "p", "python": "3"}),
+            mock.patch.object(cr, "netlist_with_klt", fake_netlist),
+            mock.patch.object(cr, "submit_batch", fake_batch),
+            mock.patch.object(cr, "run_local", lambda *a: self.fail("a grid never runs locally")),
+            mock.patch.object(evidence_store, "STAGE_ROOT", root / ".stage"),
+            mock.patch.object(evidence_store, "MANIFEST_DIR", root / ".manifests"),
+            mock.patch.object(evidence_store, "preflight", lambda: None),
+            mock.patch.object(evidence_store, "store_run", fake_store),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def git(self, *args):
+        # a real repository: the resolver's Git checks are not mocked
+        subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            check=True, capture_output=True,
+        )
+
+    def record_md(self):
+        return (self.exp_dir / "records" / f"{self.REC_ID}.md").read_text()
+
+    def assertNothingRan(self):
+        self.assertEqual((self.netlists, self.shipped), ([], []))
+        self.assertFalse((self.exp_dir / "records" / f"{self.REC_ID}.json").exists())
+
+    def record_json(self):
+        return json.loads((self.exp_dir / "records" / f"{self.REC_ID}.json").read_text())
+
+    def test_the_committed_snapshot_is_shipped_and_the_live_testbench_is_not_netlisted(self):
+        # `fake_report`'s near-constant vref trips the spread guard, so the record is
+        # written with Overall FAIL (exit 2); what is under test here is its provenance.
+        self.assertIn(
+            cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                     "--netlist-snapshot", str(self.archived)]),
+            (0, 2),
+        )
+        self.assertEqual(self.netlists, [])
+        self.assertIn("R_OLD VDD 0 7k", self.shipped[0])
+        self.assertNotIn("R_LIVE", self.shipped[0])
+        rec = self.record_json()
+        self.assertEqual(rec["supersedes"], "20260101-000000-oldbeef")
+        self.assertEqual(rec["experiment"]["provenance"], "schematic")
+        self.assertEqual(rec["experiment"]["provenance_source"], ARCHIVED_SNAPSHOT)
+        self.assertEqual(
+            rec["experiment"]["archived_netlist"],
+            {"snapshot": ARCHIVED_SNAPSHOT, "live_testbench_not_netlisted": "sim/experiment/tb.sch"},
+        )
+        self.assertEqual(rec["links"]["archived_netlist"], ARCHIVED_SNAPSHOT)
+        # the new record's own snapshot is the archived bytes, unmodified
+        new_snapshot = self.exp_dir / "netlist-snapshots" / f"{self.REC_ID}.spice"
+        self.assertEqual(new_snapshot.read_text(), self.archived.read_text())
+        md = self.record_md()
+        self.assertIn(
+            f"- **Netlist provenance**: schematic (`{ARCHIVED_SNAPSHOT}`)", md
+        )
+        self.assertIn(
+            f"- **Netlist source**: archived netlist snapshot `{ARCHIVED_SNAPSHOT}` -- the "
+            "superseded record's own frozen netlist, run unchanged for a like-for-like "
+            "comparison; the live testbench `sim/experiment/tb.sch` was not netlisted for "
+            "this record",
+            md,
+        )
+        self.assertIn(f"  - Archived netlist snapshot run: `{ARCHIVED_SNAPSHOT}`", md)
+
+    def test_without_the_flag_the_live_testbench_is_netlisted_and_no_source_is_named(self):
+        cr.main([str(self.exp_dir)])
+        self.assertEqual(len(self.netlists), 1)
+        rec = self.record_json()
+        # the manifest's own declared source stands, as on every earlier record
+        declared = json.loads((self.exp_dir / "experiment.json").read_text())["provenance_source"]
+        self.assertEqual(rec["experiment"]["provenance_source"], declared)
+        self.assertNotIn("archived_netlist", rec["experiment"])
+        self.assertNotIn("archived_netlist", rec["links"])
+        self.assertNotIn("Netlist source", self.record_md())
+
+    def test_only_a_committed_netlist_snapshot_is_accepted(self):
+        elsewhere = self.root / "sim" / "old-experiment" / "tb-copy.spice"
+        elsewhere.write_text(self.archived.read_text())
+        untracked = self.root / "sim" / "x" / "netlist-snapshots" / "20260101-000000-abc123.spice"
+        untracked.parent.mkdir(parents=True)
+        untracked.write_text(self.archived.read_text())
+        staged = self.root / "sim" / "x" / "netlist-snapshots" / "20260101-000000-staged1.spice"
+        staged.write_text(self.archived.read_text())
+        self.git("add", str(staged))
+        with tempfile.TemporaryDirectory() as other:
+            outside = Path(other) / "netlist-snapshots" / "20260101-000000-outside.spice"
+            outside.parent.mkdir(parents=True)
+            outside.write_text(self.archived.read_text())
+            cases = {
+                "missing": self.root / "sim" / "old-experiment" / "netlist-snapshots" / "nope.spice",
+                "outside netlist-snapshots/": elsewhere,
+                "not committed": untracked,
+                "staged but not in HEAD": staged,
+                "outside the repository": outside,
+            }
+            for why, path in cases.items():
+                with self.subTest(why=why):
+                    with self.assertRaises(cr.HarnessError) as ctx:
+                        cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                                 "--netlist-snapshot", str(path)])
+                    self.assertIn("--netlist-snapshot", str(ctx.exception))
+                    self.assertNothingRan()
+
+    def test_an_uncommitted_edit_of_a_committed_snapshot_is_refused(self):
+        # the index/working copy must not stand in for the committed bytes
+        self.archived.write_text(ARCHIVED_BODY.replace("7k", "9k") + ".end\n")
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                if staged:
+                    self.git("add", str(self.archived))
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                             "--netlist-snapshot", str(self.archived)])
+                self.assertIn("differs from its committed copy", str(ctx.exception))
+                self.assertNothingRan()
+
+    def test_the_snapshot_must_belong_to_the_named_predecessor(self):
+        other = self.exp_dir / "records" / "20260202-000000-other00.json"
+        other.write_text(json.dumps({"links": {"netlist_snapshot": "sim/experiment/netlist-snapshots/x.spice"}}))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "other")
+        cases = {
+            "omitted --supersedes": [],
+            "unknown predecessor": ["--supersedes", "20260303-000000-nosuch0"],
+            "predecessor ran another snapshot": ["--supersedes", "20260202-000000-other00"],
+        }
+        for why, extra in cases.items():
+            with self.subTest(why=why):
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), *extra, "--netlist-snapshot", str(self.archived)])
+                self.assertIn("--netlist-snapshot", str(ctx.exception))
+                self.assertNothingRan()
+
+    def test_the_predecessor_is_read_from_the_committed_tree_not_the_working_copy(self):
+        pred = self.exp_dir / "records" / f"{OLD_ID}.json"
+        other_snap = self.root / "sim" / "experiment" / "netlist-snapshots" / "20260404-000000-twelve0.spice"
+        other_snap.parent.mkdir(parents=True, exist_ok=True)
+        other_snap.write_text(ARCHIVED_BODY.replace("7k", "12k") + ".end\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "12k snapshot")
+        other_rel = other_snap.relative_to(self.root).as_posix()
+        # (a) working-copy edit of the predecessor's link to point at another committed deck
+        pred.write_text(json.dumps({"links": {"netlist_snapshot": other_rel}}))
+        with self.subTest(case="edited working-copy link"):
+            with self.assertRaises(cr.HarnessError) as ctx:
+                cr.main([str(self.exp_dir), "--supersedes", OLD_ID,
+                         "--netlist-snapshot", str(other_snap)])
+            self.assertIn("--netlist-snapshot", str(ctx.exception))
+            self.assertNothingRan()
+        # (b) predecessor JSON that exists only in the working copy (untracked / staged)
+        ghost_id = "20260505-000000-ghost00"
+        ghost = self.exp_dir / "records" / f"{ghost_id}.json"
+        ghost.write_text(json.dumps({"links": {"netlist_snapshot": ARCHIVED_SNAPSHOT}}))
+        for staged in (False, True):
+            with self.subTest(case="uncommitted predecessor", staged=staged):
+                if staged:
+                    self.git("add", str(ghost))
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.main([str(self.exp_dir), "--supersedes", ghost_id,
+                             "--netlist-snapshot", str(self.archived)])
+                self.assertIn("not committed", str(ctx.exception))
+                self.assertNothingRan()
+
+    def test_dry_run_names_the_archived_source_and_writes_nothing(self):
+        with mock.patch("builtins.print") as out:
+            rc = cr.main([str(self.exp_dir), "--dry-run", "--supersedes", OLD_ID,
+                         "--netlist-snapshot", str(self.archived)])
+        self.assertEqual(rc, 0)
+        text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args)
+        self.assertIn(f"netlist source  : archived snapshot {ARCHIVED_SNAPSHOT}", text)
+        self.assertNothingRan()
+
+
+# ----------------------------------------------------------------------
+# spec-row campaigns (issue #605, DR-009): limits + spec_row in the request,
+# and the klt envelope preserved in the tree as citable evidence
+# ----------------------------------------------------------------------
+
+ROW_EXPERIMENT = REPO / "sim" / "dr003-rows-startup-check"
+ROW_CAMPAIGN_REC_ID = "20260101-120000-deadbee"
+ROW_CHECKS = ("vref", "vref_settled", "ibias", "bias_ok", "isup")
+DR003_ROWS = ("operating-temperature", "supply")
+ENDPOINT_IDS = {
+    f"{p}_{t}c_{v:.2f}v" for p in ("tt", "ss", "ff", "sf", "fs")
+    for t in (-40, 125) for v in (2.97, 3.63)
+}
+
+
+def request_checks(request: dict) -> list[tuple]:
+    """`[(expr, unit, min, max, spec_row)]` for a request's measurements, in request order;
+    a bound or a row the request does not carry is None."""
+    out = []
+    for m in request["measurements"]:
+        lim = m.get("limits") or {}
+        out.append((m["expr"], m.get("unit", ""), lim.get("min"), lim.get("max"), m.get("spec_row")))
+    return out
+
+
+class SpecRowRequests(unittest.TestCase):
+    """A measurement that declares a spec_row reaches klt with its bounds and its row;
+    an untagged campaign's request is byte-for-byte what it was."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exp = cr.load_experiment(ROW_EXPERIMENT)
+        cls.matrix = full_matrix(cls.exp)
+        cls.req = cr.build_batch_request(cls.exp, make_pdk(), cls.matrix, 300)
+        cls.untagged = cr.load_experiment(REPO / "sim" / "bias-core-startup")
+        cls.untagged_req = cr.build_batch_request(cls.untagged, make_pdk(), cls.matrix, 300)
+
+    def test_every_tagged_measurement_carries_its_bounds_and_its_row(self):
+        ms = self.req["measurements"]
+        self.assertEqual(len(ms), 2 * len(ROW_CHECKS))
+        for m in ms:
+            self.assertEqual(set(m), {"name", "expr", "unit", "limits", "spec_row"}, m)
+            self.assertTrue(m["name"].startswith(cr.MEAS_PREFIX))
+            self.assertIn(m["spec_row"], DR003_ROWS)
+            self.assertEqual(set(m["limits"]), {"min", "max"})
+        by_manifest = {m.name: m for m in self.exp.measurements}
+        for m in ms:
+            src = by_manifest[m["name"].removeprefix(cr.MEAS_PREFIX)]
+            self.assertEqual(m["spec_row"], src.spec_row)
+            self.assertEqual(m["limits"], {"min": src.min, "max": src.max})
+            self.assertEqual(m["unit"], src.unit)
+
+    def test_both_ratified_rows_are_declared_by_exact_id(self):
+        rows = {m["spec_row"] for m in self.req["measurements"]}
+        self.assertEqual(rows, set(DR003_ROWS))
+        self.assertEqual(
+            cr.spec_row_map(self.exp),
+            {row: [f"{c}_row_{row.replace('-', '_')}" for c in ROW_CHECKS] for row in DR003_ROWS},
+        )
+
+    def test_each_row_rests_on_bias_core_startup_s_own_checks_unchanged(self):
+        # the untagged request carries no limits, so the source windows come from
+        # bias-core-startup's manifest, zipped with its request's inlined expressions
+        source = [(m["expr"], m["unit"], src.min, src.max) for m, src in zip(
+            self.untagged_req["measurements"], self.untagged.measurements)]
+        self.assertEqual(len(source), len(ROW_CHECKS))
+        for row in DR003_ROWS:
+            declared = [c[:4] for c in request_checks(self.req) if c[4] == row]
+            self.assertEqual(declared, source, row)
+
+    def test_the_untagged_request_keeps_its_shape(self):
+        for m in self.untagged_req["measurements"]:
+            self.assertEqual(set(m), {"name", "expr", "unit"}, m)
+        self.assertFalse(cr.declares_spec_rows(self.untagged))
+        self.assertTrue(cr.declares_spec_rows(self.exp))
+
+    def test_only_the_declared_bounds_become_limits(self):
+        base = {"name": "x", "expr": "v(x)[0]", "spec_row": "r"}
+        self.assertEqual(cr.request_measurement(cr.Measurement(**base, min=1.0), {})["limits"], {"min": 1.0})
+        self.assertEqual(cr.request_measurement(cr.Measurement(**base, max=2.0), {})["limits"], {"max": 2.0})
+        plain = cr.request_measurement(cr.Measurement(name="x", expr="v(x)[0]", min=1.0, unit="V"), {})
+        self.assertEqual(plain, {"name": "meas_x", "expr": "v(x)[0]", "unit": "V"})
+
+    def test_the_matrix_carries_the_four_endpoint_combinations_over_every_process(self):
+        self.assertEqual({c.id for c in self.matrix} & ENDPOINT_IDS, ENDPOINT_IDS)
+        c = self.req["corners"]
+        self.assertEqual(c["temperature_c"], [-40.0, 27.0, 125.0])
+        self.assertEqual(c["params"], {"vsup": [2.97, 3.3, 3.63]})
+        self.assertEqual(c["process"], ["tt", "ss", "ff", "sf", "fs"])
+        self.assertEqual(self.req["analysis"], {"kind": "tran", "args": "10u 10m uic"})
+        self.assertEqual(cr.build_batch_request(self.exp, make_pdk(), self.matrix, 300, 600)["batch"],
+                         {"runner_version_check": "warn", "capacity_wait_s": 600})
+
+    def test_an_invalid_tag_or_a_tag_without_a_bound_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "tb.sch").write_text("x")
+            cases = [{"spec_row": "r"}]
+            cases.extend({"spec_row": value, "min": 1.0} for value in ("", "  ", None, False, 0, [], {}))
+            for fields in cases:
+                with self.subTest(fields=fields):
+                    self.write_manifest(d, measurements=[{"name": "x", "expr": "v(x)[0]", **fields}])
+                    with self.assertRaisesRegex(cr.HarnessError, "spec_row"):
+                        cr.load_experiment(d)
+
+    def write_manifest(self, d: Path, **overrides) -> Path:
+        manifest = json.loads((ROW_EXPERIMENT / "experiment.json").read_text())
+        manifest["schematic"] = "tb.sch"
+        manifest.update(overrides)
+        (d / "experiment.json").write_text(json.dumps(manifest))
+        return d
+
+
+class RowCampaignRun(unittest.TestCase):
+    """`main()` end to end: a spec-row campaign's klt netlist, request and report are
+    preserved under netlist-snapshots/ and only klt.stderr is staged for the store;
+    a harness-graded campaign stages all four as before. The fleet is a fake that
+    writes the files a real klt leaves behind; the store accepts anything."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="corner-run-rows-")
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.root = root
+        self.exp_dir = root / "experiment"
+        self.exp_dir.mkdir()
+        (self.exp_dir / "tb.sch").write_text("v {xschem}\n")
+        self.submitted = []
+
+        def fake_netlist(schematic, out_dir, pdk):
+            out_dir.mkdir(parents=True, exist_ok=True)
+            f = out_dir / "tb.spice"
+            f.write_text("V1 VDD 0 'vsup'\nR1 VDD 0 1k\n.end\n")
+            return f
+
+        def fake_batch(exp, matrix, netlist, request, run_dir, subdir="batch"):
+            self.submitted.append(request)
+            corners = []
+            for c in matrix:
+                ms = []
+                manifest_ms = {cr.MEAS_PREFIX + src.name: src for src in exp.measurements}
+                for m in request["measurements"]:
+                    # a tagged request carries its bounds; an untagged one leaves them in the manifest
+                    lim = m.get("limits") or {}
+                    lo = lim.get("min") if lim else manifest_ms[m["name"]].min
+                    hi = lim.get("max") if lim else manifest_ms[m["name"]].max
+                    mid = (lo + hi) / 2
+                    # mid-window, moving with the corner so the spread checks have a spread
+                    value = mid * (1 + 0.01 * c.temp_c / 100 + 0.001 * c.supply_v)
+                    ms.append({"name": m["name"], "value": value, "unit": m.get("unit", ""),
+                               "status": "pass", "margin": None})
+                row = {"corner_id": c.id, "process": c.process, "temperature_c": c.temp_c, "status": "pass",
+                       "runtime_s": 1.0, "measurements": ms, "diagnostics": []}
+                if "params" in request["corners"]:
+                    row["params"] = {k: c.supply_v for k in request["corners"]["params"]}
+                else:
+                    row["supply_v"] = {k: c.supply_v for k in request["corners"]["supply_v"]}
+                corners.append(row)
+            report = {"status": "pass", "corners": corners}
+            d = run_dir / subdir
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "netlist.spice").write_text(netlist)
+            (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+            (d / "report.json").write_text(json.dumps(report))
+            (d / "klt.stderr").write_text(f"submitted from {run_dir} by /home/someone\n")
+            return report, {
+                "pdk": {"installed_commit": PINNED, "lib_file": "x"}, "ngspice": "ngspice (fleet)",
+                "batch": {"job_id": "j", "status": "pass", "klt_client": "klt stub", "runner_klt": "r",
+                          "fleet_pdk_name": "sky130A", "fleet_pdk_version": "v", "client_pdk_version": "open_pdks v",
+                          "models_lib_sha256": "ab" * 32, "remote": {}},
+            }
+
+        def fake_store(slug, record_id, stage_dir):
+            m = root / ".manifests" / f"{slug}-{record_id}.manifest.json"
+            s = root / ".manifests" / f"{slug}-{record_id}.summary.md"
+            m.parent.mkdir(parents=True, exist_ok=True)
+            m.write_text("{}")
+            s.write_text("# s")
+            return m, s
+
+        for patch in (
+            mock.patch.object(cr, "datetime", FixedDatetime),
+            mock.patch.object(cr, "git_state", lambda: {"sha": "deadbee", "branch": "t", "dirty": False}),
+            mock.patch.object(cr, "resolve_pdk", lambda pin: make_pdk()),
+            mock.patch.object(cr, "REPO_ROOT", root),
+            mock.patch.object(cr, "BUILD_DIR", root / "build"),
+            mock.patch.object(cr, "netlist_with_klt", fake_netlist),
+            mock.patch.object(cr, "submit_batch", fake_batch),
+            mock.patch.object(cr, "tool_versions", lambda: {"ngspice": "n", "xschem": "x", "platform": "p"}),
+            mock.patch.object(evidence_store, "STAGE_ROOT", root / ".stage"),
+            mock.patch.object(evidence_store, "MANIFEST_DIR", root / ".manifests"),
+            mock.patch.object(evidence_store, "preflight", lambda: None),
+            mock.patch.object(evidence_store, "store_run", fake_store),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def load_manifest(self, source: Path) -> str:
+        """Copy `source`'s experiment.json here (its schematic pointed at the fake) and
+        return the slug."""
+        manifest = json.loads((source / "experiment.json").read_text())
+        manifest["schematic"] = "tb.sch"
+        (self.exp_dir / "experiment.json").write_text(json.dumps(manifest))
+        return manifest["slug"]
+
+    def run_main(self, *argv):
+        with mock.patch("builtins.print"):
+            return cr.main([str(self.exp_dir), *argv])
+
+    def test_the_envelope_is_preserved_in_the_tree_and_not_staged_twice(self):
+        slug = self.load_manifest(ROW_EXPERIMENT)
+        self.assertEqual(self.run_main(), 0)
+        rec = ROW_CAMPAIGN_REC_ID
+        kept = self.exp_dir / "netlist-snapshots" / rec / "batch"
+        self.assertEqual(sorted(p.name for p in kept.iterdir()),
+                         ["klt-report.json", "netlist.spice", "request.json"])
+        staged = evidence_store.stage_dir_for(slug, rec)
+        self.assertEqual([p.name for p in (staged / "batch").iterdir()], ["klt.stderr"])
+        self.assertIn("<build>", (staged / "batch" / "klt.stderr").read_text())
+        self.assertIn("by <home>\n", (staged / "batch" / "klt.stderr").read_text())
+        # the preserved netlist is byte-exact -- it is what klt hashed -- and the
+        # preserved report and request are the submitted ones, scrubbed
+        run = Path(self.root) / "build" / slug / rec / "batch"
+        self.assertEqual((kept / "netlist.spice").read_bytes(), (run / "netlist.spice").read_bytes())
+        report = json.loads((kept / "klt-report.json").read_text())
+        self.assertEqual((report["status"], len(report["corners"])), ("pass", 45))
+        self.assertEqual(json.loads((kept / "request.json").read_text()), self.submitted[0])
+
+    def test_the_record_names_the_preserved_envelope_and_the_rows_it_declares(self):
+        self.load_manifest(ROW_EXPERIMENT)
+        self.assertEqual(self.run_main(), 0)
+        rec = ROW_CAMPAIGN_REC_ID
+        doc = json.loads((self.exp_dir / "records" / f"{rec}.json").read_text())
+        prefix = f"experiment/netlist-snapshots/{rec}/batch/"
+        self.assertEqual(doc["links"]["klt_envelope"], prefix + "klt-report.json")
+        self.assertEqual(doc["links"]["klt_request"], prefix + "request.json")
+        self.assertEqual(doc["links"]["klt_netlist"], prefix + "netlist.spice")
+        self.assertEqual(set(doc["spec_rows"]), set(DR003_ROWS))
+        self.assertEqual(len(doc["spec_rows"]["supply"]), len(ROW_CHECKS))
+        md = (self.exp_dir / "records" / f"{rec}.md").read_text()
+        self.assertIn(f"klt envelope (preserved in the tree): `{prefix}klt-report.json`", md)
+        self.assertIn("**Spec rows declared**", md)
+        self.assertIn("`operating-temperature` <- `vref_row_operating_temperature`", md)
+        self.assertIn("**Overall: PASS**", md)
+        # and it still re-renders from its own .json twin, as sim/bin/test_record_footer.py does
+        self.assertEqual(cr.render_record(doc), md)
+
+    def test_a_harness_graded_campaign_stages_all_four_files_and_keeps_no_envelope(self):
+        slug = self.load_manifest(EXPERIMENT)
+        self.assertEqual(self.run_main(), 0)
+        staged = evidence_store.stage_dir_for(slug, ROW_CAMPAIGN_REC_ID) / "batch"
+        self.assertEqual(sorted(p.name for p in staged.iterdir()),
+                         ["klt.stderr", "netlist.spice", "report.json", "request.json"])
+        self.assertFalse((self.exp_dir / "netlist-snapshots" / ROW_CAMPAIGN_REC_ID).exists())
+        doc = json.loads((self.exp_dir / "records" / f"{ROW_CAMPAIGN_REC_ID}.json").read_text())
+        self.assertNotIn("klt_envelope", doc["links"])
+        self.assertNotIn("spec_rows", doc)
+
+    def test_a_selection_that_needs_more_than_one_request_is_refused_before_any_submit(self):
+        self.load_manifest(ROW_EXPERIMENT)
+        manifest = json.loads((self.exp_dir / "experiment.json").read_text())
+        manifest["quick_subset"] = [["tt", 27, 3.3], ["ss", -40, 2.97]]
+        (self.exp_dir / "experiment.json").write_text(json.dumps(manifest))
+        with self.assertRaises(cr.HarnessError) as ctx:
+            self.run_main("--quick", "--subset-reason", "liveness")
+        self.assertIn("preserves one klt envelope per record", str(ctx.exception))
+        self.assertEqual(self.submitted, [])
+        self.assertFalse((self.exp_dir / "records").exists())
+        self.assertFalse((self.exp_dir / "netlist-snapshots").exists())
+
+    def test_an_existing_envelope_dir_is_a_refused_collision(self):
+        self.load_manifest(ROW_EXPERIMENT)
+        existing = self.exp_dir / "netlist-snapshots" / ROW_CAMPAIGN_REC_ID
+        existing.mkdir(parents=True)
+        with self.assertRaises(SystemExit) as ctx:
+            self.run_main()
+        self.assertEqual(str(ctx.exception), f"{existing} exists -- sim/ is append-only")
+        self.assertEqual(self.submitted, [])
+
+    def test_dry_run_prints_the_one_request_and_writes_nothing(self):
+        self.load_manifest(ROW_EXPERIMENT)
+        with mock.patch("builtins.print") as out:
+            self.assertEqual(cr.main([str(self.exp_dir), "--dry-run"]), 0)
+        text = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args)
+        self.assertIn('"spec_row": "operating-temperature"', text)
+        self.assertIn('"spec_row": "supply"', text)
+        self.assertEqual(self.submitted, [])
+        self.assertFalse((self.exp_dir / "netlist-snapshots").exists())
 
 
 if __name__ == "__main__":

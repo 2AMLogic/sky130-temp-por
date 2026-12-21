@@ -4,8 +4,277 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Archives
 
+- [2026-10](work_log/WORK_LOG_2026-10.md)
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 - [2026-08](work_log/WORK_LOG_2026-08.md)
+
+## Entries
+
+### 2026-12-21
+
+- **PR #740**: feat(sim): name ungraded diagnosis cases in absent_coverage
+- **PR #723**: feat(sim): complete the fleet-refused supply-ramp replays and resolve the re-assertion diagnosis under open_pdks f6eeac7
+- **PR #738**: refactor(sim): submit the deck the diagnosis runner already checked
+- **Issue #739** (closed): Disclose ungraded diagnosis cases in a record's own absent_coverage section
+- **Issue #741** (closed): restore crashes on an unreadable report.json instead of skipping the job
+- **Issue #706** (closed): Complete the fleet-refused supply-ramp re-qualification submits (r500, r50000, re-assertion diagnosis)
+- **Issue #303** (closed): Gate items 1 and 9 with klt's own local_only attestation check instead of the repo's re-hasher
+- **Issue #521** (closed): Measure the 45-corner PEX ramp grid with per-rail RESETn thresholds and compare group-A recovery
+- **Issue #736** (closed): Submit the deck already verified by the supply-ramp diagnosis runner
+
+### 2026-12-20
+
+- **PR #711**: feat(sim): recover iq E12 evidence from kept fleet rawfiles and jobs
+- **PR #735**: refactor(sim): one locked collect sequence for both glitch runners
+- **PR #731**: refactor(sim): resolve each glitch solver archive once per launch
+- **PR #730**: refactor(sim): reuse the matched deck when adopting brownout jobs
+- **PR #732**: refactor(sim): assemble frozen decks once per case; re-attest item 9
+- **PR #726**: refactor(sim): share the archived-request diff between glitch runners
+- **PR #716**: feat(sim): target one solver corner on the fleet and record the retry
+- **PR #719**: test: consolidate duplicated sim/bin test helpers into klt_fixture
+- **PR #720**: fix(sim): interpolate record id in diagnosis provenance header
+- **PR #703**: feat(sim): re-qualify comparator threshold records under the pinned PDK via archived-deck replay
+- **PR #705**: feat(sim): re-qualify supply-ramp campaigns under open_pdks f6eeac7
+- **PR #715**: docs(sim): dispose the glitch-top verdict moves with a live solver sweep
+- **PR #713**: sim(temp-core-startup-solver): close both re-qualification evidence gaps
+- **PR #714**: refactor: remove single-report grading adapter from corner-run
+- **PR #708**: refactor(sim): share stored-trace agreement check between recorders
+- **Issue #734** (closed): Share the lock-protected glitch collection policy between runners
+- **Issue #728** (closed): Reuse the validated glitch solver archive across launch units
+- **Issue #729** (closed): Reuse the matched request deck when adopting brownout fleet jobs
+- **Issue #727** (closed): Reuse frozen deck assembly when recording supply-ramp re-assertion diagnoses
+- **Issue #725** (closed): Share the archived-request comparison between glitch runners
+- **Issue #717** (closed): Consolidate duplicated test helpers (load, make_pdk, fake_netlist) in sim/bin suites
+- **Issue #718** (closed): Fix literal record ID in historical supply-ramp diagnosis provenance header
+- **Issue #678** (closed): Re-qualify comparator threshold campaigns under open_pdks f6eeac7
+- **Issue #698** (closed): glitch-top: verdict sets move between PASS and NONPHYSICAL in the f6eeac7 like-for-like successors; one PASS point FAILs with reassert_after_recovery
+- **Issue #712** (closed): Remove the test-only single-report adapter from corner-run
+- **Issue #707** (closed): Share the supply-ramp stored-trace agreement check
+- **PR #701**: docs: disposition DC-sweep landings in accuracy-MC successor records
+- **PR #702**: fix(sim): give a one-draw compare corner no worst-case temperature
+- **PR #699**: test(sim): re-qualify glitch-top records under open_pdks f6eeac7
+- **PR #697**: test(sim): re-qualify temp-core accuracy Monte Carlo on the new pin
+- **PR #687**: sim(temp-core-startup-solver): re-qualify the solver sweep under open_pdks f6eeac7 on the historical DUT
+- **Issue #696** (closed): temp_core accuracy Monte Carlo: the f6eeac7 successors lose the tt_3.63V nominal to a non-physical DC landing and add an sf_3.30V off-branch cluster; disposition the DC-sweep landings
+- **Issue #700** (closed): Fix undefined worst-case temperature for single-draw accuracy MC comparison corners
+- **Issue #681** (closed): Re-qualify glitch injection campaign under open_pdks f6eeac7
+- **Issue #682** (closed): Re-qualify temp-core accuracy Monte Carlo under open_pdks f6eeac7
+- **Issue #675** (closed): Re-qualify temp-core startup solver variants under open_pdks f6eeac7
+- **PR #694**: docs: disposition temp_core startup FAILs at the current PDK pin
+- **Issue #690** (closed): temp_core startup: 15 corners land non-physical in the f6eeac7 successor records; disposition the new FAIL sets
+
+### 2026-12-19
+
+- **PR #689**: sim(iq-top): re-qualify Iq campaign and solver-sensitivity evidence under the pinned PDK
+- **PR #692**: test(sim): re-qualify temp-core startup records under open_pdks f6eeac7
+- **PR #685**: test(sim): re-qualify bias-core records under open_pdks f6eeac7
+- **Issue #674** (closed): Re-qualify temp-core startup grids under open_pdks f6eeac7
+- **Issue #673** (closed): Re-qualify bias-core operating point and startup under open_pdks f6eeac7
+- **PR #684**: test(sim): re-qualify native-device record under open_pdks f6eeac7
+- **Issue #676** (closed): Re-qualify native-device characterization and PNP mismatch under open_pdks f6eeac7
+- **Issue #376** (closed): Self-check: assert every spec/decision-records/DR-*.md is indexed in spec/README.md with its own status
+
+### 2026-12-17
+
+- **PR #671**: Bump Repo Skills 0.27.8 -> 0.29.20
+
+### 2026-12-16
+
+- **PR #670**: chore(loom): resync installed Loom to v0.20.144
+- **PR #669**: chore(loom): resync installed Loom to v0.20.136
+
+### 2026-12-13
+
+- **PR #668**: chore(loom): resync installed Loom to v0.20.125
+
+### 2026-12-10
+
+- **PR #589**: refactor(sim): share glitch/brown-out grading blocks via brownout_checker
+- **Issue #586** (closed): Deduplicate shared grading logic between brownout_checker.py and glitch_checker.py
+
+### 2026-12-09
+
+- **PR #666**: sim(brownout-top): collect and grade the launched #153 jobs, launch the last 27 fleet jobs (ledger, stored grades)
+
+### 2026-12-08
+
+- **PR #664**: sim(brownout-top): collect the adopted #153 jobs, store grades in the artifact store, launch 62 remainder jobs
+- **PR #663**: feat(brownout-top): launch ledger, cross-host restore/adopt and grade-as-collected for the tightened rerun
+- **PR #662**: chore(loom): resync installed Loom to v0.20.112
+
+### 2026-12-07
+
+- **PR #661**: chore(loom): resync installed Loom to v0.20.108
+- **PR #660**: sim(brownout-top): record the reltol2e-4-klu pilot stage and declare the 4 GiB waveform artifact cap
+- **PR #658**: feat: split brown-out tightened rerun into declared fleet jobs
+- **Issue #659** (closed): brownout split harness: unreachable NOT_COVERED fallback and a diverged submit_failures duplicate
+- **Issue #651** (closed): sim: share the brown-out and glitch drivers' duplicated analyze_request walk through sim_common (57 identical lines, 4 lockstep edits in two days)
+- **PR #652**: chore(loom): resync installed Loom to v0.20.101
+- **PR #653**: refactor(sim): share the brown-out and glitch drivers' analyze_request walk through sim_common
+- **PR #655**: refactor(sim): share the deck-list drivers' main() scaffold
+- **PR #648**: feat(iq-top): measure por-iq in natural reset and record the ruled Iq definitions (DR-010)
+- **Issue #654** (closed): sim: share the deck-list drivers' main() scaffold through sim_common (#641 residue: 85 identical lines in two drivers, 6 lockstep edits in 13 days)
+- **Issue #499** (closed): Remove the installed klt and broker prerequisites from the deck-transport tripwire test
+
+### 2026-12-06
+
+- **PR #649**: test(sim): run the deck-transport tripwire test everywhere
+- **PR #646**: fix(layout): regenerate the bjt_array streams at the sky130 difftap.10 pin (klt ae519b7923a1)
+- **Issue #643** (closed): Regenerate bias_core's bjt_array with klt >= 9c7e7241 (sky130 difftap.10 base-well enclosure)
+
+### 2026-12-05
+
+- **PR #642**: refactor(sim): share the deck-request build loop across deck-transport drivers
+- **Issue #641** (closed): Share the deck-request build loop across deck-transport drivers
+- **PR #639**: chore(loom): resync installed Loom to v0.20.92
+
+### 2026-12-04
+
+- **PR #638**: Install Repo Skills 0.27.8
+
+- **PR #636**: fix: attest item 9 with the cold-start PDK revision
+- **PR #632**: refactor(iq-top): share one eligibility predicate for points and comparison rows
+- **Issue #635** (closed): Record the active cold-start PDK revision in the item 9 attestation
+- **Issue #629** (closed): Use one current eligibility rule in the Iq solver-sensitivity recorder
+- **PR #631**: feat: predeclare and grade the E12c physical-start diagnostic
+- **PR #630**: fix(iq-top): require every fresh onset waveform for agreement claim
+- **PR #627**: chore(loom): resync installed Loom to v0.20.87
+- **PR #626**: sim(iq-top): record the Gear and trapezoidal settled-current grids on the current DUT (E12c)
+- **Issue #628** (closed): iq-top recorder reports first-sample agreement when a solver waveform is missing
+- **PR #624**: chore(loom): resync installed Loom to v0.20.86
+- **PR #622**: feat(iq-top): compare Gear and trapezoidal settled-current grids
+- **PR #620**: docs(spec): record the DR-006 Iq two-key review — no limit released, reopen work in #618/#619
+- **PR #613**: feat(sim): grade spec-row measurements in klt and cite the bias_core cold-start envelope for the two DR-003 rows
+- **PR #611**: chore(loom): resync installed Loom to v0.20.84
+- **Issue #609** (closed): Track the DR-006 two-key decision for the block Iq limits
+- **PR #617**: sim(iq-top): add trtol20 solver follow-up joined to E12 controls
+- **PR #603**: test(sim): share the klt fixture-selection check between the two stub-klt suites
+- **Issue #608** (closed): Re-grade the remaining assembled iq-total branch exclusions using the E12 controls
+- **Issue #602** (closed): Share the klt fixture-selection check across the corner-run and deck-transport tests
+
+### 2026-12-03
+
+- **PR #607**: feat(manifests): add the item-8 attestation inventory and its run record
+- **Issue #459** (closed): T1 item 8: write the item-8 attestation inventory and run klt signoff --attest 8 on the characterization report
+- **PR #601**: feat(sim): add temp_core pad-load bench with the DR-005 load record
+- **PR #600**: feat: declare signoff spec rows and cite klt sim and yield envelopes
+- **PR #596**: fix(sim): count class-B node phases in glitch NONPHYSICAL breakdown
+- **Issue #598** (closed): Measure PTAT and CTAT pad loading for the proposed sensor-output row with klt sim
+- **Issue #458** (closed): Declare the item 5 and item 6 spec-row sets in the manifest and cite klt sim / klt yield envelopes, with unratified rows marked as such
+- **Issue #291** (closed): glitch-top: NONPHYSICAL breakdown line counts 0 node violations while rows tag them (pre-dip/post-dip not counted)
+- **PR #585**: refactor(netlist): replace normalize() with klt netlist flags
+- **Issue #504** (closed): Simplify design/netlist.py normalize(): use klt netlist --relative-paths/--no-provenance-header
+- **PR #588**: fix(sim): render iq-top absent coverage from the stored record
+- **Issue #587** (closed): iq-top: remove split ABSENT constant and dead MODEL_LIB alias in run_iq_campaign.py so render_md() emits rec["absent_coverage"]
+
+### 2026-12-02
+
+- **PR #584**: fix(sim): handle empty off-trend max in accuracy MC renderer
+- **PR #582**: refactor(sim): render Monte Carlo summaries from the assembled record
+- **PR #579**: refactor: retire LVS prefix exclusions and preserve subcircuit headers
+- **Issue #583** (closed): Accuracy Monte Carlo writer leaves only JSON when every fleet request is refused
+- **Issue #580** (closed): Remove nine redundant inputs from the accuracy Monte Carlo Markdown renderer
+- **Issue #535** (closed): Retire unused lvs.drop_prefixes and leftover .subckt default stripping from compose-cell.py
+- **PR #577**: refactor(sim): move the pnp-mismatch MC helpers from sim_common into the runner
+- **Issue #574** (closed): Move single-caller pnp-mismatch MC helpers out of sim_common.py into run_pnp_mismatch.py
+
+### 2026-11-30
+
+- **PR #565**: docs: add ready-to-file upstream report for the sky130 nfet_05v0_nvt negative-pdits bins
+- **PR #564**: docs: measure what the absent nrd/nrs adds to the pex deltas at ss/3.300V/27C
+- **PR #563**: fix(sim): render early-assert records through sim_common and close the trailer-contract gap
+- **PR #562**: docs: measure the #467 prediction on the extracted netlist at ss/3.300V/27C
+- **PR #547**: chore: resync installed Loom surfaces
+- **Issue #561** (closed): pex: extracted MOS instances carry no nrd/nrs while the schematic sets both on all 115 -- intended, and how much of each delta is it?
+- **Issue #560** (closed): PDK: negative pdits in the sky130 nfet_05v0_nvt model (bin 11) fails ngspice's parameter check at ss and tt, so the check refuses both pex legs of temp_por_top before any 01v8 device
+- **Issue #556** (closed): por-bias-ok-early-assert: route run_early_assert.py record rendering through sim_common and register it in the cross-runner contract suites
+
+### 2026-11-29
+
+- **PR #559**: docs: define records/ append-only as new paths only and name the CORRECTION-<issue>.md shape
+- **PR #557**: docs: add ready-to-file upstream report for the sky130 01v8 ss negative-Pclm defect
+- **PR #555**: docs: attribute the ss pex startup abort to a negative-Pclm nfet_01v8 model cell on X.xpor.XMN1
+- **PR #552**: docs: add a correction note to the diagnosis-454-3 record
+- **Issue #558** (closed): Document the correction-note convention for protected PEX records
+- **Issue #553** (closed): PDK: negative Pclm in the sky130 nfet_01v8 ss corner (bin 41, W=0.42 um, L>=19 um) silently disables the model under ng_nomodcheck
+- **Issue #550** (closed): diagnosis-454-3 README: correct two scope statements (tb .options, group-B row count)
+- **PR #549**: docs: MOS model swap alone reproduces the ss/3.300V/27C pex abort
+- **PR #524**: docs: attribute the block-level pex ramp no-crossing rows (solver branch, model swap, threshold)
+
+### 2026-11-27
+
+- **Issue #544** (closed): Remove the unconditional solver-dependence claim from the bias-core verdict
+- **PR #545**: fix(sim): make the op-branch verdict defer to solver_dependence
+
+### 2026-11-26
+
+- **Issue #529** (closed): Enforce append-only CI checks for layout PEX records
+- **PR #533**: fix: extend the append-only CI check to layout PEX records
+- **Issue #539** (closed): Make the corner-run batch and deck-transport klt fixtures work with a noexec TMPDIR
+- **PR #542**: test(sim): move the corner-run and deck-transport klt stubs into tracked fixtures
+- **Issue #538** (closed): Stop generating a klt executable in the evidence-store self-test’s temporary directory
+- **PR #540**: test(sim): move the evidence-store fake klt into a tracked fixture
+- **PR #531**: fix(sim): keep klt's stderr for an unusable deck-list report
+- **Issue #528** (closed): Consolidate the three deck-list report checks so malformed output preserves fleet diagnostics
+- **PR #534**: fix: report klt stdout that is not a JSON object as NO-JSON
+- **PR #525**: chore: ignore daemon-written .loom/account-ranking.codex state
+- **Issue #530** (closed): submit_prepared and load_request_report crash on klt stdout that is JSON but not an object
+- **Issue #523** (closed): gitignore: daemon-written .loom/account-ranking.* state makes check-main-clean.sh exit 3 spuriously
+- **PR #527**: docs: record per-rail PEX ramp grid fleet run vs baseline
+- **PR #526**: fix: measure PEX reset release at 80% of each final supply
+- **PR #519**: docs: attribute the 51 block-level pex grid error rows with single-corner repros
+
+### 2026-11-25
+
+- **PR #518**: docs: record post-#501 block-level pex grid result in roadmap item 7
+
+### 2026-11-24
+
+- **PR #476**: docs: state klayout-tools#6025 as closed in bias-core and output-chain READMEs
+- **Issue #470** (closed): Three cell READMEs still call klayout-tools#6025 open (outside #454's AC-6 scope)
+- **PR #516**: docs: re-quote stale extract cards in two bias_core leaf READMEs
+- **PR #512**: fix(layout): upper-case the bias_core family's net labels so the flat pex netlist loads
+- **PR #511**: fix(sim): re-scope spiceinit provenance, group helper inlining, name sparse-grid cross product
+- **PR #510**: fix(layout): re-render drc/extract evidence for 6 leaf cells onto the released sky130 deck
+- **PR #509**: docs: quantify E8 VPOR-up mismatch tail vs the 2.97 V rail and disposition it as the recorded sigma's expected tail
+- **PR #508**: fix(sim): sync early-assert manifest prose and probe grid lookup
+- **PR #507**: docs(layout): drop unrecorded probe figure from bias_core pex README
+- **Issue #515** (closed): corner-run.py:435 docstring says "both backends" then "the runner" — scope the ngspice_init clause to the fleet runner on the next edit of this file
+- **Issue #514** (closed): layout: two leaf READMEs quote stale extract cards (bias_core_settle_flag M$10, bias_core_passives R$3)
+- **Issue #506** (closed): sim: the pre-flight local probe figure cited in layout/bias_core/pex/README.md has no in-repo record
+- **Issue #502** (closed): 9 cells now record LVS against the released deck while their DRC/extract evidence still cites the unreleased one
+- **Issue #501** (closed): temp_por_top: make composed-sibling net labels case-consistent so klt pex output is simulatable
+- **Issue #500** (closed): sim/por-bias-ok-early-assert: sync stale pre-XMOKA manifest prose and minor runner hygiene
+- **Issue #497** (closed): corner-run.py no longer stages sim/spiceinit: stale provenance docs and a dead constant
+- **Issue #494** (closed): por-comparator-thresholds: VPOR-up exceeds the DR-001 2.97 V low rail on 4 of 120 paired and 5 of 300 fresh mismatch draws
+- **PR #505**: feat(sim): measure POR thresholds against extracted bias_core parasitics
+- **Issue #487** (closed): sim: measure VPOR up/down/hysteresis with the extracted bias_core against the re-rendered layout
+- **Issue #490** (closed): docs: four stale "153/153" LVS device counts after the #473 re-render landed 154/154
+- **Issue #473** (closed): layout: re-implement bias_core_settle_flag (and re-assembly bias_core / temp_por_top) after the #455 OK-detector schematic changes
+- **PR #488**: layout: re-render OK-detector leaf and assemblies for the landed #455 schematic
+- **PR #498**: sim: deterministic forced-offset reproduction of early BIAS_OK / POR_RAW pulse
+- **PR #496**: docs(layout): make generated .ref.spice banner describe build_reference accurately
+- **Issue #495** (closed): bias_core OK detector: early BIAS_OK assertion glitches POR_RAW at VDD~1.82 V on cold mismatch draws (uncorrected, now masked by the uic startup)
+- **PR #491**: sim: start mismatch-MC transient from the all-zero state; 120/120 and 300/300 valid
+- **PR #485**: feat: run corner-run grids through klt sim on the fleet, local only for single points
+- **Issue #484** (closed): compose-cell.py's generated-reference provenance banner understates the transformations (and now names a removed one)
+- **PR #477**: feat: add block-level klt pex evidence for temp_por_top (cannot-grade, net-label case collision)
+- **Issue #474** (closed): Resolve cold-mismatch BIAS_OK chatter and initial-timepoint transient aborts after #455
+- **Issue #327** (closed): corner-run.py: run full grids on the fleet and support all four rejected manifests
+
+### 2026-11-23
+
+- **Issue #493** (closed): Attestation item-9 pins 13 hot sim runner sources, so concurrent sim PRs collide in a conflict only a local_only re-attest can resolve
+- **PR #492**: test(sim): exercise render_mc_md in the MC 'Not sampled' bullet test
+- **Issue #489** (closed): test_mc_statistics: render_mc_md 'Not sampled' bullet has no real test (tautological assertion)
+- **PR #486**: fix(sim): derive MC record prose from effective grid overrides
+- **PR #483**: refactor(layout): retire unused lvs.params, lvs.drop_kwargs and block from_stage
+- **PR #482**: fix: store falsy supersedes in new sim records instead of the (none) sentinel
+- **Issue #481** (closed): por-comparator-thresholds: --axis mc record renders manifest prose for the un-overridden grid when --mc-process/--mc-seed are used
+- **PR #475**: design+sim: fix bias_core OK-detector mismatch margin and chatter; 0 non-releasing mismatch samples (issue #455)
+- **Issue #455** (closed): bias_core OK-detector: BIAS_OK never asserts in 38 of 120 mismatch samples, so reset never releases; find the device and fix the design
+- **Issue #353** (closed): Collapse the four `supersedes` encodings into one: the display placeholder `(none)` is load-bearing machine state in two runners
+- **Issue #321** (closed): Remove undeclared descriptor keys from compose-cell.py (lvs.params, lvs.drop_kwargs, blocks[].from_stage): no committed cell recipe uses them
 
 ### 2026-11-21
 
@@ -249,137 +518,4 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **PR #222**: feat(sim): add --backend batch to corner-run for fleet-routed PVT grids
 - **Issue #219** (closed): corner-run.py: add a klt sim --backend batch path so the six local-grid experiments can be re-run on the fleet
 - **PR #221**: feat(sim): route new corner-run evidence through the fleet artifact store
-
-### 2026-10-20
-
-- **PR #212**: refactor(design): netlist via klt netlist instead of raw xschem
-- **Issue #193** (closed): Replace raw xschem call in design/netlist.py with klt netlist (drop hand-rolled PDK lookup, no timeout)
-- **PR #215**: fix: refresh item-10 attestation envelope for edited self-checks.yml
-- **Issue #214** (closed): signoff-manifest red on main: item-10 attestation envelope drifted after #192
-- **PR #192**: fix(pdk): re-pin open_pdks to f6eeac7 via ciel and refuse a mismatched tree
-- **Issue #188** (closed): Re-pin the sky130 PDK to open_pdks f6eeac7 (ciel 2.6.1) so testbenches name an installable revision (T1 item 9)
-- **PR #207**: refactor(sim): share trace decimation and gz writer across checkers
-- **Issue #206** (closed): Consolidate duplicated trace writer and decimation loop in sim checkers (6 copies)
-
-### 2026-10-17
-
-- **PR #200**: refactor(sim): consolidate corner_id, fmt and batch-submit core into sim_common
-- **PR #198**: feat(signoff): attest T1 items 1, 9 and 10 via klt inventories
-- **Issue #199** (closed): Consolidate corner_id/fmt and batch-submit copies into sim_common
-- **Issue #186** (closed): T1 items 1, 9 and 10: commit design-source, testbench and repo-hygiene inventories and attest them with klt signoff --attest
-- **PR #196**: refactor(sim): share klt_version and testbench netlist head via sim_common
-- **PR #194**: docs: confirm temp_core mismatch figure and propose DR-007 accuracy design change
-- **PR #190**: chore(signoff): bump klt pin to 758c6e224053 and re-render report
-- **Issue #195** (closed): Dedupe sim campaign helpers: klt_version and tb_netlist_head copied across runners
-- **Issue #187** (closed): temp_core accuracy: the 3-sigma mismatch error is about 25x the draft untrimmed target; confirm the figure, then propose a fix before the accuracy row can be ratified
-- **Issue #185** (closed): Bump the pinned klt build to one that grades T1 items 1, 2, 9 and 10 on artifact-anchored evidence, and re-render the signoff report
-
-### 2026-10-15
-
-- **PR #180**: refactor(layout): retire unused lvs.dependency_variants from compose-cell
-- **PR #179**: test: add guard reproducer and controls for /tmp-cwd relative writes
-- **Issue #110** (closed): Remove unused LVS dependency-variant support from compose-cell.py
-- **Issue #106** (closed): Brown-out and glitch-immunity matrix for assembled temp_por_top (porting-plan §3.4/§3.5)
-- **Issue #88** (closed): Guard false positive: worktree write confinement rejects resolved /tmp loop paths
-
-### 2026-10-12
-
-- **PR #176**: sim: glitch-top POR_RAW-domain and VDD-level glitch campaign (#117)
-- **Issue #117** (closed): Characterize POR_RAW-domain and VDD-level glitch immunity as distinct assembly experiments
-
-### 2026-10-11
-
-- **PR #172**: sim: consolidate duplicated waveform primitives into sim_common (#170)
-- **PR #171**: sim: brownout-top declares reltol2e-4-klu variant and the enforced 3600 s job limit (#153)
-- **PR #169**: sim: brownout-top tightened-solver (reltol2e-4) re-run harness + pilot record (#153)
-- **Issue #170** (closed): Consolidate duplicated waveform primitives across ramp and brown-out checkers
-- **PR #167**: sim: temp-core accuracy Monte Carlo campaign with per-term error budget (#105)
-- **PR #166**: ci: preserve frozen netlist snapshots and corner evidence as append-only (#165)
-- **PR #163**: ci: enforce append-only simulation records against the Git baseline
-- **PR #161**: Solver-sensitivity replicate for natural-release iq-total (45 points x 3 variants)
-- **PR #158**: ci: gate brown-out checker synthetic verdict cases
-- **Issue #105** (closed): Full-signal-path mismatch Monte Carlo for temp_core accuracy (DR-003 TBD-1, T1 item 6)
-- **Issue #165** (closed): Preserve frozen simulation decks and raw corner evidence in CI
-- **Issue #164** (closed): Auditor Capability Request: Python interpreter for local evidence checks
-- **Issue #162** (closed): CI: enforce append-only simulation records against the Git baseline
-- **Issue #160** (closed): Resolve assembled iq-total exclusions with a full-grid solver-sensitivity replicate
-- **Issue #159** (closed): Guard decision: retain confirmation for detached-checkout hard resets
-- **Issue #156** (closed): CI: gate the brown-out checker synthetic verdict cases
-- **Issue #155** (closed): Guard decision: retain confirmation for main-checkout stash
-
-### 2026-10-10
-
-- **PR #154**: sim: as-drawn brown-out campaign over independent dip axes x PVT (#116)
-- **PR #152**: sim: EN-high base control lands; six temp_core cold-start FAILs not reproduced on any variant
-- **Issue #116** (closed): As-drawn brown-out campaign: independent depth, duration and falling-slew matrix
-- **Issue #86** (closed): temp_core startup records fail at six points inside the ratified envelope; demonstrate or record the cause
-
-- **PR #150**: sim: diagnose the two RESETn re-assertions in the as-drawn ramp campaign (#142)
-- **PR #149**: sim: solver/ramp discrimination sweep of temp_core cold-start FAILs (partial; fleet capacity)
-- **Issue #142** (closed): supply-ramp-top: RESETn re-asserts after release at 2 of 360 as-drawn PVT/ramp points
-- **PR #147**: refactor(sim): consolidate klt_version/load_manifest/load_wave into sim_common
-- **Issue #140** (closed): Consolidate duplicated klt_version/load_manifest/load_wave helpers into sim_common.py (load_wave has drifted)
-- **PR #145**: pad-island-census: cross-net merge check, gated sibling fallback, 3-state frame (#92)
-- **PR #144**: bias_core: declare nwell->VDD tie, disclose p_substrate; T1 item 11 met (#90)
-- **PR #143**: sim(supply-ramp-top): as-drawn 360-point fleet campaign after XMN1 fix (#101)
-- **PR #141**: Post-layout (klt extract/pex) re-run of the por_comparator threshold campaign (T1 item 7)
-- **Issue #92** (closed): pad-island-census: fail on cross-net island merges and gate the unpromoted-sibling-port fallback
-- **Issue #90** (closed): bias_core ERC: declare (or disclose) well/substrate ties so T1 item 11 grades past supply_spec_incomplete
-- **Issue #101** (closed): por_output_chain: XMN1 (L=25) has no valid model bin in the pinned PDK, so as-drawn temp_por_top cannot be simulated
-- **Issue #124** (closed): Post-layout (klt pex) re-run of the por_comparator threshold campaign (T1 item 7)
-- **Issue #132** (closed): Guard decision: retain main-checkout write confinement for sweep checkpoint writes
-
-### 2026-10-09
-
-- **PR #139**: docs(spec): DR-006 proposed Iq rows recommendation (TBD-4/5/6)
-- **Issue #136** (closed): Draft DR recommending sky130 Iq rows (TBD-4/5/6) from committed iq-top evidence
-- **PR #135**: Reject non-finite and malformed waveforms before Iq grading
-- **PR #131**: docs(spec): align spec/README.md with DR-003 ratification (#127)
-- **PR #134**: docs(spec): DR-005 proposed temp_buffer scope and PTAT/CTAT load assumption (#125)
-- **PR #130**: docs(spec): DR-004 proposed sky130 POR threshold/hysteresis/ramp recommendation
-- **PR #128**: Refresh characterization report and add coverage guard (#122)
-- **PR #126**: docs(readme): align ratification-status statements with DR-003
-- **Issue #133** (closed): Reject non-finite and malformed waveforms before Iq grading
-- **Issue #127** (closed): spec/README.md: decision-records bullet says DR-003 is still proposed (ratified scoped to rows 1 and 6)
-- **Issue #125** (closed): Decide temp_buffer scope and the Sensor-output row via a decision record
-- **Issue #123** (closed): Draft DR recommending sky130 VPOR↑/VPOR↓, hysteresis and supply-ramp rows from committed #98/#102 evidence (T1 item 5)
-- **Issue #122** (closed): Refresh the stale characterization report and add coverage guard so it cannot silently rot (T1 item 8)
-- **Issue #85** (closed): README: ratification-status paragraphs outside the target table are stale after DR-003 rows 1 and 6 were ratified
-- **PR #121**: sim(iq-top): assembled temp_por_top Iq campaign, por-iq / iq-total / temp-iq (#107)
-- **Issue #107** (closed): Block-assembly Iq characterization: por-iq, temp-iq, iq-total (DR-003 TBD-4/5/6)
-- **PR #119**: sim: record fleet refusal of as-drawn supply-ramp re-run (#101)
-- **PR #115**: refactor(sim): hoist duplicated campaign-runner helpers into sim_common (#114)
-- **PR #113**: sim: por_comparator VPOR-up/VPOR-down/hysteresis over PVT (por-comparator-thresholds campaign)
-- **Issue #114** (closed): Consolidate duplicated helpers across the two batch campaign runners into sim_common.py
-- **Issue #102** (closed): Characterize por_comparator VPOR↑/VPOR↓ and hysteresis over PVT (resolves DR-003 TBD-2/TBD-3 evidence gap)
-- **Issue #96** (closed): Guard decision: retain confirmation for untracked layout cleanup
-- **PR #111**: fix: por_output_chain XMN1 to a legal nfet_g5v0d10v5 model bin (L=20 W=0.42) (#101)
-- **PR #109**: layout: add temp_core leaf cell (DRC clean, LVS match 48/48, no exclusions)
-- **PR #108**: ci: run repo self-checks on every push (#103)
-- **PR #100**: sim: assembled temp_por_top supply-ramp campaign across rates and PVT
-- **PR #99**: layout: por_output_chain leaf (DRC clean, LVS match minus native XMASSIST) (#97)
-- **PR #95**: layout: por_comparator leaf cell (21 devices), DRC clean, LVS match (#82)
-- **Issue #104** (closed): Lay out temp_core as a DRC/LVS-verified leaf (T1 item 2)
-- **Issue #103** (closed): CI: run the repo's existing self-checks (netlist export, checker selftests) on every push
-- **Issue #98** (closed): Record assembled temp_por_top supply-ramp behavior across rates and PVT
-- **Issue #82** (closed): T1 item 2: lay out por_comparator (21 devices) with the compose-cell recipe, DRC clean and LVS matched
-
-### 2026-10-08
-
-- **Issue #34** (closed): T1 item 2/10 continued: remaining bias_core device groups + full-cell assembly
-- **PR #91**: bias_core: wire all cross-block nets on met3-met5, LVS match 50/50 devices, 27/27 nets (#81)
-- **PR #87**: docs: block-level characterization report (T1 item 8)
-- **PR #83**: spec: ratify DR-003 via the two-key ceremony (operating temperature + supply rows only)
-- **Issue #81** (closed): bias_core: wire the nine remaining cross-block nets on the met3–met5 planes klayout-tools#2738 added (T1 items 4 and 11)
-- **Issue #64** (closed): bias_core: wire remaining cross-block nets (pg/pb/n2/na/nbtop/VREF/nokx) once layer-assignment tooling improves
-- **Issue #40** (closed): bias_core: full-cell assembly (compose all device-group sub-blocks)
-- **Issue #31** (closed): T1 item 8/10: aggregate a block-level characterization report
-- **Issue #78** (closed): Run the two-key ratification ceremony on DR-003 (target-spec table)
-
-### 2026-09-23
-
-- **PR #77**: fix: strap PNP collectors to VSS and reach LVS match on klt 0.6.0
-- **PR #76**: docs: embed fleet burndown chart in README
-- **Issue #30** (closed): T1 item 2/10: lay out bias_core (first increment toward layout)
-- **Issue #75** (closed): README: embed the fleet burndown chart (one line)
 

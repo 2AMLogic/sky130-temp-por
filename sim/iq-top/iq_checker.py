@@ -11,16 +11,26 @@ Statuses: ok | non-physical-branch | unsettled | nonconverged.  Structurally or
 numerically invalid input (NaN/inf, unequal columns, non-increasing time) is
 reported as ``nonconverged`` with ``invalid_input: True`` and a ``reason``; it
 can never be graded ``ok``.
+
+States (issue #618): ``por-iq`` is the historical FORCED bench, whose deck holds
+RESETn low with a 0 V source and so must carry ``i(vrst)``; ``por-iq-natural``
+is natural reset (VDD below the rising threshold, no force source in the deck)
+and is graded WITHOUT a force-current vector -- RESETn must simply stay below
+50 mV for the whole measurement window.  ``iq-total`` is the released state.
+Settling and physicality checks are the same in all three.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
+import sim_common  # noqa: E402
 from sim_common import load_wave, write_wave_fixture  # noqa: E402,F401  (shared hardened loader + fixture writer)
 
 SUBCELLS = {
@@ -30,7 +40,15 @@ SUBCELLS = {
     "temp_core": "i(v.xdut.vstemp)",
 }
 TOTAL_VEC = "i(bvdd)"  # supply current = -i(BVDD)
-FORCE_VEC = "i(vrst)"  # por-iq only: current into the RESETn forcing source
+ITOT_KEY = "<itot>"  # `grade`'s stats key for the derived total current; no saved vector can be named so
+FORCE_VEC = "i(vrst)"  # the forced bench only: current into the RESETn forcing source
+POR_RAW_VEC = "v(xdut.por_raw)"  # comparator decision; descriptive in natural reset
+
+FORCED = "por-iq"              # historical bench: VRST holds RESETn low, i(VRST) is required
+NATURAL = "por-iq-natural"     # natural reset: no force source in the deck
+RELEASED = "iq-total"
+RESET_LOW_STATES = (FORCED, NATURAL)
+RESET_LOW_MAX_V = 0.05  # RESETn is asserted while its trailing-window maximum is below this
 
 
 def validate_wave(wave: dict) -> str | None:
@@ -71,14 +89,135 @@ def wstats(t, y, w):
     return {"mean": tmean(tt, yy), "min": min(yy), "max": max(yy), "n": len(tt), "max_gap_s": max(tt[i + 1] - tt[i] for i in range(len(tt) - 1))}
 
 
-def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dict:
-    """Grade one point's waveform.  Returns a dict with ``status`` and the evidence."""
+def is_node(name: str) -> bool:
+    return name.startswith("v(") or name == "v(vdd)"
+
+
+def first_later_excursion(wave, nodes, low, high):
+    for k in range(1, len(wave["time"])):
+        for name in nodes:
+            voltage = wave[name][k]
+            if not low <= voltage <= high:
+                return {"node": name, "time_s": wave["time"][k], "v": voltage}
+    return None
+
+
+def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float) -> dict:
+    """Check the DUT at the measured VDD. VSETN is the independently powered ramp setpoint."""
+    vdd = wave["v(vdd)"][0] if "v(vdd)" in wave else None
+    low, headroom = cfg["measurement"]["non_physical_branch"]["range_v"]
+    nodes = [name for name in wave if is_node(name) and name != "v(vsetn)"]
+    start_violations = None
+    if vdd is not None:
+        start_violations = {name: wave[name][0] for name in nodes if not low <= wave[name][0] <= vdd + headroom}
+    # Check later excursions against the same final-supply bounds used by grade().
+    return {
+        "first_later_excursion": first_later_excursion(wave, nodes, low, final_vdd + headroom),
+        "time_s": wave["time"][0],
+        "vdd_v": vdd,
+        "ramp_setpoint_v": wave["v(vsetn)"][0] if "v(vsetn)" in wave else None,
+        "initialized_nodes_v": {n: wave[n][0] for n in initial_nodes if n in wave},
+        "missing_nodes": sorted(set(initial_nodes).union(saved_nodes) - wave.keys()),
+        "outside_start_rails_v": start_violations,
+    }
+
+
+def onset(wave: dict, vf: float, cfg: dict, trailing_bad: list[str]) -> dict:
+    """Where a waveform's non-physical state is first visible, read from the saved node voltages.
+
+    The first stored sample of a transient is the engine's initial solution, taken before any
+    integration step.  For this campaign's ramp it is the network at VDD = 0 V, where an unpowered
+    passive circuit holds no current and no node outside the rails.  With the same node bounds as
+    ``grade``, this reports which saved ``v(...)`` vectors are outside them at that sample and, for
+    the vectors outside them in the trailing window (``trailing_bad``), whether each was ever inside
+    and, if so, the sample at which it left them for the last time.  ``first_sample_sha256`` covers
+    every saved node voltage at the first sample, so two settings can be compared on it.
+    Descriptive only: no status depends on it.
+    """
+    t = wave.get("time", [])
+    nodes = sorted(name for name in wave if is_node(name))
+    rng = cfg["measurement"]["non_physical_branch"]["range_v"]
+    lo, hi = rng[0], vf + rng[1]
+
+    def inside(name, k):
+        return lo <= wave[name][k] <= hi
+
+    first = [name for name in nodes if not inside(name, 0)]
+    worst = max(first, key=lambda name: abs(wave[name][0])) if first else None
+    never, exits = [], []
+    for name in trailing_bad:
+        k = next((k for k in range(len(t) - 1, -1, -1) if inside(name, k)), None)
+        if k is None:
+            never.append(name)
+        elif k + 1 < len(t):
+            exits.append({"node": name, "t_s": t[k + 1], "v": wave[name][k + 1]})
+    state = json.dumps([[name, wave[name][0]] for name in nodes], separators=(",", ":"))
+    return {
+        "first_sample_s": t[0],
+        "first_sample_out_of_bounds": first,
+        "first_sample_worst": {"node": worst, "v": wave[worst][0]} if worst else None,
+        "first_sample_supply_current_a": -wave[TOTAL_VEC][0],
+        "first_sample_sha256": hashlib.sha256(state.encode()).hexdigest(),
+        "trailing_out_of_bounds": list(trailing_bad),
+        "never_inside_bounds": never,
+        "first_exit": min(exits, key=lambda e: e["t_s"]) if exits else None,
+    }
+
+
+class WStat:
+    """Streaming twin of ``wstats``: the same values, bit for bit, from samples fed in time order in O(1) memory."""
+
+    __slots__ = ("n", "t0", "tp", "yp", "area", "comp", "mn", "mx", "gap")
+
+    def __init__(self):
+        self.n, self.t0, self.tp, self.yp, self.area, self.comp, self.mn, self.mx, self.gap = 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+
+    def _sum(self, x: float) -> None:
+        """One term of the builtin ``sum`` of floats: Neumaier-compensated from CPython 3.12, plain before."""
+        if sys.version_info < (3, 12):
+            self.area += x
+            return
+        r = self.area + x
+        if not math.isfinite(r):
+            self.area = r
+            self.comp = 0.0
+            return
+        self.comp += ((self.area - r) + x) if abs(self.area) >= abs(x) else ((x - r) + self.area)
+        self.area = r
+
+    def add(self, t: float, y: float) -> None:
+        if self.n == 0:
+            self.t0, self.mn, self.mx, self.gap = t, y, y, None
+        else:
+            self._sum((t - self.tp) * (y + self.yp) / 2)  # `tmean`'s own terms, summed in the same order
+            self.mn, self.mx = min(self.mn, y), max(self.mx, y)
+            d = t - self.tp
+            self.gap = d if self.gap is None else max(self.gap, d)
+        self.n, self.tp, self.yp = self.n + 1, t, y
+
+    def result(self) -> dict | None:
+        if self.n < 3:
+            return None
+        area = self.area + self.comp if (sys.version_info >= (3, 12) and self.comp and math.isfinite(self.comp)) else self.area
+        return {"mean": area / (self.tp - self.t0), "min": self.mn, "max": self.mx, "n": self.n, "max_gap_s": self.gap}
+
+
+def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict, *, stats=None) -> dict:
+    """Grade one point's waveform.  Returns a dict with ``status`` and the evidence.
+
+    ``stats``, when given, is ``stats(key, which)`` -> the ``wstats`` result of that vector over the
+    trailing (``"tw"``) or previous (``"pw"``) window; ``key`` is the vector's name, ``ITOT_KEY`` for
+    the negated total supply current.  ``grade_raw`` passes the statistics it accumulated over the whole
+    stream, so ``wave`` need only carry the first points and the last point.
+    """
     m = cfg["measurement"]
     bad_input = validate_wave(wave)
     if bad_input:
         return {"status": "nonconverged", "invalid_input": True, "reason": bad_input}
     t = wave.get("time", [])
-    need = [TOTAL_VEC, "v(vdd)", "v(resetn)", *SUBCELLS.values()] + ([FORCE_VEC] if state == "por-iq" else [])
+    # The force-current vector belongs to the forced bench alone; natural reset has no
+    # force source, so requiring it there would grade every natural point nonconverged.
+    need = [TOTAL_VEC, "v(vdd)", "v(resetn)", *SUBCELLS.values()] + ([FORCE_VEC] if state == FORCED else [])
     missing = [n for n in need if n not in wave]
     if len(t) < 10 or missing:
         return {"status": "nonconverged", "reason": f"waveform missing/short (samples={len(t)}, missing vectors={missing})"}
@@ -86,9 +225,12 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
         return {"status": "nonconverged", "reason": f"simulation ended at {t[-1]:.6g} s, before the trailing window end {m['trail_window_s'][1]} s"}
     tw, pw = m["trail_window_s"], m["prev_window_s"]
     itot = [-x for x in wave[TOTAL_VEC]]
-    sub = {k: wave[v] for k, v in SUBCELLS.items()}
+    sub = {k: (v, wave[v]) for k, v in SUBCELLS.items()}
     out: dict = {"status": None, "reasons": []}
-    s_t, s_p = wstats(t, itot, tw), wstats(t, itot, pw)
+    def ws(key, y, which):
+        return stats(key, which) if stats is not None else wstats(t, y, tw if which == "tw" else pw)
+
+    s_t, s_p = ws(ITOT_KEY, itot, "tw"), ws(ITOT_KEY, itot, "pw")
     if s_t is None or s_p is None:
         return {"status": "nonconverged", "reason": "too few samples in the settling windows"}
     mean_t = s_t["mean"]
@@ -99,29 +241,33 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
     out["trail_samples"] = s_t["n"]
     out["trail_max_gap_s"] = s_t["max_gap_s"]
     attrib = {}
-    for k, y in sub.items():
-        st = wstats(t, y, tw)
+    for k, (vec, y) in sub.items():
+        st = ws(vec, y, "tw")
         attrib[k] = st["mean"] if st else float("nan")
     out["subcell_a"] = attrib
     out["subcell_sum_a"] = sum(attrib.values())
     out["sum_minus_direct_rel"] = (out["subcell_sum_a"] - mean_t) / abs(mean_t) if mean_t else float("inf")
-    vdd = wstats(t, wave["v(vdd)"], tw)
-    rst = wstats(t, wave["v(resetn)"], tw)
+    vdd = ws("v(vdd)", wave["v(vdd)"], "tw")
+    rst = ws("v(resetn)", wave["v(resetn)"], "tw")
     out["vdd_trail_v"] = vdd["mean"]
     out["resetn_trail_v"] = rst["mean"]
     out["resetn_trail_max_v"] = rst["max"]
-    if state == "por-iq":
-        f = wstats(t, wave[FORCE_VEC], tw)
+    if state == FORCED:
+        f = ws(FORCE_VEC, wave[FORCE_VEC], "tw")
         out["contention_a"] = f["mean"]  # current the DUT pushes into the forcing source
         out["i_total_less_contention_a"] = mean_t - f["mean"]
+    if POR_RAW_VEC in wave:  # descriptive: the comparator's own decision over the window
+        out["por_raw_trail_max_v"] = ws(POR_RAW_VEC, wave[POR_RAW_VEC], "tw")["max"]
     # ---- physicality (non-physical-branch signature)
     lo, hi = m["non_physical_branch"]["range_v"][0], vf + m["non_physical_branch"]["range_v"][1]
     bad = []
+    bad_nodes = []
     for name, y in wave.items():
-        if name.startswith("v(") or name == "v(vdd)":
-            st = wstats(t, y, tw)
+        if is_node(name):
+            st = ws(name, y, "tw")
             if st and (st["min"] < lo or st["max"] > hi):
                 bad.append(f"{name} in [{st['min']:.4g}, {st['max']:.4g}] V outside [{lo:.2f}, {hi:.2f}]")
+                bad_nodes.append(name)
     if mean_t <= 0:
         bad.append(f"settled total supply current {mean_t:.4g} A <= 0")
     floor = m["non_physical_branch"]["min_subcell_current_a"]
@@ -129,6 +275,7 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
         if v < floor:
             bad.append(f"sub-cell {k} settled supply current {v:.4g} A < {floor:g}")
     out["nonphysical_reasons"] = bad
+    out["onset"] = onset(wave, vf, cfg, bad_nodes)
     # ---- settling / state checks
     s = m["settling"]
     un = []
@@ -138,13 +285,162 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
         un.append(f"trailing pk-pk {out['pk_pk_rel']:.3%} > {s['max_trailing_window_pk_pk']:.0%}")
     if abs(out["vdd_trail_v"] - vf) > s["vdd_tolerance_v"]:
         un.append(f"VDD {out['vdd_trail_v']:.4f} V not within {s['vdd_tolerance_v']} V of {vf}")
-    if state == "iq-total" and not out["resetn_trail_v"] > 0.8 * vf:
+    if state == RELEASED and not out["resetn_trail_v"] > 0.8 * vf:
         un.append(f"RESETn not released (trailing mean {out['resetn_trail_v']:.3f} V <= 0.8*VDD)")
-    if state == "por-iq" and out["resetn_trail_max_v"] > 0.05:
+    if state == FORCED and out["resetn_trail_max_v"] > RESET_LOW_MAX_V:
         un.append(f"RESETn not held low (max {out['resetn_trail_max_v']:.3f} V)")
+    if state == NATURAL and out["resetn_trail_max_v"] > RESET_LOW_MAX_V:
+        # A release inside the measurement window means VDD is not below this corner's
+        # rising threshold: the current is not an in-reset current, whatever its value.
+        un.append(f"RESETn not asserted in natural reset (trailing max {out['resetn_trail_max_v']:.3f} V > {RESET_LOW_MAX_V:g} V)")
     out["unsettled_reasons"] = un
     out["status"] = "non-physical-branch" if bad else ("unsettled" if un else "ok")
     return out
+
+
+RAW_HEAD = 10  # first points kept for `grade`: `grade` refuses a waveform under 10 samples, so the reduced one must too
+RAW_TRACE_ROWS = 8192  # most window points the reduced trace keeps; the window STATISTICS are exact over every point
+
+
+def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | None = None) -> dict:
+    """Memory-bounded twin of ``grade(load_wave(json), ...)`` for a rawfile klt refused to convert.
+
+    klt converts ``waveform.raw`` to JSON fully in memory and, over ``options.waveform_max_bytes``,
+    skips the conversion and leaves the rawfile in place (issue #679: 15 E12 points).  This grades
+    that rawfile by streaming it once: every sample is parsed and validated (finite values,
+    strictly increasing time) exactly as ``load_wave`` + ``validate_wave`` would; the first
+    ``RAW_HEAD`` points and the last point are kept and graded by ``grade`` itself, with the
+    statistics of both settling windows (trapezoid mean, extremes, count, widest gap, of every
+    saved vector) accumulated while streaming, bit-identical to ``wstats`` over all the window
+    samples; so every status-bearing number is the one the JSON would have given in memory bounded
+    by ``RAW_TRACE_ROWS`` whatever the sample distribution.  The reduced trace holds the head, at
+    most ``RAW_TRACE_ROWS`` evenly strided points from ``prev_window_s[0]`` on, and the last point
+    (every window point when there are fewer).  ``onset`` reads the whole timeline, so it
+    is tracked while streaming (a second pass over the trailing-out-of-bounds nodes only).
+    The result is ``grade``'s, plus ``graded_from``, ``raw_points``, ``raw_variables``,
+    ``raw_bytes`` and ``raw_sha256``; ``reduced``, when a dict is given, receives the reduced
+    waveform ``grade`` saw.
+    """
+    m = cfg["measurement"]
+    pw = m["prev_window_s"]
+    lo, hi = m["non_physical_branch"]["range_v"][0], vf + m["non_physical_branch"]["range_v"][1]
+    names, declared = sim_common.raw_header(path)
+    nv = len(names)
+    if len(set(names)) != nv:  # the JSON twin merges same-named columns and refuses the ragged result; so does this
+        counts: dict[str, int] = {}
+        for nm in names:
+            counts[nm] = counts.get(nm, 0) + 1
+        t_len = counts.get("time", 1) * declared
+        why = next((f"invalid input: column {nm} has {c * declared} samples, time has {t_len}" for nm, c in counts.items() if c * declared != t_len),
+                   "invalid input: duplicate vector names")
+        return {"status": "nonconverged", "invalid_input": True, "reason": why, "graded_from": "rawfile-stream", "raw_points": declared,
+                "raw_variables": nv, "raw_bytes": path.stat().st_size, "raw_sha256": None}
+    hasher = hashlib.sha256()
+    head: list[list[float]] = []
+    window: list[list[float]] = []
+    stride, seen = 1, 0
+    tw = m["trail_window_s"]
+    acc_tw = {name: WStat() for name in names[1:]}
+    acc_pw = {}
+    itot_i = names.index(TOTAL_VEC) if TOTAL_VEC in names else None
+    if itot_i is not None:
+        acc_tw[ITOT_KEY], acc_pw[ITOT_KEY] = WStat(), WStat()
+    first: list[float] | None = None
+    last: list[float] | None = None
+    prev_t = None
+    npts = 0
+    bad = None
+    try:
+        for n, vals in sim_common.iter_raw_batches(path, hasher=hasher):
+            for k in range(n):
+                row = vals[k * nv:(k + 1) * nv]
+                t = row[0]
+                if prev_t is not None and not t > prev_t:
+                    bad = f"invalid input: time not strictly increasing at index {npts} ({prev_t!r} -> {t!r})"
+                    break
+                prev_t = t
+                npts += 1
+                last = row
+                if first is None:
+                    first = row
+                if tw[0] <= t <= tw[1]:
+                    for i in range(1, nv):
+                        acc_tw[names[i]].add(t, row[i])
+                    if itot_i is not None:
+                        acc_tw[ITOT_KEY].add(t, -row[itot_i])
+                if itot_i is not None and pw[0] <= t <= pw[1]:
+                    acc_pw[ITOT_KEY].add(t, -row[itot_i])
+                if npts <= RAW_HEAD:
+                    head.append(row)
+                elif t >= pw[0]:
+                    if seen % stride == 0:
+                        window.append(row)
+                        if len(window) > RAW_TRACE_ROWS:
+                            window, stride = window[::2], stride * 2
+                    seen += 1
+            if bad:
+                break
+    except ValueError as e:
+        if not str(e).startswith("invalid input:"):
+            raise  # a malformed rawfile is unreadable, the class `load_wave` raises for too
+        bad = str(e)      # a non-finite sample: `validate_wave`'s own verdict, kept verbatim
+    if not bad and npts != declared:  # the JSON would have carried exactly the points the engine wrote
+        raise ValueError(f"malformed rawfile: {npts} points read, No. Points declares {declared}")
+    prov = {"graded_from": "rawfile-stream", "raw_points": declared, "raw_variables": nv, "raw_bytes": path.stat().st_size,
+            "raw_sha256": None if bad else hasher.hexdigest()}
+    if bad:
+        return {"status": "nonconverged", "invalid_input": True, "reason": bad, **prov}
+    # The last point is always kept: `grade` reads the end of the timeline from it ("simulation ended at ..."),
+    # and the JSON path would have carried it.
+    rows = head + window
+    if last is not None and (not rows or rows[-1] is not last):
+        rows.append(last)
+    wave = {name: [r[i] for r in rows] for i, name in enumerate(names)}
+    if reduced is not None:  # the caller may thin this into the record's trace evidence
+        reduced.update(wave)
+    g = grade(wave, state, vf, cfg, stats=lambda key, which: (acc_tw if which == "tw" else acc_pw)[key].result())
+    g.update(prov)
+    if str(g.get("reason", "")).startswith("waveform missing/short (samples="):  # quote the file's points, not the reduced waveform's
+        g["reason"] = re.sub(r"^waveform missing/short \(samples=\d+", f"waveform missing/short (samples={npts}", g["reason"])
+    if "onset" not in g:
+        return g
+
+    def inside(v: float) -> bool:
+        return lo <= v <= hi
+
+    nodes = sorted(name for name in names if is_node(name))  # `onset`'s own node order
+    first_nodes = dict(zip(nodes, (first[names.index(name)] for name in nodes)))
+    out_of_bounds = [name for name in nodes if not inside(first_nodes[name])]
+    worst = max(out_of_bounds, key=lambda name: abs(first_nodes[name])) if out_of_bounds else None
+    trailing = list(g["onset"]["trailing_out_of_bounds"])
+    last_in = {name: None for name in trailing}
+    after = {name: None for name in trailing}
+    if trailing:
+        sel = [(name, names.index(name)) for name in trailing]  # `onset` iterates `trailing_bad` in this order
+        idx = [i for _, i in sel]
+        for n, vals in sim_common.iter_raw_batches(path, columns=idx, batch_points=4096):
+            for k in range(n):
+                base = k * (len(idx) + 1)
+                t = vals[base]
+                for ci, (name, _) in enumerate(sel, 1):
+                    v = vals[base + ci]
+                    if inside(v):
+                        last_in[name] = (t, v)
+                        after[name] = None
+                    elif last_in[name] is not None and after[name] is None:
+                        after[name] = (t, v)
+    exits = [{"node": name, "t_s": after[name][0], "v": after[name][1]} for name in trailing if after[name] is not None]
+    g["onset"] = {
+        "first_sample_s": first[0],
+        "first_sample_out_of_bounds": out_of_bounds,
+        "first_sample_worst": {"node": worst, "v": first_nodes[worst]} if worst else None,
+        "first_sample_supply_current_a": -first[names.index(TOTAL_VEC)],
+        "first_sample_sha256": hashlib.sha256(json.dumps([[nm, first_nodes[nm]] for nm in nodes], separators=(",", ":")).encode()).hexdigest(),
+        "trailing_out_of_bounds": trailing,
+        "never_inside_bounds": [name for name in trailing if last_in[name] is None],
+        "first_exit": min(exits, key=lambda e: e["t_s"]) if exits else None,
+    }
+    return g
 
 
 # --------------------------------------------------------------------------
@@ -152,21 +448,28 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict) -> dic
 # --------------------------------------------------------------------------
 
 
-def synth(state: str, vf: float = 3.3, *, i0=20e-6, drift=0.0, ripple=0.0, released=True, neg=False, tstop=0.03, n=3001, ptat=1.4):
+def synth(state: str, vf: float = 3.3, *, i0=20e-6, drift=0.0, ripple=0.0, released=True, neg=False, tstop=0.03, n=3001, ptat=1.4, release_at=None):
+    """Synthetic one-state current.  ``release_at`` (fraction of tstop) makes RESETn rise
+    at that instant and stay high -- a natural-reset trace that releases INSIDE the
+    measurement window (``release_at=0.87`` is 26.1 ms of a 30 ms run) while the supply
+    current stays constant, so only the RESETn check can catch it."""
     t = [tstop * k / (n - 1) for k in range(n)]
 
     def cur(base):
         sgn = -1.0 if neg else 1.0
         return [sgn * base * (1 + drift * (x / tstop) + ripple * (1 if k % 2 else -1)) for k, x in enumerate(t)]
 
-    fr = {"bias_core": 0.1, "por_comparator": 0.2, "por_output_chain": 0.3, "temp_core": 0.4 if state == "iq-total" else 0.0}
+    fr = {"bias_core": 0.1, "por_comparator": 0.2, "por_output_chain": 0.3, "temp_core": 0.4 if state == RELEASED else 0.0}
     tot = sum(fr.values())
     w = {"time": t, "v(vdd)": [vf] * n, "v(ptat)": [ptat] * n, "v(ctat)": [0.6] * n}
-    w["v(resetn)"] = [(vf if (state == "iq-total" and released) else 0.0)] * n
+    if release_at is not None:
+        w["v(resetn)"] = [(vf if x >= release_at * tstop else 0.0) for x in t]
+    else:
+        w["v(resetn)"] = [(vf if (state == RELEASED and released) else 0.0)] * n
     w["i(bvdd)"] = [-x for x in cur(i0)]
     for k, v in SUBCELLS.items():
         w[v] = cur(i0 * fr[k] / tot)
-    if state == "por-iq":
+    if state == FORCED:
         w["i(vrst)"] = [0.0] * n
     return w
 
@@ -174,18 +477,30 @@ def synth(state: str, vf: float = 3.3, *, i0=20e-6, drift=0.0, ripple=0.0, relea
 def selftest_cases(cfg: dict):
     """(name, waveform, state, vf, expected_status)"""
     cases = [
-        ("settled_constant_por", synth("por-iq"), "por-iq", 3.3, "ok"),
-        ("settled_constant_total", synth("iq-total"), "iq-total", 3.3, "ok"),
-        ("drifting_total", synth("iq-total", drift=0.5), "iq-total", 3.3, "unsettled"),
-        ("drifting_por", synth("por-iq", drift=0.5), "por-iq", 3.3, "unsettled"),
-        ("ripple_5pct_total", synth("iq-total", ripple=0.05), "iq-total", 3.3, "unsettled"),
-        ("not_released_total", synth("iq-total", released=False), "iq-total", 3.3, "unsettled"),
-        ("negative_supply_current", synth("iq-total", neg=True), "iq-total", 3.3, "non-physical-branch"),
-        ("railed_ptat", synth("iq-total", ptat=5.0), "iq-total", 3.3, "non-physical-branch"),
+        ("settled_constant_por", synth(FORCED), FORCED, 3.3, "ok"),
+        ("settled_constant_total", synth(RELEASED), RELEASED, 3.3, "ok"),
+        ("drifting_total", synth(RELEASED, drift=0.5), RELEASED, 3.3, "unsettled"),
+        ("drifting_por", synth(FORCED, drift=0.5), FORCED, 3.3, "unsettled"),
+        ("ripple_5pct_total", synth(RELEASED, ripple=0.05), RELEASED, 3.3, "unsettled"),
+        ("not_released_total", synth(RELEASED, released=False), RELEASED, 3.3, "unsettled"),
+        ("negative_supply_current", synth(RELEASED, neg=True), RELEASED, 3.3, "non-physical-branch"),
+        ("railed_ptat", synth(RELEASED, ptat=5.0), RELEASED, 3.3, "non-physical-branch"),
+        # natural reset (issue #618): no force-current vector, RESETn low because VDD is low
+        ("settled_constant_por_natural", synth(NATURAL, 2.68), NATURAL, 2.68, "ok"),
+        ("released_in_window_por_natural", synth(NATURAL, 2.68, release_at=0.87), NATURAL, 2.68, "unsettled"),
+        ("released_before_window_por_natural", synth(NATURAL, 2.68, release_at=0.5), NATURAL, 2.68, "unsettled"),
+        ("drifting_por_natural", synth(NATURAL, 2.68, drift=0.5), NATURAL, 2.68, "unsettled"),
+        ("negative_supply_current_por_natural", synth(NATURAL, 2.68, neg=True), NATURAL, 2.68, "non-physical-branch"),
+        ("railed_ptat_por_natural", synth(NATURAL, 2.68, ptat=5.0), NATURAL, 2.68, "non-physical-branch"),
     ]
     short = synth("iq-total")
     cut = {k: v[:1500] for k, v in short.items()}
     cases.append(("ended_before_trailing_window", cut, "iq-total", 3.3, "nonconverged"))
+    # the force-current requirement is specific to the forced bench: it still fails there
+    noforce = {k: v for k, v in synth(FORCED).items() if k != FORCE_VEC}
+    cases.append(("forced_por_without_force_vector", noforce, FORCED, 3.3, "nonconverged"))
+    # and a natural-reset trace that still carries the force vector is graded on its RESETn
+    cases.append(("natural_with_force_vector_graded", {**synth(NATURAL, 2.68), FORCE_VEC: [0.0] * 3001}, NATURAL, 2.68, "ok"))
     return cases + invalid_cases()
 
 
@@ -270,7 +585,7 @@ def run_selftest(cfg: dict, fixture_dir: Path | None = None):
         rows.append({"case": name, "state": state, "expected": want, "got": g["status"], "ok": g["status"] == want,
                      "drift_rel": g.get("drift_rel"), "pk_pk_rel": g.get("pk_pk_rel"), "i_total_a": g.get("i_total_a"),
                      "sum_minus_direct_rel": g.get("sum_minus_direct_rel"), "reasons": g.get("unsettled_reasons", []) + g.get("nonphysical_reasons", []) + ([g["reason"]] if "reason" in g else [])})
-        if fixture_dir is not None and name in ("settled_constant_total", "drifting_total"):
+        if fixture_dir is not None and name in ("settled_constant_total", "drifting_total", "settled_constant_por_natural"):
             names = list(wave)
             doc = {"variables": [{"name": n} for n in names], "points": [[wave[n][i] for n in names] for i in range(0, len(wave["time"]), 10)]}
             write_wave_fixture(fixture_dir / f"{name}.wave.json", doc)
@@ -339,6 +654,21 @@ def main() -> int:
     gd = grade({k: [v[i] for i in keep] for k, v in wd.items()}, "iq-total", 3.3, cfg)
     if gd["status"] != "unsettled":
         fails.append("irregular_drift")
+    # natural reset (issue #618): the ok trace has no force vector and no contention field;
+    # the in-window release is caught by the RESETn check alone (its current is constant)
+    gn = grade(synth(NATURAL, 2.68), NATURAL, 2.68, cfg)
+    if FORCE_VEC in synth(NATURAL, 2.68) or "contention_a" in gn or gn["status"] != "ok":
+        fails.append("natural_reset_no_force_vector")
+        print(f"FAIL natural_reset_no_force_vector: status {gn['status']}")
+    gr = grade(synth(NATURAL, 2.68, release_at=0.87), NATURAL, 2.68, cfg)
+    why = gr.get("unsettled_reasons", [])
+    if gr["status"] != "unsettled" or len(why) != 1 or "not asserted in natural reset" not in why[0] or gr["drift_rel"] > 1e-12:
+        fails.append("natural_reset_release_detected_by_resetn_only")
+        print(f"FAIL natural_reset_release_detected_by_resetn_only: status {gr['status']} reasons {why}")
+    gf = grade({k: v for k, v in synth(FORCED).items() if k != FORCE_VEC}, FORCED, 3.3, cfg)
+    if gf["status"] != "nonconverged" or FORCE_VEC not in gf.get("reason", ""):
+        fails.append("forced_bench_requires_force_vector")
+        print(f"FAIL forced_bench_requires_force_vector: {gf}")
     for name, ok in selftest_load_wave_cases():
         print(f"{'PASS' if ok else 'FAIL'} {name}")
         if not ok:

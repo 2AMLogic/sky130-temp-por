@@ -12,6 +12,8 @@
     "vary": "mismatch",
     "variant": "real-bias-core",
     "rate_v_per_s": 100.0,
+    "tran_uic": true,
+    "tran_uic_note": "Issue #474: the MC transient runs with `uic`. The VDD stimulus starts at a physical 0 V (V(VDD) = min(peak, rate*t, ...)), so the all-zero start IS the physical initial state; without uic ngspice first solves a DC operating point at VDD=0, which aborted 13 of 420 cold (-40 C) draws of the #455 campaigns with `timestep_too_small; initial timepoint`. Replay evidence and the one-variable comparison (gmin, rshunt, itl, uic): sim/por-comparator-thresholds/replay-474/README.md. Stimulus, corners and grading are unchanged.",
     "process": ["tt", "ss"],
     "temperature_c": [-40, 27, 125],
     "request_sizing": "One klt sim request per (process, temperature) = 6 requests, N = 20 mismatch samples each, at the primary 100 V/s rate. Sizing arithmetic: the measured worst-corner cost of the real-bias-core 100 V/s grid is 142 s (corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json, per-corner runtime_s; the 15-corner request summed to 1924 s), so one request is 20 x 142 s = 2840 s of serial fleet wall clock, 21% under the fleet's 3600 s per-job ceiling; N = 24 would sit at 3408 s inside the same ceiling and N = 20 is the recorded choice with the larger headroom (the sigma resolution at N = 20 is 16.2%). Folding the three temperatures into one request would be 60 x 142 s = 8520 s -> batch_job_timeout, the exact failure sim/temp-core-accuracy-mc recorded for its first 3000-unit requests.",
@@ -75,6 +77,14 @@
       "schematic": "testbench/tb_por_comparator_thresholds_realbias.sch",
       "provenance": "post-layout extraction of por_comparator only (see ideal-bias-postlayout); bias_core is schematic-level",
       "dut_netlists": ["layout/por_comparator/pex/por_comparator.pex.sim.spice", "design/netlist/bias_core.spice"],
+      "baseline_variant": "real-bias-core"
+    },
+    "real-bias-core-biaspex": {
+      "description": "BIAS-CORE POST-LAYOUT (issue #487): same testbench, stimulus, corner grid and rates as real-bias-core; the schematic bias_core is replaced by the klt-extracted (lumped RC) netlist of layout/bias_core/bias_core.gds (the post-#473/#488 render). por_comparator stays the schematic export.",
+      "bias_treatment": "REAL bias_core, extracted layout, drives IBIAS, VREF and BIAS_OK, identical stimulus to real-bias-core. Only bias_core is extracted; never mixed with the por_comparator post-layout variants (one extraction per record).",
+      "schematic": "testbench/tb_por_comparator_thresholds_realbias.sch",
+      "provenance": "post-layout extraction of bias_core only (klt extract --parasitics --deck sky130, lumped RC), derived by layout/bias_core/pex/make_sim_netlist.py (net-alias collapse + 01v8->g5v0d10v5 MOS model rewrite; see that script and layout/bias_core/pex/README.md)",
+      "dut_netlists": ["por_comparator.spice", "layout/bias_core/pex/bias_core.pex.sim.spice"],
       "baseline_variant": "real-bias-core"
     }
   },

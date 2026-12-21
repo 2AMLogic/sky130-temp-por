@@ -1,0 +1,53 @@
+* Issue #454 diagnosis-454-4: zero-bias resistance of every sky130_fd_pr__res_xhigh_po
+* (W, L) pair instantiated by the schematic DUT, at the ss corner and 27 C, from the
+* PDK's own model. Each instance is driven by a 1 nA current source (largest drop 8.1 mV), so v(node)/1e-9
+* is the small-signal resistance, the voltage coefficient at ~1 at these drops.
+* The values printed here feed derive-variants.sh `idealr`.
+.lib ~/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+.temp 27
+XR_BIAS_RT   n_r0   0 0 sky130_fd_pr__res_xhigh_po W=2 L=350.0
+XR_BIAS_XR1  n_r1   0 0 sky130_fd_pr__res_xhigh_po W=2 L=350.0
+XR_BIAS_XR2  n_r2   0 0 sky130_fd_pr__res_xhigh_po W=2 L=4104.0
+XR_BIAS_XRZ  n_r3   0 0 sky130_fd_pr__res_xhigh_po W=2 L=1016.0
+XR_CMP_XRTOP n_r4   0 0 sky130_fd_pr__res_xhigh_po W=2 L=7897.44
+XR_CMP_XRBOT n_r5   0 0 sky130_fd_pr__res_xhigh_po W=2 L=6769.23
+XR_CMP_XRHYS n_r6   0 0 sky130_fd_pr__res_xhigh_po W=2 L=775.0
+XR_TEMP_XRZ  n_r7   0 0 sky130_fd_pr__res_xhigh_po W=2 L=1000
+XR_TEMP_XR1  n_r8   0 0 sky130_fd_pr__res_xhigh_po W=2 L=119.47
+XR_TEMP_XR2  n_r9   0 0 sky130_fd_pr__res_xhigh_po W=2 L=2652.6
+XR_TEMP_XR2TRIM n_r10 0 0 sky130_fd_pr__res_xhigh_po W=2 L=450.88
+XR_TEMP_XRISO n_r11 0 0 sky130_fd_pr__res_xhigh_po W=2 L=111.05
+I0  0 n_r0  1n
+I1  0 n_r1  1n
+I2  0 n_r2  1n
+I3  0 n_r3  1n
+I4  0 n_r4  1n
+I5  0 n_r5  1n
+I6  0 n_r6  1n
+I7  0 n_r7  1n
+I8  0 n_r8  1n
+I9  0 n_r9  1n
+I10 0 n_r10 1n
+I11 0 n_r11 1n
+.op
+.control
+run
+let r_bias_rt     = v(n_r0) / 1e-9
+let r_bias_xr1    = v(n_r1) / 1e-9
+let r_bias_xr2    = v(n_r2) / 1e-9
+let r_bias_xrz    = v(n_r3) / 1e-9
+let r_cmp_xrtop   = v(n_r4) / 1e-9
+let r_cmp_xrbot   = v(n_r5) / 1e-9
+let r_cmp_xrhys   = v(n_r6) / 1e-9
+let r_temp_xrz    = v(n_r7) / 1e-9
+let r_temp_xr1    = v(n_r8) / 1e-9
+let r_temp_xr2    = v(n_r9) / 1e-9
+let r_temp_xr2trim = v(n_r10) / 1e-9
+let r_temp_xriso  = v(n_r11) / 1e-9
+print r_bias_rt r_bias_xr1 r_bias_xr2 r_bias_xrz
+print r_cmp_xrtop r_cmp_xrbot r_cmp_xrhys
+print r_temp_xrz r_temp_xr1 r_temp_xr2 r_temp_xr2trim r_temp_xriso
+show sw_sky130_fd_pr__res_xhigh_po_rs sw_polycd sw_poly_head_res
+quit
+.endc
+.end

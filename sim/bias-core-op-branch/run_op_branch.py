@@ -91,7 +91,6 @@ BUILD_DIR = SIM_DIR / "build" / "bias-core-op-branch"
 TESTBENCH = SIM_DIR / "bias-core-smoke" / "testbench" / "tb_bias_core_smoke.sch"
 
 sys.path.insert(0, str(SIM_DIR / "bin"))
-import evidence_store  # noqa: E402
 import sim_common  # noqa: E402
 from sim_common import (  # noqa: E402
     add_common_args,
@@ -413,20 +412,8 @@ def deck_unit(point: Point, body: list[str], timeout: int) -> tuple[dict, dict[s
 
 
 def build_request(points: list[Point], body: list[str], pdk, backend: str, args) -> tuple[dict, dict[str, str]]:
-    units, files = [], {}
-    for point in points:
-        unit, unit_files = deck_unit(point, body, args.timeout)
-        units.append(unit)
-        files.update(unit_files)
-    request = sim_common.deck_request(
-        units,
-        backend,
-        timeout_s=args.timeout,
-        pdk_variant=pdk.variant,
-        capacity_wait_s=args.wait_for_capacity if backend == "batch" else 0,
-        max_workers=args.max_workers,
-    )
-    return request, files
+    return sim_common.deck_request_from_points(
+        points, lambda point, timeout: deck_unit(point, body, timeout), backend, pdk, args)
 
 
 MISSING_UNIT_NOTE = (
@@ -874,7 +861,13 @@ def render_record(r: dict) -> str:
     return "\n".join(L)
 
 
-def verdict_text(results: list[dict], checks: list[dict]) -> str:
+def verdict_text(results: list[dict]) -> str:
+    """The record's verdict, decided by the per-point physicality checks alone.
+
+    Branch movement is deliberately not stated here: it is the `solver_dependence`
+    check's finding. Physicality and solver dependence are independent -- a non-physical
+    solution can appear under both solvers at the same supply -- so this only refers the
+    reader to that check by name (issue #544)."""
     off = [p for p in results if p["branch"] == "off"]
     physical_off = [
         p
@@ -906,8 +899,11 @@ def verdict_text(results: list[dict], checks: list[dict]) -> str:
         "the wrong way) or parks at least one node outside the rails by more than "
         f"{RAIL_MARGIN_V:g} V, so none of them can be a state bias_core is able to "
         "occupy. They are false "
-        "convergences of the cold `.op`'s continuation path, and the branch reported "
-        "moves when only the numerics change (see `solver_dependence`). Cold `.op` is "
+        "convergences of the cold `.op`'s continuation path. That rests on physicality "
+        "alone, which is independent of the solver comparison: a non-physical solution "
+        "can appear under both solvers at the same supply voltage. Whether the off-branch "
+        "set depends on the solver, and at which supply points, is the "
+        "`solver_dependence` check's finding, not this verdict's. Cold `.op` is "
         "therefore not a sound branch-selection characterization for this cell; the "
         "transient-from-0 V startup testbench (`sim/bias-core-startup/`) is the method "
         "that can make a branch claim. Note the weaker `.op`-side mitigations are only "
@@ -985,38 +981,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
-    if not (args.dry_run or args.probe):
-        # Fail closed before anything is submitted: new evidence goes to the artifact
-        # store and there is no fallback that commits raw bytes (sim/README.md).
-        evidence_store.preflight_or_exit()
-    pin = cr.load_pin()
-    pdk = cr.resolve_pdk(pin)
-    if not pdk.matches_pin and not args.allow_pdk_mismatch:
-        raise cr.HarnessError(
-            cr.pdk_mismatch_message(pdk, pin)
-            + "\n  or re-run with --allow-pdk-mismatch (the record will say so)"
-        )
+    sim_common.preflight_evidence_store(args)
+    pdk = sim_common.resolve_pinned_pdk(args)
 
     points = build_points(args.quick)
     if args.probe:
         return run_probe(args, pdk, points)
 
-    git_info = cr.git_state()
-    now = datetime.now(timezone.utc)
-    record_id = f"{now:%Y%m%d}-{now:%H%M%S}-{git_info['sha']}"
-
-    records_dir = HERE / "records"
-    snapshots_dir = HERE / "netlist-snapshots"
-    # Raw per-point logs stage in git-ignored scratch and are stored in the fleet
-    # artifact store below; only the manifest and its summary are committed.
-    points_dir = evidence_store.stage_dir_for(SLUG, record_id)
-    art_manifest_path = evidence_store.manifest_path(SLUG, record_id)
-    record_md = records_dir / f"{record_id}.md"
-    record_json = records_dir / f"{record_id}.json"
-    snapshot = snapshots_dir / f"{record_id}.spice"
-    sim_common.refuse_existing(
-        (record_md, record_json, snapshot, points_dir, art_manifest_path)
-    )
+    record_id, git_info, now = sim_common.deck_record_id()
+    paths = sim_common.deck_evidence_paths(HERE, SLUG, record_id)
 
     run_dir = BUILD_DIR / record_id
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -1047,35 +1020,23 @@ def main(argv: list[str]) -> int:
         return 0
 
     submit_dir = run_dir / "batch"
-    outcome = sim_common.submit_prepared(
+    report, units = sim_common.submit_deck_list(
         submit_dir,
-        None,
         request,
+        files,
         f"{SLUG}: {len(points)} cold .op decks -> batch fleet",
         SLUG,
-        files=files,
     )
-    report = json.loads((submit_dir / "report.json").read_text() or "{}")
-    units = sim_common.deck_units(report)
-    if not units:
-        # No local-grid fallback, ever (host rules): a refusal is reported verbatim and
-        # the run ends without a record, so nothing claims evidence the fleet never made.
-        raise cr.HarnessError(
-            f"batch submit produced no usable deck report (klt exit {outcome['exit']}, "
-            f"report status {outcome['status']}); NOT falling back to a local grid.\n"
-            f"  klt stderr: {(submit_dir / 'klt.stderr').read_text().strip()[:1200]}\n"
-            f"  request:    {submit_dir / 'request.json'}"
-        )
 
     results: list[dict] = []
     stamp = datetime.now(timezone.utc)
-    points_dir.mkdir(parents=True, exist_ok=True)
+    paths.stage_dir.mkdir(parents=True, exist_ok=True)
     for i, point in enumerate(points, start=1):
         deck = files[f"units/{point.point_id}/deck.spice"]
         init = files[f"units/{point.point_id}/spiceinit"]
         res = result_from_unit(point, deck, report, units.get(point.point_id))
         evaluated = evaluate(res)
-        log_path = points_dir / f"{point.point_id}.log"
+        log_path = paths.stage_dir / f"{point.point_id}.log"
         header = [
             f"# point: {point.point_id}",
             f"# record: {record_id}",
@@ -1095,7 +1056,7 @@ def main(argv: list[str]) -> int:
         )
         # the stored object's name in the artifact manifest (entry names are staged-dir
         # relative), not a tracked path: the bytes live in the artifact store
-        evaluated["log"] = str(log_path.relative_to(points_dir))
+        evaluated["log"] = str(log_path.relative_to(paths.stage_dir))
         results.append(evaluated)
         print(
             f"[{i:>3}/{len(points)}] {point.point_id:<46} "
@@ -1103,45 +1064,29 @@ def main(argv: list[str]) -> int:
             f"vref={'n/a' if evaluated['vref'] is None else format(evaluated['vref'], '.6g')}"
         )
 
-    sim_common.snapshot_deck_request(submit_dir, points_dir, run_dir, REPO_ROOT)
-
-    # Store the staged bytes first: on failure nothing is written under
-    # sim/bias-core-op-branch/ or manifests/ and the bytes stay for a retry.
-    art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, points_dir)
+    art_manifest, art_summary = sim_common.store_deck_evidence(submit_dir, run_dir, REPO_ROOT, paths)
 
     checks = cross_checks(results)
     overall = all(p["pass"] for p in results) and all(
         c["pass"] for c in checks if not c.get("descriptive")
     )
 
-    snapshot.parent.mkdir(parents=True, exist_ok=True)
-    snapshot.write_text("\n".join(body) + "\n.end\n")
+    paths.snapshot.parent.mkdir(parents=True, exist_ok=True)
+    paths.snapshot.write_text("\n".join(body) + "\n.end\n")
 
-    pdk_block, tools_block, batch_block = sim_common.deck_list_record_blocks(
-        pdk,
-        pin,
-        report,
-        points=results,
-        capacity_wait_s=args.wait_for_capacity,
-        attempts=sim_common.attempt_messages(submit_dir, run_dir, REPO_ROOT),
-    )
+    pdk_block, tools_block, batch_block = sim_common.deck_record_blocks(
+        submit_dir, run_dir, REPO_ROOT, pdk, report,
+        points=results, capacity_wait_s=args.wait_for_capacity)
 
     record = {
-        "record_id": record_id,
-        "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "author": args.author or cr.default_author(),
-        "supersedes": args.supersedes,
-        "experiment": {
-            "slug": SLUG,
-            "title": TITLE,
-            "claim": CLAIM,
-            "provenance": "schematic",
-            "provenance_source": str(TESTBENCH.relative_to(REPO_ROOT)),
-            "statistical_convention": (
+        **sim_common.deck_record_head(
+            record_id, now, args, slug=SLUG, title=TITLE, claim=CLAIM,
+            provenance_source=TESTBENCH.relative_to(REPO_ROOT),
+            statistical_convention=(
                 "N/A (deterministic solves; the repeated-run control asserts that "
                 "determinism rather than assuming it)"
             ),
-        },
+        ),
         "pdk": pdk_block,
         "tools": tools_block,
         "backend": "batch",
@@ -1170,25 +1115,25 @@ def main(argv: list[str]) -> int:
         "points": results,
         "checks": checks,
         "overall_pass": overall,
-        "verdict": verdict_text(results, checks),
+        "verdict": verdict_text(results),
         "links": {
             "testbench": str(TESTBENCH.relative_to(REPO_ROOT)),
             "runner": str(Path(__file__).resolve().relative_to(REPO_ROOT)),
-            "netlist_snapshot": str(snapshot.relative_to(REPO_ROOT)),
+            "netlist_snapshot": str(paths.snapshot.relative_to(REPO_ROOT)),
             "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
             "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
-            "json": str(record_json.relative_to(REPO_ROOT)),
-            "record": str(record_md.relative_to(REPO_ROOT)),
+            "json": str(paths.record_json.relative_to(REPO_ROOT)),
+            "record": str(paths.record_md.relative_to(REPO_ROOT)),
         },
     }
 
-    records_dir.mkdir(parents=True, exist_ok=True)
-    record_json.write_text(json.dumps(record, indent=2, sort_keys=True, default=str) + "\n")
-    record_md.write_text(render_record(record))
+    paths.record_md.parent.mkdir(parents=True, exist_ok=True)
+    paths.record_json.write_text(json.dumps(record, indent=2, sort_keys=True, default=str) + "\n")
+    paths.record_md.write_text(render_record(record))
 
     print()
-    print(f"record  : {record_md.relative_to(REPO_ROOT)}")
-    print(f"json    : {record_json.relative_to(REPO_ROOT)}")
+    print(f"record  : {paths.record_md.relative_to(REPO_ROOT)}")
+    print(f"json    : {paths.record_json.relative_to(REPO_ROOT)}")
     print(f"logs    : stored; {art_manifest.relative_to(REPO_ROOT)}")
     print(f"verdict : {record['verdict']}")
     print(f"overall : {'PASS' if overall else 'FAIL'}")

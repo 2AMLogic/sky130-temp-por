@@ -43,7 +43,7 @@
             "direction_deg": 0
           },
           {
-            "name": "nb",
+            "name": "NB",
             "x_um": 83.42,
             "y_um": 22.21,
             "layer": {
@@ -76,7 +76,7 @@
             "direction_deg": 180
           },
           {
-            "name": "pg",
+            "name": "PG",
             "x_um": -4.0,
             "y_um": 14.085,
             "layer": {
@@ -87,7 +87,7 @@
             "direction_deg": 180
           },
           {
-            "name": "pb",
+            "name": "PB",
             "x_um": -4.0,
             "y_um": 18.085,
             "layer": {
@@ -98,7 +98,7 @@
             "direction_deg": 180
           },
           {
-            "name": "n2",
+            "name": "N2",
             "x_um": -4.0,
             "y_um": 12.085,
             "layer": {
@@ -109,7 +109,7 @@
             "direction_deg": 180
           },
           {
-            "name": "na",
+            "name": "NA",
             "x_um": -6.415,
             "y_um": 9.0,
             "layer": {
@@ -135,7 +135,7 @@
         "cell_name": "bias_core_xq1_xqr",
         "ports": [
           {
-            "name": "na",
+            "name": "NA",
             "x_um": 1.7,
             "y_um": 1.7,
             "layer": {
@@ -182,13 +182,7 @@
             "width_um": 0.17,
             "direction_deg": 180
           }
-        ],
-        "bbox_um": {
-          "x0": -5.0,
-          "y0": -1.2750000000000001,
-          "x1": 23.5,
-          "y1": 10.084999999999999
-        }
+        ]
       }
     },
     {
@@ -198,7 +192,7 @@
         "cell_name": "bias_core_startup",
         "ports": [
           {
-            "name": "pb",
+            "name": "PB",
             "x_um": -24.58,
             "y_um": 5.26,
             "layer": {
@@ -209,7 +203,7 @@
             "direction_deg": 90
           },
           {
-            "name": "pg",
+            "name": "PG",
             "x_um": -5.63,
             "y_um": 4.0,
             "layer": {
@@ -268,23 +262,25 @@
         "cell_name": "bias_core_settle_flag",
         "ports": [
           {
-            "name": "na",
-            "x_um": 20.58,
-            "y_um": 14.209999999999997,
+            "name": "NA",
+            "x_um": 45.58,
+            "y_um": 22.21,
             "layer": {
               "layer": 67,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 0.42000000000000004,
             "direction_deg": 270
           },
           {
             "name": "nbtop",
-            "x_um": 11.42,
-            "y_um": 14.209999999999997,
+            "x_um": 13.42,
+            "y_um": 22.21,
             "layer": {
               "layer": 67,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 0.42000000000000004,
             "direction_deg": 270
@@ -292,7 +288,7 @@
           {
             "name": "vdd",
             "x_um": -4.0,
-            "y_um": 26.585,
+            "y_um": 43.085,
             "layer": {
               "layer": 67,
               "datatype": 20
@@ -312,7 +308,7 @@
             "direction_deg": 180
           },
           {
-            "name": "pb",
+            "name": "PB",
             "x_um": -4.0,
             "y_um": 11.585,
             "layer": {
@@ -347,7 +343,7 @@
           {
             "name": "bias_ok",
             "x_um": -6.415,
-            "y_um": 19.5,
+            "y_um": 30.0,
             "layer": {
               "layer": 67,
               "datatype": 20
@@ -359,8 +355,8 @@
         "bbox_um": {
           "x0": -6.5,
           "y0": -6.0,
-          "x1": 40.99,
-          "y1": 26.67
+          "x1": 79.99,
+          "y1": 43.17
         }
       }
     },
@@ -376,91 +372,99 @@
             "y_um": 1.0,
             "layer": {
               "layer": 67,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 2.2,
             "direction_deg": 180
           },
           {
             "name": "ec",
-            "x_um": 372.365,
+            "x_um": 704.865,
             "y_um": 1.0,
             "layer": {
               "layer": 67,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 2.2,
             "direction_deg": 0
           },
           {
-            "name": "n2",
-            "x_um": 376.25500000000005,
+            "name": "N2",
+            "x_um": 708.7550000000001,
             "y_um": 1.0,
             "layer": {
               "layer": 67,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 2.2,
             "direction_deg": 180
           },
           {
-            "name": "pg",
-            "x_um": 1406.5900000000001,
+            "name": "PG",
+            "x_um": 1739.0900000000001,
             "y_um": 21.71,
             "layer": {
               "layer": 71,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 0.42000000000000004,
             "direction_deg": 90
           },
           {
             "name": "vref",
-            "x_um": 1420.535,
+            "x_um": 1753.035,
             "y_um": 1.0,
             "layer": {
               "layer": 67,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 2.2,
             "direction_deg": 180
           },
           {
             "name": "er",
-            "x_um": 5524.924999999999,
+            "x_um": 5857.424999999999,
             "y_um": 1.0,
             "layer": {
               "layer": 67,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 2.2,
             "direction_deg": 0
           },
           {
             "name": "vdd",
-            "x_um": 5528.37,
+            "x_um": 5860.87,
             "y_um": 3.5,
             "layer": {
               "layer": 70,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 7.0,
             "direction_deg": 180
           },
           {
             "name": "nokx",
-            "x_um": 5531.87,
+            "x_um": 5864.37,
             "y_um": 7.71,
             "layer": {
               "layer": 71,
-              "datatype": 20
+              "datatype": 20,
+              "name": null
             },
             "width_um": 0.42000000000000004,
             "direction_deg": 90
           },
           {
-            "name": "nb",
-            "x_um": 19.84,
+            "name": "NB",
+            "x_um": 352.34,
             "y_um": 1.0,
             "layer": {
               "layer": 67,
@@ -473,7 +477,7 @@
         "bbox_um": {
           "x0": -0.25,
           "y0": -0.3,
-          "x1": 5535.37,
+          "x1": 5867.87,
           "y1": 21.92
         }
       }
@@ -575,7 +579,7 @@
         "y": 100.0
       },
       "passives": {
-        "x": 0.0,
+        "x": -332.5,
         "y": -50.0
       },
       "stub_VDD": {
@@ -650,7 +654,7 @@
             ],
             [
               5445.0,
-              126.585
+              143.085
             ]
           ],
           "layer_role": "metal"
@@ -667,7 +671,7 @@
           "waypoints_um": [
             [
               5445.0,
-              126.585
+              143.085
             ],
             [
               5445.0,
@@ -865,18 +869,18 @@
       ]
     },
     {
-      "net": "n2",
+      "net": "N2",
       "layer_role": "metal4",
       "width_um": 0.4,
       "legs": [
         {
           "from_pin": {
             "block": "passives",
-            "port": "n2"
+            "port": "N2"
           },
           "to_pin": {
             "block": "mirror_amp",
-            "port": "n2"
+            "port": "N2"
           },
           "waypoints_um": [
             [
@@ -893,27 +897,27 @@
       "pins": [
         {
           "block": "passives",
-          "port": "n2"
+          "port": "N2"
         },
         {
           "block": "mirror_amp",
-          "port": "n2"
+          "port": "N2"
         }
       ]
     },
     {
-      "net": "nb",
+      "net": "NB",
       "layer_role": "metal4",
       "width_um": 0.4,
       "legs": [
         {
           "from_pin": {
             "block": "passives",
-            "port": "nb"
+            "port": "NB"
           },
           "to_pin": {
             "block": "mirror_amp",
-            "port": "nb"
+            "port": "NB"
           },
           "waypoints_um": [
             [
@@ -942,11 +946,11 @@
       "pins": [
         {
           "block": "passives",
-          "port": "nb"
+          "port": "NB"
         },
         {
           "block": "mirror_amp",
-          "port": "nb"
+          "port": "NB"
         }
       ]
     },
@@ -1082,18 +1086,18 @@
       ]
     },
     {
-      "net": "pg",
+      "net": "PG",
       "layer_role": "metal5",
       "width_um": 0.4,
       "legs": [
         {
           "from_pin": {
             "block": "startup",
-            "port": "pg"
+            "port": "PG"
           },
           "to_pin": {
             "block": "mirror_amp",
-            "port": "pg"
+            "port": "PG"
           },
           "waypoints_um": [
             [
@@ -1113,11 +1117,11 @@
         {
           "from_pin": {
             "block": "passives",
-            "port": "pg"
+            "port": "PG"
           },
           "to_pin": {
             "block": "mirror_amp",
-            "port": "pg"
+            "port": "PG"
           },
           "waypoints_um": [
             [
@@ -1146,15 +1150,15 @@
       "pins": [
         {
           "block": "startup",
-          "port": "pg"
+          "port": "PG"
         },
         {
           "block": "mirror_amp",
-          "port": "pg"
+          "port": "PG"
         },
         {
           "block": "passives",
-          "port": "pg"
+          "port": "PG"
         }
       ]
     },
@@ -1223,8 +1227,16 @@
           },
           "waypoints_um": [
             [
-              -12.0,
+              -340.0,
               -49.0
+            ],
+            [
+              -340.0,
+              -60.0
+            ],
+            [
+              -12.0,
+              -60.0
             ],
             [
               -12.0,
@@ -1252,7 +1264,7 @@
           "waypoints_um": [
             [
               5442.0,
-              114.36
+              122.36
             ],
             [
               5442.0,
@@ -1293,18 +1305,18 @@
       ]
     },
     {
-      "net": "na",
+      "net": "NA",
       "layer_role": "metal5",
       "width_um": 0.4,
       "legs": [
         {
           "from_pin": {
             "block": "xq1_xqr",
-            "port": "na"
+            "port": "NA"
           },
           "to_pin": {
             "block": "mirror_amp",
-            "port": "na"
+            "port": "NA"
           },
           "waypoints_um": [
             [
@@ -1324,15 +1336,15 @@
         {
           "from_pin": {
             "block": "settle_flag",
-            "port": "na"
+            "port": "NA"
           },
           "to_pin": {
             "block": "mirror_amp",
-            "port": "na"
+            "port": "NA"
           },
           "waypoints_um": [
             [
-              5470.58,
+              5495.58,
               120.0
             ],
             [
@@ -1357,31 +1369,31 @@
       "pins": [
         {
           "block": "xq1_xqr",
-          "port": "na"
+          "port": "NA"
         },
         {
           "block": "mirror_amp",
-          "port": "na"
+          "port": "NA"
         },
         {
           "block": "settle_flag",
-          "port": "na"
+          "port": "NA"
         }
       ]
     },
     {
-      "net": "pb",
+      "net": "PB",
       "layer_role": "metal6",
       "width_um": 1.6,
       "legs": [
         {
           "from_pin": {
             "block": "startup",
-            "port": "pb"
+            "port": "PB"
           },
           "to_pin": {
             "block": "mirror_amp",
-            "port": "pb"
+            "port": "PB"
           },
           "waypoints_um": [
             [
@@ -1401,11 +1413,11 @@
         {
           "from_pin": {
             "block": "settle_flag",
-            "port": "pb"
+            "port": "PB"
           },
           "to_pin": {
             "block": "mirror_amp",
-            "port": "pb"
+            "port": "PB"
           },
           "waypoints_um": [
             [
@@ -1426,15 +1438,15 @@
       "pins": [
         {
           "block": "startup",
-          "port": "pb"
+          "port": "PB"
         },
         {
           "block": "mirror_amp",
-          "port": "pb"
+          "port": "PB"
         },
         {
           "block": "settle_flag",
-          "port": "pb"
+          "port": "PB"
         }
       ]
     }

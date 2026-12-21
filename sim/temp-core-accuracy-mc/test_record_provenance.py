@@ -34,6 +34,8 @@ Run: python3 -I sim/temp-core-accuracy-mc/test_record_provenance.py
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import re
 import shutil
@@ -55,13 +57,14 @@ CLIENT_PDK = "open_pdks " + "f" * 40   # what the *client* resolved -- never the
 
 
 class _Pdk:
-    """The four attributes `render_pdk_tools_lines()` reads off corner-run's resolved PDK."""
+    """The attributes `render_pdk_tools_lines()` and `pdk_block()` read off corner-run's resolved PDK."""
 
     def __init__(self, matches_pin=True, installed_commit="a" * 40):
         self.variant = "sky130A"
         self.installed_commit = installed_commit
         self.matches_pin = matches_pin
         self.pin = PIN
+        self.root = Path("<host $PDK_ROOT>")
 
 
 def job_env(engine="47", runner_pdk=RUNNER_PDK, job="klt-sim-dead"):
@@ -564,6 +567,183 @@ class CompareAppendOnlyGuardTest(unittest.TestCase):
         exc, rid, _rec_dir, store_root = self._run_compare(collide)
         self.assertIsInstance(exc, SystemExit)
         self.assertIn(str(store_root / "manifests" / f"{ram.SLUG}-{rid}.manifest.json"), str(exc))
+
+
+class RefusedRunAndOfftrendRenderTest(unittest.TestCase):
+    """Fully refused runs write both twins and distinguish unavailable vs 0.00 degC (issue #583).
+
+    When every fleet request is refused, `cmd_record()` stages no files and passes an empty
+    `anal` dict to `render_md()`.  Previously `max()` raised `ValueError` on that empty
+    sequence, leaving only the `.json` twin on disk, and `(max_abs_offtrend_degC or 0.0)`
+    also folded all-`None` corners into a fabricated `0.00 degC`.
+    """
+
+    SHA = "ab" * 20
+    NOW = "20261116-120000"
+
+    def _patch(self, target, name, obj):
+        self.addCleanup(setattr, target, name, getattr(target, name))
+        setattr(target, name, obj)
+
+    def _minimal_rec(self, anal=None, not_run_terms=None):
+        """Minimal assembled `rec` dict and provenance for direct `render_md()` tests."""
+        rid = f"{self.NOW}-{self.SHA}"
+        ents = {t: not_run() for t in ["nominal", *ram.RUN_TERMS]}
+        prov = ram.observed_provenance(ents, PIN)
+        rec = {
+            "record_id": rid,
+            "links": {"artifact_manifest": None, "artifact_summary": None},
+            "git": {"sha": self.SHA, "branch": "main", "dirty": False},
+            "klt": "klayout-tools 0.9.2",
+            "backend": "batch",
+            "run_id": "run1",
+            "n_per_corner": 30,
+            "seed": 20261010,
+            "fleet": {},
+            "not_run_terms": list(not_run_terms) if not_run_terms is not None else [],
+            "partial_terms_missing_process_sections": {},
+            "summary_ptat": {},
+            "summary_ctat": {},
+            "rss_check": None,
+            "controls": {},
+            "transient_crosscheck": None,
+            "resumes": [],
+            "graded_at_git": {"sha": self.SHA, "branch": "main", "dirty": False},
+            "summary_ptat_without_branch_guard": {},
+            "branch_guard_suspects": {},
+            "timestamp": "2026-11-16T12:00:00Z",
+            "author": "test-author",
+            "supersedes": None,
+        }
+        return rec, anal if anal is not None else {}, prov
+
+    @staticmethod
+    def _corner(max_abs_offtrend, offtrend=()):
+        return {
+            "n_total": 1,
+            "n_valid": 0 if max_abs_offtrend is None else 1,
+            "invalid": [] if max_abs_offtrend is not None else [{"sample": 0, "reasons": ["guard"]}],
+            "nominal_invalid": [],
+            "offtrend": list(offtrend),
+            "max_abs_offtrend_degC": max_abs_offtrend,
+            "stats": {},
+            "max_dev_from_nominal_V": None,
+        }
+
+    def test_all_terms_refused_writes_both_records_with_not_run_and_unavailable_offtrend(self):
+        bench = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, bench, ignore_errors=True)
+        run = bench / "build" / "run1"
+        run.mkdir(parents=True)
+        (run / "run.json").write_text(json.dumps({
+            "git": {"sha": self.SHA, "branch": "main", "dirty": False},
+            "klt_client": "klayout-tools 0.9.2",
+            "klt_sim_backend_env": "batch",
+            "n": 30,
+            "seed": 20261010,
+        }))
+        sim = bench / "sim"
+        rec_dir = sim / ram.SLUG
+        rec_dir.mkdir(parents=True)
+        store_root = bench / "store"
+        rid = f"{self.NOW}-{self.SHA}"
+
+        self._patch(ram, "SIM_DIR", sim)
+        self._patch(ram, "BUILD", bench / "build")
+        self._patch(ram, "evidence_store", _StubStore(store_root))
+        self._patch(ram, "datetime", _FixedDatetime)
+        self._patch(ram.cr, "load_pin", lambda: PIN)
+        self._patch(ram.cr, "resolve_pdk", lambda _pin: _Pdk())
+        self._patch(ram.cr, "git_state", lambda: {"sha": self.SHA, "branch": "main", "dirty": False})
+
+        args = argparse.Namespace(run_id="run1", allow_dirty=False, supersedes=None)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ram.cmd_record(args)
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(buf.getvalue().strip(), rid)
+
+        json_path = rec_dir / "records" / f"{rid}.json"
+        md_path = rec_dir / "records" / f"{rid}.md"
+        self.assertTrue(json_path.is_file(), "JSON record twin was not written")
+        self.assertTrue(md_path.is_file(), "Markdown record twin was not written")
+
+        rec = json.loads(json_path.read_text())
+        md = md_path.read_text()
+
+        expected_not_run = [*ram.RUN_TERMS, "nominal"]
+        self.assertEqual(rec["record_id"], rid)
+        self.assertEqual(rec["not_run_terms"], expected_not_run)
+        self.assertEqual(rec["per_corner"], {})
+        self.assertIsNone(rec["links"]["artifact_manifest"])
+        self.assertIsNone(rec["links"]["artifact_summary"])
+
+        self.assertIn(f"# Record {rid}", md)
+        self.assertIn(f"- **Record ID**: {rid}", md)
+        self.assertIn(f"terms NOT-RUN (fleet refusal/timeout): {', '.join(expected_not_run)}.", md)
+        for term in ram.RUN_TERMS:
+            self.assertIn(f"| {term} | NOT-RUN | |", md)
+        self.assertIn("no per-sample values were produced", md)
+        self.assertIn("Largest |deviation| is unavailable", md)
+        self.assertNotIn("Largest |deviation| =", md)
+
+    def test_render_md_marks_offtrend_maximum_unavailable_when_all_corners_are_null(self):
+        """Corners with zero valid samples (`max_abs_offtrend_degC=None`) must not fold to 0.00 degC."""
+        anal = {"pnp": {("tt", 3.3): self._corner(None)}}
+        rec, anal, prov = self._minimal_rec(anal=anal)
+        md = ram.render_md(rec, anal, _Pdk(), prov)
+        self.assertIn("Largest |deviation| is unavailable", md)
+        self.assertNotIn("Largest |deviation| = 0.00 degC", md)
+
+    def test_render_md_prints_measured_zero_offtrend_maximum_numerically(self):
+        """A genuine measured `0.0` degC with empty exceedances renders numerically, not unavailable."""
+        anal = {"none": {("tt", 3.3): self._corner(0.0)}}
+        rec, anal, prov = self._minimal_rec(anal=anal)
+        md = ram.render_md(rec, anal, _Pdk(), prov)
+        self.assertIn(f"Largest |deviation| = 0.00 degC; samples above {ram.OFFTREND_SCAN_DEGC:g} degC: **none**.", md)
+        self.assertNotIn("Largest |deviation| is unavailable", md)
+
+    def test_render_md_prints_subthreshold_maximum_ignoring_null_corners(self):
+        """Below-threshold measurements render numerically even when the exceedance list is empty."""
+        anal = {
+            "none": {("tt", 3.3): self._corner(0.0)},
+            "pnp": {("tt", 3.3): self._corner(None), ("ss", 2.97): self._corner(0.42)},
+        }
+        rec, anal, prov = self._minimal_rec(anal=anal)
+        md = ram.render_md(rec, anal, _Pdk(), prov)
+        self.assertIn(f"Largest |deviation| = 0.42 degC; samples above {ram.OFFTREND_SCAN_DEGC:g} degC: **none**.", md)
+
+    def test_render_md_renders_an_all_excluded_corner_as_no_valid_sample(self):
+        """A corner whose nominal reference failed a guard has no statistic at all: `at None C` is not one."""
+        rec, anal, prov = self._minimal_rec(anal={"all": {("tt", 3.63): self._corner(None), ("ss", 2.97): self._corner(0.0)}})
+        for key, cs in anal["all"].items():
+            cs["stats"] = {("ptat", m, T): {"n": cs["n_valid"], "mean": 0.0, "sd": 0.1, "k3sd": 0.3, "max_abs": 0.1}
+                           for m in ("untrimmed", "trim1") for T in ram.TEMPS if cs["n_valid"]} if cs["n_valid"] else {}
+            cs["n_total"] = 30
+        md = ram.render_md(rec, anal, _Pdk(), prov)
+        self.assertIn("| tt | 3.63 | 0 / 30 | n/a (no valid sample) | n/a (no valid sample) |", md)
+        self.assertIn("| ss | 2.97 | 1 / 30 | 0.30 (at 125 C) | 0.30 (at 125 C) |", md)
+        self.assertNotIn("at None C", md)
+
+    def test_render_md_names_the_families_klt_left_null_and_what_it_says_of_resistors(self):
+        """The list of families klt does not curate is read off the report, not stated: resistor joined the curated set."""
+        rec, anal, prov = self._minimal_rec()
+        rec["fleet"] = {"nominal": {"jobs": {}, "missing_procs": [], "engine_version": "47", "monte_carlo": {}, "family_mismatch": [
+            {"family": "mosfet", "active": True}, {"family": "bipolar", "active": True},
+            {"family": "resistor", "active": True}, {"family": "capacitor", "active": None}]}}
+        md = ram.render_md(rec, anal, _Pdk(), prov)
+        self.assertIn("Families reported `null` (capacitor) are not curated by klt; the resistor term is confirmed live by the `res` liveness row above (klt reports its family active=True).", md)
+        self.assertNotIn("(resistor, capacitor)", md)
+
+    def test_render_md_prints_above_threshold_maximum_and_lists_exceedances(self):
+        anal = {"pnp": {("tt", 3.3): self._corner(2.75, offtrend=[(3, -2.75)])}}
+        rec, anal, prov = self._minimal_rec(anal=anal)
+        md = ram.render_md(rec, anal, _Pdk(), prov)
+        self.assertIn(
+            f"Largest |deviation| = 2.75 degC; samples above {ram.OFFTREND_SCAN_DEGC:g} degC: pnp tt_3.30V #3 (-2.75).",
+            md,
+        )
 
 
 if __name__ == "__main__":

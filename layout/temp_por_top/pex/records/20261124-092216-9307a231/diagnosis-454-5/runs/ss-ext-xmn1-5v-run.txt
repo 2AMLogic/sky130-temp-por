@@ -1,0 +1,709 @@
+Warning: singular matrix:  check node xdut.ptat_trim__t0
+
+Note: Starting dynamic gmin stepping
+Note: Dynamic gmin stepping completed
+
+Note: No compatibility mode selected!
+
+
+Circuit: *lib /home/ubuntu/.ciel/sky130A/libs.tech/combined/sky130.lib.spice ss
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+Initial Transient Solution
+--------------------------
+
+Node                                   Voltage
+----                                   -------
+vsetn                                      3.3
+vdd                                          0
+xdut.nbg__t3                       1.17037e-86
+xdut.nbg__t0                       1.17037e-86
+xdut.vss__t93                     -3.32671e-96
+xdut.vss__t31                       1.6311e-96
+xdut.pb__t0                          4.162e-89
+xdut.nbg__t2                       1.17037e-86
+xdut.vss__t168                    -1.17368e-98
+xdut.vss__t32                      5.75461e-99
+xdut.pg__t1                       -4.38374e-90
+xdut.n2__t1                       -2.45343e-84
+xdut.vss__t94                      3.59503e-99
+xdut.vss__t34                     -2.28977e-99
+xdut.n1__t0                        1.24524e-81
+xdut.n1__t1                        1.24524e-81
+xdut.vss__t95                     -3.12277e-91
+xdut.vss__t38                      1.62086e-91
+xdut.n2__t3                       -2.45343e-84
+xdut.n1__t3                        1.24524e-81
+xdut.vss__t164                     6.07266e-94
+xdut.vss__t39                     -3.15204e-94
+xdut.nkg__t0                       2.62486e-89
+xdut.nkm__t0                       7.05905e-87
+xdut.vss__t97                      1.06048e-97
+xdut.vss__t40                     -6.88032e-99
+xdut.nokl__t0                      1.36686e-95
+xdut.nokl__t1                      1.36686e-95
+xdut.vss__t98                     5.55436e-104
+xdut.vss__t42                    -4.15299e-106
+xdut.noko__t2                     -1.15715e-86
+xdut.nokl__t3                      1.36686e-95
+xdut.vss__t144                     -3.3607e-95
+xdut.vss__t43                     -4.80383e-96
+xdut.noko__t0                     -1.15715e-86
+xdut.nkg__t1                       2.62486e-89
+xdut.vss__t99                      4.68218e-95
+xdut.vss__t44                     -7.27942e-96
+xdut.nokx__t5                     -2.17762e-87
+xdut.noko__t3                     -1.15715e-86
+xdut.vss__t145                     1.09835e-95
+xdut.vss__t41                     -6.22763e-96
+xdut.bias_ok|bias_ok__t0            7.2841e-79
+xdut.nokx__t1                     -2.17762e-87
+xdut.vss__t100                    -1.23601e-87
+xdut.vss__t50                      6.03554e-88
+xdut.bias_okb__t0                  1.39688e-87
+xdut.bias_ok|bias_ok__t1            7.2841e-79
+xdut.vss__t103                    -3.87263e-97
+xdut.vss__t51                       1.9345e-97
+xdut.nbg__t02                     -1.42592e-77
+xdut.bias_okb__t1                  1.39688e-87
+xdut.vss__t104                     1.26407e-87
+xdut.vss__t56                     -2.02797e-87
+xdut.ibias|ibias__t1               8.54224e-78
+xdut.nbg__t12                     -1.42592e-77
+xdut.vss__t105                     -1.2772e-87
+xdut.vss__t64                       1.1817e-87
+xdut.ibias|ibias__t8               8.54224e-78
+xdut.bias_ok|bias_ok__t3            7.2841e-79
+xdut.nbg__t32                     -1.42592e-77
+xdut.vss__t57                      -8.2134e-88
+xdut.ibias|ibias__t2               8.54224e-78
+xdut.bias_okb__t2                  1.39688e-87
+xdut.vss__t106                    -2.35199e-88
+xdut.vss__t67                      1.18096e-87
+xdut.tn__t0                        7.70706e-80
+xdut.nbg__t22                     -1.42592e-77
+xdut.vss__t107                    -3.91828e-90
+xdut.vss__t73                      1.03658e-89
+xdut.na__t32                      -4.77485e-80
+xdut.sns__t2                      -5.78106e-98
+xdut.tn__t2                        7.70706e-80
+xdut.vss__t45                      3.58959e-90
+xdut.cmpo__t4                     -4.33945e-80
+xdut.vref|vref__t2                 3.47682e-83
+xdut.tn__t1                        7.70706e-80
+xdut.vss__t46                       4.2197e-90
+xdut.cmpo__t3                     -4.33945e-80
+xdut.bias_okb__t5                  1.39688e-87
+xdut.vss__t141                     3.59088e-90
+xdut.vss__t47                     -5.62455e-90
+xdut.n1__t32                      -4.53035e-87
+xdut.cmpo__t2                     -4.33945e-80
+xdut.vss__t139                     1.14619e-96
+xdut.vss__t52                     -5.72558e-97
+xdut.por_raw__t2                   3.25321e-86
+xdut.n1__t4                       -4.53035e-87
+xdut.vss__t138                    -8.14072e-96
+xdut.vss__t53                      4.06654e-96
+xdut.vss__t169                    -1.54919e-96
+xdut.nkm__t2                       7.05905e-87
+xdut.nkm__t3                       7.05905e-87
+xdut.vss__t33                      7.53311e-97
+xdut.vss__t101                    3.94497e-100
+xdut.nkg__t2                       2.62486e-89
+xdut.pg__t4                       -4.38374e-90
+xdut.vss__t74                    -7.20407e-100
+xdut.ks4__t0                      -2.08302e-87
+xdut.ks4__t1                      -2.08302e-87
+xdut.nkg__t3                       2.62486e-89
+xdut.vss__t75                     -2.43484e-97
+xdut.ks3__t1                       5.17332e-87
+xdut.ks3__t0                       5.17332e-87
+xdut.ks4__t2                      -2.08302e-87
+xdut.vss__t76                      3.60484e-97
+xdut.ks2__t1                      -7.47065e-87
+xdut.ks2__t0                      -7.47065e-87
+xdut.ks3__t2                       5.17332e-87
+xdut.vss__t77                      -2.6969e-97
+xdut.ks1__t1                       5.73561e-87
+xdut.ks1__t0                       5.73561e-87
+xdut.ks2__t2                      -7.47065e-87
+xdut.vss__t78                     -2.10199e-97
+xdut.vdd__t70                     -8.61288e-96
+xdut.vdd__t69                                0
+xdut.ks1__t2                       5.73561e-87
+xdut.vss__t79                        6.969e-97
+xdut.vss__t102                    1.55493e-100
+xdut.n1__t02                      -4.53035e-87
+xdut.snsb__t0                     -1.07379e-97
+xdut.vss__t80                     3.62231e-102
+xdut.ibias|ibias__t3               8.54224e-78
+xdut.ibias|ibias__t4               8.54224e-78
+xdut.vss__t109                    -2.30691e-87
+xdut.vss__t82                      1.16136e-87
+xdut.pdn__t0                      1.54057e-107
+xdut.ibias|ibias__t5               8.54224e-78
+xdut.vss__t110                    4.20826e-121
+xdut.vss__t83                     2.20916e-117
+xdut.ndl__t0                       3.43141e-90
+xdut.ndl__t1                       3.43141e-90
+xdut.vss__t111                     -8.486e-100
+xdut.vss__t84                      4.0979e-100
+xdut.ndgn__t0                      3.33583e-78
+xdut.ndl__t2                       3.43141e-90
+xdut.vss__t112                    -6.75649e-88
+xdut.vss__t85                      4.09969e-88
+xdut.ndg__t4                      -6.66467e-79
+xdut.por_raw__t3                   3.25321e-86
+xdut.ndgn__t1                      3.33583e-78
+xdut.vss__t54                      3.49249e-88
+xdut.pgdg__t4                     -4.53282e-84
+xdut.ndg__t3                      -6.66467e-79
+xdut.vss__t136                     1.15156e-93
+xdut.vss__t58                     -5.62964e-94
+xdut.pgdgb__t0                    -1.03167e-87
+xdut.pgdg__t0                     -4.53282e-84
+xdut.vss__t113                       2.505e-97
+xdut.vss__t86                     -1.27272e-97
+xdut.tim__t6                        1.9995e-94
+xdut.pgdgb__t3                    -1.03167e-87
+xdut.vss__t129                   -4.26557e-104
+xdut.vss__t68                     2.12429e-104
+xdut.nd1__t0                      -6.38895e-95
+xdut.ndl__t3                       3.43141e-90
+xdut.vss__t114                    2.34835e-104
+xdut.vss__t87                      -6.262e-105
+xdut.trip__t2                     -4.46812e-94
+xdut.nd1__t3                      -6.38895e-95
+xdut.vss__t126                    9.64623e-104
+xdut.vss__t69                    -4.54191e-104
+xdut.nd1__t2                      -6.38895e-95
+xdut.resetn__t5                    8.94715e-18
+xdut.vss__t130                   -3.44661e-105
+xdut.vss__t70                    -8.22775e-105
+xdut.nnand__t0                     7.20471e-77
+xdut.pgdg__t5                     -4.53282e-84
+xdut.vss__t133                     -7.7244e-87
+xdut.vss__t59                      8.56114e-87
+xdut.rstb__t4                     -1.94398e-77
+xdut.trip__t3                     -4.46812e-94
+xdut.nnand__t1                     7.20471e-77
+xdut.vss__t60                      6.16126e-87
+xdut.resetn__t8                    8.94715e-18
+xdut.rstb__t5                     -1.94398e-77
+xdut.vss__t140                     1.53915e-26
+xdut.vss__t81                      1.43031e-27
+xdut.enb__t5                      4.93639e-141
+xdut.resetn__t7                    8.94715e-18
+xdut.vss__t137                    1.26116e-150
+xdut.vss__t55                     7.89052e-151
+xdut.ibias|ibias__t7               8.54224e-78
+xdut.resetn__t6                    8.94715e-18
+xdut.nbg__t4                       4.29027e-78
+xdut.vss__t61                      2.05745e-87
+xdut.vss__t118                    -3.36609e-87
+xdut.nbg__t03                      4.29027e-78
+xdut.ibias|ibias__t6               8.54224e-78
+xdut.vss__t88                      1.21846e-87
+xdut.nbg__t33                      4.29027e-78
+xdut.enb__t3                      4.93639e-141
+xdut.vss__t134                     4.63331e-88
+xdut.vss__t62                      6.67839e-88
+xdut.pb__t52                       6.27223e-82
+xdut.nbg__t23                      4.29027e-78
+xdut.vss__t119                     -1.8017e-91
+xdut.vss__t89                      9.03392e-92
+xdut.pcas__t5                      1.18563e-81
+xdut.nbg__t13                      4.29027e-78
+xdut.vss__t122                    -3.46725e-91
+xdut.vss__t90                      1.69569e-91
+xdut.nr__t0                        2.70546e-86
+xdut.nr__t2                        2.70546e-86
+xdut.vss__t132                    -7.74309e-96
+xdut.vss__t65                      3.78237e-96
+xdut.nd__t2                       -3.23922e-81
+xdut.nr__t1                        2.70546e-86
+xdut.vss__t131                     6.38401e-91
+xdut.vss__t66                      -4.6028e-91
+xdut.nd__t3                       -3.23922e-81
+xdut.enb__t4                      4.93639e-141
+xdut.vss__t135                     7.53397e-91
+xdut.vss__t63                     -4.57998e-91
+xdut.pg__t02                      -1.17756e-84
+xdut.nd__t0                       -3.23922e-81
+xdut.vss__t120                     2.54111e-93
+xdut.vss__t91                     -8.47029e-95
+xdut.nt__t5                       -4.86565e-86
+xdut.enb__t6                      4.93639e-141
+xdut.vss__t142                     1.22227e-95
+xdut.vss__t48                     -6.41717e-96
+xdut.n1__t33                      -3.46074e-87
+xdut.n1__t23                      -3.46074e-87
+xdut.vss__t167                     1.04643e-96
+xdut.vss__t35                     -1.43911e-96
+xdut.n2__t4                       -4.80456e-88
+xdut.n1__t13                      -3.46074e-87
+xdut.vss__t166                     3.21231e-96
+xdut.vss__t36                     -7.91655e-97
+xdut.pg__t8                       -1.17756e-84
+xdut.n2__t32                      -4.80456e-88
+xdut.vss__t165                    -2.10878e-93
+xdut.vss__t37                     -1.33791e-96
+xdut.n2__t22                      -4.80456e-88
+xdut.enb__t7                      4.93639e-141
+xdut.vss__t143                    -3.23685e-96
+xdut.vss__t49                     -2.62271e-97
+xdut.ptat__t2                    -1.90057e-102
+xdut.enb__t2                      4.93639e-141
+xdut.vss__t128                    3.28778e-111
+xdut.vss__t71                     8.42837e-113
+xdut.ctat__t1                      1.75875e-77
+xdut.enb__t1                      4.93639e-141
+xdut.vss__t127                    -5.03793e-87
+xdut.vss__t72                      1.91186e-87
+xdut.nbtop__t1                    -5.22204e-84
+xdut.pg__t2                       -4.38374e-90
+xdut.vdd__t1                       2.88267e-96
+xdut.vdd__t2                       6.41364e-92
+xdut.vref|vref__t1                 3.47682e-83
+xdut.pg__t7                       -4.38374e-90
+xdut.vdd__t95                     -6.89814e-96
+xdut.vdd__t90                     -8.62543e-92
+xdut.na__t3                       -4.32752e-82
+xdut.pg__t6                       -4.38374e-90
+xdut.vdd__t91                      8.50212e-95
+xdut.vdd__t86                      1.06275e-90
+xdut.nbg__t1                       1.17037e-86
+xdut.pg__t5                       -4.38374e-90
+xdut.vdd__t3                     -3.20051e-100
+xdut.vdd__t4                       3.32775e-95
+xdut.pg__t3                       -4.38374e-90
+xdut.pb__t1                          4.162e-89
+xdut.vdd__t82                    -1.03904e-102
+xdut.vdd__t78                     -1.77425e-98
+xdut.pb__t6                          4.162e-89
+xdut.pb__t7                          4.162e-89
+xdut.vdd__t83                    -1.11484e-102
+xdut.vdd__t79                      1.15916e-97
+xdut.ibias|ibias__t0               8.54224e-78
+xdut.pb__t2                          4.162e-89
+xdut.vdd__t5                      -2.33078e-91
+xdut.vdd__t6                       1.73519e-86
+xdut.nt__t2                       -2.82847e-87
+xdut.pb__t8                          4.162e-89
+xdut.vdd__t84                     8.10896e-101
+xdut.vdd__t81                     -7.68115e-96
+xdut.n1__t2                        1.24524e-81
+xdut.na__t1                       -4.32752e-82
+xdut.nt__t0                       -2.82847e-87
+xdut.vdd__t7                       2.94064e-90
+xdut.n2__t2                       -2.45343e-84
+xdut.nb__t1                       -5.22204e-84
+xdut.nt__t1                       -2.82847e-87
+xdut.vdd__t77                     -5.73699e-93
+xdut.nkm__t1                       7.05905e-87
+xdut.pb__t3                          4.162e-89
+xdut.vdd__t8                     -3.55887e-100
+xdut.vdd__t9                       1.57624e-95
+xdut.tok__t2                      -2.96112e-90
+xdut.pb__t5                          4.162e-89
+xdut.vdd__t76                     6.21438e-102
+xdut.vdd__t73                     -4.26057e-98
+xdut.nokl__t2                      1.36686e-95
+xdut.nbtop__t2                    -5.22204e-84
+xdut.tok__t0                      -2.96112e-90
+xdut.vdd__t10                       2.2452e-98
+xdut.tok__t1                      -2.96112e-90
+xdut.na__t2                       -4.32752e-82
+xdut.noko__t1                     -1.15715e-86
+xdut.vdd__t68                     -2.02965e-95
+xdut.nokx__t2                     -2.17762e-87
+xdut.pb__t4                          4.162e-89
+xdut.vdd__t11                     -1.44989e-98
+xdut.vdd__t12                     -4.35991e-95
+xdut.vdd__t85                     -2.74268e-99
+xdut.bias_ok|bias_ok__t5            7.2841e-79
+xdut.nokx__t4                     -2.17762e-87
+xdut.vdd__t80                     -5.04849e-95
+xdut.bias_ok|bias_ok__t4            7.2841e-79
+xdut.nokx__t3                     -2.17762e-87
+xdut.vdd__t75                     -1.02597e-91
+xdut.vdd__t72                         1.25e-86
+xdut.bias_okb__t3                  1.39688e-87
+xdut.bias_ok|bias_ok__t2            7.2841e-79
+xdut.vdd__t13                     -1.05344e-99
+xdut.vdd__t14                      3.82599e-96
+xdut.pdn__t1                      1.54057e-107
+xdut.pdn__t2                      1.54057e-107
+xdut.vdd__t19                    -6.40389e-120
+xdut.vdd__t20                    -4.45299e-116
+xdut.ndl__t4                       3.43141e-90
+xdut.pdn__t6                      1.54057e-107
+xdut.vdd__t52                     -5.0435e-104
+xdut.vdd__t51                      8.96828e-99
+xdut.nts__t0                      -1.46609e-98
+xdut.pdn__t3                      1.54057e-107
+xdut.vdd__t21                     4.38431e-111
+xdut.vdd__t22                    -3.43698e-107
+xdut.vdda__t0                      4.20844e-85
+xdut.bias_okb__t4                  1.39688e-87
+xdut.vdd__t15                      3.31577e-97
+xdut.vdd__t16                      1.05536e-93
+xdut.na__t02                      -4.77485e-80
+xdut.na__t12                      -4.77485e-80
+xdut.vdda__t1                      4.20844e-85
+xdut.vdd__t17                     -1.26733e-88
+xdut.cmpo__t0                     -4.33945e-80
+xdut.na__t22                      -4.77485e-80
+xdut.vdda__t2                      4.20844e-85
+xdut.vdd__t53                     -1.13681e-88
+xdut.ndgp__t0                      1.74489e-84
+xdut.pdn__t4                      1.54057e-107
+xdut.vdd__t23                     -1.77542e-97
+xdut.vdd__t24                     -1.24699e-92
+xdut.n1__t12                      -4.53035e-87
+xdut.cmpo__t1                     -4.33945e-80
+xdut.vdd__t67                      3.11729e-99
+xdut.vdd__t63                     -1.13217e-95
+xdut.ndg__t1                      -6.66467e-79
+xdut.por_raw__t0                   3.25321e-86
+xdut.ndgp__t1                      1.74489e-84
+xdut.vdd__t25                     -1.76323e-87
+xdut.por_raw__t1                   3.25321e-86
+xdut.n1__t22                      -4.53035e-87
+xdut.vdd__t65                     -2.21397e-98
+xdut.vdd__t61                      8.04096e-95
+xdut.pgdg__t1                     -4.53282e-84
+xdut.ndg__t2                      -6.66467e-79
+xdut.vdd__t26                       7.2447e-97
+xdut.vdd__t27                     -1.16695e-92
+xdut.pgdgb__t2                    -1.03167e-87
+xdut.pgdg__t3                     -4.53282e-84
+xdut.vdd__t66                      1.09787e-99
+xdut.vdd__t62                     -2.44603e-96
+xdut.tim__t1                        1.9995e-94
+xdut.pgdgb__t1                    -1.03167e-87
+xdut.nts__t1                      -1.46609e-98
+xdut.vdd__t28                     4.23683e-103
+xdut.nd1__t1                      -6.38895e-95
+xdut.tim__t2                        1.9995e-94
+xdut.vdd__t45                     3.78958e-107
+xdut.vdd__t46                     -1.0396e-103
+xdut.trip__t0                     -4.46812e-94
+xdut.pdn__t5                      1.54057e-107
+xdut.vdd__t50                     6.73102e-107
+xdut.vdd__t48                    -1.01288e-102
+xdut.rstb__t3                     -1.94398e-77
+xdut.pgdg__t2                     -4.53282e-84
+xdut.vdd__t58                     -1.17492e-89
+xdut.vdd__t55                     -4.62915e-86
+xdut.rstb__t2                     -1.94398e-77
+xdut.trip__t1                     -4.46812e-94
+xdut.vdd__t57                      -1.1609e-89
+xdut.vdd__t54                      -4.5739e-86
+xdut.rstb__t1                     -1.94398e-77
+xdut.resetn__t2                    8.94715e-18
+xdut.vdd__t49                     -7.05249e-91
+xdut.vdd__t47                     -4.66948e-86
+xdut.resetn__t0                    8.94715e-18
+xdut.rstb__t0                     -1.94398e-77
+xdut.vdd__t29                      1.55048e-30
+xdut.vdd__t30                      2.11696e-26
+xdut.enb__t0                      4.93639e-141
+xdut.resetn__t4                    8.94715e-18
+xdut.vdd__t64                     5.63693e-149
+xdut.vdd__t60                    -9.69475e-149
+xdut.pg__t32                      -1.17756e-84
+xdut.resetn__t3                    8.94715e-18
+xdut.vdd__t59                     -6.92148e-97
+xdut.vdd__t56                     -3.85647e-93
+xdut.pb__t02                       6.27223e-82
+xdut.pb__t12                       6.27223e-82
+xdut.vdd__t32                      -3.7588e-96
+xdut.vdd__t33                        1.789e-90
+xdut.pcas__t0                      1.18563e-81
+xdut.pcas__t1                      1.18563e-81
+xdut.vdd__t34                      -6.6856e-96
+xdut.vdd__t35                      3.49905e-90
+xdut.nd__t1                       -3.23922e-81
+xdut.pb__t32                       6.27223e-82
+xdut.vdd__t42                       3.0355e-95
+xdut.vdd__t41                     -9.35879e-90
+xdut.nr__t3                        2.70546e-86
+xdut.pg__t42                      -1.17756e-84
+xdut.vdd__t74                     -1.45693e-99
+xdut.vdd__t71                      7.66378e-95
+xdut.pg__t22                      -1.17756e-84
+xdut.pb__t42                       6.27223e-82
+xdut.vdd__t44                      6.78225e-98
+xdut.vdd__t43                     -1.46722e-93
+xdut.nt__t02                      -4.86565e-86
+xdut.pb__t22                       6.27223e-82
+xdut.vdd__t36                      1.92613e-99
+xdut.vdd__t37                      -8.2071e-95
+xdut.n1__t03                      -3.46074e-87
+xdut.na__t03                       1.75875e-77
+xdut.nt__t12                      -4.86565e-86
+xdut.nt__t22                      -4.86565e-86
+xdut.n2__t12                      -4.80456e-88
+xdut.nb__t22                       9.77058e-78
+xdut.nt__t4                       -4.86565e-86
+xdut.nt__t3                       -4.86565e-86
+xdut.m1d__t1                       1.23614e-78
+xdut.pg__t52                      -1.17756e-84
+xdut.vdd__t92                     -1.22583e-91
+xdut.vdd__t87                     -4.38268e-90
+xdut.na__t13                       1.75875e-77
+xdut.pcas__t2                      1.18563e-81
+xdut.m1d__t0                       1.23614e-78
+xdut.vdd__t38                      1.63943e-86
+xdut.m2d__t1                      -2.32375e-73
+xdut.pg__t62                      -1.17756e-84
+xdut.vdd__t93                      2.26117e-86
+xdut.vdd__t88                     -1.15014e-85
+xdut.nb__t12                       9.77058e-78
+xdut.pcas__t3                      1.18563e-81
+xdut.m2d__t0                      -2.32375e-73
+xdut.vdd__t39                     -1.10596e-85
+xdut.m3d__t1                       1.95019e-93
+xdut.pg__t72                      -1.17756e-84
+xdut.vdd__t94                    -1.86439e-106
+xdut.vdd__t89                     9.09015e-106
+xdut.ptat__t1                    -1.90066e-102
+xdut.pcas__t4                      1.18563e-81
+xdut.m3d__t0                       1.95019e-93
+xdut.vdd__t40                     8.61665e-106
+xdut.resetn__t1                    8.94715e-18
+xdut.vdd__t31                                0
+xdut.vss__t117                    -1.77471e-26
+xdut.vss__t92                       1.0264e-27
+xdut.vss__t0                       1.25001e-94
+xdut.vss__t96                     -4.62899e-92
+xdut.na__t0                       -4.32752e-82
+xdut.vss__t1                      -9.98347e-96
+xdut.vss__t146                     3.69713e-93
+xdut.er__t1                        3.47681e-83
+xdut.vss__t2                       3.89527e-96
+xdut.vss__t147                     -3.2359e-94
+xdut.ec__t0                       -5.22203e-84
+xdut.vss__t3                        3.8712e-96
+xdut.vss__t148                    -3.21591e-94
+xdut.ec__t1                       -5.22203e-84
+xdut.vss__t4                       3.84718e-96
+xdut.vss__t149                    -3.19595e-94
+xdut.ec__t2                       -5.22203e-84
+xdut.vss__t5                        3.8232e-96
+xdut.vss__t150                    -3.17603e-94
+xdut.ec__t3                       -5.22203e-84
+xdut.vss__t6                       3.88483e-96
+xdut.vss__t151                    -3.22723e-94
+xdut.ec__t4                       -5.22203e-84
+xdut.vss__t7                        3.8607e-96
+xdut.vss__t152                    -3.20719e-94
+xdut.ec__t5                       -5.22203e-84
+xdut.vss__t8                       3.83661e-96
+xdut.vss__t162                    -3.18718e-94
+xdut.ec__t7                       -5.22203e-84
+xdut.vss__t9                       3.81256e-96
+xdut.vss__t153                     -3.1672e-94
+xdut.ec__t6                       -5.22203e-84
+xdut.vss__t10                     -1.11549e-90
+xdut.vss__t161                     9.62072e-88
+xdut.nc|ec__t7                     9.77057e-78
+xdut.vss__t11                      -1.1078e-90
+xdut.vss__t160                     9.55442e-88
+xdut.nc|ec__t6                     9.77057e-78
+xdut.vss__t12                     -1.10013e-90
+xdut.vss__t159                     9.48827e-88
+xdut.nc|ec__t5                     9.77057e-78
+xdut.vss__t13                     -1.09248e-90
+xdut.vss__t163                     9.42228e-88
+xdut.nc|ec__t8                     9.77057e-78
+xdut.vss__t14                     -1.45377e-90
+xdut.vss__t158                     1.69558e-87
+xdut.na__t33                       1.75875e-77
+xdut.vss__t15                     -1.11909e-90
+xdut.vss__t157                     9.65177e-88
+xdut.nc|ec__t4                     9.77057e-78
+xdut.vss__t16                     -1.11143e-90
+xdut.vss__t156                     9.58568e-88
+xdut.nc|ec__t3                     9.77057e-78
+xdut.vss__t17                     -1.10378e-90
+xdut.vss__t155                     9.51975e-88
+xdut.nc|ec__t2                     9.77057e-78
+xdut.vss__t18                     -1.09616e-90
+xdut.vss__t154                     9.45398e-88
+xdut.nc|ec__t1                     9.77057e-78
+xdut.nz__t1                       -2.45343e-84
+xdut.pg__t0                       -4.38374e-90
+xdut.vdd__t0                                 0
+xdut.nokx__t0                     -2.17762e-87
+xdut.vss__t115                               0
+xdut.ndg__t0                      -6.66467e-79
+xdut.vss__t116                               0
+xdut.tim__t0                        1.9995e-94
+xdut.vss__t125                               0
+xdut.tim__t5                        1.9995e-94
+xdut.vss__t124                               0
+xdut.tim__t4                        1.9995e-94
+xdut.vss__t123                               0
+xdut.tim__t3                        1.9995e-94
+xdut.nz__t12                      -4.80456e-88
+xdut.pg__t12                      -1.17756e-84
+xdut.nbtop__t0                    -5.22204e-84
+xdut.x$143.t1                     -5.22204e-84
+xdut.x$143.t2                     -5.22204e-84
+xdut.nb__t0                       -5.22204e-84
+xdut.vss__t19                                0
+xdut.nb__t2                       -5.22204e-84
+xdut.x$144.t1                     -5.22204e-84
+xdut.x$144.t2                     -5.22203e-84
+xdut.ec__t8                       -5.22203e-84
+xdut.vss__t20                                0
+xdut.n2__t0                       -2.45343e-84
+xdut.x$145.t1                     -2.45343e-84
+xdut.x$145.t2                     -2.45343e-84
+xdut.nz__t0                       -2.45343e-84
+xdut.vss__t21                                0
+xdut.vref|vref__t0                 3.47682e-83
+xdut.x$146.t1                      3.47682e-83
+xdut.x$146.t2                      3.47681e-83
+xdut.er__t0                        3.47681e-83
+xdut.vss__t22                                0
+xdut.snsb__t1                     -1.07195e-97
+xdut.x$147.t1                     -1.07187e-97
+xdut.x$147.t2                    -1.68011e-100
+xdut.vss__t108                   -1.60486e-100
+xdut.vss__t23                                0
+xdut.sns__t0                      -5.78121e-98
+xdut.x$148.t1                     -5.78125e-98
+xdut.x$148.t2                     -1.07289e-97
+xdut.snsb__t2                     -1.07289e-97
+xdut.vss__t24                                0
+xdut.sns__t1                      -5.78082e-98
+xdut.x$149.t1                     -5.78078e-98
+xdut.x$149.t2                    -8.50629e-101
+xdut.vdd__t18                    -8.46646e-101
+xdut.vss__t25                                0
+xdut.ptat__t0                    -1.90038e-102
+xdut.x$150.t1                    -1.90035e-102
+xdut.x$150.t2                    -2.76401e-103
+xdut.ptat_trim__t0               -2.76367e-103
+xdut.vss__t26                                0
+xdut.n2__t02                      -4.80456e-88
+xdut.x$151.t1                     -4.80456e-88
+xdut.x$151.t2                     -4.80456e-88
+xdut.nz__t02                      -4.80456e-88
+xdut.vss__t27                                0
+xdut.nb__t02                       9.77058e-78
+xdut.x$152.t1                      9.77058e-78
+xdut.x$152.t2                      9.77057e-78
+xdut.nc|ec__t0                     9.77057e-78
+xdut.vss__t28                                0
+xdut.vss__t121                    -1.9823e-106
+xdut.x$153.t1                    -2.31591e-106
+xdut.x$153.t2                    -2.76235e-103
+xdut.ptat_trim__t1               -2.76268e-103
+xdut.vss__t29                                0
+xdut.na__t23                       1.75875e-77
+xdut.x$154.t1                      1.75875e-77
+xdut.x$154.t2                      1.75875e-77
+xdut.ctat__t0                      1.75875e-77
+xdut.vss__t30                                0
+xdut.bias_ok|bias_ok                7.2841e-79
+vsubs                                        0
+xdut.bias_okb                      1.39688e-87
+xdut.cmpo                         -4.33945e-80
+ctat                               1.75875e-77
+xdut.enb                          4.93639e-141
+xdut.ibias|ibias                   8.54224e-78
+xdut.m1d                           1.23614e-78
+xdut.m2d                          -2.32375e-73
+xdut.m3d                           1.95019e-93
+xdut.n1                            1.24524e-81
+xdut.n1$1                         -4.53035e-87
+xdut.n1$2                         -3.46074e-87
+xdut.n2                           -2.45343e-84
+xdut.n2$1                         -4.80456e-88
+xdut.na                           -4.32752e-82
+xdut.na$1                         -4.77485e-80
+xdut.na$2                          1.75875e-77
+xdut.nb                           -5.22204e-84
+xdut.nb$1                          9.77058e-78
+xdut.nbg                           1.17037e-86
+xdut.nbg$1                        -1.42592e-77
+xdut.nbg$2                         4.29027e-78
+xdut.nc|ec                         9.77057e-78
+xdut.nd                           -3.23922e-81
+xdut.nd1                          -6.38895e-95
+xdut.ndg                          -6.66467e-79
+xdut.ndgn                          3.33583e-78
+xdut.ndgp                          1.74489e-84
+xdut.ndl                           3.43141e-90
+xdut.nnand                         7.20471e-77
+xdut.nr                            2.70546e-86
+xdut.nt                           -2.82847e-87
+xdut.nt$1                         -4.86565e-86
+xdut.nts                          -1.46609e-98
+xdut.nz                           -2.45343e-84
+xdut.nz$1                         -4.80456e-88
+xdut.pb                              4.162e-89
+xdut.pb$1                          6.27223e-82
+xdut.pcas                          1.18563e-81
+xdut.pdn                          1.54057e-107
+xdut.pg                           -4.38374e-90
+xdut.pg$1                         -1.17756e-84
+xdut.pgdg                         -4.53282e-84
+xdut.pgdgb                        -1.03167e-87
+xdut.por_raw                       3.25321e-86
+ptat                             -1.90057e-102
+xdut.ptat_trim                   -2.76318e-103
+resetn                             8.94715e-18
+xdut.rstb                         -1.94398e-77
+xdut.sns                          -5.78106e-98
+xdut.snsb                         -1.07299e-97
+xdut.tim                            1.9995e-94
+xdut.tn                            7.70706e-80
+xdut.trip                         -4.46812e-94
+xdut.vdda                          4.20844e-85
+xdut.vref|vref                     3.47682e-83
+xdut.ec                           -5.22203e-84
+xdut.er                            3.47681e-83
+xdut.ks1                           5.73561e-87
+xdut.ks2                          -7.47065e-87
+xdut.ks3                           5.17332e-87
+xdut.ks4                          -2.08302e-87
+xdut.nbtop                        -5.22204e-84
+xdut.nkg                           2.62486e-89
+xdut.nkm                           7.05905e-87
+xdut.nokl                          1.36686e-95
+xdut.noko                         -1.15715e-86
+xdut.nokx                         -2.17762e-87
+xdut.tok                          -2.96112e-90
+bvdd#branch                        9.18175e-30
+vset#branch                                  0
+
+ Reference value :  0.00000e+00 Reference value :  8.02400e-05 Reference value :  1.21490e-04 Reference value :  1.24615e-04 Reference value :  1.28736e-04 Reference value :  1.57440e-04 Reference value :  2.98529e-04 Reference value :  4.28457e-04 Reference value :  8.48457e-04 Reference value :  1.19846e-03 Reference value :  1.56846e-03 Reference value :  1.97846e-03 Reference value :  2.42846e-03 Reference value :  2.90846e-03 Reference value :  3.37846e-03 Reference value :  3.74846e-03 Reference value :  4.12846e-03 Reference value :  4.37846e-03 Reference value :  4.60846e-03 Reference value :  4.87846e-03 Reference value :  5.23846e-03 Reference value :  5.64846e-03 Reference value :  6.02846e-03 Reference value :  6.42846e-03 Reference value :  6.79846e-03 Reference value :  7.22846e-03 Reference value :  7.58846e-03 Reference value :  7.76846e-03 Reference value :  8.16846e-03 Reference value :  8.55846e-03 Reference value :  8.96846e-03 Reference value :  9.16846e-03 Reference value :  9.41846e-03 Reference value :  9.57846e-03 Reference value :  9.61846e-03 Reference value :  9.88846e-03 Reference value :  1.01385e-02 Reference value :  1.03585e-02 Reference value :  1.06585e-02 Reference value :  1.07385e-02 Reference value :  1.09585e-02 Reference value :  1.11185e-02 Reference value :  1.12785e-02 Reference value :  1.13285e-02 Reference value :  1.13885e-02 Reference value :  1.14285e-02 Reference value :  1.14685e-02 Reference value :  1.15185e-02 Reference value :  1.17485e-02 Reference value :  1.20985e-02 Reference value :  1.23685e-02 Reference value :  1.27585e-02 Reference value :  1.30885e-02 Reference value :  1.35185e-02 Reference value :  1.37085e-02 Reference value :  1.38685e-02 Reference value :  1.41285e-02 Reference value :  1.44485e-02 Reference value :  1.46485e-02 Reference value :  1.48985e-02 Reference value :  1.51085e-02 Reference value :  1.52985e-02 Reference value :  1.56085e-02 Reference value :  1.58585e-02 Reference value :  1.61485e-02 Reference value :  1.65085e-02 Reference value :  1.69885e-02 Reference value :  1.74085e-02 Reference value :  1.79085e-02 Reference value :  1.84085e-02 Reference value :  1.89085e-02 Reference value :  1.93485e-02 Reference value :  1.97985e-02 Reference value :  2.01785e-02 Reference value :  2.05485e-02 Reference value :  2.09285e-02 Reference value :  2.12285e-02 Reference value :  2.13485e-02 Reference value :  2.13985e-02 Reference value :  2.17285e-02 Reference value :  2.21885e-02 Reference value :  2.25085e-02 Reference value :  2.28785e-02 Reference value :  2.31685e-02 Reference value :  2.34685e-02 Reference value :  2.35885e-02 Reference value :  2.39685e-02 Reference value :  2.41385e-02 Reference value :  2.43385e-02 Reference value :  2.46085e-02 Reference value :  2.49185e-02 Reference value :  2.51285e-02 Reference value :  2.52785e-02 Reference value :  2.55285e-02 Reference value :  2.56985e-02 Reference value :  2.58885e-02 Reference value :  2.62085e-02 Reference value :  2.66585e-02 Reference value :  2.71385e-02 Reference value :  2.75485e-02 Reference value :  2.79985e-02 Reference value :  2.84485e-02 Reference value :  2.88985e-02 Reference value :  2.93585e-02 Reference value :  2.97485e-02
+No. of Data Rows : 3035
+
+  Measurements for Transient Analysis
+
+
+Error: measure  t_release_v_ih  when(WHEN) : out of interval
+ .meas tran t_release_v_ih when v(resetn)=2.64 rise=1 failed!
+
+
+Error: measure  vdd_at_release  find(AT) : out of interval
+ .meas tran vdd_at_release find v(vdd) when v(resetn)=2.64 rise=1 failed!
+
+
+vdd30               =  3.30000e+00
+ptat30              =  1.11822e-07
+ctat30              =  1.13637e-07
+r_end               =  8.64520e-08
+r_10m               =  8.64608e-08
+r_20m               =  8.64527e-08
+vmax                =  3.13986e-02 at=  1.02400e-05
+ngspice-47 done

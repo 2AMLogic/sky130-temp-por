@@ -244,6 +244,59 @@ replaced by the klt-extracted lumped-RC netlist (`layout/por_comparator/pex/`). 
 untouched. Delta table, extraction model, and the `klt pex` blocker (pin order, MOS flavour) are in
 [`layout/por_comparator/pex/README.md`](../../layout/por_comparator/pex/README.md). Run with `run --variant <name>-postlayout`
 
+### Bias-core post-layout variant (issue #487): `real-bias-core-biaspex`
+
+Same testbench, stimulus, comparator model, 5x3 grid and both rates (100 / 50 V/s) as `real-bias-core`; the schematic `bias_core` is
+swapped for the klt-extracted lumped-RC netlist of `layout/bias_core/` (the post-#473/#488 render) and **only `bias_core` is extracted**
+(`por_comparator` stays the schematic export; it is never mixed with the `-postlayout` extraction in one record). Extraction model,
+resistor handling and limits: [`layout/bias_core/pex/README.md`](../../layout/bias_core/pex/README.md). Run with
+`run --variant real-bias-core-biaspex --capacity-wait 600` (batch fleet; one local tt/27 C probe first).
+
+Records (new ids; no prior record or snapshot edited):
+
+- extracted: `records/20261124-031933-1df0a90f-real-bias-core-biaspex.md` (+ `.json`), 15/15 points clean at both rates, DUT include
+  `layout/bias_core/pex/bias_core.pex.sim.spice` (sha256 `97e60988...ab79`, see the record's netlist snapshots).
+- schematic baseline: `records/20261124-032201-1de4b460-real-bias-core.md` -- a **fresh** `real-bias-core` run on current main. The
+  2026-10-09 `real-bias-core` record predates the #455 `bias_core` schematic change (its netlist differs from today's
+  `design/netlist/bias_core.spice`), so it is not a like-for-like baseline for an extraction of the post-#455 layout.
+
+Delta (extracted minus schematic), reproduce with
+`python3 -I postlayout_delta.py records/20261124-032201-1de4b460-real-bias-core.json records/20261124-031933-1df0a90f-real-bias-core-biaspex.json`:
+
+Schematic record `20261124-032201-1de4b460-real-bias-core` vs post-layout record `20261124-031933-1df0a90f-real-bias-core-biaspex` (rate 100 V/s; delta = post-layout - schematic)
+
+| corner (process, T) | VPOR-up sch / pex (V) | dUP (mV) | VPOR-down sch / pex (V) | dDOWN (mV) | hyst sch / pex (mV) | dHYST (mV) | status sch / pex |
+|---|---|---|---|---|---|---|---|
+| tt_-40c | 2.7001 / 2.6999 | -0.2 | 2.5444 / 2.5443 | -0.1 | 155.8 / 155.6 | -0.1 | OK / OK |
+| tt_27c | 2.7130 / 2.7125 | -0.6 | 2.5570 / 2.5580 | +0.9 | 156.0 / 154.5 | -1.5 | OK / OK |
+| tt_125c | 2.7082 / 2.7093 | +1.0 | 2.5579 / 2.5610 | +3.0 | 150.3 / 148.3 | -2.0 | OK / OK |
+| ss_-40c | 2.7035 / 2.7030 | -0.4 | 2.5465 / 2.5470 | +0.4 | 156.9 / 156.1 | -0.9 | OK / OK |
+| ss_27c | 2.7162 / 2.7171 | +0.9 | 2.5598 / 2.5609 | +1.1 | 156.3 / 156.2 | -0.1 | OK / OK |
+| ss_125c | 2.7125 / 2.7131 | +0.6 | 2.5595 / 2.5610 | +1.5 | 153.0 / 152.2 | -0.9 | OK / OK |
+| ff_-40c | 2.6970 / 2.6970 | +0.0 | 2.5412 / 2.5412 | -0.0 | 155.8 / 155.8 | +0.0 | OK / OK |
+| ff_27c | 2.7096 / 2.7090 | -0.6 | 2.5541 / 2.5555 | +1.3 | 155.5 / 153.6 | -1.9 | OK / OK |
+| ff_125c | 2.7050 / 2.7052 | +0.2 | 2.5570 / 2.5590 | +2.0 | 148.1 / 146.3 | -1.8 | OK / OK |
+| sf_-40c | 2.6928 / 2.6930 | +0.3 | 2.5372 / 2.5390 | +1.8 | 155.6 / 154.1 | -1.5 | OK / OK |
+| sf_27c | 2.7060 / 2.7070 | +1.1 | 2.5520 / 2.5527 | +0.7 | 153.9 / 154.3 | +0.4 | OK / OK |
+| sf_125c | 2.7030 / 2.7037 | +0.7 | 2.5570 / 2.5581 | +1.2 | 146.1 / 145.6 | -0.5 | OK / OK |
+| fs_-40c | 2.7030 / 2.7030 | +0.0 | 2.5470 / 2.5472 | +0.3 | 156.1 / 155.8 | -0.3 | OK / OK |
+| fs_27c | 2.7150 / 2.7170 | +1.9 | 2.5596 / 2.5610 | +1.3 | 155.4 / 156.0 | +0.6 | OK / OK |
+| fs_125c | 2.7111 / 2.7130 | +1.9 | 2.5583 / 2.5592 | +0.9 | 152.8 / 153.8 | +1.0 | OK / OK |
+
+- VPOR-up delta over 15 comparable points: min -0.6 mV (tt_27c), max +1.9 mV (fs_27c)
+- VPOR-down delta over 15 comparable points: min -0.1 mV (tt_-40c), max +3.0 mV (tt_125c)
+- hysteresis delta over 15 comparable points: min -2.0 mV (tt_125c), max +1.0 mV (fs_125c)
+- max(VPOR-up): schematic 2.7162 V (ss_27c), post-layout 2.7171 V (ss_27c)
+- margin vs 2.97 V low rail: schematic +254 mV, post-layout +253 mV
+
+Reading: extracted `bias_core` parasitics move VPOR-up by -0.6..+1.9 mV, VPOR-down by -0.1..+3.0 mV and hysteresis by -2.0..+1.0 mV.
+The worst-case corners are tt_125c for VPOR-down (+3.0 mV) and hysteresis (-2.0 mV), and fs_27c / fs_125c for VPOR-up (+1.9 mV). The
+binding corner is unchanged (max VPOR-up at ss_27c: 2.7162 V -> 2.7171 V); margin to the 2.97 V low rail is +254 mV schematic vs +253 mV
+extracted. The sweep resolution is 2 mV of VDD per sample (1 mV at 50 V/s), so most deltas are at or near the measurement resolution.
+Every one of the 15 points at each rate converged and the BIAS_OK startup released (single-edge up and down); none was dropped.
+Not covered: lateral coupling, distributed RC (incl. the res_xhigh_po bodies), mismatch Monte Carlo, ll/hh skew, other rates, the
+fast supply ramp of the assembled block. Spec thresholds are not relaxed.
+
 ### Mismatch Monte Carlo supplement (issue #348): real-bias-core, tt/ss x -40/27/125 C, N = 20 per corner
 
 Record: `records/20261115-002854-ad5bbeda-real-bias-core-mismatch-mc.md` (+
@@ -285,6 +338,19 @@ Evidence only, as everywhere in this campaign: no threshold is proposed,
 sets, so no per-sample temperature-drift claim is made.
 (post-layout variants are never part of the default `run`).
 
+#### Transient startup of the MC records (issue #474)
+
+The two records `records/20261123-210152-13bbc7b2-real-bias-core-mismatch-mc.md` (paired, seed 20261114,
+tt/ss, 120/120 valid) and `records/20261123-210355-a21a8ca0-real-bias-core-mismatch-mc.md` (fresh, seed 20261201,
+tt/ss/ff/sf/fs, 300/300 valid) were run with **`.tran ... uic`** (`monte_carlo.tran_uic` in `experiment.json`: the
+all-zero initial state, no DC operating point at VDD=0). The records themselves do not carry this: the run data
+(`sim/.work/`) that rendered them is not retained, so they were not re-rendered, and the `.tran` args are recoverable
+only from `netlist-snapshots/*/request.json`. This is the controlled variable separating them from the #455 pair
+(`20261121-114636-63e27cba`, `20261121-115035-c591b93b`, default startup), and it is the cause the "NOT reproduced"
+delta of the paired record leaves unnamed. Records rendered from this commit on state the startup in a
+"Transient startup" line and in `monte_carlo.tran_uic`. Evidence and the one-variable comparison:
+`replay-474/README.md`.
+
 ### Fleet friction (reported, not worked around locally)
 
 25 batch launches were refused before a request ran: 22 by the shared
@@ -299,3 +365,125 @@ of those attempts is the concurrency-cap message. `request.batch.capacity_wait_s
 does not wait out the concurrency-cap refusal, and `--format json` leaves
 stdout empty on a launch failure. Both gaps are tracked at
 2AMLogic/klayout-tools#2917.
+
+### Re-qualifying a record under a new PDK pin: archived-deck replay (issue #678)
+
+`sim/pdk.json` was re-pinned for #188 (open_pdks `c6d73a35...` -> `f6eeac7...`).
+A record cited under the new pin has to be re-run, and the re-run is evidence
+only if ONE thing changed. The live tree cannot provide that for every record:
+`design/netlist/bias_core.spice` and the real-bias testbench changed on
+2026-11-21 (issue #455), so a deck regenerated from the live tree is a later
+circuit, not the one the October records measured. The replay therefore runs the
+predecessor's OWN committed decks:
+
+```sh
+# 1. re-submit one committed record's archived decks + requests to the fleet
+#    (netlist-snapshots/<record-id>/, read from the commit at HEAD; the live
+#    testbench and DUT exports are NOT netlisted). The request is the
+#    predecessor's, with batch.capacity_wait_s set to the host rule's wait.
+python3 run_thresholds_campaign.py run --replay-record <record-id> --run-id replay-<record-id>
+# 2. one successor record per predecessor, pointing at it
+python3 run_thresholds_campaign.py record --run-id replay-<record-id> \
+    --variant <variant> --supersedes <record-id>
+```
+
+What the successor record states, all computed from the two records and never
+asserted (`predecessor` in the `.json` twin, "Predecessor comparison" in the
+Markdown):
+
+- **Decks the fleet ran**: the archived deck's sha256 against the worker's own
+  netlist closure (`environment.remote.runner_netlist_closure`, accepted only
+  when `netlist_closure_verified_by` is `worker`). `environment.netlist_sha256`
+  is the submitting client's digest of what it staged, so it is recorded
+  separately (`netlist_sha256_client_reported`) and never certifies execution; a
+  job whose worker returned no closure is rendered `unverified`, not `yes`.
+- **Request equivalence**: which request fields differ; only
+  `batch.capacity_wait_s` (a queue wait, not a simulation input) may.
+- **What held**: the corner matrix and every measurement-definition text (which
+  carries the campaign's tolerances), and the same extractor and grading code.
+- **What changed**: the PDK and the tool versions (fleet ngspice, runner and
+  client klt) -- stated together, never "only the PDK".
+- **Fleet PDK provenance, both sides**: the successor's runners report their
+  open_pdks stamp (`pdk.fleet_pdk`, `pdk.fleet_matches_pin`, the shared
+  three-state verdict) and klt's `models_lib_comparison` of the library they
+  loaded; the predecessor's verdict is derived from the per-job reports it
+  committed under `corners/<record-id>/`, which for the October records name
+  no stamp at all.
+- **Per corner**: old / new / delta (mV) of VPOR-up, VPOR-down and hysteresis,
+  every status and half-rate-guard grade change, corners missing from the
+  successor, the binding corners and the low-rail margin old / new.
+- **Against the stated tolerance**: the campaign states one tolerance, the
+  10 mV half-rate guard. It is quoted as the reference scale of the cross-PDK
+  delta -- a flag for a follow-up where a corner's old-to-new delta exceeds it,
+  never a grade, since no ratified VPOR window exists.
+
+The mismatch-MC records have their own replay path and are refused here:
+`run --axis mc` + `record --against-record <id> --supersedes <id>`.
+
+#### Re-qualification under open_pdks `f6eeac7` (issue #678)
+
+The six October 2026 records were minted with the client on open_pdks
+`c6d73a35...` and a fleet (klt 0.5.0, ngspice-46) that named no PDK stamp in
+its reports, so their runner PDK was never verified. Each was replayed with
+the command pair above on 2026-12-20; every successor's two fleet jobs ran on
+the pinned `f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (`pdk.fleet_matches_pin:
+match`, runner `models_lib_comparison: match`, each worker-verified
+`runner_netlist_closure` equal to the archived deck's sha256), on klt 0.10.0 / ngspice-47.
+
+| predecessor (superseded) | successor | clean corners | margin vs 2.97 V old -> new | largest abs. delta up / down / hyst. (mV) | corners with every edge exactly equal (VPOR-up and VPOR-down, both rates, unrounded) | corners that moved (VPOR-down at the primary rate, mV) |
+|---|---|---|---|---|---|---|
+| `20261009-054322-10d3e9f-ideal-bias` | `20261220-040429-1384d7c0-ideal-bias` | 15/15 | +269 -> +269 | 0.00 / 0.00 / 0.00 | 15/15 | none |
+| `20261009-054331-79eebd4-real-bias-core` | `20261220-040528-63dfa644-real-bias-core` | 15/15 | +257 -> +257 | 0.00 / 0.25 / 0.25 | 7/15 | ss_27c +0.25, ff_-40c -0.25 |
+| `20261009-062844-09eb234-ideal-bias-passive-skew` | `20261220-032253-f9ebf9b1-ideal-bias-passive-skew` | 6/6 | +271 -> +271 | 0.00 / 0.00 / 0.00 | 6/6 | none |
+| `20261009-062845-bf30f6c-real-bias-core-passive-skew` | `20261220-040658-7385981f-real-bias-core-passive-skew` | 6/6 | +259 -> +259 | 0.00 / 0.11 / 0.11 | 3/6 | hh_-40c +0.11 |
+| `20261010-011227-e2e3fff-ideal-bias-postlayout` | `20261220-034656-7b2b7090-ideal-bias-postlayout` | 15/15 | +269 -> +269 | 0.00 / 0.00 / 0.00 | 14/15 | `sf_-40c` +2.3e-11 mV (100 V/s) |
+| `20261010-011229-e2e3fff-real-bias-core-postlayout` | `20261220-040738-55c8db71-real-bias-core-postlayout` | 15/15 | +257 -> +257 | 0.00 / 1.75 / 1.75 | 6/15 | ss_27c -1.75, sf_125c +0.25, fs_27c -0.03 |
+
+No corner changed status or half-rate-guard grade, and no corner's
+old-to-new delta approaches the campaign's one stated tolerance (the 10 mV
+half-rate guard): the largest is 1.75 mV of VPOR-down at ss/27 C on the
+post-layout real-bias record. VPOR-up is unchanged to within 3.2e-9 V at
+100 V/s (the primary rate) and within 1.88e-7 V at 50 V/s (the half-rate
+guard; the largest is real-bias-core `tt_-40c`, 2.695486172867621 V ->
+2.6954859849224957 V). The three ideal-bias records reproduce their
+predecessors at every extracted edge except one VPOR-down edge, post-layout
+`sf_-40c` at 100 V/s (2.3e-14 V). What moves beyond that is VPOR-down, and
+only on the real-`bias_core` variants, whose VREF and BIAS_OK path shows floating-point-level differences
+(end-of-sweep `v(vref)` within 5e-11 to 2.6e-8 V) between ngspice-46 /
+`c6d73a35` and ngspice-47 / `f6eeac7`. Three binding-corner labels moved,
+each where two corners sat within 0.3 mV of each other: real-bias-core
+hysteresis max 156.34 mV at ss/27 C -> 156.09 mV at fs/-40 C; post-layout
+real-bias-core hysteresis max 157.01 mV at fs/-40 C -> 157.66 mV at ss/27 C,
+and VPOR-down max 2.5570 V at ss/27 C -> 2.5553 V at fs/27 C. Every binding
+value stays within 1.75 mV of its predecessor's. The pin is not the only
+thing that moved -- engine, runner klt and transport moved with it -- so the
+deltas are successor versus predecessor as run, not a PDK-only isolation; the
+model library file the two clients resolved is byte-identical (`sky130.lib.spice` sha256 `48de7c67...`
+in every klt report, October and December). The three `real-bias-core`
+replays hold the bias_core revision BEFORE the #455 OK-detector changes,
+which is what their predecessors measured; the November 24 record
+`20261124-032201-1de4b460-real-bias-core` is NOT a successor of
+`20261009-054331-79eebd4-real-bias-core`: its deck carries the #455 bias_core
+(XRT L 17.5 -> 350 um, resized XMOKA/B, XMOL1/2, XMOK2, XMOK2P, and a new
+XMOKH), so it is a later circuit. Six batch launches were refused for fleet
+capacity (`batch_no_capacity`, 224 vCPU budget saturated) before they ran;
+each was re-submitted unchanged with `run --retry-failed` and is counted in
+its successor's "refused earlier attempts" column. Nothing ran locally.
+
+The seven mismatch-MC records cited under the new pin
+(`20261115-002854-ad5bbeda`, `20261117-042350-6b30b777`,
+`20261121-021436-42491e20`, `20261121-114636-63e27cba`,
+`20261121-115035-c591b93b`, `20261123-210152-13bbc7b2`,
+`20261123-210355-a21a8ca0`, all `-real-bias-core-mismatch-mc`) were not
+re-run: their per-job klt reports were restored from the artifact store
+(`klt artifact get <manifest> --all --prefix sim/.work/.stage/por-comparator-thresholds/<record-id>/mc_`)
+and checked against the committed manifests. All 60 reports re-hash to their
+manifest entry; every one names the pin as its executed open_pdks stamp
+(`stamp_scope: executed`, `models_lib_comparison: match`), every job id equals
+the one the record lists, and the aggregate recomputed with the shared
+`fleet_pdk_fields()` equals each record's `pdk.fleet_*` block (6/6 jobs per
+record, 15/15 for `c591b93b` and `a21a8ca0`). Those records stand as written.
+For the #683 reconciliation: the two November 24 records
+(`20261124-032201-1de4b460-real-bias-core`,
+`20261124-031933-1df0a90f-real-bias-core-biaspex`) carry no `fleet_*` fields,
+but their stored per-job reports likewise name the pin on both jobs each.

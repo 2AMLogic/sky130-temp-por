@@ -62,10 +62,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import shutil
+import statistics
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -75,22 +77,14 @@ DECK = HERE / "testbench" / "tb_pnp_mismatch.spice"
 BUILD_DIR = SIM_DIR / "build" / "pnp-mismatch"
 
 sys.path.insert(0, str(SIM_DIR / "bin"))
-import evidence_store  # noqa: E402
 import sim_common  # noqa: E402
 from sim_common import (  # noqa: E402
-    MismatchPoint,
     add_common_args,
-    build_mismatch_points,
     deck_list_batch_clause,
     load_corner_run,
-    mean,
-    mv,
-    parse_samples,
     render_log,
     render_pdk_tools_repo_state,
     render_record_id_experiment,
-    seed_stability_checks,
-    stdev,
 )
 
 cr = load_corner_run()
@@ -155,19 +149,62 @@ PROCESS_MC_ABS_MIN_SIGMA_V = 1e-6  # absolute VEB sigma must be clearly nonzero 
 CONTROL_ZERO_TOL_V = 1e-9  # floating-point-noise floor for the both-switches-off control
 
 
-Point = MismatchPoint  # shared 7-field shape
+@dataclass(frozen=True)
+class Point:
+    """One ngspice invocation: a (section, temperature, seed, N) tuple."""
+
+    corner_id: str
+    section: str
+    temp_c: float
+    seed: int
+    samples: int
+    role: str  # "mismatch" | "control" | "seed-check"
+    purpose: str
 
 
 def build_points(samples: int) -> list[Point]:
-    points = build_mismatch_points(
-        samples,
-        mm_section=MM_SECTION,
-        off_section=OFF_SECTION,
-        temps_c=TEMPS_C,
-        seed_a=SEED_A,
-        seed_b=SEED_B,
-        n_control=N_CONTROL,
-        corner_suffix="nosupply",
+    control_n = min(N_CONTROL, samples)
+    points = [
+        Point(
+            corner_id=f"{MM_SECTION}_{t:g}c_nosupply",
+            section=MM_SECTION,
+            temp_c=t,
+            seed=SEED_A,
+            samples=samples,
+            role="mismatch",
+            purpose="local-mismatch distribution at the nominal process point",
+        )
+        for t in TEMPS_C
+    ]
+    points.append(
+        Point(
+            corner_id=f"{OFF_SECTION}_27c_nosupply_mm-off",
+            section=OFF_SECTION,
+            temp_c=27.0,
+            seed=SEED_A,
+            samples=control_n,
+            role="control",
+            purpose=(
+                "control: identical deck on the plain `tt` section (MC_MM_SWITCH=0); "
+                "every sigma must come back exactly 0, which is what proves the spread "
+                "above is the mismatch switch and not solver noise"
+            ),
+        )
+    )
+    points.append(
+        Point(
+            corner_id=f"{MM_SECTION}_27c_nosupply_seed-b",
+            section=MM_SECTION,
+            temp_c=27.0,
+            seed=SEED_B,
+            samples=samples,
+            role="seed-check",
+            purpose=(
+                "seed-stability: same point, different setseed -- the samples must "
+                "change while sigma must not, i.e. the reported spread is a property of "
+                "the model, not of one lucky draw"
+            ),
+        )
     )
     # Extra point beyond the precedent script: MC_PR_SWITCH=1 (global process
     # Monte Carlo), issue #17's acceptance-criteria edge case. Sample count
@@ -294,22 +331,7 @@ def deck_unit(point: Point, timeout: int) -> tuple[dict, dict[str, str]]:
 
 
 def build_request(points: list[Point], pdk, backend: str, args) -> tuple[dict, dict[str, str]]:
-    units, files = [], {}
-    for point in points:
-        unit, unit_files = deck_unit(point, args.timeout)
-        units.append(unit)
-        files.update(unit_files)
-    return (
-        sim_common.deck_request(
-            units,
-            backend,
-            timeout_s=args.timeout,
-            pdk_variant=pdk.variant,
-            capacity_wait_s=args.wait_for_capacity if backend == "batch" else 0,
-            max_workers=args.max_workers,
-        ),
-        files,
-    )
+    return sim_common.deck_request_from_points(points, deck_unit, backend, pdk, args)
 
 
 def write_log(
@@ -341,6 +363,37 @@ def write_log(
 # --------------------------------------------------------------------------
 
 
+def mv(value: float) -> str:
+    """Format a volt-scale value as a millivolt string with 4 decimal places."""
+    return f"{value * 1e3:.4f}"
+
+
+_PRINT_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)$")
+
+
+def parse_samples(log: str, vectors) -> list[dict[str, float]]:
+    """Parse the repeated `op` + `print` blocks of a Monte Carlo loop.
+
+    A new sample starts whenever a vector name that is already in the current
+    sample repeats.
+    """
+    wanted = set(vectors)
+    samples: list[dict[str, float]] = []
+    current: dict[str, float] = {}
+    for line in log.splitlines():
+        m = _PRINT_LINE.match(line.strip())
+        if not m or m.group(1) not in wanted:
+            continue
+        name, value = m.group(1), float(m.group(2))
+        if name in current:
+            samples.append(current)
+            current = {}
+        current[name] = value
+    if current:
+        samples.append(current)
+    return [s for s in samples if wanted <= set(s)]
+
+
 def evaluate(point: Point, samples: list[dict[str, float]]) -> dict:
     """Per-point checks.
 
@@ -362,8 +415,8 @@ def evaluate(point: Point, samples: list[dict[str, float]]) -> dict:
         values = [s[name] for s in samples]
         stats[name] = {
             "n": len(values),
-            "mean": mean(values),
-            "sigma": stdev(values),
+            "mean": statistics.mean(values),
+            "sigma": statistics.stdev(values) if len(values) >= 2 else 0.0,
             "max_abs": max(abs(v) for v in values),
             "min": min(values),
             "max": max(values),
@@ -492,14 +545,48 @@ def evaluate(point: Point, samples: list[dict[str, float]]) -> dict:
 
 
 def seed_stability(results: dict[str, dict]) -> list[dict]:
-    """Compare the seed-B point against the same point at seed A."""
+    """Compare the seed-B point against the same point at seed A.
+
+    Two checks per pair vector: `seed_sigma_stable[vector]` checks the sigma
+    drift between the two seeds stays within `SEED_SIGMA_TOL`, and
+    `seed_sample_differs[vector]` checks the worst-sample value actually
+    changed between seeds -- i.e. the second draw wasn't a no-op.
+    """
     a = results.get(f"{MM_SECTION}_27c_nosupply")
     b = results.get(f"{MM_SECTION}_27c_nosupply_seed-b")
     if not a or not b:
         return []
     out = []
     for pair in PAIRS:
-        out += seed_stability_checks(a, b, pair.vector, SEED_A, SEED_B, SEED_SIGMA_TOL)
+        vector = pair.vector
+        sa = a["stats"][vector]["sigma"]
+        sb = b["stats"][vector]["sigma"]
+        drift = abs(sb / sa - 1.0) if sa else float("inf")
+        sample_a = a["stats"][vector]["max_abs"]
+        sample_b = b["stats"][vector]["max_abs"]
+        out.append(
+            {
+                "name": f"seed_sigma_stable[{vector}]",
+                "pass": drift <= SEED_SIGMA_TOL,
+                "detail": (
+                    f"sigma(seed {SEED_B}) / sigma(seed {SEED_A}) = "
+                    f"{(sb / sa) if sa else float('nan'):.3f} "
+                    f"({mv(sb)} mV vs {mv(sa)} mV; tolerance +/-{SEED_SIGMA_TOL:.0%})"
+                ),
+            }
+        )
+        out.append(
+            {
+                "name": f"seed_sample_differs[{vector}]",
+                "pass": sample_a != sample_b,
+                "detail": (
+                    f"worst-sample magnitude differs between the two seeds "
+                    f"({sample_a * 1e3:.4f} mV vs "
+                    f"{sample_b * 1e3:.4f} mV), i.e. the "
+                    "draw really did change"
+                ),
+            }
+        )
     return out
 
 
@@ -800,42 +887,19 @@ def run_probe(args, pdk, points: list[Point]) -> int:
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
-    if not (args.dry_run or args.probe):
-        # Fail closed before anything is submitted: new evidence goes to the artifact
-        # store and there is no fallback that commits raw bytes (sim/README.md).
-        evidence_store.preflight_or_exit()
+    sim_common.preflight_evidence_store(args)
     if not DECK.is_file():
         raise cr.HarnessError(f"missing testbench: {DECK}")
     if args.samples < 2:
         raise cr.HarnessError("--samples must be at least 2 (sigma needs N-1 > 0)")
+    pdk = sim_common.resolve_pinned_pdk(args)
 
-    pin = cr.load_pin()
-    pdk = cr.resolve_pdk(pin)
-    if not pdk.matches_pin and not args.allow_pdk_mismatch:
-        raise cr.HarnessError(
-            cr.pdk_mismatch_message(pdk, pin)
-            + "\n  or re-run with --allow-pdk-mismatch (the record will say so)"
-        )
     points = build_points(args.samples)
     if args.probe:
         return run_probe(args, pdk, points)
 
-    git_info = cr.git_state()
-    now = datetime.now(timezone.utc)
-    record_id = f"{now:%Y%m%d}-{now:%H%M%S}-{git_info['sha']}"
-
-    records_dir = HERE / "records"
-    snapshots_dir = HERE / "netlist-snapshots"
-    # Raw per-point logs stage in git-ignored scratch and are stored in the fleet
-    # artifact store below; only the manifest and its summary are committed.
-    corners_dir = evidence_store.stage_dir_for(SLUG, record_id)
-    art_manifest_path = evidence_store.manifest_path(SLUG, record_id)
-    record_md = records_dir / f"{record_id}.md"
-    record_json = records_dir / f"{record_id}.json"
-    snapshot = snapshots_dir / f"{record_id}.spice"
-    sim_common.refuse_existing(
-        (record_md, record_json, snapshot, corners_dir, art_manifest_path)
-    )
+    record_id, git_info, now = sim_common.deck_record_id()
+    paths = sim_common.deck_evidence_paths(HERE, SLUG, record_id)
 
     request, files = build_request(points, pdk, "batch", args)
     run_dir = BUILD_DIR / record_id
@@ -859,25 +923,13 @@ def main(argv: list[str]) -> int:
         return 0
 
     submit_dir = run_dir / "batch"
-    outcome = sim_common.submit_prepared(
+    report, units = sim_common.submit_deck_list(
         submit_dir,
-        None,
         request,
+        files,
         f"{SLUG}: {len(points)} Monte Carlo decks -> batch fleet",
         SLUG,
-        files=files,
     )
-    report = json.loads((submit_dir / "report.json").read_text() or "{}")
-    units = sim_common.deck_units(report)
-    if not units:
-        # No local-grid fallback, ever (host rules): a refusal is reported verbatim and
-        # the run ends without a record, so nothing claims evidence the fleet never made.
-        raise cr.HarnessError(
-            f"batch submit produced no usable deck report (klt exit {outcome['exit']}, "
-            f"report status {outcome['status']}); NOT falling back to a local grid.\n"
-            f"  klt stderr: {(submit_dir / 'klt.stderr').read_text().strip()[:1200]}\n"
-            f"  request:    {submit_dir / 'request.json'}"
-        )
 
     results: dict[str, dict] = {}
     ordered: list[dict] = []
@@ -893,12 +945,12 @@ def main(argv: list[str]) -> int:
         exit_code = unit.get("exit_code")
         rc = -1 if exit_code is None else int(exit_code)
         timed_out = bool(unit.get("timed_out"))
-        write_log(corners_dir, point, pdk, record_id, now, files, raw, rc, timed_out)
+        write_log(paths.stage_dir, point, pdk, record_id, now, files, raw, rc, timed_out)
         if rc != 0 or timed_out:
             raise cr.HarnessError(
                 f"ngspice exit {rc}{' (timeout)' if timed_out else ''} for {point.corner_id} "
                 f"on the fleet; diagnostics {unit.get('diagnostics')}; see "
-                f"{(corners_dir / (point.corner_id + '.log')).relative_to(REPO_ROOT)}"
+                f"{(paths.stage_dir / (point.corner_id + '.log')).relative_to(REPO_ROOT)}"
             )
         samples = parse_samples(raw, ALL_VECTORS)
         if not samples:
@@ -918,26 +970,17 @@ def main(argv: list[str]) -> int:
             f"{'PASS' if res['pass'] else 'FAIL'}  n={res['parsed_samples']}  {head}"
         )
 
-    sim_common.snapshot_deck_request(submit_dir, corners_dir, run_dir, REPO_ROOT)
-
-    # Store the staged bytes first: on failure nothing is written under
-    # sim/pnp-mismatch/ or manifests/ and the bytes stay for a retry.
-    art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir)
+    art_manifest, art_summary = sim_common.store_deck_evidence(submit_dir, run_dir, REPO_ROOT, paths)
 
     cross = seed_stability(results)
     overall = all(r["pass"] for r in ordered) and all(c["pass"] for c in cross)
 
-    snapshots_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(DECK, snapshot)
+    paths.snapshot.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(DECK, paths.snapshot)
 
-    pdk_block, tools_block, batch_block = sim_common.deck_list_record_blocks(
-        pdk,
-        pin,
-        report,
-        points=ordered,
-        capacity_wait_s=args.wait_for_capacity,
-        attempts=sim_common.attempt_messages(submit_dir, run_dir, REPO_ROOT),
-    )
+    pdk_block, tools_block, batch_block = sim_common.deck_record_blocks(
+        submit_dir, run_dir, REPO_ROOT, pdk, report,
+        points=ordered, capacity_wait_s=args.wait_for_capacity)
     # This experiment's own claim about HOW the samples were drawn -- not fleet
     # provenance, so it stays here rather than in the shared `batch` builder.
     batch_block["sampling_method"] = (
@@ -949,22 +992,15 @@ def main(argv: list[str]) -> int:
     )
 
     record = {
-        "record_id": record_id,
-        "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "author": args.author or cr.default_author(),
-        "supersedes": args.supersedes,
-        "experiment": {
-            "slug": SLUG,
-            "title": TITLE,
-            "claim": CLAIM,
-            "provenance": "schematic",
-            "provenance_source": str(DECK.relative_to(REPO_ROOT)),
-            "statistical_convention": (
+        **sim_common.deck_record_head(
+            record_id, now, args, slug=SLUG, title=TITLE, claim=CLAIM,
+            provenance_source=DECK.relative_to(REPO_ROOT),
+            statistical_convention=(
                 f"N = {args.samples} Monte Carlo samples per local-mismatch point "
                 f"(section {MM_SECTION}: MC_MM_SWITCH=1, MC_PR_SWITCH=0); 1 sigma sample "
                 f"standard deviation (N-1), fixed setseed {SEED_A}"
             ),
-        },
+        ),
         "mismatch_model": {
             "local_switch": "MC_MM_SWITCH (per-instance AGAUSS, set by the .lib section: "
             "0 in tt/ss/ff/sf/fs/tt, 1 in *_mm)",
@@ -1007,21 +1043,21 @@ def main(argv: list[str]) -> int:
         "links": {
             "testbench": str(DECK.relative_to(REPO_ROOT)),
             "run_script": str((HERE / "run_pnp_mismatch.py").relative_to(REPO_ROOT)),
-            "netlist_snapshot": str(snapshot.relative_to(REPO_ROOT)),
+            "netlist_snapshot": str(paths.snapshot.relative_to(REPO_ROOT)),
             "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
             "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
-            "json_record": str(record_json.relative_to(REPO_ROOT)),
-            "record": str(record_md.relative_to(REPO_ROOT)),
+            "json_record": str(paths.record_json.relative_to(REPO_ROOT)),
+            "record": str(paths.record_md.relative_to(REPO_ROOT)),
         },
     }
 
-    records_dir.mkdir(parents=True, exist_ok=True)
-    record_json.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
-    record_md.write_text(render_record(record))
+    paths.record_md.parent.mkdir(parents=True, exist_ok=True)
+    paths.record_json.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    paths.record_md.write_text(render_record(record))
 
     print()
-    print(f"record  : {record_md.relative_to(REPO_ROOT)}")
-    print(f"json    : {record_json.relative_to(REPO_ROOT)}")
+    print(f"record  : {paths.record_md.relative_to(REPO_ROOT)}")
+    print(f"json    : {paths.record_json.relative_to(REPO_ROOT)}")
     print(f"logs    : stored; {art_manifest.relative_to(REPO_ROOT)}")
     print(f"overall : {'PASS' if overall else 'FAIL'}")
     return 0 if overall else 2

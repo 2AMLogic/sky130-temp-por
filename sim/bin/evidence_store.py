@@ -15,13 +15,15 @@ StoreError is raised.
 
 The broker URL is never read into, logged by, or written to the repo.
 
-Library use:  preflight(); store_run(bench, run_id, stage_dir) -> (manifest, summary)
+Library use:  preflight(); store_run(bench, run_id, stage_dir) -> (manifest, summary);
+             fetch_run(manifest, dest, prefix=None) -> n (restore what a run stored)
 Self-test:    evidence_store.py --selftest   (fake klt on PATH, no broker needed)
 """
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -135,6 +137,27 @@ def store_run(bench: str, run_id: str, stage_dir: Path) -> tuple[Path, Path]:
     return manifest, summary
 
 
+def fetch_run(manifest: Path, dest: Path, prefix: str | None = None) -> int:
+    """Restore a stored manifest's entries at their manifest names under ``dest``; returns how many were handled.
+
+    With ``prefix`` only the entries whose name starts with it.  ``klt artifact get`` writes a file only when
+    its bytes re-hash to the manifest's digest and leaves one that already does alone (an interrupted restore
+    resumes), so what lands under ``dest`` is exactly what was stored.  StoreError when klt fails; nothing
+    is written by this function itself.
+    """
+    proc = _klt("artifact", "get", str(manifest), "--all", "-o", str(dest), "--format", "json", *(["--prefix", prefix] if prefix else []))
+    if proc.returncode != 0:
+        raise StoreError(f"`klt artifact get` failed (rc={proc.returncode}): {(proc.stderr or proc.stdout).strip()[:500]}")
+    try:
+        env = json.loads(proc.stdout)
+        n = int(env.get("entry_count", 0))
+    except (ValueError, AttributeError):
+        raise StoreError("`klt artifact get` printed no JSON envelope")
+    if env.get("failed_count"):
+        raise StoreError(f"`klt artifact get` left {env['failed_count']} entries unrestored under {dest}")
+    return n
+
+
 def preflight_or_exit() -> None:
     """Driver entry point: preflight(), exiting nonzero with the reason."""
     try:
@@ -155,39 +178,17 @@ def store_or_exit(bench: str, run_id: str, stage_dir: Path) -> tuple[Path, Path]
 # self-test (fake klt)
 # --------------------------------------------------------------------------
 
-_FAKE_KLT = r'''#!/usr/bin/env python3
-import hashlib, json, os, sys
-a = sys.argv[1:]
-mode = os.environ.get("FAKE_KLT_MODE", "ok")
-if a[:2] == ["artifact", "put"] and "--help" in a:
-    sys.exit(1 if mode == "no-put" else 0)
-if a[:2] == ["artifact", "verify"] and "--help" in a:
-    sys.exit(0)
-if a[:2] == ["artifact", "put"]:
-    if mode == "put-fails":
-        print("broker unreachable", file=sys.stderr); sys.exit(1)
-    m = a[a.index("--manifest") + 1]
-    files = a[a.index("--manifest") + 2:]
-    ents = []
-    for f in files:
-        b = open(f, "rb").read(); h = hashlib.sha256(b).hexdigest()
-        ents.append({"sha256": h, "size": len(b), "kind": "evidence",
-                     "producer": {"tool": "klt", "version": "0", "loom.repo": "o/n", "commit": None},
-                     "uri": ("s3://x/" if mode == "bad-uri" else "artifact:evidence/o__n/") + h, "name": f})
-    open(m, "w").write(json.dumps({"schema_version": 1, "entries": ents}))
-    sys.exit(0)
-sys.exit(2)
-'''
+FAKE_KLT = REPO_ROOT / "sim" / "bin" / "fixtures" / "klt"
 
 
 # Every `sim/*/run_*.py`, and the argv that must fail closed when the broker is unset.
-# `run`/`record` subcommand drivers check in both; the two single-command runners check
-# first thing in `main()`, so a bare invocation is the gate. `probe` / `--probe` /
-# `--dry-run` submit nothing and write no record, so they are deliberately not listed.
+# Exercise both `run` and `record` for staged drivers. Single-command runners
+# record with no arguments. `probe`, `--probe`, and `--dry-run` skip recording.
 _STAGES = [["run"], ["record", "--run-id", "selftest-none"]]
 DRIVER_ARGV: dict[str, list[list[str]]] = {
     "run_brownout_campaign.py": _STAGES,
     "run_glitch_campaign.py": _STAGES,
+    "run_glitch_solver.py": _STAGES,
     "run_iq_campaign.py": _STAGES,
     "run_iq_sensitivity.py": _STAGES,
     "run_thresholds_campaign.py": _STAGES,
@@ -197,7 +198,9 @@ DRIVER_ARGV: dict[str, list[list[str]]] = {
     "run_accuracy_mc.py": _STAGES + [["compare", "--run-id", "selftest-none"]],
     "run_chop_offset.py": _STAGES,
     # single-command runners: one invocation does run + record
+    "run_early_assert.py": [[]],
     "run_op_branch.py": [[]],
+    "run_pad_load.py": [[]],
     "run_pnp_mismatch.py": [[]],
 }
 
@@ -229,17 +232,20 @@ def selftest() -> int:
 
     with tempfile.TemporaryDirectory() as tmp:
         tmpd = Path(tmp)
-        binp = tmpd / "bin"
-        binp.mkdir()
-        (binp / "klt").write_text(_FAKE_KLT.replace("#!/usr/bin/env python3", f"#!{sys.executable}"))
-        (binp / "klt").chmod(0o755)
         saved = (MANIFEST_DIR, STAGE_ROOT, dict(os.environ))
         MANIFEST_DIR = tmpd / "manifests" / "artifacts"
         STAGE_ROOT = tmpd / "stage"
-        os.environ["PATH"] = f"{binp}{os.pathsep}{os.environ['PATH']}"
+        os.environ["PATH"] = f"{FAKE_KLT.parent}{os.pathsep}{os.environ['PATH']}"
         try:
             os.environ[BROKER_ENV] = "http://broker.invalid"
             os.environ["FAKE_KLT_MODE"] = "ok"
+            fake = str(FAKE_KLT)
+            resolved = shutil.which("klt")
+            check("klt on PATH resolves to the tracked fake fixture", resolved == fake,
+                  f"resolved to {resolved!r}, expected {fake!r}")
+            if resolved != fake:
+                print(f"selftest FAILED: {', '.join(failures)}", file=sys.stderr)
+                return 1
             check("preflight passes with broker and verbs", raises(preflight) is None)
 
             del os.environ[BROKER_ENV]

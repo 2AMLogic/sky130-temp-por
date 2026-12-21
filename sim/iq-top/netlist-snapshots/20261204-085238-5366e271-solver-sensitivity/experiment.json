@@ -1,0 +1,112 @@
+{
+  "slug": "iq-top",
+  "title": "Assembled temp_por_top supply current (Iq) in the por-iq, temp-iq (incremental) and iq-total states across the 45-point PVT grid",
+  "claim": "Issue #107 -- EVIDENCE ONLY, NOT a spec claim and NOT a proposed ceiling (DR-003 row 7 TBD-4/5/6 are owned by a follow-on decision record that would use this result). Records the settled VDD supply current of the unchanged assembled design/netlist/temp_por_top.spice (as drawn: bias_core + temp_core + por_comparator + por_output_chain with the real shared IBIAS node and the real RESETn -> temp_core.EN feedback) in two directly simulated states -- por-iq (RESETn asserted/low, which disables temp_core) and iq-total (natural released state) -- and the derived incremental temp-iq = iq-total - por-iq, over {tt, ss, ff, sf, fs} x {-40, 27, 125 C} x {2.97, 3.30, 3.63 V}. iq-total is measured in its own simulation and is NOT a sum; the per-sub-cell currents are attribution only, taken from the same runs, and the direct-vs-attribution-sum discrepancy is reported (spec/porting-plan.md Sec1.1). Every grid point carries an explicit status (ok / non-physical-branch / unsettled / nonconverged).",
+  "provenance": "schematic",
+  "provenance_source": "sim/iq-top/testbench/tb_temp_por_iq_{por,total}.sch (DUT: design/netlist/temp_por_top.spice, the committed export of design/temp_por_top.sch)",
+  "statistical_convention": "N/A (corner-matrix measurement, not a distribution claim)",
+  "corners": {
+    "process": ["tt", "ss", "ff", "sf", "fs"],
+    "temperature_c": [-40, 27, 125],
+    "supply_v": [2.97, 3.3, 3.63]
+  },
+  "states": {
+    "por-iq": {
+      "testbench": "testbench/tb_temp_por_iq_por.sch",
+      "description": "RESETn asserted (low). RESETn is a DUT output that releases by itself once VDD is above VPOR-rise, so it is held low by a 0 V forcing voltage source (VRST: RESETn -> VSS) added in the TESTBENCH; the DUT netlist is not altered. VRST's own current is not part of the VDD measurement. The contention current -- the output stage's pull-up (MOP/MAST) pushing RESETn high against the force -- flows VDD -> MOP -> RESETn -> VRST, is therefore INCLUDED in -i(BVDD), and is read separately as i(VRST) and reported; por-iq less that contention is also reported. temp_core.EN follows RESETn (low), so temp_core is disabled."
+    },
+    "iq-total": {
+      "testbench": "testbench/tb_temp_por_iq_total.sch",
+      "description": "Natural released state: RESETn left to the DUT (released after the one-shot, temp_core enabled by RESETn). Measured directly in its own simulation, never as por-iq + temp-iq."
+    }
+  },
+  "measurement": {
+    "status": "EXPLORATORY measurement definitions chosen for this campaign; none is a ratified bound.",
+    "method": "Transient from a physical 0 V start (the same branch-selecting method as sim/supply-ramp-top and sim/temp-core-startup, not a cold .op). V(VDD) = min(final_supply, rate*t) at a fast constant rate, then held constant. Supply current I = -i(BVDD). Ramp coverage is sim/supply-ramp-top; this campaign measures a SETTLED current at constant VDD.",
+    "rate_v_per_s": 10000,
+    "tstop_s": 0.03,
+    "tmax_s": 1e-5,
+    "prev_window_s": [0.02, 0.025],
+    "trail_window_s": [0.025, 0.03],
+    "settling": {
+      "max_window_to_window_drift": 0.01,
+      "max_trailing_window_pk_pk": 0.02,
+      "vdd_tolerance_v": 0.005,
+      "note": "A point is `ok` only if the mean current of the trailing window differs from the previous window's mean by <= max_window_to_window_drift (relative), the trailing window's peak-to-peak is <= max_trailing_window_pk_pk of its mean, VDD sits within vdd_tolerance_v of the target, and the state is the one asked for (iq-total: RESETn released > 0.8*VDD; por-iq: RESETn <= 0.05 V). Otherwise `unsettled` -- never PASS-by-default."
+    },
+    "non_physical_branch": {
+      "signature": "design/temp_core.md (issue #19 / #22 signature, about lines 145-172) and the issue #86 outcome: any saved node outside [-0.3 V, VDD+0.5 V] in the trailing window (e.g. PTAT/CTAT railed far outside every other corner's range), a settled total supply current <= 0, or a settled sub-cell supply current below -1 nA. #86 is still open at the time of writing; if it resolves differently the status rule here follows #86's result in a superseding record.",
+      "range_v": [-0.3, 0.5],
+      "min_subcell_current_a": -1e-9
+    },
+    "attribution_instrumentation": "Four 0 V voltage sources (vsbias, vscmp, vspor, vstemp) are inserted by the driver into the generated deck, in series with each sub-cell instance's VDD pin inside the temp_por_top subcircuit (text edit of the four instance lines, each asserted to match exactly once). A 0 V source adds no resistance, so the DUT circuit is electrically unchanged; the same instrumented deck is used for both states and the total is still the independent -i(BVDD). Attribution is per sub-cell (por_output_chain includes MASSIST); it is never summed into iq-total, only compared with it."
+  },
+  "ngspice_note": "The fleet runner (klt 0.5.0, ngspice 46) ignores options.ngspice_init and expr measurements, so the equivalent of sim/spiceinit's ng_nomodcheck is set by a .control block carried in the netlist body ('set ng_nomodcheck'). Local ngspice is 42; a single-point local cross-check is recorded.",
+  "solver_sensitivity": {
+    "issue": 160,
+    "scope": "iq-total (natural release) only, full 45-point grid per variant. Forced-low por-iq contention and the definition of incremental temp-iq are separate DR-006 blockers and are not addressed. Evidence only: no Iq ceiling is proposed and no ratified row changes.",
+    "options_line_in_testbench": ".options method=gear trtol=50",
+    "default_variants": ["baseline", "trtol7", "reltol2e-4", "trtol20"],
+    "variants": {
+      "baseline": {
+        "description": "Control: the unchanged generated deck of record 20261009-191705-df85523 (testbench `.options method=gear trtol=50`, tmax 10 us, default reltol). Re-run in this campaign so every variant is compared against a same-campaign control as well as against the original record.",
+        "options": null
+      },
+      "trtol7": {
+        "description": "Tighter local-truncation-error acceptance: `.options method=gear trtol=7` (the #86 / #142 discriminator of the same name). Replaces only the testbench options line.",
+        "options": "method=gear trtol=7"
+      },
+      "reltol2e-4": {
+        "description": "Tighter relative tolerance: `.options method=gear trtol=50 reltol=2e-4` (the #86 / #142 discriminator of the same name). Replaces only the testbench options line.",
+        "options": "method=gear trtol=50 reltol=2e-4"
+      },
+      "trtol20": {
+        "description": "Issue #608 intermediate local-truncation-error acceptance: `.options method=gear trtol=20`, between the baseline (50) and the timeout-prone trtol7 (7). Predeclared before submission to test whether an intermediate truncation tolerance completes and yields a settled physical current at any of the five unresolved E12 points (tt_27c_3.30v, ss_27c_2.97v, ss_27c_3.63v, fs_125c_3.30v, fs_125c_3.63v) while checking all 45 corner identities against the committed E10/E12 controls. Replaces only the testbench options line.",
+        "options": "method=gear trtol=20"
+      },
+      "trap50": {
+        "description": "Change the integration method alone for the paired run on the current as-drawn DUT.",
+        "options": "method=trap trtol=50"
+      }
+    },
+    "followup_619": {
+      "new_variants": ["baseline", "trap50"],
+      "control_record": "sim/iq-top/records/20261204-002335-58edda92-solver-sensitivity.json",
+      "rationale": "E12 and E12b moved the failing corners by varying tolerances. The assembled ramp bench also tried trapezoidal integration. Hold trtol at 50 and the default reltol fixed in both fresh runs to isolate the integration method. Use five disjoint nine-point process requests per setting, each with a 600 s capacity wait. An oversized or missing waveform leaves its corner unresolved.",
+      "decision": "Compare physical, settled IDs across both fresh settings. Only two complete 45-point grids agreeing within 1% at every ID support a measured maximum for DR-006 TBD-6."
+    },
+    "followup_608": {
+      "issue": 608,
+      "control_record": "sim/iq-top/records/20261011-073715-9d8605a-solver-sensitivity.json",
+      "control_variants": ["baseline", "trtol7", "reltol2e-4"],
+      "new_variants": ["baseline", "trtol20"],
+      "outstanding_e12_unresolved": [
+        "tt_27c_3.30v",
+        "ss_27c_2.97v",
+        "ss_27c_3.63v",
+        "fs_125c_3.30v",
+        "fs_125c_3.63v"
+      ],
+      "rationale": "E12 left five of the 17 E10 exclusions unresolved because trtol7 timed out on all five (including nominal tt_27c_3.30v, where baseline and reltol2e-4 landed on a non-physical branch), and 20 of the 28 E10 ok corners lost ok status under at least one E12 setting. Running trtol20 (method=gear trtol=20) alongside a same-campaign baseline control (method=gear trtol=50) over all 45 corners tests an intermediate truncation tolerance on the current as-drawn DUT and PDK while isolating any DUT (#455) / PDK (#188) shift from the solver-option effect, then joins by corner ID to the committed E10/E12 controls."
+    },
+    "unchanged_across_variants": "DUT, testbench, supply source, analysis card (1u step, 30 ms, tmax 10 us), measurement windows, all settling/physicality thresholds (the `measurement` block above), and the grid grading code (iq_checker.grade on the full-resolution waveform).",
+    "comparison_criterion": {
+      "predeclared": true,
+      "agreement_rel_tol": 0.01,
+      "rule": "Two physical (`ok`) settled currents at the same corner AGREE iff |I_a - I_b| / min(I_a, I_b) <= 0.01 (1 %). A corner with >= 2 `ok` landings among the compared solver variants (E12: {baseline, trtol7, reltol2e-4}; issue #608 follow-up joins the fresh baseline and trtol20 runs to those E12 controls by corner ID) AGREES iff the max pairwise relative difference is <= 0.01.",
+      "rationale": "Fixed before any result was seen and independent of observed outcomes: 0.01 is the existing `settling.max_window_to_window_drift`, i.e. the repo's own definition of 'the same settled current' for one run; two solver settings that land on the same physical branch should reproduce a settled current at least as well as one run reproduces itself between adjacent windows. It is a measurement-equivalence band, not a spec limit. The smallest current is never selected and no variant is treated as authoritative."
+    },
+    "classification_of_original_exclusions": {
+      "population": "the points with status != ok for iq-total in record 20261009-191705-df85523 (17 of 45)",
+      "rules_in_order": [
+        "unresolved: any of the three runs has no graded result (fleet refusal, missing waveform, invalid waveform -> nonconverged) AND no run is `ok`.",
+        "unresolved (physical-disagreement): >= 2 `ok` runs whose currents do not all agree within agreement_rel_tol.",
+        "recovered-solver-sensitive: >= 1 run is `ok` and all `ok` runs agree within agreement_rel_tol. This records that a physical settled landing EXISTS under that setting; it does not prove the original artifact's cause, and any non-ok run at the same point is listed beside it.",
+        "reproduced-non-physical: all three runs returned a graded result and every one is non-physical-branch.",
+        "physical-failure: all three runs returned a graded result, none is non-physical-branch, none is ok (physical landing that fails the unchanged settling/state checks).",
+        "unresolved (mixed): anything else (e.g. non-physical in some runs and unsettled in others, no ok run)."
+      ]
+    },
+    "new_failure_rule": "A point that was `ok` in the original record and is not `ok` in any run of this campaign is reported as newly failing, with the run(s) and status."
+  }
+}

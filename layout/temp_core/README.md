@@ -45,7 +45,7 @@ python3 layout/bin/check-promotion.py layout/temp_core/cell.json
 
 1. **`xq1`** calls `klt gen bjt_array` once (`rows=1 cols=1 dummy=0`,
    `emitter_um=3.4`, closed collector ring). It wires the base `Q0_B` to the
-   ring's own tap `COLL_E` and promotes the emitter as `na`. Outputs:
+   ring's own tap `COLL_E` and promotes the emitter as `NA`. Outputs:
    `xq1.compose.request.json`, `xq1.compose.response.json`, `xq1.gds`.
 2. **Final stage** (154 blocks). It places 33 `mos_array` 1x1 blocks, 16
    n-well `guard_ring` tap islands, 10 p-tap `guard_ring` islands, 5
@@ -139,7 +139,7 @@ Coordinates are in um.
   have the same card as in `bias_core` (`VSS VSS <emitter>`), so only the
   emitter net name differs (`NC` here, `ec` there). That block's existing
   `ec` and `vss` escape stubs are declared as its ports. `XQ1` is the `xq1`
-  stage at (306.38, -2.0). Its `na` port is the emitter pad, and its `vss`
+  stage at (306.38, -2.0). Its `NA` port is the emitter pad, and its `vss`
   port is the collector ring's own li1 at `COLL_E`.
 - **Ports** are declare-only li1 stubs on the west edge: `VDD`/`VSS` at
   x=-6, and `IBIAS`, `EN`, `PTAT`, `CTAT` at x=-10 on their own track's y.
@@ -231,8 +231,8 @@ well-to-tap-distance rule, so none of those is claimed. The deck is
 **Extract.** `klt extract --deck sky130`: `extracted`, 48 devices, 24 nets,
 24 pin labels, `dummy_devices_dropped: 0`, and empty `single_terminal_nets`,
 `dead_metal`, `unbiased_pmos_body_nets` and `missing_flavour_markers`.
-`merged_net_labels` holds only the three intended joins with the reused
-blocks' own labels: `NA|na` (`xq1` stage), `NC|ec` and `VSS|vss`
+`merged_net_labels` holds only the two intended joins with the reused
+blocks' own labels: `NC|ec` and `VSS|vss`
 (`bias_core_pnp8_leg`, `xq1`). As drawn, independently of LVS:
 
 | Device | Netlist `L`, `W` (um) | Extracted `l_um`, `w_um` | `r_ohm` (deck value) |
@@ -336,3 +336,36 @@ through the substrate.
 `design/netlist/temp_core.spice`, so a VDD tap would contradict the schematic
 and break LVS. This is expected, not a missing tap; the spec's `ties[]` can only
 grade a well against a supply net.
+
+## Re-render at the `difftap.10` pin (issue #643)
+
+Re-composed at klt `ae519b7923a1` (`0.10.1.dev489+gae519b7923a1`,
+`layout/pdk.json`'s pin) for the same reason as the two PNP cells: `klt gen
+bjt_array` drew its base well 0.15 um past the base-tie taps where sky130
+`difftap.10`, checked as `tap.enclosed.nwell.1`, asks 0.18 um. This cell
+carries two of the repo's three `bjt_array` instances -- its own 1x1 `xq1`
+stage and the placed `bias_core_pnp8_leg` -- and read 13 findings under the
+new deck (3 and 10). Both wells now sit 0.20 um out.
+
+**Two unrelated generator changes came with the build.** `klt gen
+res_array` with `flavor: xhigh` now extends each end contact by 1.77 um
+along the body axis (sky130 `licon.1c` / `li.5`): the resistor `L` is
+unchanged, but every resistor is a longer unit with moved ports (`R0_A`
++0.885 um, `R0_B` +2.655 um in the block frame), and the cell grows from
+2794.11 to 2797.65 um wide (drawn extent x -10.0..2797.65, 2807.7 x 80.9 um).
+`klt gen cap_array` moves `C0_TOP` from (0, 13.71) to (0.25, 14.21).
+`gen-compose` re-drew the ten legs landing on those moved ports -- same
+endpoints, lengths moving by up to 5.1 um (`PTAT_TRIM`) -- while the 59
+`mos_array` and `guard_ring` gen outputs are byte-identical to the
+committed ones. The compose response flags the 0.21 um gap between `cc`
+and `rz` in both directions. Reading the `pnp8` bounds from its GDS puts
+its lower edge at −5.305 um and its upper edge at 6.180 um. The reported
+gap from `pnp8` to `rz` is 0.39 um, below the resistor's 0.40 um
+clearance hint. The sky130 DRC reports zero violations.
+
+- **`klt drc --deck sky130`: clean, 0 violations over 98 rules**,
+  `tap.enclosed.nwell.1` among them.
+- **`klt extract`: 48 devices, 24 nets**, unchanged; only the five
+  `res_xhigh_po` instance coordinates moved (+1.77 um in x).
+- **`klt lvs`: `match`** -- 48/48 devices, 24/24 nets, 0 errors, the same
+  `counts` as before.

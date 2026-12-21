@@ -51,7 +51,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 for _d in ("sim/brownout-top", "sim/glitch-top", "sim/supply-ramp-top", "sim/iq-top",
-           "sim/temp-core-startup-solver", "sim/temp-core-accuracy-mc",
+           "sim/temp-core-startup-solver", "sim/temp-core-accuracy-mc", "sim/temp-core-pad-load",
            "sim/por-comparator-thresholds", "sim/bin"):
     sys.path.insert(0, str(REPO_ROOT / _d))
 
@@ -59,8 +59,11 @@ import sim_common  # noqa: E402
 import run_accuracy_mc as ram  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
+import run_glitch_solver as rgs  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
+import run_pad_load as rpl  # noqa: E402
+import run_reassert_diagnosis as rd  # noqa: E402
 import run_ramp_campaign as rr  # noqa: E402
 import run_solver_sweep as rss  # noqa: E402
 import run_thresholds_campaign as rtc  # noqa: E402
@@ -129,10 +132,12 @@ def one_point_manifest(mod, **kw):
 
 def _brownout(run_dir: Path, pin: dict, **kw) -> dict:
     man = one_point_manifest(rb, supply_v=[SUPPLY])
+    man["tightened_rerun"]["job_split"] = {"groups_per_job": 1, "pilot_groups": []}
     r = rb.plan_requests(man)[0]
-    write_report(run_dir / r["tag"], **kw)
+    job, = rb.plan_jobs(man, r)
+    write_report(rb.job_dir(run_dir, r, job), **kw)
     res = rb.analyze_request(r, run_dir, man, run_dir / "corners", write=False)
-    return sim_common.fleet_pdk_fields([res["info"].get("runner_pdk")], pin)
+    return sim_common.fleet_pdk_fields((j.get("runner_pdk") for j in res["info"]["jobs"]), pin)
 
 
 def _glitch(run_dir: Path, pin: dict, **kw) -> dict:
@@ -140,6 +145,22 @@ def _glitch(run_dir: Path, pin: dict, **kw) -> dict:
     r = rg.plan_requests(man, rg.CLASSES[0])[0]
     write_report(run_dir / r["tag"], **kw)
     res = rg.analyze_request(r, run_dir, man, run_dir / "corners", write=False)
+    return sim_common.fleet_pdk_fields([res["info"].get("runner_pdk")], pin)
+
+
+def _glitch_solver(run_dir: Path, pin: dict, **kw) -> dict:
+    """The sweep's one unit = one campaign request under one numerical setting, walked like a request."""
+    man = one_point_manifest(rg, supply_v=[SUPPLY])
+    r = rg.plan_requests(man, rg.CLASSES[0])[0]
+    u = {"name": f"{r['tag']}__default", "dir": f"{r['tag']}/default", "tag": r["tag"], "variant": "default", "class": rg.CLASSES[0]}
+    archived = {"record": "r", "netlists": {r["tag"]: rg.build_netlist("* head\n", r)}, "sha256": {r["tag"]: "0" * 64},
+                "requests": {r["tag"]: rg.build_request(r, man, "batch")}}
+    d = run_dir / u["dir"]
+    d.mkdir(parents=True)
+    (d / "netlist.spice").write_text(archived["netlists"][r["tag"]])
+    (d / "request.json").write_text(json.dumps(rgs.variant_request(archived["requests"][r["tag"]], 0, None)))
+    write_report(d, **kw)
+    res = rgs.analyze_unit(u, r, man, run_dir, run_dir / "corners", archived, write=False)
     return sim_common.fleet_pdk_fields([res["info"].get("runner_pdk")], pin)
 
 
@@ -186,6 +207,12 @@ def _accuracy_mc(run_dir: Path, pin: dict, **kw) -> dict:
     return {k: prov[k] for k in FLEET_KEYS}
 
 
+def _pad_load(run_dir: Path, pin: dict, **kw) -> dict:
+    """Driven at its own seam: `observed_provenance()` over the run's one klt report."""
+    prov = rpl.observed_provenance(stub_report([], **kw), pin)
+    return {k: prov[k] for k in FLEET_KEYS}
+
+
 def _thresholds_mc(run_dir: Path, pin: dict, **kw) -> dict:
     """Driven at the mismatch-MC record's seam: the per-request `runner_pdk()` list
     (issue #348's `run --axis mc` record path) -> `fleet_pdk_fields`."""
@@ -193,16 +220,29 @@ def _thresholds_mc(run_dir: Path, pin: dict, **kw) -> dict:
     return sim_common.fleet_pdk_fields(rtc.mc_runner_pdks([rep]), pin)
 
 
+def _reassert_diagnosis(run_dir: Path, pin: dict, **kw) -> dict:
+    """Driven at the recorder's seam: `load_case()` stamps each case's `runner_pdk`, and
+    `cmd_record` feeds those into `fleet_pdk_fields` (a case with no report is no job)."""
+    man = sim_common.load_manifest(rd.MANIFEST)
+    case = rd.build_matrix(man)[0]
+    write_report(run_dir / case["id"], **kw)
+    rec = rd.load_case(case, run_dir, man, run_dir / "corners", False)
+    return sim_common.fleet_pdk_fields([rec.get("runner_pdk")], pin)
+
+
 FLEET_KEYS = ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")
 
 RUNNERS = {
     "brownout-top/run_brownout_campaign.py": _brownout,
     "glitch-top/run_glitch_campaign.py": _glitch,
+    "glitch-top/run_glitch_solver.py": _glitch_solver,
     "supply-ramp-top/run_ramp_campaign.py": _ramp,
+    "supply-ramp-top/run_reassert_diagnosis.py": _reassert_diagnosis,
     "iq-top/run_iq_campaign.py": _iq_campaign,
     "iq-top/run_iq_sensitivity.py": _iq_sensitivity,
     "temp-core-startup-solver/run_solver_sweep.py": _solver,
     "temp-core-accuracy-mc/run_accuracy_mc.py": _accuracy_mc,
+    "temp-core-pad-load/run_pad_load.py": _pad_load,
     "por-comparator-thresholds/run_thresholds_campaign.py": _thresholds_mc,
 }
 
@@ -435,6 +475,27 @@ class RenderedSentenceTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             sim_common.fleet_pdk_sentence(self.fleet())
 
+    IQ_RECORD = "sim/iq-top/records/20261009-191705-df85523.json"
+    ABSENT_HEAD = "## Absent coverage (stated, not hidden)"
+
+    def test_the_iq_campaign_markdown_emits_the_absent_coverage_the_record_stores(self):
+        """Issue #587: `cmd_record()` stores `absent(pdk_d)` -- the fleet-PDK sentence
+        included -- under `absent_coverage`, but `render_md()` read a separate
+        five-entry `ABSENT` constant, so every Markdown record dropped the one bullet
+        its own `.json` twin carried.  The rendered section must BE the stored list.
+
+        Driven on the committed campaign record's `.json` twin (the real shape
+        `render_md()` reads), with `absent_coverage` set from `riq.absent()` over a
+        MISMATCH verdict, so the rendered sentence can only have come from `rec`.
+        """
+        fields = self.fleet(fleet_matches_pin="mismatch")
+        rec = json.loads((REPO_ROOT / self.IQ_RECORD).read_text())
+        rec["absent_coverage"] = riq.absent(fields)
+        section = riq.render_md(rec).split(self.ABSENT_HEAD)[1].split("\n## ")[0]
+        self.assertEqual([line[2:] for line in section.splitlines() if line.startswith("- ")],
+                         rec["absent_coverage"])
+        self.assertIn("MISMATCH", section)
+
 
 class SourceGuardTest(unittest.TestCase):
     """Mechanism, not documentation: the two greps that keep the shape from returning."""
@@ -554,8 +615,22 @@ class SourceGuardTest(unittest.TestCase):
             if rel not in RUNNERS:
                 continue
             with self.subTest(rel):
-                self.assertNotIn("fleet_matches_pin\"] =", src,
-                                 "the verdict must come from the shared producer, not be assigned")
+                self.assertIsNone(self.VERDICT_ASSIGNMENT.search(src),
+                                  "the verdict must come from the shared producer, not be assigned")
+
+    # A write to the verdict field: `x["fleet_matches_pin"] = ...` (also augmented forms),
+    # but NOT a read such as `x["fleet_matches_pin"] == "match"` or `!=`.
+    VERDICT_ASSIGNMENT = re.compile(r"""fleet_matches_pin["']\]\s*(?:[-+*/|&^%]|//|<<|>>)?=(?!=)""")
+
+    def test_verdict_assignment_guard_separates_writes_from_comparisons(self):
+        writes = ['o["fleet_matches_pin"] = "match"', 'o["fleet_matches_pin"]="x"',
+                  "o['fleet_matches_pin'] = v", 'o["fleet_matches_pin"] |= v']
+        reads = ['all(o["fleet_matches_pin"] == "match" for o in xs)',
+                 'if o["fleet_matches_pin"] != "match":', 'o["fleet_matches_pin"]==1']
+        for w in writes:
+            self.assertIsNotNone(self.VERDICT_ASSIGNMENT.search(w), w)
+        for r in reads:
+            self.assertIsNone(self.VERDICT_ASSIGNMENT.search(r), r)
 
 
 if __name__ == "__main__":

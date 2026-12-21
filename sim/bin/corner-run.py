@@ -1,32 +1,41 @@
 #!/usr/bin/env python3
 """PVT corner runner for sky130-temp-por.
 
-Netlists an xschem testbench, sweeps a process/voltage/temperature matrix
-through ngspice against the pinned sky130 PDK, and writes an append-only
-evidence record under sim/<experiment-slug>/. See sim/README.md for the
-record format and the rules the runner enforces.
-
-Ported byte-for-byte (module docstring, tool-name references aside) from
-sky130-bandgap/sim/bin/corner-run.py (issue #17) -- the PDK resolution, corner
-matrix, deck generation and record schema are PDK/repo-generic, not specific
-to that repo's own bandgap circuit.
+Netlists an xschem testbench, runs a process/voltage/temperature matrix through
+`klt sim` against the pinned sky130 PDK, and writes an append-only evidence
+record under sim/<experiment-slug>/. See sim/README.md for the record format
+and the rules the runner enforces.
 
 Usage
 -----
-    sim/bin/corner-run.py sim/bias-core-smoke                # full PVT matrix
+    sim/bin/corner-run.py sim/bias-core-smoke                # full PVT matrix -> fleet
     sim/bin/corner-run.py sim/bias-core-smoke --quick \\
-        --subset-reason "harness liveness check"            # 3-point subset
+        --subset-reason "harness liveness check"            # quick_subset -> local klt
+    sim/bin/corner-run.py sim/bias-core-smoke --process tt --temp 27 --supply 3.3 \\
+        --subset-reason "one-point probe"                   # single point -> local klt
+    sim/bin/corner-run.py sim/bias-core-smoke --dry-run      # print the klt requests
+    sim/bin/corner-run.py sim/bias-core-smoke --supersedes <old-id> \\
+        --netlist-snapshot sim/bias-core-smoke/netlist-snapshots/<old-id>.spice
+                                                            # like-for-like re-run of a
+                                                            # superseded record's own netlist
     sim/bin/corner-run.py --print-env                       # PDK env exports
-    sim/bin/corner-run.py sim/bias-core-smoke --backend batch   # whole grid -> fleet
-    sim/bin/corner-run.py sim/bias-core-smoke --backend batch --dry-run  # print request
 
---backend batch submits the corner grid as ONE `klt sim --backend batch` request
-(never per-corner calls) and records the fleet's own PDK stamp, engine and job
-id. A failed submit is an error quoting klt verbatim; there is no local
-fallback. --quick always stays on the local backend.
+One request builder serves both backends. A full or multi-point matrix is
+submitted as ONE `klt sim --backend batch` request per sweep (never per-corner
+calls) and the record carries the fleet's own PDK stamp, engine and job id. A
+single point and --quick run as `klt sim --backend local`, one request per point;
+`--backend local` on a grid is refused before anything launches. A failed submit
+is an error quoting klt verbatim; there is no local fallback.
 
 The runner never edits or deletes an existing record: it refuses to start if
 the record id it would mint already exists on disk.
+
+A measurement that declares a `spec_row` (DR-009) is graded by klt itself: the
+request carries its bounds as `limits` and the row id as `spec_row`, so the
+fleet envelope can be cited for that row. Such a campaign submits exactly one
+request and preserves the klt netlist, request and report under
+sim/<experiment>/netlist-snapshots/<record-id>/ (the report as klt-report.json);
+the raw corner logs still go to the artifact store.
 """
 
 from __future__ import annotations
@@ -37,10 +46,8 @@ import os
 import platform
 import re
 import shutil
-import signal
 import subprocess
 import sys
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,7 +63,6 @@ import evidence_store
 SIM_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = SIM_DIR.parent
 PDK_PIN_FILE = SIM_DIR / "pdk.json"
-SPICEINIT_FILE = SIM_DIR / "spiceinit"
 XSCHEMRC_FILE = SIM_DIR / "xschemrc"
 BUILD_DIR = SIM_DIR / "build"
 
@@ -211,6 +217,23 @@ def default_author() -> str:
     return git("config", "user.email") or "unknown"
 
 
+def committed_blob(rel_path: str, rev: str = "HEAD") -> bytes | None:
+    """The bytes of `rel_path` (relative to the repo root) at `rev`, or None if it lacks it.
+
+    Reads the commit, not the index or the working copy: a staged or edited file
+    must not stand in for what the repository can show.
+    """
+    try:
+        return subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "cat-file", "blob", f"{rev}:{rel_path}"],
+            capture_output=True,
+            timeout=60,
+            check=True,
+        ).stdout
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+
 # --------------------------------------------------------------------------
 # experiment manifest
 # --------------------------------------------------------------------------
@@ -224,6 +247,15 @@ class Measurement:
     min: float | None = None
     max: float | None = None
     note: str = ""
+    # Index into the manifest's real analyses (non-`let` entries of deck.analyses)
+    # that produces this measurement's vectors. Only matters for a deck with more
+    # than one analysis (two dc sweeps): each sweep is its own request.
+    analysis: int = 0
+    # The spec row this measurement grades. Set, the request carries the bounds as
+    # klt `limits` and the row id as `spec_row`, so klt grades the measurement and
+    # `klt signoff` derives the row's coverage from the envelope. Unset, the
+    # measurement is an observation this harness grades (every earlier campaign).
+    spec_row: str = ""
 
 
 @dataclass
@@ -251,7 +283,19 @@ def load_experiment(path: Path) -> Experiment:
         if key not in raw:
             raise HarnessError(f"{manifest}: missing required key {key!r}")
     exp = Experiment(dir=exp_dir, raw=raw)
-    exp.measurements = [Measurement(**m) for m in raw["measurements"]]
+    for fields in raw["measurements"]:
+        m = Measurement(**fields)
+        exp.measurements.append(m)
+        if "spec_row" not in fields:
+            continue
+        if not isinstance(m.spec_row, str) or not m.spec_row.strip():
+            raise HarnessError(f"{manifest}: measurement {m.name!r}: spec_row must be a non-empty string")
+        if m.min is None and m.max is None:
+            raise HarnessError(
+                f"{manifest}: measurement {m.name!r} declares spec_row {m.spec_row!r} but no min/max: "
+                "klt signoff credits a row only from a tagged measurement that carries a limit, "
+                "so the tag would grade nothing"
+            )
     if not exp.schematic.is_file():
         raise HarnessError(f"{manifest}: schematic not found: {exp.schematic}")
     return exp
@@ -330,89 +374,108 @@ def build_matrix(exp: Experiment, args: argparse.Namespace, pin: dict) -> tuple[
 # --------------------------------------------------------------------------
 
 
-def netlist_body(netlist: Path) -> list[str]:
+def netlist_body(netlist: Path, text: str | None = None) -> list[str]:
     """Strip the trailing .end so the deck can wrap the netlist.
 
     Also rewrites the absolute path xschem stamps into its `** sch_path:`
     comment to a repo-relative one, so netlist snapshots are byte-comparable
     across machines and checkouts.
     """
-    text = netlist.read_text().replace(str(REPO_ROOT) + os.sep, "")
+    text = (netlist.read_text() if text is None else text).replace(str(REPO_ROOT) + os.sep, "")
     return [ln for ln in text.splitlines() if ln.strip().lower() != ".end"]
 
 
-# --------------------------------------------------------------------------
-# deck generation and simulation
-# --------------------------------------------------------------------------
+def resolve_netlist_snapshot(
+    value: str, supersedes: str, exp_dir: Path
+) -> tuple[Path, str] | tuple[None, None]:
+    """The committed netlist snapshot `--netlist-snapshot` names, as (path, HEAD text).
 
-
-def build_deck(exp: Experiment, pdk: Pdk, corner: Corner, body: list[str]) -> str:
-    deck = exp.raw.get("deck", {})
-    head = [
-        f"* {exp.slug} corner deck -- generated by sim/bin/corner-run.py, do not edit",
-        f"* corner: {corner.id}",
-        f".param vsup={corner.supply_v}",
-    ]
-    for name, value in (deck.get("params") or {}).items():
-        head.append(f".param {name}={value}")
-    for opt in deck.get("options") or []:
-        head.append(f".option {opt}")
-    head.append(f".temp {fmt_temp(corner.temp_c)}")
-    head.append(f'.lib "{pdk.lib_file}" {corner.process}')
-
-    control = [".control", "save all"]
-    control += list(deck.get("analyses") or ["op"])
-    for m in exp.measurements:
-        control.append(f"let meas_{m.name} = {m.expr}")
-    for m in exp.measurements:
-        control.append(f"print meas_{m.name}")
-    control += ["quit", ".endc", ".end", ""]
-
-    return "\n".join(head + body + control)
-
-
-MEAS_RE = re.compile(r"^meas_([A-Za-z0-9_]+)\s*=\s*(-?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)")
-
-
-def parse_measurements(log: str) -> dict[str, float]:
-    values: dict[str, float] = {}
-    for line in log.splitlines():
-        m = MEAS_RE.match(line.strip())
-        if m:
-            values[m.group(1)] = float(m.group(2))
-    return values
-
-
-def signal_name(signum: int) -> str:
-    """POSIX name for a signal number, e.g. 9 -> 'SIGKILL'."""
-    try:
-        return signal.Signals(signum).name
-    except ValueError:
-        return f"signal {signum}"
-
-
-def exit_note(rc: int, timed_out: bool, killed_by_signal: int | None) -> str:
-    """One-line explanation of *why* a corner produced no measurement.
-
-    The three failure modes are otherwise indistinguishable in the record: the
-    harness's own timeout, a child killed by a signal from outside the harness
-    (OOM killer, an operator, a session reaper), and a clean nonzero exit from
-    ngspice itself. See issue #48.
+    That snapshot is run in place of netlisting the manifest's schematic: the
+    like-for-like re-run of a superseded record whose circuit has since changed
+    runs the netlist that record itself ran. The record cites this path as
+    archived evidence, so the deck run is the snapshot's bytes at HEAD (not the
+    index or working copy), the file must be a `sim/**/netlist-snapshots/*.spice`
+    that the working copy still matches, and the record named by `--supersedes`
+    (read from the same pinned commit) must itself have recorded that snapshot as its netlist -- otherwise the new
+    record would attribute the deck to a predecessor that never ran it.
     """
-    if timed_out:
-        return " (TIMEOUT — the harness killed ngspice after --timeout expired)"
-    if killed_by_signal is not None:
-        return (
-            f" ({signal_name(killed_by_signal)} — ngspice was killed by a signal from"
-            " OUTSIDE the harness; the harness did not time it out)"
+    if not value:
+        return None, None
+    path = Path(value).resolve()
+    if not path.is_file():
+        raise HarnessError(f"--netlist-snapshot: no such file: {path}")
+    try:
+        rel = path.relative_to(REPO_ROOT)
+    except ValueError:
+        raise HarnessError(
+            f"--netlist-snapshot: {path} is outside the repository {REPO_ROOT}"
+        ) from None
+    if path.parent.name != "netlist-snapshots" or path.suffix != ".spice":
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} is not a netlist snapshot (expected "
+            "sim/<experiment>/netlist-snapshots/<record-id>.spice)"
         )
-    return ""
+    # one pinned commit for every Git read below: the snapshot and the predecessor's
+    # record are both read from it, never from the working copy
+    head = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "--verify", "HEAD^{commit}"],
+        capture_output=True, text=True, timeout=60,
+    ).stdout.strip()
+    if not head:
+        raise HarnessError("--netlist-snapshot: cannot resolve HEAD to pin the evidence read")
+    blob = committed_blob(rel.as_posix(), head)
+    if blob is None:
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} is not committed at HEAD; only a committed snapshot "
+            "is archived evidence a record can cite"
+        )
+    if path.read_bytes() != blob:
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} differs from its committed copy at HEAD; "
+            "commit or discard the change so the record runs the bytes it cites"
+        )
+    if not supersedes:
+        raise HarnessError(
+            "--netlist-snapshot needs --supersedes <record-id>: the snapshot is the "
+            "superseded record's own netlist, and the record says so"
+        )
+    pred = exp_dir.resolve() / "records" / f"{supersedes}.json"
+    try:
+        pred_rel = pred.relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        raise HarnessError(
+            f"--netlist-snapshot: predecessor record {pred} is outside the repository"
+        ) from None
+    pred_blob = committed_blob(pred_rel, head)
+    if pred_blob is None:
+        raise HarnessError(
+            f"--netlist-snapshot: --supersedes {supersedes} ({pred_rel}) is not committed at "
+            "HEAD; only a committed record can own the snapshot"
+        )
+    try:
+        recorded = json.loads(pred_blob)["links"]["netlist_snapshot"]
+    except (ValueError, KeyError, TypeError):
+        raise HarnessError(
+            f"--netlist-snapshot: cannot read the netlist snapshot recorded by "
+            f"--supersedes {supersedes} ({pred_rel} at HEAD)"
+        ) from None
+    if recorded != rel.as_posix():
+        raise HarnessError(
+            f"--netlist-snapshot: {rel} is not the snapshot record {supersedes} ran "
+            f"(it recorded {recorded})"
+        )
+    return path, blob.decode()
+
+
+# --------------------------------------------------------------------------
+# grading
+# --------------------------------------------------------------------------
 
 
 def evaluate_measurements(exp: Experiment, values: dict[str, float]) -> tuple[list[dict], bool]:
     """Grade measured values against the manifest's min/max windows.
 
-    Shared by the local ngspice path and the batch path so both apply the
+    Both backends (fleet and local klt) go through this, so they apply the
     same pass/fail rules and emit the same per-measurement check schema.
     """
     checks = []
@@ -420,7 +483,7 @@ def evaluate_measurements(exp: Experiment, values: dict[str, float]) -> tuple[li
     for m in exp.measurements:
         value = values.get(m.name)
         passed = value is not None
-        reason = "" if passed else "measurement not found in ngspice output"
+        reason = "" if passed else "measurement not reported by the simulator"
         if passed and m.min is not None and value < m.min:
             passed, reason = False, f"below min {m.min:g}"
         if passed and m.max is not None and value > m.max:
@@ -439,94 +502,6 @@ def evaluate_measurements(exp: Experiment, values: dict[str, float]) -> tuple[li
         )
         ok = ok and passed
     return checks, ok
-
-
-def run_corner(
-    exp: Experiment,
-    pdk: Pdk,
-    corner: Corner,
-    body: list[str],
-    run_dir: Path,
-    log_path: Path,
-    timeout: int,
-) -> dict:
-    deck_text = build_deck(exp, pdk, corner, body)
-    deck_path = run_dir / f"{corner.id}.deck.spice"
-    deck_path.write_text(deck_text)
-
-    started = time.monotonic()
-    try:
-        proc = subprocess.run(
-            ["ngspice", "-b", deck_path.name],
-            cwd=run_dir,
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=timeout,
-        )
-        stdout, stderr, rc = proc.stdout, proc.stderr, proc.returncode
-        timed_out = False
-    except subprocess.TimeoutExpired as exc:
-        stdout = exc.stdout or ""
-        stderr = exc.stderr or ""
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode(errors="replace")
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode(errors="replace")
-        rc = -1
-        timed_out = True
-    elapsed_s = time.monotonic() - started
-
-    # subprocess reports a signal-killed child as a NEGATIVE return code. The
-    # harness's own timeout path above is the only place that sets rc = -1, so
-    # any other negative rc means something outside the harness killed ngspice.
-    killed_by_signal = None if timed_out else (-rc if rc < 0 else None)
-
-    values = parse_measurements(stdout + "\n" + stderr)
-    checks, ok = evaluate_measurements(exp, values)
-    ok = ok and rc == 0 and not timed_out
-
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_path.write_text(
-        "\n".join(
-            [
-                f"# corner: {corner.id}",
-                f"# process={corner.process} temp={fmt_temp(corner.temp_c)}C "
-                f"supply={corner.supply_v:.2f}V",
-                f"# ngspice exit: {rc}{exit_note(rc, timed_out, killed_by_signal)}",
-                f"# wall clock: {elapsed_s:.1f}s (--timeout was {timeout}s)",
-                f"# result: {'PASS' if ok else 'FAIL'}",
-                "",
-                "# ==== deck (exact input given to ngspice) ====",
-                *[f"| {ln}" for ln in deck_text.splitlines()],
-                "",
-                "# ==== ngspice stdout ====",
-                stdout.rstrip(),
-                "",
-                "# ==== ngspice stderr ====",
-                stderr.rstrip(),
-                "",
-            ]
-        )
-    )
-
-    return {
-        "corner_id": corner.id,
-        "process": corner.process,
-        "temperature_c": corner.temp_c,
-        "supply_v": corner.supply_v,
-        "ngspice_exit": rc,
-        "timed_out": timed_out,
-        "killed_by_signal": killed_by_signal,
-        "killed_by_signal_name": (
-            signal_name(killed_by_signal) if killed_by_signal is not None else None
-        ),
-        "elapsed_s": round(elapsed_s, 3),
-        "timeout_s": timeout,
-        "measurements": checks,
-        "pass": ok,
-        "log": str(log_path.relative_to(REPO_ROOT)),
-    }
 
 
 # --------------------------------------------------------------------------
@@ -574,21 +549,27 @@ def batch_axes(matrix: list[Corner]) -> tuple[list[str], list[float], list[float
     supplies = sorted({c.supply_v for c in matrix})
     if len(matrix) != len(process) * len(temps) * len(supplies):
         raise HarnessError(
-            "the batch backend submits one grid request, but this corner list is not a "
-            "full process x temperature x supply cross product; run it with --backend local"
+            "one klt sim grid request spans the full process x temperature x supply "
+            "cross product, but this corner list is a sparse selection: "
+            f"{len(process)} process(es) x {len(temps)} temperature(s) x "
+            f"{len(supplies)} supply(ies) requires "
+            f"{len(process) * len(temps) * len(supplies)} corners, {len(matrix)} given"
         )
     return process, temps, supplies
 
 
 def build_batch_netlist(exp: Experiment, body: list[str], matrix: list[Corner]) -> str:
-    """Netlist for the fleet: klt supplies .lib, .temp and the supply alter.
+    """Netlist handed to `klt sim` on both backends: klt supplies .lib, .temp and
+    the supply alter.
 
-    The netlist carries `set ng_nomodcheck` in its own .control block (the same
-    line sim/spiceinit gives the local path): the runner ignores
-    options.ngspice_init (sim_common.FLEET_NOTE), and without it ngspice's BSIM
-    parameter check aborts the deck before simulating on this repo's native
-    nfet_05v0_nvt device (`pdits negative`, XMASSIST) -- the mechanism every
-    bespoke campaign already ships (glitch-top, iq-top, ...)."""
+    The netlist carries `set ng_nomodcheck` in its own .control block
+    (sim_common.NOMODCHECK_CONTROL -- the same setting as this repo's
+    sim/spiceinit `set ng_nomodcheck` line, which this runner does not read):
+    the runner ignores options.ngspice_init (sim_common.FLEET_NOTE), and
+    without it ngspice's BSIM parameter check aborts the deck before
+    simulating on this repo's native nfet_05v0_nvt device (`pdits negative`,
+    XMASSIST) -- the mechanism every bespoke campaign already ships
+    (glitch-top, iq-top, ...)."""
     deck = exp.raw.get("deck", {})
     supplies = sorted({c.supply_v for c in matrix})
     nominal = supplies[len(supplies) // 2]
@@ -605,39 +586,163 @@ def build_batch_netlist(exp: Experiment, body: list[str], matrix: list[Corner]) 
     return "\n".join(head + body + [sim_common.NOMODCHECK_CONTROL, ".end", ""])
 
 
+HELPER_RE = re.compile(r"^let\s+([A-Za-z_]\w*)\s*=\s*(.+)$", re.IGNORECASE)
+
+
+@dataclass
+class SweepUnit:
+    """One analysis and the measurements it owns: one `klt sim` request."""
+
+    name: str
+    analysis: str
+    measurements: list[Measurement]
+
+
+def split_analyses(exp: Experiment) -> tuple[list[str], dict[str, str]]:
+    """Separate `deck.analyses` into real analyses and `let` helper definitions.
+
+    A `let nlast = ...` entry is not an analysis: it is a name the measurement
+    expressions use. klt takes expressions, not control statements, so the helper
+    is inlined into every expression that reads it (see `request_expr`).
+    """
+    real: list[str] = []
+    helpers: dict[str, str] = {}
+    for entry in exp.raw.get("deck", {}).get("analyses") or ["op"]:
+        m = HELPER_RE.match(entry.strip())
+        if m:
+            helpers[m.group(1)] = m.group(2).strip()
+        else:
+            real.append(entry.strip())
+    if not real:
+        raise HarnessError(f"{exp.slug}: deck.analyses has no analysis, only `let` helpers")
+    return real, helpers
+
+
+# klt evaluates each measurement as `let <name> = <expr>` in the plot that holds the
+# circuit's node vectors, so a measurement named like a node (`ptat`, `vref`,
+# `bias_ok`) REPLACES that vector with a one-element scalar and every later
+# expression reading `v(<node>)` or `length(v(<node>))` sees the scalar (found as
+# `ptat_settled` = 0 and `bias_ok` ~ 2 mV on a powered circuit). The old local deck
+# avoided this with a `meas_` prefix; the request carries it too and
+# `results_from_reports` strips it.
+MEAS_PREFIX = "meas_"
+
+
+def request_expr(expr: str, helpers: dict[str, str]) -> str:
+    """The measurement expression as klt sees it.
+
+    `let` helpers are inlined (`v(x)[nlast]` -> `v(x)[(length(v(x))-1)]`); each
+    substituted body is parenthesized so a helper used multiplicatively keeps
+    its grouping (`nlast*2` -> `(length(v(x))-1)*2`, not `length(v(x))-1*2`).
+    A `dcN.` plot qualifier is dropped because each sweep is its own request
+    with a single plot.
+    """
+    for name, body in helpers.items():
+        expr = re.sub(rf"(?<![\w.]){re.escape(name)}(?!\w)", lambda _m, b=f"({body})": b, expr)
+    return re.sub(r"(?<![\w.])dc\d+\.", "", expr)
+
+
+def sweep_units(exp: Experiment) -> list[SweepUnit]:
+    """One unit per real analysis that owns at least one measurement."""
+    real, _ = split_analyses(exp)
+    for m in exp.measurements:
+        if not 0 <= m.analysis < len(real):
+            raise HarnessError(
+                f"{exp.slug}: measurement {m.name!r} names analysis {m.analysis}, "
+                f"but the deck has {len(real)} analysis(es)"
+            )
+    units = []
+    for i, analysis in enumerate(real):
+        owned = [m for m in exp.measurements if m.analysis == i]
+        if owned:
+            units.append(SweepUnit(name=f"sweep{i + 1}" if len(real) > 1 else "", analysis=analysis, measurements=owned))
+    return units
+
+
+def request_measurement(m: Measurement, helpers: dict[str, str]) -> dict:
+    """One `measurements[]` entry of the klt request.
+
+    An untagged measurement goes as before: name, expression and optional unit,
+    an observation this harness grades. A measurement that declares a `spec_row`
+    also carries its declared bounds as `limits` and the row id as `spec_row`, so
+    klt grades it and the envelope can cite the row (`load_experiment` refuses a
+    tag without a bound).
+    """
+    entry: dict = {"name": MEAS_PREFIX + m.name, "expr": request_expr(m.expr, helpers)}
+    if m.unit:
+        entry["unit"] = m.unit
+    if m.spec_row:
+        entry["limits"] = {k: v for k, v in (("min", m.min), ("max", m.max)) if v is not None}
+        entry["spec_row"] = m.spec_row
+    return entry
+
+
+def declares_spec_rows(exp: Experiment) -> bool:
+    """Whether any measurement grades a spec row.
+
+    Such a campaign's klt envelope is citable evidence, so the run preserves it
+    in the tree instead of only in the artifact store (`preserve_envelope`).
+    """
+    return any(m.spec_row for m in exp.measurements)
+
+
+def spec_row_map(exp: Experiment) -> dict[str, list[str]]:
+    """`{spec row id: [the manifest measurements that grade it]}`, in manifest order."""
+    out: dict[str, list[str]] = {}
+    for m in exp.measurements:
+        if m.spec_row:
+            out.setdefault(m.spec_row, []).append(m.name)
+    return out
+
+
 def build_batch_request(
-    exp: Experiment, pdk: Pdk, matrix: list[Corner], timeout: int, capacity_wait_s: float = 0
+    exp: Experiment,
+    pdk: Pdk,
+    matrix: list[Corner],
+    timeout: int,
+    capacity_wait_s: float = 0,
+    unit: SweepUnit | None = None,
+    backend: str = "batch",
 ) -> dict:
+    """The klt sim request for one sweep unit of `exp` over `matrix`.
+
+    The same builder serves both backends (`backend` is "batch" or "local"); only
+    the `backend` field and the `batch` block differ.
+    """
     deck = exp.raw.get("deck", {})
-    analyses = list(deck.get("analyses") or ["op"])
-    if len(analyses) != 1:
-        raise HarnessError(
-            f"{exp.slug}: the batch backend supports exactly one deck analysis, got {analyses}"
-        )
-    kind, _, args = analyses[0].strip().partition(" ")
+    _, helpers = split_analyses(exp)
+    if unit is None:
+        unit = sweep_units(exp)[0]
+    kind, _, args = unit.analysis.partition(" ")
     analysis = {"kind": kind.lower(), "args": args.strip()}
     process, temps, supplies = batch_axes(matrix)
-    supply_source = deck.get("supply_source", "v1")
-    batch: dict = {"runner_version_check": "warn"}
-    if capacity_wait_s:
-        batch["capacity_wait_s"] = capacity_wait_s
-    return {
-        "netlist": "netlist.spice",
-        "backend": "batch",
-        "models": {"pdk": pdk.variant, "lib": pdk.pin["ngspice_lib"]},
-        "corners": {
+    corners: dict
+    supply_param = deck.get("supply_param")
+    if supply_param:
+        # The supply is a `.param` the testbench's PWL stimulus reads, so an `alter`
+        # of the source would not move it; one parameter row per supply instead.
+        corners = {"process": process, "params": {supply_param: supplies}, "temperature_c": temps}
+    else:
+        corners = {
             "process": process,
-            "supply_v": {supply_source: supplies},
+            "supply_v": {deck.get("supply_source", "v1"): supplies},
             "temperature_c": temps,
-        },
+        }
+    request: dict = {
+        "netlist": "netlist.spice",
+        "backend": backend,
+        "models": {"pdk": pdk.variant, "lib": pdk.pin["ngspice_lib"]},
+        "corners": corners,
         "analysis": analysis,
-        "measurements": [
-            {"name": m.name, "expr": m.expr, **({"unit": m.unit} if m.unit else {})}
-            for m in exp.measurements
-        ],
+        "measurements": [request_measurement(m, helpers) for m in unit.measurements],
         "options": {"timeout_s": timeout, "keep_artifacts": True},
-        "batch": batch,
     }
+    if backend == "batch":
+        batch: dict = {"runner_version_check": "warn"}
+        if capacity_wait_s:
+            batch["capacity_wait_s"] = capacity_wait_s
+        request["batch"] = batch
+    return request
 
 
 # One parser for the repo, and it lives in `sim_common` so the other seven runners can
@@ -647,7 +752,7 @@ def build_batch_request(
 fleet_pdk_commit = sim_common.fleet_pdk_commit
 
 
-def fleet_pdk_block(fleet_commit: str, local_commit: str, pin: dict) -> dict:
+def fleet_pdk_block(fleet_commit, local_commit: str, pin: dict) -> dict:
     """The fleet overlay of a BATCH record's `pdk` block: whose install
     `installed_commit` describes, and how it compares with the `sim/pdk.json` pin.
 
@@ -662,8 +767,13 @@ def fleet_pdk_block(fleet_commit: str, local_commit: str, pin: dict) -> dict:
     `**MISMATCH vs sim/pdk.json pin**` and exited 3.  Unverifiable is not wrong
     (issue #333).  `matches_pin` stays beside it as the two-state form older readers and
     already-written records use, derived from the verdict so they cannot disagree.
+
+    `fleet_commit` is one commit string, or an iterable of them -- one per fleet
+    submission (a multi-sweep experiment submits one job per sweep). The verdict covers
+    every submission, so one off-pin runner makes the record `mismatch`.
     """
-    verdict = sim_common.fleet_pin_verdict([fleet_commit], pin)
+    commits = [fleet_commit] if isinstance(fleet_commit, str) else list(fleet_commit)
+    verdict = sim_common.fleet_pin_verdict(commits, pin)
     return {
         "local_installed_commit": local_commit,
         "fleet_matches_pin": verdict,
@@ -672,43 +782,65 @@ def fleet_pdk_block(fleet_commit: str, local_commit: str, pin: dict) -> dict:
     }
 
 
-def _report_corner_key(c: dict) -> tuple:
+def _report_corner_key(c: dict, supply_param: str | None = None) -> tuple:
     supply = c.get("supply_v")
-    if isinstance(supply, dict):
-        supply = next(iter(supply.values()), None)
+    if isinstance(supply, dict) and supply:
+        supply = next(iter(supply.values()))
+    elif supply_param:
+        supply = (c.get("params") or {}).get(supply_param)
     return (c.get("process"), float(c["temperature_c"]), float(supply))
 
 
-def results_from_report(
-    exp: Experiment, matrix: list[Corner], report: dict, corners_dir: Path, timeout: int
+def results_from_reports(
+    exp: Experiment,
+    matrix: list[Corner],
+    unit_reports: list[tuple[SweepUnit, dict]],
+    corners_dir: Path,
+    timeout: int,
 ) -> list[dict]:
-    """Map a klt report.json onto `run_corner`-shaped per-corner result dicts.
+    """Join each sweep's klt report.json by (process, temperature, supply) and grade.
 
-    Limits are graded here with `evaluate_measurements`, not by klt, so the
-    batch and local paths share one pass/fail rule.
+    A corner missing from any sweep's report leaves that sweep's measurements
+    without a value, which `evaluate_measurements` fails, and marks the corner
+    errored; so a missing corner, sweep or measurement can never pass. Limits are
+    graded here, not by klt, so both backends share one pass/fail rule.
     """
-    by_key = {}
-    for c in report.get("corners", []):
-        try:
-            by_key[_report_corner_key(c)] = c
-        except (KeyError, TypeError, ValueError):
-            continue
+    supply_param = exp.raw.get("deck", {}).get("supply_param")
+    keyed = []
+    for unit, report in unit_reports:
+        by_key = {}
+        for c in report.get("corners", []):
+            try:
+                by_key[_report_corner_key(c, supply_param)] = c
+            except (KeyError, TypeError, ValueError):
+                continue
+        keyed.append((unit, by_key))
     results = []
     for corner in matrix:
-        rc = by_key.get((corner.process, corner.temp_c, corner.supply_v))
-        values = {}
-        status = "missing"
+        values: dict = {}
+        statuses: list[str] = []
         runtime = 0.0
-        if rc is not None:
-            status = rc.get("status", "?")
-            runtime = float(rc.get("runtime_s") or 0.0)
-            values = {
-                m["name"]: m["value"]
-                for m in rc.get("measurements", [])
-                if m.get("value") is not None
-            }
+        diagnostics: list = []
+        errored = False
+        for unit, by_key in keyed:
+            rc = by_key.get((corner.process, corner.temp_c, corner.supply_v))
+            status = "missing" if rc is None else rc.get("status", "?")
+            label = f"{unit.name}={status}" if unit.name else status
+            statuses.append(label)
+            if rc is None or status in ("error", "errored"):
+                errored = True
+            if rc is not None:
+                runtime += float(rc.get("runtime_s") or 0.0)
+                diagnostics += rc.get("diagnostics", [])
+                owned = {m.name for m in unit.measurements}
+                values.update(
+                    {
+                        m["name"].removeprefix(MEAS_PREFIX): m["value"]
+                        for m in rc.get("measurements", [])
+                        if m.get("value") is not None and m["name"].removeprefix(MEAS_PREFIX) in owned
+                    }
+                )
         checks, ok = evaluate_measurements(exp, values)
-        errored = rc is None or status in ("error", "errored")
         log_path = corners_dir / f"{corner.id}.log"
         results.append(
             {
@@ -725,8 +857,8 @@ def results_from_report(
                 "measurements": checks,
                 "pass": ok and not errored,
                 "log": str(log_path.relative_to(REPO_ROOT)),
-                "batch_status": status,
-                "diagnostics": (rc or {}).get("diagnostics", []),
+                "batch_status": ", ".join(statuses),
+                "diagnostics": diagnostics,
             }
         )
     return results
@@ -738,7 +870,7 @@ def write_batch_corner_log(res: dict, log_path: Path) -> None:
         f"# corner: {res['corner_id']}",
         f"# process={res['process']} temp={fmt_temp(res['temperature_c'])}C "
         f"supply={res['supply_v']:.2f}V",
-        f"# klt sim --backend batch corner status: {res['batch_status']}",
+        f"# klt sim corner status: {res['batch_status']}",
         f"# result: {'PASS' if res['pass'] else 'FAIL'}",
         "",
     ]
@@ -747,12 +879,68 @@ def write_batch_corner_log(res: dict, log_path: Path) -> None:
     log_path.write_text("\n".join(lines) + "\n")
 
 
+# What one klt invocation leaves under its run subdir. A spec-row campaign preserves
+# the first three in the tree (the klt report as `klt-report.json`); klt.stderr is
+# fleet transport chatter and always goes to the artifact store.
+RUN_FILES = ("netlist.spice", "request.json", "report.json", "klt.stderr")
+PRESERVED_NAMES = {"netlist.spice": "netlist.spice", "request.json": "request.json", "report.json": "klt-report.json"}
+
+
+def stage_run_files(
+    plan: list[tuple[SweepUnit, list[Corner], str, dict]], run_dir: Path, corners_dir: Path, preserve_envelope: bool
+) -> None:
+    """Scrub klt's own files into the artifact-store stage dir.
+
+    All four for a harness-graded campaign, as before. A spec-row campaign stages only
+    `klt.stderr`: the other three are preserved in the tree by `preserve_envelope`, and
+    a preserved file that was also a stored object of the same experiment fails
+    `.github/scripts/check_artifact_manifests.py`.
+    """
+    for _, _, subdir, _ in plan:
+        for name in RUN_FILES:
+            if preserve_envelope and name in PRESERVED_NAMES:
+                continue
+            src = run_dir / subdir / name
+            if src.is_file():
+                dst = corners_dir / subdir / name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(sim_common.scrub(src.read_text(), run_dir, REPO_ROOT))
+
+
+def preserve_envelope(
+    plan: list[tuple[SweepUnit, list[Corner], str, dict]], run_dir: Path, envelope_dir: Path
+) -> dict[str, Path]:
+    """Preserve the run's klt netlist, request and report under `envelope_dir/<subdir>/`.
+
+    They land in the append-only `netlist-snapshots/` tree as the citable evidence a
+    spec-row campaign exists to produce: the report as `klt-report.json`. The netlist
+    is written byte-exact, so it hashes to the envelope's
+    `provenance.input.content_hash`; the other two are scrubbed. Returns the preserved
+    paths by source name.
+    """
+    preserved: dict[str, Path] = {}
+    for _, _, subdir, _ in plan:
+        for name, kept in PRESERVED_NAMES.items():
+            src = run_dir / subdir / name
+            if not src.is_file():
+                continue
+            dst = envelope_dir / subdir / kept
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if name == "netlist.spice":
+                dst.write_bytes(src.read_bytes())
+            else:
+                dst.write_text(sim_common.scrub(src.read_text(), run_dir, REPO_ROOT))
+            preserved[name] = dst
+    return preserved
+
+
 def submit_batch(
     exp: Experiment,
     matrix: list[Corner],
     netlist: str,
     request: dict,
     run_dir: Path,
+    subdir: str = "batch",
 ) -> tuple[dict, dict]:
     """Submit the grid as one `klt sim --backend batch` request.
 
@@ -764,7 +952,7 @@ def submit_batch(
     batch.capacity_wait_s (written by `build_batch_request`); there is no
     caller-side resubmit loop here.
     """
-    d = run_dir / "batch"
+    d = run_dir / subdir
     outcome = sim_common.submit_prepared(
         d, netlist, request, f"{exp.slug}: {len(matrix)} points -> batch fleet", exp.slug,
     )
@@ -807,6 +995,77 @@ def submit_batch(
             "remote": remote,
         },
     }
+
+
+def merge_fleet(submissions: list[tuple[str, dict]]) -> dict:
+    """Fold every fleet submission's provenance into one `fleet` dict.
+
+    `submissions` is `(request subdir, submit_batch() fleet dict)` in plan order. A
+    multi-sweep experiment submits one Spot job per sweep, and each may land on a
+    different runner, so nothing here may read the first submission alone: the pin
+    verdict inputs (`pdk_commits`), the cited commit and engine (distinct values,
+    joined), and each submission's own runner provenance are all kept.
+    """
+    infos = [info for _, info in submissions]
+    commits = [i["pdk"]["installed_commit"] for i in infos]
+    engines = list(dict.fromkeys(i["ngspice"] for i in infos))
+    pdk = dict(infos[0]["pdk"])
+    pdk["installed_commit"] = ", ".join(dict.fromkeys(commits))
+    batch = dict(infos[0]["batch"])
+    batch["submissions"] = [
+        {
+            "request": subdir,
+            "job_id": i["batch"]["job_id"],
+            "status": i["batch"]["status"],
+            "runner_klt": i["batch"]["runner_klt"],
+            "fleet_pdk_version": i["batch"]["fleet_pdk_version"],
+            "installed_commit": i["pdk"]["installed_commit"],
+            "models_lib_sha256": i["batch"].get("models_lib_sha256"),
+            "ngspice": i["ngspice"],
+            "remote": i["batch"].get("remote"),
+        }
+        for subdir, i in submissions
+    ]
+    return {"pdk": pdk, "pdk_commits": commits, "ngspice": " / ".join(engines), "batch": batch}
+
+
+def run_local(
+    exp: Experiment,
+    pdk: Pdk,
+    corner: Corner,
+    netlist: str,
+    request: dict,
+    run_dir: Path,
+    subdir: str,
+) -> dict:
+    """Run ONE corner as one `klt sim --backend local` request; return its report.
+
+    Local execution is for a single point (never a grid): the caller guarantees
+    `request` spans exactly one corner. A run that yields no usable report is a
+    HarnessError quoting klt verbatim.
+    """
+    d = run_dir / subdir
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "netlist.spice").write_text(netlist)
+    (d / "request.json").write_text(json.dumps(request, indent=2) + "\n")
+    sim_common.say(f"[local]  {exp.slug}: {corner.id}")
+    saved = os.environ.get("PDK_ROOT")
+    os.environ["PDK_ROOT"] = str(pdk.root)  # klt local resolves the PDK from here
+    try:
+        proc = sim_common.run_local_probe(d)
+    finally:
+        if saved is None:
+            os.environ.pop("PDK_ROOT", None)
+        else:
+            os.environ["PDK_ROOT"] = saved
+    report_path = d / "report.json"
+    if not sim_common.report_usable(report_path):
+        raise HarnessError(
+            f"local klt sim produced no usable report for {corner.id} (klt exit {proc.returncode})\n"
+            f"  klt stdout (verbatim): {report_path.read_text().strip()}\n"
+            f"  klt stderr (verbatim): {(d / 'klt.stderr').read_text().strip()}"
+        )
+    return json.loads(report_path.read_text())
 
 
 # --------------------------------------------------------------------------
@@ -864,6 +1123,14 @@ def render_record(record: dict) -> str:
         f"- **Netlist provenance**: {r['experiment']['provenance']} "
         f"(`{r['experiment']['provenance_source']}`)"
     )
+    archived = r["experiment"].get("archived_netlist")
+    if archived:
+        lines.append(
+            f"- **Netlist source**: archived netlist snapshot `{archived['snapshot']}` -- the "
+            "superseded record's own frozen netlist, run unchanged for a like-for-like "
+            "comparison; the live testbench "
+            f"`{archived['live_testbench_not_netlisted']}` was not netlisted for this record"
+        )
     lines += sim_common.render_pdk_tools_repo_state(r)
     if r.get("batch"):
         b = r["batch"]
@@ -873,6 +1140,21 @@ def render_record(record: dict) -> str:
             f"runner PDK `{b['fleet_pdk_name']}` stamp `{b['fleet_pdk_version']}` "
             f"(client-side PDK: {b.get('client_pdk_version')}); "
             f"client-staged models lib sha256 `{b['models_lib_sha256']}`"
+        )
+        if len(b.get("submissions") or []) > 1:
+            lines.append(
+                "  - Fleet submissions (one per sweep): "
+                + "; ".join(
+                    f"`{x['request']}` job `{x['job_id']}` ({x['status']}), runner klt "
+                    f"`{x.get('runner_klt')}`, runner PDK stamp `{x.get('fleet_pdk_version')}`, "
+                    f"engine `{x.get('ngspice')}`"
+                    for x in b["submissions"]
+                )
+            )
+    elif r.get("backend") == "local":
+        lines.append(
+            f"- **Backend**: `klt sim --backend local` (one request per point on this host); "
+            f"klt client `{r['local']['klt_client']}`; PDK models lib `{r['pdk']['lib_file']}`"
         )
 
     matrix = r["matrix"]
@@ -900,6 +1182,12 @@ def render_record(record: dict) -> str:
         )
     lines.append(f"- **Statistical convention**: {r['experiment']['statistical_convention']}")
 
+    rows = r.get("spec_rows") or {}
+    if rows:
+        lines.append("- **Spec rows declared** (each measurement graded by klt against its window):")
+        for row, names in rows.items():
+            lines.append(f"  - `{row}` <- {', '.join(f'`{n}`' for n in names)}")
+
     lines.append("- **Result**:")
     for res in r["corners"]:
         parts = []
@@ -910,20 +1198,8 @@ def render_record(record: dict) -> str:
         detail = "; ".join(parts)
         why = ""
         fails = [c["reason"] for c in res["measurements"] if not c["pass"] and c["reason"]]
-        if res["timed_out"]:
-            fails.append(
-                "ngspice TIMED OUT — the harness killed it after "
-                f"--timeout {res.get('timeout_s', '?')}s"
-            )
-        elif res.get("killed_by_signal") is not None:
-            fails.append(
-                f"ngspice was KILLED BY {res['killed_by_signal_name']} "
-                f"(exit {res['ngspice_exit']}) after {res.get('elapsed_s', '?')}s — a signal "
-                "from OUTSIDE the harness, not a harness timeout; investigate the machine "
-                "(OOM killer, session reaper, operator), not --timeout"
-            )
-        elif res["ngspice_exit"] != 0:
-            fails.append(f"ngspice exit {res['ngspice_exit']} (clean nonzero exit, no signal)")
+        if res["ngspice_exit"] != 0:
+            fails.append(f"simulator status {res.get('batch_status', 'error')}")
         if fails:
             why = f" — {'; '.join(fails)}"
         lines.append(f"  - {res['corner_id']}: {verdict} ({detail}){why}")
@@ -937,15 +1213,22 @@ def render_record(record: dict) -> str:
         )
     lines.append(f"  - **Overall: {'PASS' if r['overall_pass'] else 'FAIL'}**")
 
-    lines += sim_common.record_footer_lines(
-        r, "sim/bin/corner-run.py", nested=True, links=[
-            ("Testbench", r["links"]["testbench"]),
-            ("Netlist snapshot", r["links"]["netlist_snapshot"]),
-            ("Raw per-corner logs (artifact store manifest)", r["links"]["artifact_manifest"]),
-            ("Stored-object summary", r["links"]["artifact_summary"]),
-            ("Machine-readable record", r["links"]["json"]),
-            ("Experiment manifest", r["links"]["manifest"]),
-        ])
+    links = [("Testbench", r["links"]["testbench"]), ("Netlist snapshot", r["links"]["netlist_snapshot"])]
+    if r["links"].get("archived_netlist"):
+        links.append(("Archived netlist snapshot run", r["links"]["archived_netlist"]))
+    if r["links"].get("klt_envelope"):
+        links += [
+            ("klt envelope (preserved in the tree)", r["links"]["klt_envelope"]),
+            ("klt request as submitted", r["links"]["klt_request"]),
+            ("Netlist klt hashed", r["links"]["klt_netlist"]),
+        ]
+    links += [
+        ("Raw per-corner logs (artifact store manifest)", r["links"]["artifact_manifest"]),
+        ("Stored-object summary", r["links"]["artifact_summary"]),
+        ("Machine-readable record", r["links"]["json"]),
+        ("Experiment manifest", r["links"]["manifest"]),
+    ]
+    lines += sim_common.record_footer_lines(r, "sim/bin/corner-run.py", nested=True, links=links)
     return "\n".join(lines)
 
 
@@ -978,8 +1261,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="why a subset of the full PVT matrix is acceptable (required for subsets)",
     )
     p.add_argument("--supersedes", default="", help="record id this run supersedes")
+    p.add_argument(
+        "--netlist-snapshot",
+        default="",
+        metavar="PATH",
+        help="committed sim/<experiment>/netlist-snapshots/<record-id>.spice to run in place of "
+        "netlisting the manifest's schematic: the like-for-like re-run of a superseded "
+        "record whose circuit has since changed runs that record's own frozen netlist. "
+        "The record names the archived snapshot and the live testbench it did not netlist",
+    )
     p.add_argument("--author", default="", help="record author (default: git user.email)")
-    p.add_argument("--timeout", type=int, default=300, help="per-corner ngspice timeout (s)")
+    p.add_argument("--timeout", type=int, default=300, help="per-corner simulation timeout (s)")
     p.add_argument(
         "--allow-pdk-mismatch",
         action="store_true",
@@ -988,16 +1280,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--dry-run",
         action="store_true",
-        help="netlist and print the corner list and one deck (with --backend batch: the "
-        "klt sim request instead), write nothing under sim/ and submit nothing",
+        help="netlist and print the corner list and the klt sim request(s) it would run; write "
+        "nothing under sim/ and submit nothing",
     )
     p.add_argument(
         "--backend",
-        choices=("local", "batch"),
-        default="local",
-        help="local: serial ngspice on this host (default; single points and --quick). "
-        "batch: submit the whole grid as one `klt sim --backend batch` request to the "
-        "fleet; a failed submit is an error, never a local fallback",
+        choices=("auto", "batch", "local"),
+        default="auto",
+        help="auto (default): a full or multi-point matrix is ONE `klt sim --backend batch` "
+        "request per sweep on the fleet; a single selected point and --quick run through "
+        "`klt sim --backend local`. batch: force the fleet. local: single point or --quick "
+        "only -- a local grid is refused before anything launches. A failed submit is an "
+        "error, never a local fallback",
     )
     p.add_argument(
         "--wait-for-capacity",
@@ -1008,6 +1302,28 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "Default 600 (host batch-submit rules)",
     )
     return p.parse_args(argv)
+
+
+def resolve_backend(args: argparse.Namespace, matrix: list[Corner]) -> str:
+    """Pick `batch` or `local` for this selection; refuse a local grid up front.
+
+    Full or multi-point matrices go to the fleet; a single point and --quick (an
+    explicit short point list) run through `klt sim --backend local`. Nothing has
+    been netlisted or launched when this raises.
+    """
+    if args.quick:
+        if args.backend == "batch":
+            print("corner-run: --quick is a local liveness subset; keeping it on the local backend")
+        return "local"
+    if args.backend == "local" and len(matrix) > 1:
+        raise HarnessError(
+            f"--backend local refuses a {len(matrix)}-point grid: local runs are for a single "
+            "point or --quick. Run the grid on the fleet instead (--backend batch, or leave "
+            "--backend at its default), or select one point with --process/--temp/--supply"
+        )
+    if args.backend == "auto":
+        return "local" if len(matrix) == 1 else "batch"
+    return args.backend
 
 
 def main(argv: list[str]) -> int:
@@ -1033,6 +1349,7 @@ def main(argv: list[str]) -> int:
         )
 
     exp = load_experiment(Path(args.experiment))
+    archived, archived_text = resolve_netlist_snapshot(args.netlist_snapshot, args.supersedes, exp.dir)
     matrix, is_subset = build_matrix(exp, args, pin)
     if not matrix:
         raise HarnessError("empty corner matrix")
@@ -1043,10 +1360,7 @@ def main(argv: list[str]) -> int:
             "recorded result)"
         )
 
-    backend = args.backend
-    if backend == "batch" and args.quick:
-        print("corner-run: --quick is a local liveness subset; keeping it on the local backend")
-        backend = "local"
+    backend = resolve_backend(args, matrix)
 
     git_info = git_state()
     now = datetime.now(timezone.utc)
@@ -1055,15 +1369,20 @@ def main(argv: list[str]) -> int:
     records_dir = exp.dir / "records"
     snapshots_dir = exp.dir / "netlist-snapshots"
     # New runs stage raw logs in git-ignored scratch and store them in the
-    # fleet artifact store; only the manifest + summary are committed.
+    # fleet artifact store; the manifest + summary are committed, and a spec-row
+    # campaign also preserves its klt envelope under netlist-snapshots/.
     corners_dir = evidence_store.stage_dir_for(exp.slug, record_id)
     art_manifest = evidence_store.manifest_path(exp.slug, record_id)
     record_md = records_dir / f"{record_id}.md"
     record_json = records_dir / f"{record_id}.json"
     snapshot = snapshots_dir / f"{record_id}.spice"
+    # A spec-row campaign keeps its klt envelope in the tree beside the snapshot.
+    row_campaign = declares_spec_rows(exp)
+    envelope_dir = snapshots_dir / record_id if row_campaign else None
 
     sim_common.refuse_existing(
-        (record_md, record_json, snapshot, corners_dir, art_manifest)
+        (record_md, record_json, snapshot, corners_dir, art_manifest,
+         *([envelope_dir] if envelope_dir else []))
     )
 
     if not args.dry_run:
@@ -1075,70 +1394,77 @@ def main(argv: list[str]) -> int:
 
     run_dir = BUILD_DIR / exp.slug / record_id
     run_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(SPICEINIT_FILE, run_dir / ".spiceinit")
 
-    netlist = netlist_with_klt(exp.schematic, run_dir, pdk)
-    body = netlist_body(netlist)
+    if archived is None:
+        netlist = netlist_with_klt(exp.schematic, run_dir, pdk)
+        body = netlist_body(netlist)
+    else:
+        body = netlist_body(archived, archived_text)
 
     print(f"experiment      : {exp.slug}")
     print(f"record id       : {record_id}")
     print(f"PDK             : {pdk.dir} (open_pdks {pdk.installed_commit})")
     print(f"testbench       : {exp.schematic.relative_to(REPO_ROOT)}")
+    if archived is not None:
+        print(f"netlist source  : archived snapshot {archived.relative_to(REPO_ROOT).as_posix()}")
     print(f"corner points   : {len(matrix)}" + (" (SUBSET)" if is_subset else " (full matrix)"))
     print(f"scratch run dir : {run_dir}")
 
-    fleet = None
-    if backend == "batch":
-        request = build_batch_request(exp, pdk, matrix, args.timeout, args.wait_for_capacity)
-        batch_netlist = build_batch_netlist(exp, body, matrix)
-        if args.dry_run:
-            print(f"\n-- klt sim request ({len(matrix)} corners, one grid) --")
+    units = sweep_units(exp)
+    sim_netlist = build_batch_netlist(exp, body, matrix)
+    # Local runs are one request per point (a --quick list is not a grid); the fleet
+    # takes the whole grid as one request per sweep.
+    groups = [[c] for c in matrix] if backend == "local" else [matrix]
+    plan = []  # (unit, group, subdir, request)
+    for unit in units:
+        for group in groups:
+            tag = "-".join(t for t in (unit.name, group[0].id if backend == "local" else "") if t)
+            subdir = f"{backend}-{tag}" if tag else backend
+            plan.append(
+                (unit, group, subdir,
+                 build_batch_request(exp, pdk, group, args.timeout, args.wait_for_capacity, unit, backend))
+            )
+    if row_campaign and len(plan) != 1:
+        raise HarnessError(
+            f"{exp.slug}: a spec-row campaign preserves one klt envelope per record, and this "
+            f"selection is {len(plan)} request(s); submit the grid as one fleet request"
+        )
+    if args.dry_run:
+        print(f"\n-- klt sim request(s) ({len(plan)}; backend {backend}) --")
+        for unit, group, subdir, request in plan:
+            print(f"# {subdir}: {len(group)} corner(s), analysis {unit.analysis!r}")
             print(json.dumps(request, indent=2))
-            print("\n-- corner list --")
-            for corner in matrix:
-                print(f"  {corner.id}")
-            print("\n(dry run: nothing submitted, nothing written under sim/<experiment>/)")
-            return 0
-        report, fleet = submit_batch(exp, matrix, batch_netlist, request, run_dir)
-        results = results_from_report(exp, matrix, report, corners_dir, args.timeout)
-        for i, res in enumerate(results, start=1):
-            write_batch_corner_log(res, corners_dir / f"{res['corner_id']}.log")
-            summary = ", ".join(
-                f"{c['name']}={'n/a' if c['value'] is None else format(c['value'], '.6g')}"
-                for c in res["measurements"]
-            )
-            print(
-                f"[{i:>3}/{len(matrix)}] {res['corner_id']:<20} "
-                f"{'PASS' if res['pass'] else 'FAIL'}  {summary}"
-            )
-        for name in ("netlist.spice", "request.json", "report.json", "klt.stderr"):
-            src = run_dir / "batch" / name
-            if src.is_file():
-                dst = corners_dir / "batch" / name
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_text(sim_common.scrub(src.read_text(), run_dir, REPO_ROOT))
-    elif args.dry_run:
         print("\n-- corner list --")
         for corner in matrix:
             print(f"  {corner.id}")
-        print(f"\n-- deck for {matrix[0].id} --")
-        print(build_deck(exp, pdk, matrix[0], body))
-        print("\n(dry run: nothing written under sim/<experiment>/)")
+        print("\n(dry run: nothing submitted, nothing written under sim/<experiment>/)")
         return 0
-    else:
-        results = []
-        for i, corner in enumerate(matrix, start=1):
-            log_path = corners_dir / f"{corner.id}.log"
-            res = run_corner(exp, pdk, corner, body, run_dir, log_path, args.timeout)
-            results.append(res)
-            summary = ", ".join(
-                f"{c['name']}={'n/a' if c['value'] is None else format(c['value'], '.6g')}"
-                for c in res["measurements"]
-            )
-            print(
-                f"[{i:>3}/{len(matrix)}] {corner.id:<20} "
-                f"{'PASS' if res['pass'] else 'FAIL'}  {summary}"
-            )
+
+    fleet_subs: list[tuple[str, dict]] = []
+    reports: dict[str, dict] = {}  # unit name -> merged report
+    for unit, group, subdir, request in plan:
+        if backend == "batch":
+            report, fleet_info = submit_batch(exp, group, sim_netlist, request, run_dir, subdir)
+            fleet_subs.append((subdir, fleet_info))
+        else:
+            report = run_local(exp, pdk, group[0], sim_netlist, request, run_dir, subdir)
+        merged = reports.setdefault(unit.name, {"corners": []})
+        merged["corners"] += report.get("corners", [])
+    fleet = merge_fleet(fleet_subs) if fleet_subs else None
+    results = results_from_reports(
+        exp, matrix, [(u, reports[u.name]) for u in units], corners_dir, args.timeout
+    )
+    for i, res in enumerate(results, start=1):
+        write_batch_corner_log(res, corners_dir / f"{res['corner_id']}.log")
+        summary = ", ".join(
+            f"{c['name']}={'n/a' if c['value'] is None else format(c['value'], '.6g')}"
+            for c in res["measurements"]
+        )
+        print(
+            f"[{i:>3}/{len(matrix)}] {res['corner_id']:<20} "
+            f"{'PASS' if res['pass'] else 'FAIL'}  {summary}"
+        )
+    stage_run_files(plan, run_dir, corners_dir, row_campaign)
 
     spreads = spread_checks(exp, results)
     overall = all(r["pass"] for r in results) and all(s["pass"] for s in spreads)
@@ -1150,6 +1476,7 @@ def main(argv: list[str]) -> int:
     except evidence_store.StoreError as err:
         raise HarnessError(f"evidence not stored, nothing committed: {err}")
 
+    preserved = preserve_envelope(plan, run_dir, envelope_dir) if envelope_dir else {}
     snapshot.parent.mkdir(parents=True, exist_ok=True)
     snapshot.write_text("\n".join(body) + "\n.end\n")
 
@@ -1167,24 +1494,31 @@ def main(argv: list[str]) -> int:
         # PDK and engine the fleet reports (the pin is checked against that).
         pdk_record.update(fleet["pdk"])
         pdk_record.update(
-            fleet_pdk_block(pdk_record["installed_commit"], pdk.installed_commit, pin))
+            fleet_pdk_block(fleet["pdk_commits"], pdk.installed_commit, pin))
         tools["ngspice"] = fleet["ngspice"]
+
+    testbench_rel = str(exp.schematic.relative_to(REPO_ROOT))
+    experiment_record = {
+        "slug": exp.slug,
+        "title": exp.raw.get("title", exp.slug),
+        "claim": exp.raw["claim"],
+        "provenance": exp.raw.get("provenance", "schematic"),
+        "provenance_source": exp.raw.get("provenance_source", testbench_rel),
+        "statistical_convention": exp.raw.get("statistical_convention", "N/A"),
+    }
+    if archived is not None:
+        experiment_record["provenance_source"] = archived.relative_to(REPO_ROOT).as_posix()
+        experiment_record["archived_netlist"] = {
+            "snapshot": experiment_record["provenance_source"],
+            "live_testbench_not_netlisted": testbench_rel,
+        }
 
     record = {
         "record_id": record_id,
         "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "author": args.author or default_author(),
         "supersedes": args.supersedes,
-        "experiment": {
-            "slug": exp.slug,
-            "title": exp.raw.get("title", exp.slug),
-            "claim": exp.raw["claim"],
-            "provenance": exp.raw.get("provenance", "schematic"),
-            "provenance_source": exp.raw.get(
-                "provenance_source", str(exp.schematic.relative_to(REPO_ROOT))
-            ),
-            "statistical_convention": exp.raw.get("statistical_convention", "N/A"),
-        },
+        "experiment": experiment_record,
         "pdk": pdk_record,
         "tools": tools,
         "git": git_info,
@@ -1202,9 +1536,23 @@ def main(argv: list[str]) -> int:
         "spread_checks": spreads,
         "overall_pass": overall,
         "links": {
-            "testbench": str(exp.schematic.relative_to(REPO_ROOT)),
+            "testbench": testbench_rel,
             "manifest": str((exp.dir / "experiment.json").relative_to(REPO_ROOT)),
             "netlist_snapshot": str(snapshot.relative_to(REPO_ROOT)),
+            **(
+                {"archived_netlist": experiment_record["provenance_source"]}
+                if archived is not None
+                else {}
+            ),
+            **(
+                {
+                    "klt_envelope": str(preserved["report.json"].relative_to(REPO_ROOT)),
+                    "klt_request": str(preserved["request.json"].relative_to(REPO_ROOT)),
+                    "klt_netlist": str(preserved["netlist.spice"].relative_to(REPO_ROOT)),
+                }
+                if preserved
+                else {}
+            ),
             "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)),
             "artifact_summary": str(art_summary.relative_to(REPO_ROOT)),
             "json": str(record_json.relative_to(REPO_ROOT)),
@@ -1212,9 +1560,13 @@ def main(argv: list[str]) -> int:
         },
     }
 
+    record["backend"] = backend
+    if row_campaign:
+        record["spec_rows"] = spec_row_map(exp)
     if fleet is not None:
-        record["backend"] = "batch"
         record["batch"] = fleet["batch"]
+    else:
+        record["local"] = {"klt_client": sim_common.klt_version()}
     records_dir.mkdir(parents=True, exist_ok=True)
     record_json.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
     record_md.write_text(render_record(record))

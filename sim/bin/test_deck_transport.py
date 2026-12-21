@@ -19,6 +19,12 @@ one field with one declaration now, and the source guards plus per-runner subpro
 probes there are what keep a twelfth hand-rolled copy of its flag from being written
 (issue #339).
 
+In between, the build loop itself: the three bespoke runners each carried the same
+points -> `decks[]` + files -> `deck_request(...)` loop until issue #641 moved it into
+`sim_common.deck_request_from_points()`.  `request.json` is recorded evidence with a
+contractual key order, so those tests pin the shared helper to the serialisation of the
+former per-driver copies and refuse a fourth hand-rolled one.
+
 Modelled on sim/bin/test_corner_run_batch.py.
 
 Run: python3 -I sim/bin/test_deck_transport.py
@@ -27,73 +33,27 @@ Run: python3 -I sim/bin/test_deck_transport.py
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import re
-import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 import unittest.mock
 from pathlib import Path
+from typing import ClassVar
 
 BIN = Path(__file__).resolve().parent
 REPO = BIN.parent.parent
 sys.path.insert(0, str(BIN))
 
 import sim_common  # noqa: E402
-
-cr = sim_common.load_corner_run()
-PIN = cr.load_pin()
-PINNED = PIN["open_pdks_commit"]
+from klt_fixture import (FixtureSelectionTests, SharedHelperDefinitionsTests,  # noqa: E402
+                         klt_first, load, make_pdk)
 
 # The stub writes its argv to STUB_KLT_LOG and replays a canned report, so a test can
 # assert BOTH what was submitted (one request, never one per point) and what came back.
-STUB_KLT = """#!/usr/bin/env python3
-import json, os, shutil, sys
-args = sys.argv[1:]
-if args[:1] == ["--version"]:
-    print("klt 9.9.9-stub")
-    sys.exit(0)
-assert args[0] == "sim"
-open(os.environ["STUB_KLT_LOG"], "a").write(json.dumps(args) + "\\n")
-if os.environ.get("STUB_KLT_FAIL"):
-    sys.stderr.write('{"error": {"code": "batch_no_capacity", "message": "fleet refused the job"}}\\n')
-    sys.exit(2)
-req = json.loads(open(args[1]).read())
-outdir = args[args.index("-o") + 1]
-units = []
-for deck in req["decks"]:
-    d = os.path.join(outdir, deck["id"])
-    os.makedirs(d, exist_ok=True)
-    # Replay the deck and its shipped .spiceinit into the unit's stdout, so a test can
-    # assert the engine saw what the request declared.
-    init = ""
-    for inp in deck.get("inputs", []):
-        src = os.path.join(os.path.dirname(args[1]), inp["path"])
-        if os.path.isfile(src):
-            init = open(src).read()
-    solver = "SPARSE 1.3" if "\\n* option klu" in init else "KLU"
-    body = os.environ.get("STUB_KLT_STDOUT", "").replace("@SOLVER@", solver)
-    open(os.path.join(d, "stdout.bin"), "w").write(body)
-    open(os.path.join(d, "stderr.bin"), "w").write("")
-    units.append({"id": deck["id"], "status": "pass", "exit_code": 0, "timed_out": False,
-                  "stdout": deck["id"] + "/stdout.bin", "stderr": deck["id"] + "/stderr.bin",
-                  "engine_version": "47", "diagnostics": []})
-json.dump({"schema_version": 3, "mode": "decks", "status": "pass", "unit_count": len(units),
-           "passed": len(units), "errored": 0, "timed_out": 0, "units": units,
-           "outdir": os.path.abspath(outdir),
-           "environment": {"engine": "ngspice", "engine_version": "47", "klt_version": "9.9.9-stub",
-                           "engine_host": "worker",
-                           "remote": {"provider": "aws-batch-fleet", "job_id": "job-deck-1",
-                                      "region": "us-east-1", "instance_type": "c7i.8xlarge",
-                                      "state": "done", "runner_klt_version": "0.9.0-runner",
-                                      "runner_request_features": {"required": ["decks"],
-                                                                  "missing": [], "status": "supported"}}}},
-          sys.stdout)
-"""
+STUB_KLT = BIN / "fixtures" / "deck-submit" / "klt"
 
 # The per-runner probe class runs its subprocesses behind this *tripwire* `klt` instead
 # of the real tool.  The only verb that can submit a campaign (`sim`) is recorded in
@@ -101,42 +61,22 @@ json.dump({"schema_version": 3, "mode": "decks", "status": "pass", "unit_count":
 # no matter its shape, option types, option positions, or whether the runner parses
 # with parse_args or parse_known_args (issue #363).  `--version` is answered the way
 # STUB_KLT does, and every other verb is refused too, never delegated: measured across
-# all 11 CAPACITY_WAIT_RUNNERS, no probe invokes `klt` at all -- `--help` exits rc 0
+# all CAPACITY_WAIT_RUNNERS, no probe invokes `klt` at all -- `--help` exits rc 0
 # and an argv argparse rejects exits rc 2, both inside argparse, and the runners'
 # capability gate (`klt artifact put --help`, via evidence_store.preflight_or_exit)
 # runs inside the subcommand handlers, which no probe ever reaches.  Refusing every
 # verb keeps the containment absolute: no probe can execute the real, credentialed
 # `klt` on this host.
-TRIPWIRE_KLT = """#!/usr/bin/env python3
-import os, sys
-args = sys.argv[1:]
-if args[:1] == ["--version"]:
-    print("klt 9.9.9-stub")
-    sys.exit(0)
-open(os.environ["TRIPWIRE_LOG"], "a").write(" ".join(args) + "\\n")
-sys.stderr.write("klt tripwire: `klt %s` refused -- probes get `--version` only\\n"
-                 % (args[0] if args else "<no args>"))
-sys.exit(3)
-"""
+TRIPWIRE_KLT = BIN / "fixtures" / "deck-tripwire" / "klt"
 
-
-def load(path: Path, name: str):
-    """Import a `run_*.py` whose filename is not an identifier-friendly module name."""
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+# The stand-in for the real tool that the non-delegation test puts behind the
+# tripwire on PATH: `delegated <argv>` on stdout is the signal that it was reached.
+BEHIND_KLT = BIN / "fixtures" / "deck-tripwire-behind" / "klt"
 
 
 OP = load(REPO / "sim" / "bias-core-op-branch" / "run_op_branch.py", "run_op_branch_mod")
 PNP = load(REPO / "sim" / "pnp-mismatch" / "run_pnp_mismatch.py", "run_pnp_mismatch_mod")
-
-
-def make_pdk() -> "cr.Pdk":
-    root = Path("/nonexistent/pdk-root")
-    return cr.Pdk(pin=PIN, root=root, variant="sky130A", dir=root / "sky130A",
-                  installed_commit=PINNED, lib_file=root / "sky130A" / PIN["ngspice_lib"])
+EA = load(REPO / "sim" / "por-bias-ok-early-assert" / "run_early_assert.py", "run_early_assert_mod")
 
 
 def op_args(**kw) -> argparse.Namespace:
@@ -260,6 +200,135 @@ class PnpRequest(unittest.TestCase):
             self.assertNotIn("/nonexistent/pdk-root", text)
 
 
+class EarlyAssertRequest(unittest.TestCase):
+    """The third deck-transport runner, whose `deck_unit` differs for real: it declares
+    the `outputs` klt must bring back.  The shared build loop must leave that alone."""
+
+    def setUp(self):
+        man = json.loads(EA.MANIFEST.read_text())
+        self.points = EA.build_points("pilot", man)[:4]
+        self.args = argparse.Namespace(timeout=900, max_workers=8, wait_for_capacity=600)
+        self.req, self.files = EA.build_request(self.points, {d: "* body" for d in EA.OFFSETS},
+                                                make_pdk(), "batch", self.args)
+
+    def test_one_request_covers_every_point_with_its_wave_output(self):
+        self.assertEqual([u["id"] for u in self.req["decks"]], [p.point_id for p in self.points])
+        for unit in self.req["decks"]:
+            self.assertEqual(unit["outputs"], [EA.WAVE])
+            self.assertEqual(unit["timeout_s"], 900)
+            self.assertIn(unit["deck"], self.files)
+            self.assertIn(unit["inputs"][0]["path"], self.files)
+        self.assertEqual(self.req["options"], {"timeout_s": 900, "max_workers": 8})
+        self.assertEqual(self.req["batch"], {"runner_version_check": "warn", "capacity_wait_s": 600})
+
+
+# ---------------------------------------------------------------------------
+# the build loop: one copy (issue #641)
+# ---------------------------------------------------------------------------
+
+# op-branch, pnp-mismatch and early-assert each carried the same loop -- points to
+# `decks[]` entries, files merged in point order, then one `deck_request(...)` call with
+# the same argument expression -- and each repeat of it had to be edited in lockstep
+# (`max_workers`, then `capacity_wait_s`).  `sim_common.deck_request_from_points()` is
+# now that loop, once.  `request.json` is recorded evidence whose key order is
+# contractual, so the helper is pinned here to the serialisation of the former copies,
+# and a fourth hand-rolled copy fails the source guard instead of landing.
+
+
+class DeckRequestFromPoints(unittest.TestCase):
+    """The oracle is the pre-#641 per-driver `build_request`, argument for argument,
+    including the `if backend == "batch"` guard on the capacity wait that
+    `deck_request()` already applies itself and the helper therefore drops."""
+
+    POINTS: ClassVar[tuple[str, ...]] = ("a", "b", "c")
+    ARGSETS: ClassVar[dict[str, argparse.Namespace]] = {
+        "the drivers' defaults": argparse.Namespace(timeout=600, max_workers=8, wait_for_capacity=600.0),
+        "no max_workers": argparse.Namespace(timeout=3600, max_workers=None, wait_for_capacity=600.0),
+        "a zero wait": argparse.Namespace(timeout=900, max_workers=8, wait_for_capacity=0.0),
+        "a fractional wait": argparse.Namespace(timeout=600, max_workers=4, wait_for_capacity=0.5),
+    }
+
+    @staticmethod
+    def unit(point: str, timeout: int) -> dict:
+        return {"id": point, "deck": f"units/{point}/deck.spice",
+                "inputs": [{"path": f"units/{point}/spiceinit", "name": ".spiceinit"}],
+                "timeout_s": timeout}
+
+    def former_copy(self, backend: str, args) -> tuple[dict, dict[str, str]]:
+        units, files = [], {}
+        for point in self.POINTS:
+            units.append(self.unit(point, args.timeout))
+            files[f"units/{point}/deck.spice"] = f"* {point}"
+        request = sim_common.deck_request(
+            units, backend, timeout_s=args.timeout, pdk_variant="sky130A",
+            capacity_wait_s=args.wait_for_capacity if backend == "batch" else 0,
+            max_workers=args.max_workers)
+        return request, files
+
+    def shared(self, backend: str, args) -> tuple[dict, dict[str, str]]:
+        def unit_fn(point, timeout):
+            return self.unit(point, timeout), {f"units/{point}/deck.spice": f"* {point}"}
+
+        return sim_common.deck_request_from_points(self.POINTS, unit_fn, backend, make_pdk(), args)
+
+    def test_serialises_exactly_as_the_former_per_driver_copies(self):
+        for backend in ("batch", "local"):
+            for label, args in self.ARGSETS.items():
+                with self.subTest(f"{backend}: {label}"):
+                    former, former_files = self.former_copy(backend, args)
+                    shared, shared_files = self.shared(backend, args)
+                    self.assertEqual(json.dumps(shared), json.dumps(former))
+                    self.assertEqual(shared, former)
+                    self.assertEqual(list(shared_files), list(former_files))
+                    self.assertEqual(shared_files, former_files)
+
+    def test_a_batch_wait_reaches_the_request_and_a_local_one_leaves_no_batch_block(self):
+        """The dropped conditional, stated as behaviour rather than as equality with the
+        old code: the same `args` give `capacity_wait_s` on batch and nothing on local."""
+        args = self.ARGSETS["the drivers' defaults"]
+        self.assertEqual(self.shared("batch", args)[0]["batch"],
+                         {"runner_version_check": "warn", "capacity_wait_s": 600.0})
+        self.assertNotIn("batch", self.shared("local", args)[0])
+
+    def test_units_keep_point_order_and_take_the_timeout_from_args(self):
+        request, files = self.shared("batch", self.ARGSETS["a zero wait"])
+        self.assertEqual([u["id"] for u in request["decks"]], list(self.POINTS))
+        self.assertEqual({u["timeout_s"] for u in request["decks"]}, {900})
+        self.assertEqual(list(files), [f"units/{p}/deck.spice" for p in self.POINTS])
+        self.assertNotIn("capacity_wait_s", request["batch"])
+
+    def test_an_empty_point_list_gives_an_empty_deck_list_and_no_files(self):
+        args = self.ARGSETS["the drivers' defaults"]
+        request, files = sim_common.deck_request_from_points(
+            [], lambda point, timeout: self.fail(f"unit_fn called for {point!r}"),
+            "local", make_pdk(), args)
+        self.assertEqual((request["decks"], files), ([], {}))
+        self.assertNotIn("batch", request)
+
+
+class BuildLoopIsDeclaredOnce(unittest.TestCase):
+    def test_no_runner_calls_deck_request_itself(self):
+        """The guard against a fourth copy: a `decks[]` runner hands its points to
+        `deck_request_from_points()`; the loop around `deck_request()` lives there only."""
+        offenders = [f"{rel}:{n}: {line.strip()}"
+                     for rel, src in runner_sources().items()
+                     for n, line in enumerate(src.splitlines(), start=1)
+                     if re.search(r"(?<![A-Za-z_])deck_request\(", line)]
+        self.assertEqual(offenders, [],
+                         "a runner calls sim_common.deck_request() itself instead of "
+                         "sim_common.deck_request_from_points():\n  " + "\n  ".join(offenders))
+
+    def test_every_runner_using_the_shared_loop_is_loaded_here(self):
+        """A fourth deck-transport runner joins this file's loaded runners or fails here,
+        so its own `deck_unit` differences get the coverage the first three have."""
+        using = {rel for rel, src in runner_sources().items() if "deck_request_from_points(" in src}
+        loaded = {Path(m.__file__).resolve().relative_to(REPO / "sim").as_posix() for m in (OP, PNP, EA)}
+        self.assertEqual(using, loaded,
+                         "a runner builds its request through deck_request_from_points() but is "
+                         "not loaded in this file, or vice versa:\n  "
+                         + "\n  ".join(sorted(using ^ loaded)))
+
+
 # ---------------------------------------------------------------------------
 # report mapping
 # ---------------------------------------------------------------------------
@@ -339,15 +408,11 @@ class SolverCrossCheck(unittest.TestCase):
 
 class SubmitWithStubbedKlt(unittest.TestCase):
     def setUp(self):
+        path = klt_first(STUB_KLT, os.environ["PATH"])
         self.tmp = Path(tempfile.mkdtemp(prefix="deck-submit-"))
-        bindir = self.tmp / "bin"
-        bindir.mkdir()
-        klt = bindir / "klt"
-        klt.write_text(STUB_KLT)
-        klt.chmod(klt.stat().st_mode | stat.S_IXUSR)
         self.log = self.tmp / "klt.log"
         self.saved_env = dict(os.environ)
-        os.environ["PATH"] = f"{bindir}{os.pathsep}{os.environ['PATH']}"
+        os.environ["PATH"] = path
         os.environ["STUB_KLT_LOG"] = str(self.log)
         os.environ["STUB_KLT_STDOUT"] = (
             "Using @SOLVER@ as Direct Linear Solver\nvref = 1.25\n-i(v1) = 1e-06\nngspice-47 done\n"
@@ -430,20 +495,23 @@ class SubmitWithStubbedKlt(unittest.TestCase):
 # guards below fail on any local re-declaration, and the subprocess probes assert the one
 # name actually reaches every runner's own parser rather than only sim_common's.
 
-# runner (relative to sim/) -> the argv prefix that parses a submit.  The two bespoke
-# runners parse at top level and reach the flag through `add_common_args()`; the nine
+# runner (relative to sim/) -> the argv prefix that parses a submit.  The bespoke
+# runners parse at top level and reach the flag through `add_common_args()`; the
 # campaign runners parse their submit on a `run` subparser and call the helper on it.
 CAPACITY_WAIT_RUNNERS = {
     "bias-core-op-branch/run_op_branch.py": [],
     "pnp-mismatch/run_pnp_mismatch.py": [],
+    "por-bias-ok-early-assert/run_early_assert.py": [],
     "brownout-top/run_brownout_campaign.py": ["run"],
     "glitch-top/run_glitch_campaign.py": ["run"],
+    "glitch-top/run_glitch_solver.py": ["run"],
     "iq-top/run_iq_campaign.py": ["run"],
     "iq-top/run_iq_sensitivity.py": ["run"],
     "por-comparator-thresholds/run_thresholds_campaign.py": ["run"],
     "supply-ramp-top/run_ramp_campaign.py": ["run"],
     "supply-ramp-top/run_reassert_diagnosis.py": ["run"],
     "temp-core-accuracy-mc/run_accuracy_mc.py": ["run"],
+    "temp-core-pad-load/run_pad_load.py": [],
     "temp-core-startup-solver/run_solver_sweep.py": ["run"],
 }
 
@@ -606,15 +674,13 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
     appears."""
 
     def setUp(self):
+        path = klt_first(TRIPWIRE_KLT, os.environ["PATH"])
         self.tmp = tempfile.TemporaryDirectory(prefix="klt-tripwire-")
         self.addCleanup(self.tmp.cleanup)
-        bindir = Path(self.tmp.name) / "bin"
-        bindir.mkdir()
-        self.klt = bindir / "klt"
-        self.klt.write_text(TRIPWIRE_KLT)
-        self.klt.chmod(self.klt.stat().st_mode | stat.S_IXUSR)
+        self.klt = TRIPWIRE_KLT
         self.tripwire_log = Path(self.tmp.name) / "tripwire.log"
         self.tripwire_log.touch()
+        self.probe_path = path
 
     def cli(self, rel: str, *argv: str, expect: str):
         """Drive one runner's real CLI behind the tripwire, asserting the argparse
@@ -633,7 +699,7 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
              *CAPACITY_WAIT_RUNNERS[rel], *argv],
             cwd=REPO, capture_output=True, text=True,
             env={**os.environ,
-                 "PATH": f"{Path(self.klt).parent}{os.pathsep}{os.environ['PATH']}",
+                 "PATH": self.probe_path,
                  "TRIPWIRE_LOG": str(self.tripwire_log)})
         tripped = self.tripwire_log.read_text()
         self.assertEqual(
@@ -673,22 +739,30 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
         """Containment is absolute: no probe may execute the real, credentialed `klt`.
         Nothing on the probe path invokes `klt` before argparse (measured across all
         11 runners -- see TRIPWIRE_KLT's comment), so refusing every non-`--version`
-        verb breaks nothing; a fake `klt` behind the tripwire proves it is never
+        verb breaks nothing; a stand-in `klt` behind the tripwire proves it is never
         reached."""
-        behind = tempfile.TemporaryDirectory(prefix="klt-behind-")
-        self.addCleanup(behind.cleanup)
-        real = Path(behind.name) / "klt"
-        real.write_text("#!/bin/sh\necho \"delegated $*\"\n")
-        real.chmod(real.stat().st_mode | stat.S_IXUSR)
         p = subprocess.run(
             [sys.executable, str(self.klt), "artifact", "put", "--help"],
             capture_output=True, text=True,
-            env={**os.environ, "PATH": f"{self.klt.parent}{os.pathsep}{behind.name}",
+            env={**os.environ, "PATH": f"{self.klt.parent}{os.pathsep}{BEHIND_KLT.parent}",
                  "TRIPWIRE_LOG": str(self.tripwire_log)})
         self.assertNotEqual(p.returncode, 0, p.stdout)
         self.assertIn("tripwire", p.stderr)
         self.assertNotIn("delegated", p.stdout)
         self.assertIn("artifact put --help", self.tripwire_log.read_text())
+
+    def test_the_stand_in_behind_the_tripwire_answers_when_it_is_reached(self):
+        """What keeps the test above honest on either mount type.  Reached through PATH
+        lookup alone, with nothing in front to refuse on its behalf, the stand-in
+        answers -- so its silence behind the tripwire is the tripwire's doing, not a
+        lookup that could not have reached it (issue #539: a stand-in written into the
+        temporary directory is unreachable where TMPDIR is mounted noexec)."""
+        p = subprocess.run(["klt", "artifact", "put", "--help"], capture_output=True, text=True,
+                           env={**os.environ, "PATH": str(BEHIND_KLT.parent),
+                                "TRIPWIRE_LOG": str(self.tripwire_log)})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout, "delegated artifact put --help\n")
+        self.assertEqual(self.tripwire_log.read_text(), "")
 
     def test_a_valid_float_value_alone_is_refused_before_any_subprocess(self):
         """PR #359's original regression: `--wait-for-capacity 0.5` parses and submits,
@@ -714,12 +788,6 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
             self.cli("bias-core-op-branch/run_op_branch.py", "--help", expect="help")
         self.assertIn("reached `klt`", str(caught.exception))
 
-    @unittest.skipUnless(
-        os.environ.get("KLT_ARTIFACT_BROKER") and shutil.which("klt"),
-        "the trip fires at the broker-gated capability probe inside cmd_run; without "
-        "KLT_ARTIFACT_BROKER and a real klt on PATH, evidence_store.preflight() "
-        "raises before any klt call, the marker stays empty, and this would pass "
-        "for the wrong reason")
     def test_an_argv_argparse_accepts_fails_the_suite_at_the_tripwire(self):
         """The direct testbench for this class's guarantee: `--run-id not-a-number`
         parses on every runner (see SUBMIT_FREE_TOKENS), so an argv argparse ACCEPTS
@@ -728,13 +796,25 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
         evidence_store.preflight_or_exit, the first `klt` an accepted argv gets to)
         instead of being stopped by argparse.  The tripwire refused it, so no
         campaign is built and nothing reaches the real tool; measured idempotent
-        (0.1 s, no sim/build, clean `git status`)."""
-        with self.assertRaises(AssertionError) as caught:
-            self.cli("temp-core-accuracy-mc/run_accuracy_mc.py",
-                     "--run-id", NOT_A_NUMBER, expect="rejected")
+        (0.1 s, no sim/build, clean `git status`).
+
+        That gate is broker-gated: with $KLT_ARTIFACT_BROKER unset, preflight()
+        raises before any `klt` call and the tripwire never trips.  #415 therefore
+        skipped the test unless the host had a broker setting and a real `klt`,
+        which left the regression unexercised in ordinary CI.  preflight() only
+        consults the setting -- the probe goes to `klt` by bare name, and the
+        tripwire answers it -- so a test-local dummy value is all the test needs,
+        and it runs everywhere (issue #499).  What keeps the dummy from passing for
+        a different reason is the marker's exact content: one line, and it is the
+        capability probe itself."""
+        with unittest.mock.patch.dict(os.environ, {"KLT_ARTIFACT_BROKER": "tripwire-test.invalid"}):
+            with self.assertRaises(AssertionError) as caught:
+                self.cli("temp-core-accuracy-mc/run_accuracy_mc.py",
+                         "--run-id", NOT_A_NUMBER, expect="rejected")
         msg = str(caught.exception)
         self.assertIn("reached `klt`", msg)
         self.assertIn("artifact put --help", msg)
+        self.assertEqual(self.tripwire_log.read_text(), "artifact put --help\n")
 
     def test_every_probe_subprocess_runs_behind_the_tripwire(self):
         """The guard is wired into the environment, not asserted per argv: whatever the
@@ -795,6 +875,30 @@ class CapacityWaitFlagReachesEveryRunnersParser(unittest.TestCase):
         self.assertNotIn("invalid float value", p.stderr)
         self.assertIn("unrecognized arguments", p.stderr)
         self.assertIn(UNRECOGNISED_PROBE, p.stderr)
+
+
+# ---------------------------------------------------------------------------
+# fixture selection (issue #539)
+# ---------------------------------------------------------------------------
+
+
+class FixtureSelection(FixtureSelectionTests, unittest.TestCase):
+    """Every `setUp` that puts a `klt` fixture on PATH selects it, or stops.
+
+    A fixture that is merely first on PATH is not enough.  Where it cannot be executed,
+    PATH lookup goes on to the next entry and whatever `klt` is there answers -- on a
+    dispatch worker, the installed client.  So each `setUp` checks what `klt` resolves
+    to -- on the PATH its own subprocesses will get: the submit class changes the
+    parent's PATH, the probe class builds a child PATH from it -- and that the fixture
+    executes, before the first call.  When either fails it stops, naming the expected
+    and the resolved path.
+
+    The tests are the shared ones (klt_fixture.py); TARGETS names the two `setUp`
+    methods they exercise, so running this file alone still covers both."""
+
+    SUBMITS = (SubmitWithStubbedKlt, "test_one_submit_for_the_whole_grid_not_one_per_point")
+    PROBES = (CapacityWaitFlagReachesEveryRunnersParser, "test_the_tripwire_refuses_sim_and_records_the_attempt")
+    TARGETS = ((SUBMITS, STUB_KLT), (PROBES, TRIPWIRE_KLT))
 
 
 if __name__ == "__main__":

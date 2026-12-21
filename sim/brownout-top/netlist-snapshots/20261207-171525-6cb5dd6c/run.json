@@ -1,0 +1,87 @@
+{
+  "run_id": "20261207-1119-pilot",
+  "started_utc": null,
+  "source": {
+    "sha": "b8e3aef2",
+    "sha_full": "b8e3aef24923537387bafe9b32176e03a4432a70",
+    "branch": "feature/issue-153",
+    "dirty": false,
+    "pushed_to_remote": true,
+    "remote_branches": [
+      "origin/main"
+    ]
+  },
+  "klt_client": null,
+  "klt_sim_backend_env": "batch",
+  "declared": {
+    "requests": 21,
+    "points_per_request": 45,
+    "points": 945
+  },
+  "solver_variant": "reltol2e-4-klu",
+  "capacity_wait_s": 600,
+  "submit_mode": "submit-only",
+  "job_split": {
+    "groups_per_job": 1,
+    "pilot_groups": [
+      {
+        "tag": "control",
+        "process": "tt",
+        "temperature_c": -40
+      },
+      {
+        "tag": "cube_v1.2_h0.0001_f50000_r10000",
+        "process": "tt",
+        "temperature_c": 27
+      },
+      {
+        "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+        "process": "tt",
+        "temperature_c": -40
+      }
+    ]
+  },
+  "submitted_tags": [
+    "cube_v1.2_h0.0001_f50000_r10000",
+    "recovery_v1.2_h0.0001_f2000_r100000",
+    "control"
+  ],
+  "submitted_jobs": [
+    "cube_v1.2_h0.0001_f50000_r10000__tt_27c",
+    "recovery_v1.2_h0.0001_f2000_r100000__tt_-40c",
+    "control__tt_-40c"
+  ],
+  "deferred_over_limit": [],
+  "recovery": {
+    "at_utc": "2026-12-07T16:55:48Z",
+    "host": "loom-crew-8",
+    "note": "The first submit batch (the three pilot jobs) was launched from b8e3aef2 on another host (loom-crew-2) at groups_per_job 1; its local run directory was lost. The job directories and this file were rebuilt here so the fleet jobs are attached by id, not re-launched. klt_client and started_utc of the launch are not known here.",
+    "job_status": {
+      "klt-sim-842feeea6ef0": "job: klt-sim-842feeea6ef0  state: done\ndetail: \nelapsed_seconds: 285\nupdated_at: 2026-12-07T11:25:18Z\ninstance: c7i.4xlarge (spot, us-east-1)",
+      "klt-sim-304b8d5271c3": "job: klt-sim-304b8d5271c3  state: done\ndetail: \nelapsed_seconds: 163\nupdated_at: 2026-12-07T11:23:19Z\ninstance: c7i.4xlarge (spot, us-east-1)",
+      "klt-sim-91dac7423753": "job: klt-sim-91dac7423753  state: done\ndetail: \nelapsed_seconds: 139\nupdated_at: 2026-12-07T11:23:32Z\ninstance: c7i.4xlarge (spot, us-east-1)"
+    }
+  },
+  "collects": [
+    {
+      "at_utc": "2026-12-07T17:03:17Z",
+      "results": [
+        {
+          "job_id": "klt-sim-91dac7423753",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-842feeea6ef0",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-304b8d5271c3",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    }
+  ]
+}

@@ -3,21 +3,21 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 45/45 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 47/47 attestation checks passed (klt signoff --attest)",
   "source": "manifests/inventories/item-9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 45,
-    "passed_count": 45,
+    "check_count": 47,
+    "passed_count": 47,
     "checks": [
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/bias-core-op-branch/run_op_branch.py",
         "passed": true,
-        "content_hash": "sha256:bddb546d94ee08bf9b553494170e8e4d4d280438b6f77be2dcf804835a77cc56"
+        "content_hash": "sha256:98a5bb6345286ddc34c1eea362bd14f4cbb0f33c73b8e102f4790dd05964f9f8"
       },
       {
         "check": "present",
@@ -38,7 +38,7 @@
         "role": "testbench",
         "path": "sim/bias-core-startup/experiment.json",
         "passed": true,
-        "content_hash": "sha256:6e18ea22f82499597152ff23941952f9ab4822cd674269476be159d7b8492dc3"
+        "content_hash": "sha256:d214a9e241325fc373c1fe633ce00d55ed13c138532d6a6f6906f1c1c784a972"
       },
       {
         "check": "present",
@@ -52,28 +52,28 @@
         "role": "testbench",
         "path": "sim/bin/corner-run.py",
         "passed": true,
-        "content_hash": "sha256:64594472596d13a10daace49bcf3264b214b7c031b87647e711935812f7eba63"
+        "content_hash": "sha256:9a5a73787f422e1702b52b1dbc4ee1d0cab8ec9482080a557e54ac2f14ae554c"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:dc4782324313caea734709fe33300c90f08c49947e799564216ef0439ed7f882"
+        "content_hash": "sha256:7c55831390feee20a888865af2732637cd84c9877a2a14b668a9cac8be0fab70"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/brownout-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:4c1b61d86c5602e647168de39c85416c92bdcccfc164872b44d3834ab98ea85a"
+        "content_hash": "sha256:e04fe4b1f4ab00cf5e5ef8be91cbb37cc856085817f0997793a64342ca1f6c5b"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/brownout-top/run_brownout_campaign.py",
         "passed": true,
-        "content_hash": "sha256:7f4fbfdbac21d3aee4fdc34b2f2f53e0c1700afeaa2df9051097e1e9bbc2c667"
+        "content_hash": "sha256:a8a3e50ea20341c7e77a5fb5777f9b1dfe0764baa1a8a49bffe0eb4ba10bd790"
       },
       {
         "check": "present",
@@ -81,6 +81,13 @@
         "path": "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
         "passed": true,
         "content_hash": "sha256:e5965faf119859bb4f3ee358aeef74d4b816085f3deabd9947bf26949fd063a3"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-startup-check/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:10f1ddc69c864ef11d9d55d310fe0a07e3cd38c89498aa4ce7af9f0a740c3799"
       },
       {
         "check": "present",
@@ -94,7 +101,7 @@
         "role": "testbench",
         "path": "sim/glitch-top/run_glitch_campaign.py",
         "passed": true,
-        "content_hash": "sha256:a68c6b4918f05478e5af8a048d2d655e5a3f05480fdf93ad8635f4566b237d7a"
+        "content_hash": "sha256:b4abb79a6ecaa7db282be6f1323d95bf5298190d3eb98a71146f5cb951b60983"
       },
       {
         "check": "present",
@@ -108,21 +115,21 @@
         "role": "testbench",
         "path": "sim/iq-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:4763145c81af7d183acb8cf3545cb31ef41c0698cc63c27433e1fd90d213c288"
+        "content_hash": "sha256:337f0ea65767b6c429626077b84e811cc713443739491f988e2b0581bdc6e989"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/iq-top/run_iq_campaign.py",
         "passed": true,
-        "content_hash": "sha256:739d602b66959470d96f51da56d737b08a1cab390e196e8a1dc62efbb5ff9a5e"
+        "content_hash": "sha256:714b6cb1b0e59a355575ce11c64860517734ec57dc6acf8603cc5fa0aed73cdd"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/iq-top/run_iq_sensitivity.py",
         "passed": true,
-        "content_hash": "sha256:bccd545a4595086aaa54d4f82c6d46c46947fd24cd25dedef67554515505b3b7"
+        "content_hash": "sha256:4b2d2e6f001a0e5cb8440965b9b5aef3758d0e49fba36a28d6b6ab13df7ff727"
       },
       {
         "check": "present",
@@ -130,6 +137,13 @@
         "path": "sim/iq-top/testbench/tb_temp_por_iq_por.sch",
         "passed": true,
         "content_hash": "sha256:174a536f4b7bade8b86422b853b4b6a83e65a4bde378acba932845edaabfe1ce"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch",
+        "passed": true,
+        "content_hash": "sha256:e9e52ca2aeaeac0cd8231339409a1be70bb3ccfa43f17032f267d062115ceddb"
       },
       {
         "check": "present",
@@ -143,7 +157,7 @@
         "role": "testbench",
         "path": "sim/native-device-characterization/experiment.json",
         "passed": true,
-        "content_hash": "sha256:941ebad747c9502d560bce771b619762903b6bf2e44e0908c23adbac39691af8"
+        "content_hash": "sha256:2bd8faf87d9b5c5fdedaa9fee5c5501b0e2c2865f293653d37fefdd1f4c6a474"
       },
       {
         "check": "present",
@@ -164,7 +178,7 @@
         "role": "testbench",
         "path": "sim/pnp-mismatch/run_pnp_mismatch.py",
         "passed": true,
-        "content_hash": "sha256:7ec8afd356707ef5082fe91851ff30a71540bdcccca009df518580981ec5859b"
+        "content_hash": "sha256:63f3b4d2469fb3c7e25cf8488de28cb70181c06d1db4b3baa99f39c7f205990b"
       },
       {
         "check": "present",
@@ -178,14 +192,14 @@
         "role": "testbench",
         "path": "sim/por-comparator-thresholds/experiment.json",
         "passed": true,
-        "content_hash": "sha256:34f2f747ffcb228a852c2b3ed13ccb9acfacd056b1b3b504e2c21a7424506516"
+        "content_hash": "sha256:0ea82d3216b3e873a66e97ad0873276648d9f9458971b604197274b9f0a0d8d4"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/por-comparator-thresholds/run_thresholds_campaign.py",
         "passed": true,
-        "content_hash": "sha256:65269e4adb533028fcad9f78d1e4e5d014843567b28bf4c399d831b5c526aa56"
+        "content_hash": "sha256:175d9326faee15918cacb11ed3ce5f9884515a70a523144f4f4f3704d20d0816"
       },
       {
         "check": "present",
@@ -199,7 +213,7 @@
         "role": "testbench",
         "path": "sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds_realbias.sch",
         "passed": true,
-        "content_hash": "sha256:d40d3511e31b1182343c95030f8d07a3f9da03d1c07b1803fc55d39832f18bec"
+        "content_hash": "sha256:b39d8bedf85b994197468088ba3d2ab89d9caa530175ce1037bee7205fbc4b9f"
       },
       {
         "check": "present",
@@ -220,28 +234,28 @@
         "role": "testbench",
         "path": "sim/spiceinit",
         "passed": true,
-        "content_hash": "sha256:7b5350d05d41130e5473ca284e89fbb2cac330e7ac023ab0226190acd961d917"
+        "content_hash": "sha256:042e23936e04ba9780a30aec62c17fe231a5725923ee9b85c30afc0fbafc8744"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:1fc0774cce3cdb427b14ddfdef45756501528983df316a337a732ebc903bb599"
+        "content_hash": "sha256:baafad0ae80ff22c76c81c2c304928ea8041bee9eb6c83510b37267945ce3290"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_ramp_campaign.py",
         "passed": true,
-        "content_hash": "sha256:e4d2a49ed199d61a5d498257c615a11e94f52d4d8297a5a09c1f8ccecc90922d"
+        "content_hash": "sha256:49e18c633a21c4b7e801a1de7069bd435e2d9d7e1c590f4dfebc89f53dc15c9b"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:85a338ec2f7bd03733a0fa0c508469bb8439041ca8ff494dcb8107fc1873ea2e"
+        "content_hash": "sha256:d776bbb45b52e8536e8e11392cd079ffdf242dd9d69a8847c47b41323d2800fb"
       },
       {
         "check": "present",
@@ -262,14 +276,14 @@
         "role": "testbench",
         "path": "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
         "passed": true,
-        "content_hash": "sha256:45696ffc0faf903ba039d3fc53184d75fb291d73597a7bb0c54e8b8f57e2a872"
+        "content_hash": "sha256:024b8e5985717ab37c07b52de2456fdd801bd9d1d382541e24817239653329c5"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/temp-core-startup-en-delayed/experiment.json",
         "passed": true,
-        "content_hash": "sha256:b6274b60e1fbde642235049d521dc833f6db9fb7092283ab9600050dac03d521"
+        "content_hash": "sha256:51e60c09571ebd974cffd790be22d83732ce3234667d83643758d59ceb6bd77d"
       },
       {
         "check": "present",
@@ -283,14 +297,14 @@
         "role": "testbench",
         "path": "sim/temp-core-startup-solver/run_solver_sweep.py",
         "passed": true,
-        "content_hash": "sha256:a4cb7d30784afb7561ad3ba85d123443938e0df3d7d8d124603ae3fece40c262"
+        "content_hash": "sha256:e57cbf5f23c705d29eb6dffcc479c57c75490a86a9ca93c4d74bb2221131ca88"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/temp-core-startup/experiment.json",
         "passed": true,
-        "content_hash": "sha256:e3c8d9386b3f6bde59c767f18d0cfc53a3425d41c74c727d7980859c131e71c0"
+        "content_hash": "sha256:f1b39ba57d946f02f4a49c4367cecc98be3bb3ac0859778ad92b92303842d9b1"
       },
       {
         "check": "present",
@@ -326,7 +340,7 @@
         "passed": true,
         "value": {
           "name": "sky130A",
-          "revision": "c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+          "revision": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
         }
       },
       {
@@ -334,7 +348,7 @@
         "role": "tools",
         "passed": true,
         "value": {
-          "klt": "0.7.1.dev1610+g758c6e224053",
+          "klt": "0.9.2",
           "ngspice": "46",
           "xschem": "3.4.7"
         }
@@ -351,7 +365,7 @@
         "path": "manifests/inventories/item-9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:4e09863f4632c2dfd3d619340037312f7dd32268c64578bb3f0ed1fc59ab51d3"
+      "content_hash": "sha256:66aae4aa27d629cc8de2d1af7ebfdd3f1aba80a0e08bc639985b7eecd275b03f"
     }
   }
 }

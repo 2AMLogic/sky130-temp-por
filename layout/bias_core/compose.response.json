@@ -10,10 +10,10 @@
   },
   "dbu_um": 0.001,
   "bbox_um": {
-    "x0": -104.0,
+    "x0": -332.75,
     "y0": -50.3,
     "x1": 5535.37,
-    "y1": 165.17000000000002
+    "y1": 165.17
   },
   "ports": [
     {
@@ -66,7 +66,7 @@
         "datatype": 20
       },
       "x_um": 5443.585,
-      "y_um": 119.5,
+      "y_um": 130.0,
       "width_um": 0.17,
       "direction_deg": 270,
       "block": "settle_flag",
@@ -80,7 +80,7 @@
       "generator": null,
       "cell_name": "bias_core_mirror_amp",
       "source_path": "../bias_core_mirror_amp/bias_core_mirror_amp.gds",
-      "source_digest": "sha256:93a04a0e742ab38838665bf11f15fe1f93fbab2b6a4bf2430031501effc93220",
+      "source_digest": "sha256:07c43e73b161e1c215096d0293b074ba93fc517e405e3d8ebc358af670b079ed",
       "offset_um": {
         "x": 0.0,
         "y": 100.0
@@ -89,9 +89,10 @@
         "x0": -6.5,
         "y0": 94.0,
         "x1": 87.965,
-        "y1": 165.17000000000002
+        "y1": 165.17
       },
       "orientation": "none",
+      "placed_cell_name": "mirror_amp__bias_core_mirror_amp",
       "abuts": []
     },
     {
@@ -100,7 +101,7 @@
       "generator": null,
       "cell_name": "bias_core_xq1_xqr",
       "source_path": "../bias_core_xq1_xqr/bias_core_xq1_xqr.gds",
-      "source_digest": "sha256:4a9821d8274dd0b0cee4e4d9687cb64667f0e47af823204ed88f796fdb7b6e54",
+      "source_digest": "sha256:b342464efd3bddeb1bf861521aef308330f0e1b0bd4b2b7ff0df12b4d54babe1",
       "offset_um": {
         "x": 150.0,
         "y": 100.0
@@ -112,6 +113,7 @@
         "y1": 106.085
       },
       "orientation": "none",
+      "placed_cell_name": "xq1_xqr__bias_core_xq1_xqr",
       "abuts": []
     },
     {
@@ -120,7 +122,7 @@
       "generator": null,
       "cell_name": "bias_core_pnp8_leg",
       "source_path": "../bias_core_pnp8_leg/bias_core_pnp8_leg.gds",
-      "source_digest": "sha256:10623e3b7d36b09c086ee90780140653abb5243aad1175ba1a8148bb4f2ce222",
+      "source_digest": "sha256:c51c5a34d2a0b5ec5606e159ba7b95ba3be5db5a4b58a3498bc99d60a0f5ec35",
       "offset_um": {
         "x": 200.0,
         "y": 100.0
@@ -129,9 +131,10 @@
         "x0": 195.0,
         "y0": 98.725,
         "x1": 223.5,
-        "y1": 110.085
+        "y1": 110.21
       },
       "orientation": "none",
+      "placed_cell_name": "pnp8_leg__bias_core_pnp8_leg",
       "abuts": []
     },
     {
@@ -140,7 +143,7 @@
       "generator": null,
       "cell_name": "bias_core_startup",
       "source_path": "../bias_core_startup/bias_core_startup.gds",
-      "source_digest": "sha256:e95b0df38411cee836a810e5520d0ad31451ea5fc04a6c09ce40c80ef729e99c",
+      "source_digest": "sha256:592e3ba301934388f0f63a647ce0d825490de552632a473bac000a8be71c3113",
       "offset_um": {
         "x": 1350.0,
         "y": 100.0
@@ -152,6 +155,7 @@
         "y1": 113.17
       },
       "orientation": "none",
+      "placed_cell_name": "startup__bias_core_startup",
       "abuts": []
     },
     {
@@ -160,7 +164,7 @@
       "generator": null,
       "cell_name": "bias_core_settle_flag",
       "source_path": "../bias_core_settle_flag/bias_core_settle_flag.gds",
-      "source_digest": "sha256:cdca20bbc1a4ea5b3db48b6079acef11a9f9167ffd5c64e059cddc466a4a23c7",
+      "source_digest": "sha256:79ed4defb9ad22ccdd3141a56d98aad423d2edb7169c8743607394f174f0fe60",
       "offset_um": {
         "x": 5450.0,
         "y": 100.0
@@ -168,10 +172,11 @@
       "bbox_um": {
         "x0": 5443.5,
         "y0": 94.0,
-        "x1": 5490.99,
-        "y1": 126.67
+        "x1": 5529.99,
+        "y1": 143.17
       },
       "orientation": "none",
+      "placed_cell_name": "settle_flag__bias_core_settle_flag",
       "abuts": []
     },
     {
@@ -180,18 +185,19 @@
       "generator": null,
       "cell_name": "bias_core_passives",
       "source_path": "../bias_core_passives/bias_core_passives.gds",
-      "source_digest": "sha256:249232cf75c766987e269a2885e09f330b7ae02dc9214c01f9e9b50367503a19",
+      "source_digest": "sha256:e885cd9d7ec411c4ab7497b583a0d6a0bfb94f60f324065748ac863bc4d9a39a",
       "offset_um": {
-        "x": 0.0,
+        "x": -332.5,
         "y": -50.0
       },
       "bbox_um": {
-        "x0": -0.25,
+        "x0": -332.75,
         "y0": -50.3,
         "x1": 5535.37,
         "y1": -28.08
       },
       "orientation": "none",
+      "placed_cell_name": "passives__bias_core_passives",
       "abuts": []
     },
     {
@@ -209,9 +215,10 @@
         "x0": -100.0,
         "y0": 9.915,
         "x1": -98.5,
-        "y1": 10.084999999999999
+        "y1": 10.085
       },
       "orientation": "none",
+      "placed_cell_name": "stub_VDD__promo_stub",
       "abuts": []
     },
     {
@@ -229,9 +236,10 @@
         "x0": -104.0,
         "y0": 13.915,
         "x1": -102.5,
-        "y1": 14.084999999999999
+        "y1": 14.085
       },
       "orientation": "none",
+      "placed_cell_name": "stub_VSS__promo_stub",
       "abuts": []
     }
   ],
@@ -261,7 +269,7 @@
         }
       ],
       "routed": true,
-      "route_length_um": 6610.88,
+      "route_length_um": 6643.88,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -294,7 +302,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 4443.67,
+          "route_length_um": 4460.17,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -311,7 +319,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 257.4549999999999,
+          "route_length_um": 273.9549999999999,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -450,19 +458,19 @@
       ]
     },
     {
-      "net": "n2",
+      "net": "N2",
       "pins": [
         {
           "block": "passives",
-          "port": "n2"
+          "port": "N2"
         },
         {
           "block": "mirror_amp",
-          "port": "n2"
+          "port": "N2"
         }
       ],
       "routed": true,
-      "route_length_um": 542.14,
+      "route_length_um": 542.1400000000001,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -470,15 +478,15 @@
           "pins": [
             {
               "block": "passives",
-              "port": "n2"
+              "port": "N2"
             },
             {
               "block": "mirror_amp",
-              "port": "n2"
+              "port": "N2"
             }
           ],
           "routed": true,
-          "route_length_um": 542.14,
+          "route_length_um": 542.1400000000001,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -486,15 +494,15 @@
       ]
     },
     {
-      "net": "nb",
+      "net": "NB",
       "pins": [
         {
           "block": "passives",
-          "port": "nb"
+          "port": "NB"
         },
         {
           "block": "mirror_amp",
-          "port": "nb"
+          "port": "NB"
         }
       ],
       "routed": true,
@@ -506,11 +514,11 @@
           "pins": [
             {
               "block": "passives",
-              "port": "nb"
+              "port": "NB"
             },
             {
               "block": "mirror_amp",
-              "port": "nb"
+              "port": "NB"
             }
           ],
           "routed": true,
@@ -645,19 +653,19 @@
       ]
     },
     {
-      "net": "pg",
+      "net": "PG",
       "pins": [
         {
           "block": "startup",
-          "port": "pg"
+          "port": "PG"
         },
         {
           "block": "mirror_amp",
-          "port": "pg"
+          "port": "PG"
         },
         {
           "block": "passives",
-          "port": "pg"
+          "port": "PG"
         }
       ],
       "routed": true,
@@ -669,11 +677,11 @@
           "pins": [
             {
               "block": "startup",
-              "port": "pg"
+              "port": "PG"
             },
             {
               "block": "mirror_amp",
-              "port": "pg"
+              "port": "PG"
             }
           ],
           "routed": true,
@@ -686,11 +694,11 @@
           "pins": [
             {
               "block": "passives",
-              "port": "pg"
+              "port": "PG"
             },
             {
               "block": "mirror_amp",
-              "port": "pg"
+              "port": "PG"
             }
           ],
           "routed": false,
@@ -701,11 +709,11 @@
           "pins": [
             {
               "block": "startup",
-              "port": "pg"
+              "port": "PG"
             },
             {
               "block": "passives",
-              "port": "pg"
+              "port": "PG"
             }
           ],
           "routed": true,
@@ -769,7 +777,7 @@
         }
       ],
       "routed": true,
-      "route_length_um": 5712.405000000001,
+      "route_length_um": 6051.905000000001,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -785,7 +793,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 204.795,
+          "route_length_um": 550.295,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -802,7 +810,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 5507.610000000001,
+          "route_length_um": 5501.610000000001,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -810,23 +818,23 @@
       ]
     },
     {
-      "net": "na",
+      "net": "NA",
       "pins": [
         {
           "block": "xq1_xqr",
-          "port": "na"
+          "port": "NA"
         },
         {
           "block": "mirror_amp",
-          "port": "na"
+          "port": "NA"
         },
         {
           "block": "settle_flag",
-          "port": "na"
+          "port": "NA"
         }
       ],
       "routed": true,
-      "route_length_um": 5705.2,
+      "route_length_um": 5726.62,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -834,11 +842,11 @@
           "pins": [
             {
               "block": "xq1_xqr",
-              "port": "na"
+              "port": "NA"
             },
             {
               "block": "mirror_amp",
-              "port": "na"
+              "port": "NA"
             }
           ],
           "routed": true,
@@ -851,15 +859,15 @@
           "pins": [
             {
               "block": "settle_flag",
-              "port": "na"
+              "port": "NA"
             },
             {
               "block": "mirror_amp",
-              "port": "na"
+              "port": "NA"
             }
           ],
           "routed": true,
-          "route_length_um": 5539.785,
+          "route_length_um": 5561.205,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -867,19 +875,19 @@
       ]
     },
     {
-      "net": "pb",
+      "net": "PB",
       "pins": [
         {
           "block": "startup",
-          "port": "pb"
+          "port": "PB"
         },
         {
           "block": "mirror_amp",
-          "port": "pb"
+          "port": "PB"
         },
         {
           "block": "settle_flag",
-          "port": "pb"
+          "port": "PB"
         }
       ],
       "routed": true,
@@ -891,11 +899,11 @@
           "pins": [
             {
               "block": "startup",
-              "port": "pb"
+              "port": "PB"
             },
             {
               "block": "mirror_amp",
-              "port": "pb"
+              "port": "PB"
             }
           ],
           "routed": true,
@@ -908,11 +916,11 @@
           "pins": [
             {
               "block": "settle_flag",
-              "port": "pb"
+              "port": "PB"
             },
             {
               "block": "mirror_amp",
-              "port": "pb"
+              "port": "PB"
             }
           ],
           "routed": true,
@@ -958,15 +966,21 @@
   },
   "warnings": [],
   "provenance": {
-    "klt_version": "0.7.1.dev1610+g758c6e224053",
-    "klayout_version": "0.30.12",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130A",
       "source": "search root: ~/.ciel",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
-      "ambiguous_sources": [
-        "search root: ~/.volare"
-      ]
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:02Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": null,
     "input": null
