@@ -255,7 +255,7 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:f059868658181853a309c9d7f4cf9a0f805d2aea047b91bd1e7e2f3d69fd022a"
+        "content_hash": "sha256:689adb0a064d73983f20389f556682a22b4dc213dab6f5339e40c1a2d08e83bb"
       },
       {
         "check": "present",
