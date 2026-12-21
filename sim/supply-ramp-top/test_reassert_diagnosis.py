@@ -410,6 +410,156 @@ class RecordFrozenDeckTest(unittest.TestCase):
             self.assertEqual(rd.prepared_mismatch(d, deck, req), why)  # the retry path's pair check
 
 
+TB_HEAD = "* tb\n** sch_path: tb\nBVDD VDD 0 V = min(v(VSETN), rate*time)\n"
+
+
+def without_wait(req: dict) -> dict:
+    """The request a digest is frozen over: ``batch.capacity_wait_s`` is the client's stand-off, not an input."""
+    return {**req, "batch": {k: v for k, v in req["batch"].items() if k != "capacity_wait_s"}}
+
+
+class RunSubmitsCheckedInputsTest(unittest.TestCase):
+    """``run`` assembles each selected case's deck and request once (#736).
+
+    The inputs the digests are frozen from, or verified against on a retry, are the ones the
+    submit workers hand to klt.  A live build rereads the DUT export on every assembly, so a
+    second one inside a worker could send a deck nobody had checked.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.man = rd.sim_common.load_manifest(rd.MANIFEST)
+        self.src = rd.source_record(self.man)
+        self.cases = rd.build_matrix(self.man)
+        snap = f"sim/supply-ramp-top/netlist-snapshots/{self.src}/"
+        self.files = {f"sim/supply-ramp-top/records/{self.src}.json": json.dumps({"variant": {"name": "as-drawn"}}).encode(),
+                      **{f"{snap}as-drawn_{rd.sim_common.rate_tag(r)}.spice": snapshot_deck(r).encode() for r in {c["rate"] for c in self.cases}}}
+        self.staged = {}
+
+    def _blob(self, rel, rev="HEAD"):
+        return self.files.get(rel)
+
+    def _fake_submit(self, d, netlist, req, msg, name, *a, **k):
+        """What submit_prepared writes ahead of the klt run; klt itself is never invoked."""
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(netlist)
+        (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
+        self.staged[name] = (netlist, req)
+        return {"exit": 0, "status": "pass"}
+
+    def _run(self, *, run_id="run1", live=False, retry=False, wait=600.0, only=None):
+        """One ``run`` with the fleet replaced by a recorder and every side effect under the temporary root;
+        the assembly spies and the run directory are left on ``self`` whether or not ``cmd_run`` returns."""
+        args = types.SimpleNamespace(run_id=run_id, jobs=2, allow_dirty=False, wait_for_capacity=wait, only=only,
+                                     netlist_snapshot=None, live_build=live, retry_failed=retry)
+        self.staged = {}
+        self.run_dir = self.root / "build" / run_id
+        with patch.multiple(rd, BUILD=self.run_dir.parent), \
+             patch.object(rd.cr, "committed_blob", side_effect=self._blob), \
+             patch.object(rd.cr, "load_pin", return_value={"open_pdks_commit": "a" * 40}), \
+             patch.object(rd.cr, "resolve_pdk", return_value=_Pdk()), \
+             patch.object(rd.cr, "git_state", return_value={"sha": "abc1234", "branch": "main", "dirty": False}), \
+             patch.object(rd.camp, "tb_netlist_head", return_value=TB_HEAD), \
+             patch.object(rd.evidence_store, "preflight_or_exit"), \
+             patch.object(rd.sim_common, "refuse_unsubmittable"), \
+             patch.object(rd.sim_common, "klt_version", return_value="klt 0.9.2"), \
+             patch.object(rd.sim_common, "submit_prepared", side_effect=self._fake_submit), \
+             patch.object(rd, "netlist_for", wraps=rd.netlist_for) as decks, \
+             patch.object(rd, "request_for", wraps=rd.request_for) as reqs, \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.decks, self.reqs = decks, reqs
+            self.rc = rd.cmd_run(args)
+        return self.rc
+
+    def _assert_submitted_the_checked_inputs(self, wait):
+        """Every declared case reached the transport with exactly the deck and request its digest was frozen over,
+        the request the runner has always sent (the wait included, key order too), and the recorded digest of the deck as written."""
+        meta = json.loads((self.run_dir / "run.json").read_text())
+        by_id = {c["id"]: c for c in self.cases}
+        self.assertEqual(sorted(self.staged), sorted(meta["cases"]))
+        for key in ("submit_results", "retry_results"):
+            for res in meta.get(key) or []:
+                self.assertEqual(res["deck_sha256"], meta["case_inputs"][res["case"]]["deck_sha256"])
+        for cid, (deck, req) in self.staged.items():
+            frozen = meta["case_inputs"][cid]
+            self.assertEqual(rd.hashlib.sha256(deck.encode()).hexdigest(), frozen["deck_sha256"], cid)
+            self.assertEqual(rd.hashlib.sha256(json.dumps(without_wait(req), sort_keys=True).encode()).hexdigest(), frozen["request_sha256"], cid)
+            sent = rd.request_for(self.man, by_id[cid], capacity_wait_s=wait)
+            self.assertEqual(req, sent, cid)
+            self.assertEqual((self.run_dir / cid / "request.json").read_text(), json.dumps(sent, indent=2) + "\n", cid)
+
+    def test_a_new_run_assembles_each_selected_case_once_in_both_source_modes(self):
+        for live in (False, True):
+            with self.subTest(mode="live-build" if live else "frozen-snapshot"):
+                self.assertEqual(self._run(run_id=f"new{int(live)}", live=live), 0)
+                self.assertEqual((self.decks.call_count, self.reqs.call_count), (len(self.cases), len(self.cases)))
+                self._assert_submitted_the_checked_inputs(600.0)
+                self.assertEqual(len(json.loads((self.run_dir / "run.json").read_text())["submit_results"]), len(self.cases))
+
+    def test_a_live_build_submits_the_checked_decks_even_if_the_export_changes_before_the_workers(self):
+        """The gap #736 closes: an export that changed between the checks and the workers sent a deck nobody had verified."""
+        real_fan_out, real_load = rd.sim_common.fan_out, rd.sim_common.load_dut_netlist
+        export = [real_load(rd.camp.DUT_NETLIST)]
+
+        def fan_out(fn, units, jobs, **kw):  # the export changes once the checks are over and the workers start
+            export[0] += "* the export changed after the checks\n"
+            return real_fan_out(fn, units, jobs, **kw)
+
+        with patch.object(rd.sim_common, "load_dut_netlist", side_effect=lambda path: export[0]), \
+             patch.object(rd.sim_common, "fan_out", side_effect=fan_out):
+            self.assertEqual(self._run(run_id="live", live=True), 0)
+        self.assertEqual((self.decks.call_count, self.reqs.call_count), (len(self.cases), len(self.cases)))
+        self._assert_submitted_the_checked_inputs(600.0)
+
+    def test_a_retry_assembles_each_case_once_and_resubmits_the_verified_inputs(self):
+        for live in (False, True):
+            with self.subTest(mode="live-build" if live else "frozen-snapshot"):
+                self._run(run_id=f"first{int(live)}", live=live)
+                self.assertEqual(self._run(run_id=f"first{int(live)}", live=live, retry=True), 0)  # no report came back: every case is retried
+                self.assertEqual((self.decks.call_count, self.reqs.call_count), (len(self.cases), len(self.cases)))
+                self._assert_submitted_the_checked_inputs(600.0)
+                meta = json.loads((self.run_dir / "run.json").read_text())
+                self.assertEqual([r["cases"] for r in meta["retries"]], [meta["cases"]])
+
+    def test_the_capacity_wait_rides_on_the_outgoing_request_and_never_into_a_digest(self):
+        two = [c["id"] for c in self.cases[:2]]
+        for wait in (1800.0, 0):
+            with self.subTest(wait=wait):
+                self.assertEqual(self._run(run_id=f"wait{wait:g}", only=two, wait=wait), 0)
+                self.assertEqual((self.decks.call_count, self.reqs.call_count), (2, 2))
+                self._assert_submitted_the_checked_inputs(wait)
+                self.assertEqual([req["batch"].get("capacity_wait_s") for _, req in self.staged.values()], [wait or None] * 2)
+
+    def test_a_failed_retry_verification_refuses_before_any_case_is_submitted(self):
+        self._run()
+        saved = json.loads((self.run_dir / "run.json").read_text())
+        saved["case_inputs"][self.cases[1]["id"]]["deck_sha256"] = "0" * 64  # the frozen digest no longer describes the deck
+        (self.run_dir / "run.json").write_text(json.dumps(saved))
+        with self.assertRaises(SystemExit) as cm:
+            self._run(retry=True)
+        self.assertIn("refusing to resubmit on inputs that differ from the first attempt's", str(cm.exception))
+        self.assertIn("differs from the deck frozen at submission", str(cm.exception))
+        self.assertEqual((self.decks.call_count, self.staged), (len(self.cases), {}))  # verified, then refused: not even the case that verified was sent
+
+    def test_a_legacy_run_retries_on_a_matching_prepared_pair_and_still_refuses_a_changed_one(self):
+        self._run()
+        saved = json.loads((self.run_dir / "run.json").read_text())
+        del saved["case_inputs"]  # saved before input freezing: nothing to hash against
+        (self.run_dir / "run.json").write_text(json.dumps(saved))
+        self.assertEqual(self._run(retry=True), 0)
+        self.assertEqual((self.decks.call_count, len(self.staged)), (len(self.cases), len(self.cases)))
+        d = self.run_dir / self.cases[0]["id"]
+        req = json.loads((d / "request.json").read_text())
+        req["corners"]["supply_v"]["vset"] = [req["corners"]["supply_v"]["vset"][0] + 0.66]
+        (d / "request.json").write_text(json.dumps(req))  # the prepared pair is still held to today's assembly
+        with self.assertRaises(SystemExit) as cm:
+            self._run(retry=True)
+        self.assertIn("the prepared request differs from the request built now", str(cm.exception))
+        self.assertEqual(self.staged, {})
+
+
 class VerdictTest(unittest.TestCase):
     def test_artifact(self):
         runs = [run("b", "exact", physical=False, n_re=1), run("t7", "solver", t_rel=3.0e-3), run("rt", "solver", t_rel=3.05e-3),
