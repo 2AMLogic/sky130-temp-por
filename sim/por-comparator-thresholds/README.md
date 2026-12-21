@@ -365,13 +365,13 @@ delta of the paired record leaves unnamed. Records rendered from this commit on 
 
 #### POR rising-threshold yield campaign (issue #749)
 
-Record: `records/__RECORD_ID__-real-bias-core-mismatch-mc.md` (+ `.json`),
-from run `yield749` (__SUMMARY_LINE__). It is the successor of the N = 20
+Record: `records/20261221-225231-999676dc-real-bias-core-mismatch-mc-real-bias-core-mismatch-mc.md` (+ `.json`),
+from run `yield749` (15/15 corners with a distribution, 15,000 valid nominal draws of 15,000; control 2,958 valid of 3,000). It is the successor of the N = 20
 record `20261123-210355-a21a8ca0` for the `por-thresholds` yield report
-(`manifests/yield/por-thresholds-vup-__SHORT_ID__/README.md`).
+(`manifests/yield/por-thresholds-vup-999676dc/README.md`).
 
 The campaign was pre-registered before its first request
-(`plans/20261221-issue-749-yield-campaign.md`): __PLANNED_LINE__. The plan
+(`plans/20261221-issue-749-yield-campaign.md`): N = 1,000 nominal draws per corner (15,000) and N = 200 per corner of a known-bad control at `mismatch_scale` 2.5 (3,000). The plan
 fixes the design and PDK revisions, the seeds, N and the control ahead of
 the result; the run's `run.json` records the commit the plan is part of.
 
@@ -406,12 +406,13 @@ What differs from the N = 20 requests, and nothing else:
   draw keeps all of its diagnostics and a trace, as do the first 20 valid
   draws of each corner.
 
-Fleet friction, reported: the first submit of __CRED_FAILED__ nominal
-requests was refused on the host by `batch_launch_credentials` (the
-provisioner's IMDS credential resolution timed out under eight concurrent
-launches); nothing was launched for them. They were re-submitted unchanged
-with `run --retry-failed` and each record entry counts the refusal among
-its earlier attempts. No point fell back to a local grid.
+Fleet friction, reported: twelve of the thirty requests (nine nominal, three control) had an
+earlier failed attempt. Most were refused on the submitting host by
+`batch_launch_credentials` (the provisioner's IMDS credential resolution
+timed out) or by a `job.json` upload race; nothing was launched for them.
+One nominal request, fs/27C, lost its first job to a Spot reclamation
+156 s in. Each was re-submitted unchanged and its record entry counts the
+failed attempts. No point fell back to a local grid.
 
 ### Fleet friction (reported, not worked around locally)
 

@@ -43,12 +43,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 
-RECORD = "sim/por-comparator-thresholds/records/__RECORD_ID__.json"
+RECORD = "sim/por-comparator-thresholds/records/20261221-225231-999676dc-real-bias-core-mismatch-mc.json"
 PLAN = "sim/por-comparator-thresholds/plans/20261221-issue-749-yield-campaign.md"
 PREDECESSOR_RECORD = ("sim/por-comparator-thresholds/records/"
                       "20261123-210355-a21a8ca0-real-bias-core-mismatch-mc.json")
 PREDECESSOR_REPORT = "manifests/yield/por-thresholds-vup-a21a8ca0/report.json"
-OUT_DIR = HERE / "__OUT_DIR__"
+OUT_DIR = HERE / "por-thresholds-vup-999676dc"
 OUT = OUT_DIR / "samples.json"
 
 SPEC_ROW = "por-thresholds"

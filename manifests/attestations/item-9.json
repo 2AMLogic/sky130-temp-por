@@ -199,7 +199,7 @@
         "role": "testbench",
         "path": "sim/por-comparator-thresholds/run_thresholds_campaign.py",
         "passed": true,
-        "content_hash": "sha256:175d9326faee15918cacb11ed3ce5f9884515a70a523144f4f4f3704d20d0816"
+        "content_hash": "sha256:00f1f6c1f83cddba56c11ac5778ab06fc7755ac4bdaf63dfb9da94e523845c28"
       },
       {
         "check": "present",

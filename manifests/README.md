@@ -186,7 +186,7 @@ record → sample set → report is reproducible from the tree.
   never pooled into the nominal samples. Its `provenance` carries both
   populations' seeds, the planned-against-returned draw accounting of every
   corner and the worker PDK stamps. `--check` as above.
-- `por-thresholds-vup-__SHORT_ID__/` — the successor report: `samples.json`,
+- `por-thresholds-vup-999676dc/` — the successor report: `samples.json`,
   `report.json` and a `README.md` stating each corner's exceedance count,
   interval, sample-size verdict and control verdict beside the predecessor's.
 - `test_build_por_thresholds_vup_yield.py` — pins the successor's three
