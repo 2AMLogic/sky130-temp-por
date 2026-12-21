@@ -240,6 +240,27 @@ class RecordOfBothPopulations(unittest.TestCase):
             self.assertEqual((rq_c["seed"], rq_c["n"], rq_c["mismatch_scale"], rq_c["population"]), (20271102, 4, 2.5, "control"))
             self.assertTrue(rq_c["tag"].startswith("mc-control_") and rq_n["tag"].startswith("mc_"))
 
+    def test_a_pooled_population_equals_the_sequential_one(self):
+        rep = klt_report(2, 1)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            man = m.sim_common.load_manifest(m.MANIFEST)
+            mc = m.mc_effective(man, {"process_override": ["tt", "ss"], "n_override": 3})
+            for proc in ("tt", "ss"):
+                d = m.mc_dir(root / "run", "real-bias-core", proc, 27)
+                d.mkdir(parents=True)
+                (d / "report.json").write_text(json.dumps(rep))
+            units = [(p, 27, i + 1) for i, p in enumerate(("tt", "ss"))]
+            kw = dict(compact=True, submit_git={})
+            seq = m.mc_population_requests(units, mc, "real-bias-core", root / "run", man, root / "corners_seq", **kw)
+            pool = m.mc_population_requests(units, mc, "real-bias-core", root / "run", man, root / "corners_par",
+                                            workers=2, **kw)
+            self.assertEqual(len(pool), 2)
+            for (a, b, _), (c, d, _) in zip(seq, pool):
+                self.assertEqual((a["seed"], b["process"], b["stats"]["n_valid"]), (c["seed"], d["process"], d["stats"]["n_valid"]))
+                self.assertEqual([s.get("vup") for s in b["samples"]], [s.get("vup") for s in d["samples"]])
+            self.assertEqual(m.MC_RECORD_WORKERS, 2)
+
     def test_a_request_without_a_report_is_not_run_and_all_missing(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

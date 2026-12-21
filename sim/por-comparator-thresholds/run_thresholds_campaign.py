@@ -2476,6 +2476,31 @@ def draw_accounting(corner: dict, requested: int) -> dict:
             "missing": max(0, requested - len(samples))}
 
 
+MC_RECORD_WORKERS = 2
+
+
+def mc_population_requests(units, mc_pop, variant, run_dir, man, corners_dir, *, population="nominal", compact=False,
+                           submit_git=None, workers: int = 1):
+    """mc_corner_request over every unit of one population, in unit order.
+
+    With ``workers`` above one the corners are reduced in a process pool of that size: a
+    thousand-draw corner is about a minute of waveform parsing, and the enlarged campaign
+    (issue #749) has thirty such corner-populations.  Each corner writes only under its own
+    directory, so the reduction is order-independent; the results are returned in unit order
+    either way, and the caller cannot tell a pooled run from a sequential one."""
+    jobs = [(proc, temp, offset, mc_pop, variant, run_dir, man, corners_dir) for proc, temp, offset in units]
+    kw = dict(population=population, compact=compact, submit_git=submit_git)
+    if workers <= 1 or len(units) < 2:
+        return [mc_corner_request(*j, **kw) for j in jobs]
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as ex:
+        return list(ex.map(_mc_corner_request_job, [(j, kw) for j in jobs]))
+
+
+def _mc_corner_request_job(job):
+    j, kw = job
+    return mc_corner_request(*j, **kw)
+
+
 def _mc_submit_git_key(s: dict) -> str | None:
     if not s.get("process"):
         return None
@@ -2506,17 +2531,16 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     submit_git = submit_git_by_key(run_dir, _mc_submit_git_key)
     corners, requests, fleet_pdks, graded_reps = [], [], [], []
     c_corners, c_requests, c_pdks, c_graded = [], [], [], []
-    for proc, temp, offset in units:
-        rq, corner, rep = mc_corner_request(proc, temp, offset, mc, variant, run_dir, man, corners_dir,
-                                            compact=compact, submit_git=submit_git)
+    workers = MC_RECORD_WORKERS if compact else 1
+    for rq, corner, rep in mc_population_requests(units, mc, variant, run_dir, man, corners_dir, compact=compact,
+                                                  submit_git=submit_git, workers=workers):
         requests.append(rq)
         corners.append(corner)
         if rep is not None:
             graded_reps.append(rep)
             fleet_pdks.append(sim_common.runner_pdk(rep))
-    for proc, temp, offset in cunits:
-        rq, corner, rep = mc_corner_request(proc, temp, offset, mc_c, variant, run_dir, man, corners_dir,
-                                            population="control", compact=True, submit_git=submit_git)
+    for rq, corner, rep in mc_population_requests(cunits, mc_c, variant, run_dir, man, corners_dir, population="control",
+                                                  compact=True, submit_git=submit_git, workers=workers):
         c_requests.append(rq)
         c_corners.append(corner)
         if rep is not None:
