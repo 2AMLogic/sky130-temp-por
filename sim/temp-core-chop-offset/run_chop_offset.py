@@ -468,12 +468,14 @@ def render_md(rec):
           f"- **Statistical resolution**: N = {N} pairs per corner (chi-square 95 % interval on a per-corner sd about -{1 - CHI_LO:.0%} / +{CHI_HI - 1:.0%}); N = {rec['n_tran']} transient samples per point.",
           "- **Everything the #105 campaign does not measure** (global process MC, systematic/gradient mismatch, trim ladder, readout chain) is unmeasured here too; the ripple reported must be filtered by whatever reads PTAT/CTAT downstream (not this experiment's business).",
           "- **klt capability gaps**: none hit -- the two-phase solve is two ordinary `klt sim` requests differing only in netlist literals, and the clocked check is a `tran` analysis with a PULSE-driven deck and a `monte_carlo` block (the same shape `sim/por-comparator-thresholds/` already submits); no gap to file at 2AMLogic/klayout-tools for this experiment.", ""]
-    L += ["## Links", "",
-          f"- driver `sim/{SLUG}/run_chop_offset.py`; variant + deck builder `sim/temp-core-accuracy-mc/run_accuracy_mc.py` (`--variant {VARIANT}`, `--phase`); json twin `records/{rid}.json`; decks and requests `netlist-snapshots/{rid}/`",
-          f"- per-pair DC samples (`samples-dc.csv`) and transient rows (`samples-tran.csv`) are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}')" if rec["links"]["artifact_manifest"] else "- no staged samples (nothing was graded), so this record has no artifact manifest",
-          "- DR-007 `spec/decision-records/DR-007-temp-core-accuracy-recommendation.md` (item 1, untouched); baseline record `sim/temp-core-accuracy-mc/records/20261011-165907-69d13ac.md`; mirror rewrite record `sim/temp-core-accuracy-mc/records/20261107-235128-679442ca.md`",
-          f"- **Run id**: `{rec['run_id']}` (seed {rec['seed']}, N = {N}/corner/phase) -- #462's all-terms campaign reuses this variant and seed",
-          f"- **Timestamp**: {rec['timestamp']}", f"- **Author**: {rec['author']}", "- **Supersedes**: (none)"]
+    artifact = (f"per-pair DC samples (`samples-dc.csv`) and transient rows (`samples-tran.csv`) are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
+                if rec["links"]["artifact_manifest"] else "no staged samples (nothing was graded), so this record has no artifact manifest")
+    L += [f"- **Run id**: `{rec['run_id']}` (seed {rec['seed']}, N = {N}/corner/phase) -- #462's all-terms campaign reuses this variant and seed",
+          "- **Related evidence**: DR-007 `spec/decision-records/DR-007-temp-core-accuracy-recommendation.md` (item 1, untouched); baseline record `sim/temp-core-accuracy-mc/records/20261011-165907-69d13ac.md`; mirror rewrite record `sim/temp-core-accuracy-mc/records/20261107-235128-679442ca.md`", ""]
+    L += sim_common.record_footer_lines(
+        {"supersedes": None, **rec}, f"sim/{SLUG}/run_chop_offset.py",
+        links=[f"driver `sim/{SLUG}/run_chop_offset.py`; variant + deck builder `sim/temp-core-accuracy-mc/run_accuracy_mc.py` (`--variant {VARIANT}`, `--phase`); json twin `records/{rec['record_id']}.json`; decks and requests `netlist-snapshots/{rec['record_id']}/`",
+               artifact])
     return "\n".join(L)
 
 
