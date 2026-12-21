@@ -241,6 +241,29 @@ class AttributionTest(unittest.TestCase):
         self.assertEqual(sol["n_with_delay"], sum(1 for r in sol["variants"].values() if r["release_midpoint_confirmed"] is not False and r["measured"] and r["released"] and r["release_delay_s"] is not None))
         self.assertNotIn(target["id"], [g["case"] for g in cmp["physical_branch"]["runs"]])
 
+    def test_a_pulse_that_never_releases_is_not_compared_but_keeps_its_raw_midpoint(self):
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        cases = cases_from(self.man, delays, ids)
+        for cid in ("reproduce__new__ng47__base", "repeat__new__ng47__base", "solver__new__ng47__trap"):
+            t = next((c for c in cases if c["id"] == cid), None)
+            if t:
+                t["check"].setdefault("resetn", {}).update(n_release=0, mid_belongs_to_release=None)  # crossed the midpoint, never the release threshold
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        r = cmp["reproduce"]["new__ng47"]
+        self.assertIsNone(r["release_delay_s"])
+        self.assertEqual(r["raw_release_delay_s"], SUCC)
+        self.assertIsNone(r["ratio_over_successor"])
+        self.assertFalse(r["matches_successor"])
+        self.assertIsNone(cmp["pdk_effect"]["ng47"]["ratio_new_over_old"])
+        self.assertIsNone(cmp["engine_effect"]["new"]["ratio_ng47_over_ng46"])
+        if "new__ng47" in cmp["repeat"]:
+            self.assertIsNone(cmp["repeat"]["new__ng47"]["ratio_vs_first_run"])
+        if "solver__new__ng47__trap" in {c["id"] for c in cases}:
+            row = cmp["solver"]["ng47"]["variants"]["trap"]
+            self.assertIsNone(row["release_delay_s"])
+            self.assertIsNone(cmp["solver_ratio_ng47_over_ng46"]["trap"])
+
     def test_paired_comparisons_exclude_an_unconfirmed_midpoint_but_keep_it_raw(self):
         delays = self.engine_following()
         ids = {c["id"]: True for c in rd.build_matrix(self.man)}
@@ -2359,7 +2382,7 @@ class PublishedOutcomeTest(unittest.TestCase):
         self.assertTrue(rd.phys_partial(rec))
         self.assertIsNone(rd.solver_physical(rec["check"], rec))
 
-    def sparse_stop_case(self, ctat_after, vdd_after=3.3, rst_real=0.0, ctat_real=0.0):
+    def sparse_stop_case(self, ctat_after, vdd_after=3.3, rst_real=0.0, ctat_real=0.0, por_raw_after=0.0):
         """Two real samples (0 and 3 us) then one sample 100 us past the stop: the interpolated endpoint is a third point."""
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         pt = rd.block(man)["point"]
@@ -2376,6 +2399,7 @@ class PublishedOutcomeTest(unittest.TestCase):
                 w[k].append(w[k][-1])
         w["v(ctat)"][-1] = ctat_after
         w["v(vdd)"][-1] = vdd_after
+        w["v(xdut.por_raw)"][-1] = por_raw_after
         w["time"][1] = 6e-6
         w["v(resetn)"][1] = rst_real
         w["v(ctat)"][1] = ctat_real
@@ -2395,6 +2419,17 @@ class PublishedOutcomeTest(unittest.TestCase):
             else:
                 self.assertEqual(ck["physical"]["violations_after_t0"], {})
                 self.assertTrue(ck["stop_endpoint"]["uncertain_physicality"])
+
+    def test_a_post_stop_por_raw_sample_does_not_create_a_delay_on_a_sparse_trace(self):
+        recs = [self.sparse_stop_case(4.3, rst_real=3.0, por_raw_after=raw) for raw in (0.0, 3.3)]
+        for rec in recs:
+            ck = rec["check"]
+            self.assertEqual(ck["resetn"]["n_release"], 1)
+            self.assertAlmostEqual(ck["resetn"]["t_release_s"], 6e-6 * 2.64 / 3.0, places=12)  # the real-sample release is kept
+            self.assertIsNone(ck["por_raw"]["t_rise_mid_s"])
+            self.assertIsNone(ck["release_delay_s"])  # POR_RAW-to-RESETn delay is unavailable, not -7.55 ms
+        self.assertEqual(recs[0]["check"]["release_delay_s"], recs[1]["check"]["release_delay_s"])
+        self.assertEqual(recs[0]["outcome"], recs[1]["outcome"])
 
     def test_too_few_real_samples_leave_the_interpolated_endpoint_ungraded(self):
         a, b = self.sparse_stop_case(0.5), self.sparse_stop_case(4.3)

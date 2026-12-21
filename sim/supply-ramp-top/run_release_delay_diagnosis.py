@@ -1016,6 +1016,22 @@ def endpoint_basis_override(res: dict, w: dict, pt: dict) -> None:
             real_mid_dn = rc.crossings(tr, real["v(resetn)"], v_mid, "fall") if "v(resetn)" in real else []
             res["resetn"] = dict(res["resetn"], n_release=len(obs_rel), n_reassert=0, n_mid_up=len(real_mid), n_mid_down=len(real_mid_dn),
                                  t_release_s=obs_rel[0] if obs_rel else None, t_release_mid_s=mid_up[0] if mid_up else (real_mid[0] if real_mid else None))
+        # POR_RAW timing and the POR_RAW-to-RESETn delay are read from the same real samples: a post-stop sample that only the interpolated
+        # endpoint carries must not supply the POR_RAW crossing (it would manufacture a delay, even a negative one, out of the endpoint).
+        raw_up = []
+        if "v(xdut.por_raw)" in real and len(tr) >= 2:
+            for x in rc.crossings(tr, real["v(xdut.por_raw)"], v_mid, "rise"):
+                i = bisect.bisect_left(tr, x)
+                if 0 < i < len(tr) and tr[i] - tr[i - 1] <= rc.MAX_DT:  # a crossing inside an unresolved real interval is not an observation
+                    raw_up.append(x)
+        t_raw = raw_up[0] if raw_up else None
+        t_mid = (res.get("resetn") or {}).get("t_release_mid_s")
+        res["stop_endpoint"]["synthetic_por_raw"] = {"t_rise_mid_s": (res.get("por_raw") or {}).get("t_rise_mid_s"), "release_delay_s": res.get("release_delay_s")}
+        if "por_raw" in res:
+            res["por_raw"] = dict(res["por_raw"], t_rise_mid_s=t_raw, n_rise=len(raw_up), n_fall=0,
+                                  vdd_at_rise_v=rc.interp_at(tr, real["v(vdd)"], t_raw) if (t_raw is not None and "v(vdd)" in real) else None,
+                                  rise_after_ramp_end_censored=False, vdd_at_rise_resolved=False)
+        res["release_delay_s"] = (t_mid - t_raw) if (t_mid is not None and t_raw is not None) else None
         res["verdict"] = "FAIL" if viol else "UNRESOLVED"
         res["transition_verdict"] = "UNRESOLVED"
         return
@@ -1035,8 +1051,14 @@ def endpoint_basis_override(res: dict, w: dict, pt: dict) -> None:
     # the interpolated endpoint carries must not change whether the ramp is the requested one or how many crossings were confirmed.
     res["stop_endpoint"]["synthetic_ramp_ok"] = res.get("ramp_ok")
     res["stop_endpoint"]["synthetic_resetn"] = {k: res["resetn"].get(k) for k in ("n_release", "n_reassert", "n_mid_up", "n_mid_down", "t_release_s")}
-    for key in ("ramp_ok", "ramp_error_v", "resetn"):  # release_delay_s stays the raw midpoint of the full trace; the release status is withheld separately
+    for key in ("ramp_ok", "ramp_error_v", "resetn"):
         res[key] = real[key]
+    # POR_RAW timing and the delay come from the real samples as well: the interpolated endpoint is the only place a post-stop POR_RAW
+    # crossing could appear, and a delay built on it is not an observation.  The full-trace values stay in stop_endpoint for audit.
+    res["stop_endpoint"]["synthetic_por_raw"] = {"t_rise_mid_s": (res.get("por_raw") or {}).get("t_rise_mid_s"), "release_delay_s": res.get("release_delay_s")}
+    for key in ("por_raw", "release_delay_s"):
+        if key in real:
+            res[key] = real[key]
     res["stop_endpoint"]["counts_basis"] = "real samples only; a crossing that exists only through the interpolated stop endpoint is not counted"
     for key, codes in (("verdict", res["fail_codes"]), ("transition_verdict", res["transition_fail_codes"])):
         res[key] = "FAIL" if codes else "UNRESOLVED"  # resolution_ok is already False on this path
@@ -1474,8 +1496,9 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
 
     def delay(c):
         """The delay that may establish reproduction, repeat agreement, a pin/engine/solver comparison or a range: the usable delay whose
-        midpoint belongs to the confirmed release (None otherwise; raw_delay keeps the measured midpoint)."""
-        return usable_raw(c) if mid_ok_of(c) is not False else None
+        midpoint belongs to the confirmed release (None otherwise; raw_delay keeps the measured midpoint).  A pulse that never crossed the
+        release threshold (no confirmed release) has a midpoint but no release to measure a delay to."""
+        return usable_raw(c) if released(c) and mid_ok_of(c) is not False else None
 
     def wave(c):
         # a waveform from a cell whose identity is unverified, or whose ramp is not the requested one, is raw evidence only, never a comparison input
@@ -1567,7 +1590,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             rows[v] = {"case": cid, "measured": "resetn" in ck and not bad and not nostart and not noramp, "identity_problems": bad,
                        "ungraded_reason": why,
                        "raw_release_delay_s": ck.get("release_delay_s"), "startup_missing": nostart, "ramp_ok": bool(ck.get("ramp_ok")),
-                       "release_delay_s": None if bad or nostart or noramp or mid_ok_of(c) is False else ck.get("release_delay_s"),
+                       "release_delay_s": None if bad or nostart or noramp or not released(c) or mid_ok_of(c) is False else ck.get("release_delay_s"),
                        "t_release_s": None if bad or nostart or noramp or not released(c) else ck.get("resetn", {}).get("t_release_s"), "physical": solver_physical(ck, c),
                        "coverage_problems": (c or {}).get("coverage_problems") or [],
                        "release_midpoint_confirmed": mid_ok_of(c),
@@ -2167,9 +2190,10 @@ def render_md(rec):
             L.append(f"| {r['id']} | - | - | - | - | - | - | - | - | - | - | - | - |")
             continue
         x = c["release_delay_s"]
+        qual = released(r) and (c.get("resetn") or {}).get("mid_belongs_to_release") is not False  # only a confirmed release with its own midpoint is compared
         L.append(f"| {r['id']} | {phys_label(c['physical']['ok'], phys_partial(r))} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
-                 f"{ms(c['resetn']['t_release_s'], '.6f') if released(r) else ('unknown' if r.get('release_window_unknown') else ms(None, '.6f'))} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(mult(x, cr_['predecessor_release_delay_s']))} | "
-                 f"{xr(mult(x, cr_['successor_release_delay_s']))} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
+                 f"{ms(c['resetn']['t_release_s'], '.6f') if released(r) else ('unknown' if r.get('release_window_unknown') else ms(None, '.6f'))} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(mult(x, cr_['predecessor_release_delay_s'])) if qual else '- (raw)'} | "
+                 f"{xr(mult(x, cr_['successor_release_delay_s'])) if qual else '- (raw)'} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
                  f"{short(r['engine_observed'].get('binary_sha256'))} | {hash_cell(r, 'models_lib_sha256') if rec.get('derived_provenance') else short(r['pdk_observed'].get('models_lib_sha256'))} | {short(r['pdk_observed'].get('netlist_sha256'))} |")
     L += ["", "## Reproduction of the two records (base variant, `release_delay_s`)", "",
           f"Agreement threshold: relative difference <= {cmp['reproduce_rel_tol']:g}.", "",
@@ -2187,6 +2211,9 @@ def render_md(rec):
             continue
         if r.get("release_midpoint_confirmed") is False and r.get("release_delay_s") is None:  # a runt pulse supplied the midpoint: shown raw, never as a comparison
             L.append(f"| {pdk} | {eng} | {ms(r.get('raw_release_delay_s'), '.6f')} (raw midpoint, not the release) | - | - | indeterminate (midpoint is a runt pulse) |")
+            continue
+        if r.get("release_delay_s") is None and r.get("raw_release_delay_s") is not None and not r.get("released") and r.get("measured"):  # a midpoint with no confirmed release: raw, never a comparison
+            L.append(f"| {pdk} | {eng} | {ms(r.get('raw_release_delay_s'), '.6f')} (raw midpoint, no confirmed release) | - | - | not reproduced (RESETn never released) |")
             continue
         L.append(f"| {pdk} | {eng} | {ms(r['release_delay_s'], '.6f')} | {xr(r['ratio_over_predecessor'])} | {xr(r['ratio_over_successor'])} | {who} |")
     L += ["", "**PDK-pin effect** (new pin over old pin, same engine):"]
@@ -2244,6 +2271,8 @@ def render_md(rec):
                 return r.get("ungraded_reason") or "no waveform"
             if r.get("release_delay_s") is None and r.get("release_midpoint_confirmed") is False:  # raw midpoint of a runt pulse, not a release delay
                 return f"raw {ms(r.get('raw_release_delay_s'), '.5f')} (midpoint is a runt pulse, not the release; not compared)"
+            if r.get("release_delay_s") is None and r.get("raw_release_delay_s") is not None and rel(r) is not True and "release_midpoint_confirmed" in r:  # a midpoint with no confirmed release: raw, not compared
+                return f"raw {ms(r.get('raw_release_delay_s'), '.5f')} ({'no release' if rel(r) is False else 'release unconfirmed'}; not compared)"
             return f"{ms(r['release_delay_s'], '.5f')}{' (no release)' if rel(r) is False else ' (release unconfirmed)' if rel(r) is None else ''}"
 
         def ph(r):
