@@ -892,6 +892,57 @@ class AbsentCoverageRenderTest(unittest.TestCase):
         self.assertNotIn(lost[0], md.split("## Absent coverage (stated, not hidden)")[1])
 
 
+GRADED_RECORD = "20261221-040809-d760cce7-reassert-diagnosis"  # supersedes UNGRADED_RECORD: 2 cases re-graded, 11 reused
+
+
+class PublishedRecordTest(unittest.TestCase):
+    """The record that closes #724's gap, as committed: 13 unique ids, 13 grades, the 11 published ones reused verbatim.
+
+    Pins the facts the issue asks a reader to check, so a later edit of the committed record
+    or a renderer change that drops the provenance fails here rather than going unnoticed.
+    """
+
+    def test_thirteen_unique_ids_thirteen_grades_and_the_two_regrades(self):
+        rec = json.loads((rd.HERE / "records" / f"{GRADED_RECORD}.json").read_text())
+        pred = json.loads((rd.HERE / "records" / f"{UNGRADED_RECORD}.json").read_text())
+        ids = [c["id"] for c in rec["cases"]]
+        self.assertEqual((len(ids), len(set(ids))), (13, 13))
+        self.assertEqual(ids, [c["id"] for c in rd.build_matrix(rd.sim_common.load_manifest(rd.MANIFEST))])
+        self.assertTrue(all(c.get("check") and "resetn" in c["check"] for c in rec["cases"]))  # a non-null checker result each
+        self.assertTrue(all(rd.classify(c["check"])["usable"] for c in rec["cases"]))
+        self.assertEqual((rec["supersedes"], rec["cites"], pred["cites"]), (UNGRADED_RECORD, pred["cites"], rec["cites"]))
+        reuse = rec["reuse"]
+        self.assertEqual(reuse["record"], UNGRADED_RECORD)
+        by_id = {c["id"]: c for c in rec["cases"]}
+        for i in reuse["cases"]:  # the 11 existing grades, exactly as published, with their provenance
+            self.assertEqual(by_id[i], next(c for c in pred["cases"] if c["id"] == i))
+        new = [r["id"] for r in reuse["regraded"]]
+        self.assertEqual(sorted(new), sorted(c["id"] for c in pred["cases"] if c["check"] is None))  # exactly the gap
+        for i in new:
+            c, was = by_id[i], next(x for x in pred["cases"] if x["id"] == i)
+            self.assertEqual((was["check"], was["klt_status"]), (None, "pass"))  # a worker `pass` alone left it open
+            self.assertIn("resetn", c["check"])
+            self.assertEqual((c["role"], c["rate"], c["variant"]), (was["role"], was["rate"], was["variant"]))
+            self.assertNotEqual(c["job_id"], was["job_id"])  # a replacement job, linked to the original in `reuse`
+            self.assertEqual(next(r for r in reuse["regraded"] if r["id"] == i)["original_job_id"], was["job_id"])
+            self.assertEqual(c["runner_pdk"]["stamp_text"], "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7")
+            self.assertEqual(len(c["waveform_vectors"]), len(rd.GRADING_VECTORS))
+        self.assertEqual((rec["pdk"]["fleet_pdk_jobs"], rec["pdk"]["fleet_pdk_reporting"], rec["pdk"]["fleet_matches_pin"]), (13, 13, "match"))
+        self.assertEqual(rec["absent_coverage"], rd.sim_common.load_manifest(rd.MANIFEST)["reassert_diagnosis"]["absent_coverage"])
+        v = rec["verdicts"]["B_fs_27c_2p97v_5kVs"]
+        self.assertEqual(v["verdict"], "solver/nonphysical artifact")
+        self.assertEqual(len(v["per_case_flags"]), 13)
+        for i in new:  # neither re-graded case re-asserts: the verdict rests on them
+            f = v["per_case_flags"][i]
+            self.assertEqual((f["n_release"], f["n_reassert"]), (1, 0))
+        for k in ("reused_record", "reused_json", "reused_artifact_manifest", "reused_netlist_snapshots", "artifact_manifest", "record", "json"):
+            self.assertTrue((rd.HERE.parent.parent / rec["links"][k]).exists() or rec["links"][k].endswith("/"), k)
+        md = (rd.HERE / "records" / f"{GRADED_RECORD}.md").read_text()
+        for text in ("| graded by |", "- **Grades reused**: 11 of the 13 case(s)", "## Grade provenance", "- **Waveform export**"):
+            self.assertIn(text, md)
+        self.assertNotIn("could not be graded", md)
+
+
 class FleetNgspiceTest(unittest.TestCase):
     """`load_case()` must read the fleet's ngspice version out of the case's own klt log.
 
