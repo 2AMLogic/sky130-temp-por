@@ -30,9 +30,9 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
 | 2 Layout | met | `layout/temp_por_top/temp_por_top.gds` |
 | 3 DRC clean | met | `layout/temp_por_top/drc.json` |
 | 4 LVS clean | met | `layout/temp_por_top/lvs.json`: `match` 154/154 devices, 71/71 nets, native-Vt `XMASSIST` included, no exclusion (#453, #643). The compare is flavour-blind until the 5 V devices' `hvi` marker is drawn (#467) |
-| 5 Corner verification vs a ratified spec | unmet (`no_limits_checked`) | Eight rows declared (#458). The nine cited `klt sim` envelopes are observation-only, so `por-thresholds` and `supply-ramp` fail; `temperature-error`, `por-hysteresis` and `iq` are uncovered; `sensor-output` is a declared gap; five rows are unratified. The two ratified rows are credited as `derived` from the `bias_core` check only (DR-009, #605) |
+| 5 Corner verification vs a ratified spec | unmet (`no_limits_checked`) | Eight rows declared (#458): two ratified, six not. The report grades ten citations. Nine are observation-only `klt sim` envelopes (one comparator, eight supply-ramp), so `por-thresholds` and `supply-ramp` fail; the tenth, the DR-003 startup check, is `met`. `temperature-error`, `por-hysteresis` and `iq` are uncovered. The report's `unratified_rows` lists five rows; the sixth unratified row, `sensor-output`, is listed separately as a declared gap. The two ratified rows are credited as `derived` from the `bias_core` check only (DR-009, #605) |
 | 6 Monte Carlo for statistical claims | unmet (`undersized_sample`) | One `klt yield` report cited for `por-thresholds` (`manifests/yield/por-thresholds-vup-a21a8ca0/`): 20 draws at each of 15 corners is insufficient and no negative control is declared. `temperature-error` and `por-hysteresis` are uncovered; all three rows unratified |
-| 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` report. The block grid has 84 of 135 delta rows passing and 51 erroring (`layout/temp_por_top/pex/records/20261124-092216-9307a231/`, #454) |
+| 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. In `layout/temp_por_top/pex/records/20261124-092216-9307a231/` the single-corner pilot (tt / 27 C / 3.30 V) reads `status: pass`; the 45-corner grid reads `status: error`, with 84 of 135 delta rows passing and 51 erroring (#454) |
 | 8 Characterization report | unmet (`no_evidence`) | `docs/characterization-report.md` records FAILs and gaps; the item-8 inventory exists (`manifests/inventories/item-8.json`, #459) but rows such as `iq` have no envelope to cite (#606) |
 | 9 Testbenches shipped | met | `manifests/attestations/`, item 9 |
 | 10 Repo hygiene | met | `manifests/attestations/`, item 10 |
@@ -57,16 +57,20 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
   detector, which was fixed and re-laid-out (#401, #455, #473, #474, #495).
   The item 5 and 6 row sets were declared and cited (#458), the item-8
   inventory written (#459), the pad-load bench run (#598), and the DR-003 rows
-  declared to `klt` (#605, DR-009). The item-7 `ss` aborts were traced to
-  invalid model parameters in the PDK (#553, #560). Eight of the ten
-  re-qualification campaigns under the current PDK pin `f6eeac7` landed
-  (#673 to #678, #681, #682).
+  declared to `klt` (#605, DR-009). The item-7 `ss` abort was isolated at one
+  corner, `ss/3.300V/27C`, to an invalid PDK model parameter that the
+  extractor's `01v8` substitution puts on one device (#553); at the other
+  eight `ss` corners that cause is inferred, not measured. A second invalid
+  parameter, in the native-Vt model, stops ngspice's parameter check before
+  it reaches any `01v8` device, so the check cannot list the affected models
+  (#560). Eight of the ten re-qualification campaigns under the current PDK
+  pin `f6eeac7` landed (#673 to #678, #681, #682).
 
 ## Now
 
 | What | Done when | Issue |
 |---|---|---|
-| Finish re-qualifying cited evidence under open_pdks `f6eeac7` | the brown-out campaign has superseding records (#680, in flight; PR #691) and the Iq campaign's live-fleet verification criterion is settled (#679, operator hold) | #189 |
+| Land the last two re-qualification campaigns under open_pdks `f6eeac7` | the brown-out campaign has superseding records (#680; PR #691 is approved and under a Champion merge-risk hold until the stored fleet reports are independently verified) and the Iq campaign's live-fleet verification criterion is settled (#679, operator hold). The parent #189 is not done at that point: it closes only after the citation audit (#683, under Next) | #680, #679 (children of #189) |
 | Tightened-solver brown-out re-run, split into smaller requests per the operator ruling of 2026-12-06 | the NONPHYSICAL points of the 945-point grid are re-graded in a new record | #153 (in flight; PR #667) |
 | DR-007 chopped-amplifier + degenerated-mirror `temp_core` sim variant, with a measured chopper residual offset | the variant and its record are merged | #461 (PR #472, changes requested, operator hold) |
 
@@ -76,7 +80,8 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
 
 - **Reconcile citations after re-qualification** (#683): re-derive every
   record cited by the characterization report, `spec/` and the manifest
-  against the `f6eeac7` pin. Waits on #679 and #680.
+  against the `f6eeac7` pin. Waits on #679 and #680. It is the final child of
+  #189, which closes only when this audit is done.
 - **Post-change accuracy Monte Carlo** (#462, parent #456): N >= 100 per
   corner on the DR-007 variant. Waits on #461. DR-007 requires this run
   before any ratification of `temperature-error`.
@@ -91,24 +96,50 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   requests whose measurements carry `limits` and `spec_row`, as DR-009 did for
   the two ratified rows. No single issue owns this for the unratified rows;
   the limits themselves wait on ratification.
-- **Runner maintenance** (#747, and #733 whose cited blocker has cleared).
+- **Runner maintenance** (#747 and #733, both proposed). #733 is still parked
+  on #679: the pull request it would have conflicted with (#711) has merged,
+  but #679 was reopened on 2026-12-20 after the blocker-cleared notice was
+  posted, so the park stands until #679 closes.
 
 ## Later (direction, with the question to answer first)
 
 - **Temperature accuracy (`[TBD-1]`).** *Does the measured chopper residual
   (#461) and the post-change Monte Carlo (#462) support DR-007's budget?* Then
   the schematic change and DR-007's ratification.
-- **Iq rows (`[TBD-4..6]`).** *Do all 45 iq-total corners land on the physical
-  branch on the current as-drawn DUT (#619)?* Only then can a limit be
-  released, measured in the fleet envelope and cited (#610, #606).
-- **Brown-out and glitch envelopes.** *Do the NONPHYSICAL points resolve under
-  the tightened solver (#153)?* Only then can an envelope be proposed.
-- **Block-level post-layout verification (item 7).** The 27 `ss` rows abort
-  because the extractor's `01v8` model substitution lands on a model cell with
-  an invalid parameter (#553); the 24 ramp rows miss the fixed 2.64 V crossing
-  (per-rail thresholds were measured under #521). The path to a passing report
-  is the `hvi` re-render (#467) and a re-run of the grid; `ss` rows that still
-  abort after it are a different cause (#454).
+- **Iq rows (`[TBD-4..6]`).** Each row has its own reopening condition
+  (DR-006 §6.4, DR-010):
+  - iq-total (`[TBD-6]`): *do all 45 corners land on the physical branch in
+    one campaign on the current as-drawn DUT (#619)?*
+  - temp-iq (`[TBD-5]`): the same physical released grid (#619), plus an
+    independent verification of the ammeter figure.
+  - por-iq (`[TBD-4]`): not reopened by #619. *Once the integrator supplies
+    the fixed in-reset VDD (#618), is the reset current physical and settled
+    at every process and temperature corner at that supply?* The measured
+    grid has no physical landing at any 27 C point or at ff / -40 C.
+
+  Only a row whose own condition is met can have a limit released, measured
+  in the fleet envelope and cited (#610, #606).
+- **Brown-out envelope.** *Do the NONPHYSICAL points of the brown-out grid
+  resolve under the tightened solver (#153)?* Only then can a brown-out
+  envelope be proposed. #153 re-grades brown-out points only.
+- **Glitch envelope.** Separate evidence
+  ([`sim/glitch-top/`](../sim/glitch-top/README.md), E14) with its own
+  unresolved points, which #153 does not grade. Of the 76 points whose
+  verdict moved under re-qualification, 51 are non-physical under every
+  solver setting tried and two land physical but disagree with their
+  predecessors (#698). *Do those points resolve under a tightened-tolerance
+  re-run?* That re-run is named as a follow-up in the experiment README, and
+  no open issue owns it.
+- **Block-level post-layout verification (item 7).** The nominal pilot
+  passes; the 45-corner grid does not, with 51 error rows. The 27 `ss` rows
+  (nine corners) abort on the extracted side. The cause is measured at one
+  corner, `ss/3.300V/27C`: the extractor's `01v8` model substitution puts one
+  device on a model cell with an invalid parameter (#553), and restoring the
+  5 V model names removes the abort there. At the other eight `ss` corners
+  the same cause is inferred, not measured. The 24 ramp rows miss the fixed
+  2.64 V crossing (per-rail thresholds were measured under #521). The path to
+  a passing grid is the `hvi` re-render (#467) and a re-run of the grid; `ss`
+  rows that still abort after it are a different cause (#454).
 - **Remaining ladder rungs** from the README: post-layout re-verification,
   shuttle seat, measured silicon (`measurements/` is empty by design).
 
@@ -118,25 +149,42 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   keys (operator triage of 2026-10-15). The ratification pull requests can be
   prepared; they merge only when both keys are recorded. Gates items 5 and 6,
   and #599 (citing the sensor-output pad-load evidence).
-- **#467, `hvi` marker re-render**: waits on the klayout-tools `0.10.0`
-  release reaching PyPI (klayout-tools#6897, per #467). It is the sole blocker
-  of **#454** (item 7) and of a flavour-aware LVS compare.
+- **#467, `hvi` marker re-render**: no longer waits on a release.
+  `klayout-tools==0.10.0` was verified installable from PyPI on 2026-12-06
+  (#467), and `layout/pdk.json` already pins a later build
+  (`0.10.1.dev489+gae519b7923a1`) that contains the marker fix. Three things
+  remain. The park record on #467 still names klayout-tools#6897, which stays
+  open for its own remaining steps (a runner image bake and smoke test), so
+  the hold stands until a person or Curator lifts it. A person chooses the
+  build for the `por_comparator` re-render, the `0.10.0` release or the
+  current commit pin, so that every stream shares one pin. Then the re-render
+  itself. #467 is the sole blocker of **#454** (item 7) and of a
+  flavour-aware LVS compare.
 - **#605, DR-003 rows declared to `klt`**: PR #613 merged; the issue is held
   for the operator on its "real run on the batch fleet" acceptance criterion.
   It blocks #614, #615 and #616 (endpoint checks through the POR chain, the
   sensor and the assembled block), and #612 waits on those three.
-- **#679, Iq re-qualification**: PR #711 merged; held for the operator on a
-  live-fleet verification criterion. With #680 it gates #683 and #189.
-- **#619, iq-total physical grid**: waits on #634, an operator decision on
-  which worker runs the campaign. #610 and #606 wait on a released Iq limit.
+- **#679, Iq re-qualification**: PR #711 merged; the issue was reopened and
+  is held for the operator on a live-fleet verification criterion. With #680
+  it gates #683, and through it #189. #733 is parked on it too.
+- **#619, iq-total physical grid**: waits on #634, the placement of its
+  Builder run on a batch-submit worker. That decision is made: on 2026-12-06
+  the operator ruled that every crew worker gets batch-submit placement, and
+  #634 is parked on that provisioning work (2AMLogic/2am#9353, open). No
+  further worker-selection decision is pending. #610 and #606 wait on a
+  released Iq limit.
 - **#618, por-iq value**: condition ruled (DR-010); waits on the integrator
-  supplying the fixed in-reset VDD before a value can be proposed.
+  supplying the fixed in-reset VDD. A value can be proposed only if the reset
+  current is then physical and settled at every process and temperature
+  corner at that supply.
 - **#399, item-9 attestation conflicts**: parked by the operator ruling of
   2026-11-15 on a mergeable record format (klayout-tools#5945).
 - #3 is a standing hold unrelated to the design.
 
 Nothing on the path to the four unmet items is ready to draw beyond the Now
-list; items 5 and 6 wait on ratification and item 7 on a tool release.
+list. Items 5 and 6 wait on ratification. Item 7 waits on #467: lifting its
+park, the choice of build and the `por_comparator` re-render. No tool release
+is outstanding for it.
 
 ## Not planned
 
