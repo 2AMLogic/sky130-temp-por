@@ -1006,6 +1006,36 @@ class SubmitBatchFailureTest(unittest.TestCase):
         self.assertIn("klt-sim-2", res[1]["submission_note"])
         self.assertNotIn("submitted", res[1])
 
+    def test_a_withheld_not_launched_member_is_refused_through_timeout_recovery(self):
+        import subprocess
+        out = self.run / "batch-set"
+        ents = []
+        for i, c in enumerate(self.cases):
+            d = out / c["id"]
+            d.mkdir(parents=True)
+            run = i == 0
+            ents.append({"index": i, "request": str(self.run / c["id"] / f"{c['id']}.request.json"), "dir": str(d),
+                         "status": "pending" if run else "error", "job_id": "klt-sim-1" if run else None,
+                         "job_ids": ["klt-sim-1"] if run else [], "attempts": 1 if run else 0,
+                         **({} if run else {"error_code": "not_launched"})})
+        (out / "set-manifest.json").write_text(json.dumps({"requests": ents}))
+        res = self.go(side_effect=subprocess.TimeoutExpired("klt", 1))
+        self.assertEqual([r["submission"] for r in res], ["accepted", "refused", "refused"])
+        cases, f = self._through_record(res)
+        self.assertTrue(all(c["outcome"].startswith("NOT RUN") for c in cases[1:]))
+
+    def test_not_launched_with_an_attempt_or_job_id_is_not_a_refusal(self):
+        err = {"status": "error", "error": {"code": "not_launched", "message": "x"}}
+        self.assertEqual(rd.member_submission({**err, "attempts": 1}, False)[0], "unknown")
+        self.assertEqual(rd.member_submission({**err, "attempts": 0, "job_ids": ["j"]}, False)[0], "accepted")
+
+    def test_nr_reason_names_a_local_refusal_not_the_fleet(self):
+        cases = [{"id": "a", "outcome": "NOT RUN (the local klt client refused the request before any simulator ran: pdk_version_unmet)"},
+                 {"id": "b", "outcome": "NOT RUN (fleet-only run: x)"}]
+        reason = rd.nr_reason(cases, ["a", "b"])
+        self.assertIn("local klt client refused each request before any simulator ran, e.g. pdk_version_unmet (1: a)", reason)
+        self.assertIn("the fleet cannot supply their PDK pin and/or engine (1: b)", reason)
+
     def _through_record(self, res):
         cases = [{"id": r["id"], "outcome": "NOT SUBMITTED / no report", "report_loaded": False} for r in res]
         for c, r in zip(cases, res):

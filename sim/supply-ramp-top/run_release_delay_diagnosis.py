@@ -477,6 +477,8 @@ def reconcile_members(envelope: list[dict], manifest: list[dict]) -> list[dict]:
 
 #: klt's explicit refusals before a job id exists (capacity and launch-credential refusals); any other error is not a refusal
 REFUSAL_CODES = frozenset({"batch_no_capacity", "batch_concurrency_cap", "batch_launch_credentials"})
+#: klt's code for a member its scheduler withheld; with no attempt and no job id it is a refusal, with a job id it is an accepted submission
+NOT_LAUNCHED_CODE = "not_launched"
 
 
 def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
@@ -493,9 +495,13 @@ def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
         return "accepted", "a report was returned"
     if m and str(m.get("status")) == "error":
         err = m.get("error") if isinstance(m.get("error"), dict) else {}
-        code = err.get("code")
+        code = err.get("code") or m.get("error_code")  # the envelope carries error.code; the manifest carries error_code
         if code in REFUSAL_CODES:
             return "refused", f"klt ended this member as an error before assigning a job id ({code})"
+        # klt finalizes a member it withheld (the set's admission gate) as ``not_launched`` with no attempt and no job id: nothing was submitted
+        attempts = m.get("attempts")
+        if code == NOT_LAUNCHED_CODE and not (isinstance(attempts, int) and attempts > 0):
+            return "refused", f"klt ended this member as an error before assigning a job id ({code}; attempts {attempts if attempts is not None else 'not recorded'})"
         # klt's member handler wraps ANY exception (a client timeout, a lost response) in this same error envelope: without an
         # explicit refusal code, acceptance is unknown, and the diagnostic stays in the note
         detail = str(err.get("message") or "").strip().splitlines()[0][:200] if err.get("message") else ""
@@ -519,7 +525,7 @@ def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *
             cand = Path(str(m["dir"])) / "report.json" if same_dir and same_req and done else None
             src = cand if cand and cand.is_file() else None
             if not src:
-                m = {k: v for k, v in m.items() if k in ("status", "job_id", "job_ids", "shards", "error")} if m else {}
+                m = {k: v for k, v in m.items() if k in ("status", "job_id", "job_ids", "shards", "error", "error_code", "attempts")} if m else {}
         else:
             rp = m.get("report")
             src = Path(rp) if rp and Path(rp).is_file() else None  # no matching member: unassigned, no directory-glob fallback
@@ -1644,8 +1650,9 @@ def nr_reason(cases: list[dict], ids: list[str]) -> str:
     by = {c["id"]: str(c.get("outcome") or "") for c in cases}
     whole = [i for i in ids if "refused the whole set" in by.get(i, "")]
     member = [i for i in ids if i not in whole and "klt ended this member as an error" in by.get(i, "")]
-    gap = [i for i in ids if i not in whole and i not in member]
-    groups = [g for g in (gap, member, whole) if g]
+    local = [i for i in ids if i not in whole and i not in member and "the local klt client refused" in by.get(i, "")]
+    gap = [i for i in ids if i not in whole and i not in member and i not in local]
+    groups = [g for g in (gap, local, member, whole) if g]
     sole = len(groups) == 1  # one reason for every id: the caller already lists them, so do not print them a second time
 
     def tail(g):
@@ -1653,6 +1660,9 @@ def nr_reason(cases: list[dict], ids: list[str]) -> str:
     parts = []
     if gap:
         parts.append("the fleet cannot supply their PDK pin and/or engine" + tail(gap))
+    if local:
+        codes = sorted({c for i in local for c in LOCAL_REFUSAL_CODES if c in by[i]}) or ["code not recorded"]
+        parts.append(f"the local klt client refused each request before any simulator ran, e.g. {', '.join(codes)}" + tail(local))
     if member:
         codes = sorted({m.group(1) for i in member for m in [re.search(r"before assigning a job id \(([^)]*)\)", by[i])] if m}) or ["code not recorded"]
         parts.append(f"klt refused each member before a job id was assigned, e.g. {', '.join(codes)}" + tail(member))
