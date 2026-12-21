@@ -241,7 +241,7 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:baafad0ae80ff22c76c81c2c304928ea8041bee9eb6c83510b37267945ce3290"
+        "content_hash": "sha256:bab8fd897906c996b6619992f4b147d5651a94bcf0e45393dc88956ce4f863f2"
       },
       {
         "check": "present",
@@ -255,7 +255,7 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:d776bbb45b52e8536e8e11392cd079ffdf242dd9d69a8847c47b41323d2800fb"
+        "content_hash": "sha256:3dd46a58ef9df80c4b7131f8f02e6810b3a35b1a0d43a87fbadfd06446bb5f85"
       },
       {
         "check": "present",

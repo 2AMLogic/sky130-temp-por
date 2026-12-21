@@ -231,7 +231,18 @@ actually run and that deck's diff against a live build today (so a reader sees t
 circuit revision difference the PDK comparison is made against).
 `run_reassert_diagnosis.py run --netlist-snapshot <record-id>` splices each case's
 diagnostic additions into the source campaign's frozen deck the same way; its source
-record is `experiment.json`'s `reassert_diagnosis.source_record`.
+record is `experiment.json`'s `reassert_diagnosis.source_record`. Every diagnosis
+request also carries `options.waveform_vectors` = its deck's own `.save` set (taken
+only when that set covers every vector the grading reads; otherwise the waveform is
+exported whole, as before): klt's default `save all` makes an unfiltered diagnosis
+waveform hold every node of the flattened design, which is how two cases of
+`20261220-133952-d81c4953-reassert-diagnosis` ran to 3.5 GB and 2.0 GB and came back
+ungraded. The saved set, the simulation and the measurements are untouched. A rerun of
+only such cases (`run --only CASE ...`) is recorded with `record --reuse <record-id>`,
+as in the solver sweep: the committed record's other cases are reused verbatim (a
+`reuse` block, a `graded by` matrix column, `reused_*` links), and the recorder refuses
+unless the re-graded decks hash as that record's and the requests differ from its
+archived ones only in the waveform export.
 
 `run_accuracy_mc.py` builds one deck per term instead of netlisting one testbench,
 so it carries the same switch in its own layout: `run --netlist-snapshot

@@ -1,0 +1,2867 @@
+{
+ "absent_coverage": [
+  "Only one PVT point (and its listed solver/rate neighbours) is simulated; this is a focused diagnosis of the source campaign's single re-assertion, not a re-run of the 360-point campaign, and it does not re-grade any other point.",
+  "The orthogonal ll/hh passive-skew axis and mismatch Monte Carlo are not exercised.",
+  "No ratified ramp envelope exists (DR-003 Sec8); adjacent rates are a factor of 2 either side of each target and are exploratory controls only.",
+  "Solver variants change integration settings only; none changes the circuit, and none removes the temp_core startup nonphysical-branch behaviour of #86 by construction, so a 'no physical-branch run exists' outcome is possible and is reported as unresolved."
+ ],
+ "archived_netlist": {
+  "attempts_evidenced": 2,
+  "cases_measured": 2,
+  "decks_prepared": 2,
+  "planned_cases": 13,
+  "snapshot": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/",
+  "snapshot_record": "20261220-033253-662609a0",
+  "spliced_decks_match_frozen_base": true
+ },
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "cases": [
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999774120823,
+     "ctat_v": 1.627463008177854e-08,
+     "ptat_v": 1.644381973219281e-08,
+     "vdd_v": 2.97,
+     "vref_v": 0.3663131641861994
+    },
+    "fail_codes": [
+     "reassert_after_release",
+     "extra_mid_crossings",
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.37708619382379843,
+     "max_v": 1.302315908305489,
+     "min_v": -1.362309550171383e-05,
+     "post_release_p2p_v": 0.1489912966345669,
+     "release_step_v": -0.32765701857961904,
+     "swings_gt_5mV": 4
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.00000000000847e-06,
+    "n_samples": 3200,
+    "physical": {
+     "isup_end_a": -0.005568202821869954,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(xdut.xbias.nb)": {
+       "count": 2461,
+       "max": -797.3474570268542,
+       "min": -172333156.4510669
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 2,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0005776798341872843,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.888399170936422
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 127,
+    "release_delay_s": 0.0030511596702942952,
+    "resetn": {
+     "end_v": 7.427525173448873e-10,
+     "max_during_ramp_v": 0.01187853279249735,
+     "max_v": 2.733270908834426,
+     "n_episodes_returned": 1,
+     "n_mid_down": 1,
+     "n_mid_up": 1,
+     "n_reassert": 1,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0036288395044815794,
+     "t_release_s": 0.0036288578990234513,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3200,
+     "n_reassert": 1,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 295
+    },
+    "t_end_s": 0.015726,
+    "tramp_s": 0.000594,
+    "transition_fail_codes": [
+     "reassert_after_release",
+     "extra_mid_crossings"
+    ],
+    "transition_verdict": "FAIL",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 37,
+   "id": "B_fs_27c_2p97v_5kVs__base__r5000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-e811f7f62c76",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 5000.0,
+   "role": "exact",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 5.677,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.003614997094633505
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0036284675764862457
+       },
+       {
+        "event": "FIRST out-of-window sample (-797 V)",
+        "node": "v(xdut.xbias.nb)",
+        "t_s": 0.003628552735493453
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.por_raw)",
+        "t_s": 0.003628716999167051
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xcmp.n1)",
+        "t_s": 0.003628717125420667
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xcmp.cmpo)",
+        "t_s": 0.0036287253656947832
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.0036287592737992472
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.0036288395044815794
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0036288578990234513
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.tim)",
+        "t_s": 0.003630712200106341
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.pgdg)",
+        "t_s": 0.003630740876935185
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(resetn)",
+        "t_s": 0.003630748437981967
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.00363077570243647
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.pgdgb)",
+        "t_s": 0.0036307757096803767
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.0036307757345456753
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0036307760814708566
+       },
+       {
+        "event": "RE-ASSERT (V_IL fall)",
+        "node": "v(resetn)",
+        "t_s": 0.0036309535322166936
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.ndg)",
+        "t_s": 0.0036340069049235614
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xcmp.cmpo)",
+        "t_s": 0.003638481930237101
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.ndg)",
+        "t_s": 0.0036395974032547695
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xcmp.n1)",
+        "t_s": 0.0036397018259026023
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.por_raw)",
+        "t_s": 0.0036399656403100157
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.pgdgb)",
+        "t_s": 0.003643617191755303
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.pgdg)",
+        "t_s": 0.003643748022131998
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521676817,
+       "-2e-05": 0.9076194521551878,
+       "0.0": 1.1841249341673319,
+       "0.0002": 0.5799568117588321,
+       "2e-05": 0.7282098805755163
+      },
+      "kind": "release",
+      "t_s": 0.0036288578990234513
+     },
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.003614997094633505
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0036284675764862457
+       },
+       {
+        "event": "FIRST out-of-window sample (-797 V)",
+        "node": "v(xdut.xbias.nb)",
+        "t_s": 0.003628552735493453
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.por_raw)",
+        "t_s": 0.003628716999167051
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xcmp.n1)",
+        "t_s": 0.003628717125420667
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xcmp.cmpo)",
+        "t_s": 0.0036287253656947832
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.0036287592737992472
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.0036288395044815794
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0036288578990234513
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.tim)",
+        "t_s": 0.003630712200106341
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.pgdg)",
+        "t_s": 0.003630740876935185
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(resetn)",
+        "t_s": 0.003630748437981967
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.00363077570243647
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.pgdgb)",
+        "t_s": 0.0036307757096803767
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.0036307757345456753
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0036307760814708566
+       },
+       {
+        "event": "RE-ASSERT (V_IL fall)",
+        "node": "v(resetn)",
+        "t_s": 0.0036309535322166936
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.ndg)",
+        "t_s": 0.0036340069049235614
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xcmp.cmpo)",
+        "t_s": 0.003638481930237101
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.ndg)",
+        "t_s": 0.0036395974032547695
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xcmp.n1)",
+        "t_s": 0.0036397018259026023
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.por_raw)",
+        "t_s": 0.0036399656403100157
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.pgdgb)",
+        "t_s": 0.003643617191755303
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.pgdg)",
+        "t_s": 0.003643748022131998
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521690151,
+       "-2e-05": 0.907619452148521,
+       "0.0": 0.9741492944016491,
+       "0.0002": 0.5793203708468054,
+       "2e-05": 0.7209814871084833
+      },
+      "kind": "reassert",
+      "t_s": 0.0036309535322166936
+     }
+    ],
+    "first_negative_isup_s": 0.003628552735493453,
+    "viol": {
+     "v(xdut.xbias.nb)": {
+      "t_s": 0.003628552735493453,
+      "v": -797.3474570268542
+     }
+    }
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__base__r5000.trace.csv.gz",
+   "trace_rows": 257,
+   "tstop_s": 0.015726,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773022453,
+     "ctat_v": 0.3332809272157663,
+     "ptat_v": 1.411199813820797e-05,
+     "vdd_v": 2.97,
+     "vref_v": 1.25690639531982
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8666867049705286,
+     "max_v": 0.9131298977436134,
+     "min_v": -1.380457076225765e-05,
+     "post_release_p2p_v": 0.0022513144913625105,
+     "release_step_v": -0.04093209136509557,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.00000000000847e-06,
+    "n_samples": 63136,
+    "physical": {
+     "isup_end_a": -0.001743300069351554,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0005797916810857007,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.898958405428503
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 194,
+    "release_delay_s": 0.0030532791183454,
+    "resetn": {
+     "end_v": 2.733271414757659,
+     "max_during_ramp_v": 0.01187853279249735,
+     "max_v": 2.736970273676315,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003633070799431101,
+     "t_release_s": 0.0036330907334068334,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 63136,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 233
+    },
+    "t_end_s": 0.015726,
+    "tramp_s": 0.000594,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 134,
+   "id": "B_fs_27c_2p97v_5kVs__trtol7__r5000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-50a157e34f91",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 5000.0,
+   "role": "solver",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 92.599,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.00361820472894619
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0036324882106216583
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.0036328246308477683
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.003633070799431101
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0036330907334068334
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521725541,
+       "-2e-05": 0.9076194521734968,
+       "0.0": 0.1578025485327721,
+       "0.0002": 0.8666883163891856,
+       "2e-05": 0.8666797049586206
+      },
+      "kind": "release",
+      "t_s": 0.0036330907334068334
+     }
+    ],
+    "first_negative_isup_s": 0.007341791472930778,
+    "viol": {}
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__trtol7__r5000.trace.csv.gz",
+   "trace_rows": 1934,
+   "tstop_s": 0.015726,
+   "variant": "trtol7"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773024738,
+     "ctat_v": 28079.69076453422,
+     "ptat_v": 2.957357024707352,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906394854759
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8666867049702625,
+     "max_v": 0.9131264696079323,
+     "min_v": -1.36223561029627e-05,
+     "post_release_p2p_v": 8.425027342440217e-11,
+     "release_step_v": -0.04093274721977058,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000010205e-06,
+    "n_samples": 3216,
+    "physical": {
+     "isup_end_a": 0.0019000781275242162,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ctat)": {
+       "count": 2446,
+       "max": 28181.00133083318,
+       "min": 7376.806257443628
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 2446,
+       "max": -22.81372118845903,
+       "min": -29.45276540296545
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0005796625162946874,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.898312581473437
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 154,
+    "release_delay_s": 0.0030524717080570923,
+    "resetn": {
+     "end_v": 2.733271414757772,
+     "max_during_ramp_v": 0.01188543996522925,
+     "max_v": 2.733274165412412,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0036321342243517797,
+     "t_release_s": 0.0036321666962093294,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3216,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 191
+    },
+    "t_end_s": 0.015726,
+    "tramp_s": 0.000594,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 39,
+   "id": "B_fs_27c_2p97v_5kVs__reltol2e-4__r5000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-bdd2d5a3cba3",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 5000.0,
+   "role": "solver",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 5.675,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.003617966803935013
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0036315115802559904
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.003631877301259062
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.0036321342243517797
+       },
+       {
+        "event": "FIRST out-of-window sample (7.38e+03 V)",
+        "node": "v(ctat)",
+        "t_s": 0.003632162204564263
+       },
+       {
+        "event": "FIRST out-of-window sample (-29.5 V)",
+        "node": "v(xdut.xtemp.na)",
+        "t_s": 0.003632162204564263
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0036321666962093294
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521519383,
+       "-2e-05": 0.9076194521790052,
+       "0.0": 0.7969918860142994,
+       "0.0002": 0.8666867049594786,
+       "2e-05": 0.8666863043358664
+      },
+      "kind": "release",
+      "t_s": 0.0036321666962093294
+     }
+    ],
+    "first_negative_isup_s": 0.003632162204564263,
+    "viol": {
+     "v(ctat)": {
+      "t_s": 0.003632162204564263,
+      "v": 7376.806257443628
+     },
+     "v(xdut.xtemp.na)": {
+      "t_s": 0.003632162204564263,
+      "v": -29.45276540296545
+     }
+    }
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__reltol2e-4__r5000.trace.csv.gz",
+   "trace_rows": 224,
+   "tstop_s": 0.015726,
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969991894331449,
+     "ctat_v": 0.3331256299162031,
+     "ptat_v": 1.437815403638456e-05,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906420686312
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8666866895451554,
+     "max_v": 0.9147984389809166,
+     "min_v": -1.330177300654454e-05,
+     "post_release_p2p_v": 0.0017939419255549316,
+     "release_step_v": -0.04095253048038672,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.00000000000847e-06,
+    "n_samples": 39212,
+    "physical": {
+     "isup_end_a": -0.0017433496744837808,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0005808241589491983,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.9041207947459915
+    },
+    "ramp_error_v": 6.661338147750939e-16,
+    "ramp_ok": true,
+    "ramp_samples": 133,
+    "release_delay_s": 0.0030554377893849917,
+    "resetn": {
+     "end_v": 2.732342110145473,
+     "max_during_ramp_v": 0.01201910690200461,
+     "max_v": 2.73600596931381,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.00363626194833419,
+     "t_release_s": 0.0036366090037146517,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 39212,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 1919
+    },
+    "t_end_s": 0.015726,
+    "tramp_s": 0.000594,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 118,
+   "id": "B_fs_27c_2p97v_5kVs__trap__r5000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-6d73435312a2",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 5000.0,
+   "role": "solver",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 89.5,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.003621198823880299
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0036360343376761473
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.0036362447097122285
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.00363626194833419
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0036366090037146517
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076441928575428,
+       "-2e-05": 0.907640139983833,
+       "0.0": 0.8670133362767288,
+       "0.0002": 0.8667034633163005,
+       "2e-05": 0.8666463034904311
+      },
+      "kind": "release",
+      "t_s": 0.0036366090037146517
+     }
+    ],
+    "first_negative_isup_s": 0.006682533496594457,
+    "viol": {}
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__trap__r5000.trace.csv.gz",
+   "trace_rows": 1433,
+   "tstop_s": 0.015726,
+   "variant": "trap"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773022086,
+     "ctat_v": 0.658992261575854,
+     "ptat_v": 1.414360739309173,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906394817021
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.8666867049638809,
+     "max_v": 0.9131274027755103,
+     "min_v": -1.887371466525136e-05,
+     "post_release_p2p_v": 8.389777761408368e-11,
+     "release_step_v": -0.040932747199262876,
+     "swings_gt_5mV": 0
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 1.000000000007939e-06,
+    "n_samples": 15762,
+    "physical": {
+     "isup_end_a": 1.9343881167309723e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0005799545648725649,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.8997728243628247
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 608,
+    "release_delay_s": 0.0030538188604262214,
+    "resetn": {
+     "end_v": 2.733271414758021,
+     "max_during_ramp_v": 0.01213699249530541,
+     "max_v": 2.733281406772818,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0036337734252987865,
+     "t_release_s": 0.0036342393993841694,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15762,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 626
+    },
+    "t_end_s": 0.015726,
+    "tramp_s": 0.000594,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 31,
+   "id": "B_fs_27c_2p97v_5kVs__tmax1u__r5000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-a593c7a3e13a",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 5000.0,
+   "role": "solver",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 12.196,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.00361862341853867
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.003633005366987105
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.003633125876075493
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.0036337734252987865
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0036342393993841694
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521838917,
+       "-2e-05": 0.9076194521600414,
+       "0.0": 0.867933527672631,
+       "0.0002": 0.8666867049720854,
+       "2e-05": 0.8666867096643248
+      },
+      "kind": "release",
+      "t_s": 0.0036342393993841694
+     }
+    ],
+    "first_negative_isup_s": null,
+    "viol": {}
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__tmax1u__r5000.trace.csv.gz",
+   "trace_rows": 634,
+   "tstop_s": 0.015726,
+   "variant": "tmax1u"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.96999989680694,
+     "ctat_v": 0.5933661369266937,
+     "ptat_v": 1.413081664923823,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906432810186
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8666969814158054,
+     "max_v": 0.9131311483144087,
+     "min_v": -1.362235609946018e-05,
+     "post_release_p2p_v": 0.0021936307892621576,
+     "release_step_v": -0.040930620554245345,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.0000000000008805e-06,
+    "n_samples": 347988,
+    "physical": {
+     "isup_end_a": -0.004673012686435585,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(xdut.xtemp.nb)": {
+       "count": 234964,
+       "max": 4.600646590080019,
+       "min": 4.502073777647224
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0005797153602777744,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.8985768013888715
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 178,
+    "release_delay_s": 0.003051733861660289,
+    "resetn": {
+     "end_v": 2.733135698694055,
+     "max_during_ramp_v": 0.01188543996522925,
+     "max_v": 2.733306220045053,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0036314492219380635,
+     "t_release_s": 0.0036314681479498534,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 347988,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 224
+    },
+    "t_end_s": 0.015726,
+    "tramp_s": 0.000594,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "client_klt_version": "0.10.10.dev18+g2522b78a3791",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 462,
+   "id": "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-cfe157f04f77",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 5000.0,
+   "role": "solver",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 438.073,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.0036176957660041505
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.00363082702222772
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.003631180129892484
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.0036314492219380635
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0036314681479498534
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521573948,
+       "-2e-05": 0.9076194521735876,
+       "0.0": 0.17674697132923506,
+       "2e-05": 0.8666851272276852,
+       "0.0002": 0.8666882417514375
+      },
+      "kind": "release",
+      "t_s": 0.0036314681479498534
+     }
+    ],
+    "first_negative_isup_s": 0.009245443423359105,
+    "viol": {
+     "v(xdut.xtemp.nb)": {
+      "t_s": 0.009245443423359105,
+      "v": 4.600646590080019
+     }
+    }
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000.trace.csv.gz",
+   "trace_rows": 2472,
+   "tstop_s": 0.015726,
+   "variant": "reltol1e-4",
+   "waveform_vectors": [
+    "v(vdd)",
+    "v(resetn)",
+    "i(bvdd)",
+    "v(ptat)",
+    "v(ctat)",
+    "v(xdut.ibias)",
+    "v(xdut.vref)",
+    "v(xdut.bias_ok)",
+    "v(xdut.por_raw)",
+    "v(xdut.xbias.na)",
+    "v(xdut.xbias.nb)",
+    "v(xdut.xbias.pg)",
+    "v(xdut.xbias.pb)",
+    "v(xdut.xbias.nbg)",
+    "v(xdut.xtemp.na)",
+    "v(xdut.xtemp.nb)",
+    "v(xdut.xcmp.cmpo)",
+    "v(xdut.xcmp.n1)",
+    "v(xdut.xcmp.sns)",
+    "v(xdut.xcmp.snsb)",
+    "v(xdut.xcmp.tn)",
+    "v(xdut.xpor.pdn)",
+    "v(xdut.xpor.ndl)",
+    "v(xdut.xpor.ndg)",
+    "v(xdut.xpor.pgdg)",
+    "v(xdut.xpor.pgdgb)",
+    "v(xdut.xpor.tim)",
+    "v(xdut.xpor.nd1)",
+    "v(xdut.xpor.trip)",
+    "v(xdut.xpor.rstb)"
+   ]
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773024532,
+     "ctat_v": 0.658992261578586,
+     "ptat_v": 1.414360739421815,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906394883816
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.8666867049652123,
+     "max_v": 0.9139504997466107,
+     "min_v": -1.88737146211847e-05,
+     "post_release_p2p_v": 8.110090377044799e-11,
+     "release_step_v": -0.040932747193311636,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 1.000000000007939e-06,
+    "n_samples": 15892,
+    "physical": {
+     "isup_end_a": 1.934388116748482e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0005798980195915902,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.899490097957951
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 631,
+    "release_delay_s": 0.003053334745064975,
+    "resetn": {
+     "end_v": 2.733271414758401,
+     "max_during_ramp_v": 0.01213699249530541,
+     "max_v": 2.733297926859842,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003633232764656565,
+     "t_release_s": 0.0036332665666122146,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15892,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 658
+    },
+    "t_end_s": 0.015726,
+    "tramp_s": 0.000594,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 31,
+   "id": "B_fs_27c_2p97v_5kVs__reltol2e-4-tmax1u__r5000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-d0d23e212a8e",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 5000.0,
+   "role": "solver",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 12.605,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.0036184617613137103
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.003632624378843206
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.0036329924145237055
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.003633232764656565
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0036332665666122146
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521743024,
+       "-2e-05": 0.9076194521642317,
+       "0.0": 0.8379633696050981,
+       "0.0002": 0.8666867049713378,
+       "2e-05": 0.8666867172654983
+      },
+      "kind": "release",
+      "t_s": 0.0036332665666122146
+     }
+    ],
+    "first_negative_isup_s": null,
+    "viol": {}
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__reltol2e-4-tmax1u__r5000.trace.csv.gz",
+   "trace_rows": 750,
+   "tstop_s": 0.015726,
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773022016,
+     "ctat_v": 0.6589922615741303,
+     "ptat_v": 1.41436073939993,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906394916394
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.8666867049671085,
+     "max_v": 0.9217035867846959,
+     "min_v": -8.936257697670642e-06,
+     "post_release_p2p_v": 7.684564096166469e-11,
+     "release_step_v": -0.0409327471729769,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.00000000000847e-06,
+    "n_samples": 3338,
+    "physical": {
+     "isup_end_a": 1.9343881168534445e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0011227597382822193,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.806899345705549
+    },
+    "ramp_error_v": 1.3322676295501878e-15,
+    "ramp_ok": true,
+    "ramp_samples": 247,
+    "release_delay_s": 0.003050052339628905,
+    "resetn": {
+     "end_v": 2.733271414758352,
+     "max_during_ramp_v": 0.007936376102894766,
+     "max_v": 2.73327891302075,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.004172812077911124,
+     "t_release_s": 0.004172919057865509,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3338,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 269
+    },
+    "t_end_s": 0.016452,
+    "tramp_s": 0.001188,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 18,
+   "id": "B_fs_27c_2p97v_5kVs__base__r2500",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-20076e725ab8",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 2500.0,
+   "role": "adjacent-rate",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 6.187,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.004159018919266525
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0041720865475440485
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.004172475157851555
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.004172812077911124
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.004172919057865509
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521750339,
+       "-2e-05": 0.9076194521446841,
+       "0.0": 0.8599721788391429,
+       "0.0002": 0.8666867049709919,
+       "2e-05": 0.8666862985724177
+      },
+      "kind": "release",
+      "t_s": 0.004172919057865509
+     }
+    ],
+    "first_negative_isup_s": null,
+    "viol": {}
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__base__r2500.trace.csv.gz",
+   "trace_rows": 331,
+   "tstop_s": 0.016451999999999998,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773022795,
+     "ctat_v": 28069.13486261108,
+     "ptat_v": 4.644879775143509,
+     "vdd_v": 2.97,
+     "vref_v": 1.25690639486279
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8666867049702817,
+     "max_v": 0.9247655862258631,
+     "min_v": -9.75401224808576e-06,
+     "post_release_p2p_v": 0.033432396045931956,
+     "release_step_v": -0.04090886801837079,
+     "swings_gt_5mV": 6
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.00000000000847e-06,
+    "n_samples": 17376,
+    "physical": {
+     "isup_end_a": -0.0028955285169184417,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ctat)": {
+       "count": 2461,
+       "max": 28077.4938426027,
+       "min": 6354.531755659665
+      },
+      "v(ptat)": {
+       "count": 2461,
+       "max": 4.64618245126837,
+       "min": 4.126145524646924
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 2461,
+       "max": -280.8431397115692,
+       "min": -2737.364039550866
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 60,
+       "max": -0.3157798804893628,
+       "min": -0.8996347163298742
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0011231964777166832,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.807991194291709
+    },
+    "ramp_error_v": 1.7763568394002505e-15,
+    "ramp_ok": true,
+    "ramp_samples": 291,
+    "release_delay_s": 0.0030515688875916904,
+    "resetn": {
+     "end_v": 2.733271414758821,
+     "max_during_ramp_v": 0.007936376102894766,
+     "max_v": 2.733462251266592,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.004174765365308373,
+     "t_release_s": 0.004174792364192239,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 17376,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 341
+    },
+    "t_end_s": 0.016452,
+    "tramp_s": 0.001188,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 79,
+   "id": "B_fs_27c_2p97v_5kVs__trtol7__r2500",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-9ed3224ecea2",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 2500.0,
+   "role": "adjacent-rate",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 26.204,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.004160315694366704
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.004174154027858238
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.004174522983839544
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.004174765365308373
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.004174792364192239
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521793018,
+       "-2e-05": 0.9076194521554567,
+       "0.0": 0.14360171193916052,
+       "0.0002": 0.8667036474878266,
+       "2e-05": 0.8667002644936034
+      },
+      "kind": "release",
+      "t_s": 0.004174792364192239
+     }
+    ],
+    "first_negative_isup_s": 0.005031612391247561,
+    "viol": {
+     "v(ctat)": {
+      "t_s": 0.005031596521218409,
+      "v": 6354.531755659665
+     },
+     "v(ptat)": {
+      "t_s": 0.005031596521218409,
+      "v": 4.126145524646924
+     },
+     "v(xdut.xtemp.na)": {
+      "t_s": 0.005031596521218409,
+      "v": -280.8431397115692
+     },
+     "v(xdut.xtemp.nb)": {
+      "t_s": 0.005031596521218409,
+      "v": -0.7263703828821101
+     }
+    }
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__trtol7__r2500.trace.csv.gz",
+   "trace_rows": 2022,
+   "tstop_s": 0.016451999999999998,
+   "variant": "trtol7"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773023572,
+     "ctat_v": 0.3354243513558934,
+     "ptat_v": 1.411200488581951e-05,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906394936141
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8666867049698824,
+     "max_v": 0.9250063712016103,
+     "min_v": -8.93378596329766e-06,
+     "post_release_p2p_v": 0.0021828044326084317,
+     "release_step_v": -0.040928319021545256,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.00000000000847e-06,
+    "n_samples": 18164,
+    "physical": {
+     "isup_end_a": -0.006436573563964642,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(xdut.xtemp.nb)": {
+       "count": 17220,
+       "max": 4.571771960218527,
+       "min": 4.502095628780562
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": false,
+     "t_rise_mid_s": 0.0011235098375729788,
+     "vdd_at_rise_resolved": true,
+     "vdd_at_rise_v": 2.808774593932448
+    },
+    "ramp_error_v": 1.7763568394002505e-15,
+    "ramp_ok": true,
+    "ramp_samples": 269,
+    "release_delay_s": 0.0030519939974067434,
+    "resetn": {
+     "end_v": 2.733271414757981,
+     "max_during_ramp_v": 0.007936376102894766,
+     "max_v": 2.736944307104289,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.004175503834979722,
+     "t_release_s": 0.0041755488931265365,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 18164,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 297
+    },
+    "t_end_s": 0.016452,
+    "tramp_s": 0.001188,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 56,
+   "id": "B_fs_27c_2p97v_5kVs__reltol2e-4__r2500",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-6cc9778ea509",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 2500.0,
+   "role": "adjacent-rate",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 35.722,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.004160184852799493
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.00417489121122936
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.004175255507960137
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.004175503834979722
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0041755488931265365
+       },
+       {
+        "event": "FIRST out-of-window sample (4.57 V)",
+        "node": "v(xdut.xtemp.nb)",
+        "t_s": 0.004178515140163885
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521549914,
+       "-2e-05": 0.9076194521892149,
+       "0.0": 0.843165548708428,
+       "0.0002": 0.8666904359937158,
+       "2e-05": 0.8667319128616777
+      },
+      "kind": "release",
+      "t_s": 0.0041755488931265365
+     }
+    ],
+    "first_negative_isup_s": 0.004178515140163885,
+    "viol": {
+     "v(xdut.xtemp.nb)": {
+      "t_s": 0.004178515140163885,
+      "v": 4.571771960218527
+     }
+    }
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__reltol2e-4__r2500.trace.csv.gz",
+   "trace_rows": 2453,
+   "tstop_s": 0.016451999999999998,
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773022057,
+     "ctat_v": 0.6589922615832767,
+     "ptat_v": 1.414360739508843,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906394964764
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.866686704969069,
+     "max_v": 0.9176993472911107,
+     "min_v": -8.75107777528398e-05,
+     "post_release_p2p_v": 8.725786759811172e-11,
+     "release_step_v": -0.04093274718985451,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3131,
+    "physical": {
+     "isup_end_a": 1.9343881168688205e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 0.0003026200180921569,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 68,
+    "release_delay_s": 0.003053298689193962,
+    "resetn": {
+     "end_v": 2.733271414759478,
+     "max_during_ramp_v": 0.01662919077732714,
+     "max_v": 2.733296984417199,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0033559187072861193,
+     "t_release_s": 0.003355959159327425,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3131,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 95
+    },
+    "t_end_s": 0.015363,
+    "tramp_s": 0.000297,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 19,
+   "id": "B_fs_27c_2p97v_5kVs__base__r10000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-e7b581c021b0",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 10000.0,
+   "role": "adjacent-rate",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 5.624,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.0033412602981572515
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0033552970500722156
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.0033556595550833465
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.0033559187072861193
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.003355959159327425
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521789318,
+       "-2e-05": 0.9076194521533059,
+       "0.0": 0.8402731456299785,
+       "0.0002": 0.8666867049636837,
+       "2e-05": 0.8666863041762397
+      },
+      "kind": "release",
+      "t_s": 0.003355959159327425
+     }
+    ],
+    "first_negative_isup_s": null,
+    "viol": {}
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__base__r10000.trace.csv.gz",
+   "trace_rows": 166,
+   "tstop_s": 0.015363,
+   "variant": "base"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773024036,
+     "ctat_v": 0.3712190478379491,
+     "ptat_v": 9.464763612839562e-06,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906394837248
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8666869347999527,
+     "max_v": 0.9177314447608665,
+     "min_v": -1.566750562674426e-05,
+     "post_release_p2p_v": 0.003991580280136464,
+     "release_step_v": -0.04094662047163855,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 197522,
+    "physical": {
+     "isup_end_a": -0.002591653001055586,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(xdut.xtemp.nb)": {
+       "count": 9392,
+       "max": 4.573595216983972,
+       "min": 4.502088768357777
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 0.0003010822433978196,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 1.3322676295501878e-15,
+    "ramp_ok": true,
+    "ramp_samples": 120,
+    "release_delay_s": 0.0030543369102846857,
+    "resetn": {
+     "end_v": 2.733271414668148,
+     "max_during_ramp_v": 0.01662919077732714,
+     "max_v": 2.740807580778857,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003355419153682505,
+     "t_release_s": 0.00335546015072131,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 197522,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 169
+    },
+    "t_end_s": 0.015363,
+    "tramp_s": 0.000297,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "client_klt_version": "0.10.10.dev18+g2522b78a3791",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 300,
+   "id": "B_fs_27c_2p97v_5kVs__trtol7__r10000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-92b4296e74b5",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 10000.0,
+   "role": "adjacent-rate",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 264.092,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.003341033477281807
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.003354848259485422
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.0033551799813210013
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.003355419153682505
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.00335546015072131
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521646598,
+       "-2e-05": 0.9076194521579788,
+       "0.0": 0.261070395761791,
+       "2e-05": 0.8666969945448559,
+       "0.0002": 0.8666795444897966
+      },
+      "kind": "release",
+      "t_s": 0.00335546015072131
+     }
+    ],
+    "first_negative_isup_s": 0.0148284379211432,
+    "viol": {
+     "v(xdut.xtemp.nb)": {
+      "t_s": 0.0148284379211432,
+      "v": 4.573595216983972
+     }
+    }
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__trtol7__r10000.trace.csv.gz",
+   "trace_rows": 1865,
+   "tstop_s": 0.015363,
+   "variant": "trtol7",
+   "waveform_vectors": [
+    "v(vdd)",
+    "v(resetn)",
+    "i(bvdd)",
+    "v(ptat)",
+    "v(ctat)",
+    "v(xdut.ibias)",
+    "v(xdut.vref)",
+    "v(xdut.bias_ok)",
+    "v(xdut.por_raw)",
+    "v(xdut.xbias.na)",
+    "v(xdut.xbias.nb)",
+    "v(xdut.xbias.pg)",
+    "v(xdut.xbias.pb)",
+    "v(xdut.xbias.nbg)",
+    "v(xdut.xtemp.na)",
+    "v(xdut.xtemp.nb)",
+    "v(xdut.xcmp.cmpo)",
+    "v(xdut.xcmp.n1)",
+    "v(xdut.xcmp.sns)",
+    "v(xdut.xcmp.snsb)",
+    "v(xdut.xcmp.tn)",
+    "v(xdut.xpor.pdn)",
+    "v(xdut.xpor.ndl)",
+    "v(xdut.xpor.ndg)",
+    "v(xdut.xpor.pgdg)",
+    "v(xdut.xpor.pgdgb)",
+    "v(xdut.xpor.tim)",
+    "v(xdut.xpor.nd1)",
+    "v(xdut.xpor.trip)",
+    "v(xdut.xpor.rstb)"
+   ]
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999773022898,
+     "ctat_v": 0.6589922615680849,
+     "ptat_v": 1.414360739058811,
+     "vdd_v": 2.97,
+     "vref_v": 1.256906395164332
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.8666867049701987,
+     "max_v": 0.9176281405087391,
+     "min_v": -4.96593745142556e-05,
+     "post_release_p2p_v": 8.155798258968616e-11,
+     "release_step_v": -0.040932747184150964,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3264,
+    "physical": {
+     "isup_end_a": 1.9343881168710058e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 0.0003008822266515594,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 1.1102230246251565e-15,
+    "ramp_ok": true,
+    "ramp_samples": 82,
+    "release_delay_s": 0.0030538958808341253,
+    "resetn": {
+     "end_v": 2.733271414757946,
+     "max_during_ramp_v": 0.01662919077732714,
+     "max_v": 2.733297469773669,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0033547781074856845,
+     "t_release_s": 0.0033547989717179756,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3264,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 140
+    },
+    "t_end_s": 0.015363,
+    "tramp_s": 0.000297,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "client_klt_version": "0.10.8.dev337+g42cc26282bfe",
+   "corner_count": 1,
+   "diagnostics": [],
+   "elapsed_seconds": 54,
+   "id": "B_fs_27c_2p97v_5kVs__reltol2e-4__r10000",
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-4263bce3e030",
+   "klt_status": "pass",
+   "lifecycle": "spot",
+   "missing_extra_saves": [],
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "point": "B_fs_27c_2p97v_5kVs",
+   "rate": 10000.0,
+   "role": "adjacent-rate",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "runtime_s": 5.875,
+   "state": "done",
+   "timeline": {
+    "anchors": [
+     {
+      "events_pm_200us": [
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.nd1)",
+        "t_s": 0.003340797560309686
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(xdut.xpor.trip)",
+        "t_s": 0.0033541398144238586
+       },
+       {
+        "event": "V_MID fall",
+        "node": "v(xdut.xpor.rstb)",
+        "t_s": 0.003354514704516021
+       },
+       {
+        "event": "V_MID rise",
+        "node": "v(resetn)",
+        "t_s": 0.0033547781074856845
+       },
+       {
+        "event": "RELEASE (V_IH rise)",
+        "node": "v(resetn)",
+        "t_s": 0.0033547989717179756
+       }
+      ],
+      "ibias_v": {
+       "-0.0002": 0.9076194521564901,
+       "-2e-05": 0.9076194521663535,
+       "0.0": 0.14939076908973262,
+       "0.0002": 0.8666867049822745,
+       "2e-05": 0.866686761535809
+      },
+      "kind": "release",
+      "t_s": 0.0033547989717179756
+     }
+    ],
+    "first_negative_isup_s": null,
+    "viol": {}
+   },
+   "trace_file": "B_fs_27c_2p97v_5kVs__reltol2e-4__r10000.trace.csv.gz",
+   "trace_rows": 278,
+   "tstop_s": 0.015363,
+   "variant": "reltol2e-4"
+  }
+ ],
+ "cites": "20261220-033253-662609a0",
+ "claim": "Issue #142, re-qualified for #677 -- NOT a spec claim and NOT a ratified ramp envelope (DR-003 Sec8). Diagnoses the RESETn re-assertion recorded in 20261220-033253-662609a0 (as-drawn, the frozen decks of 20261010-015905-fbd6329 replayed under open_pdks f6eeac7) by re-running exactly that PVT/rate point on the source campaign's own frozen deck with solver discriminators and adjacent-rate controls, as single-corner klt sim requests on the Spot batch fleet, graded from full-resolution waveforms with extra internal nodes saved for event ordering. A per-point verdict (solver/nonphysical artifact | physical design-level re-assertion | unresolved) is assigned mechanically by run_reassert_diagnosis.py under the issue's evidence rules. Supersedes the diagnosis of the predecessor campaign (20261010-115058-392ad30-reassert-diagnosis), whose second point (ss, -40 C, 3.63 V, 500 kV/s) did not re-assert in the new campaign and is therefore not in this matrix.",
+ "git": {
+  "branch": "feature/issue-724",
+  "dirty": false,
+  "sha": "d760cce7"
+ },
+ "links": {
+  "archived_netlist": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/",
+  "artifact_manifest": "manifests/artifacts/supply-ramp-top-20261221-040809-d760cce7-reassert-diagnosis.manifest.json",
+  "artifact_summary": "manifests/artifacts/supply-ramp-top-20261221-040809-d760cce7-reassert-diagnosis.summary.md",
+  "driver": "sim/supply-ramp-top/run_reassert_diagnosis.py",
+  "json": "sim/supply-ramp-top/records/20261221-040809-d760cce7-reassert-diagnosis.json",
+  "manifest": "sim/supply-ramp-top/experiment.json",
+  "netlist_snapshots": "sim/supply-ramp-top/netlist-snapshots/20261221-040809-d760cce7-reassert-diagnosis/",
+  "record": "sim/supply-ramp-top/records/20261221-040809-d760cce7-reassert-diagnosis.md",
+  "reused_artifact_manifest": "manifests/artifacts/supply-ramp-top-20261220-133952-d81c4953-reassert-diagnosis.manifest.json",
+  "reused_json": "sim/supply-ramp-top/records/20261220-133952-d81c4953-reassert-diagnosis.json",
+  "reused_netlist_snapshots": "sim/supply-ramp-top/netlist-snapshots/20261220-133952-d81c4953-reassert-diagnosis/",
+  "reused_record": "sim/supply-ramp-top/records/20261220-133952-d81c4953-reassert-diagnosis.md",
+  "source_record": "sim/supply-ramp-top/records/20261220-033253-662609a0.md"
+ },
+ "pdk": {
+  "fleet_matches_pin": "match",
+  "fleet_pdk": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "fleet_pdk_jobs": 13,
+  "fleet_pdk_reporting": 13,
+  "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "matches_pin": true,
+  "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "variant": "sky130A"
+ },
+ "points": {
+  "B_fs_27c_2p97v_5kVs": {
+   "adjacent_rates_v_per_s": [
+    2500.0,
+    10000.0
+   ],
+   "process": "fs",
+   "rate_v_per_s": 5000.0,
+   "supply_v": 2.97,
+   "temperature_c": 27
+  }
+ },
+ "post_hoc_note": "The predecessor matrix (issue #142) was extended post hoc with reltol1e-4, reltol2e-4-tmax1u and the reltol2e-4 adjacent-rate controls; this re-run declares that full 13-case matrix for its point before any result, so nothing here is post hoc. The predecessor's point A (ss, -40 C, 3.63 V, 500 kV/s) is not in this matrix because the source campaign did not re-assert RESETn there: its only transition FAIL at 500 kV/s is fs / 27 C / 3.30 V (no_release within window, nonphysical), so at A there is no re-assertion to diagnose.",
+ "record_id": "20261221-040809-d760cce7-reassert-diagnosis",
+ "reference_physical_cases": [
+  "B_fs_27c_2p97v_5kVs__tmax1u__r5000"
+ ],
+ "reuse": {
+  "artifact_manifest": "manifests/artifacts/supply-ramp-top-20261220-133952-d81c4953-reassert-diagnosis.manifest.json",
+  "cases": [
+   "B_fs_27c_2p97v_5kVs__base__r5000",
+   "B_fs_27c_2p97v_5kVs__trtol7__r5000",
+   "B_fs_27c_2p97v_5kVs__reltol2e-4__r5000",
+   "B_fs_27c_2p97v_5kVs__trap__r5000",
+   "B_fs_27c_2p97v_5kVs__tmax1u__r5000",
+   "B_fs_27c_2p97v_5kVs__reltol2e-4-tmax1u__r5000",
+   "B_fs_27c_2p97v_5kVs__base__r2500",
+   "B_fs_27c_2p97v_5kVs__trtol7__r2500",
+   "B_fs_27c_2p97v_5kVs__reltol2e-4__r2500",
+   "B_fs_27c_2p97v_5kVs__base__r10000",
+   "B_fs_27c_2p97v_5kVs__reltol2e-4__r10000"
+  ],
+  "git": {
+   "branch": "feature/issue-706",
+   "dirty": false,
+   "sha": "d81c4953"
+  },
+  "json": "sim/supply-ramp-top/records/20261220-133952-d81c4953-reassert-diagnosis.json",
+  "netlist_snapshots": "sim/supply-ramp-top/netlist-snapshots/20261220-133952-d81c4953-reassert-diagnosis/",
+  "record": "20261220-133952-d81c4953-reassert-diagnosis",
+  "record_md": "sim/supply-ramp-top/records/20261220-133952-d81c4953-reassert-diagnosis.md",
+  "regraded": [
+   {
+    "deck_identical_to_predecessor": true,
+    "deck_sha256": "160fd80c7c660c80ca991374f5ef3541de1a9ab20ab2f03dc6800b3310104c6c",
+    "id": "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000",
+    "original_job_id": "klt-sim-b0ba1f262316",
+    "original_outcome": "ERROR (no waveform retrieved)",
+    "request_delta": {
+     "options.waveform_vectors": [
+      null,
+      [
+       "v(vdd)",
+       "v(resetn)",
+       "i(bvdd)",
+       "v(ptat)",
+       "v(ctat)",
+       "v(xdut.ibias)",
+       "v(xdut.vref)",
+       "v(xdut.bias_ok)",
+       "v(xdut.por_raw)",
+       "v(xdut.xbias.na)",
+       "v(xdut.xbias.nb)",
+       "v(xdut.xbias.pg)",
+       "v(xdut.xbias.pb)",
+       "v(xdut.xbias.nbg)",
+       "v(xdut.xtemp.na)",
+       "v(xdut.xtemp.nb)",
+       "v(xdut.xcmp.cmpo)",
+       "v(xdut.xcmp.n1)",
+       "v(xdut.xcmp.sns)",
+       "v(xdut.xcmp.snsb)",
+       "v(xdut.xcmp.tn)",
+       "v(xdut.xpor.pdn)",
+       "v(xdut.xpor.ndl)",
+       "v(xdut.xpor.ndg)",
+       "v(xdut.xpor.pgdg)",
+       "v(xdut.xpor.pgdgb)",
+       "v(xdut.xpor.tim)",
+       "v(xdut.xpor.nd1)",
+       "v(xdut.xpor.trip)",
+       "v(xdut.xpor.rstb)"
+      ]
+     ]
+    }
+   },
+   {
+    "deck_identical_to_predecessor": true,
+    "deck_sha256": "62bdaacb5ac0d4704570dc02673a35aee3cdb1065b7fc2e0d3bdcc735e5f0421",
+    "id": "B_fs_27c_2p97v_5kVs__trtol7__r10000",
+    "original_job_id": "klt-sim-7e1549cf3f94",
+    "original_outcome": "ERROR (no waveform retrieved)",
+    "request_delta": {
+     "options.waveform_vectors": [
+      null,
+      [
+       "v(vdd)",
+       "v(resetn)",
+       "i(bvdd)",
+       "v(ptat)",
+       "v(ctat)",
+       "v(xdut.ibias)",
+       "v(xdut.vref)",
+       "v(xdut.bias_ok)",
+       "v(xdut.por_raw)",
+       "v(xdut.xbias.na)",
+       "v(xdut.xbias.nb)",
+       "v(xdut.xbias.pg)",
+       "v(xdut.xbias.pb)",
+       "v(xdut.xbias.nbg)",
+       "v(xdut.xtemp.na)",
+       "v(xdut.xtemp.nb)",
+       "v(xdut.xcmp.cmpo)",
+       "v(xdut.xcmp.n1)",
+       "v(xdut.xcmp.sns)",
+       "v(xdut.xcmp.snsb)",
+       "v(xdut.xcmp.tn)",
+       "v(xdut.xpor.pdn)",
+       "v(xdut.xpor.ndl)",
+       "v(xdut.xpor.ndg)",
+       "v(xdut.xpor.pgdg)",
+       "v(xdut.xpor.pgdgb)",
+       "v(xdut.xpor.tim)",
+       "v(xdut.xpor.nd1)",
+       "v(xdut.xpor.trip)",
+       "v(xdut.xpor.rstb)"
+      ]
+     ]
+    }
+   }
+  ],
+  "run_id": "20261220-125048-604b257d"
+ },
+ "run_id": "20261221-035216-94868b7c",
+ "run_meta": {
+  "case_inputs": {
+   "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000": {
+    "deck_sha256": "160fd80c7c660c80ca991374f5ef3541de1a9ab20ab2f03dc6800b3310104c6c",
+    "request_sha256": "c06844856a94f02be57aa572a6699bd9210e01adb4c78b018097083f856ae19b"
+   },
+   "B_fs_27c_2p97v_5kVs__trtol7__r10000": {
+    "deck_sha256": "62bdaacb5ac0d4704570dc02673a35aee3cdb1065b7fc2e0d3bdcc735e5f0421",
+    "request_sha256": "c8844c8fa9fd7776dda147f673e65b471d0b142a0f4e67a56e3d2a7a6b1d065f"
+   }
+  },
+  "case_roles": {
+   "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000": "solver",
+   "B_fs_27c_2p97v_5kVs__trtol7__r10000": "adjacent-rate"
+  },
+  "cases": [
+   "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000",
+   "B_fs_27c_2p97v_5kVs__trtol7__r10000"
+  ],
+  "git": {
+   "branch": "feature/issue-724",
+   "dirty": false,
+   "sha": "94868b7c"
+  },
+  "klt_client": "klt 0.10.10.dev18+g2522b78a3791",
+  "klt_sim_backend_env": "batch",
+  "netlist_snapshot": {
+   "base_sha256": {
+    "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000": "7ce1a9f4f9902f6345739d8e0b2fd03c05ca6d5c48ba2f9f5b55389cb437bff4",
+    "B_fs_27c_2p97v_5kVs__trtol7__r10000": "2aba9e843d9c5b8abb4612726cfd606903647d7c36756f250c1767c2e1a66cd9"
+   },
+   "snapshot_dir": "sim/supply-ramp-top/netlist-snapshots/20261220-033253-662609a0/",
+   "snapshot_record": "20261220-033253-662609a0"
+  },
+  "run_id": "20261221-035216-94868b7c",
+  "source_record": "20261220-033253-662609a0",
+  "started_utc": "2026-12-21T03:52:16Z",
+  "submit_results": [
+   {
+    "case": "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000",
+    "deck_sha256": "160fd80c7c660c80ca991374f5ef3541de1a9ab20ab2f03dc6800b3310104c6c",
+    "exit": 0,
+    "status": "pass"
+   },
+   {
+    "case": "B_fs_27c_2p97v_5kVs__trtol7__r10000",
+    "deck_sha256": "62bdaacb5ac0d4704570dc02673a35aee3cdb1065b7fc2e0d3bdcc735e5f0421",
+    "exit": 0,
+    "status": "pass"
+   }
+  ]
+ },
+ "supersedes": "20261220-133952-d81c4953-reassert-diagnosis",
+ "timestamp": "2026-12-21T04:08:09Z",
+ "tools": {
+  "fleet_ngspice": "ngspice-47",
+  "fleet_runner_klt": "0.10.0",
+  "klt_client": "klt 0.10.10.dev18+g2522b78a3791",
+  "klt_sim_backend_env": "batch",
+  "platform": "Linux 7.0.0-1018-aws x86_64",
+  "python": "3.12.3"
+ },
+ "variants": {
+  "base": {
+   "description": "Same solver settings as the source campaign (testbench `.options method=gear trtol=50`, tmax 5 us); only extra .save cards for internal nodes are added. Reproduction control for the original case."
+  },
+  "reltol1e-4": {
+   "added_after_first_batch": true,
+   "description": "ADDED AFTER the first 18-case batch was inspected (that batch gave only one physical, resolved exact-rate run for point A, too few to judge physical-branch stability): trailing `.options method=gear trtol=50 reltol=1e-4`.",
+   "options": "method=gear trtol=50 reltol=1e-4"
+  },
+  "reltol2e-4": {
+   "description": "Trailing `.options method=gear trtol=50 reltol=2e-4` (tighter relative tolerance; the #86 discriminator of the same name). Also used as an adjacent-rate control (variant use ADDED AFTER the first batch, so that adjacent-rate controls include a physical-branch candidate).",
+   "options": "method=gear trtol=50 reltol=2e-4"
+  },
+  "reltol2e-4-tmax1u": {
+   "added_after_first_batch": true,
+   "description": "ADDED AFTER the first batch (same reason): `reltol2e-4` options combined with maximum time step 1 us.",
+   "options": "method=gear trtol=50 reltol=2e-4",
+   "tmax_s": 1e-06
+  },
+  "tmax1u": {
+   "description": "Same options as base but maximum time step 1 us (5x finer than the source campaign).",
+   "tmax_s": 1e-06
+  },
+  "trap": {
+   "description": "Trailing `.options method=trap trtol=7` (trapezoidal integration instead of gear).",
+   "options": "method=trap trtol=7"
+  },
+  "trtol7": {
+   "description": "Trailing `.options method=gear trtol=7` (tighter local-truncation-error acceptance; the #86 discriminator of the same name).",
+   "options": "method=gear trtol=7"
+  }
+ },
+ "verdicts": {
+  "B_fs_27c_2p97v_5kVs": {
+   "basis": "re-assertion exhibited only on nonphysical run(s) B_fs_27c_2p97v_5kVs__base__r5000; 2 physical+resolved exact-rate runs (B_fs_27c_2p97v_5kVs__tmax1u__r5000, B_fs_27c_2p97v_5kVs__reltol2e-4-tmax1u__r5000) show one clean release with release-time spread 0.03%; no physical+resolved run in the matrix re-asserts",
+   "ordering_summary": [
+    "`B_fs_27c_2p97v_5kVs__base__r5000`: RESETn V_MID rise at 3.62884 ms (release V_IH at 3.62886 ms); TRIP V_MID rise -0.372 us; first out-of-window sample (v(xdut.xbias.nb), -797 V) -0.287 us; POR_RAW V_MID fall -0.123 us; RE-ASSERT (V_IL fall) +2.11 us (all offsets relative to the release V_MID crossing); IBIAS release step -327.7 mV",
+    "physical-branch exact-rate runs, IBIAS step across the release: tmax1u: -40.93 mV, reltol2e-4-tmax1u: -40.93 mV"
+   ],
+   "per_case_flags": {
+    "B_fs_27c_2p97v_5kVs__base__r10000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": true,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.003355959159327425,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__base__r2500": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": true,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.004172919057865509,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__base__r5000": {
+     "n_reassert": 1,
+     "n_release": 1,
+     "physical": false,
+     "reasserts": true,
+     "resolved": true,
+     "t_release_s": 0.0036288578990234513,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__reltol1e-4__r5000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": false,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.0036314681479498534,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__reltol2e-4-tmax1u__r5000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": true,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.0036332665666122146,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__reltol2e-4__r10000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": true,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.0033547989717179756,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__reltol2e-4__r2500": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": false,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.0041755488931265365,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__reltol2e-4__r5000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": false,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.0036321666962093294,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__tmax1u__r5000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": true,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.0036342393993841694,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__trap__r5000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": false,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.0036366090037146517,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__trtol7__r10000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": false,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.00335546015072131,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__trtol7__r2500": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": false,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.004174792364192239,
+     "usable": true
+    },
+    "B_fs_27c_2p97v_5kVs__trtol7__r5000": {
+     "n_reassert": 0,
+     "n_release": 1,
+     "physical": false,
+     "reasserts": false,
+     "resolved": true,
+     "t_release_s": 0.0036330907334068334,
+     "usable": true
+    }
+   },
+   "verdict": "solver/nonphysical artifact"
+  }
+ }
+}
