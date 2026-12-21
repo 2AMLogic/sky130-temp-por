@@ -2216,7 +2216,7 @@ class PublishedOutcomeTest(unittest.TestCase):
         self.assertIsNotNone(rec["trace_end_before_crop_s"])
         self.assertFalse(rec["outcome"].startswith("PASS"), rec["outcome"])
         self.assertEqual(rec["check"]["resetn"]["n_release"], 0)
-        self.assertLessEqual(rec["_wave"]["time"][-1], tstop * (1 + 1e-6))
+        self.assertLessEqual(rec["_wave"]["time"][-1], tstop)
 
     def test_a_midpoint_crossing_without_release_evidence_is_unresolved_on_a_short_trace(self):
         pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]
@@ -2230,6 +2230,43 @@ class PublishedOutcomeTest(unittest.TestCase):
         self.assertEqual(rec["check"]["resetn"]["n_release"], 0)
         self.assertTrue(rec["outcome"].startswith("UNRESOLVED"), rec["outcome"])
         self.assertTrue(rec["checker_outcome"].startswith("FAIL"))  # the raw checker verdict is preserved
+
+    def test_a_release_a_few_ns_after_the_stop_is_not_graded_as_a_release(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        tstop = rd.requested_window(man)[1]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [], hold=tstop - 1e-3)
+        vf = pt["supply_v"]
+        for dt, hi in ((0.0, 0.0), (5e-9, 0.0), (10e-9, vf)):  # samples at the stop, +5 ns (low) and +10 ns (high)
+            w["time"].append(tstop + dt)
+            for k in w:
+                if k != "time":
+                    w[k].append(w[k][-1])
+            w["v(resetn)"][-1] = hi
+        rec, _ = self.case_for(w)
+        self.assertEqual(rec["check"]["resetn"]["n_release"], 0)
+        self.assertFalse(rec["outcome"].startswith("PASS"), rec["outcome"])
+        self.assertEqual(rec["_wave"]["time"][-1], tstop)
+
+    def test_a_trace_wholly_outside_the_window_is_ungradeable_and_does_not_raise(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        tstop = rd.requested_window(man)[1]
+        w = {k: [0.0, 0.0, 0.0] for k in rd.rc._synth(1.0, 1e3, []).keys()}
+        w["time"] = [tstop + 1e-3, tstop + 2e-3, tstop + 3e-3]
+        rec, _ = self.case_for(w)
+        self.assertTrue(rec["outcome"].startswith("ERROR"), rec["outcome"])
+        self.assertIsNone(rec["check"])
+
+    def test_a_completed_runt_pulse_stays_fail_on_an_incomplete_trace(self):
+        pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]
+        vf = pt["supply_v"]
+        w = rd.rc._synth(vf, pt["rate_v_per_s"], [], hold=1e-3)
+        ta, tb = w["time"][-1] * 0.4, w["time"][-1] * 0.6
+        w["v(resetn)"] = [0.6 * vf if ta <= t < tb else 0.0 for t in w["time"]]
+        rec, _ = self.case_for(w)
+        self.assertIn("runt_glitch", rec["check"]["transition_fail_codes"])
+        self.assertTrue(rec["outcome"].startswith("FAIL"), rec["outcome"])
+        self.assertIsNotNone(rec["release_window_unknown"])
 
     def test_unevidenced_ramp_is_excluded_not_pass(self):
         pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]

@@ -911,14 +911,16 @@ def ramp_slope_evidenced(w: dict, vf: float, rate: float) -> bool:
 def crop_to_window(w: dict, tstop: float | None) -> tuple[dict, float | None]:
     """The trace limited to the requested analysis window, and the original end time when samples were dropped (else None).
 
-    A trace that runs past the archived stop is graded only up to that stop, so a release after it cannot count as one in the window.
-    The cut end is interpolated onto ``tstop`` so a trace that spans the window is not reported short."""
+    A trace that runs past the archived stop is graded only up to that stop: samples are kept only at ``t <= tstop`` (no endpoint
+    tolerance, so a release a few ns past the stop cannot count), and the cut end is interpolated onto ``tstop`` so a trace that spans
+    the window is not reported short.  A trace that starts after the stop has no samples in the window: the returned trace has empty
+    vectors, which the caller treats as ungradeable."""
     t = w.get("time") or []
-    if tstop is None or not t or t[-1] <= tstop * (1 + 1e-6):
+    if tstop is None or not t or t[-1] <= tstop:
         return w, None
-    n = bisect.bisect_right(t, tstop * (1 + 1e-6))
+    n = bisect.bisect_right(t, tstop)
     out = {k: list(v[:n]) for k, v in w.items()}
-    if out["time"][-1] < tstop * (1 - 1e-6) and n < len(t):
+    if n > 0 and out["time"][-1] < tstop:
         out["time"].append(tstop)
         for k, v in w.items():
             if k != "time":
@@ -1076,6 +1078,12 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         return rec
     tstep, tstop, tstart = requested_window(man)
     w, rec["trace_end_before_crop_s"] = crop_to_window(w, tstop)  # None = nothing dropped; else the raw trace ran past the requested stop
+    if not w.get("time"):  # the whole trace lies past the requested stop: nothing to grade, and the sibling cases must still be recorded
+        rec["outcome"] = (f"ERROR (no samples inside the requested window: the trace starts after the archived stop {tstop:.9g} s; "
+                          f"raw trace ended at {rec['trace_end_before_crop_s']:.9g} s)")
+        rec["check"] = None
+        rec["diagnostics"].append({"severity": "error", "code": "trace_outside_window", "message": "waveform has no samples inside the requested window"})
+        return rec
     res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
     if "ramp_ok" in res:  # the checker's flag stands only with a sample on the rising edge to establish the slope; its own value is kept
         res["ramp_ok_checker"] = res["ramp_ok"]
@@ -1101,8 +1109,13 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
             none = "no RESETn release in the window"
             rec["outcome"] = f"{res['verdict']} ({', '.join(res.get('transition_fail_codes') or [none])})"
         if rec["release_window_unknown"]:  # a zero release count over an uncovered window is not a no-release finding, whether or not a midpoint delay exists
-            rec["outcome"] = (f"UNRESOLVED (no RESETn release observed; release status unknown: {rec['release_window_unknown']}; "
-                              f"checker: {res['verdict']})")
+            observed = [c for c in (res.get("transition_fail_codes") or []) if c != "no_release"]  # failures seen in the samples, not inferred from absence
+            if observed:  # e.g. a completed runt pulse is a transition failure however the window ends; only the release status stays unknown
+                rec["outcome"] = (f"FAIL ({', '.join(observed)}; release status unknown: {rec['release_window_unknown']}; "
+                                  f"checker: {res['verdict']})")
+            else:
+                rec["outcome"] = (f"UNRESOLVED (no RESETn release observed; release status unknown: {rec['release_window_unknown']}; "
+                                  f"checker: {res['verdict']})")
     if "ramp_ok" in res and not res["ramp_ok"]:  # ramp not evidenced at the requested rate: excluded from comparison, so the case does not read PASS/FAIL
         why = "no mid-edge sample establishes the slope" if res.get("ramp_ok_checker") else "ramp error beyond the checker's tolerance"
         rec["outcome"] = f"EXCLUDED (supply ramp not evidenced at the requested rate: {why}; checker: {res['verdict']})"
