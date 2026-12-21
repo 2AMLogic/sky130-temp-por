@@ -26873,8 +26873,15 @@
   "remote_branches": [
    "origin/feature/issue-153"
   ],
-  "sha": "0809bdfd",
-  "sha_full": "0809bdfdb3842cc708a747437b47249fa0877126"
+  "sha": "0f873b44",
+  "sha_full": "0f873b44b0ee2252393df872572aac46d37cd8ef"
+ },
+ "grading_provenance": {
+  "cached_checker_sha256": {},
+  "cached_checker_unknown": 108,
+  "jobs_from_cache": 108,
+  "jobs_graded_by_this_record": 0,
+  "record_checker_sha256": "725a9893e3bcda50fea4d1aee99b22bbec30bf9b8f2b6f6eb0246976f799aa4d"
  },
  "launch_ledger": {
   "abandoned": [
@@ -28777,14 +28784,14 @@
   "sha256": "6ee89e769ee0dc2cd03aded23658d5abe719c791c35071fe077225d86a7e122a"
  },
  "links": {
-  "artifact_manifest": "manifests/artifacts/brownout-top-20261221-184546-0809bdfd.manifest.json",
-  "artifact_summary": "manifests/artifacts/brownout-top-20261221-184546-0809bdfd.summary.md",
+  "artifact_manifest": "manifests/artifacts/brownout-top-20261221-212504-0f873b44.manifest.json",
+  "artifact_summary": "manifests/artifacts/brownout-top-20261221-212504-0f873b44.summary.md",
   "checker": "sim/brownout-top/brownout_checker.py",
   "driver": "sim/brownout-top/run_brownout_campaign.py",
-  "json": "sim/brownout-top/records/20261221-184546-0809bdfd.json",
+  "json": "sim/brownout-top/records/20261221-212504-0f873b44.json",
   "manifest": "sim/brownout-top/experiment.json",
-  "netlist_snapshots": "sim/brownout-top/netlist-snapshots/20261221-184546-0809bdfd/",
-  "record": "sim/brownout-top/records/20261221-184546-0809bdfd.md",
+  "netlist_snapshots": "sim/brownout-top/netlist-snapshots/20261221-212504-0f873b44/",
+  "record": "sim/brownout-top/records/20261221-212504-0f873b44.md",
   "testbench": "sim/brownout-top/testbench/tb_temp_por_brownout.sch"
  },
  "matrix": {
@@ -161558,7 +161565,7 @@
    "temperature_c": 125
   }
  ],
- "record_id": "20261221-184546-0809bdfd",
+ "record_id": "20261221-212504-0f873b44",
  "requests": [
   {
    "client_klt_version": "0.10.1.dev1253+g1d4c078e31e7, 0.10.1.dev1347+gc86a62848a16",
@@ -171891,9 +171898,9 @@
    ]
   },
   "restored_from_ledger": {
-   "at_utc": "2026-12-21T16:47:19Z",
+   "at_utc": "2026-12-09T10:31:59Z",
    "events": 470,
-   "host": "loom-crew-6",
+   "host": "loom-crew-1",
    "sha256": "6ee89e769ee0dc2cd03aded23658d5abe719c791c35071fe077225d86a7e122a"
   },
   "retries": null,
@@ -172282,7 +172289,7 @@
   }
  },
  "supersedes": null,
- "timestamp": "2026-12-21T18:45:46Z",
+ "timestamp": "2026-12-21T21:25:04Z",
  "tools": {
   "fleet_klu_points": 945,
   "fleet_ngspice": "ngspice-47",

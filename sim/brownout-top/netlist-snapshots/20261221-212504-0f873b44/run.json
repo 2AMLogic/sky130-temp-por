@@ -179,8 +179,8 @@
   ],
   "deferred_over_limit": [],
   "restored_from_ledger": {
-    "at_utc": "2026-12-21T16:47:19Z",
-    "host": "loom-crew-6",
+    "at_utc": "2026-12-09T10:31:59Z",
+    "host": "loom-crew-1",
     "events": 470,
     "sha256": "6ee89e769ee0dc2cd03aded23658d5abe719c791c35071fe077225d86a7e122a"
   }
