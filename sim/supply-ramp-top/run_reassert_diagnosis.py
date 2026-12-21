@@ -22,6 +22,7 @@ Stages:  matrix | run | record
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -175,10 +176,24 @@ def cmd_matrix(args) -> int:
     return 0
 
 
-def submit_case(case, head, man, run_dir, capacity_wait_s=0, base=None):
-    deck = netlist_for(head, man, case, base)
+def with_capacity_wait(req: dict, capacity_wait_s: float) -> dict:
+    """A copy of a case's digest-normalised request carrying the fleet capacity wait to send.
+
+    The wait tells the submitting client how long to stand off a capacity refusal; it is not
+    part of the experiment, so it stays out of the request a digest is frozen or verified over
+    and is added to the copy klt receives, in the key order ``base_request`` writes it.
+    """
+    out = copy.deepcopy(req)
+    if capacity_wait_s:
+        out["batch"]["capacity_wait_s"] = capacity_wait_s
+    return out
+
+
+def submit_case(case, inputs, run_dir, capacity_wait_s=0):
+    """Submit the ``(deck, request)`` ``cmd_run`` assembled and checked for ``case``."""
+    deck, req = inputs
     out = sim_common.submit_prepared(
-        run_dir / case["id"], deck, request_for(man, case, capacity_wait_s=capacity_wait_s),
+        run_dir / case["id"], deck, with_capacity_wait(req, capacity_wait_s),
         f"{case['id']} -> batch fleet", case["id"])
     out["deck_sha256"] = sim_common.file_sha256(run_dir / case["id"] / "netlist.spice")
     return out
@@ -462,13 +477,18 @@ def cmd_run(args) -> int:
         drift = [k for k, v in bases.items() if k in was and was[k] != hashlib.sha256(v.encode()).hexdigest()]
         if drift:
             raise SystemExit(f"--retry-failed: the frozen base deck for {drift} no longer hashes as the saved run recorded; refusing to resume on different bytes")
+    # Assemble each selected case's deck and request once.  These are the inputs the digests are
+    # frozen from, or verified against, and the same objects go to the submit workers: a live
+    # build rereads the DUT export on every assembly, so one repeated inside a worker could send
+    # a deck that was never checked.
+    inputs = {c["id"]: case_inputs(man, c, head, bases.get(c["id"])) for c in cases}
     if retry:
         bad_roles = roles_mismatch(saved, cases)
         if bad_roles:
             raise SystemExit(f"--retry-failed: case roles differ from the first attempt's: {bad_roles}")
         bad = {}
         for c in cases:
-            deck, req = case_inputs(man, c, head, bases.get(c["id"]))
+            deck, req = inputs[c["id"]]
             why = prepared_mismatch(run_dir / c["id"], deck, req)
             if not why:
                 d = run_dir / c["id"]
@@ -484,11 +504,9 @@ def cmd_run(args) -> int:
     if not retry:
         # Freeze the fully assembled inputs of EVERY declared case now, including those the fleet
         # never reaches, so a retry of an unprepared case is checked like one with files on disk.
-        case_digests = {}
-        for c in cases:
-            deck, req = case_inputs(man, c, head, bases.get(c["id"]))
-            case_digests[c["id"]] = {"deck_sha256": hashlib.sha256(deck.encode()).hexdigest(),
-                                     "request_sha256": hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()}
+        case_digests = {cid: {"deck_sha256": hashlib.sha256(deck.encode()).hexdigest(),
+                              "request_sha256": hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()}
+                        for cid, (deck, req) in inputs.items()}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
             "cases": [c["id"] for c in cases], "source_record": src}
@@ -506,7 +524,7 @@ def cmd_run(args) -> int:
     else:
         mp.write_text(json.dumps(meta, indent=2) + "\n")
     results = sim_common.fan_out(
-        lambda c: submit_case(c, head, man, run_dir, args.wait_for_capacity, base=bases.get(c["id"])),
+        lambda c: submit_case(c, inputs[c["id"]], run_dir, args.wait_for_capacity),
         cases, args.jobs, label=lambda c: c["id"], tag="case")
     key = "retry_results" if retry else "submit_results"
     meta.setdefault(key, [])
