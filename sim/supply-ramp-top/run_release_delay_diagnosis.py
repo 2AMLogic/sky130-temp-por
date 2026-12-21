@@ -372,14 +372,14 @@ def member_dir_ok(m: dict, out: Path, case_id: str, rp_req: Path) -> bool:
     return got in {(out / case_id).resolve(), (out / rp_req.stem).resolve()}
 
 
-def submit_batch(reqs: list[Path], run_dir: Path, wait_s: int, max_in_flight: int, cases: list[tuple[dict, str, dict]]) -> list[dict]:
+def submit_batch(reqs: list[Path], run_dir: Path, wait_s: float, max_in_flight: int, cases: list[tuple[dict, str, dict]]) -> list[dict]:
     """ONE ``klt sim --batch-set`` for every fleet-supplied cell, never a hand-written loop (host rule; sim guide).
 
     ``reqs`` are the request files `prepare_batch` wrote before dispatch."""
     out = run_dir / "batch-set"
-    cmd = ["klt", "sim", "--batch-set", *map(str, reqs), "--max-in-flight", str(max_in_flight), "--wait-for-capacity", str(wait_s),
+    cmd = ["klt", "sim", "--batch-set", *map(str, reqs), "--max-in-flight", str(max_in_flight), "--wait-for-capacity", f"{wait_s:g}",
            "-o", str(out), "--format", "json"]
-    say(f"[run]  {len(reqs)} fleet cell(s) as one klt sim --batch-set (--wait-for-capacity {wait_s}, max in flight {max_in_flight})")
+    say(f"[run]  {len(reqs)} fleet cell(s) as one klt sim --batch-set (--wait-for-capacity {wait_s:g}, max in flight {max_in_flight})")
     manifest_path = out / "set-manifest.json"
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=RUN_TIMEOUT_S * 3)
@@ -510,6 +510,32 @@ def member_submission(m: dict, has_report: bool) -> tuple[str, str]:
     return "unknown", "klt recorded no job id and no final outcome for this member"
 
 
+def recoverable_report(m: dict, out: Path, case_id: str, rp_req: Path) -> Path | None:
+    """The ``report.json`` klt left for THIS member when the client stopped before (or while) finishing, or None.
+
+    The manifest must name this exact request and this case's member directory under ``out``.  A member klt marked finished supplies its
+    report as before.  klt writes ``report.json`` BEFORE it moves the manifest status from ``running`` to its final value, so a member
+    still ``pending``/``running`` may also supply one, but only when the report is complete (a readable top-level status) and its own
+    ``environment.remote.job_id`` is one of the job ids the manifest recorded for the member; a partial file or a mismatched job stays ungraded."""
+    if not (m and m.get("dir") and m.get("request")):
+        return None
+    if not (member_dir_ok(m, out, case_id, rp_req) and Path(str(m["request"])).resolve() == rp_req.resolve()):
+        return None
+    cand = Path(str(m["dir"])) / "report.json"
+    if not cand.is_file():
+        return None
+    if str(m.get("status") or "pending") not in ("pending", "running", "launching", "queued"):
+        return cand
+    try:
+        st, body = parse_report(cand.read_text(errors="replace"))
+    except OSError:
+        return None
+    if st in ("?", "NO-JSON") or body is None:
+        return None
+    got = (((body.get("environment") or {}).get("remote") or {}).get("job_id"))
+    return cand if got and str(got) in member_job_ids(m) else None
+
+
 def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *, out: Path, reqs: list[Path],
                     timed_out: bool = False, refusal: str | None = None) -> list[dict]:
     results = []
@@ -518,23 +544,15 @@ def collect_members(cases, run_dir: Path, members: list[dict], aggregate_exit, *
         m = member_for(case["id"], members)
         src = None
         if timed_out:
-            # only a manifest entry for THIS request, in THIS case's member directory, that klt has finished may supply a report
-            same_dir = member_dir_ok(m, out, case["id"], rp_req)
-            same_req = m.get("request") and Path(str(m["request"])).resolve() == rp_req.resolve()
-            done = str(m.get("status") or "pending") not in ("pending", "running", "launching", "queued")
-            cand = Path(str(m["dir"])) / "report.json" if same_dir and same_req and done else None
-            src = cand if cand and cand.is_file() else None
+            # only a manifest entry for THIS request, in THIS case's member directory, with a finished or verified-complete report may supply one
+            src = recoverable_report(m, out, case["id"], rp_req)
             if not src:
                 m = {k: v for k, v in m.items() if k in ("status", "job_id", "job_ids", "shards", "error", "error_code", "attempts")} if m else {}
         else:
             rp = m.get("report")
             src = Path(rp) if rp and Path(rp).is_file() else None  # no matching member: unassigned, no directory-glob fallback
-            if not src and m.get("dir") and m.get("request"):  # the manifest names this exact request and directory (client died, empty stdout)
-                same_dir = member_dir_ok(m, out, case["id"], rp_req)
-                same_req = Path(str(m["request"])).resolve() == rp_req.resolve()
-                done = str(m.get("status") or "pending") not in ("pending", "running", "launching", "queued")
-                cand = Path(str(m["dir"])) / "report.json"
-                src = cand if same_dir and same_req and done and cand.is_file() else None
+            if not src:  # the manifest names this exact request and directory (client died, empty stdout)
+                src = recoverable_report(m, out, case["id"], rp_req)
         status = "CLIENT-TIMEOUT" if timed_out else "NO-REPORT"
         if src:
             shutil.copyfile(src, d / "report.json")
@@ -668,7 +686,7 @@ def cmd_run(args) -> int:
                                  local, args.jobs, label=lambda c: c["id"], tag="case")
     if fleet:
         bc = block(man)["batch_cells"]
-        wait_s = int(args.wait_for_capacity)  # host rule: 600 on every batch submit; 0 opts into fail-fast
+        wait_s = args.wait_for_capacity  # forwarded as parsed: a fractional wait must not truncate to 0 (klt reads 0 as unbounded)
         results += submit_batch(batch_reqs, run_dir, wait_s, bc["max_in_flight"], fleet_inputs)
     meta["run_results"] = results
     write_json_atomic(mp, meta)

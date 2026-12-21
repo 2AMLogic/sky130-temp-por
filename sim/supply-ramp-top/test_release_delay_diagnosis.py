@@ -1213,6 +1213,36 @@ class SubmitBatchFailureTest(unittest.TestCase):
         self.assertEqual(res[0]["status"], "pass")
         self.assertTrue((self.run / self.cases[0]["id"] / "report.json").is_file())
 
+    def _running_member_with_report(self, report, job_ids=("klt-sim-1",)):
+        import subprocess
+        out = self.run / "batch-set"
+        self._entries(out, {0: {"status": "running", "job_id": job_ids[0], "job_ids": list(job_ids)}})
+        (out / self.cases[0]["id"] / "report.json").write_text(report if isinstance(report, str) else json.dumps(report))
+        return self.go(completed=subprocess.CompletedProcess([], -15, "", ""))
+
+    def test_a_complete_report_with_a_matching_job_is_recovered_while_the_manifest_still_says_running(self):
+        res = self._running_member_with_report({"status": "pass", "environment": {"remote": {"job_id": "klt-sim-1"}}})
+        self.assertEqual(res[0]["status"], "pass")
+        self.assertEqual(res[0]["submission"], "accepted")
+        self.assertTrue((self.run / self.cases[0]["id"] / "report.json").is_file())
+
+    def test_a_partial_or_mismatched_report_of_a_running_member_stays_ungraded(self):
+        for rep in ('{"status": "pa', {"status": "pass"},
+                    {"status": "pass", "environment": {"remote": {"job_id": "klt-sim-OTHER"}}},
+                    {"environment": {"remote": {"job_id": "klt-sim-1"}}}):
+            with self.subTest(rep=rep):
+                res = self._running_member_with_report(rep)
+                self.assertEqual(res[0]["status"], "NO-REPORT")
+                self.assertFalse((self.run / self.cases[0]["id"] / "report.json").exists())
+
+    def test_a_fractional_capacity_wait_reaches_klt_unchanged(self):
+        import subprocess
+        inputs = [(c, *rd.case_inputs(self.man, c, self.base, self.archived)) for c in self.cases]
+        with unittest.mock.patch.object(rd.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "")) as run:
+            rd.submit_batch(rd.prepare_batch(inputs, self.run), self.run, 0.2, 4, inputs)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--wait-for-capacity") + 1], "0.2")
+
     def test_counts_and_reasons_agree_across_claim_headers_and_absent_coverage(self):
         cases = [{"id": "a", "outcome": "pass", "report_loaded": True, "submission": {"state": "accepted"}, "pdk": "p", "engine": "e"},
                  {"id": "b", "outcome": "SUBMITTED, NO REPORT", "report_loaded": False, "submission": {"state": "accepted"}},
