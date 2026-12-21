@@ -283,6 +283,99 @@ class ResumeAndPairIdentity(unittest.TestCase):
         self.assertTrue(any("git sha" in b for b in rco.resume_conflicts(base, {**base, "git": {"sha": "bbb"}})))
 
 
+def tran_raw_pt(nom_ok, samples):
+    """One load_tran()-shaped point: `samples` = list of ptat_avg offsets (None = unextractable)."""
+    nom = {"ptat_avg": 0.8, "ctat_avg": 0.7, "ptat_pp": 1e-3, "ctat_pp": 1e-3} if nom_ok else None
+    amp = {}
+    for i, x in enumerate(samples, 1):
+        amp[i] = {"_error": "unextractable"} if x is None else {"ptat_avg": 0.8 + x, "ctat_avg": 0.7, "ptat_pp": 2e-3, "ctat_pp": 2e-3}
+    return {"nominal": {"vals": nom, "error": None, "report": {}}, "amp": {"samples": amp, "error": None, "report": {}}}
+
+
+class ClockedCoverage(unittest.TestCase):
+    """Review item 2: coverage and the larger-of winner come from a finite graded clocked sd, never from a report existing."""
+
+    def _head(self):
+        amp, nom = ents_for(("fs", 2.97), [1, -1, 2, -2], [-1, 1, -2, 2])
+        return rco.grade_static(amp, nom)["headline"]
+
+    def _cmp(self, fs_samples, tt_samples=(1e-3, -1e-3, 2e-3)):
+        raw = {("tt", 3.3, 27.0): tran_raw_pt(True, list(tt_samples)), ("fs", 2.97, -40.0): tran_raw_pt(True, fs_samples)}
+        return rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw))
+
+    def test_one_valid_sample_at_worst_point_is_not_coverage(self):
+        c = self._cmp([1e-3, None, None])
+        self.assertFalse(c["transient_covers_static_worst"])
+        self.assertFalse(c["comparison_complete"])
+
+    def test_two_valid_samples_cover(self):
+        c = self._cmp([1e-3, -1e-3, None])
+        self.assertTrue(c["transient_covers_static_worst"])
+        self.assertTrue(c["comparison_complete"])
+        self.assertTrue(math.isfinite(c["static_worst_point_transient_sd_mV"]))
+
+    def test_missing_tt_point_keeps_comparison_incomplete(self):
+        raw = {("fs", 2.97, -40.0): tran_raw_pt(True, [1e-3, -1e-3, 2e-3])}
+        c = rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw))
+        self.assertTrue(c["transient_covers_static_worst"])
+        self.assertFalse(c["comparison_complete"])
+
+    def test_no_nominal_reference_is_not_coverage(self):
+        raw = {("fs", 2.97, -40.0): tran_raw_pt(False, [1e-3, -1e-3, 2e-3])}
+        self.assertFalse(rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw))["transient_covers_static_worst"])
+
+    def test_incomplete_comparison_renders_no_winner(self):
+        c = self._cmp([1e-3, None, None])
+        raw = {("fs", 2.97, -40.0): tran_raw_pt(True, [1e-3, None, None])}
+        tran = rco.tran_residual_mV(raw)
+        rec = PartialCampaigns._rec(self, comparison=c, transient={f"{k[0]}_{k[1]:.2f}V_{k[2]:g}C": v for k, v in tran.items()})
+        md = rco.render_md(rec).replace("**", "")
+        self.assertIn("INCOMPLETE", md)
+        self.assertNotIn("the reported residual is the larger", md)
+
+
+class SmallSampleAndIncompleteIdentity(unittest.TestCase):
+    def test_sigma_interval_two_pairs(self):
+        lo, hi = rco.sigma_interval(2)
+        self.assertTrue(0 < lo < 1 < hi and math.isfinite(hi))
+
+    def test_two_pair_corner_records(self):
+        amp, nom = ents_for(("tt", 3.3), [1, -1], [-1, 1])
+        g = rco.grade_static(amp, nom)
+        md = rco.render_md(PartialCampaigns._rec(self, headline_static=g["headline"], n_per_corner=2))
+        self.assertIn("95 % chi-square interval", md)
+
+    def _unit(self, root, ph, ids, ck, probs_n=3):
+        ResumeAndPairIdentity._unit(self, rco.dc_dir(root, ph, "amp", "tt"), n=probs_n, ids=ids, ck=ck, phase=ph)
+
+    A = ("2.5", "0", "0", "2.5")
+    B = ("0", "2.5", "2.5", "0")
+
+    def test_missing_partner_is_not_an_identity_problem(self):
+        ids = [f"tt_mm/3.30V/27C/mc{i}" for i in (1, 2, 3)]
+        with tempfile.TemporaryDirectory() as td:
+            self._unit(Path(td), "a", ids, self.A)
+            self._unit(Path(td), "b", [ids[0], ids[2]], self.B)
+            self.assertEqual(rco.pair_identity_problems(Path(td), procs=["tt"]), [])
+
+    def test_identical_phase_a_decks_are_refused(self):
+        ids = [f"tt_mm/3.30V/27C/mc{i}" for i in (1, 2, 3)]
+        with tempfile.TemporaryDirectory() as td:
+            self._unit(Path(td), "a", ids, self.A)
+            self._unit(Path(td), "b", ids, self.A)
+            probs = rco.pair_identity_problems(Path(td), procs=["tt"])
+            self.assertTrue(any("phase B deck does not carry" in p for p in probs), probs)
+
+    def test_report_without_readable_request_is_refused(self):
+        ids = [f"tt_mm/3.30V/27C/mc{i}" for i in (1, 2, 3)]
+        with tempfile.TemporaryDirectory() as td:
+            self._unit(Path(td), "a", ids, self.A)
+            self._unit(Path(td), "b", ids, self.B)
+            (rco.dc_dir(Path(td), "b", "amp", "tt") / "request.json").unlink()
+            probs = rco.pair_identity_problems(Path(td), procs=["tt"])
+            self.assertTrue(any("no readable request.json" in p for p in probs), probs)
+
+
 class ClockedProvenance(unittest.TestCase):
     ON_PIN = "open_pdks " + "c" * 40
     OFF_PIN = "open_pdks " + "d" * 40

@@ -94,13 +94,19 @@ PAIRING_FACTOR_LIMIT = 0.707
 def sigma_interval(n, conf=0.95):
     """(lo, hi) multipliers of the sample sd bracketing sigma at confidence `conf` from n samples:
     sqrt((n-1)/chi2_{(1+conf)/2, n-1}) and sqrt((n-1)/chi2_{(1-conf)/2, n-1}).  Chi-square quantiles by the
-    Wilson-Hilferty transform (stdlib only; error < 0.002 on the factors for n >= 20).  n = 100 -> 0.878 / 1.162."""
+    Wilson-Hilferty transform (stdlib only; exact for n = 2, 3; error < 0.002 on the factors for n >= 20).  n = 100 -> 0.878 / 1.162."""
     if n < 2:
         return (float("nan"), float("nan"))
     df = n - 1
     nd = statistics.NormalDist()
 
     def chi2_q(p):
+        # Wilson-Hilferty goes negative for the lower quantile at df = 1 (n = 2): use the exact closed forms for
+        # df = 1 (z^2 of the two-sided normal quantile) and df = 2 (exponential), the transform from df = 3 up.
+        if df == 1:
+            return nd.inv_cdf((1 + p) / 2) ** 2
+        if df == 2:
+            return -2 * math.log(1 - p)
         z = nd.inv_cdf(p)
         return df * (1 - 2 / (9 * df) + z * math.sqrt(2 / (9 * df))) ** 3
     return (math.sqrt(df / chi2_q((1 + conf) / 2)), math.sqrt(df / chi2_q((1 - conf) / 2)))
@@ -181,44 +187,75 @@ def stale_reason(d, req, netlist):
     return None
 
 
+def _control_lines(text):
+    """The four chopper control source lines of a deck, whitespace-normalised, in file order."""
+    return [" ".join(ln.split()) for ln in text.splitlines() if ln.startswith(_PHASE_LINES)]
+
+
+def _by_corner(ids):
+    """corner id list -> {corner key (id without its sample suffix): [ids in report order]}, plus the key order."""
+    per = {}
+    for cid in ids:
+        per.setdefault(cid.rsplit("/", 1)[0], []).append(cid)
+    return per
+
+
 def pair_identity_problems(run_dir, procs=None):
     """Draw-identity check of every A/B request pair present in `run_dir` (never assumed).
 
     Pairing by sample index is only sound when the two requests carry the same seed, sample count, corner
     list (order included) and an identical device list -- the decks may differ ONLY in the four chopper control
-    literals -- and the two reports hold the same corner ids.  -> list of problem strings (empty = every pair present
-    is draw-identical); a unit present in only one phase is a completeness matter, not an identity one."""
+    literals -- and each deck carries the control levels of ITS phase.  Every report used as evidence needs a
+    readable request.json beside it.  The two reports need NOT hold the same samples: a sample returned by one
+    phase only is an incomplete pair (graded as such), but the samples both hold must appear in the same order
+    and no corner may exceed the requested n.  -> list of problem strings (empty = every pair present is
+    draw-identical); a unit present in only one phase is a completeness matter, not an identity one."""
     problems = []
     for term in TERMS:
         for pr in ([None] if term == "nominal" else (procs or m.PROCS)):
-            da, db = (dc_dir(run_dir, ph, term, pr) for ph in PHASES)
-            ra, rb = _read_json(da / "request.json"), _read_json(db / "request.json")
+            dirs = {ph: dc_dir(run_dir, ph, term, pr) for ph in PHASES}
             tag = f"{term}/{pr or 'all'}"
-            if ra is None or rb is None:
+            reqs = {ph: _read_json(d / "request.json") for ph, d in dirs.items()}
+            reps = {ph: _read_json(d / "report.json") for ph, d in dirs.items()}
+            for ph in PHASES:
+                if reps[ph] is not None and reqs[ph] is None:
+                    problems.append(f"{tag}: phase {ph.upper()} has a report but no readable request.json beside it")
+            decks = {}
+            for ph, d in dirs.items():
+                try:
+                    decks[ph] = (d / "netlist.spice").read_text()
+                except OSError:
+                    decks[ph] = None
+            for ph in PHASES:
+                if decks[ph] is not None and _control_lines(decks[ph]) != [" ".join(x.split()) for x in m.chop_dc_control(ph)]:
+                    problems.append(f"{tag}: phase {ph.upper()} deck does not carry phase {ph.upper()}'s four chopper control levels "
+                                    f"(found {_control_lines(decks[ph])})")
+            if reqs["a"] is None or reqs["b"] is None:
                 continue
+            ra, rb = reqs["a"], reqs["b"]
             if _req_core(ra) != _req_core(rb):
                 problems.append(f"{tag}: phase A and B requests differ in seed/n/corners/measurements "
                                 f"(A monte_carlo {ra.get('monte_carlo')}, B {rb.get('monte_carlo')})")
                 continue
-            try:
-                ta, tb = ((d / "netlist.spice").read_text() for d in (da, db))
-            except OSError:
+            if decks["a"] is None or decks["b"] is None:
                 problems.append(f"{tag}: a phase deck is missing")
                 continue
-            if deck_identity(ta) != deck_identity(tb):
+            if deck_identity(decks["a"]) != deck_identity(decks["b"]):
                 problems.append(f"{tag}: phase decks differ beyond the four chopper control literals (device identity)")
-            pa, pb = _read_json(da / "report.json"), _read_json(db / "report.json")
+            pa, pb = reps["a"], reps["b"]
             if pa is not None and pb is not None:
                 ca, cb = ([c.get("corner_id") for c in (p.get("corners") or [])] for p in (pa, pb))
-                if ca != cb:
-                    problems.append(f"{tag}: phase A and B reports hold different corner ids / order / sample counts")
+                for ph, ids in (("A", ca), ("B", cb)):
+                    if len(set(ids)) != len(ids):
+                        problems.append(f"{tag}: phase {ph} report repeats a corner id")
+                sb_, sa_ = set(cb), set(ca)
+                if [c for c in ca if c in sb_] != [c for c in cb if c in sa_]:
+                    problems.append(f"{tag}: phase A and B reports hold the shared corner ids in a different order")
                 n = (ra.get("monte_carlo") or {}).get("n")
                 if n is not None and term != "nominal":
-                    per = {}
-                    for cid in ca:
-                        per[cid.rsplit("/", 1)[0]] = per.get(cid.rsplit("/", 1)[0], 0) + 1
-                    if any(v != n for v in per.values()):
-                        problems.append(f"{tag}: a corner holds a sample count other than the requested n = {n}")
+                    for ph, ids in (("A", ca), ("B", cb)):
+                        if any(len(v) > n for v in _by_corner(ids).values()):
+                            problems.append(f"{tag}: a phase {ph} corner holds more samples than the requested n = {n}")
     return problems
 
 
@@ -627,13 +664,17 @@ def render_md(rec):
         cmpn = rec["comparison"]
         if cmpn.get("static_worst_point"):
             L += [f"Static worst point: **{cmpn['static_worst_point']}**. "
-                  + ("The clocked run covers it (nominal and mismatch legs both reported)." if cmpn.get("transient_covers_static_worst")
-                     else "**The clocked run does NOT cover it** (no point with both a nominal and a mismatch report there): the clocked residual is not measured at the observed worst point and the larger-of comparison below is incomplete."), ""]
+                  + ("The clocked run covers it (a finite graded clocked sd exists there)." if cmpn.get("transient_covers_static_worst")
+                     else "**The clocked run does NOT cover it** (no point with a usable nominal reference and at least two valid mismatch samples there): the clocked residual is not measured at the observed worst point and the larger-of comparison below is incomplete."), ""]
         worst_dc, worst_tran = rec["comparison"]["worst_static_sd_mV"], rec["comparison"]["worst_transient_sd_mV"]
-        if worst_dc is not None or worst_tran is not None:
-            bigger = "transient" if (worst_tran or 0) > (worst_dc or 0) else "static two-phase DC"
+        complete = cmpn.get("comparison_complete", bool(cmpn.get("transient_covers_static_worst")) and worst_dc is not None and worst_tran is not None)
+        if complete:
+            bigger = "transient" if worst_tran > worst_dc else "static two-phase DC"
             L += [f"Same statistic and units on both legs (input-referred sample sd vs the no-mismatch reference at the same PVT): "
                   f"static {f3(worst_dc)} mV, transient {f3(worst_tran)} mV -> the reported residual is the larger, the **{bigger}** figure.", ""]
+        else:
+            L += [f"**Larger-of comparison INCOMPLETE**: static {f3(worst_dc)} mV, transient {f3(worst_tran)} mV; a required clocked point "
+                  "(the static worst point, tt / 3.30 V / 27 C) lacks a finite graded sd, so no winner is selected and the clocked residual is not claimed.", ""]
     else:
         L += ["**NOT AVAILABLE** (no transient point produced usable results); only the static figure is claimed.", ""]
     # fleet / not run
@@ -758,6 +799,41 @@ def grade_static(amp_ents, nom_ents):
             "headline": headline, "nominal_bad": nominal_bad, "corners_without_pairs": missing}
 
 
+def compare_static_transient(headline, tran):
+    """Static-vs-clocked comparison at the two points #461 requires: the observed worst static point and tt / 3.30 V / 27 C.
+
+    A point is COVERED only when its graded clocked residual sd is finite (nominal reference usable AND at least two
+    valid mismatch samples); a report that merely exists, or one valid sample, does not cover it.  The comparison is
+    `complete` only when both required clocked points are covered and the static worst sd is finite; the larger-of
+    winner is selected only then."""
+    sp = None
+    if headline:
+        wc = headline["worst_sd"]
+        sp = {"corner": wc["corner"], "T": wc["T"]}
+
+    def sd_at(key):
+        r = tran.get(key)
+        sd = r["resid_stats"]["sd"] if r else None
+        return sd if _fin(sd) else None
+    worst_sd_tran = None
+    if sp:
+        pr_, sv_ = sp["corner"].split("_")
+        key = next((k for k in tran if (k[0], round(k[1], 2), float(k[2])) == (pr_, round(float(sv_.rstrip("V")), 2), float(sp["T"]))), None)
+        worst_sd_tran = sd_at(key) if key is not None else None
+    tt_key = next((k for k in tran if (k[0], round(k[1], 2), float(k[2])) == ("tt", 3.3, 27.0)), None)
+    tt_sd_tran = sd_at(tt_key) if tt_key is not None else None
+    covered = worst_sd_tran is not None
+    worst_dc = headline["worst_sd"]["value"] if headline else None
+    complete = bool(sp) and covered and tt_sd_tran is not None and _fin(worst_dc)
+    return {"static_worst_point": f"{sp['corner'].replace('_', ' / ').replace('V', ' V')} / {sp['T']} C" if sp else None,
+            "transient_covers_static_worst": covered,
+            "transient_covers_tt_nominal": tt_sd_tran is not None,
+            "comparison_complete": complete,
+            "worst_static_sd_mV": worst_dc,
+            "worst_transient_sd_mV": max((r["resid_stats"]["sd"] for r in tran.values() if _fin(r["resid_stats"]["sd"])), default=None),
+            "static_worst_point_transient_sd_mV": worst_sd_tran, "tt_transient_sd_mV": tt_sd_tran}
+
+
 def cmd_record(args):
     evidence_store.preflight_or_exit()
     run_dir = BUILD / args.run_id
@@ -826,18 +902,7 @@ def cmd_record(args):
     if headline:
         wc = headline["worst_sd"]
         sp = {"corner": wc["corner"], "T": wc["T"]}
-    covered = False
-    if sp:
-        pr_, sv_ = sp["corner"].split("_")
-        sv_ = float(sv_.rstrip("V"))
-        for (tp, ts, tt_), d in tran_raw.items():
-            if (tp, round(ts, 2), tt_) == (pr_, round(sv_, 2), float(sp["T"])):
-                covered = bool(d["nominal"].get("vals")) and any("_error" not in v for v in d["amp"]["samples"].values())
-    comparison = {"static_worst_point": f"{sp['corner'].replace('_', ' / ').replace('V', ' V')} / {sp['T']} C" if sp else None,
-                  "transient_covers_static_worst": covered,
-                  "worst_static_sd_mV": headline["worst_sd"]["value"] if headline else None,
-                  "worst_transient_sd_mV": max((r["resid_stats"]["sd"] for r in tran.values()
-                                                if not math.isnan(r["resid_stats"]["sd"])), default=None)}
+    comparison = compare_static_transient(headline, tran)
     rec = {"record_id": rid, "experiment": SLUG, "issue": 461, "variant": VARIANT,
            "links": {"record": f"sim/{SLUG}/records/{rid}.md", "json": f"sim/{SLUG}/records/{rid}.json",
                      "driver": f"sim/{SLUG}/run_chop_offset.py", "deck_builder": "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
