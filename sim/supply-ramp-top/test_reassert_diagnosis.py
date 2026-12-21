@@ -960,6 +960,7 @@ class AbsentCoverageRenderTest(unittest.TestCase):
 
 
 GRADED_RECORD = "20261221-040809-d760cce7-reassert-diagnosis"  # supersedes UNGRADED_RECORD: 2 cases re-graded, 11 reused
+ARCHIVED_REQUESTS = ((UNGRADED_RECORD, 0), (GRADED_RECORD, len(rd.GRADING_VECTORS)))  # record -> vectors its archived requests name
 
 
 class PublishedRecordTest(unittest.TestCase):
@@ -1008,6 +1009,30 @@ class PublishedRecordTest(unittest.TestCase):
         for text in ("| graded by |", "- **Grades reused**: 11 of the 13 case(s)", "## Grade provenance", "- **Waveform export**"):
             self.assertIn(text, md)
         self.assertNotIn("could not be graded", md)
+
+
+class RequestDigestTest(unittest.TestCase):
+    """One encoding for every frozen ``request_sha256`` (#747).
+
+    Submission, retry, record and legacy export selection all hash a request through
+    ``request_digest``, so the requests the committed runs archived must hash, through it, to the
+    digests those runs froze -- in both export modes, and only once the capacity wait is left out.
+    """
+
+    def test_archived_requests_hash_to_their_frozen_digests_once_the_wait_is_left_out(self):
+        for record_id, n_vecs in ARCHIVED_REQUESTS:
+            frozen = json.loads((rd.HERE / "records" / f"{record_id}.json").read_text())["run_meta"]["case_inputs"]
+            archived = sorted((rd.HERE / "netlist-snapshots" / record_id).glob("*.request.json"))
+            self.assertEqual([p.name[:-len(".request.json")] for p in archived], sorted(frozen))
+            for p in archived:
+                case_id = p.name[:-len(".request.json")]
+                with self.subTest(record=record_id, case=case_id):
+                    req = json.loads(p.read_text())
+                    self.assertEqual(len(req["options"].get("waveform_vectors") or []), n_vecs)
+                    self.assertIn("capacity_wait_s", req["batch"])  # archived as sent, wait included
+                    self.assertNotEqual(rd.request_digest(req), frozen[case_id]["request_sha256"])
+                    req["batch"].pop("capacity_wait_s")
+                    self.assertEqual(rd.request_digest(req), frozen[case_id]["request_sha256"])
 
 
 class FleetNgspiceTest(unittest.TestCase):

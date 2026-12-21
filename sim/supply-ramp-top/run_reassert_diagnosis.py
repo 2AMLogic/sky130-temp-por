@@ -278,6 +278,17 @@ def submit_case(case, inputs, run_dir, capacity_wait_s=0):
     return out
 
 
+def request_digest(req: dict) -> str:
+    """The ``request_sha256`` of a case's request: the hash of its sorted-key JSON bytes.
+
+    ``req`` is taken as already normalised -- the capacity wait left out, the export mode
+    chosen -- so this one encoding is what a submission freezes, a retry and a record verify
+    against, and a legacy replay selects the export mode by.  A second copy of the encoding
+    could drift in whitespace alone and refuse the same experiment.
+    """
+    return hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
+
+
 def case_inputs(man: dict, case: dict, head: str | None, base: str | None, saved: dict | None = None, d: Path | None = None) -> tuple[str, dict]:
     """The fully assembled deck and the request (minus the fleet capacity wait) one case submits.
 
@@ -299,8 +310,7 @@ def case_inputs(man: dict, case: dict, head: str | None, base: str | None, saved
         whole = request_for(man, case)
         whole.get("batch", {}).pop("capacity_wait_s", None)
         if want is not None:
-            digest = lambda r: hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
-            if digest(req) != want["request_sha256"] and digest(whole) == want["request_sha256"]:
+            if request_digest(req) != want["request_sha256"] and request_digest(whole) == want["request_sha256"]:
                 req = whole
         elif d is not None and (d / "request.json").is_file() and not asked_vectors(d):
             req = whole
@@ -389,7 +399,7 @@ def saved_inputs_mismatch(saved: dict, case_id: str, deck: str, req: dict) -> st
         return "the saved run froze no input digest for this case (it predates input freezing); re-run it rather than resume"
     if hashlib.sha256(deck.encode()).hexdigest() != want["deck_sha256"]:
         return "the deck assembled now differs from the deck frozen at submission"
-    if hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest() != want["request_sha256"]:
+    if request_digest(req) != want["request_sha256"]:
         return "the request built now differs from the request frozen at submission"
     return None
 
@@ -411,7 +421,7 @@ def disk_digest_mismatch(saved: dict, case_id: str, d: Path) -> str | None:
         except ValueError:
             return "the prepared request.json is unreadable"
         on_disk.get("batch", {}).pop("capacity_wait_s", None)
-        if hashlib.sha256(json.dumps(on_disk, sort_keys=True).encode()).hexdigest() != want["request_sha256"]:
+        if request_digest(on_disk) != want["request_sha256"]:
             return "the prepared request does not hash as the request frozen at submission"
     return None
 
@@ -622,7 +632,7 @@ def cmd_run(args) -> int:
         # Freeze the fully assembled inputs of EVERY declared case now, including those the fleet
         # never reaches, so a retry of an unprepared case is checked like one with files on disk.
         case_digests = {cid: {"deck_sha256": hashlib.sha256(deck.encode()).hexdigest(),
-                              "request_sha256": hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()}
+                              "request_sha256": request_digest(req)}
                         for cid, (deck, req) in inputs.items()}
     meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
             "klt_client": sim_common.klt_version(), "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"),
