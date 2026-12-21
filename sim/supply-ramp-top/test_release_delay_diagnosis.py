@@ -2257,6 +2257,17 @@ class PublishedOutcomeTest(unittest.TestCase):
         self.assertTrue(rec["outcome"].startswith("ERROR"), rec["outcome"])
         self.assertIsNone(rec["check"])
 
+    def test_a_trace_without_timestamps_is_ungradeable_and_does_not_raise(self):
+        names = list(rd.rc._synth(1.0, 1e3, []).keys())
+        empty = {k: [] for k in names}  # every declared variable present, zero points
+        timeless = {k: ([] if k == "time" else [0.0, 0.0, 0.0]) for k in names}  # numeric channels, no timestamps
+        for w in (empty, timeless):
+            rec, _ = self.case_for(w)
+            self.assertTrue(rec["outcome"].startswith("ERROR"), rec["outcome"])
+            self.assertIsNone(rec["check"])
+            self.assertIsNone(rec["trace_end_before_crop_s"])
+            self.assertIn("trace_no_samples", [g["code"] for g in rec["diagnostics"]])
+
     def test_a_completed_runt_pulse_stays_fail_on_an_incomplete_trace(self):
         pt = rd.block(rd.sim_common.load_manifest(rd.MANIFEST))["point"]
         vf = pt["supply_v"]

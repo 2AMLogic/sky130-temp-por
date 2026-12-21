@@ -1079,10 +1079,16 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     tstep, tstop, tstart = requested_window(man)
     w, rec["trace_end_before_crop_s"] = crop_to_window(w, tstop)  # None = nothing dropped; else the raw trace ran past the requested stop
     if not w.get("time"):  # the whole trace lies past the requested stop: nothing to grade, and the sibling cases must still be recorded
-        rec["outcome"] = (f"ERROR (no samples inside the requested window: the trace starts after the archived stop {tstop:.9g} s; "
-                          f"raw trace ended at {rec['trace_end_before_crop_s']:.9g} s)")
+        end = rec["trace_end_before_crop_s"]
+        if end is None:  # nothing was cropped: the waveform carries no timestamps at all (empty or missing time vector), so no end time exists to quote
+            rec["outcome"] = "ERROR (no samples inside the requested window: the waveform has no timestamps)"
+            rec["diagnostics"].append({"severity": "error", "code": "trace_no_samples", "message": "waveform has no time samples"})
+        else:
+            stop = f"{tstop:.9g} s" if tstop is not None else "(unknown)"
+            rec["outcome"] = (f"ERROR (no samples inside the requested window: the trace starts after the archived stop {stop}; "
+                              f"raw trace ended at {end:.9g} s)")
+            rec["diagnostics"].append({"severity": "error", "code": "trace_outside_window", "message": "waveform has no samples inside the requested window"})
         rec["check"] = None
-        rec["diagnostics"].append({"severity": "error", "code": "trace_outside_window", "message": "waveform has no samples inside the requested window"})
         return rec
     res = rc.analyze(w, pt["supply_v"], pt["rate_v_per_s"])
     if "ramp_ok" in res:  # the checker's flag stands only with a sample on the rising edge to establish the slope; its own value is kept
