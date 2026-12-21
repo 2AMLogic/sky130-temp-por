@@ -1025,10 +1025,17 @@ def endpoint_basis_override(res: dict, w: dict, pt: dict) -> None:
                 if 0 < i < len(tr) and tr[i] - tr[i - 1] <= rc.MAX_DT:  # a crossing inside an unresolved real interval is not an observation
                     raw_up.append(x)
         t_raw = raw_up[0] if raw_up else None
+        # the count is the checker's Schmitt transitions (as on the long-trace path); only the timing is the midpoint crossing
+        raw_sch = []
+        if "v(xdut.por_raw)" in real and len(tr) >= 2:
+            for x in rc.schmitt(tr, real["v(xdut.por_raw)"], v_il, v_ih)[0]:
+                i = bisect.bisect_left(tr, x)
+                if 0 < i < len(tr) and tr[i] - tr[i - 1] <= rc.MAX_DT:
+                    raw_sch.append(x)
         t_mid = (res.get("resetn") or {}).get("t_release_mid_s")
         res["stop_endpoint"]["synthetic_por_raw"] = {"t_rise_mid_s": (res.get("por_raw") or {}).get("t_rise_mid_s"), "release_delay_s": res.get("release_delay_s")}
         if "por_raw" in res:
-            res["por_raw"] = dict(res["por_raw"], t_rise_mid_s=t_raw, n_rise=len(raw_up), n_fall=0,
+            res["por_raw"] = dict(res["por_raw"], t_rise_mid_s=t_raw, n_rise=len(raw_sch), n_fall=0,
                                   vdd_at_rise_v=rc.interp_at(tr, real["v(vdd)"], t_raw) if (t_raw is not None and "v(vdd)" in real) else None,
                                   rise_after_ramp_end_censored=False, vdd_at_rise_resolved=False)
         res["release_delay_s"] = (t_mid - t_raw) if (t_mid is not None and t_raw is not None) else None
@@ -1524,7 +1531,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             prob = (c or {}).get("identity_problems") or []
             if prob:
                 x = xr_raw = None  # an unverified identity cannot reproduce or contradict either record
-            rep[f"{pdk}__{eng}"] = {"case": c["id"] if c else None, "measured": xr_raw is not None, "identity_problems": prob, "release_delay_s": x,
+            rep[f"{pdk}__{eng}"] = {"case": c["id"] if c else None, "measured": xr_raw is not None, "delay_measured": x is not None, "identity_problems": prob, "release_delay_s": x,
                                    "raw_release_delay_s": raw_delay(c), "startup_missing": bool((c or {}).get("startup_missing")),
                                    "ramp_ok": ramp_ok(c),
                                    # the confirmed RESETn crossing time is kept even when no POR_RAW-to-RESETn delay exists
@@ -1697,6 +1704,10 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
     if unk:
         return "unresolved", ("release status unknown for " + "; ".join(f"{k} ({v})" for k, v in unk.items())
                               + ": whether RESETn released in the under-sampled interval is not established, so these cells neither reproduce nor rule out either record")
+    norel = {k: r["case"] for k, r in rep.items() if r["measured"] and r["release_delay_s"] is None and r.get("release_midpoint_confirmed") is not False}
+    if norel:  # a covered trace whose RESETn never confirmed a release has no delay: the comparison is undefined, not a measured disagreement
+        return "unresolved", ("no confirmed RESETn release, hence no release_delay_s, for " + ", ".join(f"{k} ({v})" for k, v in norel.items())
+                              + ": the pin and record comparisons that need these cells are undefined (not measured disagreements)")
     stray = {k: r["case"] for k, r in rep.items() if r.get("release_midpoint_confirmed") is False}
     if stray:  # the raw delays and numerical matches stay in the record; they just cannot carry a causal attribution
         return "unresolved", ("the RESETn midpoint behind release_delay_s does not belong to the confirmed release for " + ", ".join(f"{k} ({v})" for k, v in stray.items())
@@ -2034,7 +2045,7 @@ def fill_claim(text: str, cases: list[dict], cmp: dict | None = None) -> str:
     if f["no_corner"]:
         executed += f" ({len(f['no_corner'])} submitted case(s) returned a report with no corner and are not counted as executed)"
     if cmp is not None:
-        m = [r for r in cmp["reproduce"].values() if r["measured"]]
+        m = [r for r in cmp["reproduce"].values() if r.get("delay_measured", r["measured"] and r["release_delay_s"] is not None)]
         executed += f"; {len(m)} of {len(cmp['reproduce'])} reproduction cell(s) gave a measured release delay"
     unexec = len(f["unconfirmed"]) + len(f["no_corner"])
     scope = (f"counted as executed here ({len(f['executed'])} of the {f['submitted']} submitted case(s); the {len(f['not_run'])} listed NOT RUN"
@@ -2071,7 +2082,7 @@ def absent_derived(rec) -> list[str]:
             if i in f["not_run"] or i in f["unconfirmed"] or i in f["submission_unknown"]:
                 return "has no measurement"
             if k in graded:
-                return "was measured" if graded[k]["measured"] else "has no measured release delay (no report, no corner, no release, or unverified identity)"
+                return "was measured" if graded[k].get("delay_measured", graded[k]["measured"]) else "has no measured release delay (no report, no corner, no release, or unverified identity)"
             return "was measured" if i in f["executed"] else "has no measurement"
         out.append(f"{len(f['not_run'])} declared case(s) were NOT RUN in this record ({', '.join(f['not_run'])}): {nr_reason(rec['cases'], f['not_run'])}, "
                    "so every comparison that needs them (pin effect under an engine, engine effect under a pin) is not established here. "
@@ -2190,7 +2201,8 @@ def render_md(rec):
             L.append(f"| {r['id']} | - | - | - | - | - | - | - | - | - | - | - | - |")
             continue
         x = c["release_delay_s"]
-        qual = released(r) and (c.get("resetn") or {}).get("mid_belongs_to_release") is not False  # only a confirmed release with its own midpoint is compared
+        qual = (released(r) and (c.get("resetn") or {}).get("mid_belongs_to_release") is not False  # only a confirmed release with its own midpoint is compared
+                and not r.get("identity_problems") and not r.get("startup_missing") and r.get("first_transition_gap_s") is None and bool(c.get("ramp_ok")))  # same eligibility as the solver rows
         L.append(f"| {r['id']} | {phys_label(c['physical']['ok'], phys_partial(r))} | {'yes' if c['resolution_ok'] and c['ramp_ok'] else 'NO'} | {ms(x, '.6f')} | "
                  f"{ms(c['resetn']['t_release_s'], '.6f') if released(r) else ('unknown' if r.get('release_window_unknown') else ms(None, '.6f'))} | {us(c['por_raw'].get('t_rise_mid_s'))} | {xr(mult(x, cr_['predecessor_release_delay_s'])) if qual else '- (raw)'} | "
                  f"{xr(mult(x, cr_['successor_release_delay_s'])) if qual else '- (raw)'} | {c['physical']['isup_end_a']:.4g} | {', '.join(sorted(c['physical']['violations_after_t0'])) or '-'} | "
@@ -2207,7 +2219,7 @@ def render_md(rec):
                else "predecessor" if r["matches_predecessor"] and not r["matches_successor"] else "successor" if r["matches_successor"] and not r["matches_predecessor"]
                else "both" if r["matches_successor"] else "neither")
         if derived and not r.get("released") and r.get("release_unknown_reason"):  # release status unknown: the delay is a raw midpoint, not a reproduction
-            L.append(f"| {pdk} | {eng} | {ms(r['release_delay_s'], '.6f')} (raw midpoint) | - | - | indeterminate (release status unknown) |")
+            L.append(f"| {pdk} | {eng} | {ms(r.get('raw_release_delay_s'), '.6f')} (raw midpoint) | - | - | indeterminate (release status unknown) |")
             continue
         if r.get("release_midpoint_confirmed") is False and r.get("release_delay_s") is None:  # a runt pulse supplied the midpoint: shown raw, never as a comparison
             L.append(f"| {pdk} | {eng} | {ms(r.get('raw_release_delay_s'), '.6f')} (raw midpoint, not the release) | - | - | indeterminate (midpoint is a runt pulse) |")

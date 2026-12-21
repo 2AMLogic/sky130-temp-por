@@ -264,6 +264,20 @@ class AttributionTest(unittest.TestCase):
             self.assertIsNone(row["release_delay_s"])
             self.assertIsNone(cmp["solver_ratio_ng47_over_ng46"]["trap"])
 
+    def test_a_missing_release_is_an_undefined_comparison_not_a_measured_disagreement(self):
+        delays = self.engine_following()
+        ids = {c["id"]: True for c in rd.build_matrix(self.man)}
+        cases = cases_from(self.man, delays, ids)
+        t = next(c for c in cases if c["id"] == "reproduce__new__ng47__base")
+        t["check"].setdefault("resetn", {}).update(n_release=0, mid_belongs_to_release=None)
+        cmp = rd.compare(self.man, cases, self.pred, self.succ)
+        self.assertFalse(cmp["reproduce"]["new__ng47"]["delay_measured"])
+        self.assertEqual(sum(1 for r in cmp["reproduce"].values() if r["delay_measured"]), len(cmp["reproduce"]) - 1)
+        label, why = rd.attribute(self.man, cmp)
+        self.assertEqual(label, "unresolved")
+        self.assertIn("no confirmed RESETn release", why)
+        self.assertNotIn("disagree beyond tolerance", why)
+
     def test_paired_comparisons_exclude_an_unconfirmed_midpoint_but_keep_it_raw(self):
         delays = self.engine_following()
         ids = {c["id"]: True for c in rd.build_matrix(self.man)}
