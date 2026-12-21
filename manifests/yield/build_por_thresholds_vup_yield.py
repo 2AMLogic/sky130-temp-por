@@ -23,7 +23,10 @@ What it writes, per corner, in record order:
     accounting of every corner, the worker PDK stamps, the plan and the predecessor.
 
 A missing draw (planned, absent from the fleet's report) enters no count: it is disclosed
-through `provenance.draw_accounting`, which the record computed from its own planned N.
+through `provenance.draw_accounting`, which the record computed from its own planned N.  A
+corner whose request returned no draw at all gets no measurement and is named in
+`provenance.corners_without_draws`; a corner that returned draws but fewer than two valid
+ones is refused, because a document must never carry a sample set nobody can interval.
 
 Usage:
   build_por_thresholds_vup_yield.py          write OUT from the record
@@ -127,16 +130,21 @@ def build(record: dict) -> dict:
     acc = record["draw_accounting"]
     control_by = ({(c["process"], c["temperature_c"]): c for c in control["corners"]} if control else {})
     acc_by = {(a["process"], a["temperature_c"]): a for a in acc["nominal"]}
-    measurements, without_control = [], []
+    measurements, without_control, without_draws = [], [], []
     for c in record["corners"]:
         label = corner_label(c)
         where = f"corner {label}"
         pop = population(c, where)
-        if len(pop["samples"]) < 2:
-            raise ValueError(
-                f"{where}: fewer than two valid draws, so no confidence interval "
-                f"exists; refusing to emit a measurement for it")
         a = acc_by[(c["process"], c["temperature_c"])]
+        if len(pop["samples"]) < 2:
+            if a["returned"] == 0:
+                # the corner's request never returned a draw: nothing to grade, so no measurement.  Disclosed
+                # by name; its planned draws stay `missing` in the accounting and enter no count.
+                without_draws.append(label)
+                continue
+            raise ValueError(
+                f"{where}: fewer than two valid draws of {a['returned']} returned, so no "
+                f"confidence interval exists; refusing to emit a measurement for it")
         if (a["measured"], a["failed_release"], a["excluded_other"]) != (
                 len(pop["samples"]), pop["failed_release"], pop["excluded_other"]):
             raise ValueError(f"{where}: the record's draw accounting disagrees with its own samples")
@@ -193,6 +201,7 @@ def build(record: dict) -> dict:
                 "fleet_pdk_jobs": pdk.get("fleet_pdk_jobs"), "fleet_pdk_reporting": pdk.get("fleet_pdk_reporting"),
                 "fleet_matches_pin": pdk.get("fleet_matches_pin")},
         "draw_accounting": {"nominal": _accounting(acc["nominal"])},
+        "corners_without_draws": without_draws,
     }
     if control:
         prov["draw_accounting"]["control"] = _accounting(acc.get("control", []))

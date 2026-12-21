@@ -124,10 +124,17 @@ class SampleSet(unittest.TestCase):
         with self.assertRaises(ValueError):
             b.build(record(cs))
 
-    def test_a_corner_with_fewer_than_two_valid_draws_is_refused(self):
+    def test_a_corner_that_returned_draws_but_fewer_than_two_valid_is_refused(self):
         cs = [corner("tt", 27, [sample(0, 2.6), sample(1, None, valid=False, reason="no_transition")])]
         with self.assertRaises(ValueError):
             b.build(record(cs))
+
+    def test_a_corner_whose_request_returned_nothing_gets_no_measurement_and_is_named(self):
+        cs = [corner("tt", 27, [sample(0, 2.6), sample(1, 2.7)]), corner("ss", 27, [])]
+        doc = b.build(record(cs))
+        self.assertEqual([m["name"] for m in doc["measurements"]], ["vup_tt_27C"])
+        self.assertEqual(doc["provenance"]["corners_without_draws"], ["ss/27C"])
+        self.assertEqual(doc["provenance"]["draw_accounting"]["nominal"]["ss/27C"]["missing"], 10)
 
     def test_a_record_whose_accounting_disagrees_with_its_samples_is_refused(self):
         rec = record(Nominal().corners())
@@ -207,7 +214,8 @@ class CommittedEvidence(unittest.TestCase):
         ms = self.report["measurements"]
         self.assertEqual([m["name"] for m in ms],
                          [b.measurement_name(c["process"], c["temperature_c"]) for c in self.rec["corners"]])
-        self.assertEqual(len(ms), 15)
+        self.assertEqual(len(ms), 15 - len(self.doc["provenance"]["corners_without_draws"]))
+        self.assertEqual(self.doc["provenance"]["corners_without_draws"], [])
 
     def test_the_report_counts_every_returned_draw_of_each_corner(self):
         acc = {(a["process"], a["temperature_c"]): a for a in self.rec["draw_accounting"]["nominal"]}
