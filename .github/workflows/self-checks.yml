@@ -117,6 +117,9 @@ jobs:
       - name: Solver-sweep predecessor-to-successor comparison (verdict changes, deltas at the predecessor's resolution, unlike-for-like pairs refused)
         run: python3 -I sim/temp-core-startup-solver/test_compare_records.py
 
+      - name: Solver-sweep operator-ruling disposition record (a source that is not the record the ruling describes is refused; 450 grades, provenance and six verdicts carried unchanged; the ungraded corner never a pass; committed dispositions re-derive from their sources)
+        run: python3 -I sim/temp-core-startup-solver/test_record_ruling_disposition.py
+
       - name: Solver-sweep historical-DUT path (frozen snapshot round trip, one-comment-line deck difference, derived Netlist provenance line)
         run: python3 -I sim/temp-core-startup-solver/test_dut_snapshot.py
 
