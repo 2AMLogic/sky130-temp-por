@@ -3985,6 +3985,40 @@ class LostAttemptDisposition(RetryAfterInterruption):
                 pass
         self._assert_accepted_but_unreported_pilot_is_outstanding(fid)
 
+    def _assert_no_pending_job_on_pilot_record(self, gone):
+        """Review of acd3b2d4: a partial record names no pending job for a pilot whose current attempt has no outstanding fleet job."""
+        pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
+        rec = self._record_superseding("20261010-222529-41bde9f")
+        mine = [p for p in rec["points"] if p["tag"] == "control" and p["id"] in pilot]
+        self.assertEqual({p["outcome"] for p in mine}, {"NOT_COVERED"}, "no grade without a report")
+        self.assertNotIn(gone, [p["job_id"] for p in mine], "a finished or abandoned attempt is not the pending job")
+        self.assertEqual([p["job_id"] for p in mine], [None] * 3)
+        mapped = [r for r in rec["requalification"]["rows"] if r["tag"] == "control" and r["id"] in pilot]
+        self.assertEqual([r["successor_job_id"] for r in mapped], [None] * 3)
+        row = next(j for q in rec["requests"] if q["tag"] == "control" for j in (q.get("jobs") or []) if j.get("job") == "control__tt_-40c")
+        self.assertFalse(row.get("launch_pending"))
+        self.assertIsNone(row.get("job_id"))
+        return rec
+
+    def test_an_abandoned_submit_only_job_is_not_the_pending_job_of_a_partial_record(self):
+        """Review of acd3b2d4: ``adopt --abandon`` of the pilot's uploaded job cleared the ledger's id, but the record read it back from the receipt."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "reason": "never wanted"})
+        self.assertIsNone(rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"])
+        rec = self._assert_no_pending_job_on_pilot_record(fid)
+        self.assertIn(fid, json.dumps(rec["launch_ledger"]), "the abandoned id stays in the launch history")
+
+    def test_a_refused_retry_after_an_interrupted_job_is_not_a_pending_job_in_a_partial_record(self):
+        """Review of acd3b2d4: the Spot-interrupted attempt is collected; a capacity-refused retry must be reported and the old id not marked pending."""
+        gone = self._interrupted_pilot()
+        self.mode = "cap"
+        self._retry()
+        rec = self._assert_no_pending_job_on_pilot_record(gone)
+        self.assertIn("control__tt_-40c", [f["job"] for f in rec.get("submit_failures") or []], "the refused retry is reported")
+        self.assertIn(gone, json.dumps(rec["launch_ledger"]), "the interrupted id stays in the launch history")
+
     def test_a_poll_timeout_on_an_interrupted_job_within_grace_does_not_authorise_a_retry(self):
         """Review of 3ed8b400 (interrupted within grace): no ``batch_job_interrupted`` and no fleet status past the grace, so no completed interruption."""
         self._assert_poll_timeout_keeps_the_job_outstanding("interrupted")

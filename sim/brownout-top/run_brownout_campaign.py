@@ -2725,14 +2725,18 @@ def grade_cache_summary(run_id: str) -> dict | None:
 def _keep_accepted_job_id(row: dict, d: Path, standing: dict | None) -> None:
     """Carry an accepted job's id into its row while its report has not arrived (before the first attach, or after an attach that left no report).
 
-    The report names the job once it exists.  Without one, the ledger's current fleet job for this declared job (else the ``--submit-only``
-    receipt's) is the accepted job: the row keeps that id and ``launch_pending``, so the job is outstanding, not a failed submission.  The
+    The report names the job once it exists.  Without one, the ledger's outstanding fleet job for this declared job is the accepted job (an
+    abandoned or already collected one, e.g. Spot-interrupted, is history, never pending; only a job the ledger knows nothing of falls back to
+    the ``--submit-only`` receipt): the row keeps that id and ``launch_pending``, so the job is outstanding, not a failed submission.  The
     collection diagnostic and the uncovered grades are left as the walk gave them; a refused launch (no id anywhere) is unchanged.
     """
     if row.get("job_id"):
         return
-    fid = (standing or {}).get("fleet_job_id")
-    if not fid:
+    if standing is not None and (standing.get("n_launches") or standing.get("abandoned") or standing.get("n_refused")):
+        # the ledger is authoritative for this job's current attempt: only a launch it still records as outstanding is accepted-but-unreported.
+        # An abandoned or collected (e.g. Spot-interrupted) job is history, and a local receipt naming it must not revive it as pending.
+        fid = standing.get("fleet_job_id") if standing.get("pending") else None
+    else:
         rc = sim_common.launch_receipt(d)
         fid = rc["job_id"] if rc else None
     if fid:
