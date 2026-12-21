@@ -163,7 +163,16 @@ Unblocked by a named item above or by a ruling listed under "Blocked and waiting
   grading stay with the grid. With the parameter check on, both legs stop
   first at `XMASSIST`'s `nfet_05v0_nvt` (`pdits` negative at `ss` and `tt`,
   #560), so the check is no discriminator for this block. Item 7 stays
-  `unmet`.*
+  `unmet`.* The ramp harness now also measures release stability (#748): four
+  `optional` rows beside `t_release_v_ih` (first and last falling 0.2 x rail
+  crossing of RESETn, last rising 0.8 x rail crossing, and RESETn at 30 ms),
+  which `layout/temp_por_top/pex/release_stability.py` turns into one verdict
+  per leg (`sustained_release`, `reasserted`, `no_release`, `incomplete`),
+  so the next grid can tell a release that holds from the `diagnosis-454-2/`
+  release-then-re-assert trajectory instead of returning a crossing time for
+  both; the rows are checked on the archived cold control, the nominal pilot
+  and synthetic traces in
+  `layout/temp_por_top/pex/records/20261221-193604-4565da46/`.
 - **Full-block LVS.** Answered and delivered — klt draws and compares the
   native-Vt NMOS at the klt `0.9.2` pin (#97, closed), and the `temp_por_top`
   re-render (#453) matches 154/154 devices with no exclusion. What remains

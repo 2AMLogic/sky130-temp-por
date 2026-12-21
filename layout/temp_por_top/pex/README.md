@@ -45,7 +45,8 @@ relaxed; nothing here edits existing records.
 | `temp_por_top.pex.spice` | the raw `klt pex` extraction of `../temp_por_top.gds` (153 devices, 71 nets, 566 R + 210 C parasitic cards), verbatim |
 | `klt-pex.report.json` | the `klt pex` report -- **status `error`**: both schematic legs `pass`, both extracted legs `error` (`ngspice_fatal`, `analysis_started: false`), 3/3 delta rows `error` |
 | `pextb/` | the two `klt sim` testbench requests + netlists (the spec suite, below) |
-| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds |
+| `release_stability.py` | classifies every leg of a `klt pex` or `klt sim` ramp report as `sustained_release`, `reasserted`, `no_release`, `incomplete`, `released_unsettled` or `inconsistent` from the ramp request's rows (#748); `--selftest` runs synthetic reports, `--check` byte-compares a committed table |
+| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds; `records/20261221-193604-4565da46/` is the release-stability companion rows' own check (#748: archived cold control, nominal pilot, synthetic traces) |
 
 ### Correcting a record
 
@@ -81,6 +82,28 @@ physical 0 V start, `V(VDD) = min(vf, rate*t)` at rate 10000 V/s (the
   Rows: `t_release_v_ih`, `vdd_at_release`.
   [Per-rail requests, nominal pilot and rail checks](records/20261126-073411-84645d06/README.md)
   [45-corner fleet run with the per-rail thresholds, compared with the 2.64 V baseline](records/20261126-122246-6640c3df/README.md)
+  **Release-stability companion rows (#748).** The request also carries four
+  `optional` rows, so a value that does not exist is data and not a corner
+  error: `t_first_fall_v_il` and `t_last_fall_v_il` (first and last falling
+  V_IL = 0.2*vf crossing of RESETn), `t_last_rise_v_ih` (last rising V_IH
+  crossing) and `v_resetn_at_30ms` (`FIND v(resetn) AT=0.03`). The window-end
+  row is the completeness probe: ngspice reports `out of interval` for it when
+  the transient stops before 30 ms, so a truncated trace cannot read as a
+  sustained release. The first-crossing rows and the bench are unchanged, and
+  no threshold element is added. Per rail the literals are
+
+  | rail (V) | V_IH = 0.8 x rail (V) | V_IL = 0.2 x rail (V) |
+  |---:|---:|---:|
+  | 2.970 | 2.376 | 0.594 |
+  | 3.300 | 2.640 | 0.66 |
+  | 3.630 | 2.904 | 0.726 |
+
+  `release_stability.py` turns the rows into one verdict per leg
+  (`sustained_release`, `reasserted`, `no_release`, `incomplete`, plus
+  `released_unsettled` for a release that ends between the thresholds without
+  a V_IL fall); both legs are always reported. A re-assertion is reported on
+  an incomplete trace too, since it was observed.
+  [The rows on the archived cold control, the nominal pilot and synthetic traces](records/20261221-193604-4565da46/README.md)
 - `request-iq-por.json` / `tb-iq-por.spice` -- **Iq** (`sim/iq-top`), in the
   `por-iq` state (RESETn forced low by a 0 V `VRST`, disabling `temp_core`):
   trailing-window mean of i(BVDD) over [25, 30] ms, the same window
