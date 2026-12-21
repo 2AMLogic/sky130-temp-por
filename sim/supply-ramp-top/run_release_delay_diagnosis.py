@@ -1022,6 +1022,13 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
                   "netlist_sha256": env.get("netlist_sha256"), "backend": (env.get("backend") or {}).get("resolved")}
     rec["fleet"] = sim_common.fleet_job_fields(rep) if (env.get("backend") or {}).get("resolved") == "batch" else None
     rec["worker_observed"] = worker_evidence(rep) if rec["fleet"] is not None else None
+    if rec["fleet"] is not None:
+        # Older klt puts the SUBMITTER's local probe in environment.engine_build even when engine_host is "worker", so a fleet case's
+        # build identity is read only from the worker's own simulator report; with only a banner the major is kept and the digest is unknown.
+        wsim = ((((env.get("remote") or {}).get("worker_environment")) or {}).get("simulator")) or {}
+        rec["engine_observed"]["binary_sha256"] = wsim.get("binary_sha256")
+        rec["engine_observed"]["version_banner"] = wsim.get("version_banner")
+        rec["engine_observed"]["probe"] = wsim.get("version_probe")
     rec["runner_pdk"] = sim_common.runner_pdk(rep) if rec["fleet"] is not None else None  # None = not a fleet job
     rec["report_diagnostics"] = [{"severity": g.get("severity"), "code": g.get("code")} for g in rep.get("diagnostics") or []]
     c = (rep.get("corners") or [None])[0] or {}
@@ -1221,33 +1228,38 @@ def waveform_identity(wa, wb) -> dict:
     return out
 
 
+def _interp_at(ts, vs, t):
+    """Linear interpolation of one trace at ``t`` (``t`` lies within ``ts``'s span)."""
+    j = bisect.bisect_left(ts, t)
+    if j == 0:
+        return vs[0]
+    if j >= len(ts):
+        return vs[-1]
+    t0, t1 = ts[j - 1], ts[j]
+    if ts[j] == t:
+        return vs[j]
+    f = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+    return vs[j - 1] * (1 - f) + vs[j] * f
+
+
 def first_divergence(wa, wb, label_a: str, label_b: str, thr=DIV_V) -> dict:
-    """Earliest time any shared node differs by more than ``thr`` (the coarser run interpolated onto the finer grid)."""
-    coarse, fine = (wa, wb) if len(wa["time"]) <= len(wb["time"]) else (wb, wa)
-    tc, tf = coarse["time"], fine["time"]
-    fine_label = label_a if fine is wa else label_b
-    coarse_label = label_b if fine is wa else label_a
+    """Earliest time any shared node differs by more than ``thr``, compared on the UNION of both time grids within their common window
+    (each trace linearly interpolated at the other's samples), so a sample present in either trace can expose the first difference."""
+    ta, tb = wa["time"], wb["time"]
+    lo, hi = max(ta[0], tb[0]), min(ta[-1], tb[-1])
+    grid = sorted({t for t in (*ta, *tb) if lo <= t <= hi})
     best = None
     for k in sorted(k for k in wa if k != "time" and k in wb and k.lower().startswith("v(")):  # voltage channels only: the threshold and the report units are volts
-        if len(wa[k]) != len(wa["time"]) or len(wb[k]) != len(wb["time"]):
+        if len(wa[k]) != len(ta) or len(wb[k]) != len(tb):
             continue
-        for i, t in enumerate(tf):
-            if t > tc[-1]:
+        for t in grid:
+            if best is not None and t >= best["t_s"]:
                 break
-            j = bisect.bisect_left(tc, t)
-            if j == 0:
-                v = coarse[k][0]
-            elif j >= len(tc):
-                v = coarse[k][-1]
-            else:
-                t0, t1 = tc[j - 1], tc[j]
-                f = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
-                v = coarse[k][j - 1] * (1 - f) + coarse[k][j] * f
-            x = fine[k][i]
-            if abs(v - x) > thr and (best is None or t < best["t_s"]):
-                best = {"t_s": t, "node": k, label_a: v if coarse is wa else x, label_b: x if coarse is wa else v}
+            va, vb = _interp_at(ta, wa[k], t), _interp_at(tb, wb[k], t)
+            if abs(va - vb) > thr:
+                best = {"t_s": t, "node": k, label_a: va, label_b: vb}
                 break
-    return {"threshold_v": thr, "coarser_run": coarse_label, "finer_run": fine_label, "first": best}
+    return {"threshold_v": thr, "compared_on": "union of both time grids within their common window", "window_s": [lo, hi], "first": best}
 
 
 def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
@@ -1645,14 +1657,16 @@ def run_facts(cases: list[dict]) -> dict:
     fleet = [c for c in confirmed if (c.get("fleet") or {}).get("job_id")]  # a job id stays as evidence that a report returned
     jobs = sorted({c["fleet"]["job_id"] for c in fleet})
     pinned = [c["id"] for c in submitted if c.get("submitted_models_pdk_version")]
-    wos = [c["worker_observed"] for c in confirmed if c.get("worker_observed") is not None]
+    wos = [c["worker_observed"] for c in executed if c.get("worker_observed") is not None]  # executed cases only: a refused unit's stamp is no executed PDK
+    refused = [{"id": c["id"], "stamp": (c.get("worker_observed") or {}).get("pdk_stamp_text"), "codes": [g.get("code") for g in c.get("diagnostics") or []]}
+               for c in confirmed if not case_executed(c) and c.get("worker_observed") is not None]  # kept on the receipt, outside the executed aggregates
     stamps = sorted({w.get("pdk_stamp_text") or "not reported" for w in wos if w.get("pdk_stamp_scope") in (None, "executed")})
     image_stamps = sorted({w.get("pdk_stamp_text") or "not reported" for w in wos if w.get("pdk_stamp_scope") not in (None, "executed")})
     return {"declared": len(cases), "ran": len(ran), "submitted": len(submitted), "confirmed": [c["id"] for c in confirmed], "unconfirmed": unconfirmed, "not_run": not_run,
             "submission_unknown": unknown_sub,
             "executed": [c["id"] for c in executed], "no_corner": no_corner,
             "by_backend": {k: len(v) for k, v in sorted(by.items())},
-            "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps, "worker_image_stamps": image_stamps}
+            "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps, "worker_image_stamps": image_stamps, "refused_units": refused}
 
 
 def observed_backend(cases: list[dict]) -> str:
@@ -2031,13 +2045,13 @@ def render_md(rec):
             grid = f"time grids identical ({tg['n_samples'][0]} samples)"
         else:
             t0 = tg["time_grid_first_differs_at_s"]
-            grid = (f"time grids first differ at sample index {tg['time_grid_first_differs_at_index']}, t = {t0 * 1e6:.6f} us (VDD = {t0 * rec['point']['rate_v_per_s']:.3g} V); "
+            grid = (f"time grids first differ at sample index {tg['time_grid_first_differs_at_index']}, t = {t0 * 1e6:.6f} us (VDD = {min(t0 * rec['point']['rate_v_per_s'], rec['point']['supply_v']):.3g} V, ramp capped at the supply); "
                     f"samples {la} {tg['n_samples'][0]}, {lb} {tg['n_samples'][1]}")
         L += ["", f"## Where the two engines part ({la} vs {lb}; new pin; base variant)", "", f"- {grid}"]
         f = fd["first"]
         L.append(f"- first shared node diverging by more than {fd['threshold_v'] * 1e3:g} mV: "
-                 + (f"`{f['node']}` at t = {f['t_s'] * 1e6:.3f} us (VDD = {f['t_s'] * rec['point']['rate_v_per_s']:.3g} V; {la} {f[la]:.4g} V, {lb} {f[lb]:.4g} V)" if f else "none")
-                 + f" ({fd['coarser_run']} interpolated onto the {fd['finer_run']} grid)")
+                 + (f"`{f['node']}` at t = {f['t_s'] * 1e6:.3f} us (VDD = {min(f['t_s'] * rec['point']['rate_v_per_s'], rec['point']['supply_v']):.3g} V, ramp capped at the supply; {la} {f[la]:.4g} V, {lb} {f[lb]:.4g} V)" if f else "none")
+                 + f" (compared on the {fd['compared_on']}; each trace interpolated at the other's samples)")
         L += ["", f"| node (end of window) | {la} | {lb} |", "|---|---:|---:|"]
         L += [f"| `{k}` | {fmt(div['end_state'][k][la], '.6g')} | {fmt(div['end_state'][k][lb], '.6g')} |" for k in END_NODES if k in div["end_state"]]
     L += ["", "## Attribution", "", f"### **{rec['attribution']['verdict']}**", "", rec["attribution"]["basis"], "",
@@ -2206,7 +2220,7 @@ def cmd_record(args) -> int:
         "pdks_declared": d["pdks"],
         "pdk": {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "pinned_commit": pin["open_pdks_commit"], "matches_pin": pdk.matches_pin,
                 "roots_resolved_at_submit": (meta.get("identities") or {}).get("pdks"),
-                **sim_common.fleet_pdk_fields([executed_runner_pdk(c.get("runner_pdk")) for c in cases], pin)},
+                **sim_common.fleet_pdk_fields([executed_runner_pdk(c.get("runner_pdk")) for c in cases if case_executed(c)], pin)},
         "tools": {"platform": tv["platform"], "python": tv["python"], "klt_client": meta.get("klt_client"), "backend": observed_backend(cases),
                   "ngspice_host": tv["ngspice"], "engines": engines},
         "run_meta": meta, "variants": d["solver_variants"], "cases": cases, "comparison": cmp,

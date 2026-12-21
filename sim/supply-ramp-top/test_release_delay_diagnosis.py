@@ -1473,6 +1473,28 @@ class WaveformTest(unittest.TestCase):
         self.assertIsNone(rd.first_divergence(coarse, coarse, "ng46", "ng47")["first"])
 
 
+    def test_first_divergence_sees_an_excursion_sampled_only_by_the_other_trace(self):
+        ts = [i * 1e-6 for i in range(21)]
+        a = self.wave(ts, lambda t: 0.002 if abs(t - 10e-6) < 1e-9 else 0.0)
+        tb = sorted(ts + [10.5e-6])
+        b = self.wave(tb, lambda t: 0.0)
+        for x, y in ((a, b), (b, a)):
+            fd = rd.first_divergence(x, y, "ng46", "ng47")
+            self.assertIsNotNone(fd["first"])
+            self.assertAlmostEqual(fd["first"]["t_s"], 10e-6, places=12)
+
+    def test_a_rejected_unit_does_not_enter_the_executed_pdk_aggregates(self):
+        ok = {"id": "a", "report_loaded": True, "corner_read": True, "worker_observed": {"pdk_stamp_text": "open_pdks new", "pdk_stamp_scope": "executed"}, "diagnostics": []}
+        rej = {"id": "b", "report_loaded": True, "corner_read": False, "worker_observed": {"pdk_stamp_text": "open_pdks old", "pdk_stamp_scope": "executed"},
+               "diagnostics": [{"code": "pdk_stamp_mismatch"}]}
+        f = rd.run_facts([ok, rej])
+        self.assertEqual(f["worker_stamps"], ["open_pdks new"])
+        self.assertEqual(f["refused_units"], [{"id": "b", "stamp": "open_pdks old", "codes": ["pdk_stamp_mismatch"]}])
+
+    def test_a_fleet_case_never_takes_the_submitters_build_digest(self):
+        src = Path(rd.__file__).read_text()
+        self.assertIn('wsim.get("binary_sha256")', src)
+
     def test_a_truncated_waveform_is_never_identical_in_either_order(self):
         short = self.wave([0.0, 1e-6], lambda t: t)
         full = self.wave([0.0, 1e-6, 2e-6], lambda t: t)
