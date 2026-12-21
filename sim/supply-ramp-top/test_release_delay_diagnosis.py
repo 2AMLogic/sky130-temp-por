@@ -2121,6 +2121,33 @@ class UnmeasuredCellWordingTest(RenderTest):
         self.assertNotIn("no case of this engine ran", eng["ng46"]["provenance_limit"] or "")
         self.assertTrue({c["id"] for c in fleet} <= set(eng["ng46"]["cases_without_binary_sha256"]))
 
+    def test_an_unrequested_engine_that_ran_keeps_its_observed_build_under_the_major_that_ran(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        rec = self.record()
+        fleet = [c for c in rec["cases"] if "__new__ng47__" in c["id"]]
+        for c in fleet:
+            c["worker_observed"] = {"pdk_commit": rd.block(man)["pdks"]["new"]["open_pdks_commit"], "engine_version": "46", "version_banner": "ngspice-46 worker"}
+            c["engine_observed"] = {"version": "46", "binary_sha256": "a1" * 32, "version_banner": "ngspice-46 worker"}
+            c["identity_problems"] = ["engine version: observed '46', submitted ngspice-47"]
+        e = rd.engine_summary(man, rec["cases"], {})
+        self.assertIn("a1" * 32, e["ng46"]["provenance_limit"] or "")
+        self.assertEqual(e["ng46"]["distinct_builds_observed"] >= 1, True)
+        self.assertGreaterEqual(e["ng46"]["distinct_builds_observed"], 1)
+        self.assertEqual(sorted(x["id"] for x in e["ng47"]["observed_conflicts"]), sorted(c["id"] for c in fleet))
+        self.assertFalse({c["id"] for c in fleet} & set(e["ng47"]["observed_in"]))
+
+    def test_an_image_scoped_worker_stamp_is_provenance_not_the_executed_pdk(self):
+        pin = {"open_pdks_commit": "a" * 40}
+        rep = {"environment": {"remote": {"worker_environment": {"pdk": {"stamp_text": "open_pdks " + "b" * 40, "stamp_scope": "image"}}}}}
+        wo = rd.worker_evidence(rep)
+        self.assertIsNone(wo["pdk_commit"])
+        self.assertEqual(wo["pdk_image_commit"], "b" * 40)
+        self.assertEqual(wo["pdk_stamp_text"], "open_pdks " + "b" * 40)
+        self.assertEqual(rd.sim_common.fleet_pdk_fields([rd.executed_runner_pdk(rd.sim_common.runner_pdk(rep))], pin)["fleet_matches_pin"], "not-reported")
+        # the control: the same stamp with executed scope is graded against the pin
+        rep["environment"]["remote"]["worker_environment"]["pdk"]["stamp_scope"] = "executed"
+        self.assertEqual(rd.sim_common.fleet_pdk_fields([rd.executed_runner_pdk(rd.sim_common.runner_pdk(rep))], pin)["fleet_matches_pin"], "mismatch")
+
     def test_an_engine_with_no_executed_case_carries_no_build_provenance_limit(self):
         man = rd.sim_common.load_manifest(rd.MANIFEST)
         cases = [c for c in self.record()["cases"] if c["engine"] == "ng47"]

@@ -752,8 +752,11 @@ def worker_evidence(rep: dict) -> dict:
     remote = renv.get("remote") or {}
     cmpd = remote.get("models_lib_comparison")
     cmp_status = cmpd.get("status") if isinstance(cmpd, dict) else cmpd
+    commit = None if commit == "unknown" else commit
+    executed_scope = wp.get("stamp_scope") in (None, "executed")
+    # a stamp scoped to the worker image is provenance: it is kept (pdk_stamp_*, pdk_image_commit) but never read as the executed PDK
     return {"pdk_stamp_text": stamp, "pdk_stamp_scope": wp.get("stamp_scope"), "pdk_stamp_sha256": wp.get("stamp_sha256"),
-            "pdk_commit": None if commit == "unknown" else commit, "engine_version": m.group(1) if m else None,
+            "pdk_commit": commit if executed_scope else None, "pdk_image_commit": None if executed_scope else commit, "engine_version": m.group(1) if m else None,
             "version_banner": banner,
             # worker scope: environment.remote.runner_models_lib_sha256; client scope: the report's top-level models_lib_sha256
             "models_lib_sha256": remote.get("runner_models_lib_sha256"),
@@ -1159,8 +1162,9 @@ def identity_problems(case: dict, man: dict, meta: dict) -> list[str]:
         # The client-scoped fields (provenance.pdk, top-level models hash, client engine fields) describe the submitting host, not
         # the fleet machine that ran the case.  Grade the WORKER's own evidence instead; an unreported field is a mismatch.
         wo = case.get("worker_observed") or {}
-        want["pdk version"] = (wo.get("pdk_commit"), d["pdks"][case["pdk"]]["open_pdks_commit"])
-        if wo.get("pdk_stamp_scope") not in (None, "executed"):
+        image_scoped = wo.get("pdk_stamp_scope") not in (None, "executed")
+        want["pdk version"] = (None if image_scoped else wo.get("pdk_commit"), d["pdks"][case["pdk"]]["open_pdks_commit"])
+        if image_scoped:
             want["worker pdk stamp scope"] = (wo.get("pdk_stamp_scope"), "executed")
         want["worker pdk stamp"] = (wo.get("pdk_stamp_text"), wo.get("pdk_stamp_text"))
         # the worker's OWN model-library hash (client hash is client-scoped) and klt's comparison of the two: a mismatch or an
@@ -1575,10 +1579,19 @@ def short(x):
     return "-" if not x else f"`{x[:12]}`"
 
 
+def executed_runner_pdk(p):
+    """A runner_pdk() result as executed-PDK evidence: a stamp scoped to the worker image is dropped (it stays on the case as provenance)."""
+    if p is None or p.get("stamp_scope") in (None, "executed"):
+        return p
+    return {k: v for k, v in p.items() if k not in ("stamp_text", "stamp_sha256")}
+
+
 def pdk_shown(r) -> str:
     """The PDK a case ran on: the fleet worker's executed stamp for a fleet case, klt's resolved version otherwise."""
     w = r.get("worker_observed")
     if w is not None:
+        if w.get("pdk_stamp_scope") not in (None, "executed"):
+            return f"executed PDK not identified (worker {w.get('pdk_stamp_scope')} stamp: {w.get('pdk_stamp_text') or 'not reported'})"
         return f"worker: {w.get('pdk_stamp_text') or 'not reported'}"
     return str((r.get("pdk_observed") or {}).get("version"))
 
@@ -1632,12 +1645,14 @@ def run_facts(cases: list[dict]) -> dict:
     fleet = [c for c in confirmed if (c.get("fleet") or {}).get("job_id")]  # a job id stays as evidence that a report returned
     jobs = sorted({c["fleet"]["job_id"] for c in fleet})
     pinned = [c["id"] for c in submitted if c.get("submitted_models_pdk_version")]
-    stamps = sorted({(c.get("worker_observed") or {}).get("pdk_stamp_text") or "not reported" for c in confirmed if c.get("worker_observed") is not None})
+    wos = [c["worker_observed"] for c in confirmed if c.get("worker_observed") is not None]
+    stamps = sorted({w.get("pdk_stamp_text") or "not reported" for w in wos if w.get("pdk_stamp_scope") in (None, "executed")})
+    image_stamps = sorted({w.get("pdk_stamp_text") or "not reported" for w in wos if w.get("pdk_stamp_scope") not in (None, "executed")})
     return {"declared": len(cases), "ran": len(ran), "submitted": len(submitted), "confirmed": [c["id"] for c in confirmed], "unconfirmed": unconfirmed, "not_run": not_run,
             "submission_unknown": unknown_sub,
             "executed": [c["id"] for c in executed], "no_corner": no_corner,
             "by_backend": {k: len(v) for k, v in sorted(by.items())},
-            "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps}
+            "jobs": jobs, "n_fleet": len(by.get("batch", [])), "pinned_requests": pinned, "worker_stamps": stamps, "worker_image_stamps": image_stamps}
 
 
 def observed_backend(cases: list[dict]) -> str:
@@ -1789,7 +1804,8 @@ def pdk_line(rec) -> str:
     resolved = sorted((rec.get("run_meta", {}).get("identities") or {}).get("pdks") or {})
     return (f"- **PDK**: two pins declared: {pins}; sim/pdk.json resolves to `{rec['pdk']['installed_commit']}` (matches pin: {rec['pdk']['matches_pin']}). "
             f"Of the {f['submitted']} submitted request(s), {len(f['pinned_requests'])} pin `models.pdk_version` and {len(resolved)} PDK root(s) were resolved at submit"
-            + ("" if not f["n_fleet"] else f"; the {f['n_fleet']} fleet case(s) are graded on the worker's executed PDK stamp ({'; '.join(f'`{x}`' for x in f['worker_stamps'])}), not on a client-resolved pin")
+            + ("" if not f["n_fleet"] else f"; the {f['n_fleet']} fleet case(s) are graded on the worker's executed PDK stamp ({'; '.join(f'`{x}`' for x in f['worker_stamps']) or 'none reported'}), not on a client-resolved pin"
+                                          + (f"; worker-image stamp(s) {'; '.join(f'`{x}`' for x in f['worker_image_stamps'])} are provenance only and identify no executed PDK" if f["worker_image_stamps"] else ""))
             + "; the model-library hash is scoped per case (client = klt's observation on the submitting host, worker = `environment.remote.runner_models_lib_sha256`)")
 
 
@@ -2060,7 +2076,7 @@ def engine_summary(man: dict, cases: list[dict], meta: dict, cmp: dict | None = 
                      and (c["engine"] == name or observed_identity(c)[1] == major)]
         here = [c for c in cases if ran_here(c)]
         sound = [c for c in here if c.get("engine_observed") and c["engine"] == name and not identity_flagged(c, "engine version")]
-        seen = [c["engine_observed"] for c in sound]
+        seen = [c["engine_observed"] for c in here if c.get("engine_observed")]  # builds by the major that RAN, whatever was requested
         # a build identity can be incomplete (a case whose hash was not observed): sort with None first, never compare None to str
         builds = sorted({(s.get("binary_sha256"), s.get("version_banner") or "") for s in seen}, key=lambda b: (b[0] is not None, b[0] or "", b[1]))
         incomplete = [c["id"] for c in here if not (c.get("engine_observed") or {}).get("binary_sha256")]
@@ -2079,8 +2095,11 @@ def engine_summary(man: dict, cases: list[dict], meta: dict, cmp: dict | None = 
                        f"{'equals' if build_ok else 'is not shown to equal'} the archived {archived or 'digest (none declared)'}; "
                        f"reproduction of the predecessor at the declared precision is {'verified' if repro_ok else 'NOT verified'} by this run's cells.")
         if here and not sound:
-            lim = (f"{len(here)} case(s) observed ngspice {major} but the executable is not identified ({'no binary hash' if incomplete else 'the request named another engine'}), "
-                   f"so this record states nothing about the build" + (f"; the ngspice-{major} build, where one was used, is the one recorded in `{LOCAL_RECORD}`" if lim else ""))
+            seen_hashes = sorted({b[0] for b in builds if b[0]})
+            lim = (f"{len(here)} case(s) observed ngspice {major} but requested another engine, so they are excluded from the requested comparison; "
+                   + (f"the worker executable they report is binary hash {', '.join(seen_hashes)}" if seen_hashes else "no binary hash was reported for them")
+                   + (f" ({len(incomplete)} without one)" if seen_hashes and incomplete else "")
+                   + f"; this record states nothing about whether that build is the one recorded in `{LOCAL_RECORD}`")
         elif not here:
             lim = (f"no case of this engine ran in this record, so it states nothing about a build; the ngspice-{major} build, where one was used, "
                    f"is the one recorded in `{LOCAL_RECORD}`") if lim else None
@@ -2187,7 +2206,7 @@ def cmd_record(args) -> int:
         "pdks_declared": d["pdks"],
         "pdk": {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "pinned_commit": pin["open_pdks_commit"], "matches_pin": pdk.matches_pin,
                 "roots_resolved_at_submit": (meta.get("identities") or {}).get("pdks"),
-                **sim_common.fleet_pdk_fields([c.get("runner_pdk") for c in cases], pin)},
+                **sim_common.fleet_pdk_fields([executed_runner_pdk(c.get("runner_pdk")) for c in cases], pin)},
         "tools": {"platform": tv["platform"], "python": tv["python"], "klt_client": meta.get("klt_client"), "backend": observed_backend(cases),
                   "ngspice_host": tv["ngspice"], "engines": engines},
         "run_meta": meta, "variants": d["solver_variants"], "cases": cases, "comparison": cmp,
