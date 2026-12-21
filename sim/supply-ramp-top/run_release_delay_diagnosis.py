@@ -970,6 +970,22 @@ def endpoint_basis_override(res: dict, w: dict, pt: dict) -> None:
     from the trace without its last point; what only the interpolated endpoint adds is kept for audit under ``stop_endpoint`` and
     listed as uncertain.  An earlier confirmed release or violation is in the real samples, so it is preserved by construction."""
     if len(w.get("time") or []) < 4:
+        # Fewer than three real samples cannot be graded at all (the checker needs three), so every failure code, physicality violation and
+        # RESETn count here rests on the interpolated endpoint.  Withhold them; the synthetic grade is kept for audit only.
+        synth_codes, synth_phys = list(res.get("fail_codes") or []), (res.get("physical") or {}).get("ok")
+        res["stop_endpoint"] = {
+            "basis": "fewer than 3 real samples before the interpolated stop endpoint: nothing is graded from the interpolation",
+            "synthetic_fail_codes": synth_codes, "synthetic_physical_ok": synth_phys, "uncertain_fail_codes": sorted(synth_codes),
+            "masked_fail_codes": [], "uncertain_physicality": True, "ungradeable": True, "synthetic_ramp_ok": res.get("ramp_ok"),
+            "synthetic_violations_after_t0": (res.get("physical") or {}).get("violations_after_t0"),
+            "synthetic_resetn": {k: (res.get("resetn") or {}).get(k) for k in ("n_release", "n_reassert", "n_mid_up", "n_mid_down", "t_release_s")},
+            "counts_basis": "none: too few real samples; a crossing or violation that exists only through the interpolated stop endpoint is not counted",
+        }
+        res["fail_codes"], res["transition_fail_codes"] = [], []
+        res["physical"] = dict(res.get("physical") or {}, ok=True, violations_after_t0={}, violations_at_t0={})
+        if "resetn" in res:
+            res["resetn"] = dict(res["resetn"], n_release=0, n_reassert=0, n_mid_up=0, n_mid_down=0, t_release_s=None)
+        res["verdict"] = res["transition_verdict"] = "UNRESOLVED"
         return
     real = rc.analyze({k: v[:-1] for k, v in w.items()}, pt["supply_v"], pt["rate_v_per_s"])
     if "transition_fail_codes" not in real:
@@ -1176,6 +1192,16 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         res["ramp_ok_checker"] = res["ramp_ok"]
         res["ramp_slope_evidenced"] = ramp_slope_evidenced(w_real, pt["supply_v"], pt["rate_v_per_s"])
         res["ramp_ok"] = bool(res["ramp_ok"]) and res["ramp_slope_evidenced"]
+    if "resetn" in res and "levels_v" in res:
+        # The checker's delay uses the FIRST RESETn midpoint rise, which a runt pulse can supply while the confirmed (Schmitt) release is a
+        # later, separate pulse.  Record whether the midpoint belongs to the confirmed release: the last midpoint rise at or before it.
+        t_conf = res["resetn"].get("t_release_s")
+        if t_conf is None or not res["resetn"].get("n_release"):
+            res["resetn"]["mid_belongs_to_release"] = None  # no confirmed release: nothing for a midpoint to belong to
+        else:
+            ups = [x for x in rc.crossings(w_real["time"], w_real["v(resetn)"], res["levels_v"]["V_MID"], "rise") if x <= t_conf]
+            first_up = res["resetn"].get("t_release_mid_s")
+            res["resetn"]["mid_belongs_to_release"] = bool(ups) and first_up is not None and first_up == ups[-1]
     rec["check"], rec["outcome"] = res, res["verdict"]
     rec["checker_outcome"] = res["verdict"]  # the checker's own verdict, kept for audit; the published outcome below is derived from the evidence
     rec["n_nodes"] = len(w) - 1
@@ -1191,7 +1217,10 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
     if "resetn" in res:
         res["stored_trace"] = rc.stored_trace_summary(rc.compress(w), pt["supply_v"], res)
         rec["end_state"] = {k: w[k][-1] for k in END_NODES if k in w}
-        rec["_wave"] = w
+        # Compare observed samples only: the last point of a stop-gap trace is interpolated from the first post-stop sample, so a difference
+        # confined to it is not an observed waveform difference (the stored trace and the grade keep the endpoint, flagged in stop_endpoint).
+        rec["_wave"] = w_real
+        rec["wave_compared_without_interpolated_endpoint"] = stop_gap is not None
         if res["release_delay_s"] is None:
             none = "no RESETn release in the window"
             rec["outcome"] = f"{res['verdict']} ({', '.join(res.get('transition_fail_codes') or [none])})"
@@ -1422,6 +1451,7 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
             c = by.get(case_id("reproduce", pdk, eng, "base"))
             x = delay(c)
             rel_ok = released(c)
+            mid_ok = (((c or {}).get("check") or {}).get("resetn") or {}).get("mid_belongs_to_release")  # None = not evaluated (archived record) or no release
             prob = (c or {}).get("identity_problems") or []
             if prob:
                 x = None  # an unverified identity cannot reproduce or contradict either record
@@ -1435,7 +1465,11 @@ def compare(man: dict, cases: list[dict], pred: dict, succ: dict) -> dict:
                                    "rel_vs_predecessor": rel(x, pred["release_delay_s"]), "rel_vs_successor": rel(x, succ["release_delay_s"]),
                                    "released": rel_ok,
                                    "release_unknown_reason": None if rel_ok else (c or {}).get("release_window_unknown"),
-                                   "matches_predecessor": within(x if rel_ok else None, pred["release_delay_s"], tol), "matches_successor": within(x if rel_ok else None, succ["release_delay_s"], tol)}
+                                   # the raw numerical matches are kept; a match supports attribution only when the midpoint belongs to the confirmed release
+                                   "release_midpoint_confirmed": mid_ok,
+                                   "raw_matches_predecessor": within(x if rel_ok else None, pred["release_delay_s"], tol), "raw_matches_successor": within(x if rel_ok else None, succ["release_delay_s"], tol),
+                                   "matches_predecessor": mid_ok is not False and within(x if rel_ok else None, pred["release_delay_s"], tol),
+                                   "matches_successor": mid_ok is not False and within(x if rel_ok else None, succ["release_delay_s"], tol)}
     out["reproduce"] = rep
     out["pdk_effect"] = {}
     for eng in d["engines"]:
@@ -1589,6 +1623,10 @@ def attribute(man: dict, cmp: dict) -> tuple[str, str]:
     if unk:
         return "unresolved", ("release status unknown for " + "; ".join(f"{k} ({v})" for k, v in unk.items())
                               + ": whether RESETn released in the under-sampled interval is not established, so these cells neither reproduce nor rule out either record")
+    stray = {k: r["case"] for k, r in rep.items() if r.get("release_midpoint_confirmed") is False}
+    if stray:  # the raw delays and numerical matches stay in the record; they just cannot carry a causal attribution
+        return "unresolved", ("the RESETn midpoint behind release_delay_s does not belong to the confirmed release for " + ", ".join(f"{k} ({v})" for k, v in stray.items())
+                              + " (an earlier runt pulse crossed the midpoint and returned low; the release was a later pulse), so these delays neither reproduce nor rule out either record")
     mixed = [e for e, r in cmp["pdk_effect"].items() if r.get("same_build") is not True]
     if mixed:  # a pin-vs-pin ratio only isolates the pin when one executable ran both; a confirmed change needs two different observed hashes
         def hs(e):

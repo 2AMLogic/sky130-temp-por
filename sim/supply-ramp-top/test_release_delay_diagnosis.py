@@ -2322,6 +2322,57 @@ class PublishedOutcomeTest(unittest.TestCase):
         self.assertTrue(rd.phys_partial(rec))
         self.assertIsNone(rd.solver_physical(rec["check"], rec))
 
+    def sparse_stop_case(self, ctat_after, vdd_after=3.3):
+        """Two real samples (0 and 3 us) then one sample 100 us past the stop: the interpolated endpoint is a third point."""
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        tstop = rd.requested_window(man)[1]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [], hold=15.0e-3)
+        w = {k: [v[0], v[1]] for k, v in w.items()}
+        w["time"] = [0.0, 3e-6]
+        for k in w:
+            if k != "time":
+                w[k][0] = w[k][1] = 0.0
+        w["time"].append(tstop + 100e-6)
+        for k in w:
+            if k != "time":
+                w[k].append(w[k][-1])
+        w["v(ctat)"][-1] = ctat_after
+        w["v(vdd)"][-1] = vdd_after
+        rec, _ = self.case_for(w)
+        return rec
+
+    def test_too_few_real_samples_leave_the_interpolated_endpoint_ungraded(self):
+        a, b = self.sparse_stop_case(0.5), self.sparse_stop_case(4.3)
+        for rec in (a, b):
+            self.assertTrue(rec["check"]["stop_endpoint"].get("ungradeable"))
+            self.assertEqual(rec["check"]["fail_codes"], [])
+            self.assertEqual(rec["check"]["resetn"]["n_release"], 0)
+            self.assertNotIn("nonphysical", rec["outcome"].lower())
+            self.assertIsNone(rd.solver_physical(rec["check"], rec))
+        self.assertEqual(a["outcome"], b["outcome"])  # a post-stop-only change cannot move the published outcome
+
+    def test_a_difference_confined_to_the_interpolated_endpoint_is_not_a_waveform_difference(self):
+        a, b = self.sparse_stop_case(0.5, vdd_after=3.3), self.sparse_stop_case(0.5, vdd_after=3.0)
+        self.assertTrue(a["wave_compared_without_interpolated_endpoint"])
+        self.assertTrue(rd.waveform_identity(a["_wave"], b["_wave"])["identical"])
+
+    def test_a_midpoint_from_a_runt_pulse_does_not_belong_to_a_later_release(self):
+        man = rd.sim_common.load_manifest(rd.MANIFEST)
+        pt = rd.block(man)["point"]
+        w = rd.rc._synth(pt["supply_v"], pt["rate_v_per_s"], [(1e-3, None)], hold=15.0e-3)
+        rec, _ = self.case_for(w)
+        self.assertTrue(rec["check"]["resetn"]["mid_belongs_to_release"])
+        t = w["time"]
+        i = next(i for i, x in enumerate(t) if x > 0.5e-3)
+        j = next(i2 for i2, x in enumerate(t) if x > 0.6e-3)
+        w2 = {k: list(v) for k, v in w.items()}
+        for k in range(i, j):  # an early pulse above the midpoint (1.65 V) that returns low, ahead of the real release
+            w2["v(resetn)"][k] = 1.98
+        rec2, _ = self.case_for(w2)
+        self.assertEqual(rec2["check"]["resetn"]["n_release"], 1)
+        self.assertFalse(rec2["check"]["resetn"]["mid_belongs_to_release"])
+
     def clipped_after_release(self, resetn_last, resetn_after, ctat_last=None, ctat_after=None, vdd_after=None):
         """RESETn released early (real samples); only the last real sample and the one after the stop differ between a pair."""
         man = rd.sim_common.load_manifest(rd.MANIFEST)
