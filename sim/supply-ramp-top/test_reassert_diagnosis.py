@@ -84,6 +84,7 @@ class SelectionTest(unittest.TestCase):
 
 HISTORICAL_RECORD = "20261010-115058-392ad30-reassert-diagnosis"  # live-build: no archived_netlist
 FROZEN_RECORD = "20261220-041658-80b9dc0d-reassert-diagnosis"  # frozen decks: cites its source campaign's snapshot
+UNGRADED_RECORD = "20261220-133952-d81c4953-reassert-diagnosis"  # 13 cases, 2 never graded (waveform over waveform_max_bytes)
 
 
 class ProvenanceHeaderTest(unittest.TestCase):
@@ -241,6 +242,32 @@ def snapshot_deck(rate: float) -> str:
             "XMN1 PDN IBIAS VSS VSS sky130_fd_pr__nfet_g5v0d10v5 L=25 W=0.5 nf=1\n")
 
 
+def klt_report(waveform=None, diagnostics=()):
+    """A passing klt report for one case: its corner's diagnostics, and ``waveform`` when one was retrieved."""
+    corner = {"diagnostics": list(diagnostics), "artifacts": {"waveform": str(waveform)} if waveform else {}}
+    return {"status": "pass", "environment": {"remote": {"job_id": "klt-sim-000000000000"}}, "corners": [corner]}
+
+
+def absent_bullets(md):
+    """The bullet lines of a rendered record's "Absent coverage" section."""
+    body = md.split("## Absent coverage (stated, not hidden)\n", 1)[1].split("\n## ", 1)[0]
+    return [line for line in body.splitlines() if line.startswith("- ")]
+
+
+TOO_LARGE = {"severity": "warning", "code": "waveform_too_large",
+             "message": "waveform.raw is 3542204633 bytes, over options.waveform_max_bytes (1073741824); skipped the waveform.raw.json conversion"}
+GRADED = {"verdict": "UNRESOLVED", "physical": {"ok": True}, "resolution_ok": True, "ramp_ok": True,
+          "resetn": {"n_reassert": 0, "n_release": 1, "n_runt": 0, "t_release_s": 3.0e-3}}
+
+
+def loaded(cid, role, point, *, check=GRADED, outcome="UNRESOLVED", diagnostics=None):
+    """A case in the shape ``load_case`` returns (``diagnostics`` only when a report came back)."""
+    c = {"id": cid, "role": role, "point": point, "rate": 5e3, "variant": "base", "check": check, "outcome": outcome}
+    if diagnostics is not None:
+        c["diagnostics"] = diagnostics
+    return c
+
+
 class RecordFrozenDeckTest(unittest.TestCase):
     """``record`` assembles each prepared case's frozen deck once (#727).
 
@@ -273,10 +300,11 @@ class RecordFrozenDeckTest(unittest.TestCase):
     def _frozen_base(self, c):
         return rd.frozen_base(self.src, c["rate"], self.man["reassert_diagnosis"]["points"][c["point"]]["rate_v_per_s"])
 
-    def _run(self, base_of, *, run_id="run1", legacy=False, crlf=(), request_of=None):
+    def _run(self, base_of, *, run_id="run1", legacy=False, crlf=(), request_of=None, report_of=None):
         """A saved frozen-snapshot run with both cases prepared on disk from ``base_of(case)``;
         ``legacy`` is a run saved before input digests, ``crlf`` the cases written with CRLF
-        line endings and ``request_of`` a replacement for a case's prepared request."""
+        line endings, ``request_of`` a replacement for a case's prepared request and ``report_of``
+        the klt report filed for a case (``None``: the fleet never reported)."""
         run_dir = self.root / "build" / run_id
         cases = [self.exact, self.adjacent]
         saved = {"run_id": run_id, "git": {"sha": "abc1234"}, "klt_client": "klt 0.9.2", "source_record": self.src,
@@ -298,6 +326,9 @@ class RecordFrozenDeckTest(unittest.TestCase):
                 d.mkdir(parents=True)
                 (d / "netlist.spice").write_bytes(deck.encode())
                 (d / "request.json").write_text(json.dumps(req))
+                report = report_of(c) if report_of else None
+                if report is not None:
+                    (d / "report.json").write_text(json.dumps(report))
                 if not legacy:
                     saved["case_inputs"][c["id"]] = {
                         "deck_sha256": rd.hashlib.sha256(deck.encode()).hexdigest(),
@@ -408,6 +439,29 @@ class RecordFrozenDeckTest(unittest.TestCase):
             self.assertIsNone(rd.prepared_mismatch(d, None, req))  # the request-only check
             (d / "request.json").write_text(json.dumps(req))
             self.assertEqual(rd.prepared_mismatch(d, deck, req), why)  # the retry path's pair check
+
+    def test_ungraded_cases_are_disclosed_in_the_records_own_absent_coverage(self):
+        """The shape of #723: the fleet passed, but the waveform was too large to retrieve, so the case has no grade."""
+        run_dir = self._run(self._frozen_base, report_of=lambda c: klt_report(diagnostics=[TOO_LARGE]))
+        rec = self._record(run_dir)
+        static = self.man["reassert_diagnosis"]["absent_coverage"]
+        self.assertEqual([c["check"] for c in rec["cases"]], [None, None])
+        self.assertEqual([c["klt_status"] for c in rec["cases"]], ["pass", "pass"])
+        self.assertEqual(rec["absent_coverage"][:-1], static)
+        entry, = rec["absent_coverage"][len(static):]
+        self.assertIn("2 of the 2 case(s) this run declared for it could not be graded", entry)
+        for c in (self.exact, self.adjacent):
+            self.assertIn(f"`{c['id']}` ({c['role']}) -- ERROR (no waveform retrieved); `waveform_too_large`", entry)
+        md = self._records()[1].read_text()
+        self.assertEqual(absent_bullets(md), [f"- {a}" for a in rec["absent_coverage"]])
+
+    def test_a_fully_graded_matrix_keeps_the_manifests_absent_coverage(self):
+        wave = rd.HERE / "selftest" / "single_release.wave.json"
+        run_dir = self._run(self._frozen_base, report_of=lambda c: klt_report(wave))
+        rec = self._record(run_dir)
+        self.assertTrue(all(c["check"] and "resetn" in c["check"] for c in rec["cases"]))
+        self.assertEqual(rec["absent_coverage"], self.man["reassert_diagnosis"]["absent_coverage"])
+        self.assertNotIn("could not be graded", self._records()[1].read_text())
 
 
 TB_HEAD = "* tb\n** sch_path: tb\nBVDD VDD 0 V = min(v(VSETN), rate*time)\n"
@@ -590,6 +644,87 @@ class VerdictTest(unittest.TestCase):
     def test_unresolved_grid_never_counts_as_physical(self):
         runs = [run("b", "exact", physical=False, n_re=1), run("t7", "solver", resolved=False), run("rt", "solver", resolved=False)]
         self.assertEqual(rd.verdict_for_point(runs)[0], "unresolved")
+
+
+class UngradedCoverageTest(unittest.TestCase):
+    """A record names, in its own "Absent coverage", the cases its verdicts could not see (#739).
+
+    ``verdict_for_point`` grades a point over its usable runs only, so a case whose waveform was
+    never graded drops out of "no physical+resolved run in the matrix re-asserts" without a trace
+    in the verdict text.
+    """
+
+    def test_a_point_with_ungraded_cases_gets_one_entry_naming_ids_roles_and_diagnostic(self):
+        cases = [loaded("A__base__r5000", "exact", "A"),
+                 loaded("A__rt__r5000", "solver", "A", check=None, outcome="ERROR (no waveform retrieved)", diagnostics=[TOO_LARGE]),
+                 loaded("A__t7__r10000", "adjacent-rate", "A", check=None, outcome="ERROR (no waveform retrieved)", diagnostics=[TOO_LARGE]),
+                 loaded("B__base__r5000", "exact", "B")]
+        entry, = rd.ungraded_coverage(cases)
+        self.assertIn("Point `A`", entry)
+        self.assertIn("2 of the 3 case(s)", entry)
+        self.assertIn("does not rest on them", entry)
+        self.assertIn("`A__rt__r5000` (solver) -- ERROR (no waveform retrieved); `waveform_too_large`: waveform.raw is 3542204633 bytes", entry)
+        self.assertIn("`A__t7__r10000` (adjacent-rate) -- ERROR (no waveform retrieved); `waveform_too_large`", entry)
+        self.assertNotIn("A__base__r5000", entry)  # a graded case is not named as missing
+        self.assertNotIn("B__", entry)             # nor a point whose every case was graded
+
+    def test_each_point_gets_its_own_entry_in_matrix_order(self):
+        cases = [loaded("B__x", "solver", "B", check=None, outcome="NOT SUBMITTED / no report"),
+                 loaded("A__y", "exact", "A"),
+                 loaded("A__z", "solver", "A", check=None, outcome="NOT SUBMITTED / no report"),
+                 loaded("C__w", "exact", "C")]
+        first, second = rd.ungraded_coverage(cases)
+        self.assertEqual([e.partition(":")[0] for e in (first, second)], ["Point `B`", "Point `A`"])
+        self.assertIn("1 of the 1 case(s)", first)
+        self.assertIn("1 of the 2 case(s)", second)
+        self.assertIn("`B__x` (solver) -- NOT SUBMITTED / no report", first)
+        self.assertIn("`A__z` (solver) -- NOT SUBMITTED / no report", second)
+        self.assertNotIn("A__y", second)
+        self.assertNotIn("C__", first + second)
+
+    def test_the_reason_is_the_graders_then_the_fleets_then_the_recorded_outcome(self):
+        rejected = {"verdict": "ERROR", "fail_codes": [], "detail": "time axis not strictly increasing"}
+        cases = [loaded("g", "solver", "A", check=rejected, outcome="ERROR", diagnostics=[TOO_LARGE]),
+                 loaded("k", "exact", "A", check=None, outcome="ERROR (no waveform retrieved)", diagnostics=[TOO_LARGE]),
+                 loaded("n", "adjacent-rate", "A", check=None, outcome=None, diagnostics=[]),
+                 loaded("m", "exact", "A", check=None, outcome='NO JSON (klt failed before a report existed):\n{\n  "error": "x"\n}\n')]
+        entry, = rd.ungraded_coverage(cases)
+        self.assertIn("`g` (solver) -- ungradable waveform: time axis not strictly increasing; `waveform_too_large`: waveform.raw is", entry)
+        self.assertIn("`k` (exact) -- ERROR (no waveform retrieved); `waveform_too_large`: waveform.raw is 3542204633 bytes", entry)
+        self.assertIn("`n` (adjacent-rate) -- no grade and no diagnostic recorded", entry)
+        self.assertNotIn("\n", entry)  # one Markdown bullet, whatever klt's stderr held
+        self.assertIn('`m` (exact) -- NO JSON (klt failed before a report existed): { "error": "x" }', entry)
+
+    def test_an_informational_diagnostic_does_not_replace_the_outcome(self):
+        info = {"severity": "info", "code": "dc_homotopy_recovery", "message": "DC operating point recovered via dynamic gmin stepping"}
+        case = loaded("k", "exact", "A", check=None, outcome="ERROR (no waveform retrieved)", diagnostics=[info])
+        entry, = rd.ungraded_coverage([case])
+        self.assertIn("`k` (exact) -- ERROR (no waveform retrieved); `dc_homotopy_recovery`: DC operating point recovered", entry)
+
+    def test_a_graded_failure_is_not_absent_coverage_and_an_all_graded_matrix_adds_no_entry(self):
+        fails = {**GRADED, "verdict": "FAIL", "resetn": {**GRADED["resetn"], "n_reassert": 1}}
+        cases = [loaded("A__base__r5000", "exact", "A", check=fails, outcome="FAIL"),
+                 loaded("A__t7__r5000", "solver", "A"),
+                 loaded("B__base__r5000", "exact", "B")]
+        self.assertEqual(rd.ungraded_coverage(cases), [])
+
+
+class AbsentCoverageRenderTest(unittest.TestCase):
+    """The Markdown lists the ``absent_coverage`` a record stored and synthesises nothing.
+
+    Records are append-only, so the disclosure starts with the next record: a committed record
+    whose matrix holds ungraded cases renders the four manifest entries it stored, as committed.
+    """
+
+    def test_a_committed_record_with_ungraded_cases_renders_what_it_stored(self):
+        rec = json.loads((rd.HERE / "records" / f"{UNGRADED_RECORD}.json").read_text())
+        lost = [c["id"] for c in rec["cases"] if not rd.classify(c.get("check")).get("usable")]
+        self.assertEqual(len(lost), 2)
+        committed = (rd.HERE / "records" / f"{UNGRADED_RECORD}.md").read_text()
+        md = rd.render_md(rec)
+        self.assertEqual(absent_bullets(md), [f"- {a}" for a in rec["absent_coverage"]])
+        self.assertEqual(absent_bullets(md), absent_bullets(committed))
+        self.assertNotIn(lost[0], md.split("## Absent coverage (stated, not hidden)")[1])
 
 
 class FleetNgspiceTest(unittest.TestCase):
