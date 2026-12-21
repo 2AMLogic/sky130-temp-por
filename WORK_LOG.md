@@ -12,6 +12,11 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-21
 
+- **PR #750**: docs: refresh the roadmap to 2026-12-21
+- **PR #745**: test(sim): pin the supply-ramp re-qualification evidence chain
+- **Issue #189** (closed): Re-qualify cited sky130 evidence under open_pdks f6eeac7 (split from #188)
+- **Issue #688** (closed): temp-core-startup-solver: record the accepted EN-delayed trtol7 evidence gap in both chains
+- **Issue #677** (closed): Re-qualify supply-ramp campaigns under open_pdks f6eeac7
 - **PR #743**: feat(sim): grade the two oversized-waveform re-assertion diagnosis cases and reuse the eleven published grades
 - **PR #722**: feat(sim): diagnose the supply-ramp release-delay excursion across PDK pins and ngspice majors
 - **PR #744**: docs(sim): append the ruling's disposition to both solver chains
