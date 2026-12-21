@@ -3926,6 +3926,60 @@ class LostAttemptDisposition(RetryAfterInterruption):
         new = next(p for p in (here / "records").glob("*.json") if p not in before)
         return json.loads(new.read_text())
 
+    def _abandon_through_adopt(self, fid):
+        """``adopt --abandon`` of the pilot's uploaded job through the real command (its uploaded inputs staged under the fleet job's own id)."""
+        inputs, staged = self._staged_now()
+        (inputs / staged).rename(inputs / fid)
+        idx = json.loads((inputs / "index.json").read_text())
+        (inputs / "index.json").write_text(json.dumps({fid: {**idx[staged], "uploaded_at": "2020-01-01T00:00:00Z"}}))
+        self._adopt(inputs, "--abandon", fid)
+        self.assertEqual(self.last_rc, 0)
+        s = rb.ledger_jobs("r1")[self.KEY]
+        self.assertIn(fid, s["abandoned"])
+        self.assertIsNone(s["fleet_job_id"])
+
+    def _assert_abandoned_poll_timed_out_job_is_history(self, state):
+        """Review of 166d6887: the polling diagnostic's id must not outrank the ledger's abandonment in the row, points and mapping."""
+        fid = self._poll_timed_out_pilot(state)
+        self._abandon_through_adopt(fid)
+        pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
+        rec = self._record_superseding("20261010-222529-41bde9f")
+        mine = [p for p in rec["points"] if p["tag"] == "control" and p["id"] in pilot]
+        self.assertEqual({p["outcome"] for p in mine}, {"NOT_COVERED"})
+        self.assertEqual([p["job_id"] for p in mine], [None] * 3, "an abandoned job is not the point's job")
+        for p in mine:
+            self.assertNotIn("still outstanding", p["reason"])
+            self.assertIn("abandoned", p["reason"])
+            self.assertIn("batch_poll_timeout", p["reason"], "the timeout stays in the reason")
+            self.assertIn(fid, p["reason"], "the old id stays in the reason")
+        mapped = [r for r in rec["requalification"]["rows"] if r["tag"] == "control" and r["id"] in pilot]
+        self.assertEqual([r["successor_job_id"] for r in mapped], [None] * 3)
+        row = next(j for q in rec["requests"] if q["tag"] == "control" for j in (q.get("jobs") or []) if j.get("job") == "control__tt_-40c")
+        self.assertIsNone(row.get("job_id"))
+        self.assertFalse(row.get("launch_pending"))
+        self.assertNotIn("still outstanding", str(row.get("outcome")))
+        self.assertTrue(any(fid in m and "batch_poll_timeout" in m for m in row.get("failed_earlier_attempts") or []), "the timeout and old id are in the attempt history")
+        self.assertIn(fid, json.dumps(rec["launch_ledger"]))
+
+    def test_an_abandoned_poll_timed_out_running_job_is_history_in_a_partial_record(self):
+        self._assert_abandoned_poll_timed_out_job_is_history("running")
+
+    def test_an_abandoned_poll_timed_out_interrupted_job_is_history_in_a_partial_record(self):
+        self._assert_abandoned_poll_timed_out_job_is_history("interrupted")
+
+    def test_a_submit_only_job_before_its_first_attach_is_launched_not_collected_on_row_and_points(self):
+        """Review of 166d6887: with an id and ``launch_pending``, the reason is the launch disposition, not ``NOT SUBMITTED / no report``."""
+        self.mode = "ok"
+        self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        rec = self._record_superseding("20261010-222529-41bde9f")
+        pilot = {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}
+        for p in (p for p in rec["points"] if p["tag"] == "control" and p["id"] in pilot):
+            self.assertIn("LAUNCHED, NOT COLLECTED", p["reason"])
+            self.assertIn(fid, p["reason"])
+        row = next(j for q in rec["requests"] if q["tag"] == "control" for j in (q.get("jobs") or []) if j.get("job") == "control__tt_-40c")
+        self.assertIn("LAUNCHED, NOT COLLECTED", row["outcome"])
+
     def test_a_record_superseding_a_predecessor_keeps_a_poll_timed_out_job_not_covered(self):
         """Review of 5a016168: a partial record written while the fleet job is still ``running`` graded its three corners ``ERROR``
         (``batch_poll_timeout``) and counted them graded; they stay ``NOT_COVERED`` with the polling reason and the job id until a terminal report."""

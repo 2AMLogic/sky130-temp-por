@@ -2722,26 +2722,72 @@ def grade_cache_summary(run_id: str) -> dict | None:
                      "from the run directory. Each job's outputs remain under its S3 prefix for the fleet's artifact lifecycle."}
 
 
-def _keep_accepted_job_id(row: dict, d: Path, standing: dict | None) -> None:
+def _standing_job(standing: dict | None) -> str | None:
+    """The fleet job the ledger still records as outstanding for a declared job (None: abandoned, collected, refused, or unknown to it)."""
+    return standing.get("fleet_job_id") if standing is not None and standing.get("pending") else None
+
+
+def _ledger_is_authoritative(standing: dict | None) -> bool:
+    return standing is not None and bool(standing.get("n_launches") or standing.get("abandoned") or standing.get("n_refused"))
+
+
+def _set_job_reason(row: dict, points: list, why: str) -> None:
+    """One reason for the job row's outcome and each of its still-uncovered points (the glitch recorder's ``apply_launch_receipt`` does the same)."""
+    row["outcome"] = why
+    for p in points:
+        if p["outcome"] == "NOT_COVERED":
+            p["reason"] = why
+
+
+def _keep_accepted_job_id(row: dict, d: Path, standing: dict | None, points: list | None = None) -> None:
     """Carry an accepted job's id into its row while its report has not arrived (before the first attach, or after an attach that left no report).
 
     The report names the job once it exists.  Without one, the ledger's outstanding fleet job for this declared job is the accepted job (an
     abandoned or already collected one, e.g. Spot-interrupted, is history, never pending; only a job the ledger knows nothing of falls back to
-    the ``--submit-only`` receipt): the row keeps that id and ``launch_pending``, so the job is outstanding, not a failed submission.  The
-    collection diagnostic and the uncovered grades are left as the walk gave them; a refused launch (no id anywhere) is unchanged.
+    the ``--submit-only`` receipt): the row keeps that id and ``launch_pending``, so the job is outstanding, not a failed submission, and the
+    row's outcome and its points' reasons say so (LAUNCHED, NOT COLLECTED).  The uncovered grades stay NOT_COVERED; a refused launch (no id
+    anywhere) is unchanged.
+
+    A poll-only report (``batch_poll_timeout``: the attach ran out of its poll budget) names the polled job in its diagnostic, and the walk copies
+    that id onto the row.  The ledger's later disposition outranks it: when the polled job was abandoned or collected since (or replaced by
+    another launch), it is history -- the row, its points and so the successor mapping carry the ledger's current outstanding job (None when
+    there is none), and the timeout and the old id stay in the row's attempt history and in the reason.
     """
+    points = points if points is not None else []
     if row.get("job_id"):
+        polled = row["job_id"]
+        if row.get("launch_pending") or "netlist_matches_report" in row or not _ledger_is_authoritative(standing):
+            return  # a graded report names its job; a poll-only one is reconciled only against a ledger that knows this job
+        current = _standing_job(standing)
+        if current == polled:
+            return
+        gone = ("abandoned" if polled in (standing.get("abandoned") or []) else
+                "collected" if polled == standing.get("fleet_job_id") else "superseded by a later launch")
+        last = row.get("state")
+        past = f"{row.get('job') or 'job'}: fleet job {polled} polled to batch_poll_timeout (last observed state {last}) and since {gone} in the launch ledger"
+        row["failed_earlier_attempts"] = [*(row.get("failed_earlier_attempts") or []), past]
+        row["job_id"], row["state"] = current, None
+        if current:
+            row["launch_pending"] = True
+            _set_job_reason(row, points, f"LAUNCHED, NOT COLLECTED: fleet job {current} has no report yet (`collect --run-id` attaches to it); earlier job {polled} timed out polling and is {gone}")
+        else:
+            _set_job_reason(row, points, f"NO PENDING FLEET JOB: job {polled} timed out polling (batch_poll_timeout, last observed state {last}) and is {gone}; no result")
         return
-    if standing is not None and (standing.get("n_launches") or standing.get("abandoned") or standing.get("n_refused")):
+    if _ledger_is_authoritative(standing):
         # the ledger is authoritative for this job's current attempt: only a launch it still records as outstanding is accepted-but-unreported.
         # An abandoned or collected (e.g. Spot-interrupted) job is history, and a local receipt naming it must not revive it as pending.
-        fid = standing.get("fleet_job_id") if standing.get("pending") else None
+        fid = _standing_job(standing)
     else:
         rc = sim_common.launch_receipt(d)
         fid = rc["job_id"] if rc else None
     if fid:
         row["job_id"] = fid
         row["launch_pending"] = True
+        prior = row.get("outcome")
+        why = f"LAUNCHED, NOT COLLECTED: fleet job {fid} has no report yet (`collect --run-id` attaches to it)"
+        if prior and prior != sim_common.NOT_SUBMITTED:
+            why = f"LAUNCHED, NOT COLLECTED: fleet job {fid} has no usable report (attach diagnostic: {prior})"
+        _set_job_reason(row, points, why)
 
 
 def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, write: bool, ledger: dict | None = None) -> dict:
@@ -2791,7 +2837,7 @@ def analyze_request(req: dict, run_dir: Path, man: dict, corners_dir: Path, writ
         else:
             _refuse_pruned_waveforms(req, job, d)
             res = _walk_job(req, job, run_dir, man, row, corners_dir, write, job["job"])
-        _keep_accepted_job_id(row, d, (ledger or {}).get(ledger_key(req["tag"], job["job"])))
+        _keep_accepted_job_id(row, d, (ledger or {}).get(ledger_key(req["tag"], job["job"])), res["points"])
         for p in res["points"]:
             p["job_id"] = row.get("job_id")
             pts[p["id"]] = p
