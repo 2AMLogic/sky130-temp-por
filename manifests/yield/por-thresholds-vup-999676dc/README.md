@@ -46,9 +46,19 @@ ratification); the report declares no target yield, because none is ratified.
   30 of 30 jobs reporting).
 - **Quantity**: `vup`, the VDD at which `POR_RAW` rises on the constant-rate up-sweep, in
   volts, carried exactly as the record stores it.
-- **Exclusions**: a draw without a clean single rising edge is `failed_unmeasurable` (a
-  failure `klt yield` keeps in the denominator), never dropped. Most are `no_transition`
-  realisations that never release reset.
+- **Exclusions (paired-edge eligibility rule)**: a draw is measured only with a clean, single,
+  correctly directed edge on **both** the rising and the falling sweep. Every other draw is
+  `failed_unmeasurable` (a failure `klt yield` keeps in the denominator), never dropped, even
+  when its rising edge is clean and its `vup` exists. Of the 42 excluded control draws, 17 never
+  release reset (`failed_release`: no transition on the rising sweep, `POR_RAW` stayed low). The
+  other 25 are `excluded_other`; among them, two have a clean rising edge and multiple falling
+  transitions. The record's own `definitions` text words `failed_release` as `no_transition`; its
+  counts are the same under the rising-sweep rule.
+- **Per-draw CSVs and submit provenance**: see the
+  [issue #749 corrections](../../../sim/por-comparator-thresholds/corrections/20261221-issue-749/README.md).
+  The record's stored `samples.csv` files have blank voltage columns on valid rows and are
+  superseded by the copies cited there; five requests were submitted from a dirty tree and are
+  reconciled there against the fleet's copy of their inputs.
 - **Missing draws** are disclosed below and in `provenance.draw_accounting`; they enter no
   count and are not imputed.
 

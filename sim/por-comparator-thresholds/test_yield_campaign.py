@@ -15,10 +15,13 @@ Run: python3 -I sim/por-comparator-thresholds/test_yield_campaign.py
 """
 from __future__ import annotations
 
+import argparse
+import csv
 import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -142,7 +145,8 @@ class EffectiveBlock(unittest.TestCase):
 class Accounting(unittest.TestCase):
     def test_every_planned_draw_lands_in_exactly_one_bucket(self):
         corner = {"samples": [{"valid": True, "reason": None},
-                              {"valid": False, "reason": "no_transition (up: POR_RAW stayed low)"},
+                              {"valid": False, "reason": "no_transition (up: POR_RAW stayed low)",
+                               "extract": {"up": {"result": "no_transition", "state_throughout": "low"}}},
                               {"valid": False, "reason": "multiple_transitions"},
                               {"valid": True, "reason": None}]}
         self.assertEqual(m.draw_accounting(corner, 6),
@@ -355,13 +359,118 @@ class WidePool(unittest.TestCase):
         self.assertIn("MC_SUBMIT_JOBS_CAP", src)
 
 
+class RetryKeepsTheBoundCampaign(unittest.TestCase):
+    """`--retry-failed` resubmits what run.json bound, not what the retry's command line says."""
+
+    def args(self, **kw):
+        base = dict(retry_failed=True, axis="main", variant=None, jobs=2, wait_for_capacity=0, mc_process=None,
+                    mc_seed=None, mc_n=None, mc_control_scale=None, mc_control_seed=None, mc_control_n=None)
+        return argparse.Namespace(**{**base, **kw})
+
+    def bound(self):
+        man, mc, mc_c = effective()
+
+        def requests(block):
+            return [{"process": p, "temperature_c": t, "seed_offset": o, "seed": m.mc_request_seed(block, o),
+                     "n": block["n_per_corner"]} for p, t, o in m.mc_units(man, block)]
+
+        return man, {"axis": "mc", "monte_carlo": {
+            "process_override": list(PROCS), "seed_override": Plan.SEED, "n_override": Plan.N,
+            "save_vectors": list(m.MC_SAVE_VECTORS), "vary": mc["vary"], "requests": requests(mc),
+            "control": {**control_block_run_json_shape(), "requests": requests(mc_c)}}}
+
+    def retry(self, args):
+        man, bound = self.bound()
+        sent = []
+
+        def submit(unit, variant, head, mc, man_, run_dir, wait, population="nominal", save_vectors=None):
+            sent.append((population, unit[0], unit[1], m.mc_request_seed(mc, unit[2]), mc["n_per_corner"],
+                         mc.get("mismatch_scale") if population == "control" else None, save_vectors))
+            return {"process": unit[0], "temperature_c": unit[1], "population": population, "status": "pass"}
+
+        failed = ("mc_tt_-40c", "mc-control_ff_27c")
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(m, "submit_mc", side_effect=submit), \
+             mock.patch.object(m, "tb_netlist_head", return_value="*"), \
+             mock.patch.object(m, "needs_retry", side_effect=lambda rep: rep.parent.name in failed), \
+             mock.patch.object(m.sim_common, "klt_version", return_value="klt test"):
+            run_dir = Path(td)
+            (run_dir / "run.json").write_text(json.dumps(bound))
+            m._run_locked(args, man, None, {"sha": "abc", "dirty": False}, None, None, "demo", run_dir, datetime(2026, 1, 1))
+        return sent
+
+    def test_a_retry_without_the_original_flags_submits_the_bound_requests(self):
+        vectors = list(m.MC_SAVE_VECTORS)
+        self.assertEqual(self.retry(self.args()), [
+            ("nominal", "tt", -40, 20270102, 1000, None, vectors),
+            ("control", "ff", 27, 20271109, 200, 2.5, vectors)])
+
+    def test_repeating_the_original_flags_is_accepted(self):
+        args = self.args(mc_process=list(PROCS), mc_seed=Plan.SEED, mc_n=Plan.N, mc_control_scale=2.5,
+                         mc_control_seed=Plan.CONTROL_SEED, mc_control_n=Plan.CONTROL_N)
+        self.assertEqual(len(self.retry(args)), 2)
+
+    def test_a_conflicting_flag_is_refused_before_anything_is_submitted(self):
+        for kw in ({"mc_n": 20}, {"mc_seed": 20261115}, {"mc_process": ["tt"]}, {"mc_control_scale": 3.0},
+                   {"mc_control_seed": 1}, {"mc_control_n": 20}):
+            with self.subTest(**kw), mock.patch.object(m, "submit_mc") as sub:
+                with self.assertRaises(SystemExit):
+                    self.retry(self.args(**kw))
+                sub.assert_not_called()
+
+
+class FailedRelease(unittest.TestCase):
+    def draw(self, up, state):
+        return {"valid": False, "reason": "NO_RESULT (no_transition)",
+                "extract": {"up": {"result": up, "state_throughout": state}}}
+
+    def test_only_a_rising_sweep_that_stayed_low_counts(self):
+        samples = [self.draw("no_transition", "low"), self.draw("edge", None), self.draw("no_transition", "high"),
+                   self.draw("multiple_transitions", None)]
+        acc = m.draw_accounting({"samples": samples}, 4)
+        self.assertEqual((acc["failed_release"], acc["excluded_other"]), (1, 3))
+
+    def test_a_release_with_no_falling_edge_is_not_a_failed_release(self):
+        w = m.tx.synth(2.60, 0.5)  # released on the way up, still high on the way down
+        ex = m.tx.analyze(w)
+        self.assertEqual((ex["up"]["result"], ex["down"]["result"]), ("edge", "no_transition"))
+        self.assertFalse(m.is_failed_release({"extract": ex}))
+        self.assertTrue(m.is_failed_release({"extract": m.tx.analyze(m.tx.synth(2.6, 2.45, flat=True))}))
+
+
+class PerDrawCsv(unittest.TestCase):
+    def test_a_compact_valid_draw_keeps_its_measurements_in_the_csv(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "samples.csv"
+            m.mc_per_sample_csv(p, [{"sample": 0, "valid": True, "vup": 2.7, "vdn": 2.55, "hys": 0.15}], "tt", 27)
+            row = next(csv.DictReader(p.open()))
+        self.assertEqual((row["vpor_up_v"], row["vpor_down_v"], row["hysteresis_v"]), ("2.7", "2.55", "0.15"))
+
+
+class LegacySubmitProvenance(unittest.TestCase):
+    def test_a_run_level_stamp_is_found_for_both_populations(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            man = m.sim_common.load_manifest(m.MANIFEST)
+            (root / "run.json").write_text(json.dumps({"git": {"sha": "abc123", "dirty": False}, "submit_results": [
+                {"process": "tt", "temperature_c": -40, "status": "pass"},
+                {"process": "tt", "temperature_c": -40, "population": "control", "status": "pass"}]}))
+            stamps = m.submit_git_by_key(root, m._mc_submit_git_key)
+            mc = m.mc_effective(man, {"process_override": ["tt"]})
+            mc_c = m.mc_control_effective(mc, {"mismatch_scale": 2.5, "seed": Plan.CONTROL_SEED, "n": 4})
+            for pop, block in (("nominal", mc), ("control", mc_c)):
+                rq, _, _ = m.mc_corner_request("tt", -40, 1, block, "real-bias-core", root, man, root / "corners",
+                                               population=pop, submit_git=stamps)
+                self.assertEqual(rq["submit_git"], "abc123 (clean)", pop)
+
+
 class SubmitKey(unittest.TestCase):
     def test_the_population_separates_a_control_result_from_its_nominal_twin(self):
         n = m.submit_result_key({"variant": "v", "process": "tt", "temperature_c": 27})
         c = m.submit_result_key({"variant": "v", "process": "tt", "temperature_c": 27, "population": "control"})
         self.assertNotEqual(n, c)
-        self.assertEqual(m._mc_submit_git_key({"process": "tt", "temperature_c": 27}), "tt_27c")
-        self.assertEqual(m._mc_submit_git_key({"process": "tt", "temperature_c": 27, "population": "control"}), "control_tt_27c")
+        self.assertEqual(m._mc_submit_git_key({"process": "tt", "temperature_c": 27}), "mc_tt_27c")
+        self.assertEqual(m._mc_submit_git_key({"process": "tt", "temperature_c": 27, "population": "control"}), "mc-control_tt_27c")
         self.assertIsNone(m._mc_submit_git_key({"variant": "real-bias-core", "tag": "r100"}))
 
 

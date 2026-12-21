@@ -1228,11 +1228,55 @@ def _fan_out_mc(fn, units, jobs: int) -> list[dict]:
     return results
 
 
+def restore_bound_mc(args, man: dict, bound: dict) -> None:
+    """Make a ``--retry-failed`` of an mc run submit exactly what the run's ``run.json`` bound.
+
+    A retry resubmits part of an existing campaign, so the sections, seeds, draw counts, saved
+    vectors and the known-bad control come from the bound run, never from the retry's command
+    line.  A flag that names a different value is refused before anything is submitted, as is
+    a manifest that no longer derives the bound requests."""
+    meta_mc = bound.get("monte_carlo") or {}
+    mc = mc_effective(man, meta_mc)
+    control = meta_mc.get("control")
+    ctl = control or {}
+    for flag, given, want in (
+            ("--mc-process", args.mc_process, mc["process"]), ("--mc-seed", args.mc_seed, mc["seed"]),
+            ("--mc-n", args.mc_n, mc["n_per_corner"]),
+            ("--mc-control-scale", args.mc_control_scale, ctl.get("mismatch_scale")),
+            ("--mc-control-seed", args.mc_control_seed, ctl.get("seed")),
+            ("--mc-control-n", args.mc_control_n, ctl.get("n_per_corner"))):
+        if given is not None and (list(given) if isinstance(want, list) else given) != want:
+            raise SystemExit(f"--retry-failed: {flag} {given} conflicts with the bound run ({want}); "
+                             "omit it, a retry takes its settings from run.json")
+    def requests(block):
+        return [(p, t, mc_request_seed(block, o), block["n_per_corner"]) for p, t, o in mc_units(man, block)]
+
+    blocks = [("nominal", mc, meta_mc)]
+    if control:
+        blocks.append(("control", mc_control_effective(mc, control), control))
+    for name, block, was in blocks:
+        planned = [(r["process"], r["temperature_c"], r["seed"], r["n"]) for r in was.get("requests", [])]
+        if planned and planned != requests(block):
+            raise SystemExit(f"--retry-failed: the manifest no longer derives the bound run's {name} requests")
+    for key in ("vary", "rate_v_per_s", "tran_uic"):
+        if key in meta_mc and meta_mc[key] != (bool(mc.get(key)) if key == "tran_uic" else mc.get(key)):
+            raise SystemExit(f"--retry-failed: the manifest's monte_carlo.{key} differs from the bound run's")
+    args.mc_process = meta_mc.get("process_override")
+    args.mc_seed = meta_mc.get("seed_override")
+    args.mc_n = meta_mc.get("n_override")
+    args.mc_control_scale = ctl.get("mismatch_scale")
+    args.mc_control_seed = ctl.get("seed")
+    args.mc_control_n = ctl.get("n_per_corner")
+
+
 def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> int:
     axis = old["matrix"].get("axis", "main") if old else args.axis
     if args.retry_failed and not old and (run_dir / "run.json").is_file():
         axis = json.loads((run_dir / "run.json").read_text()).get("axis", "main")  # a retry keeps the run's own axis
-    mc, mc_c, cwork, by_tag = None, None, [], None
+    mc, mc_c, cwork, by_tag, bound = None, None, [], None, None
+    if args.retry_failed and axis == "mc" and not replay and (run_dir / "run.json").is_file():
+        bound = json.loads((run_dir / "run.json").read_text())
+        restore_bound_mc(args, man, bound)
     if replay:
         variants = [old["variant"]["name"]]
         by_tag = {u["tag"]: u for u in replay}
@@ -1256,6 +1300,8 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
         # the enlarged campaign (issue #749): many draws per corner in one request, so each sample's
         # waveform keeps only the vectors the record reads (MC_SAVE_VECTORS)
         save_vectors = list(MC_SAVE_VECTORS) if (mc_c or args.mc_n is not None) else None
+        if bound:
+            save_vectors = (bound.get("monte_carlo") or {}).get("save_vectors")
         work = list(mc_units(man, mc))
         if mc_c:
             cwork = list(mc_units(man, mc_c))
@@ -2018,10 +2064,11 @@ def mc_per_sample_csv(path: Path, samples: list[dict], proc: str, temp: float) -
             "xbias_nkg_at_peak_v", "xbias_pb_at_peak_v"]
     lines = [",".join(cols)]
     for s in samples:
+        # a compact valid draw (MC_COMPACT_VALID_FIELDS) keeps vup / vdn / hys and no `extract`
         ex = s.get("extract") or {}
-        up = (ex.get("up") or {}).get("vdd_v")
-        dn = (ex.get("down") or {}).get("vdd_v")
-        hys = ex.get("hysteresis_v")
+        up = s["vup"] if "vup" in s else (ex.get("up") or {}).get("vdd_v")
+        dn = s["vdn"] if "vdn" in s else (ex.get("down") or {}).get("vdd_v")
+        hys = s["hys"] if "hys" in s else ex.get("hysteresis_v")
         vref = s.get("vref_max_v")
         na, nbtop = s.get("xbias_na_at_peak_v"), s.get("xbias_nbtop_at_peak_v")
         sig = None if na is None or nbtop is None else nbtop - na
@@ -2458,6 +2505,14 @@ def mc_corner_request(proc: str, temp: float, offset: int, mc_pop: dict, variant
     return rq, {"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": samples}, rep
 
 
+def is_failed_release(sample: dict) -> bool:
+    """Reset never released: the RISING segment has no transition and POR_RAW stayed low.
+
+    A draw that released and then never fell back (`down:no_transition`) is not one."""
+    up = (sample.get("extract") or {}).get("up") or {}
+    return up.get("result") == "no_transition" and up.get("state_throughout") == "low"
+
+
 def draw_accounting(corner: dict, requested: int) -> dict:
     """Where every PLANNED draw of one population at one corner went (issue #749).
 
@@ -2465,13 +2520,14 @@ def draw_accounting(corner: dict, requested: int) -> dict:
     submitted.  ``returned`` is what the fleet's report holds for the corner; the difference is
     ``missing`` (a request that never ran, a job the fleet killed at its ceiling, a lost unit) and
     is stated, never folded into the measured draws.  Of the returned draws, ``measured`` carry a
-    clean rising and falling edge (a numeric VPOR-up), ``failed_release`` never released reset
-    (``no_transition``), and ``excluded_other`` are the remaining exclusions (multiple edges,
-    unresolved, wrong direction, no waveform).  Excluded draws are failures to the yield grading,
+    clean rising AND falling edge (the paired-edge eligibility rule), ``failed_release`` never
+    released reset (``is_failed_release``), and ``excluded_other`` are the remaining exclusions
+    (multiple edges, no falling edge, unresolved, wrong direction, no waveform), some of which
+    have a clean rising edge.  Excluded draws are failures to the yield grading,
     never dropped; missing draws carry no information and are disclosed here only."""
     samples = corner["samples"]
     measured = sum(1 for s in samples if s["valid"])
-    failed_release = sum(1 for s in samples if not s["valid"] and "no_transition" in (s.get("reason") or ""))
+    failed_release = sum(1 for s in samples if not s["valid"] and is_failed_release(s))
     return {"requested": requested, "returned": len(samples), "measured": measured,
             "failed_release": failed_release, "excluded_other": len(samples) - measured - failed_release,
             "missing": max(0, requested - len(samples))}
@@ -2505,7 +2561,9 @@ def _mc_corner_request_job(job):
 def _mc_submit_git_key(s: dict) -> str | None:
     if not s.get("process"):
         return None
-    return ("control_" if s.get("population") == "control" else "") + f"{s['process']}_{cr.fmt_temp(s['temperature_c'])}c"
+    # the request tag mc_corner_request looks the commit up by (and the request directory's name)
+    prefix = "mc-control" if s.get("population") == "control" else "mc"
+    return f"{prefix}_{s['process']}_{cr.fmt_temp(s['temperature_c'])}c"
 
 
 def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
@@ -2588,7 +2646,7 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
                         "CMPO released (diagnostic)": f"max v(xdut.cmpo) over the sweep >= {MC_CMPO_RELEASED_V:g} V; while it is below, XMDCMPO holds CMPO at VSS (the clamp) when BIAS_OKB is high (issue #401)",
                         "sweep peak": f"t = tstop/2 of the {mc['rate_v_per_s']:g} V/s triangle, where VDD reaches its {man['sweep']['peak_v']:g} V peak; at-peak values are linearly interpolated at that time",
                         "stuck class": "mechanism class of a failed-release realisation from its diagnostics: enable-clamp (BIAS_OK never asserted), comparator-stuck (BIAS_OK asserted, CMPO never rose), extractor-miss (both released yet graded no_transition); None = no diagnostic data",
-                        "draw accounting": "requested = planned N (run.json, fixed before submission); returned = samples in the fleet's report; measured = a clean rising and falling edge (numeric VPOR-up); failed_release = no_transition (reset never released); excluded_other = any other exclusion; missing = requested - returned. Excluded draws are failures to the yield grading, never dropped; missing draws are disclosed, never imputed"},
+                        "draw accounting": "requested = planned N (run.json, fixed before submission); returned = samples in the fleet's report; measured = a clean rising and falling edge (numeric VPOR-up); failed_release = no transition on the rising sweep and POR_RAW stayed low (reset never released); excluded_other = any other exclusion (a falling-sweep failure included); missing = requested - returned. Excluded draws are failures to the yield grading, never dropped; missing draws are disclosed, never imputed"},
         "requests": requests,
         "corners": corners,
         "probe": (Path(args.probe_note_file).read_text().strip() if args.probe_note_file else ""),

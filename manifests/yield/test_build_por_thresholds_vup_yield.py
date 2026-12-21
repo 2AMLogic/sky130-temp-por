@@ -40,7 +40,10 @@ REPORT = b.OUT_DIR / "report.json"
 
 def sample(i, vup, valid=True, reason=None, proc="tt", temp=27):
     corner = f"{proc}_mm/3.630V/{temp}C/mc{i}"
-    return {"sample": i, "corner_id": corner, "valid": valid, "reason": reason, "vup": vup}
+    out = {"sample": i, "corner_id": corner, "valid": valid, "reason": reason, "vup": vup}
+    if (reason or "").startswith("no_transition"):  # these fixtures' release failures: the rising sweep stayed low
+        out["extract"] = {"up": {"result": "no_transition", "state_throughout": "low"}}
+    return out
 
 
 def corner(proc, temp, samples):
@@ -53,7 +56,7 @@ def accounting(corners, requested, returned=None, **over):
     rows = []
     for c in corners:
         measured = sum(1 for s in c["samples"] if s["valid"])
-        failed_release = sum(1 for s in c["samples"] if not s["valid"] and "no_transition" in (s.get("reason") or ""))
+        failed_release = sum(1 for s in c["samples"] if not s["valid"] and b.is_failed_release(s))
         other = len(c["samples"]) - measured - failed_release
         row = {"process": c["process"], "temperature_c": c["temperature_c"], "requested": requested,
                "returned": len(c["samples"]), "measured": measured, "failed_release": failed_release,

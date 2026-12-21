@@ -59,7 +59,6 @@ LIMIT_SOURCE = (
     " section 2b (proposed, not ratified): one-sided reference VPOR-up below the"
     " DR-001 2.97 V low rail"
 )
-RELEASE_FAILURE = "no_transition"
 
 _MC_SUFFIX = re.compile(r"/mc\d+$")
 
@@ -81,13 +80,19 @@ def origin_corner(corner_id: str) -> str:
     return _MC_SUFFIX.sub("", corner_id)
 
 
+def is_failed_release(sample: dict) -> bool:
+    """The record driver's rule: no transition on the rising sweep and POR_RAW stayed low."""
+    up = (sample.get("extract") or {}).get("up") or {}
+    return up.get("result") == "no_transition" and up.get("state_throughout") == "low"
+
+
 def population(corner: dict, where: str) -> dict:
     """One corner's draws as `klt yield` sees them: valid values, and the failures split by kind.
 
     A valid draw must carry a numeric `vup`; one that does not is refused, because a
     sample set must never carry a `null` or invented value.  An excluded draw is a
     failure (`failed_unmeasurable`); it is also counted here as `failed_release` (reset
-    never released: `no_transition`) or `excluded_other` (any other exclusion), the same
+    never released: see `is_failed_release`) or `excluded_other` (any other exclusion), the same
     split the record's draw accounting states, so the two can be checked against each
     other."""
     values: list[float] = []
@@ -103,7 +108,7 @@ def population(corner: dict, where: str) -> dict:
             values.append(float(vup))
         else:
             failed += 1
-            if RELEASE_FAILURE in (s.get("reason") or ""):
+            if is_failed_release(s):
                 failed_release += 1
             else:
                 excluded_other += 1
