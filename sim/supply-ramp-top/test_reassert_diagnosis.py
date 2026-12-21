@@ -451,7 +451,7 @@ class RecordFrozenDeckTest(unittest.TestCase):
         entry, = rec["absent_coverage"][len(static):]
         self.assertIn("2 of the 2 case(s) this run declared for it could not be graded", entry)
         for c in (self.exact, self.adjacent):
-            self.assertIn(f"`{c['id']}` ({c['role']}) -- `waveform_too_large`", entry)
+            self.assertIn(f"`{c['id']}` ({c['role']}) -- ERROR (no waveform retrieved); `waveform_too_large`", entry)
         md = self._records()[1].read_text()
         self.assertEqual(absent_bullets(md), [f"- {a}" for a in rec["absent_coverage"]])
 
@@ -663,8 +663,8 @@ class UngradedCoverageTest(unittest.TestCase):
         self.assertIn("Point `A`", entry)
         self.assertIn("2 of the 3 case(s)", entry)
         self.assertIn("does not rest on them", entry)
-        self.assertIn("`A__rt__r5000` (solver) -- `waveform_too_large`: waveform.raw is 3542204633 bytes", entry)
-        self.assertIn("`A__t7__r10000` (adjacent-rate) -- `waveform_too_large`", entry)
+        self.assertIn("`A__rt__r5000` (solver) -- ERROR (no waveform retrieved); `waveform_too_large`: waveform.raw is 3542204633 bytes", entry)
+        self.assertIn("`A__t7__r10000` (adjacent-rate) -- ERROR (no waveform retrieved); `waveform_too_large`", entry)
         self.assertNotIn("A__base__r5000", entry)  # a graded case is not named as missing
         self.assertNotIn("B__", entry)             # nor a point whose every case was graded
 
@@ -690,10 +690,16 @@ class UngradedCoverageTest(unittest.TestCase):
                  loaded("m", "exact", "A", check=None, outcome='NO JSON (klt failed before a report existed):\n{\n  "error": "x"\n}\n')]
         entry, = rd.ungraded_coverage(cases)
         self.assertIn("`g` (solver) -- ungradable waveform: time axis not strictly increasing; `waveform_too_large`: waveform.raw is", entry)
-        self.assertIn("`k` (exact) -- `waveform_too_large`: waveform.raw is 3542204633 bytes", entry)
+        self.assertIn("`k` (exact) -- ERROR (no waveform retrieved); `waveform_too_large`: waveform.raw is 3542204633 bytes", entry)
         self.assertIn("`n` (adjacent-rate) -- no grade and no diagnostic recorded", entry)
         self.assertNotIn("\n", entry)  # one Markdown bullet, whatever klt's stderr held
         self.assertIn('`m` (exact) -- NO JSON (klt failed before a report existed): { "error": "x" }', entry)
+
+    def test_an_informational_diagnostic_does_not_replace_the_outcome(self):
+        info = {"severity": "info", "code": "dc_homotopy_recovery", "message": "DC operating point recovered via dynamic gmin stepping"}
+        case = loaded("k", "exact", "A", check=None, outcome="ERROR (no waveform retrieved)", diagnostics=[info])
+        entry, = rd.ungraded_coverage([case])
+        self.assertIn("`k` (exact) -- ERROR (no waveform retrieved); `dc_homotopy_recovery`: DC operating point recovered", entry)
 
     def test_a_graded_failure_is_not_absent_coverage_and_an_all_graded_matrix_adds_no_entry(self):
         fails = {**GRADED, "verdict": "FAIL", "resetn": {**GRADED["resetn"], "n_reassert": 1}}

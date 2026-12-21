@@ -697,19 +697,21 @@ def ungraded_reason(case: dict) -> str:
     """Why one ungraded case could not be graded, on one line.
 
     The grader's own reason when it rejected the waveform it read (``check`` is one of
-    ``ramp_checker.analyze``'s ERROR results), then the diagnostics the fleet reported for the
-    corner; a case with neither, or one the fleet never reported, states its recorded outcome.
+    ``ramp_checker.analyze``'s ERROR results); otherwise, with no waveform graded at all, the
+    recorded outcome.  The diagnostics the fleet reported for the corner follow either way: an
+    informational one (a solver recovery) is no explanation for a missing grade, so it never
+    replaces the outcome.  A case with neither states that nothing was recorded.
     """
     parts = []
     check = case.get("check")
     if isinstance(check, dict) and "resetn" not in check:
         parts.append(f"ungradable waveform: {check.get('detail') or check.get('verdict')}")
+    elif case.get("outcome"):
+        parts.append(str(case["outcome"]))
     for g in case.get("diagnostics") or []:
         label = g.get("code") or g.get("severity") or "diagnostic"
         parts.append(f"`{label}`: {g['message']}" if g.get("message") else f"`{label}`")
-    if not parts:
-        parts.append(str(case.get("outcome") or "no grade and no diagnostic recorded"))
-    return "; ".join(parts)
+    return "; ".join(parts) or "no grade and no diagnostic recorded"
 
 
 def ungraded_coverage(cases: list[dict]) -> list[str]:
