@@ -2546,12 +2546,26 @@ def _client_only_report(rp: Path) -> bool:
 
 
 def _terminal_report_on_disk(d: Path) -> bool:
-    """True when job directory ``d`` holds a report a runner answered (or any unreadable report file); False when it is absent or klt's own diagnostic only.
+    """True when job directory ``d`` holds a report a runner answered (a JSON object with per-corner results); False when it is absent or klt's own diagnostic only.
 
-    A ``batch_poll_timeout`` or ``batch_job_interrupted`` report is the recording host's client-side record of an attach that ran out of budget; it is not a
-    terminal result, so it must not stop a stored grade of the same fleet job from being restored over it."""
+    A ``batch_poll_timeout`` or ``batch_job_interrupted`` report is the recording host's client-side record of an attach that ran out of budget; a failed attach
+    that wrote nothing, a non-JSON answer or klt's error envelope (no ``corners``) is the same kind of record.  None of them is a terminal result, so none may stop a
+    stored grade of the same fleet job from being restored over it (the restore sets the diagnostic aside first, ``_set_aside_unanswered_report``)."""
     rp = d / "report.json"
-    return rp.is_file() and not _client_only_report(rp)
+    return rp.is_file() and sim_common.report_usable(rp) and not _client_only_report(rp)
+
+
+def _set_aside_unanswered_report(d: Path) -> Path | None:
+    """Move a ``report.json`` that is not a runner's answer (see ``_terminal_report_on_disk``) to the first free ``report.unanswered-N.json`` beside it, so the
+    failed attach's diagnostic survives the restore of the stored terminal report.  Returns the new path, or None when there was nothing to set aside."""
+    rp = d / "report.json"
+    if not rp.is_file():
+        return None
+    n = 1
+    while (dst := d / f"report.unanswered-{n}.json").exists():
+        n += 1
+    shutil.move(str(rp), str(dst))
+    return dst
 
 
 def _fresh_grade(run_dir: Path, label: str, d: Path):
@@ -2674,7 +2688,8 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
     manifest the ledger cites: ``klt artifact get`` writes a file only when it re-hashes to the manifest digest,
     and each file is hashed again against the ledger's own digest before it moves into the run's grade cache.
     The report then goes back into the job directory, where ``_fresh_grade`` binds it to the grade.  A report
-    already on disk is never replaced (a client-only diagnostic of the same job is not a runner's report, and is replaced by the stored one):
+    already on disk is never replaced (a client-only diagnostic or a failed attach's output of the same job is not a runner's report, and is replaced by the stored one,
+    the diagnostic kept as ``report.unanswered-N.json``):
     a cache that does not match it is the walk's to refuse.  A job graded
     but never stored (the put failed, or it was graded before the store existed) is left alone: it has to be
     attached and graded again.  Launches and attaches nothing.
@@ -2723,6 +2738,7 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
             shutil.rmtree(cache, ignore_errors=True)  # a stale cache: the report it was bound to is not the one restored
             cache.mkdir(parents=True)
             d.mkdir(parents=True, exist_ok=True)
+            _set_aside_unanswered_report(d)  # a failed attach's diagnostic is kept beside the report that replaces it
             for name, p in files.items():
                 # the report goes back to the job directory (the record stages its scrubbed twin itself); the cache holds what the record stages as-is
                 shutil.move(str(p), str(d / name if name == "report.json" else cache / name))

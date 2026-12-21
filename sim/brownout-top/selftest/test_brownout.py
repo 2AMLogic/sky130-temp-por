@@ -2202,6 +2202,27 @@ class GradeStore(_GradedRun):
         self.assertIn("fetched 0 stored grade cache(s)", out)
         self.assertEqual((self.d / "report.json").read_bytes(), report + b" ")
 
+    def test_a_failed_attachs_output_does_not_stop_the_stored_terminal_grade_from_being_restored(self):
+        """Review of f3ee2b64: a failed ``klt sim --attach`` (exit 1) leaves its stdout in ``report.json``: empty, or an error envelope with no ``corners``.
+        Neither is a runner's answer, so restore replaces it with the stored terminal report and keeps the diagnostic beside it."""
+        rc, _ = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        report = (self.d / "report.json").read_bytes()
+        cache = self._files(self.td / "r1" / "graded" / self.label)
+        for failed in ("", json.dumps({"status": "error", "error": {"code": "batch_unknown_job", "message": "no such job"}})):
+            with self.subTest(failed_attach_stdout=failed[:20]):
+                for old in self.d.glob("report.unanswered-*.json"):
+                    old.unlink()
+                shutil.rmtree(self.td / "r1" / "graded")
+                (self.d / "report.json").write_text(failed)
+                self.assertFalse(rb._terminal_report_on_disk(self.d))
+                rc, out = self._restore()
+                self.assertEqual(rc, 0)
+                self.assertIn(f"  fetched grade cache {self.TAG}/{self.label}", out)
+                self.assertEqual((self.d / "report.json").read_bytes(), report)  # the terminal report took its place
+                self.assertEqual(self._files(self.td / "r1" / "graded" / self.label), cache)
+                self.assertEqual((self.d / "report.unanswered-1.json").read_text(), failed)  # the failed attach's output is kept
+
     def test_a_grade_that_was_never_stored_is_not_restored(self):
         ms = self.MemStore(self.td)
         out = io.StringIO()
