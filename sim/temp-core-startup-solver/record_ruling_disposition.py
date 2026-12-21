@@ -34,7 +34,9 @@ Run: python3 -I sim/temp-core-startup-solver/record_ruling_disposition.py --sour
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
+import fcntl
 import hashlib
 import json
 import shutil
@@ -427,21 +429,57 @@ def existing_dispositions(source_id):
     return found
 
 
+def canonical_source(arg, doc):
+    """The record id `arg` names, as the loaded record itself states it (`record_id`), never as the command line spelled it.
+
+    `./ID` and `ID` open the same file; only the record's own id may be used for the one-disposition-per-source check and for
+    the `supersedes` / `of_record` provenance, or two spellings of one source would mint two dispositions in one chain."""
+    sid = doc.get("record_id")
+    if not isinstance(sid, str) or not sid:
+        raise SystemExit(f"record {arg} states no record_id: cannot tell which record it is, nothing is written")
+    recs = EXP / "records"
+    if (recs / f"{sid}.json").resolve() != (recs / f"{arg}.json").resolve():
+        raise SystemExit(f"--source {arg} opens a record whose own record_id is {sid}, which is a different file; "
+                         f"name it by its record id; nothing is written")
+    return sid
+
+
+@contextlib.contextmanager
+def exclusive_chain_lock():
+    """Serialise writers of this experiment: the duplicate check and the publication it guards are one critical section.
+
+    An advisory flock on the experiment directory itself (no lock file is left in the append-only tree); it is released with
+    the descriptor, so a crashed writer never leaves a stale lock."""
+    fd = os.open(EXP, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def cmd(args):
-    sources = list(dict.fromkeys(args.source))
-    if len(sources) != len(args.source):
-        raise SystemExit(f"--source names a record twice ({', '.join(sorted({a for a in args.source if args.source.count(a) > 1}))}); "
-                         "one disposition per chain, nothing is written")
     git = cr.git_state()
     if git["dirty"] and not args.allow_dirty:
         raise SystemExit("refusing to write from a dirty tree (commit first so the record cites a resolvable source revision, "
                          "or --allow-dirty; the state is recorded either way)")
     # Resolved before anything is written: a source that is not the record the ruling describes, a missing evidence link or
     # a missing deck in ANY source must leave no half-written record behind, in either chain.
-    validated = []
-    for source_id in sources:
-        doc = load_source(source_id)
-        validated.append((source_id, doc, check_source(source_id, doc), committed_evidence(source_id, doc)))
+    loaded = {}
+    for arg in args.source:
+        doc = load_source(arg)
+        sid = canonical_source(arg, doc)
+        if sid in loaded:
+            raise SystemExit(f"--source names record {sid} twice (as {loaded[sid][0]} and {arg}); "
+                             "one disposition per chain, nothing is written")
+        loaded[sid] = (arg, doc)
+    validated = [(sid, doc, check_source(sid, doc), committed_evidence(sid, doc)) for sid, (_, doc) in loaded.items()]
+    # The duplicate check and the publication are one critical section: two overlapping writers must not both pass the check.
+    with exclusive_chain_lock():
+        return write_dispositions(args, git, validated)
+
+
+def write_dispositions(args, git, validated):
     for source_id, *_ in validated:
         existing = existing_dispositions(source_id)
         if existing:

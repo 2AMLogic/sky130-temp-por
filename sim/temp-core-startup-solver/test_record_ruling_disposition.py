@@ -32,8 +32,10 @@ import copy
 import hashlib
 import io
 import json
+import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -659,6 +661,84 @@ class WriteTest(Fixture):
         with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
             rd.main(["--source", SOURCE, "--source", SOURCE])
         self.assertFalse(self.written()[0].exists())
+
+    def test_an_aliased_spelling_of_a_disposed_source_refuses_and_writes_nothing(self):
+        self.run_cmd()
+        before = self.tree()
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            rd.main(["--source", f"./{SOURCE}"])
+        self.assertIn(RID, str(cm.exception))
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(rd.existing_dispositions(SOURCE), [RID])
+
+    def test_an_aliased_source_is_recorded_under_its_canonical_id(self):
+        rc, out = self.run_cmd()
+        self.assertEqual(rc, 0)
+        self.written()[0].unlink()
+        self.written()[1].unlink()
+        shutil.rmtree(self.written()[2])
+        self.clock = iter([NOW] * 3)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rd.main(["--source", f"./{SOURCE}"])
+        rec = json.loads(self.written()[0].read_text())
+        self.assertEqual((rec["supersedes"], rec["disposition"]["of_record"]), (SOURCE, SOURCE))
+
+    def test_two_spellings_of_one_source_in_one_invocation_are_refused(self):
+        before = self.tree()
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            rd.main(["--source", SOURCE, "--source", f"./{SOURCE}"])
+        self.assertIn(SOURCE, str(cm.exception))
+        self.assertEqual(self.tree(), before)
+
+    def test_an_alias_beside_another_chain_is_refused_when_that_chain_is_disposed(self):
+        self.write_chain2()
+        self.run_cmd()
+        before = self.tree()
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            rd.main(["--source", SOURCE2, "--source", f"./{SOURCE}"])
+        self.assertEqual(self.tree(), before)
+
+    def test_a_record_whose_id_is_not_its_file_name_refuses(self):
+        self.doc["record_id"] = "somebody-else"
+        self.write_json(self.exp / "records" / f"{SOURCE}.json", self.doc)
+        before = self.tree()
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            rd.main(["--source", SOURCE])
+        self.assertIn("somebody-else", str(cm.exception))
+        self.assertEqual(self.tree(), before)
+
+    def test_overlapping_writers_leave_exactly_one_disposition(self):
+        barrier = threading.Barrier(2)
+
+        def author():
+            # Both writers meet here when nothing serialises them (immediately after the duplicate check); a lock makes the
+            # second one wait outside, so the first gives up the rendezvous after a second and carries on.
+            try:
+                barrier.wait(timeout=1)
+            except threading.BrokenBarrierError:
+                pass
+            return "author@example"
+
+        self.patch(rd.cr, "default_author", author)
+        results = []
+
+        def run():
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    results.append(("ok", rd.main(["--source", SOURCE])))
+            except SystemExit as e:
+                results.append(("refused", str(e)))
+
+        threads = [threading.Thread(target=run) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        self.assertEqual(sorted(k for k, _ in results), ["ok", "refused"])
+        self.assertEqual(len(rd.existing_dispositions(SOURCE)), 1)
+        self.assertEqual(len(list((self.exp / "records").glob("*ruling-disposition.json"))), 1)
+        self.assertEqual(len(list((self.exp / "records").glob("*ruling-disposition.md"))), 1)
+        self.assertFalse(any(self.exp.glob(".stage-*")))
 
     def test_two_records_in_one_second_wait_for_the_clock_then_refuse_if_it_never_moves(self):
         self.write_chain2()
