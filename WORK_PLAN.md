@@ -3,12 +3,12 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-22T01:14:57Z (snapshot; compare against live labels)_
+_Generated: 2026-12-22T08:08:16Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#691**: feat(sim): re-qualify brownout record on frozen decks, point by point *(held: champion merge-risk hold)*
+_None._
 
 ## Very Important
 
@@ -24,7 +24,6 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456)
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(held)*
 - **#634**: Route the iq-total physical-start run to a broker-enabled batch submit worker *(held)*
-- **#756**: Retry of an mc run with no bound run.json falls back to manifest defaults
 
 ## Ready
 
@@ -54,7 +53,7 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#691**: feat(sim): re-qualify brownout record on frozen decks, point by point *(held: champion merge-risk hold)*
+- **#761**: chore(loom): resync installed Loom to v0.20.164
 
 ## Proposed
 
@@ -81,9 +80,9 @@ Issues carrying `loom:curated`.
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 0 |
 | Very important | 2 |
-| Important | 4 |
+| Important | 3 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 14 |

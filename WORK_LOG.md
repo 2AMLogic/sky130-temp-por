@@ -12,6 +12,10 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-22
 
+- **PR #760**: chore: run self-check test files by discovery, not one step each
+- **PR #758**: fix(sim): bind every mc run to its plan, refuse an unbound retry
+- **Issue #759** (closed): Run test files by discovery in self-checks.yml instead of one hand-written step each (3 test files currently unrun)
+- **Issue #756** (closed): Retry of an mc run with no bound run.json falls back to manifest defaults
 - **PR #667**: sim(brownout-top): record the reltol2e-4-klu tightened companion re-run (108 fleet jobs, 945 points)
 - **PR #755**: feat: re-measure POR rising-threshold yield at N=1000 with a control
 - **Issue #153** (closed): brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
