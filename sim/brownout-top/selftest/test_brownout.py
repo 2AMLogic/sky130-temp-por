@@ -3047,8 +3047,14 @@ class RefusedLaunchRetry(unittest.TestCase):
 
 
 def _lost_at(run_id: str, key: str) -> str:
-    """The upload time of a job the lost submit staged: the moment the refusal that recorded the lost response was written (inside the attempt)."""
-    return next(e["at_utc"] for e in reversed(rb.ledger_read(run_id)) if e["event"] == "refused" and rb.ledger_key(e["tag"], e.get("job")) == key)
+    """The upload time of a job the lost submit staged: the moment the refusal that recorded the lost response was written (inside the attempt).
+
+    That is the job's latest refusal that is NOT definitive -- the same attempt ``_bind`` names.  A later attempt's definitive refusal has its own
+    time: taken instead, it is inside the lost attempt only while both were written within one second, and a test using it failed whenever the
+    clock ticked between them."""
+    refused = [e for e in rb.ledger_read(run_id) if e["event"] == "refused" and rb.ledger_key(e["tag"], e.get("job")) == key]
+    lost = [e for e in refused if not rb.refusal_definitive(e.get("refusal") or {})]
+    return (lost or refused)[-1]["at_utc"]
 
 
 def _bind(run_id: str, key: str) -> dict:
