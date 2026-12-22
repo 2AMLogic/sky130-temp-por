@@ -273,6 +273,11 @@ def mc_dir(run_dir: Path, variant_name: str, proc: str, temp: float, population:
     return run_dir / variant_name / f"{prefix}_{proc}_{cr.fmt_temp(temp)}c"
 
 
+def holds_mc_work(run_dir: Path) -> bool:
+    """The run directory holds at least one mc request directory (`mc_dir`, either population), submitted or not."""
+    return any(p.name.startswith(("mc_", "mc-control_")) for p in run_dir.glob("*/*"))
+
+
 def submit_mc(unit: tuple[str, float, int], variant_name: str, head: str, mc: dict, man: dict, run_dir: Path, capacity_wait_s: float,
               population: str = "nominal", save_vectors: list[str] | None = None) -> dict:
     proc, temp, offset = unit
@@ -1274,6 +1279,14 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
     if args.retry_failed and not old and (run_dir / "run.json").is_file():
         axis = json.loads((run_dir / "run.json").read_text()).get("axis", "main")  # a retry keeps the run's own axis
     mc, mc_c, cwork, by_tag, bound = None, None, [], None, None
+    if args.retry_failed and not replay and not (run_dir / "run.json").is_file() and (axis == "mc" or holds_mc_work(run_dir)):
+        # no bound plan: before issue #756 a control-less run wrote run.json only after its fan-out, so one interrupted
+        # mid-fan-out holds submitted work and no plan.  restore_bound_mc never runs for it and the sections, seeds, draws
+        # and saved vectors would silently come from THIS command line -- the manifest defaults when the overrides are
+        # omitted.  Refuse before anything is submitted rather than resubmit a different population under the run id
+        raise SystemExit(f"--retry-failed: run {run_id} has work on disk but no run.json, so the mc plan to retry "
+                         "(processes, per-corner seeds, draws per corner, saved vectors) cannot be established; a retry "
+                         "would submit the manifest defaults in its place. Start a fresh run")
     if args.retry_failed and axis == "mc" and not replay and (run_dir / "run.json").is_file():
         bound = json.loads((run_dir / "run.json").read_text())
         restore_bound_mc(args, man, bound)
@@ -1363,10 +1376,11 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
         # bind the run to its predecessor BEFORE either rate is submitted: an interruption after one rate
         # leaves a run.json whose `replay_of` a retry checks (retry selection reads it)
         sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
-    if axis == "mc" and cwork and not args.retry_failed:
-        # bind the enlarged campaign to its plan BEFORE anything is submitted (issue #749): the planned draws and
-        # seeds per corner, the control definition and the submit commit exist from the first request on, so a run
-        # interrupted mid-fan-out can still be retried and recorded against what it planned
+    if axis == "mc" and not args.retry_failed:
+        # bind every mc run to its plan BEFORE anything is submitted (issues #749, #756): the planned draws and seeds
+        # per corner, the saved vectors, the control definition when one is declared and the submit commit exist from
+        # the first request on, so a run interrupted mid-fan-out -- a control-less one too -- is retried and recorded
+        # against what it planned
         sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
     if replay:
         results = sim_common.fan_out(
