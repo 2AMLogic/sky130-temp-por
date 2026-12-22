@@ -70,12 +70,14 @@ jobs:
           # which only signoff-manifest.yml installs. A new test that needs klt, the
           # PDK or xschem must be added to the exclusion list here or it will fail.
           # Every file runs even after a failure; an empty discovery is an error.
+          # Names stay NUL-delimited so git never quotes one out of the match, and
+          # each test gets /dev/null as stdin so it cannot consume the file list.
           failed=0
           ran=0
-          while IFS= read -r f; do
+          while IFS= read -r -d '' f; do
             echo "::group::$f"
             rc=0
-            python3 -I "$f" || rc=$?
+            python3 -I "$f" </dev/null || rc=$?
             echo "::endgroup::"
             if [ "$rc" -ne 0 ]; then
               echo "::error::$f exited $rc"
@@ -83,11 +85,11 @@ jobs:
             fi
             ran=$((ran + 1))
           done < <(
-            git ls-files \
-              | grep -E '(^|/)test_[^/]*\.py$' \
-              | grep -v -E '(^|/)\.' \
-              | grep -v -E '(^|/)records/' \
-              | grep -v -x 'design/test_netlist_klt_version.py'
+            git ls-files -z \
+              | LC_ALL=C grep -z -E '(^|/)test_[^/]*\.py$' \
+              | LC_ALL=C grep -z -v -E '(^|/)\.' \
+              | LC_ALL=C grep -z -v -E '(^|/)records/' \
+              | LC_ALL=C grep -z -v -x 'design/test_netlist_klt_version.py'
           )
           if [ "$ran" -eq 0 ]; then
             echo "::error::discovery found no test_*.py files"
