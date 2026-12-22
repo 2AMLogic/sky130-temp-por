@@ -2112,6 +2112,16 @@ class GradeAsCollected(_GradedRun):
         self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log", "waveform.raw", "waveform.raw.json.gz"])
         self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected"])
 
+    def test_a_job_graded_twice_is_counted_once_in_the_tallies(self):
+        self._collect("--grade")
+        first = rb.grade_cache_summary("r1")
+        again = next(e for e in rb.ledger_read("r1") if e["event"] == "graded")
+        with mock.patch.object(rb, "ledger_read", return_value=rb.ledger_read("r1") + [again]):
+            twice = rb.grade_cache_summary("r1")
+        self.assertEqual((first["waveform_files_pruned"], first["outcomes"]), (2, {"NOT_COVERED": 2, "PASS": 1}))
+        for k in ("jobs", "per_job", "outcomes", "waveform_files_pruned", "waveform_bytes_pruned"):
+            self.assertEqual(twice[k], first[k], k)
+
     def test_record_cites_the_grade_cache(self):
         self._collect("--grade")
         ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)

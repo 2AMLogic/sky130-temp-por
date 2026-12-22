@@ -1770,7 +1770,11 @@ def grade_cache_summary(run_id: str) -> dict | None:
     ev = [e for e in events if e["event"] == "graded"]
     if not ev:
         return None
-    per_job = {ledger_key(e["tag"], e.get("job")): {"fleet_job_id": e.get("fleet_job_id"), "outcomes": e.get("outcomes"), "waveform_files_pruned": e.get("waveform_files_pruned")} for e in ev}
+    # a job can be graded more than once (a host that rebuilt the run directory from the ledger grades it again): every
+    # per-job figure and total below counts each job once, from its latest ``graded`` event
+    latest = {ledger_key(e["tag"], e.get("job")): e for e in ev}
+    per_job = {k: {"fleet_job_id": e.get("fleet_job_id"), "outcomes": e.get("outcomes"), "waveform_files_pruned": e.get("waveform_files_pruned")} for k, e in latest.items()}
+    ev = list(latest.values())
     stored = {ledger_key(e["tag"], e.get("job")): {k: (e.get("store") or {}).get(k) for k in ("id", "manifest", "manifest_sha256", "prefix")}
               for e in events if e["event"] == STORE_EVENT and isinstance(e.get("store"), dict)}
     return {"jobs": list(per_job), "per_job": per_job,
