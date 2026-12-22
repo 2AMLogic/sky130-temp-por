@@ -241,7 +241,13 @@ whose only report says `batch_job_interrupted` is submitted again by
 `--retry-failed` too, that report archived as the attempt's evidence; a
 whole-job timeout is not retried. Should the fleet's reconcile relaunch the old
 job after all, the resubmitted job is paid for twice — the exposure klt's own
-`--resume` accepts, bounded by the same grace.
+`--resume` accepts, bounded by the same grace. In a record, a reclaimed job
+whose launch the fleet accepted is not a fleet submit failure: its corners are
+`NOT_COVERED` and the reclamation is in its earlier-attempts line. It is listed
+as a submit failure only when the fleet refused an attempt made *after* that
+launch, by the order of the attempts in the ledger (the standing's
+`n_refused_since_launch`); a refusal the accepted retry got past stays in the
+ledger and in the lifetime count `n_refused`.
 
 **Launch ledger** (`launch-ledger/<run-id>.jsonl`, in the repository). Every
 fleet launch is appended to the run's ledger as it happens: one JSON event per

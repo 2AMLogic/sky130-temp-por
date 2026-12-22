@@ -815,6 +815,12 @@ def ledger_jobs(run_id: str) -> dict:
             later = [e for e in s.get("refused", []) if e["seq"] > cur["seq"]]
             if later:
                 s["receipt_event"] = max(later, key=lambda e: e["seq"])
+        # the refusals that FOLLOWED the accepted launch, by the order of the attempts in the ledger (the order the receipt above goes by):
+        # those recorded after the current launch, after every launch once the current one is abandoned, and all of them while nothing was
+        # accepted.  A refusal an accepted retry got past stays in ``refused`` as history; it is not the job's last word, and a record must
+        # not read the accepted job's later end (a Spot reclamation) as a failed submission because of it
+        since = cur["seq"] if cur else max((l["seq"] for l in s["launches"]), default=0)
+        s["refused_since_launch"] = [e for e in s.get("refused", []) if e["seq"] > since]
         # a refusal (either submit mode) that is not definitive (no job id, no pre-launch refusal code) leaves acceptance unknown: the fleet
         # may hold the job, so a retry from any host could launch it twice.  Each attempt is judged alone: a definitive refusal or a
         # launch of a LATER attempt says nothing about this one (both leave a null or another fleet id).  Only evidence about the
@@ -867,7 +873,7 @@ def ledger_summary(run_id: str) -> dict | None:
                 "launched_at": cur.get("launched_at") if cur else None, "launch_source_sha": (cur.get("source") or {}).get("sha") if cur else None,
                 "launch_host": cur.get("host") if cur else None, "collected_at": col["at_utc"] if col else None, "collected_state": (col or {}).get("state"),
                 "interrupted": s["interrupted"], "pending": s["pending"], "uncertain": s["uncertain"], "n_launches": len(s["launches"]), "n_refused": len(s.get("refused", [])),
-                "abandoned": sorted(s.get("abandoned", {})), "last_event": s["events"][-1]["event"]}
+                "n_refused_since_launch": len(s["refused_since_launch"]), "abandoned": sorted(s.get("abandoned", {})), "last_event": s["events"][-1]["event"]}
 
     def refusal(e: dict) -> dict:
         r = e.get("refusal") or {}
@@ -3023,6 +3029,14 @@ def _job_accepted(j: dict) -> bool:
     return bool(j.get("job_id")) or bool((j.get("launch") or {}).get("n_launches"))
 
 
+def _refused_since_launch(j: dict) -> bool:
+    """Whether the fleet refused an attempt made AFTER this job's accepted launch, by the order of its attempts in the ledger
+    (``n_refused_since_launch``).  The lifetime count ``n_refused`` cannot say: it also counts a refusal the accepted retry got past.
+    A standing written before the ordered count existed (a stored record's) carries only the lifetime count, which is read as before."""
+    launch = j.get("launch") or {}
+    return bool(launch.get("n_refused_since_launch", launch.get("n_refused")))
+
+
 def submit_failures(requests: list[dict]) -> list[dict]:
     """Declared jobs that never got a fleet job id and ended in a non-passing outcome.
 
@@ -3032,9 +3046,10 @@ def submit_failures(requests: list[dict]) -> list[dict]:
     out = []
     for q in requests:
         for j in q.get("jobs") or [dict(q, job=None)]:
-            # an accepted launch that ended (reclaimed) is no failed submission unless a later attempt was refused
+            # an accepted launch that ended (reclaimed) is no failed submission unless a later attempt was refused: a refusal BEFORE that
+            # launch is an earlier attempt the ledger keeps, and the same reclamation without it is no failure row either
             if j.get("job_id") is None and j.get("outcome") and j["outcome"] not in ("ok", "OK", "PASS", "pass") \
-                    and not (_job_accepted(j) and not (j.get("launch") or {}).get("n_refused")):
+                    and not (_job_accepted(j) and not _refused_since_launch(j)):
                 out.append({"tag": q["tag"], "job": j.get("job"), "reason": j["outcome"]})
     return out
 

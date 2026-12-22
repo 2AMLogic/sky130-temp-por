@@ -4492,6 +4492,108 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertIn("control__tt_-40c", [f["job"] for f in rec.get("submit_failures") or []], "the refused retry is reported")
         self.assertIn(gone, json.dumps(rec["launch_ledger"]), "the interrupted id stays in the launch history")
 
+    PILOT = "control__tt_-40c"
+
+    def _pilot_launch(self, mode, retry):
+        """One ``--submit-only`` launch of the pilots with the mock fleet in ``mode`` (``cap``: every submit is a definitive capacity refusal)."""
+        self.mode = mode
+        if retry:
+            self.calls_before_run = True  # the mock fleet names each retry's job apart (``klt-sim-retry-N``), as a real second launch is
+            self._retry()
+        else:
+            self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--submit-only", "--wait-for-capacity", "600"])
+
+    def _reclaim_pilot(self):
+        """``collect --grade`` of the pilot's outstanding job, answered as Spot-reclaimed; returns that fleet job id.  The other pilots'
+        outstanding jobs are collected as ``done`` the way ``_interrupted_pilot`` does, so a later retry is about this pilot alone."""
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        self.assertTrue(fid)
+        with mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._reclaimed_attach()):
+            self._main(["collect", "--run-id", "r1", "--only-job", self.PILOT, "--grade"])
+        for key, s in rb.ledger_jobs("r1").items():
+            if key != self.KEY and s["pending"]:
+                rep = {"status": "pass", "corners": [], "environment": {"remote": {"job_id": s["fleet_job_id"], "state": "done"}}}
+                (self.td / "r1" / s["tag"] / s["job"] / "report.json").write_text(json.dumps(rep))
+                rb.ledger_append("r1", {"event": "collected", "tag": s["tag"], "job": s["job"], "fleet_job_id": s["fleet_job_id"], "state": "done", "basis": rb.REPORT_BASIS})
+        return fid
+
+    def _record_with_the_pilot_uncovered(self):
+        """``record --supersedes`` of the run; the reclaimed pilot's three corners stay NOT_COVERED with no pending fleet job."""
+        rec = self._record_superseding("20261010-222529-41bde9f")
+        mine = [p for p in rec["points"] if p["tag"] == "control" and p["id"] in {f"tt_-40c_{v:.2f}v" for v in (2.97, 3.30, 3.63)}]
+        self.assertEqual(({p["outcome"] for p in mine}, [p["job_id"] for p in mine]), ({"NOT_COVERED"}, [None] * 3))
+        return rec
+
+    def _pilot_events(self):
+        """The pilot's attempts in ledger order (a reclaimed attach reads ``collected(interrupted)``)."""
+        return [e["event"] + (f"({e['state']})" if e["event"] == "collected" else "") for e in rb.ledger_read("r1") if e.get("job") == self.PILOT
+                and e["event"] in ("launched", "refused", "collected")]
+
+    def _pilot_submit_failures(self, rec):
+        """The pilot's rows under ``submit_failures`` in the record's JSON and in its rendered Markdown section."""
+        rows = [f for f in rec.get("submit_failures") or [] if f["job"] == self.PILOT]
+        md = (self.td / "here" / "records" / f"{rec['record_id']}.md").read_text()
+        section = md.split("## Fleet submit failures / refusals", 1)[1].split("\n## ", 1)[0] if "## Fleet submit failures / refusals" in md else ""
+        return rows, [ln for ln in section.splitlines() if f"/{self.PILOT}`" in ln]
+
+    def test_a_refusal_before_the_accepted_launch_does_not_make_its_reclamation_a_submit_failure(self):
+        """Review of 3afc4825: ``refused -> launched -> collected(interrupted)``.  The refusal is an earlier attempt the retry got past; the
+        accepted job's reclamation is no failed submission (the same record as without that refusal), and the refusal stays in the ledger."""
+        self._pilot_launch("cap", retry=False)
+        self._pilot_launch("ok", retry=True)
+        fid = self._reclaim_pilot()
+        self.assertEqual(self._pilot_events(), ["refused", "launched", "collected(interrupted)"])
+        rec = self._record_with_the_pilot_uncovered()
+        self.assertEqual(self._pilot_submit_failures(rec), ([], []), "an accepted launch that was reclaimed is not a fleet submit failure")
+        standing = rec["launch_ledger"]["jobs"][self.KEY]
+        self.assertEqual((standing["n_launches"], standing["n_refused"], standing["n_refused_since_launch"]), (1, 1, 0))
+        self.assertEqual([r["job"] for r in rec["launch_ledger"]["refusals"]].count(self.PILOT), 1, "the earlier refusal is kept in the ledger")
+        self.assertIn(fid, json.dumps(rec["launch_ledger"]), "the reclaimed id stays in the launch history")
+        self.assertGreaterEqual(rec["matrix"]["n_requests_submitted"], 1)
+
+    def test_a_refusal_after_the_reclaimed_launch_is_a_submit_failure(self):
+        """Review of 3afc4825, the reverse order: ``launched -> collected(interrupted) -> refused``.  The retry the fleet turned away is the
+        job's last attempt, so the record reports it as a submit failure."""
+        self._pilot_launch("ok", retry=False)
+        fid = self._reclaim_pilot()
+        self._pilot_launch("cap", retry=True)
+        self.assertEqual(self._pilot_events(), ["launched", "collected(interrupted)", "refused"])
+        rec = self._record_with_the_pilot_uncovered()
+        rows, lines = self._pilot_submit_failures(rec)
+        self.assertEqual((len(rows), len(lines)), (1, 1), "the refused retry is reported, in the JSON and in the rendered section")
+        self.assertIn(fid, json.dumps(rec["launch_ledger"]), "the reclaimed id stays in the launch history")
+        standing = rec["launch_ledger"]["jobs"][self.KEY]
+        self.assertEqual((standing["n_launches"], standing["n_refused"], standing["n_refused_since_launch"]), (1, 1, 1))
+
+    def test_refusals_on_both_sides_of_a_reclaimed_launch_report_the_later_one_only_by_order(self):
+        """Review of 3afc4825: the decision follows the order of the attempts, not how many refusals the job ever had.  A refusal on each
+        side of the reclaimed launch is a submit failure; once a later launch is accepted (and reclaimed too) neither refusal is."""
+        self._pilot_launch("cap", retry=False)
+        self._pilot_launch("ok", retry=True)
+        first = self._reclaim_pilot()
+        self._pilot_launch("cap", retry=True)
+        self.assertEqual(self._pilot_events(), ["refused", "launched", "collected(interrupted)", "refused"])
+        rec = self._record_with_the_pilot_uncovered()
+        self.assertEqual([len(x) for x in self._pilot_submit_failures(rec)], [1, 1])
+        self.assertEqual((rec["launch_ledger"]["jobs"][self.KEY]["n_refused"], rec["launch_ledger"]["jobs"][self.KEY]["n_refused_since_launch"]), (2, 1))
+        self._pilot_launch("ok", retry=True)
+        second = self._reclaim_pilot()
+        self.assertNotEqual(second, first)
+        self.assertEqual(self._pilot_events(), ["refused", "launched", "collected(interrupted)", "refused", "launched", "collected(interrupted)"])
+        rec = self._record_with_the_pilot_uncovered()
+        self.assertEqual(self._pilot_submit_failures(rec), ([], []))
+        self.assertEqual((rec["launch_ledger"]["jobs"][self.KEY]["n_refused"], rec["launch_ledger"]["jobs"][self.KEY]["n_refused_since_launch"]), (2, 0))
+
+    def test_submit_failures_reads_a_standing_written_before_the_ordered_count_as_before(self):
+        """A job row whose ledger standing predates ``n_refused_since_launch`` (a stored record's) keeps the lifetime count's answer."""
+        row = {"job": "j", "job_id": None, "outcome": "NO PENDING FLEET JOB"}
+        req = lambda launch: [{"tag": "control", "jobs": [dict(row, launch=launch)]}]  # noqa: E731
+        self.assertEqual(rb.submit_failures(req({"n_launches": 1, "n_refused": 0})), [])
+        self.assertEqual(len(rb.submit_failures(req({"n_launches": 1, "n_refused": 1}))), 1)
+        self.assertEqual(rb.submit_failures(req({"n_launches": 1, "n_refused": 1, "n_refused_since_launch": 0})), [])
+        self.assertEqual(len(rb.submit_failures(req({"n_launches": 1, "n_refused": 1, "n_refused_since_launch": 1}))), 1)
+        self.assertEqual(len(rb.submit_failures(req({"n_launches": 0, "n_refused": 1, "n_refused_since_launch": 1}))), 1, "never accepted: a submit failure")
+
     def test_a_poll_timeout_on_an_interrupted_job_within_grace_does_not_authorise_a_retry(self):
         """Review of 3ed8b400 (interrupted within grace): no ``batch_job_interrupted`` and no fleet status past the grace, so no completed interruption."""
         self._assert_poll_timeout_keeps_the_job_outstanding("interrupted")
