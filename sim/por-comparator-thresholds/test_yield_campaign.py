@@ -21,6 +21,7 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -417,6 +418,162 @@ class RetryKeepsTheBoundCampaign(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     self.retry(self.args(**kw))
                 sub.assert_not_called()
+
+
+class InterruptedControlLessRun(unittest.TestCase):
+    """A `--retry-failed` of a control-less mc run whose fan-out was interrupted (issue #756).
+
+    Its plan (sections, per-corner seeds, N, saved vectors) is bound in run.json BEFORE the run's first request is
+    submitted, so the retry resubmits from the bound plan and never from the manifest defaults; a run that holds
+    submitted work but no run.json has no plan to retry and is refused before anything is submitted.  Everything
+    goes through the public entry point (`cmd_run`) with the fleet boundary (`submit_prepared`) mocked."""
+
+    SEED, N = 20270101, 1000
+    WIDE = dict(mc_process=["tt"], mc_seed=SEED, mc_n=N)
+
+    def args(self, run_id, **kw):
+        base = dict(run_id=run_id, retry_failed=False, replay_record=None, axis="main", variant=None, jobs=1,
+                    wait_for_capacity=0, allow_dirty=True, mc_process=None, mc_seed=None, mc_n=None,
+                    mc_control_scale=None, mc_control_seed=None, mc_control_n=None)
+        return argparse.Namespace(**{**base, **kw})
+
+    def env(self, td):
+        st = ExitStack()
+        for ctx in (mock.patch.object(m, "BUILD", Path(td)), mock.patch.object(m.evidence_store, "preflight_or_exit"),
+                    mock.patch.object(m.cr, "load_pin", return_value={}), mock.patch.object(m.cr, "resolve_pdk", return_value={}),
+                    mock.patch.object(m.cr, "git_state", return_value={"sha": "abc", "dirty": False}),
+                    mock.patch.object(m.sim_common, "klt_version", return_value="0.0.0-test"),
+                    mock.patch.object(m, "tb_netlist_head", return_value="*")):
+            st.enter_context(ctx)
+        return st
+
+    def fleet(self, sent, die_inside=None):
+        """A `submit_prepared` stand-in: records what each request would have carried.  For the `die_inside`-th submit
+        it leaves what a client killed inside the klt call leaves -- the request in place under a `submitting`
+        receipt, no report -- and raises as that client does; a later request is never reached."""
+        def submit_prepared(d, netlist, request, submit_msg, done_label, *a, **kw):
+            if die_inside is not None and len(sent) + 1 > die_inside:
+                raise KeyboardInterrupt
+            sent.append({"dir": f"{d.parent.name}/{d.name}", "monte_carlo": dict(request.get("monte_carlo") or {}),
+                         "save_vectors": request["options"].get("save_vectors"), "bound": (d.parent.parent / "run.json").is_file()})
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "netlist.spice").write_text(netlist)
+            (d / "request.json").write_text(json.dumps(request))
+            if die_inside == len(sent):
+                (d / "submission.json").write_text(json.dumps({"outcome": "submitting"}))
+                raise KeyboardInterrupt
+            (d / "submission.json").write_text(json.dumps({"outcome": "returned", "exit": 0}))
+            (d / "report.json").write_text(json.dumps({"corners": [{"status": "pass"}]}))
+            return {"exit": 0, "status": "pass"}
+        return submit_prepared
+
+    def interrupted(self, td, **flags):
+        """A control-less `run --axis mc` with `flags` whose client dies inside its second submit: what it sent."""
+        sent = []
+        with self.env(td), mock.patch.object(m.sim_common, "submit_prepared", side_effect=self.fleet(sent, 2)), \
+                self.assertRaises(KeyboardInterrupt):
+            m.cmd_run(self.args("demo", axis="mc", **flags))
+        return sent
+
+    def retry(self, td, **flags):
+        """`run --retry-failed --run-id demo` with `flags`: what it sent."""
+        sent = []
+        with self.env(td), mock.patch.object(m.sim_common, "submit_prepared", side_effect=self.fleet(sent)):
+            m.cmd_run(self.args("demo", retry_failed=True, **flags))
+        return sent
+
+    def plan(self, sent):
+        return [(s["dir"], s["monte_carlo"]["n"], s["monte_carlo"]["seed"], s["save_vectors"]) for s in sent]
+
+    def refused(self, td, run_id="demo", man=None, **flags):
+        """`cmd_run` refuses the retry: its message, with nothing submitted (`man` stands in for a drifted manifest)."""
+        with self.env(td) as st, mock.patch.object(m.sim_common, "submit_prepared", side_effect=self.fleet([])) as sub:
+            if man is not None:
+                st.enter_context(mock.patch.object(m.sim_common, "load_manifest", return_value=man))
+            with self.assertRaises(SystemExit) as cm:
+                m.cmd_run(self.args(run_id, retry_failed=True, **flags))
+        sub.assert_not_called()
+        return str(cm.exception)
+
+    def test_the_plan_is_bound_before_the_first_submit(self):
+        vectors = list(m.MC_SAVE_VECTORS)
+        with tempfile.TemporaryDirectory() as td:
+            first = self.interrupted(td, **self.WIDE)
+            run_dir = Path(td) / "demo"
+            self.assertEqual([s["bound"] for s in first], [True, True])  # one returned, one in flight when the client died
+            self.assertEqual(self.plan(first), [("real-bias-core/mc_tt_-40c", 1000, 20270102, vectors),
+                                                ("real-bias-core/mc_tt_27c", 1000, 20270103, vectors)])
+            self.assertEqual(sorted(p.name for p in (run_dir / "real-bias-core").iterdir()), ["mc_tt_-40c", "mc_tt_27c"])
+            self.assertFalse(m.mc_dir(run_dir, "real-bias-core", "tt", 125).exists())  # the third request was never reached
+            bound = json.loads((run_dir / "run.json").read_text())
+            self.assertEqual((bound["axis"], bound["monte_carlo"]["n_per_corner"], bound["monte_carlo"]["seed"],
+                              bound["monte_carlo"]["process_override"], bound["monte_carlo"]["save_vectors"]),
+                             ("mc", 1000, self.SEED, ["tt"], vectors))
+            self.assertEqual([r["seed"] for r in bound["monte_carlo"]["requests"]], [20270102, 20270103, 20270104])
+            self.assertNotIn("control", bound["monte_carlo"])
+            self.assertNotIn("submit_results", bound)  # the fan-out never finished
+
+    def test_the_retry_resubmits_the_bound_plan_with_every_override_omitted(self):
+        vectors = list(m.MC_SAVE_VECTORS)
+        for ax in (None, "mc"):  # the retry names the axis, or leaves it to the run's own
+            with self.subTest(axis=ax), tempfile.TemporaryDirectory() as td:
+                self.interrupted(td, **self.WIDE)
+                second = self.retry(td, **({"axis": ax} if ax else {}))
+                # the returned request is left alone; the in-flight and the unreached ones go again as first planned
+                self.assertEqual(self.plan(second), [("real-bias-core/mc_tt_27c", 1000, 20270103, vectors),
+                                                     ("real-bias-core/mc_tt_125c", 1000, 20270104, vectors)])
+                self.assertEqual([s["bound"] for s in second], [True, True])
+
+    def test_a_default_control_less_run_is_bound_too_and_its_retry_saves_no_vectors(self):
+        with tempfile.TemporaryDirectory() as td:
+            first = self.interrupted(td)
+            self.assertEqual([s["bound"] for s in first], [True, True])
+            self.assertEqual(self.plan(first), [("real-bias-core/mc_tt_-40c", 20, 20261115, None),
+                                                ("real-bias-core/mc_tt_27c", 20, 20261116, None)])
+            self.assertNotIn("save_vectors", json.loads((Path(td) / "demo" / "run.json").read_text())["monte_carlo"])
+            self.assertEqual(self.plan(self.retry(td)), [
+                ("real-bias-core/mc_tt_27c", 20, 20261116, None), ("real-bias-core/mc_tt_125c", 20, 20261117, None),
+                ("real-bias-core/mc_ss_-40c", 20, 20261118, None), ("real-bias-core/mc_ss_27c", 20, 20261119, None),
+                ("real-bias-core/mc_ss_125c", 20, 20261120, None)])
+
+    def test_a_conflicting_override_on_the_retry_is_refused_before_anything_is_submitted(self):
+        for flag in ({"mc_n": 20}, {"mc_seed": 20261114}, {"mc_process": ["tt", "ss"]}):
+            with self.subTest(**flag), tempfile.TemporaryDirectory() as td:
+                self.interrupted(td, **self.WIDE)
+                self.assertIn("conflicts with the bound run", self.refused(td, axis="mc", **flag))
+
+    def test_a_plan_the_manifest_no_longer_derives_is_refused_before_anything_is_submitted(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.interrupted(td, **self.WIDE)
+            man = json.loads(json.dumps(m.sim_common.load_manifest(m.MANIFEST)))
+            man["monte_carlo"]["temperature_c"].append(85)
+            self.assertIn("no longer derives", self.refused(td, axis="mc", man=man))
+
+    def test_a_run_with_submitted_work_and_no_run_json_is_refused(self):
+        """A run from before the plan was bound: its retry cannot know what it planned, so it submits nothing."""
+        for ax in (None, "mc"):  # the CLI default would submit the main axis under this run id; --axis mc the defaults
+            with self.subTest(axis=ax), tempfile.TemporaryDirectory() as td:
+                run_dir = Path(td) / "legacy"
+                d = m.mc_dir(run_dir, "real-bias-core", "tt", -40)
+                d.mkdir(parents=True)
+                (d / "request.json").write_text(json.dumps({"corners": {"process": ["tt_mm"], "temperature_c": [-40]},
+                                                            "monte_carlo": {"n": 1000, "seed": 20270102, "vary": "mismatch"}}))
+                (d / "submission.json").write_text(json.dumps({"outcome": "submitting"}))
+
+                def on_disk():
+                    return sorted(str(p.relative_to(run_dir)) for p in run_dir.rglob("*") if p.name != m.sim_common.RUN_LOCK_NAME)
+                before = on_disk()
+                self.assertIn("no run.json", self.refused(td, "legacy", **({"axis": ax} if ax else {})))
+                self.assertEqual(on_disk(), before)
+
+    def test_a_run_holding_only_netlisting_scratch_is_refused(self):
+        """Netlisted (or interrupted inside `klt netlist`) before the plan was bound: no request directory says which
+        axis it was, so the CLI's default axis must not stand in for it."""
+        for ax in (None, "mc"):
+            for scratch in ("tb", "retry/tb"):
+                with self.subTest(axis=ax, scratch=scratch), tempfile.TemporaryDirectory() as td:
+                    (Path(td) / "legacy" / scratch / "tb_por_comparator_thresholds_realbias").mkdir(parents=True)
+                    self.assertIn("no run.json", self.refused(td, "legacy", **({"axis": ax} if ax else {})))
 
 
 class FailedRelease(unittest.TestCase):
