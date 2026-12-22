@@ -12,6 +12,8 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-22
 
+- **PR #764**: chore(loom): resync installed Loom to v0.20.165
+- **PR #761**: chore(loom): resync installed Loom to v0.20.164
 - **PR #760**: chore: run self-check test files by discovery, not one step each
 - **PR #758**: fix(sim): bind every mc run to its plan, refuse an unbound retry
 - **Issue #759** (closed): Run test files by discovery in self-checks.yml instead of one hand-written step each (3 test files currently unrun)
