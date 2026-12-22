@@ -240,7 +240,30 @@ write that fails (a full disk) leaves no report and nothing reads as collected.
 `collect` then exits 1 and names the job; the next `collect` attaches to the
 same fleet job and records, grades and stores it once. A report of the current
 fleet job that the launch ledger never recorded as `collected` is treated the
-same way: attached again, the report on disk archived as `attemptN/`.
+same way: attached again, the report on disk archived as `attemptN/`. An
+earlier attach that timed out polling, or failed with an empty answer, is no
+record of that report: only a `collected` event that carries a state or a
+report status counts.
+
+`collect --grade` has finished a job once the ledger holds three events for the
+report on disk: `collected`, `graded` and the `grade_stored` event citing the
+store. A collect that stopped between two of them (a ledger append or the put
+failed) exits non-zero, and the next `collect --grade` does not skip the job as
+already collected. It takes up the step that is missing and attaches nothing:
+
+- no `graded` event, the grade cache fresh for the report: the event is written
+  from the cache (the waveforms are already dropped, so nothing is graded
+  twice);
+- a `graded` event with no `grade_stored` event: the grade is stored. When the
+  earlier put did finish and only its citation is missing, the manifest that
+  put wrote is cited instead, after every entry has been re-hashed against the
+  files on disk, so nothing is uploaded twice;
+- a job collected without `--grade`, its waveforms still on disk: graded in
+  place and stored.
+
+Only a job that nothing on disk can grade (no fresh cache and its waveforms
+gone) is attached again. `--grade --reattach` runs the same grade step after
+its attach.
 
 A stored grade is restored the same way round: its `.log`, trace and
 `graded.json` go into the grade cache first and the report into the job

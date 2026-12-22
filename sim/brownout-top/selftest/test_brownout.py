@@ -2117,6 +2117,7 @@ class _GradedRun(unittest.TestCase):
                                 "request_sha256": rb.sim_common.file_sha256(self.d / "request.json"), "waveform_max_bytes": 2 ** 30, "launched_at": "2026-12-07T11:19:00Z",
                                 "receipt": json.loads((self.d / "job.json").read_text()), "refusal": None})
         self.art = self.d / "out" / "artifacts" / "tt_2p300V_27C"
+        self.attached = []  # the fleet job id of every ``klt sim --attach`` a ``_collect`` made
 
     class MemStore:
         """In-memory stand-in for the fleet artifact store: entry names as klt declares them, the bytes as staged, a real manifest file
@@ -2125,8 +2126,12 @@ class _GradedRun(unittest.TestCase):
         def __init__(self, root):
             self.root, self.objects, self.fetches, self.stores = root, {}, [], []
             self.manifest = self.summary = None
+            self.fail_next_put = False
 
         def store(self, bench, store_id, stage_dir):
+            if self.fail_next_put:  # the broker is down for this one put: nothing is stored and no manifest is written
+                self.fail_next_put = False
+                raise SystemExit("evidence not stored, nothing committed: broker down")
             self.stores.append((bench, store_id, stage_dir))
             entries = [{"name": f"stage/{store_id}/{p.relative_to(stage_dir)}", "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
                        for p in sorted(stage_dir.rglob("*")) if p.is_file()]
@@ -2155,6 +2160,7 @@ class _GradedRun(unittest.TestCase):
             self.ms = self.MemStore(self.td)
         return self.ms, [mock.patch.object(rb.evidence_store, "store_or_exit", side_effect=self.ms.store),
                          mock.patch.object(rb.evidence_store, "fetch_run", side_effect=self.ms.fetch),
+                         mock.patch.object(rb.evidence_store, "MANIFEST_DIR", self.td / "manifests" / "artifacts"),  # where ``MemStore`` writes its manifests
                          mock.patch.object(rb.evidence_store, "stage_dir_for", side_effect=lambda bench, run_id: self.td / "stage" / run_id)]
 
     def _fake_attach(self, cmd, capture_output, text, timeout):
@@ -2175,13 +2181,30 @@ class _GradedRun(unittest.TestCase):
     def _collect(self, *flags):
         out = io.StringIO()
         _, store_patches = self._store()
+        fake = self._fake_attach
+
+        def klt(cmd, capture_output, text, timeout):
+            if "--attach" in cmd:
+                self.attached.append(cmd[cmd.index("--attach") + 1])
+            return fake(cmd, capture_output, text, timeout)
         with contextlib.ExitStack() as stack:
             for p in [mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb.cr, "resolve_pdk"), mock.patch.object(rb.cr, "load_pin"),
-                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=self._fake_attach),
+                      mock.patch.object(rb.sim_common, "klt_version", return_value="klt test"), mock.patch.object(rb.sim_common.subprocess, "run", side_effect=klt),
                       *store_patches, contextlib.redirect_stdout(out)]:
                 stack.enter_context(p)
             rc = rb.main(["collect", "--run-id", "r1", *flags])
         return rc, out.getvalue()
+
+    def _failing_append(self, kind):
+        """A full disk at one ledger append: the first ``kind`` event written inside the block raises ENOSPC; every other append is written."""
+        real, state = rb.ledger_append, {"armed": True}
+
+        def append(run_id, event):
+            if state["armed"] and event.get("event") == kind:
+                state["armed"] = False
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(run_id, event)
+        return mock.patch.object(rb, "ledger_append", side_effect=append)
 
 
 class GradeAsCollected(_GradedRun):
@@ -2648,6 +2671,180 @@ class GradeStore(_GradedRun):
         res = rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage-rec", write=False)
         self.assertEqual(next(x for x in res["points"] if x["id"] == self.CORNER)["outcome"], "NOT_COVERED")
         self.assertEqual(rb.pending_launches("r1", self.td / "r1"), [f"{self.TAG}/{self.label}"])  # so `collect` attaches to it again
+
+    KINDS = ["launched", "collected", "graded", "grade_stored"]
+
+    def _kinds(self):
+        return [e["event"] for e in rb.ledger_read("r1")]
+
+    def _standing(self):
+        return rb.ledger_jobs("r1")[f"{self.TAG}/{self.label}"]
+
+    def _assert_settled_with_one_citation(self, kinds, attaches, puts=1):
+        """Review 7964337207: the job as an unfinished ``collect --grade`` must leave it once the ordinary retry has run.  One ``graded`` event
+        of the report on disk, one ``grade_stored`` event citing it and the store's own digests, the job no longer pending, ``attaches``
+        attaches and ``puts`` uploads in all; a further retry attaches, grades and stores nothing; and a host with no run directory
+        restores the grade from that citation."""
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], kinds)
+        self.assertEqual({e["fleet_job_id"] for e in events}, {"klt-sim-1"})  # the same fleet job throughout: never launched again
+        (gev,), (st,) = [e for e in events if e["event"] == "graded"], [e for e in events if e["event"] == "grade_stored"]
+        sha = rb.sim_common.file_sha256(self.d / "report.json")
+        cache = self._files(self.td / "r1" / "graded" / self.label)
+        self.assertEqual((gev["report_sha256"], gev["outcomes"], gev["waveform_files_pruned"], gev["state"], gev["report_status"]), (sha, {"NOT_COVERED": 2, "PASS": 1}, 2, "done", "pass"))
+        self.assertEqual(gev["waveform_bytes_pruned"], (HERE / "recovery_ok.wave.json.gz").stat().st_size + len("binary rawfile\n"))
+        self.assertEqual((st["graded_seq"], st["report_sha256"], st["fleet_job_id"]), (gev["seq"], sha, "klt-sim-1"))
+        ms = self.ms
+        self.assertEqual((len(ms.stores), self.attached), (puts, ["klt-sim-1"] * attaches))
+        store_id = ms.stores[-1][1]
+        self.assertEqual((st["store"]["id"], st["store"]["manifest"], st["store"]["summary"]), (store_id, str(ms.manifest), str(ms.summary)))
+        self.assertEqual((st["store"]["manifest_sha256"], st["store"]["prefix"]), (rb.sim_common.file_sha256(ms.manifest), f"stage/{store_id}/{self.label}/"))
+        self.assertEqual(st["store"]["entries"], {**{n: hashlib.sha256(b).hexdigest() for n, b in cache.items()}, "report.json": sha})
+        s = self._standing()
+        self.assertEqual((s["pending"], rb.grade_owed(s, self.td / "r1", self.req, self.job)), (False, None))
+        rc, out = self._collect("--grade")  # settled: a further retry does nothing
+        self.assertEqual(rc, 0)
+        self.assertIn("nothing to collect", out)
+        self.assertEqual((self._kinds(), len(ms.stores), self.attached), (kinds, puts, ["klt-sim-1"] * attaches))
+        report = (self.d / "report.json").read_bytes()
+        shutil.rmtree(self.td / "r1")  # another host: the ledger and the store are all it has
+        rc, out = self._restore()
+        self.assertEqual(rc, 0)
+        self.assertIn("fetched 1 stored grade cache(s)", out)
+        self.assertEqual(ms.fetches, [(ms.manifest.name, st["store"]["prefix"])])
+        self.assertEqual(((self.d / "report.json").read_bytes(), self._files(self.td / "r1" / "graded" / self.label)), (report, cache))
+
+    def _poll_timeout(self, cmd, capture_output, text, timeout):
+        """``klt sim --attach`` that ran out of its poll budget: an entry per corner, each ``batch_poll_timeout``, the job still running."""
+        if "--job-status" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        report = {"status": "error", "environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}},
+                  "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": 27, "status": "error",
+                               "diagnostics": [{"severity": "error", "code": "batch_poll_timeout", "message": "poll budget exhausted"}]} for v in (2.97, 3.3, 3.63)]}
+        return subprocess.CompletedProcess(cmd, 4, json.dumps(report), "")
+
+    def test_a_terminal_collection_whose_ledger_append_failed_is_not_hidden_by_an_earlier_poll_timeout(self):
+        """Review 7964337207, row 1: the job's first attach timed out polling (recorded), the second brought the terminal report and its
+        ``collected`` append raised (ENOSPC).  The timeout is no collection of that report: the ordinary retry attaches to the same fleet
+        job, records it, grades it and stores it once."""
+        terminal, self._fake_attach = self._fake_attach, self._poll_timeout
+        rc, out = self._collect("--grade")
+        self.assertEqual((rc, self._kinds()), (0, ["launched", "collected"]))
+        self._fake_attach = terminal
+        with self._failing_append("collected"):
+            rc, out = self._collect("--grade")
+        self.assertEqual(rc, 1)
+        self.assertIn(f"1 of 1 job(s) were not collected (the attach raised; see above): {self.TAG}/{self.label}", out)
+        s = self._standing()
+        self.assertEqual((self._kinds(), [bool(e.get("poll_timeout")) for e in s["collected"]["klt-sim-1"]], s["pending"]), (["launched", "collected"], [True], True))
+        self.assertTrue(rb.report_of_job(self.d / "report.json", "klt-sim-1"))  # the terminal report is on disk; the ledger holds only the timeout
+        self.assertEqual((len(self.ms.stores), rb.grade_cache_dir(self.td / "r1").exists()), (0, False))
+        rc, out = self._collect("--grade")  # the ordinary retry, the disk no longer full
+        self.assertEqual(rc, 0)
+        self.assertNotIn("already collected", out)
+        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=3)
+
+    def test_a_grade_whose_ledger_append_failed_is_recorded_from_its_cache_and_stored_by_the_next_collect(self):
+        """Review 7964337207, row 2: the ``graded`` append raised after the cache was written and the waveforms dropped.  The ordinary retry
+        records the grade the cache holds (nothing is attached or graded twice) and stores it."""
+        with self._failing_append("graded"):
+            rc, out = self._collect("--grade")
+        self.assertEqual(rc, 1)
+        self.assertIn(f"1 of 1 job(s) are collected but their grade step raised (see above): {self.TAG}/{self.label} -- run `collect --grade` again", out)
+        self.assertNotIn("were not collected", out)
+        cache = self._files(self.td / "r1" / "graded" / self.label)
+        self.assertEqual((self._kinds(), sorted(cache), len(self.ms.stores)), (["launched", "collected"], sorted(["graded.json", f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"]), 0))
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log"])  # the waveforms are gone: only the cache can still say what they graded
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("already collected", out)
+        self.assertIn("recorded from the grade cache an earlier collect wrote for this report", out)
+        self.assertEqual(self._files(self.td / "r1" / "graded" / self.label), cache)  # the cache is what was graded: not rewritten
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1)
+
+    def test_a_stored_grade_whose_citation_append_failed_is_cited_by_the_next_collect_without_a_second_upload(self):
+        """Review 7964337207, row 3: the upload succeeded and the ``grade_stored`` append raised.  The ledger ends at ``graded`` with no
+        citation a restore could follow; the ordinary retry cites the manifest that put wrote, after re-hashing every entry against the
+        files here, and uploads nothing twice."""
+        with self._failing_append("grade_stored"), self.assertRaises(OSError):
+            self._collect("--grade")
+        self.assertEqual((self._kinds(), len(self.ms.stores)), (["launched", "collected", "graded"], 1))
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("already collected", out)
+        self.assertIn(f"{self.TAG}/{self.label}: its grade is already in the fleet artifact store under {self.ms.manifest}", out)
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1, puts=1)
+
+    def test_an_earlier_put_is_cited_only_while_it_holds_the_files_that_are_here(self):
+        """The citation of an earlier put rests on digests, not on the manifest's name: a cache that changed since, or a put that never
+        finished (no summary), is uploaded under a new manifest instead."""
+        with self._failing_append("grade_stored"), self.assertRaises(OSError):
+            self._collect("--grade")
+        first = self.ms.manifest
+        digests = {n: rb.sim_common.file_sha256(f) for n, f in rb._grade_files(self.td / "r1", self.req, self.job).items()}
+        with mock.patch.object(rb.evidence_store, "MANIFEST_DIR", first.parent):
+            self.assertEqual(rb._stored_grade("r1", self.label, digests)[0], first)
+            self.assertIsNone(rb._stored_grade("r1", self.label, {**digests, "graded.json": "0" * 64}))
+            self.assertIsNone(rb._stored_grade("r1", self.label, {k: v for k, v in digests.items() if k != "report.json"}))
+            self.assertIsNone(rb._stored_grade("r1", "another-job", digests))
+            self.ms.summary.unlink()
+            self.assertIsNone(rb._stored_grade("r1", self.label, digests))
+
+    def test_a_grade_whose_put_failed_is_stored_by_the_next_collect(self):
+        """The same unfinished step with the failure one call earlier: the put itself failed (the broker was down), so the ledger ends at
+        ``graded``.  The ordinary retry stores the grade from its cache; nothing is attached or graded again."""
+        self._store()[0].fail_next_put = True
+        with self.assertRaises(SystemExit) as cm:
+            self._collect("--grade")
+        self.assertIn("evidence not stored", str(cm.exception))
+        self.assertEqual((self._kinds(), len(self.ms.stores)), (["launched", "collected", "graded"], 0))
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertIn("already on record for this report", out)
+        self.assertIn("1 graded job(s) in the fleet artifact store", out)
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1)
+
+    def test_reattach_records_and_stores_a_grade_whose_ledger_append_failed(self):
+        """Review 7964337207: ``--grade --reattach`` after row 2 said "already graded for this report" and stored nothing.  The grade step is
+        the same after an attach: the report it brings back is the one the cache graded, so the cache's grade is recorded and stored."""
+        with self._failing_append("graded"):
+            self._collect("--grade")
+        rc, out = self._collect("--grade", "--reattach")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("already graded for this report", out)
+        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=2)
+
+    def test_reattach_cites_a_stored_grade_whose_citation_append_failed(self):
+        """Review 7964337207: the same command after row 3.  The grade is on record and in the store; the citation is written, once."""
+        with self._failing_append("grade_stored"), self.assertRaises(OSError):
+            self._collect("--grade")
+        rc, out = self._collect("--grade", "--reattach")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("already graded for this report", out)
+        self._assert_settled_with_one_citation(["launched", "collected", "graded", "collected", "grade_stored"], attaches=2)
+
+    def test_a_job_collected_without_grade_is_graded_in_place_by_collect_grade(self):
+        """A job collected without ``--grade`` holds its waveforms and no grade: ``collect --grade`` grades and stores it from them,
+        without attaching again."""
+        rc, _ = self._collect()
+        self.assertEqual((rc, self._kinds(), rb.grade_owed(self._standing(), self.td / "r1", self.req, self.job)), (0, ["launched", "collected"], rb.GRADE_RESUME))
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertIn("2 waveform file(s)", out)
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1)
+
+    def test_a_collected_job_with_no_grade_and_no_waveforms_is_attached_again(self):
+        """Nothing on disk can grade it (no cache, the waveforms gone): ``collect --grade`` attaches to the same fleet job again rather
+        than grade a report whose waveforms nobody holds, and the report it replaces is archived."""
+        self._collect()
+        old = (self.d / "report.json").read_bytes()
+        for f in ("waveform.raw.json.gz", "waveform.raw"):
+            (self.art / f).unlink()
+        self.assertEqual(rb.grade_owed(self._standing(), self.td / "r1", self.req, self.job), rb.GRADE_ATTACH)
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertEqual((self.d / "attempt1" / "report.json").read_bytes(), old)
+        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=2)
 
     def test_record_on_a_fresh_host_reads_the_stored_grade(self):
         rc, _ = self._collect("--grade")
