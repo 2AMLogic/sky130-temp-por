@@ -26873,8 +26873,8 @@
   "remote_branches": [
    "origin/feature/issue-153"
   ],
-  "sha": "0f873b44",
-  "sha_full": "0f873b44b0ee2252393df872572aac46d37cd8ef"
+  "sha": "74d42b71",
+  "sha_full": "74d42b7162094cae272e898775bfc441e010849d"
  },
  "grading_provenance": {
   "cached_checker_sha256": {},
@@ -28784,14 +28784,14 @@
   "sha256": "6ee89e769ee0dc2cd03aded23658d5abe719c791c35071fe077225d86a7e122a"
  },
  "links": {
-  "artifact_manifest": "manifests/artifacts/brownout-top-20261221-212504-0f873b44.manifest.json",
-  "artifact_summary": "manifests/artifacts/brownout-top-20261221-212504-0f873b44.summary.md",
+  "artifact_manifest": "manifests/artifacts/brownout-top-20261222-003433-74d42b71.manifest.json",
+  "artifact_summary": "manifests/artifacts/brownout-top-20261222-003433-74d42b71.summary.md",
   "checker": "sim/brownout-top/brownout_checker.py",
   "driver": "sim/brownout-top/run_brownout_campaign.py",
-  "json": "sim/brownout-top/records/20261221-212504-0f873b44.json",
+  "json": "sim/brownout-top/records/20261222-003433-74d42b71.json",
   "manifest": "sim/brownout-top/experiment.json",
-  "netlist_snapshots": "sim/brownout-top/netlist-snapshots/20261221-212504-0f873b44/",
-  "record": "sim/brownout-top/records/20261221-212504-0f873b44.md",
+  "netlist_snapshots": "sim/brownout-top/netlist-snapshots/20261222-003433-74d42b71/",
+  "record": "sim/brownout-top/records/20261222-003433-74d42b71.md",
   "testbench": "sim/brownout-top/testbench/tb_temp_por_brownout.sch"
  },
  "matrix": {
@@ -161565,7 +161565,7 @@
    "temperature_c": 125
   }
  ],
- "record_id": "20261221-212504-0f873b44",
+ "record_id": "20261222-003433-74d42b71",
  "requests": [
   {
    "client_klt_version": "0.10.1.dev1253+g1d4c078e31e7, 0.10.1.dev1347+gc86a62848a16",
@@ -170251,9 +170251,9 @@
     "recovery_v1.2_h0.0001_f2000_r1000/recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c"
    ],
    "outcomes": {
-    "ERROR": 4,
-    "NONPHYSICAL": 646,
-    "PASS": 397
+    "ERROR": 2,
+    "NONPHYSICAL": 597,
+    "PASS": 346
    },
    "per_job": {
     "control/control__ff_-40c-125c": {
@@ -171874,8 +171874,8 @@
      }
     }
    },
-   "waveform_bytes_pruned": 1225421273485,
-   "waveform_files_pruned": 2090
+   "waveform_bytes_pruned": 1115755339980,
+   "waveform_files_pruned": 1888
   },
   "job_split": {
    "groups_per_job": 3,
@@ -172289,7 +172289,7 @@
   }
  },
  "supersedes": null,
- "timestamp": "2026-12-21T21:25:04Z",
+ "timestamp": "2026-12-22T00:34:33Z",
  "tools": {
   "fleet_klu_points": 945,
   "fleet_ngspice": "ngspice-47",
