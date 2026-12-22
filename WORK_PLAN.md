@@ -3,7 +3,7 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-21T21:01:20Z (snapshot; compare against live labels)_
+_Generated: 2026-12-22T01:14:57Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -21,17 +21,16 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 `loom:important`; taken before unlabelled work.
 
-- **#153**: brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456)
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(held)*
 - **#634**: Route the iq-total physical-start run to a broker-enabled batch submit worker *(held)*
-- **#749**: Measure per-corner POR rising-threshold yield with sufficient draws and a seeded negative control
+- **#756**: Retry of an mc run with no bound run.json falls back to manifest defaults
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#749**: Measure per-corner POR rising-threshold yield with sufficient draws and a seeded negative control
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -43,30 +42,25 @@ Human-approved issues (`loom:issue`) ready for implementation — excluding held
 
 Issues currently being built (`loom:building`).
 
-- **#153**: brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
 - **#680**: Re-qualify brownout campaign under open_pdks f6eeac7
-- **#747**: Centralize the frozen request digest in the supply-ramp re-assertion runner
-- **#748**: Detect RESETn re-assertion after the first crossing in block PEX ramp measurements
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#667**: sim(brownout-top): record the reltol2e-4-klu tightened companion re-run (108 fleet jobs, 945 points)
+_None._
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
 - **#691**: feat(sim): re-qualify brownout record on frozen decks, point by point *(held: champion merge-risk hold)*
-- **#751**: refactor(sim): centralize the frozen request digest in the re-assertion diagnosis runner — closes #747
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
 - **#4**: Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers) *(curated)* *(held)*
-- **#153**: brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run *(curated)*
 - **#454**: T1 item 7: isolate the slow-process startup failure in the temp_por_top post-layout grid *(curated)* *(held)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
 - **#618**: Rule on the por-iq quoting condition and the temp-iq definition, then measure por-iq in that state (reopens DR-006 TBD-4/TBD-5) *(curated)* *(held)*
@@ -89,13 +83,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 1 |
 | Very important | 2 |
-| Important | 5 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
-| In Progress (`loom:building`) | 4 |
+| Important | 4 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 14 |
-| PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 2 |
-| Curated | 8 |
+| PRs awaiting review | 0 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 7 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->
