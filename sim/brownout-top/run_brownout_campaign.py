@@ -1067,8 +1067,11 @@ def reconcile_unrecorded(run_id: str, run_dir: Path) -> list[str]:
     return done
 
 
-def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> dict:
-    """Record one attach: the report's fleet state, whether its deck is the one on disk, and whether it ran this job's corners."""
+def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict, from_disk: bool = False) -> dict:
+    """Record one attach: the report's fleet state, whether its deck is the one on disk, and whether it ran this job's corners.
+
+    ``from_disk`` marks an entry written from the report an earlier attach left in the job directory (``record_report_on_disk``): the
+    same fields from the same bytes, with ``recorded_from_disk`` true so the ledger says no attach of this command produced it."""
     # the report this attach produced: a report that arrived after a later submit took the directory was kept elsewhere (``report_path``) and
     # ``d/report.json`` is that later submit's own
     rpath = Path(res["report_path"]) if res.get("report_path") else d / "report.json"
@@ -1099,7 +1102,8 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict) -> d
                                   # a comparison needs the runner's evidence: a poll timeout carries only the client's polling diagnostics (its "corners" are
                                   # polling entries, and it holds no digest), so both comparisons stay unknown (None), never a False mismatch
                                   "netlist_matches_report": None if unrun or reported is None else (sub is not None and sub == reported),
-                                  "corners_match": None if unrun or not got else (got == mine), "basis": REPORT_BASIS})
+                                  "corners_match": None if unrun or not got else (got == mine), "basis": REPORT_BASIS,
+                                  **({"recorded_from_disk": True} if from_disk else {})})
 
 
 #: How a ``collected`` event learned the job's state: from the report klt attached, or from the fleet's own
@@ -1882,13 +1886,44 @@ def launched_receipts(run_dir: Path) -> list[Path]:
 def _collect_unrecorded(s: dict | None, job_id: str) -> bool:
     """True when the launch ledger holds ``job_id`` as this job's current launch and no ``collected`` event that accounts for it.
 
-    A report of that job on disk is then not a finished collect: an attach wrote it and failed before the ledger recorded it (a write
-    beside the report raised, or the ledger append itself did), so nothing was graded or stored.  Such a job is attached again -- the
-    same fleet job, never a launch; the report on disk is archived like a retry's -- and recorded, graded and stored once.  Only a
-    collection that yielded a state or a report accounts for the job (``closed``, the rule ``pending`` goes by): an earlier attach that
-    timed out polling, or failed with an empty answer, stays in the job's history and records nothing about the report that is here
-    now.  A job the ledger knows nothing of (a run with no ledger) keeps reading its report as collected."""
+    A report of that job on disk is then not a finished collect: an attach wrote it and the collect stopped before the ledger recorded
+    it (the ledger append raised, or the process died first), so nothing was graded or stored.  When that report is a runner's answer
+    the missing entry is written from it and nothing is attached (``record_report_on_disk``); klt's own diagnostic of an attach that
+    measured nothing is no answer, and that job is attached again -- the same fleet job, never a launch.  Only a collection that
+    yielded a state or a report accounts for the job (``closed``, the rule ``pending`` goes by): an earlier attach that timed out
+    polling, or failed with an empty answer, stays in the job's history and records nothing about the report that is here now.  A job
+    the ledger knows nothing of (a run with no ledger) keeps reading its report as collected."""
     return bool(s) and s.get("fleet_job_id") == job_id and job_id not in (s.get("closed") or set())
+
+
+#: How ``collect`` takes up a launched job besides finishing its grade (``GRADE_RESUME``): an attach to the fleet job, or the ledger entry
+#: of the terminal report an earlier attach already left in the job directory.
+COLLECT_ATTACH, COLLECT_RECORD = "attach", "record"
+
+
+def record_report_on_disk(run_id: str, run_dir: Path, req: dict, job: dict, d: Path, job_id: str) -> dict | None:
+    """Write the ``collected`` event the launch ledger lacks for the terminal report already in ``d``.  Nothing is asked of the fleet.
+
+    An attach published that report (last, after its notice and stderr: ``_publish_attached``) and the collect stopped before the
+    ledger recorded it.  The report is what the fleet job answered, whole, and the waveforms it names came with it, so the entry is
+    written from it as that attach would have written it: ``ledger_collected`` over the same bytes, with ``klt_exit`` None (the exit
+    status of that attach was never recorded) and ``recorded_from_disk`` true.  Attaching again instead would archive the report
+    before the fleet has answered; an attach that then fails or times out polling leaves the job directory without it, and a record
+    reads the point NOT_COVERED while its evidence sits in ``attemptN/`` (review 7965367257).
+
+    The check and the read are made under the directory's submit lock and the job's reservation, as an attach makes its own: ``d`` must
+    still hold the receipt of ``job_id`` and a runner's answer that names it.  Returns the event, or None when that no longer holds or
+    another collect recorded the job after this one selected it; nothing is written then and the caller reads the ledger again."""
+    key = ledger_key(req["tag"], job["job"])
+    with sim_common.submit_lock(d):
+        with _file_lock(reservation_lock_path(run_dir, key)):
+            if not (sim_common.holds_receipt_of(d, job_id) and report_of_job(d / "report.json", job_id) and _terminal_report_on_disk(d)):
+                return None
+            text = (d / "report.json").read_text()
+        if not _collect_unrecorded(ledger_jobs(run_id).get(key), job_id):
+            return None
+        res = {"job_id": job_id, "exit": None, "status": sim_common._klt_report_status(text), "report_text": text}
+        return ledger_collected(run_id, req, job, d, res, from_disk=True)
 
 
 def cmd_collect(args) -> int:
@@ -1906,13 +1941,19 @@ def cmd_collect(args) -> int:
     attaches regardless.  ``--only-job`` narrows a collect to the named declared jobs, so a long run can be
     collected in chunks whose grades are each stored (``--grade``) before the next chunk begins.
 
+    A terminal report of the current fleet job that is on disk with no ``collected`` event (the append failed
+    after the attach published it) is recorded from the bytes that are here (``record_report_on_disk``) and
+    never attached again: the fleet is not asked, so the report and its waveforms cannot be set aside for an
+    answer that may not come.  ``--reattach`` still attaches, as asked.
+
     With ``--grade`` a job is finished only once the ledger holds, for the report on disk, its ``collected``
     event, its ``graded`` event and the ``grade_stored`` event that cites the store.  A collect that stopped
     between two of them (a ledger append or the put failed) leaves a job the next ``collect --grade`` does not
-    skip (``grade_owed``): the grade cache's own event is recorded when the ledger lacks it, a grade on record
+    skip (``grade_owed``): the grade cache's own event is recorded when the ledger lacks it (after a waveform
+    prune the earlier grade left unfinished is completed, ``drop_graded_waveforms``), a grade on record
     is stored -- or, when the earlier put did finish, cited from the manifest that put wrote -- and nothing is
     attached, graded or uploaded twice.  Only a job nothing on disk can grade (no fresh cache, its waveforms
-    gone) is attached again.  A job whose grade step raised makes the collect exit 1, as a failed attach does.
+    gone) is attached again.  A job whose record or grade step raised makes the collect exit 1, as a failed attach does.
     """
     man = sim_common.load_manifest(MANIFEST)
     run_dir = BUILD / args.run_id
@@ -1946,7 +1987,10 @@ def cmd_collect(args) -> int:
         name = str(d.relative_to(run_dir))
         # a job whose report is here and recorded is collected.  With --grade the grade and its store citation are part of what was asked
         # for, so a collected job that lacks either is not skipped: the step an earlier collect left unfinished is taken up (``grade_owed``)
-        collected = bool(job_id) and report_of_job(d / "report.json", job_id) and not args.reattach and not _collect_unrecorded(standing.get(name), job_id)
+        here = bool(job_id) and report_of_job(d / "report.json", job_id) and not args.reattach
+        # the report is here and the ledger never recorded it: a runner's answer is recorded from disk, anything else is attached again
+        unrecorded = here and _collect_unrecorded(standing.get(name), job_id)
+        collected = here and not unrecorded
         selected = name in declared and (not args.only_job or declared[name][1]["job"] in args.only_job)
         owed = grade_owed(standing.get(name), run_dir, *declared[name]) if collected and selected and args.grade else None
         if not job_id:
@@ -1960,17 +2004,22 @@ def cmd_collect(args) -> int:
         elif args.only_job and declared[name][1]["job"] not in args.only_job:
             continue
         else:
-            units.append((d, job_id, *declared[name], owed == GRADE_RESUME))
+            how = GRADE_RESUME if owed == GRADE_RESUME else COLLECT_RECORD if unrecorded and _terminal_report_on_disk(d) else COLLECT_ATTACH
+            units.append((d, job_id, *declared[name], how))
     if not units:
         print(f"nothing to collect for run {args.run_id}")
         return 0
-    n_resume = sum(1 for u in units if u[4])
-    if n_resume < len(units):
-        say(f"attaching to {len(units) - n_resume} fleet job(s) of run {args.run_id}; klt waits for each, nothing is launched")
+    n_resume, n_record = (sum(1 for u in units if u[4] == how) for how in (GRADE_RESUME, COLLECT_RECORD))
+    if n_resume + n_record < len(units):
+        say(f"attaching to {len(units) - n_resume - n_record} fleet job(s) of run {args.run_id}; klt waits for each, nothing is launched")
+    if n_record:
+        say(f"recording {n_record} fleet job(s) of run {args.run_id} from the terminal report already here (an earlier collect published it and its "
+            "`collected` entry never reached the launch ledger); nothing is attached or launched")
     if n_resume:
         say(f"finishing the grade of {n_resume} collected job(s) of run {args.run_id} from the report and grade cache already here; nothing is attached or launched")
     graded: list[tuple[dict, dict, dict]] = []  # (request, job, graded event): stored together once every attach has returned
     in_grade_step: set[str] = set()  # the jobs whose collection is on record and whose grade step began: an error past this point is the grade's, not the attach's
+    in_record_step: set[str] = set()  # the jobs whose report on disk was being recorded (no attach): an error there left the report as it was
 
     def grade(name, req, job):
         # the record's own walk, now, while the waveforms are here; what it keeps stays in the run's grade cache
@@ -1989,12 +2038,35 @@ def cmd_collect(args) -> int:
         else:
             say(f"[graded] {name}: already on record for this report (launch-ledger seq {gev['seq']}) and not yet stored; storing it now")
 
+    def warn_mismatch(name, job_id, ev):
+        if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
+            say(f"[warn]   {name}: fleet job {job_id} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
+                "against this job's deck and corner matrix (recorded in the launch ledger)")
+
     def attach(u):
-        d, job_id, req, job, resume = u
+        d, job_id, req, job, how = u
         name = str(d.relative_to(run_dir))
-        if resume:
+        if how == GRADE_RESUME:
             grade(name, req, job)
             return {"job_id": job_id, "exit": None, "status": "resumed", "resumed": True}
+        if how == COLLECT_RECORD:
+            in_record_step.add(name)
+            ev = record_report_on_disk(args.run_id, run_dir, req, job, d, job_id)
+            s = ledger_jobs(args.run_id).get(name)
+            if report_of_job(d / "report.json", job_id) and not _collect_unrecorded(s, job_id):
+                # on record: by the entry just written, or by another collect since this one selected the job
+                if ev is not None:
+                    say(f"[recorded] {name}: fleet job {job_id} collected from the terminal report already here (state {ev['state']}, report status "
+                        f"{ev['report_status']}); its `collected` entry had not reached the launch ledger -- nothing attached")
+                    warn_mismatch(name, job_id, ev)
+                owed = grade_owed(s, run_dir, req, job) if args.grade else None
+                if owed != GRADE_ATTACH:
+                    if owed == GRADE_RESUME:
+                        grade(name, req, job)
+                    return {"job_id": job_id, "exit": None, "status": "recorded", "recorded_from_disk": ev is not None}
+                say(f"[attach] {name}: the report of fleet job {job_id} is on record, but it has no fresh grade cache and a waveform it names is not on disk; "
+                    "attaching to the same fleet job for its outputs")
+            in_record_step.discard(name)  # nothing here to record after all (the directory moved on): the attach below makes its own checks
         if not args.reattach:
             # the fleet's own word first: a job Spot reclaimed past klt's interrupted grace is recorded without an
             # attach (which would only poll out that grace to print the same state); --reattach attaches regardless
@@ -2018,9 +2090,7 @@ def cmd_collect(args) -> int:
             return {k: v for k, v in res.items() if k != "report_text"}
         ev = ledger_collected(args.run_id, req, job, d, res)
         res = {k: v for k, v in res.items() if k != "report_text"}  # the body is the ledger's evidence, not run.json's
-        if ev["corners_match"] is False or ev["netlist_matches_report"] is False:
-            say(f"[warn]   {name}: fleet job {job_id} ran corners_match={ev['corners_match']} netlist_matches_report={ev['netlist_matches_report']} "
-                "against this job's deck and corner matrix (recorded in the launch ledger)")
+        warn_mismatch(name, job_id, ev)
         if ev.get("poll_timeout"):
             say(f"[pending] {name}: the attach of fleet job {job_id} timed out polling (last observed state {ev.get('observed_state')}); the job stays outstanding -- "
                 "`collect` attaches to it again, and adoption and `run --retry-failed` leave it alone until a final result, a terminal disposition or an abandonment")
@@ -2039,8 +2109,13 @@ def cmd_collect(args) -> int:
     update_run_json(run_dir, lambda old: old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results}))
     print(f"raw outputs: {run_dir}")
     errored = [str(u[0].relative_to(run_dir)) for u, r in zip(units, results) if "error" in r]
-    failed = [n for n in errored if n not in in_grade_step]
+    failed = [n for n in errored if n not in in_grade_step and n not in in_record_step]
+    kept = [n for n in errored if n in in_record_step and n not in in_grade_step]
     ungraded = [n for n in errored if n in in_grade_step]
+    if kept:
+        # the terminal report on disk could not be recorded: nothing was attached, archived or removed, so the same command finds it again
+        say(f"[error] {len(kept)} of {len(units)} job(s) hold a terminal report the launch ledger could not record (see above): {', '.join(kept)} -- "
+            "the report and its waveforms are kept as they are; run `collect` again")
     if failed:
         # an attach that raised recorded nothing for its job: the collect is incomplete, and says so in its exit status
         say(f"[error] {len(failed)} of {len(units)} job(s) were not collected (the attach raised; see above): {', '.join(failed)} -- run `collect` again")
@@ -2733,6 +2808,56 @@ def stage_cached_grade(run_dir: Path, label: str, corners_dir: Path | None) -> N
             shutil.copyfile(f, corners_dir / label / f.name)
 
 
+#: The key of a grade cache document that lists the waveform files a prune still has to account for (``drop_graded_waveforms``).  A cache
+#: whose prune finished does not carry it.
+PRUNE_PLAN = "waveforms_to_prune"
+
+
+def _write_grade_doc(cache: Path, doc: dict) -> None:
+    """Write a job's grade cache document whole: ``graded.json`` holds its previous content or all of the new one, never a torn file (a
+    final write that fails must leave the plan it replaces readable)."""
+    sim_common._write_atomic(cache / GRADE_CACHE_NAME, json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
+
+
+def drop_graded_waveforms(cache: Path, d: Path, doc: dict) -> tuple[dict, int]:
+    """Remove the waveform files of the graded report in ``d`` and put the prune on record in its grade cache: ``(the cache document as
+    written, the files this call removed)``.
+
+    ``doc`` is the cache document (``graded.json``) that is fresh for the report.  Its ``waveforms_pruned`` lists the files dropped after
+    the grade with the size each had, and the ``graded`` ledger event counts them.  While a prune is unfinished the document also
+    carries ``PRUNE_PLAN``: the files it has yet to account for, written BEFORE the first one is removed.  A prune that stops part-way
+    (an I/O error at one file, a full disk at the final write, a killed process) therefore loses neither the work that remains nor the
+    size of a file that is already gone: the next call removes what is still on disk and records each planned file once, with the size
+    it had when the grade was made (review 7965367257: a retry used to record zero files and leave the rest on disk).  A waveform the
+    report names that is on disk and in neither list -- an attach of the same report brought it back, or the cache was written before
+    the plan existed -- is sized and added to the plan first.
+
+    Only paths the report itself names under ``d`` are removed (``_waveform_paths``).  A planned file that is still on disk afterwards
+    (the report no longer names it there) stops the prune without marking it finished."""
+    rep = json.loads((d / "report.json").read_text())
+    paths = {str(p.relative_to(d)): p for p in _waveform_paths(d, rep)}
+    done, plan = list(doc.get("waveforms_pruned") or []), list(doc.get(PRUNE_PLAN) or [])
+    known = {x["file"] for x in [*done, *plan]}
+    late = [{"file": rel, "bytes": p.stat().st_size} for rel, p in paths.items() if rel not in known and p.is_file()]
+    if late:
+        plan += late
+        doc = {**doc, PRUNE_PLAN: plan}
+        _write_grade_doc(cache, doc)
+    removed = 0
+    for p in paths.values():
+        if p.is_file():
+            p.unlink()
+            removed += 1
+    if PRUNE_PLAN in doc:
+        left = [x["file"] for x in plan if (d / x["file"]).is_file()]
+        if left:
+            raise SystemExit(f"{d}: {len(left)} waveform file(s) the grade planned to drop are still on disk and the report does not name them there "
+                             f"(first: {left[0]}) -- the prune is not marked finished")
+        doc = {**{k: v for k, v in doc.items() if k != PRUNE_PLAN}, "waveforms_pruned": [*done, *plan]}
+        _write_grade_doc(cache, doc)
+    return doc, removed
+
+
 def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> dict | None:
     """Grade one collected job now and drop its waveforms; returns the ``graded`` ledger event, or None without a usable report.
 
@@ -2741,7 +2866,10 @@ def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> di
     ``collect --grade`` runs the record's own walk (``_walk_job``: same checker, same callbacks) as
     the attach returns and keeps what the record keeps of the job -- its rows and each point's
     ``.log`` and trace -- under ``graded/<job>/``; the waveform files are removed only after the
-    cache is written.  ``record`` reads the cache while it is fresh for the job's report.
+    cache is written, and the cache names every file the prune is about to remove before the first
+    one goes (``drop_graded_waveforms``), so a prune that stops part-way is finished by the next
+    ``collect --grade`` with nothing lost from its counts.  ``record`` reads the cache while it is
+    fresh for the job's report.
     """
     d = job_dir(run_dir, req, job)
     if not sim_common.report_usable(d / "report.json") or _client_only_report(d / "report.json"):
@@ -2759,15 +2887,10 @@ def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> di
     res = _walk_job(req, job, run_dir, man, row, grade_cache_dir(run_dir), True, job["job"])
     rep = json.loads((d / "report.json").read_text())
     doc = {"label": label, "tag": req["tag"], "job": job["job"], "fleet_job_id": row.get("job_id"), "report_sha256": sim_common.file_sha256(d / "report.json"),
-           "graded_at_utc": _utc(), "host": _host(), "checker_sha256": checker, "info": res["info"], "points": res["points"], "waveforms_pruned": []}
-    (cache / GRADE_CACHE_NAME).write_text(json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
-    pruned = []
-    for p in _waveform_paths(d, rep):
-        if p.is_file():
-            pruned.append({"file": str(p.relative_to(d)), "bytes": p.stat().st_size})
-            p.unlink()
-    doc["waveforms_pruned"] = pruned
-    (cache / GRADE_CACHE_NAME).write_text(json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
+           "graded_at_utc": _utc(), "host": _host(), "checker_sha256": checker, "info": res["info"], "points": res["points"], "waveforms_pruned": [],
+           PRUNE_PLAN: [{"file": str(p.relative_to(d)), "bytes": p.stat().st_size} for p in _waveform_paths(d, rep) if p.is_file()]}
+    _write_grade_doc(cache, doc)  # the grade and the prune it plans are on disk before the first waveform goes
+    doc, _ = drop_graded_waveforms(cache, d, doc)
     return _graded_event(req, job, run_dir, doc)
 
 
@@ -2836,7 +2959,9 @@ def finish_grade(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) ->
 
     - ``"walk"``: graded now (``grade_job``) and appended to the ledger;
     - ``"cache"``: the grade cache is already fresh for this report but the ledger holds no ``graded`` event of it (the append failed
-      after the cache was written): the event is built from the cache and appended, nothing is graded twice;
+      after the cache was written, or the grade's waveform prune stopped part-way): the prune is finished first
+      (``drop_graded_waveforms``), so no grade goes on record while a waveform of its report is still on disk, then the event is
+      built from the cache and appended; nothing is graded twice;
     - ``"ledger"``: the ledger already holds the event and no ``grade_stored`` event answers it (the put, or its citation, failed).
 
     The caller stores every returned event (``store_grades``), so a job leaves here either stored or owed -- never skipped as done."""
@@ -2859,6 +2984,13 @@ def finish_grade(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) ->
     cached = cached if cached is not None else _fresh_grade(run_dir, job_label(job), d)
     if cached is None:
         return None, "no usable report to grade", None
+    unfinished = PRUNE_PLAN in cached
+    cached, removed = drop_graded_waveforms(grade_cache_dir(run_dir) / job_label(job), d, cached)
+    if unfinished or removed:
+        pruned = cached["waveforms_pruned"]
+        say(f"[pruned] {req['tag']}/{job_label(job)}: {removed} waveform file(s) of the graded report were still on disk and are removed now"
+            + (" (the earlier grade stopped before its prune finished)" if unfinished else " (an attach brought them back after the grade, or its cache held no prune plan)")
+            + f"; {len(pruned)} file(s), {sum(x['bytes'] for x in pruned)} bytes dropped in all")
     return ledger_append(run_id, _graded_event(req, job, run_dir, cached)), None, "cache"
 
 

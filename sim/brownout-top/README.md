@@ -238,12 +238,21 @@ archives that report as `attemptN/`, and grades and stores the republished one.
 An attach writes the notice and `klt.stderr` first and `report.json` last, so a
 write that fails (a full disk) leaves no report and nothing reads as collected.
 `collect` then exits 1 and names the job; the next `collect` attaches to the
-same fleet job and records, grades and stores it once. A report of the current
-fleet job that the launch ledger never recorded as `collected` is treated the
-same way: attached again, the report on disk archived as `attemptN/`. An
-earlier attach that timed out polling, or failed with an empty answer, is no
-record of that report: only a `collected` event that carries a state or a
-report status counts.
+same fleet job and records, grades and stores it once.
+
+A terminal report of the current fleet job that the launch ledger never
+recorded as `collected` (the append failed after the attach published it, or
+the process died first) is recorded from the bytes on disk. The next `collect`
+writes the missing `collected` event from that report (`recorded_from_disk`
+true, `klt_exit` null) and asks nothing of the fleet: no attach, no job status.
+The report and its waveforms stay where they are, so an unreachable fleet
+cannot turn a result that is already here into a NOT_COVERED point. With
+`--grade` the job is then graded and stored like any collected job. If the
+append fails again, `collect` exits 1, names the job and leaves the report for
+the next run. Two cases still attach: `--reattach`, as asked, and a report that
+is klt's own interruption entries (no runner answered). An earlier attach that
+timed out polling, or failed with an empty answer, is no record of that report:
+only a `collected` event that carries a state or a report status counts.
 
 `collect --grade` has finished a job once the ledger holds three events for the
 report on disk: `collected`, `graded` and the `grade_stored` event citing the
@@ -252,8 +261,9 @@ failed) exits non-zero, and the next `collect --grade` does not skip the job as
 already collected. It takes up the step that is missing and attaches nothing:
 
 - no `graded` event, the grade cache fresh for the report: the event is written
-  from the cache (the waveforms are already dropped, so nothing is graded
-  twice);
+  from the cache, so nothing is graded twice. A waveform prune the earlier
+  grade left unfinished is completed first (see "Grade cache"), so no grade
+  goes on record while a waveform of its report is still on disk;
 - a `graded` event with no `grade_stored` event: the grade is stored. When the
   earlier put did finish and only its citation is missing, the manifest that
   put wrote is cited instead, after every entry has been re-hashed against the
@@ -362,7 +372,13 @@ once. With `--grade`, `collect` runs the record's own walk as each attach return
 grading path) and keeps what the record keeps of the job under
 `sim/build/brownout-top/<run-id>/graded/<job>/`: its rows (`graded.json`, bound to
 the report's sha256), each graded point's `.log` and change-triggered trace. Only
-then are the waveform files removed from the job directory. `record` reads a job
+then are the waveform files removed from the job directory. `graded.json` lists
+every file the prune is about to remove, with its size, under
+`waveforms_to_prune` before the first one goes; when the prune is done the list
+moves to `waveforms_pruned` and the `graded` event counts it. A prune that
+stops part-way (an I/O error at one file, a failed final write) makes `collect`
+exit 1 with no `graded` event, and the next `collect --grade` removes what is
+left and records every planned file with the size it had. `record` reads a job
 from the cache while the cache is fresh for the job's report and stages those files
 as evidence; a job without a cache is graded from its waveforms as before. A report
 whose waveforms are gone and whose cache is stale (a later `--reattach` replaced the

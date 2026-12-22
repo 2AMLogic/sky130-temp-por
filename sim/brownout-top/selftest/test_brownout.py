@@ -2347,9 +2347,11 @@ class GradeAsCollected(_GradedRun):
         self.assertIn("nothing to collect", out)
         self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected", "graded", "grade_stored"])
 
-    def test_a_report_published_before_its_collect_was_recorded_is_attached_again_and_finished_once(self):
+    def test_a_report_published_before_its_collect_was_recorded_is_recorded_from_disk_and_finished_once(self):
         """Review 7957013203 (2), the directory as the attach used to leave it: the report in place, the notice write failed after it, ``launched``
-        alone in the ledger.  The report parses, but the job was never recorded, graded or stored: the next collect does not skip it."""
+        alone in the ledger.  The report parses, but the job was never recorded, graded or stored: the next collect does not skip it.  Since
+        review 7965367257 it records the report that is here and attaches nothing, so the report is never set aside for an answer that may
+        not come (the notice that write lost is not asked for again; an attach now writes the notice before the report)."""
         stranded = self._fake_attach(["klt", "sim", "--attach"], True, True, 0).stdout
         (self.d / "report.json").write_text(stranded)
         self.assertTrue(rb.report_of_job(self.d / "report.json", "klt-sim-1"))
@@ -2360,12 +2362,12 @@ class GradeAsCollected(_GradedRun):
         events = rb.ledger_read("r1")
         self.assertEqual([e["event"] for e in events], ["launched", "collected", "graded", "grade_stored"])
         self.assertEqual({e["fleet_job_id"] for e in events}, {"klt-sim-1"})
-        self.assertEqual((self.d / "attempt1" / "report.json").read_text(), stranded)  # the unrecorded report is archived like a retry's, never dropped
-        self.assertEqual((self.d / rb.sim_common.STDOUT_NOTICE_NAME).read_text(), self.NOTICE)
+        self.assertEqual((self.attached, events[1]["recorded_from_disk"], events[1]["state"]), ([], True, "done"))  # recorded from the report here: no attach
+        self.assertEqual(((self.d / "report.json").read_text(), (self.d / "attempt1").exists()), (stranded, False))  # the report stays the directory's own
         self.assertEqual(events[2]["outcomes"], {"NOT_COVERED": 2, "PASS": 1})
         rc, out = self._collect("--grade")
         self.assertIn("nothing to collect", out)
-        self.assertEqual(len(rb.ledger_read("r1")), 4)
+        self.assertEqual((len(rb.ledger_read("r1")), self.attached), (4, []))
 
     def test_a_late_reports_notice_that_could_not_be_written_publishes_no_report_beside_the_archived_receipt(self):
         """The archived attach path writes in the same order: a failed notice write leaves no report in ``attemptN/`` and fails the collect."""
@@ -2725,8 +2727,8 @@ class GradeStore(_GradedRun):
 
     def test_a_terminal_collection_whose_ledger_append_failed_is_not_hidden_by_an_earlier_poll_timeout(self):
         """Review 7964337207, row 1: the job's first attach timed out polling (recorded), the second brought the terminal report and its
-        ``collected`` append raised (ENOSPC).  The timeout is no collection of that report: the ordinary retry attaches to the same fleet
-        job, records it, grades it and stores it once."""
+        ``collected`` append raised (ENOSPC).  The timeout is no collection of that report: the ordinary retry records the report that is
+        here (no third attach, review 7965367257), grades it and stores it once."""
         terminal, self._fake_attach = self._fake_attach, self._poll_timeout
         rc, out = self._collect("--grade")
         self.assertEqual((rc, self._kinds()), (0, ["launched", "collected"]))
@@ -2742,7 +2744,9 @@ class GradeStore(_GradedRun):
         rc, out = self._collect("--grade")  # the ordinary retry, the disk no longer full
         self.assertEqual(rc, 0)
         self.assertNotIn("already collected", out)
-        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=3)
+        self.assertEqual([(bool(e.get("poll_timeout")), bool(e.get("recorded_from_disk")), e.get("state")) for e in self._standing()["collected"]["klt-sim-1"]],
+                         [(True, False, None), (False, True, "done")])
+        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=2)
 
     def test_a_grade_whose_ledger_append_failed_is_recorded_from_its_cache_and_stored_by_the_next_collect(self):
         """Review 7964337207, row 2: the ``graded`` append raised after the cache was written and the waveforms dropped.  The ordinary retry
@@ -2812,7 +2816,9 @@ class GradeStore(_GradedRun):
         rc, out = self._collect("--grade", "--reattach")
         self.assertEqual(rc, 0)
         self.assertNotIn("already graded for this report", out)
-        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=2)
+        self.assertIn("2 waveform file(s) of the graded report were still on disk and are removed now (an attach brought them back after the grade", out)
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log"])  # the waveforms the attach brought back are gone before the grade is on record
+        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=2)  # and counted once: 2 files, not 4
 
     def test_reattach_cites_a_stored_grade_whose_citation_append_failed(self):
         """Review 7964337207: the same command after row 3.  The grade is on record and in the store; the citation is written, once."""
@@ -2845,6 +2851,261 @@ class GradeStore(_GradedRun):
         self.assertEqual(rc, 0)
         self.assertEqual((self.d / "attempt1" / "report.json").read_bytes(), old)
         self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=2)
+
+    # -- review 7965367257 (1): a terminal report the ledger never recorded is recorded from disk, the fleet not asked --
+
+    def _collected_append_failed(self, *flags):
+        """The first ``collect`` as review 7965367257 (1) left it: the attach published the terminal report and its waveforms, and the
+        ``collected`` append raised ENOSPC.  Returns the report's bytes."""
+        with self._failing_append("collected"):
+            rc, out = self._collect(*flags)
+        self.assertEqual(rc, 1)
+        self.assertIn(f"1 of 1 job(s) were not collected (the attach raised; see above): {self.TAG}/{self.label}", out)
+        self.assertEqual((self._kinds(), self._standing()["pending"], self.attached), (["launched"], True, ["klt-sim-1"]))
+        self.assertTrue(rb.report_of_job(self.d / "report.json", "klt-sim-1") and rb._terminal_report_on_disk(self.d))
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log", "waveform.raw", "waveform.raw.json.gz"])
+        return (self.d / "report.json").read_bytes()
+
+    def _fleet_answers(self, answer):
+        """From here on every klt call (attach or job status) is logged in ``self.fleet_calls`` and answered by ``answer``."""
+        self.fleet_calls = []
+
+        def klt(cmd, capture_output, text, timeout):
+            self.fleet_calls.append(cmd)
+            return answer(cmd, capture_output, text, timeout)
+        self._fake_attach = klt
+
+    @staticmethod
+    def _client_fails(cmd, capture_output, text, timeout):
+        """klt exits 1 with nothing on stdout: the broker, or the fleet behind it, is unreachable."""
+        return subprocess.CompletedProcess(cmd, 1, "", "error: fleet unreachable\n")
+
+    def _point(self):
+        """The record's own read of the fixture's graded point (``analyze_request``, nothing written)."""
+        res = rb.analyze_request(self.req, self.td / "r1", MAN, self.td / "stage-read", write=False)
+        return next(x for x in res["points"] if x["id"] == self.CORNER)["outcome"]
+
+    def _recorded_from_disk_with_the_fleet_answering(self, answer):
+        report = self._collected_append_failed("--grade")
+        self.assertEqual(self._point(), "PASS")  # the evidence is all here before the retry
+        self._fleet_answers(answer)
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.fleet_calls, [])  # nothing was asked of the fleet: no attach, no job status
+        self.assertIn(f"[recorded] {self.TAG}/{self.label}: fleet job klt-sim-1 collected from the terminal report already here (state done, report status pass)", out)
+        self.assertEqual(((self.d / "report.json").read_bytes(), sorted(p.name for p in self.d.glob("attempt*"))), (report, []))  # never set aside
+        (ev,) = self._standing()["collected"]["klt-sim-1"]
+        self.assertEqual({k: ev.get(k) for k in ("recorded_from_disk", "klt_exit", "status", "state", "report_status", "netlist_matches_report", "basis", "poll_timeout")},
+                         {"recorded_from_disk": True, "klt_exit": None, "status": "pass", "state": "done", "report_status": "pass", "netlist_matches_report": True,
+                          "basis": rb.REPORT_BASIS, "poll_timeout": None})
+        self.assertEqual(self._point(), "PASS")
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1)  # one stored PASS from the evidence that was here; the job no longer pending
+        self.assertEqual(self.fleet_calls, [])  # nor by the further retry
+
+    def test_a_terminal_report_the_ledger_never_recorded_is_recorded_from_disk_when_the_client_fails(self):
+        """Review 7965367257 (1), second row: the retry used to archive the report and attach; a client that exits 1 with an empty answer
+        then left the point NOT_COVERED with no stored grade, and the collect exited 0."""
+        self._recorded_from_disk_with_the_fleet_answering(self._client_fails)
+
+    def test_a_terminal_report_the_ledger_never_recorded_is_recorded_from_disk_when_the_attach_would_time_out(self):
+        """Review 7965367257 (1), third row: the same with an attach that would run out of its poll budget."""
+        self._recorded_from_disk_with_the_fleet_answering(self._poll_timeout)
+
+    def test_a_record_written_after_the_recovery_holds_the_pass_and_no_pending_job(self):
+        """The record command itself, after the recovery with the fleet unreachable: exit 0, the point PASS, the job collected and not pending."""
+        self._collected_append_failed("--grade")
+        self._fleet_answers(self._client_fails)
+        self.assertEqual(self._collect("--grade")[0], 0)
+        ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI), \
+                mock.patch.object(rb, "deck_drift", return_value=[]), mock.patch.object(rb.evidence_store, "stage_dir_for", return_value=self.td / "record-stage"), \
+                _fake_store(), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rb.cmd_record(ns), 0)
+        rec = json.loads(next((self.td / "here" / "records").glob("*.json")).read_text())
+        point = next(x for x in rec["points"] if x["id"] == self.CORNER and x.get("job") == self.job["job"])
+        standing = rec["launch_ledger"]["jobs"][f"{self.TAG}/{self.label}"]
+        self.assertEqual((point["outcome"], point["job_id"], standing["pending"], standing["collected_state"], rec["launch_ledger"]["pending"]), ("PASS", "klt-sim-1", False, "done", []))
+        self.assertEqual((rec["launch_ledger"]["event_counts"], self.fleet_calls), ({"collected": 1, "grade_stored": 1, "graded": 1, "launched": 1}, []))
+
+    def test_a_recovery_whose_ledger_append_fails_again_says_so_and_keeps_the_report_for_the_retry(self):
+        """The explicit failure: the disk is still full at the retry.  The collect exits 1 and names the job, nothing is attached, archived
+        or removed, and the same command finishes the job once the append goes through."""
+        report = self._collected_append_failed("--grade")
+        self._fleet_answers(self._client_fails)
+        with self._failing_append("collected"):
+            rc, out = self._collect("--grade")
+        self.assertEqual(rc, 1)
+        self.assertIn(f"1 of 1 job(s) hold a terminal report the launch ledger could not record (see above): {self.TAG}/{self.label} -- "
+                      "the report and its waveforms are kept as they are; run `collect` again", out)
+        self.assertNotIn("the attach raised", out)
+        self.assertEqual((self._kinds(), self.fleet_calls, (self.d / "report.json").read_bytes(), (self.d / "attempt1").exists()), (["launched"], [], report, False))
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log", "waveform.raw", "waveform.raw.json.gz"])
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1)
+        self.assertEqual(self.fleet_calls, [])
+
+    def test_a_collect_without_grade_records_the_report_from_disk_and_keeps_its_waveforms(self):
+        """The same recovery without ``--grade``: the entry is written, nothing is graded, dropped or attached, and the job is collected."""
+        report = self._collected_append_failed()
+        self._fleet_answers(self._client_fails)
+        rc, out = self._collect()
+        self.assertEqual((rc, self._kinds(), self.fleet_calls, self._standing()["pending"]), (0, ["launched", "collected"], [], False))
+        self.assertEqual(((self.d / "report.json").read_bytes(), rb.grade_cache_dir(self.td / "r1").exists()), (report, False))
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log", "waveform.raw", "waveform.raw.json.gz"])
+        rc, out = self._collect()
+        self.assertIn("nothing to collect", out)
+        self.assertEqual((self._kinds(), self.fleet_calls), (["launched", "collected"], []))
+
+    def test_an_unrecorded_report_whose_waveforms_are_gone_is_recorded_and_then_attached_for_its_outputs(self):
+        """Nothing here can grade the report (no cache, a waveform it names gone): its collection is still recorded from disk, and only
+        then is the same fleet job attached for its outputs, as for any collected job in that state."""
+        report = self._collected_append_failed("--grade")
+        (self.art / "waveform.raw.json.gz").unlink()
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertIn("attaching to the same fleet job for its outputs", out)
+        self.assertEqual([bool(e.get("recorded_from_disk")) for e in self._standing()["collected"]["klt-sim-1"]], [True, False])
+        self.assertEqual((self.d / "attempt1" / "report.json").read_bytes(), report)
+        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=2)
+
+    def test_reattach_still_attaches_to_a_job_whose_report_the_ledger_never_recorded(self):
+        """``--reattach`` attaches regardless, as asked: the report on disk is archived and the fleet job's answer recorded, graded and stored."""
+        report = self._collected_append_failed("--grade")
+        rc, out = self._collect("--grade", "--reattach")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("[recorded]", out)
+        self.assertEqual(((self.d / "attempt1" / "report.json").read_bytes(), [bool(e.get("recorded_from_disk")) for e in self._standing()["collected"]["klt-sim-1"]]), (report, [False]))
+        self._assert_settled_with_one_citation(self.KINDS, attaches=2)
+
+    def test_klts_own_interruption_entries_are_no_answer_to_record_from_disk(self):
+        """A report the ledger never recorded is recorded from disk only when a runner answered.  klt's entries for a reclaimed job measured
+        nothing, so that job is attached again (the same fleet job; the fleet may have restarted it) and what it answers is recorded."""
+        def interrupted(cmd, capture_output, text, timeout):
+            report = {"status": "error", "environment": {"remote": {"job_id": "klt-sim-1", "state": "interrupted"}},
+                      "corners": [{"process": "tt", "supply_v": {"vset": v}, "temperature_c": 27, "status": "error",
+                                   "diagnostics": [{"severity": "error", "code": "batch_job_interrupted", "message": "reclaimed"}]} for v in (2.97, 3.3, 3.63)]}
+            return subprocess.CompletedProcess(cmd, 4, json.dumps(report), "")
+        terminal, self._fake_attach = self._fake_attach, interrupted
+        with self._failing_append("collected"):
+            self.assertEqual(self._collect("--grade")[0], 1)
+        self.assertTrue(rb.report_of_job(self.d / "report.json", "klt-sim-1") and not rb._terminal_report_on_disk(self.d))
+        self._fake_attach = terminal
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("[recorded]", out)
+        self.assertEqual([bool(e.get("recorded_from_disk")) for e in self._standing()["collected"]["klt-sim-1"]], [False])
+        self._assert_settled_with_one_citation(self.KINDS, attaches=2)
+
+    # -- review 7965367257 (2): a waveform prune that stopped part-way is finished before the grade is on record --
+
+    WAVEFORMS = ("waveform.raw.json.gz", "waveform.raw")  # the order the prune takes them in (``_waveform_paths``)
+
+    def _failing_unlink(self, at):
+        """An I/O error at one waveform removal: the ``at``-th (1-based) ``unlink`` of a waveform file inside the block raises EIO, once."""
+        real, state = Path.unlink, {"n": 0}
+
+        def unlink(path, missing_ok=False):
+            if path.name in self.WAVEFORMS:
+                state["n"] += 1
+                if state["n"] == at:
+                    raise OSError(errno.EIO, "Input/output error")
+            return real(path, missing_ok=missing_ok)
+        return mock.patch.object(Path, "unlink", unlink)
+
+    def _cache_doc(self):
+        return json.loads((self.td / "r1" / "graded" / self.label / "graded.json").read_text())
+
+    def _sizes(self):
+        return {"waveform.raw.json.gz": (HERE / "recovery_ok.wave.json.gz").stat().st_size, "waveform.raw": len("binary rawfile\n")}
+
+    def _plan(self, *names):
+        return [{"file": str((self.art / n).relative_to(self.d)), "bytes": self._sizes()[n]} for n in names]
+
+    def _waveforms_left(self):
+        return sorted(x.name for x in self.art.iterdir() if x.name in self.WAVEFORMS)
+
+    def _prune_stopped_at_the_second_file(self):
+        with self._failing_unlink(2):
+            rc, out = self._collect("--grade")
+        self.assertEqual(rc, 1)
+        self.assertIn(f"1 of 1 job(s) are collected but their grade step raised (see above): {self.TAG}/{self.label} -- run `collect --grade` again", out)
+        doc = self._cache_doc()
+        self.assertEqual((self._waveforms_left(), doc["waveforms_pruned"], doc[rb.PRUNE_PLAN]), (["waveform.raw"], [], self._plan(*self.WAVEFORMS)))  # the plan names both, sized before the first went
+        self.assertEqual((self._kinds(), len(self.ms.stores)), (["launched", "collected"], 0))  # no grade on record while a waveform of its report is on disk
+
+    def test_a_prune_that_stopped_part_way_is_finished_by_the_next_collect_with_every_file_counted(self):
+        """Review 7965367257 (2): the first waveform is removed and the second removal raises once.  The next ``collect --grade`` used to
+        record the grade with zero files and zero bytes pruned, store it and leave ``waveform.raw`` on disk for good.  It now removes
+        what is left and records both files with the sizes they had, before the ``graded`` event is written."""
+        self._prune_stopped_at_the_second_file()
+        rc, out = self._collect("--grade")  # the fault is gone
+        self.assertEqual(rc, 0)
+        self.assertIn(f"[pruned] {self.TAG}/{self.label}: 1 waveform file(s) of the graded report were still on disk and are removed now "
+                      f"(the earlier grade stopped before its prune finished); 2 file(s), {sum(self._sizes().values())} bytes dropped in all", out)
+        doc = self._cache_doc()
+        self.assertEqual((self._waveforms_left(), doc["waveforms_pruned"], rb.PRUNE_PLAN in doc), ([], self._plan(*self.WAVEFORMS), False))
+        self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log"])  # the deck and the log stay
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1)  # the ledger: one `graded` event with 2 files and their bytes, stored once; a further retry does nothing
+
+    def test_a_prune_that_fails_again_stays_resumable_and_loses_no_count(self):
+        """The removal fails on the retry too: still exit 1, still nothing on record, the plan unchanged; the third command finishes it."""
+        self._prune_stopped_at_the_second_file()
+        with self._failing_unlink(1):
+            rc, out = self._collect("--grade")
+        self.assertEqual((rc, self._waveforms_left(), self._cache_doc()[rb.PRUNE_PLAN], self._kinds()), (1, ["waveform.raw"], self._plan(*self.WAVEFORMS), ["launched", "collected"]))
+        self.assertIn("are collected but their grade step raised", out)
+        self.assertEqual(self._collect("--grade")[0], 0)
+        self.assertEqual((self._waveforms_left(), self._cache_doc()["waveforms_pruned"]), ([], self._plan(*self.WAVEFORMS)))
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1)
+
+    def test_a_prune_whose_final_cache_write_failed_keeps_its_plan_and_its_counts(self):
+        """Every waveform is gone and the write that records the prune raises (ENOSPC).  The cache still holds the plan (the write is
+        atomic), so the retry has nothing left to remove and records both files with the sizes they had."""
+        real, state = rb.sim_common._write_atomic, {"n": 0}
+
+        def write(path, text):
+            if path.name == rb.GRADE_CACHE_NAME:
+                state["n"] += 1
+                if state["n"] == 2:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+            return real(path, text)
+        with mock.patch.object(rb.sim_common, "_write_atomic", side_effect=write):
+            rc, out = self._collect("--grade")
+        doc = self._cache_doc()
+        self.assertEqual((rc, self._waveforms_left(), doc["waveforms_pruned"], doc[rb.PRUNE_PLAN], self._kinds()), (1, [], [], self._plan(*self.WAVEFORMS), ["launched", "collected"]))
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertIn("0 waveform file(s) of the graded report were still on disk and are removed now (the earlier grade stopped before its prune finished); 2 file(s)", out)
+        doc = self._cache_doc()
+        self.assertEqual((doc["waveforms_pruned"], rb.PRUNE_PLAN in doc), (self._plan(*self.WAVEFORMS), False))
+        self._assert_settled_with_one_citation(self.KINDS, attaches=1)
+
+    def test_reattach_after_a_prune_that_stopped_leaves_no_waveform_and_counts_each_file_once(self):
+        """``--grade --reattach`` after the interrupted prune: the attach brings both waveforms back for the same report.  The grade step
+        finishes the prune before the grade is on record: nothing is left on disk and each file is counted once."""
+        self._prune_stopped_at_the_second_file()
+        rc, out = self._collect("--grade", "--reattach")
+        self.assertEqual(rc, 0)
+        self.assertEqual((self._waveforms_left(), self._cache_doc()["waveforms_pruned"]), ([], self._plan(*self.WAVEFORMS)))
+        self._assert_settled_with_one_citation(["launched", "collected", "collected", "graded", "grade_stored"], attaches=2)
+
+    def test_a_cache_written_without_a_plan_gets_the_waveforms_still_on_disk_removed_and_counted(self):
+        """The directory as the previous driver left an interrupted prune: no plan in the cache, ``waveforms_pruned`` empty, the first
+        waveform gone and the second on disk.  The size of the first was never written down, so it cannot be counted; the file that
+        is still here is removed and counted with its size, and no waveform outlives the grade."""
+        with self._failing_append("graded"):
+            self.assertEqual(self._collect("--grade")[0], 1)
+        cache = self.td / "r1" / "graded" / self.label / "graded.json"
+        cache.write_text(json.dumps({**json.loads(cache.read_text()), "waveforms_pruned": []}))
+        (self.art / "waveform.raw").write_text("binary rawfile\n")
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertEqual((self._waveforms_left(), self._cache_doc()["waveforms_pruned"], rb.PRUNE_PLAN in self._cache_doc()), ([], self._plan("waveform.raw"), False))
+        gev = next(e for e in rb.ledger_read("r1") if e["event"] == "graded")
+        self.assertEqual((gev["waveform_files_pruned"], gev["waveform_bytes_pruned"], self._kinds()), (1, len("binary rawfile\n"), self.KINDS))
+        rc, out = self._collect("--grade")
+        self.assertIn("nothing to collect", out)
 
     def test_record_on_a_fresh_host_reads_the_stored_grade(self):
         rc, _ = self._collect("--grade")
