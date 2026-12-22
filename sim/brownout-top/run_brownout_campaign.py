@@ -1876,6 +1876,16 @@ def launched_receipts(run_dir: Path) -> list[Path]:
     return sorted([*run_dir.glob("*/job.json"), *run_dir.glob("*/*/job.json")])
 
 
+def _collect_unrecorded(s: dict | None, job_id: str) -> bool:
+    """True when the launch ledger holds ``job_id`` as this job's current launch and no ``collected`` event of it.
+
+    A report of that job on disk is then not a finished collect: an attach wrote it and failed before the ledger recorded it (a write
+    beside the report raised), so nothing was graded or stored.  Such a job is attached again -- the same fleet job, never a launch;
+    the report on disk is archived like a retry's -- and recorded, graded and stored once.  A job the ledger knows nothing of (a run
+    with no ledger) keeps reading its report as collected."""
+    return bool(s) and s.get("fleet_job_id") == job_id and not (s.get("collected") or {}).get(job_id)
+
+
 def cmd_collect(args) -> int:
     """Attach to every launched (``--submit-only``) job of a run that holds no usable report yet and write its report.
 
@@ -1925,7 +1935,7 @@ def cmd_collect(args) -> int:
             say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
         elif receipt_abandoned(rpath, standing.get(name)):
             say(f"[skip]   {name}: fleet job {job_id} is recorded as abandoned in the launch ledger (receipt kept as history; never attached)")
-        elif report_of_job(d / "report.json", job_id) and not args.reattach:
+        elif report_of_job(d / "report.json", job_id) and not args.reattach and not _collect_unrecorded(standing.get(name), job_id):
             say(f"[skip]   {name}: already collected (--reattach attaches again)")
         elif name not in declared:
             raise SystemExit(f"{name}: a launch receipt for no declared job of this manifest -- refusing to attach an unknown job")
@@ -1992,6 +2002,11 @@ def cmd_collect(args) -> int:
         say(f"[stored] {st['jobs']} graded job(s) in the fleet artifact store under {_rel(st['manifest'])}; each cited in the launch ledger ({STORE_EVENT})")
     update_run_json(run_dir, lambda old: old.setdefault("collects", []).append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "results": results}))
     print(f"raw outputs: {run_dir}")
+    failed = [str(u[0].relative_to(run_dir)) for u, r in zip(units, results) if "error" in r]
+    if failed:
+        # an attach that raised recorded nothing for its job: the collect is incomplete, and says so in its exit status
+        say(f"[error] {len(failed)} of {len(units)} job(s) were not collected (the attach raised; see above): {', '.join(failed)} -- run `collect` again")
+        return 1
     return 0
 
 
@@ -2765,6 +2780,23 @@ def store_grades(run_id: str, graded: list[tuple[dict, dict, dict]], run_dir: Pa
     return {"id": store_id, "manifest": manifest, "summary": summary, "jobs": len(stored)}
 
 
+def _restore_settled(run_dir: Path, label: str, d: Path, store: dict) -> bool:
+    """True when job directory ``d`` holds a runner's report that a restore of ``store`` (a ``grade_stored`` event's citation) must leave alone.
+
+    A runner's report on disk is never replaced -- with one exception, which is no replacement: the report IS the stored one (its sha256 is the
+    ledger's own digest of the store's ``report.json``) and the run's grade cache lacks an entry the ledger cites for it, or holds one that does
+    not hash to the cited digest.  That is a restore that stopped part-way (a move failed after the report was in place), and a record written
+    from it would publish the grade without the log or trace it cites.  It stays unsettled, so every restore fetches the job again until each
+    cited entry is present and verified."""
+    if not _terminal_report_on_disk(d):
+        return False
+    entries = store.get("entries") or {}
+    if sim_common.file_sha256(d / "report.json") != entries.get("report.json"):
+        return True  # some other report of a runner: the walk, not the restore, decides what its cache covers
+    cache = grade_cache_dir(run_dir) / label
+    return all((cache / name).is_file() and sim_common.file_sha256(cache / name) == sha for name, sha in entries.items() if name != "report.json")
+
+
 def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> list[str]:
     """Fetch the stored grade caches this run directory lacks: the ``"<tag>/<job>"`` keys fetched.
 
@@ -2790,10 +2822,10 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
             continue
         req, job = declared[(s["tag"], s["job"])]
         d = job_dir(run_dir, req, job)
-        if _terminal_report_on_disk(d) or (d / UNRECORDED_NAME).is_file() or s.get("uncertain"):
-            continue  # a runner's report here is never replaced (a client-only diagnostic is not one); a marker, or a submit whose answer was lost, means a later attempt owns this directory
         store = st["store"]
         label = job_label(job)
+        if _restore_settled(run_dir, label, d, store) or (d / UNRECORDED_NAME).is_file() or s.get("uncertain"):
+            continue  # a runner's report here is never replaced (a client-only diagnostic is not one; the stored report with entries still missing is an unfinished restore); a marker, or a submit whose answer was lost, means a later attempt owns this directory
         manifest = REPO_ROOT / store["manifest"]
         if sim_common.file_sha256(manifest) != store["manifest_sha256"]:
             raise SystemExit(f"{key}: {store['manifest']} does not hash to the digest launch ledger {_rel(ledger_path(run_id))} recorded for it (seq {st['seq']}) -- "
@@ -2816,17 +2848,23 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
         with _file_lock(reservation_lock_path(run_dir, key)):
             held = (d / UNRECORDED_NAME).is_file()  # the marker is read BEFORE the ledger: a submitter appends its event, then removes the marker
             now = ledger_jobs(run_id).get(key) or {}
-            if held or _terminal_report_on_disk(d) or now.get("uncertain") or now.get("fleet_job_id") != ev.get("fleet_job_id"):
+            if held or _restore_settled(run_dir, label, d, store) or now.get("uncertain") or now.get("fleet_job_id") != ev.get("fleet_job_id"):
                 shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
                 continue
             cache = grade_cache_dir(run_dir) / label
             shutil.rmtree(cache, ignore_errors=True)  # a stale cache: the report it was bound to is not the one restored
             cache.mkdir(parents=True)
             d.mkdir(parents=True, exist_ok=True)
-            _set_aside_unanswered_report(d)  # a failed attach's diagnostic is kept beside the report that replaces it
+            # the cache holds what the record stages as-is and is filled FIRST; the report goes back to the job directory LAST (the record stages its
+            # scrubbed twin itself).  The report is what binds the grade and what the skip checks read, so a move that fails (a full disk) leaves no
+            # restored report beside a cache that lacks a cited entry: the next restore fetches the job again and finishes it
             for name, p in files.items():
-                # the report goes back to the job directory (the record stages its scrubbed twin itself); the cache holds what the record stages as-is
-                shutil.move(str(p), str(d / name if name == "report.json" else cache / name))
+                if name != "report.json":
+                    shutil.move(str(p), str(cache / name))
+            if not _terminal_report_on_disk(d):
+                _set_aside_unanswered_report(d)  # a failed attach's diagnostic is kept beside the report that replaces it
+            # else the stored report itself, left by a restore that stopped part-way (``_restore_settled``): the verified copy replaces it in one rename
+            shutil.move(str(files["report.json"]), str(d / "report.json"))
             shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
             if _client_only_report(d / "report.json"):
                 shutil.rmtree(cache, ignore_errors=True)  # a legacy grade of unrun corners: only the report returns; the walk reads it as NOT_COVERED

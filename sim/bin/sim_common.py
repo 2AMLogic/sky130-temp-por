@@ -1980,6 +1980,29 @@ def _late_report_dir(d: Path, job_id: str) -> Path:
     return ad
 
 
+def _publish_attached(where: Path, report_text: str, stderr_name: str, stderr_text: str, notice: str) -> None:
+    """Publish an attach's answer in ``where`` with the report LAST: ``report.json`` lands only once what goes beside it is written.
+
+    A collect takes a usable ``report.json`` for a job it already collected.  Written first, a report whose notice or stderr write
+    then failed (a full disk) left exactly that: a completed job the ledger never recorded, skipped by every later collect and never
+    graded.  The diagnostics are therefore written first and the report is the step that publishes the answer; a write that fails
+    raises with no report in place (the diagnostics this call wrote are removed again), so the next collect attaches to the same
+    fleet job and records, grades and stores it once, the notice klt prints then kept with it."""
+    written: list[Path] = []
+    try:
+        for name, body in ((STDOUT_NOTICE_NAME, notice), (stderr_name, stderr_text)):
+            if name == STDOUT_NOTICE_NAME and not body:
+                continue
+            _write_atomic(where / name, body)
+            written.append(where / name)
+        _write_atomic(where / "report.json", report_text)
+    except BaseException:
+        for p in written:
+            with contextlib.suppress(OSError):
+                p.unlink(missing_ok=True)
+        raise
+
+
 def attach_submitted(d: Path, job_id: str, guard=None, keep_report: bool = False, *, locked: bool = False) -> dict:
     """Collect a `--submit-only` job of `d/request.json`: `klt sim --attach JOB_ID`, which never re-launches.
 
@@ -2015,17 +2038,11 @@ def attach_submitted(d: Path, job_id: str, guard=None, keep_report: bool = False
         text, notice = _split_report(p.stdout)
         with guard():
             if holds_receipt_of(d, job_id):
-                _write_atomic(d / "report.json", text)
-                _write_atomic(d / "klt.stderr", p.stderr)
-                if notice:
-                    _write_atomic(d / STDOUT_NOTICE_NAME, notice)
+                _publish_attached(d, text, "klt.stderr", p.stderr, notice)
                 res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(text)}
             else:
                 ad = _late_report_dir(d, job_id)
-                _write_atomic(ad / "report.json", text)
-                _write_atomic(ad / ("klt.stderr" if not (ad / "klt.stderr").exists() else "klt.attach.stderr"), p.stderr)
-                if notice:
-                    _write_atomic(ad / STDOUT_NOTICE_NAME, notice)
+                _publish_attached(ad, text, "klt.stderr" if not (ad / "klt.stderr").exists() else "klt.attach.stderr", p.stderr, notice)
                 res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(text), "superseded": True, "report_path": str(ad / "report.json")}
                 say(f"[late]   {d.name}: fleet job {job_id} answered after a later submit took the directory; its report is kept in {ad.name}/")
         if notice:

@@ -235,6 +235,21 @@ whose report still holds such a notice, written before this rule, was never
 graded: the next `collect --grade` attaches to the same fleet job again,
 archives that report as `attemptN/`, and grades and stores the republished one.
 
+An attach writes the notice and `klt.stderr` first and `report.json` last, so a
+write that fails (a full disk) leaves no report and nothing reads as collected.
+`collect` then exits 1 and names the job; the next `collect` attaches to the
+same fleet job and records, grades and stores it once. A report of the current
+fleet job that the launch ledger never recorded as `collected` is treated the
+same way: attached again, the report on disk archived as `attemptN/`.
+
+A stored grade is restored the same way round: its `.log`, trace and
+`graded.json` go into the grade cache first and the report into the job
+directory last. A job directory that holds the stored report while the cache
+lacks an entry the ledger cites for it, or holds one with another digest, is an
+unfinished restore: `restore`, `collect` and `record` fetch that job again until
+every cited entry is present and verified, so a record never publishes a grade
+without the log and trace behind it.
+
 **Spot-reclaimed jobs.** The fleet runs on Spot instances. A reclaimed job's
 `status.json` says `interrupted`; klt's attach only polls it for
 `batch.interrupted_grace_s` (1800 s unless the request says otherwise) while the

@@ -2292,6 +2292,71 @@ class GradeAsCollected(_GradedRun):
         self.assertEqual([e["event"] for e in events], ["launched", "collected"])  # recorded as what that job answered; never graded as the directory's report
         self.assertEqual((events[1]["fleet_job_id"], events[1]["state"], events[1]["report_status"]), ("klt-sim-1", "done", "pass"))
 
+    def _failing_write(self, name):
+        """A full disk when ``name`` is written: ``sim_common._write_atomic`` raises ENOSPC for that file and writes every other one."""
+        real = rb.sim_common._write_atomic
+
+        def write(path, text):
+            if path.name == name:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(path, text)
+        return mock.patch.object(rb.sim_common, "_write_atomic", side_effect=write)
+
+    def test_a_notice_that_could_not_be_written_fails_the_collect_and_the_next_collect_finishes_it_once(self):
+        """Review 7957013203 (2): the notice write raises (ENOSPC).  No report is published, the collect says it is incomplete, and the same
+        command, once the disk has room, attaches to the same fleet job and records, grades and stores it exactly once, the notice kept."""
+        self._attach_with_notice()
+        with self._failing_write(rb.sim_common.STDOUT_NOTICE_NAME):
+            rc, out = self._collect("--grade")
+        self.assertEqual(rc, 1)  # the requested work is incomplete, and the exit status says so
+        self.assertIn(f"1 of 1 job(s) were not collected (the attach raised; see above): {self.TAG}/{self.label}", out)
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched"])
+        self.assertEqual(sorted(p.name for p in self.d.iterdir() if p.name in ("report.json", "klt.stderr", rb.sim_common.STDOUT_NOTICE_NAME)), [])  # the report lands last: nothing reads as collected
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("already collected", out)
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched", "collected", "graded", "grade_stored"])
+        self.assertEqual({e["fleet_job_id"] for e in events}, {"klt-sim-1"})  # attached, never launched again
+        self.assertEqual((self.d / rb.sim_common.STDOUT_NOTICE_NAME).read_text(), self.NOTICE)
+        self.assertEqual(events[3]["store"]["entries"]["report.json"], rb.sim_common.file_sha256(self.d / "report.json"))
+        rc, out = self._collect("--grade")
+        self.assertIn("nothing to collect", out)
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected", "graded", "grade_stored"])
+
+    def test_a_report_published_before_its_collect_was_recorded_is_attached_again_and_finished_once(self):
+        """Review 7957013203 (2), the directory as the attach used to leave it: the report in place, the notice write failed after it, ``launched``
+        alone in the ledger.  The report parses, but the job was never recorded, graded or stored: the next collect does not skip it."""
+        stranded = self._fake_attach(["klt", "sim", "--attach"], True, True, 0).stdout
+        (self.d / "report.json").write_text(stranded)
+        self.assertTrue(rb.report_of_job(self.d / "report.json", "klt-sim-1"))
+        self._attach_with_notice()
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("already collected", out)
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched", "collected", "graded", "grade_stored"])
+        self.assertEqual({e["fleet_job_id"] for e in events}, {"klt-sim-1"})
+        self.assertEqual((self.d / "attempt1" / "report.json").read_text(), stranded)  # the unrecorded report is archived like a retry's, never dropped
+        self.assertEqual((self.d / rb.sim_common.STDOUT_NOTICE_NAME).read_text(), self.NOTICE)
+        self.assertEqual(events[2]["outcomes"], {"NOT_COVERED": 2, "PASS": 1})
+        rc, out = self._collect("--grade")
+        self.assertIn("nothing to collect", out)
+        self.assertEqual(len(rb.ledger_read("r1")), 4)
+
+    def test_a_late_reports_notice_that_could_not_be_written_publishes_no_report_beside_the_archived_receipt(self):
+        """The archived attach path writes in the same order: a failed notice write leaves no report in ``attemptN/`` and fails the collect."""
+        def later_submit():
+            rb.sim_common._archive_attempt(self.d)
+            (self.d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-2"}))
+        self._attach_with_notice(during=later_submit)
+        with self._failing_write(rb.sim_common.STDOUT_NOTICE_NAME):
+            rc, out = self._collect("--grade")
+        self.assertEqual(rc, 1)
+        ad = self.d / "attempt1"
+        self.assertEqual([(ad / n).exists() for n in ("job.json", "report.json", "klt.stderr", "klt.attach.stderr", rb.sim_common.STDOUT_NOTICE_NAME)], [True, False, False, False, False])
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched"])
+
     def test_a_stale_or_absent_cache_over_pruned_waveforms_refuses_instead_of_grading_error(self):
         self._collect("--grade")
         rep = json.loads((self.d / "report.json").read_text())
@@ -2485,6 +2550,77 @@ class GradeStore(_GradedRun):
                 self.assertEqual((self.d / "report.json").read_bytes(), report)  # the terminal report took its place
                 self.assertEqual(self._files(self.td / "r1" / "graded" / self.label), cache)
                 self.assertEqual((self.d / "report.unanswered-1.json").read_text(), failed)  # the failed attach's output is kept
+
+    def _graded(self):
+        """``collect --grade`` on this host: the cache and the report as stored."""
+        rc, _ = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        return self._files(self.td / "r1" / "graded" / self.label), (self.d / "report.json").read_bytes()
+
+    def _half_restored(self):
+        """The directory as a restore that stopped after the report was in place left it (review 7957013203 (1)): the stored report and
+        ``graded.json`` are here, the point's ``.log`` and trace are not."""
+        cache, report = self._graded()
+        for n in (f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"):
+            (self.td / "r1" / "graded" / self.label / n).unlink()
+        self.assertTrue(rb._terminal_report_on_disk(self.d))
+        return cache, report
+
+    def test_a_restore_whose_move_failed_is_finished_by_the_next_restore(self):
+        """Review 7957013203 (1): moving the point's ``.log`` into the cache raises (ENOSPC).  The report is put back last, so nothing reads as
+        restored; the same command, once the disk has room, fetches the job again and leaves every cited entry in place."""
+        cache, report = self._graded()
+        shutil.rmtree(self.td / "r1")
+        real = shutil.move
+
+        def move(src, dst, *a, **k):
+            if str(src).endswith(".log"):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(src, dst, *a, **k)
+        with mock.patch.object(rb.shutil, "move", side_effect=move), self.assertRaises(OSError):
+            self._restore()
+        self.assertFalse(rb._terminal_report_on_disk(self.d))  # no restored report beside a cache that lacks its log
+        rc, out = self._restore()
+        self.assertEqual(rc, 0)
+        self.assertIn("fetched 1 stored grade cache(s)", out)
+        self.assertEqual(((self.d / "report.json").read_bytes(), self._files(self.td / "r1" / "graded" / self.label)), (report, cache))
+        rc, out = self._restore()  # every cited entry is present and verified: settled
+        self.assertIn("fetched 0 stored grade cache(s)", out)
+
+    def test_a_half_restored_job_is_fetched_again_until_every_cited_entry_is_present_and_verified(self):
+        cache, report = self._half_restored()
+        rc, out = self._restore()
+        self.assertEqual(rc, 0)
+        self.assertIn("fetched 1 stored grade cache(s)", out)
+        self.assertEqual(((self.d / "report.json").read_bytes(), self._files(self.td / "r1" / "graded" / self.label)), (report, cache))
+        (self.td / "r1" / "graded" / self.label / f"{self.CORNER}.log").write_text("truncated\n")  # present, but not what the ledger cites
+        rc, out = self._restore()
+        self.assertIn("fetched 1 stored grade cache(s)", out)
+        self.assertEqual(((self.d / "report.json").read_bytes(), self._files(self.td / "r1" / "graded" / self.label)), (report, cache))
+        self.assertEqual(sorted(p.name for p in self.d.glob("report*.json")), ["report.json"])  # the stored report is no diagnostic: never set aside
+        rc, out = self._restore()
+        self.assertIn("fetched 0 stored grade cache(s)", out)
+        self.assertEqual(len(self.ms.fetches), 2)
+
+    def test_record_finishes_a_half_restored_job_before_it_publishes_the_grade(self):
+        """Review 7957013203 (1): ``record`` on the half-restored directory.  What it stores for the job holds the log and the trace the grade cites."""
+        cache, _ = self._half_restored()
+        staged = {}
+
+        def store(bench, record_id, stage_dir):
+            staged.update({str(p.relative_to(stage_dir)): p.read_bytes() for p in sorted(stage_dir.rglob("*")) if p.is_file()})
+            return (rb.REPO_ROOT / "manifests" / "artifacts" / f"{bench}-{record_id}.manifest.json", rb.REPO_ROOT / "manifests" / "artifacts" / f"{bench}-{record_id}.summary.md")
+        ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=self.GI), mock.patch.object(rb, "deck_drift", return_value=[]), \
+                mock.patch.object(rb.evidence_store, "stage_dir_for", return_value=self.td / "record-stage"), _fake_store(), \
+                mock.patch.object(rb.evidence_store, "store_or_exit", side_effect=store), mock.patch.object(rb.evidence_store, "fetch_run", side_effect=self.ms.fetch), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rb.cmd_record(ns), 0)
+        self.assertEqual(self._files(self.td / "r1" / "graded" / self.label), cache)
+        for n in (f"{self.CORNER}.log", f"{self.CORNER}.trace.csv.gz"):
+            self.assertEqual([b for k, b in staged.items() if k.endswith(f"{self.label}/{n}")], [cache[n]], sorted(staged))
+        rec = json.loads(next((self.td / "here" / "records").glob("*.json")).read_text())
+        self.assertEqual(rec["grading_provenance"]["jobs_from_cache"], 1)
 
     def test_a_grade_that_was_never_stored_is_not_restored(self):
         ms = self.MemStore(self.td)
