@@ -245,6 +245,83 @@ class ArchiveInterruptedTest(unittest.TestCase):
             self.assertEqual(sc.attempt_messages(d, Path(td), Path(td))[0], "cap")
 
 
+POLLED = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}}, "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]})
+ANSWER = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "done"}}, "corners": [{"status": "pass"}], "status": "pass"})
+
+
+class ReattachPolledPublishTest(unittest.TestCase):
+    """A blocking run's poll-timeout report is the only record of its fleet job: it stays in place until the job's answer replaces it."""
+
+    def _polled(self, td: str) -> Path:
+        d = Path(td) / "r"
+        d.mkdir()
+        (d / "report.json").write_text(POLLED)
+        (d / "klt.stderr").write_text("polling\n")
+        (d / sc.SUBMISSION_NAME).write_text('{"outcome": "returned", "exit": 1}\n')
+        (d / sc.CURRENT_MARK).write_text("run0\n")
+        return d
+
+    @staticmethod
+    def _files(d: Path) -> dict:
+        return {str(p.relative_to(d)): p.read_text() for p in sorted(d.rglob("*")) if p.is_file() and p.name != sc.SUBMIT_LOCK_NAME}
+
+    def _attach(self, d: Path, stdout: str, stderr: str = "attached\n"):
+        with mock.patch.object(sc.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout, stderr)), mock.patch.object(sc, "say"):
+            return sc.reattach_polled(d)
+
+    def test_the_answer_replaces_the_report_and_the_polled_outcome_is_archived_whole(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = self._polled(td)
+            self.assertEqual(self._attach(d, ANSWER), "answered")
+            self.assertEqual(self._files(d), {"report.json": ANSWER, "klt.stderr": "attached\n", "attempt1/report.json": POLLED, "attempt1/klt.stderr": "polling\n",
+                                              f"attempt1/{sc.SUBMISSION_NAME}": '{"outcome": "returned", "exit": 1}\n', f"attempt1/{sc.IMPORT_MARK}": "run0\n"})
+            self.assertIsNone(sc.reattach_polled(d))  # answered: nothing left to attach to
+
+    def test_a_failure_at_any_step_up_to_the_swap_leaves_the_directory_as_it_was(self):
+        replace = sc.os.replace
+
+        def only_the_report(src, dst):
+            if Path(dst).name == "report.json":
+                raise OSError(28, "No space left on device")
+            return replace(src, dst)
+
+        faults = {"staging": mock.patch.object(sc.Path, "write_text", side_effect=OSError(28, "No space left on device")),
+                  "archive copy": mock.patch.object(sc.shutil, "copy2", side_effect=OSError(28, "No space left on device")),
+                  "report swap": mock.patch.object(sc.os, "replace", side_effect=only_the_report)}
+        for step, fault in faults.items():
+            with self.subTest(step), tempfile.TemporaryDirectory() as td:
+                d = self._polled(td)
+                before = self._files(d)
+                with fault, self.assertRaises(OSError):
+                    self._attach(d, ANSWER)
+                self.assertEqual(self._files(d), before)  # the report that names the job, and no attemptN/ or staged file beside it
+                self.assertTrue(sc.report_poll_timeout(d / "report.json"))
+                self.assertEqual(self._attach(d, ANSWER), "answered")  # the fault has cleared: the same job answers
+                self.assertEqual((d / "report.json").read_text(), ANSWER)
+                self.assertEqual(sorted(p.name for p in d.glob("attempt*")), ["attempt1"])
+
+    def test_only_the_json_document_of_an_accepted_answer_is_published(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = self._polled(td)
+            with mock.patch.object(sc.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "notice: attached\n" + ANSWER, "")), \
+                    mock.patch.object(sc, "say") as said:
+                self.assertEqual(sc.reattach_polled(d), "answered")
+            self.assertEqual((d / "report.json").read_text(), ANSWER)
+            self.assertTrue(sc.report_usable(d / "report.json", require_corner_result=True))
+            self.assertEqual(sc.load_request_report(d, Path(td), Path(td)), (json.loads(ANSWER), None))
+            log = [c.args[0] for c in said.call_args_list]
+            self.assertTrue(any("notice: attached" in line for line in log), log)  # the notice is logged, not dropped silently
+            self.assertTrue(any("report status pass" in line for line in log), log)
+
+    def test_a_reply_that_is_not_a_terminal_answer_keeps_the_polled_report(self):
+        for reply in ("notice: attached\n" + POLLED, 'notice: attached\n{"error": {"code": "x"}}', ANSWER + "\ntrailing", "klt sim: boom", ""):
+            with self.subTest(reply=reply), tempfile.TemporaryDirectory() as td:
+                d = self._polled(td)
+                self.assertEqual(self._attach(d, reply), "outstanding")
+                self.assertEqual((d / "report.json").read_text(), POLLED)
+                self.assertEqual(sorted(p.name for p in d.glob("attempt*")), [])
+
+
 class JobStatusTest(unittest.TestCase):
     def test_state_is_read_and_an_envelope_is_not_a_state(self):
         cmds = []

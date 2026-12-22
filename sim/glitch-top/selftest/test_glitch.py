@@ -1201,6 +1201,61 @@ class LikeForLike(unittest.TestCase):
             self.assertEqual((d / "attempt1" / "report.json").read_text(), polled)
             rg.sim_common.submit_prepared.assert_not_called()
 
+    POLLED = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}}, "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]})
+    ANSWER = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "done"}}, "corners": [{"status": "pass"}], "status": "pass"})
+
+    def _polled_out_blocking_run(self, td: Path, stack: contextlib.ExitStack):
+        """A blocking run whose one request holds only its poll-timeout report: (request dir, ``run --retry-failed`` args, the captured log)."""
+        tag = rg.plan_requests(MAN, B)[0]["tag"]
+        d = td / "build" / "run1" / tag
+        d.mkdir(parents=True)
+        (d / "report.json").write_text(self.POLLED)
+        (d / "klt.stderr").write_text("polling\n")
+        (td / "build" / "run1" / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "blocking"}))
+        log = io.StringIO()
+        for p in [mock.patch.object(rg, "BUILD", td / "build"), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                  mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg, "tb_netlist_head", return_value="* head\n"),
+                  mock.patch.object(rg.sim_common, "klt_version", return_value="test"), mock.patch.object(rg.sim_common, "submit_prepared"),
+                  contextlib.redirect_stdout(log), contextlib.redirect_stderr(io.StringIO())]:
+            stack.enter_context(p)
+        return d, self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=None, only=[tag], submit_only=False), log
+
+    def test_an_answer_that_could_not_be_published_leaves_the_polled_report_for_the_next_retry_to_attach_to(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            d, args, _ = self._polled_out_blocking_run(Path(td), stack)
+            klt = stack.enter_context(mock.patch.object(rg.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=self.ANSWER, stderr="")))
+            replace = os.replace
+
+            def full_disk(src, dst):  # only the swap of the active report fails
+                if Path(dst) == d / "report.json":
+                    raise OSError(28, "No space left on device")
+                return replace(src, dst)
+
+            with mock.patch.object(rg.sim_common.os, "replace", side_effect=full_disk), self.assertRaises(OSError):
+                rg.cmd_run(args)
+            # the job id is still where a retry looks for it, and nothing is left half-archived or staged
+            self.assertEqual((d / "report.json").read_text(), self.POLLED)
+            self.assertEqual(sorted(p.name for p in d.iterdir() if not p.name.startswith(".")), ["klt.stderr", "report.json"])
+            self.assertEqual(rg.cmd_run(args), 0)  # the fault has cleared
+            self.assertEqual([c.args[0][c.args[0].index("--attach") + 1] for c in klt.call_args_list], ["klt-sim-1", "klt-sim-1"])
+            self.assertEqual((d / "report.json").read_text(), self.ANSWER)
+            self.assertEqual((d / "attempt1" / "report.json").read_text(), self.POLLED)
+            self.assertEqual((d / "attempt1" / "klt.stderr").read_text(), "polling\n")
+            self.assertFalse((d / "attempt2").exists())
+            rg.sim_common.submit_prepared.assert_not_called()
+
+    def test_a_client_notice_ahead_of_the_answer_is_not_published_and_the_job_is_not_submitted_again(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            d, args, log = self._polled_out_blocking_run(Path(td), stack)
+            with mock.patch.object(rg.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="notice: attached\n" + self.ANSWER, stderr="")) as klt:
+                self.assertEqual(rg.cmd_run(args), 0)
+            self.assertEqual(klt.call_count, 1)
+            self.assertEqual((d / "report.json").read_text(), self.ANSWER)  # the document alone: the retry reader parses strictly
+            self.assertTrue(rg.sim_common.report_usable(d / "report.json"))
+            self.assertIn("notice: attached", log.getvalue())
+            self.assertIn("report status pass", log.getvalue())
+            rg.sim_common.submit_prepared.assert_not_called()
+
     def test_retry_cannot_switch_submit_mode_before_anything_is_submitted(self):
         with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
             td = Path(td)

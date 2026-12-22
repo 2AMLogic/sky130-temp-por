@@ -1444,6 +1444,39 @@ class PolledOutRetryTest(unittest.TestCase):
                 self.assertIn("--attach", klt.call_args.args[0])
                 self.assertEqual(json.loads((d / "report.json").read_text()), answers[name])
 
+    POLLED = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}}, "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]})
+    ANSWER = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "done"}}, "corners": [{"status": "pass"}]})
+
+    def test_an_answer_that_could_not_be_published_is_attached_to_again_and_never_selected_for_submission(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "report.json").write_text(self.POLLED)
+            replace = m.sim_common.os.replace
+
+            def full_disk(src, dst):  # only the swap of the active report fails
+                if Path(dst) == d / "report.json":
+                    raise OSError(28, "No space left on device")
+                return replace(src, dst)
+
+            with mock.patch.object(m.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=self.ANSWER, stderr="")) as klt:
+                with mock.patch.object(m.sim_common.os, "replace", side_effect=full_disk), self.assertRaises(OSError):
+                    m.retry_work(["u"], lambda _: d)
+                self.assertEqual((d / "report.json").read_text(), self.POLLED)  # the job id is still where a retry looks for it
+                self.assertFalse(m.needs_retry(d / "report.json"))
+                self.assertEqual(m.retry_work(["u"], lambda _: d), [])  # the fault has cleared
+            self.assertEqual(klt.call_count, 2)
+            self.assertEqual((d / "report.json").read_text(), self.ANSWER)
+            self.assertEqual((d / "attempt1" / "report.json").read_text(), self.POLLED)
+
+    def test_a_client_notice_ahead_of_the_answer_does_not_select_the_answered_unit_for_submission(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "report.json").write_text(self.POLLED)
+            with mock.patch.object(m.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="notice: attached\n" + self.ANSWER, stderr="")) as klt:
+                self.assertEqual(m.retry_work(["u"], lambda _: d), [])
+            self.assertEqual(klt.call_count, 1)
+            self.assertEqual((d / "report.json").read_text(), self.ANSWER)  # the document alone: needs_retry parses strictly
+
 
 class CliTest(unittest.TestCase):
     def parse(self, argv):

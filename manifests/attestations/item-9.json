@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:e654fce657fa43605af4970cfa3213fb6bf28a7640b9677687ec3cef9b84ae6f"
+        "content_hash": "sha256:e3369383ce42302f70f74dc36eade16e4730579eddb64e6c4c4c27e56932e7c9"
       },
       {
         "check": "present",

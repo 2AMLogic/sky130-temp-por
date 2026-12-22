@@ -125,7 +125,10 @@ request launched but not collected yet is kept for `collect`, never launched twi
 A blocking run keeps no launch receipt. When its report is only a `batch_poll_timeout` (klt's
 poll budget ran out), `run --retry-failed` first attaches to the job id that report names,
 submitting nothing. The report is replaced only by that job's terminal answer; until then it
-stays, so the next retry attaches again.
+stays, so the next retry attaches again. That includes an answer that could not be written
+(a full disk): the command fails and the report still names the job. The answer is
+published as its JSON document alone, so a notice klt prints ahead of it is logged and not
+written into `report.json`.
 
 ### Like-for-like re-run of a superseded record
 
