@@ -887,6 +887,33 @@ class LaunchReceipts(unittest.TestCase):
                 att.assert_called_once_with(d, "klt-sim-1")
                 self.assertNotIn("already collected", out.getvalue())
 
+    def test_collect_publishes_the_report_alone_when_klt_prints_a_notice_ahead_of_it(self):
+        """A client notice ahead of the attach reply stays out of ``report.json``: the request is collected once, and a report an earlier
+        collect wrote with the notice inside it is attached to again and republished instead of staying "not collected" for good."""
+        tag = rg.plan_requests(MAN, A)[0]["tag"]
+        answer = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "done"}}, "corners": [{"status": "pass"}], "status": "pass"})
+        for name, on_disk in (("first collect", None), ("written with the notice", "notice: attached\n" + answer)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as td:
+                build = Path(td)
+                d = build / "run1" / tag
+                d.mkdir(parents=True)
+                (d / "request.json").write_text("{}")
+                (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
+                if on_disk is not None:
+                    (d / "report.json").write_text(on_disk)
+                (build / "run1" / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+                self.assertEqual(rg.pending_launches(build / "run1", [{"tag": tag}]), [tag])
+                out = io.StringIO()
+                with mock.patch.object(rg, "BUILD", build), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                        mock.patch.object(rg.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="notice: attached\n" + answer, stderr="")) as klt:
+                    rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False))
+                    self.assertEqual(klt.call_count, 1)
+                    self.assertEqual(((d / "report.json").read_text(), (d / rg.sim_common.STDOUT_NOTICE_NAME).read_text()), (answer, "notice: attached\n"))
+                    self.assertEqual(rg.pending_launches(build / "run1", [{"tag": tag}]), [])  # collected: nothing left for collect or a retry
+                    rg.cmd_collect(mock.Mock(run_id="run1", jobs=1, reattach=False))
+                    self.assertEqual(klt.call_count, 1)
+                self.assertIn("already collected", out.getvalue())
+
 
 class LikeForLike(unittest.TestCase):
     """``--netlist-snapshot``: a superseded record's own committed decks are what a like-for-like run submits, and nothing else is."""
@@ -1255,6 +1282,65 @@ class LikeForLike(unittest.TestCase):
             self.assertIn("notice: attached", log.getvalue())
             self.assertIn("report status pass", log.getvalue())
             rg.sim_common.submit_prepared.assert_not_called()
+
+    def _mock_fleet(self, td: Path, stack: contextlib.ExitStack, submit_reply: str):
+        """The real submit and retry paths on a mock fleet (only klt itself is faked): a submit answers ``submit_reply``, an attach ``ANSWER``.
+        Returns (the request's tag, the klt commands as they are made, the captured log)."""
+        tag = rg.plan_requests(MAN, B)[0]["tag"]
+        cmds, log = [], io.StringIO()
+
+        def klt(cmd, **kw):
+            cmds.append(cmd)
+            return mock.Mock(returncode=0, stdout=self.ANSWER if "--attach" in cmd else submit_reply, stderr="")
+
+        for p in [mock.patch.object(rg, "BUILD", td / "build"), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                  mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg, "tb_netlist_head", return_value="* head\n"),
+                  mock.patch.object(rg, "build_netlist", return_value="* deck\n"), mock.patch.object(rg.sim_common, "klt_version", return_value="test"),
+                  mock.patch.object(rg.sim_common.subprocess, "run", side_effect=klt), contextlib.redirect_stdout(log), contextlib.redirect_stderr(io.StringIO())]:
+            stack.enter_context(p)
+        return tag, cmds, log
+
+    def _blocking_args(self, tag: str, **kw) -> mock.Mock:
+        return self._run_args(run_id="run1", only_class=None, netlist_snapshot=None, only=[tag], submit_only=False, **kw)
+
+    def test_a_blocking_submit_that_polls_out_is_attached_to_by_the_retry_with_or_without_a_client_notice(self):
+        """The first submit through ``run --retry-failed``: one submission and one attach, whatever klt printed ahead of the poll-timeout report."""
+        for notice in ("", "notice: submitted\n"):
+            with self.subTest(notice=notice), tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+                tag, cmds, log = self._mock_fleet(Path(td), stack, notice + self.POLLED)
+                d = Path(td) / "build" / "run1" / tag
+                self.assertEqual(rg.cmd_run(self._blocking_args(tag)), 0)
+                self.assertEqual((d / "report.json").read_text(), self.POLLED)  # the document alone: the retry reads it strictly
+                meta = json.loads((d.parent / "run.json").read_text())
+                self.assertEqual([(r["tag"], r["job_id"]) for r in meta["submit_results"]], [(tag, "klt-sim-1")])
+                self.assertEqual(rg.cmd_run(self._blocking_args(tag, retry_failed=True)), 0)
+                submits, attaches = [c for c in cmds if "--attach" not in c], [c[c.index("--attach") + 1] for c in cmds if "--attach" in c]
+                self.assertEqual((len(submits), attaches), (1, ["klt-sim-1"]))
+                self.assertIn("retrying 0 request(s)", log.getvalue())
+                self.assertEqual(((d / "report.json").read_text(), (d / "attempt1" / "report.json").read_text()), (self.ANSWER, self.POLLED))
+                kept = d / "attempt1" / rg.sim_common.STDOUT_NOTICE_NAME  # the notice stays a diagnostic of the report it preceded
+                self.assertEqual(kept.read_text() if kept.exists() else "", notice)
+                self.assertIn(notice.strip(), log.getvalue())
+                self.assertEqual(rg.cmd_run(self._blocking_args(tag, retry_failed=True)), 0)  # answered: a further retry does nothing
+                self.assertEqual(len(cmds), 2)
+
+    def test_a_blocking_report_already_written_with_a_client_notice_is_recovered_by_the_retry(self):
+        """``report.json`` as the submit used to write it (klt's whole stdout): the retry recovers the job it names, zero new submissions."""
+        for name, report, attaches in (("polled out", self.POLLED, ["klt-sim-1"]), ("answered", self.ANSWER, [])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+                tag, cmds, log = self._mock_fleet(Path(td), stack, self.POLLED)
+                d = Path(td) / "build" / "run1" / tag
+                d.mkdir(parents=True)
+                (d / "report.json").write_text("notice: submitted\n" + report)
+                (d.parent / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "blocking"}))
+                self.assertEqual(rg.cmd_run(self._blocking_args(tag, retry_failed=True)), 0)
+                self.assertEqual([c[c.index("--attach") + 1] for c in cmds if "--attach" in c], attaches)
+                self.assertEqual([c for c in cmds if "--attach" not in c], [])
+                self.assertIn("retrying 0 request(s)", log.getvalue())
+                self.assertEqual((d / "report.json").read_text(), self.ANSWER)
+                self.assertTrue(rg.sim_common.report_usable(d / "report.json", require_corner_result=True))
+                where = d / "attempt1" if attaches else d
+                self.assertEqual((where / rg.sim_common.STDOUT_NOTICE_NAME).read_text(), "notice: submitted\n")
 
     def test_retry_cannot_switch_submit_mode_before_anything_is_submitted(self):
         with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:

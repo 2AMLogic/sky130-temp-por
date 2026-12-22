@@ -225,6 +225,16 @@ whose `source` is the commit the jobs were launched from) and let `collect`
 attach; `klt sim --job-status <job id>` says whether the fleet still holds the
 job. Nothing is re-launched either way.
 
+`report.json` is klt's JSON document alone wherever an attach writes it: the job
+directory, or the `attemptN/` beside the job's own receipt when a later submit
+has taken the directory. The launch ledger, the grader and the grade store then
+read one report. A notice klt prints on stdout ahead of the document is logged
+and kept beside the report as `klt.stdout-notice`, never inside it (the grader
+parses the report strictly and would skip the job). A job recorded `collected`
+whose report still holds such a notice, written before this rule, was never
+graded: the next `collect --grade` attaches to the same fleet job again,
+archives that report as `attemptN/`, and grades and stores the republished one.
+
 **Spot-reclaimed jobs.** The fleet runs on Spot instances. A reclaimed job's
 `status.json` says `interrupted`; klt's attach only polls it for
 `batch.interrupted_grace_s` (1800 s unless the request says otherwise) while the

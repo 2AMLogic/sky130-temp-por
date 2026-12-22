@@ -2227,6 +2227,71 @@ class GradeAsCollected(_GradedRun):
         self.assertIn("nothing to collect", out)
         self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected", "graded", "grade_stored"])
 
+    NOTICE = "notice: attached\n"
+
+    def _attach_with_notice(self, during=None):
+        """Make the fixture's fake klt print ``NOTICE`` ahead of the same report (``during`` runs while klt "waits", before it answers)."""
+        plain = self._fake_attach
+
+        def noticed(cmd, capture_output, text, timeout):
+            p = plain(cmd, capture_output, text, timeout)
+            if during is not None and "--attach" in cmd:
+                during()
+            return subprocess.CompletedProcess(cmd, p.returncode, self.NOTICE + p.stdout, p.stderr)
+        self._fake_attach = noticed
+
+    def test_a_client_notice_ahead_of_the_attached_report_is_graded_and_stored_like_the_report_alone(self):
+        """klt prints a notice ahead of the report: the ledger, the grader and the store read one published report, the notice kept beside it."""
+        self._attach_with_notice()
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched", "collected", "graded", "grade_stored"])
+        report = (self.d / "report.json").read_text()
+        self.assertEqual(json.loads(report)["environment"]["remote"], {"job_id": "klt-sim-1", "state": "done", "elapsed_seconds": 139.0})  # the document alone
+        self.assertEqual((self.d / rb.sim_common.STDOUT_NOTICE_NAME).read_text(), self.NOTICE)  # the notice is kept, beside the report
+        self.assertIn("notice: attached", out)
+        sha = hashlib.sha256(report.encode()).hexdigest()
+        self.assertEqual((events[1]["state"], events[1]["report_status"], events[1]["netlist_matches_report"]), ("done", "pass", True))
+        self.assertEqual((events[2]["report_sha256"], events[2]["outcomes"], events[3]["report_sha256"]), (sha, {"NOT_COVERED": 2, "PASS": 1}, sha))
+        self.assertEqual(events[3]["store"]["entries"]["report.json"], sha)  # what the store holds is the report the grade is bound to
+        self.assertEqual(json.loads((self.td / "r1" / "graded" / self.label / "graded.json").read_text())["report_sha256"], sha)
+        self.assertEqual(json.loads((self.td / "r1" / "run.json").read_text())["collects"][0]["results"][0]["status"], "pass")
+        rc, out = self._collect("--grade")  # collected: neither attached, graded nor stored again
+        self.assertIn("nothing to collect", out)
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected", "graded", "grade_stored"])
+
+    def test_a_report_an_earlier_collect_wrote_with_the_notice_inside_it_is_attached_again_and_graded(self):
+        """A job recorded ``collected`` whose report still holds the notice was never graded: the next ``collect --grade`` recovers it."""
+        self._collect()
+        report = (self.d / "report.json").read_text()
+        (self.d / "report.json").write_text(self.NOTICE + report)  # as the attach used to publish it: klt's whole stdout
+        self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected"])
+        self._attach_with_notice()
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched", "collected", "collected", "graded", "grade_stored"])
+        self.assertEqual({e["fleet_job_id"] for e in events}, {"klt-sim-1"})  # the same fleet job throughout: attached, never launched again
+        self.assertEqual(((self.d / "report.json").read_text(), (self.d / "attempt1" / "report.json").read_text()), (report, self.NOTICE + report))
+        self.assertEqual(events[3]["outcomes"], {"NOT_COVERED": 2, "PASS": 1})
+
+    def test_a_noticed_report_that_arrives_after_a_later_submit_is_archived_as_the_report_alone(self):
+        """The archived attach path publishes the same form: the document in ``attemptN/`` beside its job's receipt, the notice beside it."""
+        def later_submit():  # what a retry's submit does to the directory while this attach waits
+            rb.sim_common._archive_attempt(self.d)
+            (self.d / "job.json").write_text(json.dumps({"schema_version": 1, "status": "submitted", "job_id": "klt-sim-2"}))
+        self._attach_with_notice(during=later_submit)
+        rc, out = self._collect("--grade")
+        self.assertEqual(rc, 0)
+        ad = self.d / "attempt1"
+        self.assertEqual(json.loads((ad / "report.json").read_text())["environment"]["remote"]["job_id"], "klt-sim-1")  # strict JSON: the document alone
+        self.assertEqual(((ad / rb.sim_common.STDOUT_NOTICE_NAME).read_text(), json.loads((ad / "job.json").read_text())["job_id"]), (self.NOTICE, "klt-sim-1"))
+        self.assertEqual(((self.d / "report.json").exists(), (self.d / rb.sim_common.STDOUT_NOTICE_NAME).exists()), (False, False))
+        events = rb.ledger_read("r1")
+        self.assertEqual([e["event"] for e in events], ["launched", "collected"])  # recorded as what that job answered; never graded as the directory's report
+        self.assertEqual((events[1]["fleet_job_id"], events[1]["state"], events[1]["report_status"]), ("klt-sim-1", "done", "pass"))
+
     def test_a_stale_or_absent_cache_over_pruned_waveforms_refuses_instead_of_grading_error(self):
         self._collect("--grade")
         rep = json.loads((self.d / "report.json").read_text())
