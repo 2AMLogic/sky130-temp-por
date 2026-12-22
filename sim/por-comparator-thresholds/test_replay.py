@@ -1427,6 +1427,24 @@ class JudgeReview703Round5Test(unittest.TestCase):
 # --------------------------------------------------------------------------
 
 
+class PolledOutRetryTest(unittest.TestCase):
+    """A blocking submit that ran out of poll budget is recovered by attaching to its job, not by submitting again."""
+
+    def test_retry_attaches_first_and_submits_only_what_the_fleet_reclaimed(self):
+        polled = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}},
+                             "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]})
+        answers = {"done": {"corners": [{"status": "pass"}]}, "reclaimed": {"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}}
+        for name, resubmitted in (("done", []), ("reclaimed", ["u"])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as td:
+                d = Path(td)
+                (d / "report.json").write_text(polled)
+                with mock.patch.object(m.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=json.dumps(answers[name]), stderr="")) as klt:
+                    self.assertEqual(m.retry_work(["u"], lambda _: d), resubmitted)
+                self.assertEqual(klt.call_count, 1)
+                self.assertIn("--attach", klt.call_args.args[0])
+                self.assertEqual(json.loads((d / "report.json").read_text()), answers[name])
+
+
 class CliTest(unittest.TestCase):
     def parse(self, argv):
         captured = {}

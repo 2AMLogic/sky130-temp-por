@@ -1908,6 +1908,40 @@ def attach_submitted(d: Path, job_id: str, guard=None, keep_report: bool = False
     return {**res, "report_text": p.stdout} if keep_report else res
 
 
+def reattach_polled(d: Path) -> str | None:
+    """The recovery path of a BLOCKING submit whose poll budget ran out: attach to the job its ``report.json`` names.
+
+    A blocking run keeps no launch receipt (``job.json``), so the poll-timeout report is the only record of the accepted job.  It is
+    therefore replaced only by that job's terminal answer (archived first into ``attemptN/``, as for any attempt); a failed attach or
+    another poll timeout leaves the directory's report as it was, so the job id survives for the next ``--retry-failed``.  Nothing is
+    ever submitted.  Returns None when ``d`` holds no poll-timeout report, else ``"answered"``, ``"outstanding"`` or ``"no-job-id"``."""
+    with submit_lock(d):
+        rp = d / "report.json"
+        if (d / "job.json").is_file() or not report_poll_timeout(rp):
+            return None
+        job_id = ((json.loads(rp.read_text()).get("environment") or {}).get("remote") or {}).get("job_id")
+        if not job_id:
+            say(f"[kept]   {d.name}: its report ran out of poll budget and names no job id; not submitted again")
+            return "no-job-id"
+        cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
+        say(f"[attach] {d.name}: fleet job {job_id} (its blocking submit ran out of poll budget)")
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBMIT_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            say(f"[kept]   {d.name}: fleet job {job_id} did not answer within {SUBMIT_TIMEOUT_S} s; `run --retry-failed` attaches again")
+            return "outstanding"
+        body = _json_document(p.stdout)
+        if not isinstance(body, dict) or "corners" not in body or body_poll_timeout(body):
+            _write_atomic(d / "klt.attach.stderr", p.stderr)
+            say(f"[kept]   {d.name}: fleet job {job_id} has no terminal answer yet (klt exit {p.returncode}); `run --retry-failed` attaches again")
+            return "outstanding"
+        _archive_attempt(d)
+        _write_atomic(rp, p.stdout)
+        _write_atomic(d / "klt.stderr", p.stderr)
+        say(f"[done]   {d.name}: fleet job {job_id} answered, report status {_klt_report_status(p.stdout)}")
+        return "answered"
+
+
 def job_status(d: Path, job_id: str) -> dict | None:
     """The fleet's own record of a ``--submit-only`` job of ``d/request.json``: ``klt sim --job-status JOB_ID``.
 

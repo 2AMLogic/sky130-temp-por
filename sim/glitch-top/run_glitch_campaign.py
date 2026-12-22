@@ -586,6 +586,11 @@ def _launch_locked(args, man: dict, pdk: dict, run_id: str, run_dir: Path, now: 
         if mode != ("submit-only" if args.submit_only else "blocking"):
             raise SystemExit(f"run {run_id} was launched in {mode} mode; a retry cannot switch it "
                              f"({'drop' if mode == 'blocking' else 'add'} --submit-only), or `collect` could not follow its receipts")
+        if mode == "blocking":  # a poll-timed-out blocking request has no receipt for `collect`: attach to its job here
+            for r in reqs:
+                with request_lock(run_dir, r["tag"]) as held:
+                    if held and (run_dir / r["tag"]).is_dir():
+                        sim_common.reattach_polled(run_dir / r["tag"])
         kept = pending_launches(run_dir, reqs)
         for tag in kept:
             say(f"[kept]   {tag}: launched with --submit-only and not collected yet; `collect --run-id {run_id}` attaches to it, a retry would launch it twice")

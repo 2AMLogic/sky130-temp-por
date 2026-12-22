@@ -4327,6 +4327,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(rec["summary"]["n_points_graded"] if "n_points_graded" in rec["summary"] else sum(1 for p in rec["points"] if p["outcome"] != "NOT_COVERED"), 0)
         self.assertEqual(rec["requalification"]["n_graded_both"], 0)
         self.assertEqual(rec["requalification"]["transition_matrix"], {"PASS": {"NOT_COVERED": len(rec["points"])}})
+        self.assertEqual(rec["grading_provenance"]["jobs_graded_by_this_record"], 0)
         # a terminal report for the same job (the attach completed, here a runner-side failure) is graded, and the count follows it
         d = self.td / "r1" / "control" / "control__tt_-40c"
         rep = {"status": "error", "environment": {"remote": {"job_id": fid, "state": "done"}},
@@ -4336,6 +4337,7 @@ class LostAttemptDisposition(RetryAfterInterruption):
         after = self._record_superseding("20261010-222529-41bde9e")
         graded = [p for p in after["points"] if p["tag"] == "control" and p["id"] in pilot and p["outcome"] != "NOT_COVERED"]
         self.assertEqual(len(graded), 3)
+        self.assertEqual(after["grading_provenance"]["jobs_graded_by_this_record"], 1)
 
     def _reclaimed_attach(self):
         """The attach klt gives once its grace ran out: an unrun entry per corner, each ``batch_job_interrupted``; no measurements."""
@@ -4372,6 +4374,13 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self.assertEqual(rec["requalification"]["n_graded_both"], 0)
         self.assertEqual(rec["matrix"]["n_requests_with_report"], 0)
         self.assertEqual(rec["pdk"]["fleet_pdk_jobs"], 0)
+        self.assertEqual(rec["grading_provenance"]["jobs_graded_by_this_record"], 0)
+        # the unsplit cost path measures nothing from a reclaimed pilot either
+        (self.td / "r1" / "control" / "report.json").write_text(json.dumps({"environment": {"remote": {"job_id": fid, "state": "interrupted", "elapsed_seconds": 60}},
+                                                                           "corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}))
+        with mock.patch.object(rb, "job_split_of", return_value=None), self.assertRaises(SystemExit) as cm:
+            self._main(["cost", "--run-id", "r1"])
+        self.assertIn("no usable pilot report", str(cm.exception))
 
     def _collect_reclaimed_with_grade(self):
         self.mode = "ok"

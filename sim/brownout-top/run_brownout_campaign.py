@@ -2109,8 +2109,8 @@ def cmd_cost(args) -> int:
         pilots = {}
         for tag in selected_rerun_tags(man):
             rp = run_dir / tag / "report.json"
-            if not sim_common.report_usable(rp) or sim_common.report_poll_timeout(rp):
-                continue
+            if not sim_common.report_usable(rp) or _client_only_report(rp):
+                continue  # as in read_pilot_jobs: a polled-out or reclaimed pilot measured nothing
             rep = json.loads(rp.read_text())
             remote = (rep.get("environment") or {}).get("remote") or {}
             timed_out = remote.get("state") == "timeout" or any(dg.get("code") == "batch_job_timeout" for c in rep.get("corners", []) for dg in c.get("diagnostics", []))
@@ -2640,7 +2640,7 @@ def grading_provenance(man: dict, reqs: list[dict], run_dir: Path) -> dict:
             d = job_dir(run_dir, req, job)
             cached = _fresh_grade(run_dir, job_label(job), d)
             if cached is None:
-                walked += sim_common.report_usable(d / "report.json")
+                walked += _terminal_report_on_disk(d)  # klt's own poll-timeout or reclaim entries are not a job that was graded
             elif cached.get("checker_sha256"):
                 known[cached["checker_sha256"]] = known.get(cached["checker_sha256"], 0) + 1
             else:

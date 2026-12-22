@@ -1171,6 +1171,36 @@ class LikeForLike(unittest.TestCase):
             self.assertEqual(rg.cmd_run(args), 0)
             self.assertEqual([c.args[0].name for c in rg.sim_common.submit_prepared.call_args_list], [reclaimed])
 
+    def test_retry_of_a_blocking_run_attaches_to_a_polled_out_job_and_submits_nothing(self):
+        tag = rg.plan_requests(MAN, B)[0]["tag"]
+        polled = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "interrupted"}},
+                             "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]})
+        answer = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "done"}}, "corners": [{"status": "pass"}], "status": "pass"})
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            build = Path(td) / "build"
+            d = build / "run1" / tag
+            d.mkdir(parents=True)
+            (d / "report.json").write_text(polled)
+            (build / "run1" / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "blocking"}))
+            for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg, "tb_netlist_head", return_value="* head\n"),
+                      mock.patch.object(rg.sim_common, "klt_version", return_value="test"), mock.patch.object(rg.sim_common, "submit_prepared"),
+                      contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())]:
+                stack.enter_context(p)
+            args = self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=None, only=[tag], submit_only=False)
+            # an attach that fails (klt's error envelope) or polls out again keeps the report that names the job
+            for unanswered in ('{"error": {"code": "x"}}', polled):
+                with mock.patch.object(rg.sim_common.subprocess, "run", return_value=mock.Mock(returncode=1, stdout=unanswered, stderr="")):
+                    self.assertEqual(rg.cmd_run(args), 0)
+                self.assertEqual((d / "report.json").read_text(), polled)
+            with mock.patch.object(rg.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=answer, stderr="")) as klt:
+                self.assertEqual(rg.cmd_run(args), 0)
+            cmd = klt.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("--attach") + 1], "klt-sim-1")
+            self.assertEqual((d / "report.json").read_text(), answer)
+            self.assertEqual((d / "attempt1" / "report.json").read_text(), polled)
+            rg.sim_common.submit_prepared.assert_not_called()
+
     def test_retry_cannot_switch_submit_mode_before_anything_is_submitted(self):
         with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
             td = Path(td)

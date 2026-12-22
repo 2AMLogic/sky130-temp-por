@@ -122,6 +122,11 @@ launched them; `collect --run-id <id>` then attaches to each launched job (`klt 
 launches again only the requests that hold no report and no uncollected launch receipt: a
 request launched but not collected yet is kept for `collect`, never launched twice.
 
+A blocking run keeps no launch receipt. When its report is only a `batch_poll_timeout` (klt's
+poll budget ran out), `run --retry-failed` first attaches to the job id that report names,
+submitting nothing. The report is replaced only by that job's terminal answer; until then it
+stays, so the next retry attaches again.
+
 ### Like-for-like re-run of a superseded record
 
 ```bash
