@@ -776,6 +776,46 @@ DECK_INPUTS = ("design/netlist", "sim/brownout-top/testbench", "sim/spiceinit", 
 deck_drift = functools.partial(sim_common.deck_drift, REPO_ROOT, DECK_INPUTS)
 
 
+def _deck_commits(repo_root: Path, deck_inputs, a: str | None, b: str | None) -> list[str] | None:
+    """Commits touching the deck inputs in ``git log a..b`` (newest first); None when git cannot list them."""
+    if not a or not b:
+        return None
+    p = subprocess.run(["git", "-C", str(repo_root), "log", "--oneline", f"{a}..{b}", "--", *deck_inputs], capture_output=True, text=True)
+    return None if p.returncode != 0 else [ln for ln in p.stdout.splitlines() if ln.strip()]
+
+
+deck_commits = functools.partial(_deck_commits, REPO_ROOT, DECK_INPUTS)
+
+
+def source_deck_drift(src_rec: dict, run_source: dict | None, later_sources=()) -> dict:
+    """Tracked deck inputs that differ between the commits the two compared arms were SUBMITTED from.
+
+    The endpoints are the comparison source record's ``run_source`` and this run's own (``run.json`` ``source``, the
+    record's ``run_source``).  The commit a record is WRITTEN from is never an endpoint: an edit made after submission
+    (``record --allow-deck-drift``) is that record's own ``deck_drift`` and says nothing about the simulated decks.
+    ``paths`` is None (not determinable) when either submit commit is unknown or git cannot compare them; no other
+    commit stands in for a missing one.  ``later_sources`` are the sources of this run's later submits (later batches,
+    and every launch or adoption its ledger names); ``tightened_later_submit_paths`` is what differs between any of
+    them whose commit is recorded and the first submit.  A later submit that recorded no commit is not dropped: it is
+    counted in ``tightened_later_submit_unknown``, and ``[]`` says every job of the arm was submitted with the same
+    tracked deck inputs only when that count is 0.
+    """
+    src_sha = (src_rec.get("run_source") or {}).get("sha_full")
+    new_sha = (run_source or {}).get("sha_full")
+    paths = deck_drift(src_sha, new_sha)
+    later_shas = [(x or {}).get("sha_full") for x in later_sources or ()]
+    later = [s for s in dict.fromkeys(later_shas) if s and s != new_sha]
+    unknown = sum(1 for s in later_shas if not s)
+    within: list[str] | None = [] if new_sha else None
+    for s in later:
+        d = deck_drift(new_sha, s)
+        within = None if (d is None or within is None) else sorted(set(within) | set(d))
+    return {"source_record": src_rec.get("record_id"), "deck_inputs": list(DECK_INPUTS),
+            "basis": "submit commit of each arm (run_source.sha_full); the commit a record is written from is not an endpoint",
+            "source_sha": src_sha, "tightened_sha": new_sha, "paths": paths, "commits": deck_commits(src_sha, new_sha) if paths else None,
+            "tightened_later_submit_shas": later, "tightened_later_submit_unknown": unknown, "tightened_later_submit_paths": within}
+
+
 def source_state() -> dict:
     g = cr.git_state()
     sha_full = cr.git("rev-parse", "HEAD")
@@ -1526,6 +1566,44 @@ def _fresh_grade(run_dir: Path, label: str, d: Path):
     return g if isinstance(g, dict) and g.get("report_sha256") and g["report_sha256"] == sim_common.file_sha256(d / "report.json") else None
 
 
+def checker_sha256() -> str:
+    return sim_common.file_sha256(Path(bc.__file__))
+
+
+def grading_provenance(man: dict, reqs: list[dict], run_dir: Path) -> dict:
+    """Which checker graded what this record reads, as far as the evidence says.
+
+    The commit a record is written from says nothing about a cached grade: that was made earlier, by
+    whatever checker the grading host held.  A cache that recorded no checker digest counts as unknown.
+    """
+    known: dict = {}
+    unknown = walked = 0
+    for req in reqs:
+        for job in plan_jobs(man, req):
+            d = job_dir(run_dir, req, job)
+            cached = _fresh_grade(run_dir, job_label(job), d)
+            if cached is None:
+                walked += sim_common.report_usable(d / "report.json")
+            elif cached.get("checker_sha256"):
+                known[cached["checker_sha256"]] = known.get(cached["checker_sha256"], 0) + 1
+            else:
+                unknown += 1
+    return {"jobs_from_cache": sum(known.values()) + unknown, "cached_checker_sha256": known, "cached_checker_unknown": unknown,
+            "jobs_graded_by_this_record": walked, "record_checker_sha256": checker_sha256()}
+
+
+def grading_md(g: dict, gp: dict | None) -> list[str]:
+    where = f"`{g['sha_full']}` (dirty when written: {g['dirty']}; pushed: {g['pushed_to_remote']})"
+    if not gp or not gp["jobs_from_cache"]:
+        return [f"- **Grading source commit** (checker/record written from): {where}"]
+    parts = [f"{n} job(s) by checker sha256 `{sha}`" for sha, n in sorted(gp["cached_checker_sha256"].items())]
+    if gp["cached_checker_unknown"]:
+        parts.append(f"{gp['cached_checker_unknown']} job(s) by an **unknown** checker revision (the cache records the grading time and host, not the checker)")
+    return [f"- **Record-writing commit** (this record was written from it; it does not identify the checker behind a cached grade): {where}",
+            f"- **Checker revision behind the grades**: {gp['jobs_from_cache']} job(s) were read from stored grade caches: " + "; ".join(parts)
+            + f". {gp['jobs_graded_by_this_record']} job(s) were graded while writing this record, by checker sha256 `{gp['record_checker_sha256']}`."]
+
+
 def stage_cached_grade(run_dir: Path, label: str, corners_dir: Path | None) -> None:
     """Copy a cached job's ``.log`` and trace files into the record's evidence stage, where a fresh walk would have written them."""
     src = grade_cache_dir(run_dir) / label
@@ -1555,6 +1633,7 @@ def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> di
     if _fresh_grade(run_dir, label, d) is not None:
         return None  # already graded for exactly this report
     cache.mkdir(parents=True, exist_ok=True)
+    checker = checker_sha256()  # the checker this grade is made with, kept in the cache for the record that reads it
     row = {"job": job["job"], "pilot": job["pilot"], "corners": [corner_id(*c) for c in job["corners"]]}
     rq = d / "request.json"
     if job["job"] is not None and rq.is_file():
@@ -1563,7 +1642,7 @@ def grade_job(run_id: str, req: dict, job: dict, run_dir: Path, man: dict) -> di
     rep = json.loads((d / "report.json").read_text())
     remote = (rep.get("environment") or {}).get("remote") or {}
     doc = {"label": label, "tag": req["tag"], "job": job["job"], "fleet_job_id": row.get("job_id"), "report_sha256": sim_common.file_sha256(d / "report.json"),
-           "graded_at_utc": _utc(), "host": _host(), "info": res["info"], "points": res["points"], "waveforms_pruned": []}
+           "graded_at_utc": _utc(), "host": _host(), "checker_sha256": checker, "info": res["info"], "points": res["points"], "waveforms_pruned": []}
     (cache / GRADE_CACHE_NAME).write_text(json.dumps(doc, indent=1, sort_keys=True, default=float) + "\n")
     pruned = []
     for p in _waveform_paths(d, rep):
@@ -1691,7 +1770,11 @@ def grade_cache_summary(run_id: str) -> dict | None:
     ev = [e for e in events if e["event"] == "graded"]
     if not ev:
         return None
-    per_job = {ledger_key(e["tag"], e.get("job")): {"fleet_job_id": e.get("fleet_job_id"), "outcomes": e.get("outcomes"), "waveform_files_pruned": e.get("waveform_files_pruned")} for e in ev}
+    # a job can be graded more than once (a host that rebuilt the run directory from the ledger grades it again): every
+    # per-job figure and total below counts each job once, from its latest ``graded`` event
+    latest = {ledger_key(e["tag"], e.get("job")): e for e in ev}
+    per_job = {k: {"fleet_job_id": e.get("fleet_job_id"), "outcomes": e.get("outcomes"), "waveform_files_pruned": e.get("waveform_files_pruned")} for k, e in latest.items()}
+    ev = list(latest.values())
     stored = {ledger_key(e["tag"], e.get("job")): {k: (e.get("store") or {}).get(k) for k in ("id", "manifest", "manifest_sha256", "prefix")}
               for e in events if e["event"] == STORE_EVENT and isinstance(e.get("store"), dict)}
     return {"jobs": list(per_job), "per_job": per_job,
@@ -1974,16 +2057,102 @@ def build_comparison(src_rec: dict, points: list[dict], requests: list[dict] | N
     if variant is not None:
         solver = {"default": {"key": "default", "options_extra": []},
                   "tightened": {"key": variant.get("key"), "options_extra": list(variant.get("options_extra") or [])}}
-    return {"source_record": src_rec.get("record_id"), "solver": solver, "points_compared": len(rows), "transition_matrix": matrix,
+    return {"source_record": src_rec.get("record_id"), "solver": solver, "fleet_tools": fleet_tools_comparison(src_rec, points, requests),
+            "points_compared": len(rows), "transition_matrix": matrix,
             "targets": {"n": len(targets), "transitions": tgt},
             "controls": {"n": len(controls), "n_changed": len(changed), "n_not_covered": ctl_uncovered, "n_error": ctl_error, "changed": changed},
             "accounting": accounting, "requests": req_rows,
             "runtime_ratio": runtime, "rows": rows}
 
 
+NOT_REPORTED = "not reported"
+
+
+def arm_fleet_tools(points, requests) -> dict:
+    """What one arm's fleet runners reported, counted: the ngspice banner of each point's log and the runner klt of each fleet job."""
+    def count(vals) -> dict:
+        c: dict = {}
+        for v in vals:
+            c[v or NOT_REPORTED] = c.get(v or NOT_REPORTED, 0) + 1
+        return dict(sorted(c.items()))
+    jobs = [j for q in requests or () for j in (q.get("jobs") or [q])]
+    return {"ngspice_points": count(p.get("ngspice") for p in points or ()), "runner_klt_jobs": count(j.get("runner_klt_version") for j in jobs)}
+
+
+def fleet_tools_comparison(src_rec: dict, points, requests) -> dict:
+    """The fleet tool versions of the two arms side by side.  ``*_same`` is None when an arm reported none (not comparable)."""
+    d, t = arm_fleet_tools(src_rec.get("points"), src_rec.get("requests")), arm_fleet_tools(points, requests)
+
+    def same(k: str) -> bool | None:
+        a, b = set(d[k]) - {NOT_REPORTED}, set(t[k]) - {NOT_REPORTED}
+        return a == b if a and b else None
+    return {"default": d, "tightened": t, "ngspice_same": same("ngspice_points"), "runner_klt_same": same("runner_klt_jobs")}
+
+
+def source_drift_md(sd: dict) -> list[str]:
+    """The tracked-input line of a comparison: which deck inputs differ between the two arms' submit commits.
+
+    It states the path-level measurement and its limits, and nothing that was not measured: a listed path says
+    its content differs, not how the simulated circuit differs, and an empty list says nothing about the fleet's
+    tools or the checker.
+    """
+    inputs = ", ".join(f"`{x}`" for x in sd.get("deck_inputs") or DECK_INPUTS)
+    src, new = (sd.get("source_sha") or "unknown"), (sd.get("tightened_sha") or "unknown")
+    span = f"between the commit the source record's grid was submitted from (`{src}`) and the commit this run's first jobs were submitted from (`{new}`), over {inputs}"
+    scope = ("This compares those Git paths only. It does not cover the simulator or runner version on the fleet (reported below), "
+             "the PDK tree a runner resolved, or the checker revision that graded each arm.")
+    paths = sd.get("paths")
+    if paths is None:
+        L = [f"**Tracked deck inputs: NOT DETERMINABLE** {span}: a submit commit is missing from one of the two records, or git could not compare them. "
+             f"The commit this record was written from does not stand in for it. The per-point deltas below are not attributed to the solver options. {scope}"]
+    elif not paths:
+        L = [f"**Tracked deck inputs: no path differs** {span}. {scope} "
+             "On its own it does not establish that the solver options are the only difference between the two arms."]
+    else:
+        L = [f"**Tracked deck inputs: CHANGED** {span}: " + ", ".join(f"`{x}`" for x in paths) + ". "
+             "A path is listed when its content differs at all (a comment-only edit is listed too), so this line names the changed inputs and does not say how the simulated circuit differs. "
+             f"The per-point deltas below are not attributed to the solver options alone, and the control arm is not evidence that isolates the solver. {scope}"]
+        commits = sd.get("commits")
+        if commits is None:
+            L += ["", "The commits touching those inputs could not be listed (`git log` gave no answer)."]
+        elif not commits:
+            L += ["", f"`git log {src[:8]}..{new[:8]}` lists no commit touching those inputs."]
+        else:
+            L += ["", f"Commits touching those inputs (`git log {src[:8]}..{new[:8]}`):", ""] + [f"- `{c}`" for c in commits]
+    later = sd.get("tightened_later_submit_shas") or []
+    unknown = sd.get("tightened_later_submit_unknown") or 0
+    if later:
+        within = sd.get("tightened_later_submit_paths")
+        lead = "This run's later jobs were submitted from" if not unknown else "This run's later launches that recorded a submit commit came from"
+        L += ["", f"{lead} {len(later)} further commit(s) (" + ", ".join(f"`{s[:8]}`" for s in later) + "): "
+              + ("whether their tracked deck inputs match the first submit's is not determinable." if within is None else
+                 "none of the tracked deck inputs differs between any of them and the first submit." if not within else
+                 "these tracked inputs differ between them and the first submit, so the line above does not describe every job: " + ", ".join(f"`{x}`" for x in within) + ".")]
+    if unknown:
+        L += ["", f"{unknown} later launch(es) of this run recorded no submit commit" + (", so the sentence above does not cover them" if later else "") + ". "
+              "Whether every job of this arm was submitted with the first submit's tracked deck inputs is not determinable."]
+    return L + [""]
+
+
+def fleet_tools_md(ft: dict) -> list[str]:
+    """The fleet-tool line of a comparison: the simulator and runner versions each arm's runners reported."""
+    def arm(a: dict) -> str:
+        return ("ngspice " + (", ".join(f"`{k}` on {n} point(s)" for k, n in a["ngspice_points"].items()) or "on no point")
+                + "; runner klt " + (", ".join(f"`{k}` on {n} job(s)" for k, n in a["runner_klt_jobs"].items()) or "on no job"))
+    word = {True: "the same in both arms", False: "DIFFERENT between the arms", None: "not comparable (an arm reported none)"}
+    return [f"**Fleet simulator and runner, as each arm's runners reported them**: default arm: {arm(ft['default'])}. Tightened arm: {arm(ft['tightened'])}. "
+            f"ngspice version: {word[ft['ngspice_same']]}. Runner klt version: {word[ft['runner_klt_same']]}.", ""]
+
+
 def render_comparison_md(cmp: dict) -> list[str]:
     L = [f"## Tightened-vs-default comparison (source record `{cmp['source_record']}`)", "",
-         "Every declared point appears exactly once: the **default** verdict is the source record's outcome for that point, the **tightened** verdict is this record's. Same circuit, stimulus, windows, checker and physicality bounds; only the declared solver options differ.", ""]
+         "Every declared point appears exactly once: the **default** verdict is the source record's outcome for that point, the **tightened** verdict is this record's. "
+         "The solver options are the declared difference between the two arms. What else was measured about them follows: "
+         "the tracked deck inputs at their submit commits and the tool versions their fleet runners reported.", ""]
+    sd = cmp.get("source_deck_drift") or {}
+    L += source_drift_md(sd)
+    if cmp.get("fleet_tools"):
+        L += fleet_tools_md(cmp["fleet_tools"])
     L.append("### Transition matrix (default -> tightened)")
     L.append("")
     L.append("| default \\ tightened | " + " | ".join(OUTCOMES) + " |")
@@ -2098,7 +2267,7 @@ def render_md(rec: dict) -> str:
         L.append("- **Later submit batches into this run** (each refused deck drift since the first submit): "
                  + "; ".join(f"{at} from `{src.get('sha_full')}` (dirty {src.get('dirty')}, pushed {src.get('pushed_to_remote')}), {len(tags)} request(s) / {len(jobs)} job(s)"
                              + (f" at {sp.get('groups_per_job')} group(s) per job" if sp else "") for at, src, tags, jobs, sp in later))
-    L.append(f"- **Grading source commit** (checker/record written from): `{g['sha_full']}` (dirty at grading: {g['dirty']}; pushed: {g['pushed_to_remote']})")
+    L += grading_md(g, rec.get("grading_provenance"))
     dd = rec["deck_drift"]
     L.append("- **Deck inputs between the two commits** (" + ", ".join(f"`{x}`" for x in DECK_INPUTS) + "): "
              + ("identical (the submitted decks are the ones a checkout of either commit regenerates)" if dd == [] else f"CHANGED {dd}" if dd else "not determinable"))
@@ -2122,7 +2291,7 @@ def render_md(rec: dict) -> str:
                  "A pilot job is a declared single-group timing job; its points count like any other.")
     sv = rec.get("solver_variant") or {}
     if sv.get("key", "default") != "default":
-        L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); circuit, stimulus, windows, tmax, checker and physicality bounds unchanged. {sv.get('label', '')}")
+        L.append(f"- **Solver variant**: `{sv['key']}` -- `.options {' '.join(sv.get('options_extra') or [])}` appended to the testbench's declared default options line (experiment.json `solver_variants`); the variant changes nothing else in the decks this run generates. What was measured to differ from the comparison source record (tracked deck inputs, fleet tool versions) is under the comparison heading. {sv.get('label', '')}")
     wc = rec.get("waveform_cap")
     if wc:
         L.append(f"- **Waveform artifact cap**: `options.waveform_max_bytes` = {_cap_label(wc['bytes'])} ({wc['bytes']} B) on every job submitted after the declaration in experiment.json `tightened_rerun.waveform_cap`; "
@@ -2332,6 +2501,8 @@ def cmd_record(args) -> int:
             raise SystemExit(f"--compare-source {src_path} does not exist")
         src_rec = json.loads(src_path.read_text())
         comparison = build_comparison(src_rec, points, requests, variant, selected_rerun_tags(man) if rerun.get("variant") == variant["key"] else None)
+        later_sources = [b.get("source") for b in meta.get("retries") or []] + [e.get("source") for e in ledger_read(args.run_id) if e["event"] in ("launched", "adopted")]
+        comparison["source_deck_drift"] = source_deck_drift(src_rec, meta.get("source"), later_sources)
         t, c = comparison["targets"], comparison["controls"]
         deferred = list(meta.get("deferred_over_limit") or [])
         for batch in meta.get("retries") or []:
@@ -2349,6 +2520,8 @@ def cmd_record(args) -> int:
         "pdk": pdk_d,
         "tools": tools_d,
         "git": gi, "run_source": meta.get("source", {}), "deck_drift": drift,
+        "source_deck_drift": (comparison or {}).get("source_deck_drift"),
+        "grading_provenance": grading_provenance(man, reqs, run_dir),
         "run_meta": {**{k: meta.get(k) for k in ("run_id", "started_utc", "submitted_tags", "submitted_jobs", "deferred_over_limit", "job_split", "retries", "submit_mode", "collects", "restored_from_ledger")},
                      "grade_cache": grade_cache_summary(args.run_id)},
         "matrix": {"process": man["corners"]["process"], "temperature_c": man["corners"]["temperature_c"], "supply_v": man["corners"]["supply_v"],
