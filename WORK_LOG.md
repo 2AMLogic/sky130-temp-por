@@ -10,8 +10,19 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-22
+
+- **PR #667**: sim(brownout-top): record the reltol2e-4-klu tightened companion re-run (108 fleet jobs, 945 points)
+- **PR #755**: feat: re-measure POR rising-threshold yield at N=1000 with a control
+- **Issue #153** (closed): brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
+- **Issue #749** (closed): Measure per-corner POR rising-threshold yield with sufficient draws and a seeded negative control
+
 ### 2026-12-21
 
+- **PR #754**: feat(pex): add RESETn release-stability rows to the block ramp harness
+- **PR #751**: refactor(sim): centralize the frozen request digest in the re-assertion diagnosis runner
+- **Issue #748** (closed): Detect RESETn re-assertion after the first crossing in block PEX ramp measurements
+- **Issue #747** (closed): Centralize the frozen request digest in the supply-ramp re-assertion diagnosis runner
 - **PR #750**: docs: refresh the roadmap to 2026-12-21
 - **PR #745**: test(sim): pin the supply-ramp re-qualification evidence chain
 - **Issue #688** (closed): temp-core-startup-solver: record the accepted EN-delayed trtol7 evidence gap in both chains
