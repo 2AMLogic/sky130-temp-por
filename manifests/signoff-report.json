@@ -519,7 +519,7 @@
       "citation": null,
       "citations_graded": [
         {
-          "citation": "manifests/yield/por-thresholds-vup-a21a8ca0/report.json",
+          "citation": "manifests/yield/por-thresholds-vup-999676dc/report.json",
           "rows": [
             "por-thresholds"
           ],
@@ -531,45 +531,15 @@
         "yield_campaign": {
           "sample_size": "insufficient",
           "undersized_measurements": [
-            "vup_tt_n40C",
-            "vup_tt_27C",
-            "vup_tt_125C",
-            "vup_ss_n40C",
-            "vup_ss_27C",
-            "vup_ss_125C",
-            "vup_ff_n40C",
-            "vup_ff_27C",
-            "vup_ff_125C",
-            "vup_sf_n40C",
-            "vup_sf_27C",
-            "vup_sf_125C",
-            "vup_fs_n40C",
-            "vup_fs_27C",
-            "vup_fs_125C"
+            "vup_ss_125C"
           ],
-          "negative_control": "not_declared",
-          "measurements_without_negative_control": [
-            "vup_tt_n40C",
-            "vup_tt_27C",
-            "vup_tt_125C",
-            "vup_ss_n40C",
-            "vup_ss_27C",
-            "vup_ss_125C",
-            "vup_ff_n40C",
-            "vup_ff_27C",
-            "vup_ff_125C",
-            "vup_sf_n40C",
-            "vup_sf_27C",
-            "vup_sf_125C",
-            "vup_fs_n40C",
-            "vup_fs_27C",
-            "vup_fs_125C"
-          ],
+          "negative_control": "detected",
+          "measurements_without_negative_control": [],
           "undetected_negative_controls": [],
           "not_applicable_negative_controls": []
         },
         "failed_citations": [
-          "manifests/yield/por-thresholds-vup-a21a8ca0/report.json"
+          "manifests/yield/por-thresholds-vup-999676dc/report.json"
         ],
         "failed_rows": [
           "por-thresholds"

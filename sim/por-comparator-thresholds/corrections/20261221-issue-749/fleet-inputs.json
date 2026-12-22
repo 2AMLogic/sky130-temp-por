@@ -1,0 +1,430 @@
+{
+  "record_id": "20261221-225231-999676dc-real-bias-core-mismatch-mc",
+  "compared_fields_excluded_from_request": [
+    "netlist",
+    "backend",
+    "batch"
+  ],
+  "jobs": [
+    {
+      "tag": "mc_tt_-40c",
+      "job_id": "klt-sim-9f773072e0a0",
+      "submit_git": "d04a241a (DIRTY)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "9c938661c392f58a470d9f8a6aad266a20e50540a70a71e16f64c047549d7530",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_tt_27c",
+      "job_id": "klt-sim-78b1a01ea82b",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "2e3da621f66bae074586b73649cef83dacaf32d4e7027bde6978cb3c041e3940",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_tt_125c",
+      "job_id": "klt-sim-95800a6f555c",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "875da1808ae0f82581e07b759d98d5de81ee336efe70259edfa2e9740c8db390",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_ss_-40c",
+      "job_id": "klt-sim-c9b43e2be736",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "8f5d408a44564fc2fce72c9163064c0e441501d3470c6b29b56c503c96660815",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_ss_27c",
+      "job_id": "klt-sim-28665c26487e",
+      "submit_git": "d04a241a (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "e858d456c835c7a88f6c96b35dde998b5317ce97873f65854b265f1de79e69cb",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_ss_125c",
+      "job_id": "klt-sim-47dae72f01ed",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "a599ad1eea0746c776c32d18f92ec5d69722c4050edb03c82e2fb0d4c1bdc8cf",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_ff_-40c",
+      "job_id": "klt-sim-ee4cee255a9a",
+      "submit_git": "d04a241a (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "b35de426a23b75e6bfa7fe519fe2a8f7f3bc0c3537ed26581118c3b1b6093737",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_ff_27c",
+      "job_id": "klt-sim-b9bf611543f6",
+      "submit_git": "d04a241a (DIRTY)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "6511b0963c0db0d0d56023ef309d8cf6826bb8ef041443bdd8116873f981863f",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_ff_125c",
+      "job_id": "klt-sim-3a3f3d2b3abd",
+      "submit_git": "d04a241a (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "f34e7e5ba3cfe729e480d17bb36b20c47b3aa6aa7042b9d024ca9861d2f3998b",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_sf_-40c",
+      "job_id": "klt-sim-251e4600ace2",
+      "submit_git": "d04a241a (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "8a48d6239bd938099281d6777d8689aeeb892a5b6f30b8509579db182f4a8e5f",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_sf_27c",
+      "job_id": "klt-sim-37e628937f69",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "faa39062eb6e131fefde66441c9680839e45ff1535edee65e486e7c5586c4778",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_sf_125c",
+      "job_id": "klt-sim-ba1f3ec387dd",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "594e7809f273b43bee31d99ab5d9255268724faf233963dded53bce3ee4b0493",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_fs_-40c",
+      "job_id": "klt-sim-a9f7ae0b38e3",
+      "submit_git": "d04a241a (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "e009601b19f6adad0bdf104f080caf207ef769822cc8ab7175086af290686573",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_fs_27c",
+      "job_id": "klt-sim-a5d871be2082",
+      "submit_git": "03db4b80 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "b542d7f516816ef2a66e1176b3cfb924acf380cc8d5780f2952fba0c9132a6a7",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc_fs_125c",
+      "job_id": "klt-sim-368b5b4287e4",
+      "submit_git": "d04a241a (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "4893d5103efa587688eb48bc508ff9d739378e8e186b87b491999c4097fad6e4",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_tt_-40c",
+      "job_id": "klt-sim-e9e0e54d65f1",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "da4a5ee73f7000b130f2488d2d7fa627858a0b7524b167054430cf382b9fbcc6",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_tt_27c",
+      "job_id": "klt-sim-18ab9d137e96",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "d4f179fb3d72aa0a4534615f1ec221ec42ca5c179d3d2d7a4e7f10e3e6895959",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_tt_125c",
+      "job_id": "klt-sim-a3bb75622ed8",
+      "submit_git": "310eb93b (DIRTY)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "ccfce0d6edfd616b750d9aafa26bbf7f6d885e26b8a2784b48dfc724a483d87c",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_ss_-40c",
+      "job_id": "klt-sim-f28f38a2405c",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "5b1be8e6a7784bf7c67cddf3e6fe9ccde2f0a33c9a575e0718157dea0125a3cd",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_ss_27c",
+      "job_id": "klt-sim-8f06636b24df",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "6d111d70761ca72fb63011e62415afdf52b9337ee62ea8f3c1015405a013cb1f",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_ss_125c",
+      "job_id": "klt-sim-80ab033b203d",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "52402d89ead57f2650d7fb5cf992651172fcce8e4494f2e98a988db5ff3dde9c",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_ff_-40c",
+      "job_id": "klt-sim-66eedde5183a",
+      "submit_git": "310eb93b (DIRTY)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "34969d494193a87e0438485735f7e573920ed6863861ab9036e2e147a57c9efa",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_ff_27c",
+      "job_id": "klt-sim-bccb489c91fb",
+      "submit_git": "310eb93b (DIRTY)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "7bbb049506fb78dabbb5cc054078652704553ca67572f640771fde8b1a003582",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev49+g1eeaac579d13"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_ff_125c",
+      "job_id": "klt-sim-e6b1490bed16",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "b7ed50ffa547971a1b2bd53e9bfc4485b447e4c93652a2ed06903063f5017f72",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_sf_-40c",
+      "job_id": "klt-sim-1d3432ca123e",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "93944142ec074ca3877752c503ac790214123d2630ca00efec7cfb1cc12d08ba",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_sf_27c",
+      "job_id": "klt-sim-126ba2dd07c8",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "942915dab0c67100f5fee65518a7de13c710a502c76073cd1b53a8fcda348343",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_sf_125c",
+      "job_id": "klt-sim-a8a89698aede",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "f13a55658749bfe06e657a4e448e07913a27c22a60eafaca20b8b8f8305a8909",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_fs_-40c",
+      "job_id": "klt-sim-1299dd3fcc44",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "1627b8a8a514211b6a01effdbf56a0d894b7471b93e7cad581c59df036a9fa04",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_fs_27c",
+      "job_id": "klt-sim-fd7057b89685",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "93215309756f7886e2720800f24ce5f234112c018f31e93c9762a8007ed0256e",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    },
+    {
+      "tag": "mc-control_fs_125c",
+      "job_id": "klt-sim-f89db6bdd6d3",
+      "submit_git": "f8c58301 (clean)",
+      "netlist_sha256": "f57db085790d7b0cb7262e34a35b0254cdb6697ee79db2b1a9b105d878426936",
+      "netlist_matches_snapshot": true,
+      "request_sha256": "d3793c41df9b6df0d584c59fee75f56e6345888b89c7282bf105db730df73fc9",
+      "request_matches_snapshot": true,
+      "job_command_sha256_client_version_masked": "177c0d4af1460f2285ea093078ecf4f34a699d1485d1e824d13d5fe859cc8060",
+      "client_klt_versions_in_job_command": [
+        "0.10.11.dev33+gcaa7195755de"
+      ],
+      "job_command_matches_a_clean_job": true
+    }
+  ]
+}

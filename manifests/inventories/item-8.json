@@ -21,7 +21,7 @@
     "temperature-error": [],
     "sensor-output": [],
     "por-thresholds": [
-      "manifests/yield/por-thresholds-vup-a21a8ca0/report.json",
+      "manifests/yield/por-thresholds-vup-999676dc/report.json",
       "sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json"
     ],
     "por-hysteresis": [],
@@ -41,11 +41,11 @@
     ]
   },
   "envelope_checks": {
-    "manifests/yield/por-thresholds-vup-a21a8ca0/report.json": {
+    "manifests/yield/por-thresholds-vup-999676dc/report.json": {
       "argv": [
         "python3",
         "-I",
-        "manifests/yield/test_build_por_thresholds_vup_samples.py"
+        "manifests/yield/test_build_por_thresholds_vup_yield.py"
       ]
     },
     "sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json": {

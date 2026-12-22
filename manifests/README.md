@@ -177,6 +177,21 @@ record → sample set → report is reproducible from the tree.
   report agrees with the record on every count and with the builder on the
   limit; no `target_yield` appears). It reads the committed report and does
   not run `klt`.
+- `build_por_thresholds_vup_yield.py` — the same derivation for the issue
+  #749 successor campaign (the pre-registered plan is
+  `sim/por-comparator-thresholds/plans/20261221-issue-749-yield-campaign.md`):
+  one measurement per corner with its valid `vup` draws, the excluded draws
+  as `failed_unmeasurable`, and the corner's known-bad control population
+  (the record's `control.corners`) as the measurement's `negative_control`,
+  never pooled into the nominal samples. Its `provenance` carries both
+  populations' seeds, the planned-against-returned draw accounting of every
+  corner and the worker PDK stamps. `--check` as above.
+- `por-thresholds-vup-999676dc/` — the successor report: `samples.json`,
+  `report.json` and a `README.md` stating each corner's exceedance count,
+  interval, sample-size verdict and control verdict beside the predecessor's.
+- `test_build_por_thresholds_vup_yield.py` — pins the successor's three
+  artifacts to each other the same way, and that every measurement carries
+  a control verdict. It reads the committed report and does not run `klt`.
 
 **Only a committed decision record's limit.** A yield report is produced
 for a row only where a committed DR states a limit for that quantity. The DR
