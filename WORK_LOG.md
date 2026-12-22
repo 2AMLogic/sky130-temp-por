@@ -22,7 +22,7 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **PR #754**: feat(pex): add RESETn release-stability rows to the block ramp harness
 - **PR #751**: refactor(sim): centralize the frozen request digest in the re-assertion diagnosis runner
 - **Issue #748** (closed): Detect RESETn re-assertion after the first crossing in block PEX ramp measurements
-- **Issue #747** (closed): Centralize the frozen request digest in the supply-ramp re-assertion diagnosis runner
+- **Issue #747** (closed): Centralize the frozen request digest in the supply-ramp re-assertion runner
 - **PR #750**: docs: refresh the roadmap to 2026-12-21
 - **PR #745**: test(sim): pin the supply-ramp re-qualification evidence chain
 - **Issue #688** (closed): temp-core-startup-solver: record the accepted EN-delayed trtol7 evidence gap in both chains
