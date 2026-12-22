@@ -33,6 +33,7 @@ Run: python3 -I sim/bin/test_deck_transport.py
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -565,6 +566,23 @@ UNRECOGNISED_PROBE = "--loom-339-unrecognised-probe"   # rejected as a leftover 
 SUBMIT_FREE_TOKENS = frozenset({"--help", NOT_A_NUMBER, UNRECOGNISED_PROBE})
 
 
+def parser_declarations_of(src: str, flags: tuple[str, ...]) -> list[tuple[int, str]]:
+    """(line, flag) for every `<parser>.add_argument(...)` in `src` that declares one of
+    `flags`, however the call is wrapped across lines.
+
+    A runner that merely FORWARDS the flag to another tool (`["klt", "sim", ...,
+    "--wait-for-capacity", n]`) is not a declaration: only an `add_argument` /
+    `add_option` call naming the flag as one of its option strings is."""
+    found = []
+    for node in ast.walk(ast.parse(src)):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("add_argument", "add_option")):
+            for arg in node.args:
+                if isinstance(arg, ast.Constant) and arg.value in flags:
+                    found.append((node.lineno, arg.value))
+    return sorted(found)
+
+
 def runner_sources() -> dict[str, str]:
     """`{path relative to sim/: source}` for every `sim/*/run_*.py`."""
     found = {p.relative_to(REPO / "sim").as_posix(): p.read_text()
@@ -634,13 +652,26 @@ class CapacityWaitFlagIsDeclaredOnce(unittest.TestCase):
     def test_no_runner_declares_the_flag_itself(self):
         """The guard against a twelfth copy: eleven runners each owned a declaration of
         one field, and two of them disagreed with the other nine about its default."""
-        offenders = [f"{rel}:{n}: {line.strip()}"
+        offenders = [f"{rel}:{n}: {text}"
                      for rel, src in runner_sources().items()
-                     for n, line in enumerate(src.splitlines(), start=1)
-                     if f'"{CANONICAL_FLAG}"' in line or f'"{DEPRECATED_ALIAS}"' in line]
+                     for n, text in parser_declarations_of(src, (CANONICAL_FLAG, DEPRECATED_ALIAS))]
         self.assertEqual(offenders, [],
                          "a runner declares the capacity-wait flag locally instead of "
                          "calling sim_common.add_capacity_wait_arg():\n  " + "\n  ".join(offenders))
+
+    def test_the_guard_flags_a_duplicate_declaration_even_across_lines(self):
+        src = ("p.add_argument(\n"
+               "    \"--wait-for-capacity\",\n"
+               "    type=float)\n"
+               "q.add_argument('--capacity-wait', type=float)\n")
+        self.assertEqual(parser_declarations_of(src, (CANONICAL_FLAG, DEPRECATED_ALIAS)),
+                         [(1, CANONICAL_FLAG), (4, DEPRECATED_ALIAS)])
+
+    def test_the_guard_accepts_forwarding_the_flag_to_klt(self):
+        src = ("cmd = [\"klt\", \"sim\", \"--batch-set\", \"--wait-for-capacity\", str(w),\n"
+               "       \"--max-in-flight\", \"2\"]\n"
+               "sim_common.add_capacity_wait_arg(p)\n")
+        self.assertEqual(parser_declarations_of(src, (CANONICAL_FLAG, DEPRECATED_ALIAS)), [])
 
     def test_every_runner_that_plumbs_the_field_is_in_this_file_s_table(self):
         """A new fleet runner joins the table above or fails here -- otherwise the

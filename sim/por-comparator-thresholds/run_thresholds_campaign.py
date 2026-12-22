@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import concurrent.futures
 import functools
 import gzip
 import hashlib
@@ -114,7 +115,36 @@ def mc_effective(man: dict, meta_mc: dict | None = None) -> dict:
             mc["process"] = list(meta_mc["process_override"])
         if meta_mc.get("seed_override") is not None:
             mc["seed"] = int(meta_mc["seed_override"])
+        if meta_mc.get("n_override") is not None:
+            mc["n_per_corner"] = int(meta_mc["n_override"])
     return mc
+
+
+def mc_control_effective(mc: dict, control: dict | None) -> dict | None:
+    """The known-bad control population's monte_carlo block (issue #749), or None when the run declared none.
+
+    Same sections, temperatures, rate, `vary` and startup as the nominal block; only three
+    things differ, and each is recorded in run.json: `monte_carlo.mismatch_scale` (klt writes
+    the PDK's mismatch switch at `scale` x nominal sigma into every sample's deck), the base
+    seed and the draws per corner.  A control sharing a request seed with the nominal
+    population would re-draw the nominal realisations, so overlapping request seeds are
+    refused here, before anything is submitted."""
+    if not control:
+        return None
+    # `n` is the run flag's shape, `n_per_corner` the block run.json records (the record reads it back)
+    out = {**mc, "seed": int(control["seed"]), "n_per_corner": int(control.get("n", control.get("n_per_corner"))),
+           "mismatch_scale": float(control["mismatch_scale"])}
+    nominal_seeds = {mc_request_seed(mc, o) for _, _, o in mc_units_for(mc)}
+    control_seeds = {mc_request_seed(out, o) for _, _, o in mc_units_for(out)}
+    if nominal_seeds & control_seeds:
+        raise SystemExit("--mc-control-seed: the control population's request seeds overlap the nominal "
+                         "population's; the control must draw independent realisations")
+    return out
+
+
+def mc_units_for(mc: dict) -> list[tuple[str, float, int]]:
+    """mc_units() from a block alone (the block's own process / temperature lists)."""
+    return [(p, t, i + 1) for i, (p, t) in enumerate((p, t) for p in mc["process"] for t in mc["temperature_c"])]
 
 
 def mc_effective_prose(man: dict, mc: dict) -> dict:
@@ -128,7 +158,16 @@ def mc_effective_prose(man: dict, mc: dict) -> dict:
     out = {"claim": man["claim"], "statistical_convention": d["statistical_convention"],
            "request_sizing": d["request_sizing"], "seed_offsets": d["seed_offsets"],
            "absent_coverage": list(man["absent_coverage"])}
+    n_note = ("" if mc["n_per_corner"] == d["n_per_corner"] else
+              f" [Run override: N = {mc['n_per_corner']} mismatch samples per request; the manifest default is "
+              f"N = {d['n_per_corner']}. One request holds all N draws of its corner: the fleet worker runs the "
+              f"samples on its local-parallel pool, so the serial bound the default sizing quotes does not apply "
+              f"(issue #749).]")
     if mc["process"] == d["process"] and mc["seed"] == d["seed"]:
+        if n_note:
+            for k in ("statistical_convention", "request_sizing", "seed_offsets"):
+                out[k] += n_note
+            out["claim"] += n_note
         return out
     units = mc_units(man, mc)
     n, old_n = len(units), len(d["process"]) * len(d["temperature_c"])
@@ -136,7 +175,7 @@ def mc_effective_prose(man: dict, mc: dict) -> dict:
     unsampled = [p for p in man["corners"]["process"] if p not in mc["process"]]
     old_unsampled = [p for p in man["corners"]["process"] if p not in d["process"]]
     note = (f" [Run override: sections {procs}, base seed {mc['seed']}; the manifest default is "
-            f"{old_procs}, base seed {d['seed']}.]")
+            f"{old_procs}, base seed {d['seed']}.]") + n_note
 
     def sections(text: str) -> str:
         old = f"the {'/'.join(old_unsampled)} sections, "
@@ -181,17 +220,30 @@ def mc_request_seed(mc: dict, offset: int) -> int:
     return mc["seed"] + offset
 
 
-def build_mc_request(proc: str, temp: float, offset: int, mc: dict, man: dict, backend: str, capacity_wait_s: float = 0) -> dict:
+def build_mc_request(proc: str, temp: float, offset: int, mc: dict, man: dict, backend: str, capacity_wait_s: float = 0,
+                     mismatch_scale: float | None = None, save_vectors: list[str] | None = None) -> dict:
     """ONE mismatch Monte Carlo request: one `_mm` process section, one temperature, N mismatch samples.
 
     The `_mm` .lib section turns on the model library's local-mismatch sigmas and klt's
     `monte_carlo` block (vary=mismatch) re-runs the single corner point N times with
     per-sample seeds derived from `seed`.  Local mismatch only -- this is never
-    MC_PR_SWITCH global process Monte Carlo."""
+    MC_PR_SWITCH global process Monte Carlo.
+
+    `mismatch_scale` (issue #749) is the known-bad control's only difference from the nominal
+    request: klt writes the sky130 mismatch switch at `scale` x nominal sigma into every
+    sample's deck and echoes it on the report (`environment.monte_carlo.mismatch_scale`).
+
+    `save_vectors` (the enlarged campaign) restricts the saved set to the vectors the extraction
+    and the failed-release diagnostics read (`MC_SAVE_VECTORS`): the simulation, the circuit and
+    the measurements are unchanged, and every number this record derives is the same; only the
+    waveform artifact shrinks, so a thousand draws per corner stay storable and reducible."""
     sw = man["sweep"]
     rate = mc["rate_v_per_s"]
     tstop = tstop_for(rate, man)
-    return sim_common.base_request(
+    block = {"n": mc["n_per_corner"], "seed": mc_request_seed(mc, offset), "vary": mc["vary"]}
+    if mismatch_scale is not None:
+        block["mismatch_scale"] = mismatch_scale
+    req = sim_common.base_request(
         "netlist.spice", backend,
         {"process": [f"{proc}_mm"], "supply_v": {"vset": [sw["peak_v"]]}, "temperature_c": [temp]},
         # Issue #474: the supply starts at a physical 0 V, so every node starts at 0 V; `uic` starts the
@@ -202,27 +254,52 @@ def build_mc_request(proc: str, temp: float, offset: int, mc: dict, man: dict, b
             {"name": "por_raw_max", "spice": ".meas tran por_raw_max MAX v(por_raw)", "unit": "V"},
         ],
         1500, capacity_wait_s,
-        monte_carlo={"n": mc["n_per_corner"], "seed": mc_request_seed(mc, offset), "vary": mc["vary"]},
+        monte_carlo=block,
     )
+    if save_vectors:
+        req["options"]["save_vectors"] = list(save_vectors)
+    return req
 
 
-def mc_dir(run_dir: Path, variant_name: str, proc: str, temp: float) -> Path:
-    """One MC request's directory, under the run dir next to the rate-tag dirs the main axis uses."""
-    return run_dir / variant_name / f"mc_{proc}_{cr.fmt_temp(temp)}c"
+POPULATIONS = ("nominal", "control")
 
 
-def submit_mc(unit: tuple[str, float, int], variant_name: str, head: str, mc: dict, man: dict, run_dir: Path, capacity_wait_s: float) -> dict:
+def mc_dir(run_dir: Path, variant_name: str, proc: str, temp: float, population: str = "nominal") -> Path:
+    """One MC request's directory, under the run dir next to the rate-tag dirs the main axis uses.
+
+    The known-bad control population (issue #749) gets its own `mc-control_` prefix so its
+    draws, deck and report are never read as the nominal population's."""
+    prefix = "mc" if population == "nominal" else "mc-control"
+    return run_dir / variant_name / f"{prefix}_{proc}_{cr.fmt_temp(temp)}c"
+
+
+def holds_requests(run_dir: Path, man: dict) -> bool:
+    """The run directory holds at least one request directory of any axis (`<variant>/<request>`); the netlisting
+    scratch beside them (`tb/`, `retry/tb/`) is not one."""
+    return any(any((run_dir / v).glob("*")) for v in man["variants"])
+
+
+def holds_mc_work(run_dir: Path) -> bool:
+    """The run directory holds at least one mc request directory (`mc_dir`, either population), submitted or not."""
+    return any(p.name.startswith(("mc_", "mc-control_")) for p in run_dir.glob("*/*"))
+
+
+def submit_mc(unit: tuple[str, float, int], variant_name: str, head: str, mc: dict, man: dict, run_dir: Path, capacity_wait_s: float,
+              population: str = "nominal", save_vectors: list[str] | None = None) -> dict:
     proc, temp, offset = unit
     netlist = build_netlist(head, man["variants"][variant_name], mc["rate_v_per_s"])
-    req = build_mc_request(proc, temp, offset, mc, man, "batch", capacity_wait_s)
-    d = mc_dir(run_dir, variant_name, proc, temp)
+    scale = mc.get("mismatch_scale") if population == "control" else None
+    req = build_mc_request(proc, temp, offset, mc, man, "batch", capacity_wait_s, mismatch_scale=scale, save_vectors=save_vectors)
+    d = mc_dir(run_dir, variant_name, proc, temp, population)
     label = f"{proc}/{cr.fmt_temp(temp)}C"
+    what = f"mismatch samples" + (f" at mismatch_scale {scale:g}" if scale is not None else "")
     res = sim_common.submit_prepared(
         d, netlist, req,
-        f"{variant_name} mc {label}: N={mc['n_per_corner']} mismatch samples, seed {req['monte_carlo']['seed']} -> batch fleet",
-        f"{variant_name} mc {label}", return_client_timeout=True)
-    return {"variant": variant_name, "process": proc, "temperature_c": temp,
-            "seed_offset": offset, "seed": req["monte_carlo"]["seed"], **res}
+        f"{variant_name} mc {population} {label}: N={mc['n_per_corner']} {what}, seed {req['monte_carlo']['seed']} -> batch fleet",
+        f"{variant_name} mc {population} {label}", return_client_timeout=True)
+    return {"variant": variant_name, "process": proc, "temperature_c": temp, "population": population,
+            "seed_offset": offset, "seed": req["monte_carlo"]["seed"], "n": mc["n_per_corner"],
+            "mismatch_scale": scale, **res}
 
 
 # --------------------------------------------------------------------------
@@ -1059,8 +1136,8 @@ def submit_git_of_dir(d: Path) -> str | None:
 
 
 def submit_result_key(s: dict) -> tuple:
-    """Identity of one submitted request inside a run (deterministic: variant+tag; MC: process+temperature)."""
-    return (s.get("variant"), s.get("tag"), s.get("process"), s.get("temperature_c"))
+    """Identity of one submitted request inside a run (deterministic: variant+tag; MC: process+temperature+population)."""
+    return (s.get("variant"), s.get("tag"), s.get("process"), s.get("temperature_c"), s.get("population"))
 
 
 def carry_prior_retry_results(path: Path, results: list[dict]) -> list[dict]:
@@ -1113,13 +1190,14 @@ def cmd_run(args) -> int:
         # select the same unusable work and submit a queued rate twice, and a predecessor read before the lock can be
         # stale by the time the work is selected (run.json may appear in between)
         with sim_common.run_lock(run_dir):
-            if args.retry_failed and not (run_dir / "run.json").is_file() and not any(run_dir.glob("*/*")):
-                # A retry that finds its run directory empty has no original run to retry.  This is also the window in
+            if args.retry_failed and not (run_dir / "run.json").is_file() and not holds_requests(run_dir, man):
+                # A retry that finds no request in its run directory has no original run to retry: netlisting scratch
+                # alone does not say what was planned, not even the axis (issue #756).  This is also the window in
                 # which an initial command (a replay included) has created the directory but not yet taken the lock or
                 # written run.json: selecting work now would submit live decks under a run ID the original is about to
                 # bind to archived ones.  Refuse before anything is submitted.
                 raise SystemExit(f"--retry-failed: run {run_id} has no run.json and no submitted work, so there is nothing to "
-                                 "retry (or its original command has not bound it yet); start the run without --retry-failed")
+                                 "retry (or its original command has not bound it yet); start a fresh run without --retry-failed")
             old, replay = replay_of_run(args, man)  # (None, None) unless --replay-record, or a retry of one
             return _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now)
     except sim_common.SubmitInFlight as exc:
@@ -1131,11 +1209,94 @@ def _stamped(d: Path, git_info: dict, result: dict) -> dict:
     return result
 
 
+MC_SUBMIT_JOBS_CAP = 8
+
+
+def _fan_out_mc(fn, units, jobs: int) -> list[dict]:
+    """``sim_common.fan_out`` for the mc axis's one-corner requests, with this axis's own bound.
+
+    The shared pool caps at 2 because its requests are multi-corner grids against a
+    vCPU-budgeted fleet.  The enlarged one-corner campaign (issue #749) is 30+ blocking
+    submits of ONE corner each; two in flight serialise them into hours.  ``--jobs`` above 2
+    widens the pool to at most ``MC_SUBMIT_JOBS_CAP`` for this axis only -- each request still
+    waits out a capacity refusal through its own ``batch.capacity_wait_s`` -- and at the
+    default this is exactly ``sim_common.fan_out``.  Same result contract: units order, an
+    exception becomes an ``{"error": ...}`` entry and never abandons the rest."""
+    if jobs <= 2:
+        return sim_common.fan_out(fn, units, jobs)
+    results: list[dict] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(MC_SUBMIT_JOBS_CAP, jobs)) as ex:
+        for unit, fut in [(u, ex.submit(fn, u)) for u in units]:
+            try:
+                results.append(fut.result())
+            except Exception as err:  # noqa: BLE001 -- recorded, never swallowed
+                failed = {"error": repr(err)}
+                if isinstance(unit, tuple) and len(unit) == 3:
+                    failed.update(process=unit[0], temperature_c=unit[1])
+                    say(f"[error] submit {unit[0]}/{cr.fmt_temp(unit[1])}C raised: {err!r}")
+                else:
+                    say(f"[error] submit {unit!r} raised: {err!r}")
+                results.append(failed)
+    return results
+
+
+def restore_bound_mc(args, man: dict, bound: dict) -> None:
+    """Make a ``--retry-failed`` of an mc run submit exactly what the run's ``run.json`` bound.
+
+    A retry resubmits part of an existing campaign, so the sections, seeds, draw counts, saved
+    vectors and the known-bad control come from the bound run, never from the retry's command
+    line.  A flag that names a different value is refused before anything is submitted, as is
+    a manifest that no longer derives the bound requests."""
+    meta_mc = bound.get("monte_carlo") or {}
+    mc = mc_effective(man, meta_mc)
+    control = meta_mc.get("control")
+    ctl = control or {}
+    for flag, given, want in (
+            ("--mc-process", args.mc_process, mc["process"]), ("--mc-seed", args.mc_seed, mc["seed"]),
+            ("--mc-n", args.mc_n, mc["n_per_corner"]),
+            ("--mc-control-scale", args.mc_control_scale, ctl.get("mismatch_scale")),
+            ("--mc-control-seed", args.mc_control_seed, ctl.get("seed")),
+            ("--mc-control-n", args.mc_control_n, ctl.get("n_per_corner"))):
+        if given is not None and (list(given) if isinstance(want, list) else given) != want:
+            raise SystemExit(f"--retry-failed: {flag} {given} conflicts with the bound run ({want}); "
+                             "omit it, a retry takes its settings from run.json")
+    def requests(block):
+        return [(p, t, mc_request_seed(block, o), block["n_per_corner"]) for p, t, o in mc_units(man, block)]
+
+    blocks = [("nominal", mc, meta_mc)]
+    if control:
+        blocks.append(("control", mc_control_effective(mc, control), control))
+    for name, block, was in blocks:
+        planned = [(r["process"], r["temperature_c"], r["seed"], r["n"]) for r in was.get("requests", [])]
+        if planned and planned != requests(block):
+            raise SystemExit(f"--retry-failed: the manifest no longer derives the bound run's {name} requests")
+    for key in ("vary", "rate_v_per_s", "tran_uic"):
+        if key in meta_mc and meta_mc[key] != (bool(mc.get(key)) if key == "tran_uic" else mc.get(key)):
+            raise SystemExit(f"--retry-failed: the manifest's monte_carlo.{key} differs from the bound run's")
+    args.mc_process = meta_mc.get("process_override")
+    args.mc_seed = meta_mc.get("seed_override")
+    args.mc_n = meta_mc.get("n_override")
+    args.mc_control_scale = ctl.get("mismatch_scale")
+    args.mc_control_seed = ctl.get("seed")
+    args.mc_control_n = ctl.get("n_per_corner")
+
+
 def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> int:
     axis = old["matrix"].get("axis", "main") if old else args.axis
     if args.retry_failed and not old and (run_dir / "run.json").is_file():
         axis = json.loads((run_dir / "run.json").read_text()).get("axis", "main")  # a retry keeps the run's own axis
-    mc, by_tag = None, None
+    mc, mc_c, cwork, by_tag, bound = None, None, [], None, None
+    if args.retry_failed and not replay and not (run_dir / "run.json").is_file() and (axis == "mc" or holds_mc_work(run_dir)):
+        # no bound plan: before issue #756 a control-less run wrote run.json only after its fan-out, so one interrupted
+        # mid-fan-out holds submitted work and no plan.  restore_bound_mc never runs for it and the sections, seeds, draws
+        # and saved vectors would silently come from THIS command line -- the manifest defaults when the overrides are
+        # omitted.  Refuse before anything is submitted rather than resubmit a different population under the run id
+        raise SystemExit(f"--retry-failed: run {run_id} has work on disk but no run.json, so the mc plan to retry "
+                         "(processes, per-corner seeds, draws per corner, saved vectors) cannot be established; a retry "
+                         "would submit the manifest defaults in its place. Start a fresh run")
+    if args.retry_failed and axis == "mc" and not replay and (run_dir / "run.json").is_file():
+        bound = json.loads((run_dir / "run.json").read_text())
+        restore_bound_mc(args, man, bound)
     if replay:
         variants = [old["variant"]["name"]]
         by_tag = {u["tag"]: u for u in replay}
@@ -1146,11 +1307,29 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
         if args.variant:
             raise SystemExit("--axis mc runs only the monte_carlo.variant (real-bias-core); drop --variant")
         variants = [man["monte_carlo"]["variant"]]
-        mc = mc_effective(man, {"process_override": args.mc_process, "seed_override": args.mc_seed})
+        mc = mc_effective(man, {"process_override": args.mc_process, "seed_override": args.mc_seed,
+                                "n_override": args.mc_n})
+        control = None
+        if args.mc_control_scale is not None:
+            if args.mc_control_seed is None:
+                raise SystemExit("--mc-control-scale needs --mc-control-seed: the control population draws its "
+                                 "own realisations from its own base seed")
+            control = {"mismatch_scale": args.mc_control_scale, "seed": args.mc_control_seed,
+                       "n": args.mc_control_n if args.mc_control_n is not None else mc["n_per_corner"]}
+        mc_c = mc_control_effective(mc, control)
+        # the enlarged campaign (issue #749): many draws per corner in one request, so each sample's
+        # waveform keeps only the vectors the record reads (MC_SAVE_VECTORS)
+        save_vectors = list(MC_SAVE_VECTORS) if (mc_c or args.mc_n is not None) else None
+        if bound:
+            save_vectors = (bound.get("monte_carlo") or {}).get("save_vectors")
         work = list(mc_units(man, mc))
+        if mc_c:
+            cwork = list(mc_units(man, mc_c))
         if args.retry_failed:
             work = [(p, t, o) for p, t, o in work
                     if needs_retry(mc_dir(run_dir, variants[0], p, t) / "report.json")]
+            cwork = [(p, t, o) for p, t, o in cwork
+                     if needs_retry(mc_dir(run_dir, variants[0], p, t, "control") / "report.json")]
     else:
         variants = args.variant or [v for v in man["variants"] if not v.endswith(("-postlayout", "-biaspex"))]  # post-layout variants only on explicit --variant
         work = [(v, r) for v in variants for r, _ in all_rates(man)]
@@ -1176,19 +1355,39 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
     if axis == "mc":
         meta.update({
             "monte_carlo": {"n_per_corner": mc["n_per_corner"], "seed": mc["seed"], "vary": mc["vary"],
+                            **({"save_vectors": save_vectors} if save_vectors else {}),
                             "rate_v_per_s": mc["rate_v_per_s"], "variant": variants[0],
                             "process_override": args.mc_process or None,
                             "seed_override": args.mc_seed,
+                            "n_override": args.mc_n,
                             "tran_uic": bool(mc.get("tran_uic")),
-                            "requests": [{"process": p, "temperature_c": t, "seed_offset": o, "seed": mc_request_seed(mc, o)} for p, t, o in mc_units(man, mc)],
+                            "requests": [{"process": p, "temperature_c": t, "seed_offset": o, "seed": mc_request_seed(mc, o),
+                                          "n": mc["n_per_corner"]} for p, t, o in mc_units(man, mc)],
                             "request_sizing": mc_effective_prose(man, mc)["request_sizing"]},
         })
+        if mc_c:
+            # the known-bad control population (issue #749): planned before submission, kept in its own
+            # request directories, and read by `record` into its own per-corner populations
+            meta["monte_carlo"]["control"] = {
+                "mismatch_scale": mc_c["mismatch_scale"], "seed": mc_c["seed"], "n_per_corner": mc_c["n_per_corner"],
+                "vary": mc_c["vary"],
+                "requests": [{"process": p, "temperature_c": t, "seed_offset": o, "seed": mc_request_seed(mc_c, o),
+                              "n": mc_c["n_per_corner"]} for p, t, o in cwork]}
+            meta["control_work"] = [list(u) for u in cwork]
     n_units = (f"{len(work)} archived deck(s) of {old['record_id']}" if replay else
                f"{len(work)} requests x N={mc['n_per_corner']} mismatch samples" if axis == "mc" else f"{len(work)} request(s)")
+    if axis == "mc" and cwork:
+        n_units += f" + {len(cwork)} known-bad control requests x N={mc_c['n_per_corner']} (mismatch_scale {mc_c['mismatch_scale']:g})"
     say(f"run id {run_id}: {n_units}")
     if replay and not args.retry_failed:
         # bind the run to its predecessor BEFORE either rate is submitted: an interruption after one rate
         # leaves a run.json whose `replay_of` a retry checks (retry selection reads it)
+        sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
+    if axis == "mc" and not args.retry_failed:
+        # bind every mc run to its plan BEFORE anything is submitted (issues #749, #756): the planned draws and seeds
+        # per corner, the saved vectors, the control definition when one is declared and the submit commit exist from
+        # the first request on, so a run interrupted mid-fan-out -- a control-less one too -- is retried and recorded
+        # against what it planned
         sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
     if replay:
         results = sim_common.fan_out(
@@ -1196,9 +1395,18 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
                                 submit_replay(vr[0], vr[1], by_tag[rate_tag(vr[1])], old["record_id"], run_dir, args.wait_for_capacity)),
             work, args.jobs)
     elif axis == "mc":
-        results = sim_common.fan_out(
+        results = _fan_out_mc(
             lambda u: _stamped(mc_dir(run_dir, variants[0], u[0], u[1]), git_info,
-                               submit_mc(u, variants[0], heads[variants[0]], mc, man, run_dir, args.wait_for_capacity)), work, args.jobs)
+                               submit_mc(u, variants[0], heads[variants[0]], mc, man, run_dir, args.wait_for_capacity,
+                                         save_vectors=save_vectors)), work, args.jobs)
+        if cwork:
+            # the nominal population first: it is the evidence the yield report is built from, the control only
+            # checks that the same extraction and grading would see a degraded design
+            results += _fan_out_mc(
+                lambda u: _stamped(mc_dir(run_dir, variants[0], u[0], u[1], "control"), git_info,
+                                   submit_mc(u, variants[0], heads[variants[0]], mc_c, man, run_dir, args.wait_for_capacity, "control",
+                                             save_vectors=save_vectors)),
+                cwork, args.jobs)
     else:
         results = sim_common.fan_out(
             lambda vr: _stamped(run_dir / vr[0] / rate_tag(vr[1]), git_info,
@@ -1286,6 +1494,11 @@ MC_DIAG_NODES = (
     "v(xbias.na)", "v(xbias.nbtop)", "v(xbias.pb)", "v(xbias.tok)",
     "v(xbias.noko)", "v(xbias.nokl)", "v(xbias.nokx)", "v(xbias.nkg)",
 )
+# The saved set of an enlarged-campaign request (issue #749): the testbench body's own six
+# vectors plus every diagnostic node above, i.e. exactly what write_trace, mc_diag_fields and the
+# extractor read.  Nothing the record derives lies outside this list.
+MC_SAVE_VECTORS = tuple(dict.fromkeys(
+    ("v(vdd)", "v(por_raw)", "v(vref)", "v(ibias)", "v(bias_ok)", "i(bvdd)", "v(xdut.snsb)") + MC_DIAG_NODES))
 # Diagnostic classification criteria -- labels on recorded evidence, never thresholds:
 # the raw per-sample values are recorded beside every label, so the classification can
 # be re-derived from the record without agreeing with the criterion.
@@ -1534,18 +1747,36 @@ def mc_reproduction(old: dict, new: dict) -> dict:
     return out
 
 
-def mc_samples(rep: dict, man: dict, corners_dir: Path, run_dir: Path) -> list[dict]:
+MC_COMPACT_VALID_FIELDS = ("sample", "corner_id", "klt_status", "runtime_s", "seed", "process_seed", "mismatch_seed",
+                           "ngspice", "valid", "reason", "vup", "vdn", "hys", "vref_max_v")
+MC_TRACE_VALID_CAP = 20
+MC_TRACE_POLICY = (f"compact (issue #749): a valid draw keeps its seeds, status and the three extracted edges; the "
+                   f"enable/clamp-path diagnostics are kept for every excluded draw; a per-sample log and a "
+                   f"change-triggered trace are staged for every excluded draw and for the first {MC_TRACE_VALID_CAP} "
+                   f"valid draws of each corner. The klt report of each request (every draw's own seeds and status) is "
+                   f"staged in full beside them, and each corner's samples.csv lists every draw.")
+
+
+def mc_samples(rep: dict, man: dict, corners_dir: Path, run_dir: Path, compact: bool = False) -> list[dict]:
     """Per-sample extraction of ONE mismatch-MC request's report (one (process, temperature) corner).
 
     Each sample is its own `corners[]` entry with its own waveform artifact, so VPOR-up /
     VPOR-down are extracted from each realisation's own transient and hysteresis is formed
     WITHIN the sample.  A per-sample log and change-triggered trace are staged as fleet
-    evidence; the returned list is sorted by sample index."""
+    evidence; the returned list is sorted by sample index.
+
+    `compact` (the enlarged campaign, issue #749) keeps every field for an excluded draw but
+    only `MC_COMPACT_VALID_FIELDS` for a valid one, and stages a trace for every excluded
+    draw plus the first `MC_TRACE_VALID_CAP` valid draws of the corner -- a corner of a
+    thousand draws would otherwise stage a thousand 270 kB traces to say the same thing.
+    Nothing that feeds a statistic is dropped: `vup` / `vdn` / `hys` and the seeds are the
+    same numbers either way."""
     out = []
     tpeak_s = 0.5 * tstop_for(man["monte_carlo"]["rate_v_per_s"], man)
     for c in rep["corners"]:
         mcj = c.get("monte_carlo") or {}
         smp = mcj.get("sample_index")
+        idx = 0 if smp is None else smp
         art = c.get("artifacts") or {}
         log_text = Path(art["log"]).read_text() if art.get("log") and Path(art["log"]).is_file() else ""
         pt = {
@@ -1554,24 +1785,30 @@ def mc_samples(rep: dict, man: dict, corners_dir: Path, run_dir: Path) -> list[d
             "ngspice": sim_common.fleet_ngspice(log_text),
             "diagnostics": [{"severity": g.get("severity"), "code": g.get("code"), "message": scrub(g.get("message", ""), run_dir)[:400]} for g in c.get("diagnostics", [])],
         }
+        if mcj.get("mismatch_scale") is not None:
+            pt["mismatch_scale"] = mcj.get("mismatch_scale")
         wp = Path(art["waveform"]) if art.get("waveform") else None
+        wave = None
         if c.get("status") == "error" or wp is None or not wp.is_file():
             pt["extract"] = None
             pt["error_class"] = "klt status error" if c.get("status") == "error" else "no waveform retrieved"
         else:
             wave = sim_common.load_wave(wp)
             pt["extract"] = tx.analyze(wave, man["polarity"]["up"], man["polarity"]["down"])
-            pt["trace_rows"] = write_trace(corners_dir / f"mc{0 if smp is None else smp}.trace.csv.gz", wave)
+            if not compact:
+                pt["trace_rows"] = write_trace(corners_dir / f"mc{idx}.trace.csv.gz", wave)
             pt["vref_max_v"] = max(wave["v(vref)"]) if "v(vref)" in wave else None
             pt.update(mc_diag_fields(wave, tpeak_s))
         pt["valid"], pt["reason"] = classify_mc_sample(pt["extract"])
+        if compact and wave is not None and (not pt["valid"] or idx < MC_TRACE_VALID_CAP):
+            pt["trace_rows"] = write_trace(corners_dir / f"mc{idx}.trace.csv.gz", wave)
         pt["stuck_class"] = mc_stuck_class(pt) if not pt["valid"] and "no_transition" in (pt["reason"] or "") else None
         pt["okdet_class"] = mc_okdet_subclass(pt) if pt.get("stuck_class") == "enable-clamp" else None
         ex = pt.get("extract") or {}
         pt["vup"] = ex.get("up", {}).get("vdd_v")
         pt["vdn"] = ex.get("down", {}).get("vdd_v")
         pt["hys"] = ex.get("hysteresis_v")
-        lines = [f"# sample: {SLUG} mismatch-mc mc{0 if smp is None else smp}  corner_id {c.get('corner_id')}",
+        lines = [f"# sample: {SLUG} mismatch-mc mc{idx}  corner_id {c.get('corner_id')}",
                  f"# klt status: {c.get('status')}  seed {mcj.get('seed')} (process {mcj.get('process_seed')}, mismatch {mcj.get('mismatch_seed')})  ngspice {pt['ngspice']}",
                  f"# valid: {pt['valid']}" + (f"  reason: {pt['reason']}" if pt["reason"] else "")]
         if pt.get("extract"):
@@ -1582,8 +1819,14 @@ def mc_samples(rep: dict, man: dict, corners_dir: Path, run_dir: Path) -> list[d
         if any(k.endswith("_max_v") for k in pt):
             lines.append("# diag (issue #401): " + json.dumps({k: pt[k] for k in pt if k.endswith(("_max_v", "_at_peak_v")) or k == "stuck_class"}))
         lines += ["", "# ==== klt diagnostics ===="] + [f"| {d['severity']}/{d['code']}: {d['message']}" for d in pt["diagnostics"]]
-        corners_dir.mkdir(parents=True, exist_ok=True)
-        (corners_dir / f"mc{0 if smp is None else smp}.log").write_text("\n".join(lines) + "\n")
+        if not compact or not pt["valid"] or idx < MC_TRACE_VALID_CAP:
+            corners_dir.mkdir(parents=True, exist_ok=True)
+            (corners_dir / f"mc{idx}.log").write_text("\n".join(lines) + "\n")
+        if compact and pt["valid"]:
+            scale = pt.get("mismatch_scale")
+            pt = {k: pt[k] for k in MC_COMPACT_VALID_FIELDS if k in pt}
+            if scale is not None:
+                pt["mismatch_scale"] = scale
         out.append(pt)
     out.sort(key=lambda s: (s["sample"] is None, s["sample"] or 0))
     return out
@@ -1842,10 +2085,11 @@ def mc_per_sample_csv(path: Path, samples: list[dict], proc: str, temp: float) -
             "xbias_nkg_at_peak_v", "xbias_pb_at_peak_v"]
     lines = [",".join(cols)]
     for s in samples:
+        # a compact valid draw (MC_COMPACT_VALID_FIELDS) keeps vup / vdn / hys and no `extract`
         ex = s.get("extract") or {}
-        up = (ex.get("up") or {}).get("vdd_v")
-        dn = (ex.get("down") or {}).get("vdd_v")
-        hys = ex.get("hysteresis_v")
+        up = s["vup"] if "vup" in s else (ex.get("up") or {}).get("vdd_v")
+        dn = s["vdn"] if "vdn" in s else (ex.get("down") or {}).get("vdd_v")
+        hys = s["hys"] if "hys" in s else ex.get("hysteresis_v")
         vref = s.get("vref_max_v")
         na, nbtop = s.get("xbias_na_at_peak_v"), s.get("xbias_nbtop_at_peak_v")
         sig = None if na is None or nbtop is None else nbtop - na
@@ -1946,6 +2190,69 @@ def mc_okdet_attribution_statement(att: dict) -> str:
     return " ".join(L)
 
 
+def render_control_accounting(rec: dict) -> list[str]:
+    """Draw accounting and the known-bad control population (issue #749); empty for a record that carries neither."""
+    acc, ctl = rec.get("draw_accounting") or {}, rec.get("control")
+    if not acc and not ctl:
+        return []
+    L = ["## Draw accounting (planned against returned, per corner)", ""]
+    L.append(rec["definitions"]["draw accounting"] + ".")
+    L.append("")
+    pops = [("nominal", acc.get("nominal", []), "nominal")]
+    if ctl:
+        pops.append(("control", acc.get("control", []), "known-bad control"))
+    for key, rows, title in pops:
+        if not rows:
+            continue
+        L.append(f"**{title} population**" + (f" (mismatch_scale {ctl['mismatch_scale']:g} x nominal sigma, base seed {ctl['seed']})" if key == "control" else "")
+                 + ":")
+        L.append("")
+        L.append("| corner | requested | returned | measured | failed-release | excluded (other) | missing |")
+        L.append("|---|---|---|---|---|---|---|")
+        for r in rows:
+            L.append(f"| {r['process']}/{cr.fmt_temp(r['temperature_c'])}C | {r['requested']} | {r['returned']} | {r['measured']} | "
+                     f"{r['failed_release']} | {r['excluded_other']} | {r['missing']} |")
+        tot = {k: sum(r[k] for r in rows) for k in ("requested", "returned", "measured", "failed_release", "excluded_other", "missing")}
+        L.append(f"| **all corners** | **{tot['requested']}** | **{tot['returned']}** | **{tot['measured']}** | "
+                 f"**{tot['failed_release']}** | **{tot['excluded_other']}** | **{tot['missing']}** |")
+        L.append("")
+    if ctl:
+        L.append("## Negative control: the known-bad comparator (issue #749)")
+        L.append(f"- **What it is**: {ctl['role']}.")
+        L.append(f"- **The one deliberate difference**: `monte_carlo.mismatch_scale = {ctl['mismatch_scale']:g}` -- {ctl['mismatch_param']}. "
+                 "Every other field of the request (testbench deck, DUT, stimulus, rate, `uic`, section, temperature, `vary`) is the nominal request's.")
+        L.append(f"- **Expected direction**: {ctl['expected_direction']}.")
+        L.append(f"- **Seeds**: base seed {ctl['seed']} (request k = seed + k), {'independent of' if ctl.get('independent_seed') else 'NOT independent of'} the nominal population's "
+                 f"(base seed {rec['monte_carlo']['seed']}); N = {ctl['n_per_corner']} per corner.")
+        L.append("- **Kept separate**: the control's draws are never pooled into the nominal populations; `klt yield` grades them as each measurement's "
+                 "`negative_control` against the same 2.97 V reference (see the yield report that cites this record).")
+        L.append("- **Detection is the report's verdict, not this record's**: `detected` needs the control's empirical yield lower than the nominal's with "
+                 "non-overlapping Clopper-Pearson intervals; an undetected control is kept as such.")
+        L.append("")
+        L.append("| corner | N valid/N run | VPOR-up mean ± sigma (V) | draws over 2.97 V (valid draws) | job id | runner klt | outcome |")
+        L.append("|---|---|---|---|---|---|---|")
+        reqs = {(r["process"], r["temperature_c"]): r for r in ctl["requests"]}
+        for c in ctl["corners"]:
+            cid = f"{c['process']}/{cr.fmt_temp(c['temperature_c'])}C"
+            st = c["stats"]
+            over = sum(1 for s in c["samples"] if s["valid"] and s.get("vup") is not None and s["vup"] > DR004_REF_V)
+            rq = reqs.get((c["process"], c["temperature_c"]), {})
+            L.append(f"| {cid} | {st['n_valid']}/{st['n_samples']} | {fms(st['stats'], 'vpor_up_v')} | {over} | {rq.get('job_id')} | "
+                     f"{rq.get('runner_klt_version')} | {rq.get('outcome')} |")
+        L.append("")
+        L.append(f"The nominal VPOR-up distribution of the same corners is in the table above; the reference is the DR-004 section 2b provisional "
+                 f"{DR004_REF_V:g} V low rail (proposed, not ratified). The count of control draws over it is stated here for reading; the graded "
+                 "comparison, with both intervals, is in the yield report.")
+        L.append("")
+    if rec.get("sample_storage"):
+        L.append(f"- **Per-sample storage**: {rec['sample_storage']}")
+        L.append("")
+    return L
+
+
+DR004_REF_V = 2.97
+
+
 def render_mc_md(rec: dict) -> str:
     man = rec["manifest_excerpt"]
     mc = rec["monte_carlo"]
@@ -1998,6 +2305,7 @@ def render_mc_md(rec: dict) -> str:
                  "mean/sigma of that corner are over ALL N run samples, not a releasing subset (issue #455 acceptance: unconditional "
                  "sigmas, stated as such rather than inferred from the N valid/N run column).")
     L.append("")
+    L += render_control_accounting(rec)
     excl = [(c, e) for c in rec["corners"] for e in c["stats"]["excluded"]]
     if excl:
         L.append("### Excluded samples (counted, never silently dropped)")
@@ -2166,17 +2474,117 @@ def stage_rate_evidence(d: Path, dest: Path, run_dir: Path) -> None:
             (dest / diag).write_text(scrub((d / diag).read_text(errors="replace"), run_dir))
 
 
-def stage_mc_requests(units, variant: str, run_dir: Path, snap_dir: Path, corners_dir: Path) -> None:
+def stage_mc_requests(units, variant: str, run_dir: Path, snap_dir: Path, corners_dir: Path, population: str = "nominal") -> None:
     """Stage every MC request's evidence: its deck and request under ``snap_dir``, and under ``corners_dir/mc_<corner>``
     the klt report when klt returned one -- otherwise (all-timeout, stderr-only refusal) the submission receipt, klt's stderr
-    and every superseded attempt, so a run whose requests all failed can still publish that evidence."""
+    and every superseded attempt, so a run whose requests all failed can still publish that evidence.
+
+    The control population (issue #749) stages under its own ``mc-control_<corner>`` tag, beside the nominal one's."""
     for proc, temp, _ in units:
-        d = mc_dir(run_dir, variant, proc, temp)
-        tag = f"mc_{proc}_{cr.fmt_temp(temp)}c"
+        d = mc_dir(run_dir, variant, proc, temp, population)
+        tag = f"{'mc' if population == 'nominal' else 'mc-control'}_{proc}_{cr.fmt_temp(temp)}c"
         for name in ("netlist.spice", "request.json"):
             if (d / name).is_file():
                 shutil.copyfile(d / name, snap_dir / f"{tag}.{name}")
         stage_rate_evidence(d, corners_dir / tag, run_dir)
+
+
+def mc_corner_request(proc: str, temp: float, offset: int, mc_pop: dict, variant: str, run_dir: Path, man: dict, corners_dir: Path,
+                      *, population: str = "nominal", compact: bool = False, submit_git: dict | None = None):
+    """Read ONE population's request for one (process, temperature): (request entry, corner entry, klt report or None).
+
+    The nominal population and the known-bad control (issue #749) go through this same path -- the
+    control's request directory, the same extractor, the same validity rule and the same per-corner
+    statistics -- so "the control ran through the same extraction and grading path" is a property
+    of the code, not a claim.  A request that never produced a gradeable report is a corner with
+    no samples and a request entry carrying the refusal verbatim (NOT-RUN), never an omission."""
+    d = mc_dir(run_dir, variant, proc, temp, population)
+    cid = f"{proc}_{cr.fmt_temp(temp)}c"
+    tag = f"{'mc' if population == 'nominal' else 'mc-control'}_{cid}"
+    rq = {"process": proc, "temperature_c": temp, "seed_offset": offset, "seed": mc_request_seed(mc_pop, offset),
+          "n": mc_pop["n_per_corner"], "tag": tag, "rate_v_per_s": mc_pop["rate_v_per_s"],
+          "tstop_s": tstop_for(mc_pop["rate_v_per_s"], man)}
+    if population == "control":
+        rq["population"] = "control"
+        rq["mismatch_scale"] = mc_pop["mismatch_scale"]
+    attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
+    if attempts:
+        rq["failed_earlier_attempts"] = attempts
+        rq["refused_earlier_attempts"] = sim_common.refused_attempt_count(d)
+    rq["submit_git"] = submit_git_of_dir(d) or (submit_git or {}).get(tag)
+    rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
+    uc = corners_dir / (cid if population == "nominal" else f"control_{cid}")
+    if rep is None:
+        rq.update(sim_common.request_failure(d, why))
+        why = rq["outcome"]
+        st = {"result": f"NOT-RUN ({why})", "n_samples": 0, "n_valid": 0, "excluded": [], "sigma_resolution": None, "stats": None}
+        return rq, {"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": []}, None
+    rq.update(sim_common.fleet_job_fields(rep))
+    samples = mc_samples(rep, man, uc, run_dir, compact=compact)
+    st = corner_mc_stats(samples)
+    mc_per_sample_csv(uc / "samples.csv", samples, proc, temp)
+    return rq, {"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": samples}, rep
+
+
+def is_failed_release(sample: dict) -> bool:
+    """Reset never released: the RISING segment has no transition and POR_RAW stayed low.
+
+    A draw that released and then never fell back (`down:no_transition`) is not one."""
+    up = (sample.get("extract") or {}).get("up") or {}
+    return up.get("result") == "no_transition" and up.get("state_throughout") == "low"
+
+
+def draw_accounting(corner: dict, requested: int) -> dict:
+    """Where every PLANNED draw of one population at one corner went (issue #749).
+
+    ``requested`` is the planned N of the run's own record (run.json), fixed before anything was
+    submitted.  ``returned`` is what the fleet's report holds for the corner; the difference is
+    ``missing`` (a request that never ran, a job the fleet killed at its ceiling, a lost unit) and
+    is stated, never folded into the measured draws.  Of the returned draws, ``measured`` carry a
+    clean rising AND falling edge (the paired-edge eligibility rule), ``failed_release`` never
+    released reset (``is_failed_release``), and ``excluded_other`` are the remaining exclusions
+    (multiple edges, no falling edge, unresolved, wrong direction, no waveform), some of which
+    have a clean rising edge.  Excluded draws are failures to the yield grading,
+    never dropped; missing draws carry no information and are disclosed here only."""
+    samples = corner["samples"]
+    measured = sum(1 for s in samples if s["valid"])
+    failed_release = sum(1 for s in samples if not s["valid"] and is_failed_release(s))
+    return {"requested": requested, "returned": len(samples), "measured": measured,
+            "failed_release": failed_release, "excluded_other": len(samples) - measured - failed_release,
+            "missing": max(0, requested - len(samples))}
+
+
+MC_RECORD_WORKERS = 2
+
+
+def mc_population_requests(units, mc_pop, variant, run_dir, man, corners_dir, *, population="nominal", compact=False,
+                           submit_git=None, workers: int = 1):
+    """mc_corner_request over every unit of one population, in unit order.
+
+    With ``workers`` above one the corners are reduced in a process pool of that size: a
+    thousand-draw corner is about a minute of waveform parsing, and the enlarged campaign
+    (issue #749) has thirty such corner-populations.  Each corner writes only under its own
+    directory, so the reduction is order-independent; the results are returned in unit order
+    either way, and the caller cannot tell a pooled run from a sequential one."""
+    jobs = [(proc, temp, offset, mc_pop, variant, run_dir, man, corners_dir) for proc, temp, offset in units]
+    kw = dict(population=population, compact=compact, submit_git=submit_git)
+    if workers <= 1 or len(units) < 2:
+        return [mc_corner_request(*j, **kw) for j in jobs]
+    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as ex:
+        return list(ex.map(_mc_corner_request_job, [(j, kw) for j in jobs]))
+
+
+def _mc_corner_request_job(job):
+    j, kw = job
+    return mc_corner_request(*j, **kw)
+
+
+def _mc_submit_git_key(s: dict) -> str | None:
+    if not s.get("process"):
+        return None
+    # the request tag mc_corner_request looks the commit up by (and the request directory's name)
+    prefix = "mc-control" if s.get("population") == "control" else "mc"
+    return f"{prefix}_{s['process']}_{cr.fmt_temp(s['temperature_c'])}c"
 
 
 def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
@@ -2186,7 +2594,10 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     if git_info["dirty"] and not args.allow_dirty:
         raise SystemExit("working tree is dirty: commit first so the record carries a clean-tree SHA")
     now = datetime.now(timezone.utc)
-    mc = mc_effective(man, meta.get("monte_carlo"))
+    meta_mc = meta.get("monte_carlo") or {}
+    mc = mc_effective(man, meta_mc)
+    mc_c = mc_control_effective(mc, meta_mc.get("control"))
+    compact = mc_c is not None or meta_mc.get("n_override") is not None
     prose = mc_effective_prose(man, mc)
     variant = meta["variants"][0]
     stamp = now
@@ -2196,44 +2607,35 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, snap_dir, evidence_store.manifest_path(SLUG, record_id)))
     v = man["variants"][variant]
     units = [(p, t, o) for p, t, o in mc_units(man, mc)]
-    submit_git = submit_git_by_key(
-        run_dir, lambda s: f"{s['process']}_{cr.fmt_temp(s['temperature_c'])}c" if s.get("process") else None)
+    cunits = [(p, t, o) for p, t, o in mc_units(man, mc_c)] if mc_c else []
+    submit_git = submit_git_by_key(run_dir, _mc_submit_git_key)
     corners, requests, fleet_pdks, graded_reps = [], [], [], []
-    for proc, temp, offset in units:
-        d = mc_dir(run_dir, variant, proc, temp)
-        cid = f"{proc}_{cr.fmt_temp(temp)}c"
-        rq = {"process": proc, "temperature_c": temp, "seed_offset": offset, "seed": mc_request_seed(mc, offset),
-              "n": mc["n_per_corner"], "tag": f"mc_{cid}", "rate_v_per_s": mc["rate_v_per_s"],
-              "tstop_s": tstop_for(mc["rate_v_per_s"], man)}
-        attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
-        if attempts:
-            rq["failed_earlier_attempts"] = attempts
-            rq["refused_earlier_attempts"] = sim_common.refused_attempt_count(d)
-        rq["submit_git"] = submit_git_of_dir(d) or submit_git.get(cid)
-        rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
-        uc = corners_dir / cid
-        if rep is None:
-            rq.update(sim_common.request_failure(d, why))
-            why = rq["outcome"]
-            st = {"result": f"NOT-RUN ({why})", "n_samples": 0, "n_valid": 0, "excluded": [], "sigma_resolution": None, "stats": None}
-            requests.append(rq)
-            corners.append({"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": []})
-            continue
-        rq.update(sim_common.fleet_job_fields(rep))
+    c_corners, c_requests, c_pdks, c_graded = [], [], [], []
+    workers = MC_RECORD_WORKERS if compact else 1
+    for rq, corner, rep in mc_population_requests(units, mc, variant, run_dir, man, corners_dir, compact=compact,
+                                                  submit_git=submit_git, workers=workers):
         requests.append(rq)
-        graded_reps.append(rep)
-        samples = mc_samples(rep, man, uc, run_dir)
-        st = corner_mc_stats(samples)
-        mc_per_sample_csv(uc / "samples.csv", samples, proc, temp)
-        corners.append({"process": proc, "temperature_c": temp, "seed_offset": offset, "stats": st, "samples": samples})
-    fleet_pdks = mc_runner_pdks(graded_reps)
+        corners.append(corner)
+        if rep is not None:
+            graded_reps.append(rep)
+            fleet_pdks.append(sim_common.runner_pdk(rep))
+    for rq, corner, rep in mc_population_requests(cunits, mc_c, variant, run_dir, man, corners_dir, population="control",
+                                                  compact=True, submit_git=submit_git, workers=workers):
+        c_requests.append(rq)
+        c_corners.append(corner)
+        if rep is not None:
+            c_graded.append(rep)
+            c_pdks.append(sim_common.runner_pdk(rep))
     snap_dir.mkdir(parents=True)
     stage_mc_requests(units, variant, run_dir, snap_dir, corners_dir)
+    if mc_c:
+        stage_mc_requests(cunits, variant, run_dir, snap_dir, corners_dir, "control")
     pdk_d, tools_d = sim_common.record_pdk_tools(
-        pdk, pin, meta, [s for c in corners for s in c["samples"]], requests,
+        pdk, pin, meta, [s for c in corners for s in c["samples"]] + [s for c in c_corners for s in c["samples"]],
+        requests + c_requests,
         lib_file=f"$PDK_ROOT/{pdk.variant}/{pin['ngspice_lib']} (fleet: models.pdk={pdk.variant}, models.lib={MODEL_LIB})",
         xschem_note=None)
-    pdk_d |= sim_common.fleet_pdk_fields(fleet_pdks, pin)
+    pdk_d |= sim_common.fleet_pdk_fields(fleet_pdks + c_pdks, pin)
     v = man["variants"][variant]
     art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir)
     record = {
@@ -2252,6 +2654,7 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
                         "seed_offsets": prose["seed_offsets"],
                         "process_override": (meta.get("monte_carlo") or {}).get("process_override"),
                         "seed_override": (meta.get("monte_carlo") or {}).get("seed_override"),
+                        "n_override": (meta.get("monte_carlo") or {}).get("n_override"),
                         # transient startup (issue #474); None = run submitted before the field existed
                         "tran_uic": (meta.get("monte_carlo") or {}).get("tran_uic")},
         "matrix": {"axis": "mc", "process": mc["process"], "temperature_c": mc["temperature_c"], "peak_v": man["sweep"]["peak_v"],
@@ -2263,7 +2666,8 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
                         "BIAS_OK asserted (diagnostic)": f"at the sweep peak, v(bias_ok) >= {MC_BIAS_OK_ASSERTED_FRAC:g} x the at-peak supply -- a rail swing; a diagnostic label on recorded evidence, the raw per-sample max and at-peak values are recorded beside every label (issue #401). BIAS_OK follows VDD through bias_core's weak XMO1P pullup whenever the NOKX pulldown is off, so a max-over-sweep test cannot distinguish assertion",
                         "CMPO released (diagnostic)": f"max v(xdut.cmpo) over the sweep >= {MC_CMPO_RELEASED_V:g} V; while it is below, XMDCMPO holds CMPO at VSS (the clamp) when BIAS_OKB is high (issue #401)",
                         "sweep peak": f"t = tstop/2 of the {mc['rate_v_per_s']:g} V/s triangle, where VDD reaches its {man['sweep']['peak_v']:g} V peak; at-peak values are linearly interpolated at that time",
-                        "stuck class": "mechanism class of a failed-release realisation from its diagnostics: enable-clamp (BIAS_OK never asserted), comparator-stuck (BIAS_OK asserted, CMPO never rose), extractor-miss (both released yet graded no_transition); None = no diagnostic data"},
+                        "stuck class": "mechanism class of a failed-release realisation from its diagnostics: enable-clamp (BIAS_OK never asserted), comparator-stuck (BIAS_OK asserted, CMPO never rose), extractor-miss (both released yet graded no_transition); None = no diagnostic data",
+                        "draw accounting": "requested = planned N (run.json, fixed before submission); returned = samples in the fleet's report; measured = a clean rising and falling edge (numeric VPOR-up); failed_release = no transition on the rising sweep and POR_RAW stayed low (reset never released); excluded_other = any other exclusion (a falling-sweep failure included); missing = requested - returned. Excluded draws are failures to the yield grading, never dropped; missing draws are disclosed, never imputed"},
         "requests": requests,
         "corners": corners,
         "probe": (Path(args.probe_note_file).read_text().strip() if args.probe_note_file else ""),
@@ -2274,6 +2678,21 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
             "artifact_manifest": str(art_manifest.relative_to(REPO_ROOT)), "artifact_summary": str(art_summary.relative_to(REPO_ROOT)), "json": f"sim/{SLUG}/records/{record_id}.json", "record": f"sim/{SLUG}/records/{record_id}.md",
         },
     }
+    if compact:
+        record["sample_storage"] = MC_TRACE_POLICY
+    record["draw_accounting"] = {
+        "nominal": [{"process": c["process"], "temperature_c": c["temperature_c"], **draw_accounting(c, mc["n_per_corner"])} for c in corners]}
+    if mc_c:
+        record["draw_accounting"]["control"] = [
+            {"process": c["process"], "temperature_c": c["temperature_c"], **draw_accounting(c, mc_c["n_per_corner"])} for c in c_corners]
+        record["control"] = {
+            "role": "negative control (issue #749): a known-bad variant of the SAME real-bias comparator, stimulus, corners and extraction path",
+            "mismatch_scale": mc_c["mismatch_scale"],
+            "mismatch_param": "mc_mm_switch (sky130 local-mismatch switch; klt writes it after the .lib in every sample's deck, so it wins over the section's own value of 1)",
+            "expected_direction": "lower yield against the same 2.97 V reference: a wider VPOR-up spread puts more draws over the reference and more realisations fail to release at all",
+            "seed": mc_c["seed"], "n_per_corner": mc_c["n_per_corner"], "vary": mc_c["vary"],
+            "independent_seed": mc_c["seed"] != mc["seed"] and not ({mc_request_seed(mc, o) for _, _, o in units} & {mc_request_seed(mc_c, o) for _, _, o in cunits}),
+            "requests": c_requests, "runner_pdks": c_pdks, "corners": c_corners}
     rec_dir.mkdir(parents=True, exist_ok=True)
     if args.against_record:
         old_path = HERE / "records" / f"{args.against_record}.json"
@@ -2289,7 +2708,9 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         r = record["reproduction"]
         repro_txt = f"  (reproduction vs {r['against']}: {'REPRODUCED' if r['pattern_reproduced'] else 'NOT reproduced'}, {r['mismatch_count']} mismatching samples)"
     print(f"record {variant}: {record_id}  ({ok}/{len(corners)} corners with a distribution, "
-          f"{sum(c['stats']['n_valid'] for c in corners)} valid samples of {mc['n_per_corner'] * len(units)}){repro_txt}")
+          f"{sum(c['stats']['n_valid'] for c in corners)} valid samples of {mc['n_per_corner'] * len(units)})"
+          + (f"; control {sum(c['stats']['n_valid'] for c in c_corners)} valid of {mc_c['n_per_corner'] * len(cunits)}" if mc_c else "")
+          + repro_txt + ")")
     return 0
 
 
@@ -2454,7 +2875,11 @@ def main(argv: list[str]) -> int:
     r.add_argument("--axis", choices=AXES, default="main", help="main = tt/ss/ff/sf/fs (the 5x3 grid); passive-skew = ll/hh resistor/cap sections (separate records); mc = mismatch Monte Carlo supplement (real-bias-core, tt/ss x -40/27/125 C, one request per (process, temperature), issue #348)")
     r.add_argument("--mc-process", action="append", help="mc axis only: override the monte_carlo.process list (repeat once per process, e.g. --mc-process tt --mc-process ff); recorded in run.json and honored by record (issue #455 fresh-seed ff/sf/fs extension)")
     r.add_argument("--mc-seed", type=int, help="mc axis only: override the monte_carlo.seed base (fresh-seed campaign; recorded in run.json and honored by record)")
-    r.add_argument("--jobs", type=int, default=2, help="concurrent fleet submissions (max 2)")
+    r.add_argument("--mc-n", type=int, help="mc axis only: override monte_carlo.n_per_corner -- all N draws of a corner in that corner's ONE request, run on the fleet worker's local-parallel pool (issue #749); recorded in run.json and honored by record")
+    r.add_argument("--mc-control-scale", type=float, help="mc axis only: also submit a known-bad control population per corner, identical to the nominal request except monte_carlo.mismatch_scale = SCALE x nominal local-mismatch sigma and its own seeds (the klt yield negative control, issue #749); needs --mc-control-seed")
+    r.add_argument("--mc-control-seed", type=int, help="mc axis only: base seed of the control population (request k = seed + k); must not overlap the nominal request seeds")
+    r.add_argument("--mc-control-n", type=int, help="mc axis only: draws per corner in the control population (default: the nominal N)")
+    r.add_argument("--jobs", type=int, default=2, help="concurrent fleet submissions (max 2; the one-corner mc axis allows up to 8, issue #749)")
     r.add_argument("--run-id")
     r.add_argument("--retry-failed", action="store_true")
     r.add_argument("--replay-record", metavar="RECORD-ID",

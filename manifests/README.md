@@ -177,6 +177,21 @@ record → sample set → report is reproducible from the tree.
   report agrees with the record on every count and with the builder on the
   limit; no `target_yield` appears). It reads the committed report and does
   not run `klt`.
+- `build_por_thresholds_vup_yield.py` — the same derivation for the issue
+  #749 successor campaign (the pre-registered plan is
+  `sim/por-comparator-thresholds/plans/20261221-issue-749-yield-campaign.md`):
+  one measurement per corner with its valid `vup` draws, the excluded draws
+  as `failed_unmeasurable`, and the corner's known-bad control population
+  (the record's `control.corners`) as the measurement's `negative_control`,
+  never pooled into the nominal samples. Its `provenance` carries both
+  populations' seeds, the planned-against-returned draw accounting of every
+  corner and the worker PDK stamps. `--check` as above.
+- `por-thresholds-vup-999676dc/` — the successor report: `samples.json`,
+  `report.json` and a `README.md` stating each corner's exceedance count,
+  interval, sample-size verdict and control verdict beside the predecessor's.
+- `test_build_por_thresholds_vup_yield.py` — pins the successor's three
+  artifacts to each other the same way, and that every measurement carries
+  a control verdict. It reads the committed report and does not run `klt`.
 
 **Only a committed decision record's limit.** A yield report is produced
 for a row only where a committed DR states a limit for that quantity. The DR
@@ -676,8 +691,18 @@ Two workflows run on every push to `main` and every PR:
   including the `t1_met_count` floor and the manifest-pin check.
 - `self-checks.yml` -- fast, deterministic, stdlib-only checks (no SPICE, no
   layout composition, no klt, no xschem):
-  - `python3 -m unittest layout/bin/test_pad_island_census.py` (the three
-    `klayout.db`-dependent cases skip in CI; they need klt's interpreter);
+  - every tracked file whose basename is `test_*.py`, each in its own
+    `python3 -I` process. The step finds them with `git ls-files` instead of
+    listing them, so a new stdlib-only test file is in CI as soon as it is
+    tracked: no workflow edit, so no item-10 re-attestation. Hidden
+    directories and `*/records/*` are skipped, and
+    `design/test_netlist_klt_version.py` is excluded because it needs `klt`,
+    which only `signoff-manifest.yml` installs; a test that needs `klt`, the
+    sky130 PDK or xschem must be added to that exclusion list or it fails
+    there. The step runs every file even after a failure and fails if
+    discovery finds nothing. The three `klayout.db`-dependent cases in
+    `layout/bin/test_pad_island_census.py` skip in CI (they need klt's
+    interpreter);
   - `python3 sim/supply-ramp-top/ramp_checker.py` (transition-checker selftest
     fixtures; exits non-zero on any MISMATCH);
   - `python3 -I sim/brownout-top/brownout_checker.py` (brown-out waveform
@@ -701,13 +726,7 @@ inventories and are skipped by every `klt signoff --attest ... --check`, on this
 or any host. Run them locally after schematic or `sim/` edits (or re-attest,
 which runs them). Also not covered: any SPICE
 campaign, `layout/bin/compose-cell.py --check` / layout composition, DRC/LVS,
-and JSON schema validation (only well-formedness is checked). And not covered
-either: `python3 -I manifests/yield/test_build_por_thresholds_vup_samples.py`,
-the record → sample set → report consistency check behind the item 6
-citation (stdlib only: it reads the committed report and runs no `klt`). Run
-it locally after touching anything under `manifests/yield/`; wiring it into
-`self-checks.yml` re-hashes that workflow and so needs an item-10
-re-attestation in the same PR. CI does not run `klt signoff --attest 8`
-either: its attestation fails (see "Item 8 inventory"), so there is no
-envelope to `--check`; run it locally with the pinned build after touching
-the inventory, the report or any cited envelope.
+and JSON schema validation (only well-formedness is checked). CI does not run
+`klt signoff --attest 8` either: its attestation fails (see "Item 8
+inventory"), so there is no envelope to `--check`; run it locally with the
+pinned build after touching the inventory, the report or any cited envelope.

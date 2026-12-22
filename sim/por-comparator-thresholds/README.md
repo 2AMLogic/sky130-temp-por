@@ -84,7 +84,12 @@ two separately recorded variants (`variants` in `experiment.json`):
   per-sample temperature-drift or temperature-correlation claim is made; the
   ideal-bias variant, ff/sf/fs, the ll/hh axis, global process MC and
   post-layout parasitics are not sampled. Evidence only — the record states
-  no threshold and edits neither `spec/` nor DR-004.
+  no threshold and edits neither `spec/` nor DR-004. The issue #749 yield
+  campaign enlarges this axis without re-editing the manifest: `--mc-n`
+  puts all N draws of a corner in that corner's one request, and
+  `--mc-control-scale` / `--mc-control-seed` / `--mc-control-n` add the
+  known-bad control population beside it (see "POR rising-threshold yield
+  campaign" below).
 
 ## Cold-start invocation (from a clean checkout)
 
@@ -114,6 +119,13 @@ python3 run_thresholds_campaign.py run --axis passive-skew --run-id skew --wait-
 # 2b. mismatch Monte Carlo supplement (issue #348): 6 requests, one per
 #     (process, temperature), N = 20 mismatch samples each, real-bias-core only
 python3 run_thresholds_campaign.py run --axis mc --run-id mc --capacity-wait 600
+# 2c. the issue #749 yield campaign (pre-registered in plans/): N = 1000 per
+#     corner over tt/ss/ff/sf/fs plus a mismatch-scale-2.5 control population
+python3 run_thresholds_campaign.py run --axis mc --run-id yield749 \
+    --mc-process tt --mc-process ss --mc-process ff --mc-process sf --mc-process fs \
+    --mc-seed 20270101 --mc-n 1000 \
+    --mc-control-scale 2.5 --mc-control-seed 20271101 --mc-control-n 200 \
+    --jobs 8 --wait-for-capacity 1500
 
 # 3. ONE single-corner local cross-check (the only local simulation; never a grid)
 python3 run_thresholds_campaign.py probe --variant ideal-bias --process tt --temp 27
@@ -350,6 +362,57 @@ only from `netlist-snapshots/*/request.json`. This is the controlled variable se
 delta of the paired record leaves unnamed. Records rendered from this commit on state the startup in a
 "Transient startup" line and in `monte_carlo.tran_uic`. Evidence and the one-variable comparison:
 `replay-474/README.md`.
+
+#### POR rising-threshold yield campaign (issue #749)
+
+Record: `records/20261221-225231-999676dc-real-bias-core-mismatch-mc-real-bias-core-mismatch-mc.md` (+ `.json`),
+from run `yield749` (15/15 corners with a distribution, 15,000 valid nominal draws of 15,000; control 2,958 valid of 3,000). It is the successor of the N = 20
+record `20261123-210355-a21a8ca0` for the `por-thresholds` yield report
+(`manifests/yield/por-thresholds-vup-999676dc/README.md`).
+
+The campaign was pre-registered before its first request
+(`plans/20261221-issue-749-yield-campaign.md`): N = 1,000 nominal draws per corner (15,000) and N = 200 per corner of a known-bad control at `mismatch_scale` 2.5 (3,000). The plan
+fixes the design and PDK revisions, the seeds, N and the control ahead of
+the result; the run's `run.json` records the commit the plan is part of.
+
+What differs from the N = 20 requests, and nothing else:
+
+- **One request holds all N draws of its corner.** The fleet worker runs a
+  request's samples on its own `local-parallel` pool, so the serial bound
+  the N = 20 sizing quotes does not apply: a 1,000-draw request ran in
+  517 s on a c7i.4xlarge. The driver submits the one-corner requests up to
+  8 in flight (`--jobs 8`), each waiting out a capacity refusal through its
+  own `batch.capacity_wait_s`.
+- **`options.save_vectors`** restricts each sample's saved waveform to the
+  vectors the record reads (`MC_SAVE_VECTORS`: the testbench body's own
+  `.save` set plus the issue #401/#455 diagnostic nodes). The circuit, the
+  stimulus and every derived number are unchanged.
+- **A known-bad control population** runs beside the nominal one:
+  `--mc-control-scale 2.5` adds `monte_carlo.mismatch_scale` to otherwise
+  identical requests with their own base seed (`--mc-control-seed`). klt
+  writes the sky130 mismatch switch `mc_mm_switch` at 2.5 x nominal into
+  every sample's deck and echoes it on the report. The driver refuses a
+  control seed that overlaps a nominal request seed, and the record keeps
+  the control in its own `control.corners`, reduced through the same
+  extraction, validity rule and per-corner statistics as the nominal
+  corners. It is never pooled into them: `klt yield` grades it as each
+  measurement's `negative_control`.
+- **Draw accounting** (`draw_accounting` in the record): per corner and
+  population, `requested` (the planned N) against `returned`, `measured`,
+  `failed_release`, `excluded_other` and `missing`. A missing draw is
+  disclosed, never imputed and never counted.
+- **Compact per-sample storage** (`sample_storage` in the record): a valid
+  draw keeps its seeds, status and the three extracted edges; an excluded
+  draw keeps all of its diagnostics and a trace, as do the first 20 valid
+  draws of each corner.
+
+Fleet friction, reported: twelve of the thirty requests (nine nominal, three control) had an
+earlier failed attempt. Most were refused on the submitting host by
+`batch_launch_credentials` (the provisioner's IMDS credential resolution
+timed out) or by a `job.json` upload race; nothing was launched for them.
+One nominal request, fs/27C, lost its first job to a Spot reclamation
+156 s in. Each was re-submitted unchanged and its record entry counts the
+failed attempts. No point fell back to a local grid.
 
 ### Fleet friction (reported, not worked around locally)
 

@@ -11,6 +11,7 @@ import fcntl
 import argparse
 import contextlib
 import datetime as _dt
+import functools
 import hashlib
 import io
 import json
@@ -552,6 +553,182 @@ class Comparison(unittest.TestCase):
         md = "\n".join(rb.render_comparison_md(cmp))
         self.assertIn("klt-sim-new-a", md)
         self.assertIn("(excluded)", md)
+
+    def _deck_repo(self, td: Path):
+        """A throwaway repository with four commits and the two helpers bound to it.
+
+        c0 and c1 carry the same deck inputs (c1 only adds a file outside them), c2 edits a comment in
+        ``sim/spiceinit`` and c3 edits the netlist: enough to tell a submit commit from a later one.
+        """
+        repo = td / "repo"
+        (repo / "design" / "netlist").mkdir(parents=True)
+        (repo / "sim").mkdir()
+
+        def git(*a):
+            return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *a],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+
+        def commit(rel, text, msg):
+            (repo / rel).write_text(text)
+            git("add", "-A")
+            git("commit", "-q", "-m", msg)
+            return git("rev-parse", "HEAD")
+        git("init", "-q")
+        (repo / "sim" / "spiceinit").write_text("* one\nset ngbehavior=hsa\n")
+        shas = [commit("design/netlist/a.spice", "R1 a b 1k\n", "c0 decks"), commit("NOTES.md", "not a deck input\n", "c1 notes"),
+                commit("sim/spiceinit", "* two\nset ngbehavior=hsa\n", "c2 comment-only spiceinit edit"), commit("design/netlist/a.spice", "R1 a b 2k\n", "c3 netlist edit")]
+        return shas, mock.patch.multiple(rb, deck_drift=functools.partial(rb.sim_common.deck_drift, repo, rb.DECK_INPUTS),
+                                         deck_commits=functools.partial(rb._deck_commits, repo, rb.DECK_INPUTS))
+
+    def test_source_deck_drift_compares_the_two_submit_commits(self):
+        with tempfile.TemporaryDirectory() as td:
+            (c0, c1, c2, c3), bound = self._deck_repo(Path(td))
+            src = {"record_id": "s", "run_source": {"sha_full": c0}}
+            with bound:
+                same = rb.source_deck_drift(src, {"sha_full": c1})
+                self.assertEqual((same["paths"], same["commits"], same["source_sha"], same["tightened_sha"]), ([], None, c0, c1))
+                self.assertEqual((same["tightened_later_submit_shas"], same["tightened_later_submit_unknown"], same["tightened_later_submit_paths"]), ([], 0, []))
+                changed = rb.source_deck_drift(src, {"sha_full": c2})
+                self.assertEqual(changed["paths"], ["sim/spiceinit"])
+                self.assertEqual(len(changed["commits"]), 1)
+                self.assertIn("c2 comment-only spiceinit edit", changed["commits"][0])
+                # a submit commit that is unknown stays unknown, on either side: no other commit stands in for it
+                for unknown in (rb.source_deck_drift(src, None), rb.source_deck_drift(src, {"dirty": False}), rb.source_deck_drift({"record_id": "s"}, {"sha_full": c1}),
+                                rb.source_deck_drift(src, {"sha_full": "0" * 40})):
+                    self.assertIsNone(unknown["paths"])
+                    self.assertIsNone(unknown["commits"])
+                    self.assertIn("NOT DETERMINABLE", " ".join(rb.source_drift_md(unknown)))
+                self.assertIsNone(rb.source_deck_drift(src, None)["tightened_sha"])
+                self.assertIsNone(rb.source_deck_drift(src, None, [{"sha_full": c2}])["tightened_later_submit_paths"])
+                # the arm's later submits: each commit once, the first submit never repeated, drift from the first submit measured
+                later = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c1}, {"sha_full": c0}, {"sha_full": c0}])
+                self.assertEqual((later["paths"], later["tightened_later_submit_shas"], later["tightened_later_submit_unknown"], later["tightened_later_submit_paths"]),
+                                 ([], [c0], 0, []))
+                later_md = "\n".join(rb.source_drift_md(later))
+                self.assertIn("This run's later jobs were submitted from 1 further commit(s)", later_md)
+                self.assertIn("none of the tracked deck inputs differs", later_md)
+                self.assertNotIn("recorded no submit commit", later_md)
+                mixed = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c2}, {"sha_full": c3}])
+                self.assertEqual(mixed["tightened_later_submit_paths"], ["design/netlist/a.spice", "sim/spiceinit"])
+                self.assertIn("does not describe every job", "\n".join(rb.source_drift_md(mixed)))
+                lost = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": "0" * 40}])
+                self.assertIsNone(lost["tightened_later_submit_paths"])
+                self.assertIn("is not determinable", "\n".join(rb.source_drift_md(lost)))
+
+    def test_later_launch_without_a_submit_commit_is_counted_not_dropped(self):
+        with tempfile.TemporaryDirectory() as td:
+            (c0, c1, c2, _c3), bound = self._deck_repo(Path(td))
+            src = {"record_id": "s", "run_source": {"sha_full": c0}}
+            with bound:
+                # one later launch with a commit and three without (no source, an empty one, one with no sha_full)
+                part = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c0}, None, {}, {"dirty": False}])
+                self.assertEqual((part["tightened_later_submit_shas"], part["tightened_later_submit_unknown"], part["tightened_later_submit_paths"]), ([c0], 3, []))
+                md = "\n".join(rb.source_drift_md(part))
+                self.assertIn("later launches that recorded a submit commit came from 1 further commit(s)", md)
+                self.assertNotIn("This run's later jobs were submitted from", md)  # that sentence would cover every later job
+                self.assertIn("3 later launch(es) of this run recorded no submit commit, so the sentence above does not cover them", md)
+                self.assertIn("Whether every job of this arm was submitted with the first submit's tracked deck inputs is not determinable", md)
+                # with no other later commit the unknown launch is still reported, and a measured difference is kept beside it
+                only = rb.source_deck_drift(src, {"sha_full": c1}, [None])
+                self.assertEqual((only["tightened_later_submit_shas"], only["tightened_later_submit_unknown"]), ([], 1))
+                only_md = "\n".join(rb.source_drift_md(only))
+                self.assertIn("1 later launch(es) of this run recorded no submit commit. Whether every job", only_md)
+                both = rb.source_deck_drift(src, {"sha_full": c1}, [{"sha_full": c2}, None])
+                self.assertEqual((both["tightened_later_submit_unknown"], both["tightened_later_submit_paths"]), (1, ["sim/spiceinit"]))
+                both_md = "\n".join(rb.source_drift_md(both))
+                self.assertIn("does not describe every job", both_md)
+                self.assertIn("1 later launch(es) of this run recorded no submit commit", both_md)
+
+    def test_drift_text_claims_only_what_the_path_comparison_measured(self):
+        base = {"source_sha": "a" * 40, "tightened_sha": "b" * 40, "deck_inputs": list(rb.DECK_INPUTS)}
+        same = "\n".join(rb.source_drift_md({**base, "paths": [], "commits": None}))
+        self.assertIn("no path differs", same)
+        self.assertIn("does not establish that the solver options are the only difference", same)
+        self.assertNotIn("identical", same)
+        changed = "\n".join(rb.source_drift_md({**base, "paths": ["sim/spiceinit"], "commits": ["1234567 fix(sim): comments (issue #455)"]}))
+        self.assertIn("CHANGED", changed)
+        self.assertIn("`sim/spiceinit`", changed)
+        self.assertIn("issue #455", changed)
+        self.assertIn("comment-only edit is listed too", changed)
+        self.assertIn("not attributed to the solver options alone", changed)
+        for text in (same, changed):  # a path list is not a statement about the circuit, in either direction
+            self.assertNotIn("differ in the circuit", text)
+            self.assertNotIn("joint solver + design effect", text)
+            self.assertNotIn("so the solver options are the only difference", text)
+            self.assertIn("does not cover the simulator or runner version on the fleet", text)
+            self.assertIn("a" * 40, text)
+            self.assertIn("b" * 40, text)
+        self.assertIn("could not be listed", "\n".join(rb.source_drift_md({**base, "paths": ["sim/spiceinit"], "commits": None})))
+        self.assertIn("lists no commit", "\n".join(rb.source_drift_md({**base, "paths": ["sim/spiceinit"], "commits": []})))
+        md = "\n".join(rb.render_comparison_md(dict(rb.build_comparison(
+            {"record_id": "s", "points": [_cpt("a", "p1", "NONPHYSICAL", 10.0)]},
+            [{"tag": "a", "id": "p1", "process": "tt", "temperature_c": 27, "supply_v": 3.3, "outcome": "PASS"}]), source_deck_drift={**base, "paths": [], "commits": None})))
+        self.assertNotIn("Same circuit", md)
+        self.assertNotIn("checker and physicality bounds are the source record's", md)
+
+    def test_fleet_tool_versions_of_both_arms_are_compared(self):
+        src = {"record_id": "s", "points": [dict(_cpt("a", "p1", "NONPHYSICAL", 10.0), ngspice="ngspice-46"), dict(_cpt("a", "p2", "PASS", 10.0), ngspice="ngspice-46")],
+               "requests": [{"tag": "a", "job_id": "klt-sim-old", "runner_klt_version": "0.5.0"}]}
+        rerun = [dict(_cpt("a", "p1", "PASS", 20.0, phys=True), ngspice="ngspice-47"), dict(_cpt("a", "p2", "NOT_COVERED"))]
+        reqs = [{"tag": "a", "job_id": "klt-sim-new", "jobs": [{"job": "j1", "job_id": "klt-sim-new", "runner_klt_version": "0.10.0"}, {"job": "j2", "job_id": None}]}]
+        cmp = rb.build_comparison(src, rerun, reqs)
+        ft = cmp["fleet_tools"]
+        self.assertEqual(ft["default"], {"ngspice_points": {"ngspice-46": 2}, "runner_klt_jobs": {"0.5.0": 1}})
+        self.assertEqual(ft["tightened"], {"ngspice_points": {"ngspice-47": 1, "not reported": 1}, "runner_klt_jobs": {"0.10.0": 1, "not reported": 1}})
+        self.assertEqual((ft["ngspice_same"], ft["runner_klt_same"]), (False, False))
+        md = "\n".join(rb.render_comparison_md(dict(cmp, source_deck_drift={"paths": [], "source_sha": "a", "tightened_sha": "b"})))
+        self.assertIn("`ngspice-46` on 2 point(s)", md)
+        self.assertIn("`ngspice-47` on 1 point(s)", md)
+        self.assertIn("ngspice version: DIFFERENT between the arms", md)
+        self.assertIn("Runner klt version: DIFFERENT between the arms", md)
+        agree = rb.build_comparison(src, [dict(_cpt("a", "p1", "PASS", 20.0), ngspice="ngspice-46"), dict(_cpt("a", "p2", "PASS", 20.0), ngspice="ngspice-46")],
+                                    [{"tag": "a", "job_id": "klt-sim-new", "runner_klt_version": "0.5.0"}])["fleet_tools"]
+        self.assertEqual((agree["ngspice_same"], agree["runner_klt_same"]), (True, True))
+        silent = rb.build_comparison({"record_id": "s", "points": [_cpt("a", "p1", "PASS", 10.0)]}, [_cpt("a", "p1", "PASS", 20.0)])["fleet_tools"]
+        self.assertEqual((silent["ngspice_same"], silent["runner_klt_same"]), (None, None))  # an arm that reported nothing is not "the same"
+        self.assertIn("not comparable", "\n".join(rb.fleet_tools_md(silent)))
+
+    def _record_with_comparison(self, td: Path, name: str, run_source: dict, gi: dict, src_path: Path | None):
+        build, here = td / f"build-{name}", td / f"here-{name}"
+        (build / "run1").mkdir(parents=True)
+        here.mkdir()
+        (build / "run1" / "run.json").write_text(json.dumps({"klt_client": "test", "source": run_source}))
+        ns = mock.Mock(run_id="run1", variant=None, compare_source=str(src_path) if src_path else None, notes_file=None, author="t", supersedes=None,
+                       allow_dirty=False, allow_deck_drift=True)
+        with mock.patch.object(rb, "BUILD", build), mock.patch.object(rb, "HERE", here), mock.patch.object(rb, "source_state", return_value=gi), _fake_store(), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(rb.cmd_record(ns), 0)
+        rec_json = next((here / "records").glob("*.json"))
+        return json.loads(rec_json.read_text()), rec_json.with_suffix(".md").read_text()
+
+    def test_record_whose_report_commit_differs_from_its_submit_commit(self):
+        """A record written after a deck input was edited (``--allow-deck-drift``): the edit is the record's own
+        ``deck_drift``, and the comparison still spans the two commits the arms were submitted from."""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            (c0, c1, c2, _c3), bound = self._deck_repo(td)
+
+            def gi(sha):
+                return {"sha": sha[:8], "sha_full": sha, "branch": "t", "dirty": False, "pushed_to_remote": True, "remote_branches": []}
+            with bound:
+                first, _ = self._record_with_comparison(td, "src", {"dirty": False, "sha_full": c0}, gi(c0), None)
+                src_path = td / "src.json"
+                src_path.write_text(json.dumps({"record_id": "src", "run_source": {"sha_full": c0}, "points": first["points"], "requests": []}))
+                # submitted at c1 (same deck inputs as the source's c0), written at c2 (sim/spiceinit edited since)
+                rec, md = self._record_with_comparison(td, "late", {"dirty": False, "sha_full": c1}, gi(c2), src_path)
+                sd = rec["comparison"]["source_deck_drift"]
+                self.assertEqual(rec["deck_drift"], ["sim/spiceinit"])  # submit -> grading drift keeps its own field
+                self.assertEqual((sd["source_sha"], sd["tightened_sha"], sd["paths"]), (c0, c1, []))
+                self.assertNotIn(c2, json.dumps(sd))  # the report commit is not an endpoint of the comparison
+                self.assertEqual(rec["source_deck_drift"], sd)
+                self.assertIn("**Tracked deck inputs: no path differs**", md)
+                self.assertIn(f"CHANGED {rec['deck_drift']}", md)
+                # no submit commit on record for this run: unknown, not an answer measured from the report commit
+                rec, md = self._record_with_comparison(td, "nosubmit", {"dirty": False}, gi(c2), src_path)
+                sd = rec["comparison"]["source_deck_drift"]
+                self.assertEqual((sd["source_sha"], sd["tightened_sha"], sd["paths"], sd["commits"]), (c0, None, None, None))
+                self.assertNotIn(c2, json.dumps(sd))
+                self.assertIn("**Tracked deck inputs: NOT DETERMINABLE**", md)
 
     def test_selected_request_without_job_is_accounted(self):
         src = {"record_id": "s", "points": [_cpt("a", "p1", "NONPHYSICAL", 10.0, phys=False)]}
@@ -2069,6 +2246,16 @@ class GradeAsCollected(_GradedRun):
         self.assertEqual(sorted(x.name for x in self.art.iterdir()), ["corner.cir", "ngspice.log", "waveform.raw", "waveform.raw.json.gz"])
         self.assertEqual([e["event"] for e in rb.ledger_read("r1")], ["launched", "collected"])
 
+    def test_a_job_graded_twice_is_counted_once_in_the_tallies(self):
+        self._collect("--grade")
+        first = rb.grade_cache_summary("r1")
+        again = next(e for e in rb.ledger_read("r1") if e["event"] == "graded")
+        with mock.patch.object(rb, "ledger_read", return_value=rb.ledger_read("r1") + [again]):
+            twice = rb.grade_cache_summary("r1")
+        self.assertEqual((first["waveform_files_pruned"], first["outcomes"]), (2, {"NOT_COVERED": 2, "PASS": 1}))
+        for k in ("jobs", "per_job", "outcomes", "waveform_files_pruned", "waveform_bytes_pruned"):
+            self.assertEqual(twice[k], first[k], k)
+
     def test_record_cites_the_grade_cache(self):
         self._collect("--grade")
         ns = mock.Mock(run_id="r1", variant="reltol2e-4-klu", compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
@@ -2085,6 +2272,17 @@ class GradeAsCollected(_GradedRun):
         md = next((self.td / "here" / "records").glob("*.md")).read_text()
         self.assertIn("graded as collected", md)
         self.assertIn(f"`{self.TAG}/{self.label}`", md.split("graded as collected")[1][:400])
+        gp = rec["grading_provenance"]
+        self.assertEqual((gp["jobs_from_cache"], gp["cached_checker_sha256"]), (1, {rb.checker_sha256(): 1}))
+        self.assertIn("**Record-writing commit**", md)
+        self.assertNotIn("Grading source commit", md)
+
+    def test_a_cache_without_a_checker_digest_is_reported_as_unknown(self):
+        g = {"sha_full": "abc", "dirty": False, "pushed_to_remote": True}
+        gp = {"jobs_from_cache": 2, "cached_checker_sha256": {}, "cached_checker_unknown": 2, "jobs_graded_by_this_record": 0, "record_checker_sha256": "def"}
+        md = "\n".join(rb.grading_md(g, gp))
+        self.assertIn("2 job(s) by an **unknown** checker revision", md)
+        self.assertNotIn("checker/record written from", md)
 
 
 class GradeStore(_GradedRun):

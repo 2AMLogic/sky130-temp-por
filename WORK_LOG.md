@@ -10,8 +10,67 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-22
+
+- **PR #667**: sim(brownout-top): record the reltol2e-4-klu tightened companion re-run (108 fleet jobs, 945 points)
+- **PR #755**: feat: re-measure POR rising-threshold yield at N=1000 with a control
+- **Issue #153** (closed): brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
+- **Issue #749** (closed): Measure per-corner POR rising-threshold yield with sufficient draws and a seeded negative control
+
+### 2026-12-21
+
+- **PR #754**: feat(pex): add RESETn release-stability rows to the block ramp harness
+- **PR #751**: refactor(sim): centralize the frozen request digest in the re-assertion diagnosis runner
+- **Issue #748** (closed): Detect RESETn re-assertion after the first crossing in block PEX ramp measurements
+- **Issue #747** (closed): Centralize the frozen request digest in the supply-ramp re-assertion runner
+- **PR #750**: docs: refresh the roadmap to 2026-12-21
+- **PR #745**: test(sim): pin the supply-ramp re-qualification evidence chain
+- **Issue #688** (closed): temp-core-startup-solver: record the accepted EN-delayed trtol7 evidence gap in both chains
+- **Issue #677** (closed): Re-qualify supply-ramp campaigns under open_pdks f6eeac7
+- **PR #743**: feat(sim): grade the two oversized-waveform re-assertion diagnosis cases and reuse the eleven published grades
+- **PR #722**: feat(sim): diagnose the supply-ramp release-delay excursion across PDK pins and ngspice majors
+- **PR #744**: docs(sim): append the ruling's disposition to both solver chains
+- **Issue #724** (closed): Grade the two ungraded re-assertion diagnosis cases (waveform_too_large) from PR #723
+- **Issue #710** (closed): supply-ramp r500000 fs/-40C/3.30V release-delay ratio x1.2555 exceeds the 1.25 band after re-qualification (PR #705)
+- **Issue #89** (closed): Guard decision: keep blocking gh api body=@path literal misuse
+- **PR #740**: feat(sim): name ungraded diagnosis cases in absent_coverage
+- **PR #723**: feat(sim): complete the fleet-refused supply-ramp replays and resolve the re-assertion diagnosis under open_pdks f6eeac7
+- **PR #738**: refactor(sim): submit the deck the diagnosis runner already checked
+- **Issue #739** (closed): Disclose ungraded diagnosis cases in a record's own absent_coverage section
+- **Issue #741** (closed): restore crashes on an unreadable report.json instead of skipping the job
+- **Issue #706** (closed): Complete the fleet-refused supply-ramp re-qualification submits (r500, r50000, re-assertion diagnosis)
+- **Issue #303** (closed): Gate items 1 and 9 with klt's own local_only attestation check instead of the repo's re-hasher
+- **Issue #521** (closed): Measure the 45-corner PEX ramp grid with per-rail RESETn thresholds and compare group-A recovery
+- **Issue #736** (closed): Submit the deck already verified by the supply-ramp diagnosis runner
+
 ### 2026-12-20
 
+- **PR #711**: feat(sim): recover iq E12 evidence from kept fleet rawfiles and jobs
+- **PR #735**: refactor(sim): one locked collect sequence for both glitch runners
+- **PR #731**: refactor(sim): resolve each glitch solver archive once per launch
+- **PR #730**: refactor(sim): reuse the matched deck when adopting brownout jobs
+- **PR #732**: refactor(sim): assemble frozen decks once per case; re-attest item 9
+- **PR #726**: refactor(sim): share the archived-request diff between glitch runners
+- **PR #716**: feat(sim): target one solver corner on the fleet and record the retry
+- **PR #719**: test: consolidate duplicated sim/bin test helpers into klt_fixture
+- **PR #720**: fix(sim): interpolate record id in diagnosis provenance header
+- **PR #703**: feat(sim): re-qualify comparator threshold records under the pinned PDK via archived-deck replay
+- **PR #705**: feat(sim): re-qualify supply-ramp campaigns under open_pdks f6eeac7
+- **PR #715**: docs(sim): dispose the glitch-top verdict moves with a live solver sweep
+- **PR #713**: sim(temp-core-startup-solver): close both re-qualification evidence gaps
+- **PR #714**: refactor: remove single-report grading adapter from corner-run
+- **PR #708**: refactor(sim): share stored-trace agreement check between recorders
+- **Issue #734** (closed): Share the lock-protected glitch collection policy between runners
+- **Issue #728** (closed): Reuse the validated glitch solver archive across launch units
+- **Issue #729** (closed): Reuse the matched request deck when adopting brownout fleet jobs
+- **Issue #727** (closed): Reuse frozen deck assembly when recording supply-ramp re-assertion diagnoses
+- **Issue #725** (closed): Share the archived-request comparison between glitch runners
+- **Issue #717** (closed): Consolidate duplicated test helpers (load, make_pdk, fake_netlist) in sim/bin suites
+- **Issue #718** (closed): Fix literal record ID in historical supply-ramp diagnosis provenance header
+- **Issue #678** (closed): Re-qualify comparator threshold campaigns under open_pdks f6eeac7
+- **Issue #698** (closed): glitch-top: verdict sets move between PASS and NONPHYSICAL in the f6eeac7 like-for-like successors; one PASS point FAILs with reassert_after_recovery
+- **Issue #712** (closed): Remove the test-only single-report adapter from corner-run
+- **Issue #707** (closed): Share the supply-ramp stored-trace agreement check
 - **PR #701**: docs: disposition DC-sweep landings in accuracy-MC successor records
 - **PR #702**: fix(sim): give a one-draw compare corner no worst-case temperature
 - **PR #699**: test(sim): re-qualify glitch-top records under open_pdks f6eeac7

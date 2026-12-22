@@ -73,7 +73,7 @@
         "role": "testbench",
         "path": "sim/brownout-top/run_brownout_campaign.py",
         "passed": true,
-        "content_hash": "sha256:6bc99cd663672e34b92c8470b1356e182478baa04ed612ec0d5df9549b693f20"
+        "content_hash": "sha256:7a43108cfd19f4e55928b703648e2be53a416b4e49fb02290d1d2fc719b317ab"
       },
       {
         "check": "present",
@@ -199,7 +199,7 @@
         "role": "testbench",
         "path": "sim/por-comparator-thresholds/run_thresholds_campaign.py",
         "passed": true,
-        "content_hash": "sha256:175d9326faee15918cacb11ed3ce5f9884515a70a523144f4f4f3704d20d0816"
+        "content_hash": "sha256:e859d18be2210f10275468db414326291a46ec4846884b82d8b577af02181277"
       },
       {
         "check": "present",
@@ -241,7 +241,7 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:baafad0ae80ff22c76c81c2c304928ea8041bee9eb6c83510b37267945ce3290"
+        "content_hash": "sha256:bab8fd897906c996b6619992f4b147d5651a94bcf0e45393dc88956ce4f863f2"
       },
       {
         "check": "present",
@@ -255,7 +255,7 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
         "passed": true,
-        "content_hash": "sha256:8921049ef31bd84057ad97a28c1ebb31bf9cbebaf4bfede292c104ade8e8a766"
+        "content_hash": "sha256:6bebb79108e979d98b0952aaf16091117824dbdb4c8c50710331457ba36e37e8"
       },
       {
         "check": "present",

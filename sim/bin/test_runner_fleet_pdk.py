@@ -64,6 +64,7 @@ import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
 import run_pad_load as rpl  # noqa: E402
 import run_reassert_diagnosis as rd  # noqa: E402
+import run_release_delay_diagnosis as rrd  # noqa: E402
 import run_ramp_campaign as rr  # noqa: E402
 import run_solver_sweep as rss  # noqa: E402
 import run_thresholds_campaign as rtc  # noqa: E402
@@ -230,6 +231,20 @@ def _reassert_diagnosis(run_dir: Path, pin: dict, **kw) -> dict:
     return sim_common.fleet_pdk_fields([rec.get("runner_pdk")], pin)
 
 
+def _release_delay_diagnosis(run_dir: Path, pin: dict, **kw) -> dict:
+    """Driven at the recorder's seam: `load_case()` stamps a fleet case's `runner_pdk` (None for a
+    local case, which is no fleet job), and `cmd_record` feeds those into `fleet_pdk_fields`."""
+    man = sim_common.load_manifest(rrd.MANIFEST)
+    case = next(c for c in rrd.build_matrix(man) if rrd.case_backend(man, c) == "batch")
+    d = run_dir / case["id"]
+    rep = stub_report([one_corner()], **kw)
+    rep["environment"]["backend"] = {"resolved": "batch"}
+    d.mkdir(parents=True)
+    (d / "report.json").write_text(json.dumps(rep))
+    rec = rrd.load_case(case, run_dir, man, run_dir / "corners", False)
+    return sim_common.fleet_pdk_fields([rec.get("runner_pdk")], pin)
+
+
 FLEET_KEYS = ("fleet_pdk", "fleet_pdk_jobs", "fleet_pdk_reporting", "fleet_matches_pin")
 
 RUNNERS = {
@@ -238,6 +253,7 @@ RUNNERS = {
     "glitch-top/run_glitch_solver.py": _glitch_solver,
     "supply-ramp-top/run_ramp_campaign.py": _ramp,
     "supply-ramp-top/run_reassert_diagnosis.py": _reassert_diagnosis,
+    "supply-ramp-top/run_release_delay_diagnosis.py": _release_delay_diagnosis,
     "iq-top/run_iq_campaign.py": _iq_campaign,
     "iq-top/run_iq_sensitivity.py": _iq_sensitivity,
     "temp-core-startup-solver/run_solver_sweep.py": _solver,
