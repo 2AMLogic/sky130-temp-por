@@ -566,11 +566,14 @@ class InterruptedControlLessRun(unittest.TestCase):
                 self.assertIn("no run.json", self.refused(td, "legacy", **({"axis": ax} if ax else {})))
                 self.assertEqual(on_disk(), before)
 
-    def test_a_retry_naming_the_mc_axis_is_refused_whatever_an_unbound_run_holds(self):
-        with tempfile.TemporaryDirectory() as td:
-            # netlisted, then interrupted before the first submit: no mc request directory to recognize the run by
-            (Path(td) / "legacy" / "tb" / "tb_por_comparator_thresholds_realbias").mkdir(parents=True)
-            self.assertIn("no run.json", self.refused(td, "legacy", axis="mc"))
+    def test_a_run_holding_only_netlisting_scratch_is_refused(self):
+        """Netlisted (or interrupted inside `klt netlist`) before the plan was bound: no request directory says which
+        axis it was, so the CLI's default axis must not stand in for it."""
+        for ax in (None, "mc"):
+            for scratch in ("tb", "retry/tb"):
+                with self.subTest(axis=ax, scratch=scratch), tempfile.TemporaryDirectory() as td:
+                    (Path(td) / "legacy" / scratch / "tb_por_comparator_thresholds_realbias").mkdir(parents=True)
+                    self.assertIn("no run.json", self.refused(td, "legacy", **({"axis": ax} if ax else {})))
 
 
 class FailedRelease(unittest.TestCase):

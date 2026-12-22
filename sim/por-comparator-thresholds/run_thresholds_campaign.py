@@ -273,6 +273,12 @@ def mc_dir(run_dir: Path, variant_name: str, proc: str, temp: float, population:
     return run_dir / variant_name / f"{prefix}_{proc}_{cr.fmt_temp(temp)}c"
 
 
+def holds_requests(run_dir: Path, man: dict) -> bool:
+    """The run directory holds at least one request directory of any axis (`<variant>/<request>`); the netlisting
+    scratch beside them (`tb/`, `retry/tb/`) is not one."""
+    return any(any((run_dir / v).glob("*")) for v in man["variants"])
+
+
 def holds_mc_work(run_dir: Path) -> bool:
     """The run directory holds at least one mc request directory (`mc_dir`, either population), submitted or not."""
     return any(p.name.startswith(("mc_", "mc-control_")) for p in run_dir.glob("*/*"))
@@ -1184,13 +1190,14 @@ def cmd_run(args) -> int:
         # select the same unusable work and submit a queued rate twice, and a predecessor read before the lock can be
         # stale by the time the work is selected (run.json may appear in between)
         with sim_common.run_lock(run_dir):
-            if args.retry_failed and not (run_dir / "run.json").is_file() and not any(run_dir.glob("*/*")):
-                # A retry that finds its run directory empty has no original run to retry.  This is also the window in
+            if args.retry_failed and not (run_dir / "run.json").is_file() and not holds_requests(run_dir, man):
+                # A retry that finds no request in its run directory has no original run to retry: netlisting scratch
+                # alone does not say what was planned, not even the axis (issue #756).  This is also the window in
                 # which an initial command (a replay included) has created the directory but not yet taken the lock or
                 # written run.json: selecting work now would submit live decks under a run ID the original is about to
                 # bind to archived ones.  Refuse before anything is submitted.
                 raise SystemExit(f"--retry-failed: run {run_id} has no run.json and no submitted work, so there is nothing to "
-                                 "retry (or its original command has not bound it yet); start the run without --retry-failed")
+                                 "retry (or its original command has not bound it yet); start a fresh run without --retry-failed")
             old, replay = replay_of_run(args, man)  # (None, None) unless --replay-record, or a retry of one
             return _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now)
     except sim_common.SubmitInFlight as exc:
