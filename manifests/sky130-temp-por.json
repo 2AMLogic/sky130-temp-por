@@ -57,6 +57,14 @@
       {
         "file": "sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json",
         "rows": ["operating-temperature", "supply"]
+      },
+      {
+        "file": "sim/dr003-rows-temp-core-startup-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
+      },
+      {
+        "file": "sim/dr003-rows-temp-core-startup-en-delayed-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
       }
     ],
     "6": [
@@ -67,7 +75,7 @@
     ],
     "9": {
       "file": "manifests/attestations/item-9.json",
-      "content_hash": "sha256:66aae4aa27d629cc8de2d1af7ebfdd3f1aba80a0e08bc639985b7eecd275b03f"
+      "content_hash": "sha256:4d3a11f1f15a9958762acc59b16e514f1e227a624841cf3194e1fa1d91e2cef1"
     },
     "10": {
       "file": "manifests/attestations/item-10.json",
