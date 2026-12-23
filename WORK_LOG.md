@@ -12,6 +12,19 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-23
 
+- **PR #784**: docs(sim): dispose the brown-out PASS to FAIL point with fleet runs
+- **PR #782**: docs: record old-pin item 5 envelope citations as an exception
+- **PR #781**: docs(sim): repair record link and add three experiment-table rows
+- **PR #777**: feat: draw the 5 V hvi marker across the layout and recompose the top
+- **PR #775**: fix(sim): keep klt stderr as written when a submit is interrupted
+- **PR #776**: docs(characterization): cite current-pin records and label old-pin history
+- **Issue #779** (closed): brownout-top: disposition the one PASS to FAIL point in the f6eeac7 re-qualification (fs/-40C/2.97V, 100 kV/s recovery)
+- **Issue #780** (closed): signoff: nine cited item 5 envelopes are on the old PDK pin; decide how to cite store-only successors
+- **Issue #778** (closed): docs(sim): fix broken record path and add missing experiment-table rows
+- **Issue #467** (closed): Re-render the 5 V layout cells with their hvi marker at the current klt pin, then recompose bias_core and temp_por_top
+- **Issue #189** (closed): Re-qualify cited sky130 evidence under open_pdks f6eeac7 (split from #188)
+- **Issue #773** (closed): sim: keep klt's stderr as it is written, so an interrupted submit still names its fleet job
+- **Issue #683** (closed): Reconcile characterization and signoff citations after PDK re-qualification
 - **PR #772**: feat(sim): complete the brown-out re-qualification on the new PDK pin
 - **PR #769**: refactor: stage IQ klt reports and refusals through one function
 - **PR #691**: feat(sim): re-qualify brownout record on frozen decks, point by point
