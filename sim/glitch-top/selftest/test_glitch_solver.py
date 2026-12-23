@@ -581,6 +581,19 @@ class Collect(unittest.TestCase):
                 self.assertIn("does not exist", str(cm.exception))
             attach.assert_not_called()
 
+    def test_collect_attaches_again_to_a_unit_whose_attach_timed_out_polling(self):
+        """The solver collects through the shared sequence: a poll-timed-out report (``running`` or ``interrupted``) is attached to again, and the unit stays pending."""
+        for state in ("running", "interrupted"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as td:
+                rep = {"environment": {"remote": {"job_id": "klt-sim-1", "state": state}}, "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]}
+                build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "klt-sim-1"}), "report.json": json.dumps(rep)}})
+                self.assertTrue(rs.pending(run_dir, {"dir": "u/v"}))
+                out = io.StringIO()
+                with mock.patch.object(rs.sim_common, "attach_submitted", return_value={"job_id": "klt-sim-1", "exit": 0, "status": "pass"}) as att:
+                    self.assertEqual(self._collect(build, out, reattach=False), 0)
+                att.assert_called_once_with(run_dir / "u" / "v", "klt-sim-1")
+                self.assertNotIn("already collected", out.getvalue())
+
     def test_the_shared_sequence_receives_the_unit_directory_its_lock_name_the_reattach_flag_and_the_solver_s_wording(self):
         with tempfile.TemporaryDirectory() as td:
             build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "klt-sim-1"})}})

@@ -301,7 +301,7 @@ def prepared_units(plan: dict, archives: dict, capacity_wait_s: float, timeout_s
 def pending(run_dir: Path, u: dict) -> bool:
     """A unit launched with `--submit-only` whose receipt names a job and that holds no usable report yet."""
     d = run_dir / u["dir"]
-    if sim_common.report_usable(d / "report.json") or not (d / "job.json").is_file():
+    if (sim_common.report_usable(d / "report.json") and not sim_common.report_poll_timeout(d / "report.json")) or not (d / "job.json").is_file():
         return False
     rc = sim_common.launch_receipt(d)
     return bool(rc and rc["job_id"])
@@ -1002,7 +1002,7 @@ def cmd_record(args) -> int:
         _, matrix = moved_points(old, new)
         comparison = build_comparison(moved, old, new, results)
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, points, units)
-        pdk_d.update(sim_common.fleet_pdk_fields((q.get("runner_pdk") for q in units), pin))
+        pdk_d.update(sim_common.fleet_pdk_fields((sim_common.answered_runner_pdk(q) for q in units), pin))
         record = {
             "record_id": record_id, "kind": "solver-disposition", "class": cls, "issue": ISSUE,
             "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(), "supersedes": args.supersedes,

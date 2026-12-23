@@ -122,6 +122,20 @@ launched them; `collect --run-id <id>` then attaches to each launched job (`klt 
 launches again only the requests that hold no report and no uncollected launch receipt: a
 request launched but not collected yet is kept for `collect`, never launched twice.
 
+A blocking run keeps no launch receipt. When its report is only a `batch_poll_timeout` (klt's
+poll budget ran out), `run --retry-failed` first attaches to the job id that report names,
+submitting nothing. The report is replaced only by that job's terminal answer; until then it
+stays, so the next retry attaches again. That includes an answer that could not be written
+(a full disk): the command fails and the report still names the job.
+
+`report.json` is always klt's JSON document alone, from the first submit, an attach, or
+`collect`: its readers parse it strictly, and a report they cannot parse reads as "no
+report", which a retry answers by submitting the job again. A notice klt prints on stdout
+ahead of the document is logged and kept beside the report as `klt.stdout-notice`, and is
+archived with it (`attemptN/`). A blocking report that an earlier revision wrote with the
+notice inside it is republished the same way by `run --retry-failed` before it selects
+anything; a `--submit-only` request in that state is attached to again by `collect`.
+
 ### Like-for-like re-run of a superseded record
 
 ```bash

@@ -649,5 +649,21 @@ class SourceGuardTest(unittest.TestCase):
             self.assertIsNone(self.VERDICT_ASSIGNMENT.search(r), r)
 
 
+class AnsweredRunnerPdk(unittest.TestCase):
+    """Review of cbe471e5: a polled-out or pending job is no runner response; a job that ran and omitted its stamp is."""
+
+    PIN = {"open_pdks_commit": "abc"}
+
+    def test_a_pending_job_is_outside_the_denominator_and_an_unstamped_answer_is_inside(self):
+        pending = {"job_id": "j1", "runner_pdk": {}, "client_pdk_report": {}}  # the shared walk's poll-timeout row: no netlist_matches_report
+        unstamped = {"job_id": "j2", "runner_pdk": {}, "netlist_matches_report": True}
+        self.assertIsNone(sim_common.answered_runner_pdk(pending))
+        self.assertEqual(sim_common.answered_runner_pdk(unstamped), {})
+        f = sim_common.fleet_pdk_fields([sim_common.answered_runner_pdk(r) for r in (pending,)], self.PIN)
+        self.assertEqual((f["fleet_pdk_jobs"], f["fleet_pdk_reporting"]), (0, 0))
+        f = sim_common.fleet_pdk_fields([sim_common.answered_runner_pdk(r) for r in (pending, unstamped)], self.PIN)
+        self.assertEqual((f["fleet_pdk_jobs"], f["fleet_pdk_reporting"]), (1, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

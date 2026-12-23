@@ -1117,6 +1117,19 @@ def needs_retry(report: Path) -> bool:
     return not sim_common.report_usable(report) or sim_common.report_interrupted(report)
 
 
+def retry_work(units: list, dir_of) -> list:
+    """The ``units`` a ``--retry-failed`` submits again.  A request whose blocking submit ran out of poll budget is attached to first
+    (``sim_common.reattach_polled``, nothing submitted); it is submitted again only if that job's answer is a reclaim."""
+    out = []
+    for u in units:
+        d = dir_of(u)
+        if d.is_dir():
+            sim_common.reattach_polled(d)
+        if needs_retry(d / "report.json"):
+            out.append(u)
+    return out
+
+
 def stamp_submit_git(d: Path, git_info: dict) -> None:
     """Record the commit a request was just submitted at, in the request's own directory, the moment its submit returns.
 
@@ -1302,7 +1315,7 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
         by_tag = {u["tag"]: u for u in replay}
         work = [(variants[0], u["rate_v_per_s"]) for u in replay]
         if args.retry_failed:
-            work = [(v, r) for v, r in work if needs_retry(run_dir / v / rate_tag(r) / "report.json")]
+            work = retry_work(work, lambda vr: run_dir / vr[0] / rate_tag(vr[1]))
     elif axis == "mc":
         if args.variant:
             raise SystemExit("--axis mc runs only the monte_carlo.variant (real-bias-core); drop --variant")
@@ -1326,15 +1339,13 @@ def _run_locked(args, man, pdk, git_info, old, replay, run_id, run_dir, now) -> 
         if mc_c:
             cwork = list(mc_units(man, mc_c))
         if args.retry_failed:
-            work = [(p, t, o) for p, t, o in work
-                    if needs_retry(mc_dir(run_dir, variants[0], p, t) / "report.json")]
-            cwork = [(p, t, o) for p, t, o in cwork
-                     if needs_retry(mc_dir(run_dir, variants[0], p, t, "control") / "report.json")]
+            work = retry_work(work, lambda u: mc_dir(run_dir, variants[0], u[0], u[1]))
+            cwork = retry_work(cwork, lambda u: mc_dir(run_dir, variants[0], u[0], u[1], "control"))
     else:
         variants = args.variant or [v for v in man["variants"] if not v.endswith(("-postlayout", "-biaspex"))]  # post-layout variants only on explicit --variant
         work = [(v, r) for v in variants for r, _ in all_rates(man)]
         if args.retry_failed:
-            work = [(v, r) for v, r in work if needs_retry(run_dir / v / rate_tag(r) / "report.json")]
+            work = retry_work(work, lambda vr: run_dir / vr[0] / rate_tag(vr[1]))
     heads = ({} if replay else
              {v: tb_netlist_head(man["variants"][v], run_dir / ("retry" if args.retry_failed else "."), pdk) for v in variants})
     meta = {

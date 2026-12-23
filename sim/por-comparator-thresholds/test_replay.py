@@ -1427,6 +1427,103 @@ class JudgeReview703Round5Test(unittest.TestCase):
 # --------------------------------------------------------------------------
 
 
+class PolledOutRetryTest(unittest.TestCase):
+    """A blocking submit that ran out of poll budget is recovered by attaching to its job, not by submitting again."""
+
+    def test_retry_attaches_first_and_submits_only_what_the_fleet_reclaimed(self):
+        polled = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}},
+                             "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]})
+        answers = {"done": {"corners": [{"status": "pass"}]}, "reclaimed": {"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}}
+        for name, resubmitted in (("done", []), ("reclaimed", ["u"])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as td:
+                d = Path(td)
+                (d / "report.json").write_text(polled)
+                with mock.patch.object(m.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=json.dumps(answers[name]), stderr="")) as klt:
+                    self.assertEqual(m.retry_work(["u"], lambda _: d), resubmitted)
+                self.assertEqual(klt.call_count, 1)
+                self.assertIn("--attach", klt.call_args.args[0])
+                self.assertEqual(json.loads((d / "report.json").read_text()), answers[name])
+
+    POLLED = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}}, "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]})
+    ANSWER = json.dumps({"environment": {"remote": {"job_id": "klt-sim-1", "state": "done"}}, "corners": [{"status": "pass"}]})
+
+    def test_an_answer_that_could_not_be_published_is_attached_to_again_and_never_selected_for_submission(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "report.json").write_text(self.POLLED)
+            replace = m.sim_common.os.replace
+
+            def full_disk(src, dst):  # only the swap of the active report fails
+                if Path(dst) == d / "report.json":
+                    raise OSError(28, "No space left on device")
+                return replace(src, dst)
+
+            with mock.patch.object(m.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=self.ANSWER, stderr="")) as klt:
+                with mock.patch.object(m.sim_common.os, "replace", side_effect=full_disk), self.assertRaises(OSError):
+                    m.retry_work(["u"], lambda _: d)
+                self.assertEqual((d / "report.json").read_text(), self.POLLED)  # the job id is still where a retry looks for it
+                self.assertFalse(m.needs_retry(d / "report.json"))
+                self.assertEqual(m.retry_work(["u"], lambda _: d), [])  # the fault has cleared
+            self.assertEqual(klt.call_count, 2)
+            self.assertEqual((d / "report.json").read_text(), self.ANSWER)
+            self.assertEqual((d / "attempt1" / "report.json").read_text(), self.POLLED)
+
+    def test_a_client_notice_ahead_of_the_answer_does_not_select_the_answered_unit_for_submission(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "report.json").write_text(self.POLLED)
+            with mock.patch.object(m.sim_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="notice: attached\n" + self.ANSWER, stderr="")) as klt:
+                self.assertEqual(m.retry_work(["u"], lambda _: d), [])
+            self.assertEqual(klt.call_count, 1)
+            self.assertEqual((d / "report.json").read_text(), self.ANSWER)  # the document alone: needs_retry parses strictly
+
+    def _mock_fleet(self, submit_reply: str):
+        """klt itself faked, everything else real: a submit answers ``submit_reply``, an attach ``ANSWER``.  Returns (the patch, the klt commands)."""
+        cmds = []
+
+        def klt(cmd, **kw):
+            cmds.append(cmd)
+            return mock.Mock(returncode=0, stdout=self.ANSWER if "--attach" in cmd else submit_reply, stderr="")
+        return mock.patch.object(m.sim_common.subprocess, "run", side_effect=klt), cmds
+
+    def test_a_polled_out_first_submit_is_attached_to_and_never_selected_with_or_without_a_client_notice(self):
+        """The first submit through ``retry_work``: one submission and one attach, whatever klt printed ahead of the poll-timeout report."""
+        rate = 50.0
+        unit = {"tag": m.rate_tag(rate), "deck_text": "* deck\n", "deck_sha256": "0" * 64, "request_dict": {"netlist": "netlist.spice", "batch": {}}}
+        for notice in ("", "notice: submitted\n"):
+            with self.subTest(notice=notice), tempfile.TemporaryDirectory() as td:
+                run_dir = Path(td)
+                d = run_dir / "v" / m.rate_tag(rate)
+                fleet, cmds = self._mock_fleet(notice + self.POLLED)
+                with fleet, mock.patch.object(m.sim_common, "say"):
+                    res = m.submit_replay("v", rate, unit, "pred", run_dir, 600)
+                    self.assertEqual(res["job_id"], "klt-sim-1")
+                    self.assertEqual((d / "report.json").read_text(), self.POLLED)  # the document alone
+                    self.assertEqual(m.retry_work([("v", rate)], lambda vr: run_dir / vr[0] / m.rate_tag(vr[1])), [])
+                    self.assertEqual(m.retry_work([("v", rate)], lambda vr: run_dir / vr[0] / m.rate_tag(vr[1])), [])  # answered: nothing more to do
+                submits, attaches = [c for c in cmds if "--attach" not in c], [c[c.index("--attach") + 1] for c in cmds if "--attach" in c]
+                self.assertEqual((len(submits), attaches), (1, ["klt-sim-1"]))
+                self.assertEqual(((d / "report.json").read_text(), (d / "attempt1" / "report.json").read_text()), (self.ANSWER, self.POLLED))
+                kept = d / "attempt1" / m.sim_common.STDOUT_NOTICE_NAME  # the notice stays a diagnostic of the report it preceded
+                self.assertEqual(kept.read_text() if kept.exists() else "", notice)
+
+    def test_a_report_already_written_with_a_client_notice_is_recovered_and_not_selected_for_submission(self):
+        """``report.json`` as the submit used to write it (klt's whole stdout): ``retry_work`` recovers the job it names."""
+        for name, report, attaches in (("polled out", self.POLLED, ["klt-sim-1"]), ("answered", self.ANSWER, [])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as td:
+                d = Path(td)
+                (d / "report.json").write_text("notice: submitted\n" + report)
+                self.assertTrue(m.needs_retry(d / "report.json"))  # what the strict reader alone decides: submit it again
+                fleet, cmds = self._mock_fleet(self.POLLED)
+                with fleet, mock.patch.object(m.sim_common, "say"):
+                    self.assertEqual(m.retry_work(["u"], lambda _: d), [])
+                self.assertEqual([c[c.index("--attach") + 1] for c in cmds if "--attach" in c], attaches)
+                self.assertEqual([c for c in cmds if "--attach" not in c], [])
+                self.assertEqual((d / "report.json").read_text(), self.ANSWER)
+                where = d / "attempt1" if attaches else d
+                self.assertEqual((where / m.sim_common.STDOUT_NOTICE_NAME).read_text(), "notice: submitted\n")
+
+
 class CliTest(unittest.TestCase):
     def parse(self, argv):
         captured = {}

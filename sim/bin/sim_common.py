@@ -140,6 +140,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
+import errno
 import fcntl
 import functools
 import gzip
@@ -751,6 +752,16 @@ def fleet_pin_verdict(commits, pin: dict) -> str:
     return "match" if all(c == pin["open_pdks_commit"] for c in named) else "mismatch"
 
 
+def answered_runner_pdk(row: dict):
+    """A request/job row's `runner_pdk` for `fleet_pdk_fields()`, or `None` while no runner has answered it.
+
+    The shared walk gives an accepted job that is still pending or polled out an empty `runner_pdk` (`{}`) so the key always exists; counted as
+    is, that empty object reads as a job that ran and omitted its stamp.  Only a row carrying the report-derived `netlist_matches_report`
+    key was answered by a runner; every other row is outstanding (or never reached the fleet) and is not in the denominator.
+    """
+    return row.get("runner_pdk") if "netlist_matches_report" in row else None
+
+
 def fleet_pdk_fields(pdks, pin: dict) -> dict:
     """The fleet half of a record's `pdk` block: what the runners reported, how many, and
     how that compares with the `sim/pdk.json` pin.
@@ -1057,6 +1068,31 @@ def report_usable(report_path: Path, *, require_corner_result: bool = False) -> 
     )
 
 
+def body_poll_timeout(rep) -> bool:
+    """A report body whose every corner carries klt's ``batch_poll_timeout``: the attach ran out of its own poll budget.  It records the
+    fleet job's last observed state (``environment.remote.state``, possibly ``running`` or ``interrupted`` inside klt's grace), not an
+    outcome: the fleet job is still outstanding and holds no result."""
+    corners = rep.get("corners") if isinstance(rep, dict) else None
+    return bool(corners) and isinstance(corners, list) and all(
+        isinstance(c, dict) and any(dg.get("code") == "batch_poll_timeout" for dg in c.get("diagnostics") or [] if isinstance(dg, dict)) for c in corners)
+
+
+def body_corners_interrupted(rep) -> bool:
+    """A report body whose every corner carries klt's ``batch_job_interrupted`` diagnostic: the fleet reclaimed the job and no corner ran.
+    klt writes one such entry per declared corner (``_unrun_corner_report``); they are not measurements and not a runner's answer."""
+    corners = rep.get("corners") if isinstance(rep, dict) else None
+    return bool(corners) and isinstance(corners, list) and all(
+        isinstance(c, dict) and any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics") or [] if isinstance(dg, dict)) for c in corners)
+
+
+def report_poll_timeout(rp: Path) -> bool:
+    """``body_poll_timeout`` of the report at ``rp`` (False when it is missing or unreadable)."""
+    try:
+        return body_poll_timeout(json.loads(rp.read_text()))
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
 def report_interrupted(rp: Path) -> bool:
     """A report that says the fleet reclaimed the job and no corner was observed: ``environment.remote.state`` ``interrupted``,
     or every corner carrying klt's ``batch_job_interrupted`` diagnostic.  Such a report holds no result (the fleet's own
@@ -1068,6 +1104,8 @@ def report_interrupted(rp: Path) -> bool:
 
 def report_dict_interrupted(rep: dict) -> bool:
     """`report_interrupted`'s criteria applied to an already-parsed, usable klt report."""
+    if body_poll_timeout(rep):
+        return False  # an exhausted poll budget is not klt's word that the grace elapsed: the job is still outstanding
     if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
         return True
     corners = rep.get("corners") or []
@@ -1235,17 +1273,78 @@ def fleet_job_fields(report: dict) -> dict:
     return fields
 
 
-def _json_document(text: str):
-    """Parse a JSON document that may be preceded by non-JSON noise (klt prints a plain
-    line ahead of its error envelope).  None when nothing parses."""
+def _json_document_text(text: str) -> tuple[object, str] | None:
+    """``_json_document``'s parse together with the text that parsed: all of ``text``, or its tail from the first ``{`` when
+    non-JSON noise precedes the document.  None when nothing parses.  The second item is what a file read with a strict
+    ``json.loads`` (``report.json``) has to hold for the document to be found again."""
     for candidate in (text, text[text.index("{"):] if "{" in text else None):
         if candidate is None:
             continue
         try:
-            return json.loads(candidate)
+            return json.loads(candidate), candidate
         except json.JSONDecodeError:
             continue
     return None
+
+
+def _json_document(text: str):
+    """Parse a JSON document that may be preceded by non-JSON noise (klt prints a plain
+    line ahead of its error envelope).  None when nothing parses."""
+    found = _json_document_text(text)
+    return found[0] if found else None
+
+
+#: What klt printed on stdout AHEAD of the JSON document it answered with (a client notice), kept beside the report it preceded.
+#: ``report.json`` holds the document alone: its readers parse it strictly (``report_usable``, the graders), so a notice written
+#: into it makes an answered fleet job read as one with no report -- a retry submits it again, a grader skips it.
+STDOUT_NOTICE_NAME = "klt.stdout-notice"
+
+
+def _split_report(stdout: str) -> tuple[str, str]:
+    """klt's stdout as ``(the text to publish as report.json, the notice ahead of it)``.
+
+    The text is the JSON document alone when klt printed anything ahead of it (``_json_document_text``, the parse the tolerant readers
+    apply), so a strict reader of ``report.json`` finds what a tolerant one does; the notice is then what preceded the document, else
+    ``""``.  Stdout that holds no JSON document is returned whole: klt failed ahead of its report, and its output stays the diagnostic
+    it was."""
+    found = _json_document_text(stdout)
+    if found is None or found[1] == stdout:
+        return stdout, ""
+    return found[1], stdout[:len(stdout) - len(found[1])]
+
+
+def _note_stdout_notice(name: str, notice: str) -> None:
+    say(f"[note]   {name}: klt printed ahead of its report (kept in {STDOUT_NOTICE_NAME}, not part of report.json): {notice.strip()[:300]}")
+
+
+def _republish_noisy_report(d: Path) -> bool:
+    """Republish ``d/report.json`` as its JSON document alone when it was written with a client notice ahead of it; True when it was.
+
+    The submit and attach paths publish the document alone (``_split_report``).  A report written before they did still holds the
+    notice, and the strict readers take the job it names for one with no report, so a ``--retry-failed`` would submit that job again.
+    The notice is kept first (``STDOUT_NOTICE_NAME``) and the report is then replaced in one step: ``d/report.json`` is the report as
+    it was or the document, never absent or partial.  A write that fails raises with the report as it was, so the command stops
+    before it selects anything and the next retry recovers the report.  A report that is already a JSON document, or holds none, is
+    left alone.  The caller holds ``submit_lock(d)``."""
+    rp = d / "report.json"
+    if not rp.is_file():
+        return False
+    text, notice = _split_report(rp.read_text())
+    if not notice:
+        return False
+    staged = [(d / (STDOUT_NOTICE_NAME + ".tmp"), d / STDOUT_NOTICE_NAME, notice), (d / "report.json.tmp", rp, text)]
+    try:
+        for tmp, _, body in staged:
+            tmp.write_text(body)
+        for tmp, dst, _ in staged:
+            os.replace(tmp, dst)
+    except BaseException:
+        for tmp, _, _ in staged:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+        raise
+    _note_stdout_notice(d.name, notice)
+    return True
 
 
 #: Where an archived attempt keeps the fleet's own status of a job that never completed (Spot-reclaimed):
@@ -1406,6 +1505,25 @@ def walk_request(req: dict, run_dir: Path, repo_root: Path, declared: list[tuple
     if attempts:
         info["failed_earlier_attempts"] = attempts
     rep, why = load_request_report(d, run_dir, repo_root)
+    if rep is not None and body_corners_interrupted(rep) and not body_poll_timeout(rep):
+        # the fleet reclaimed the job and klt wrote an unrun entry per corner: no runner answered, so nothing is graded (an ERROR per corner would
+        # count a reclaimed job as covered, as a usable report and as a runner-PDK job).  The interruption and job id stay on the row, the
+        # corners stay NOT_COVERED, and the report file itself still makes the job retry-eligible (`report_interrupted`).
+        remote = (rep.get("environment") or {}).get("remote") or {}
+        rep, why = None, (f"fleet job {remote.get('job_id')} was reclaimed (batch_job_interrupted, last observed state {remote.get('state')}); "
+                          f"no corner ran, no result")
+        info["job_id"], info["state"] = remote.get("job_id"), remote.get("state")
+        info["runner_pdk"], info["client_pdk_report"] = {}, {}
+    elif rep is not None and body_poll_timeout(rep):
+        # the attach ran out of its poll budget: the fleet job has not answered, so its corners hold no result (an ERROR per corner here would
+        # count a still-running job as graded); they stay NOT_COVERED, with the polling reason and the job id, until a terminal report arrives
+        remote = (rep.get("environment") or {}).get("remote") or {}
+        rep, why = None, (f"fleet job {remote.get('job_id')} still outstanding: batch_poll_timeout polling "
+                          f"(last observed state {remote.get('state')}); no result yet")
+        # the accepted job stays identifiable: its id and last observed state ride the job row (so the points' `job_id` and the mapping's
+        # successor id carry it, and it is not a submit failure); the grades stay NOT_COVERED
+        info["job_id"], info["state"] = remote.get("job_id"), remote.get("state")
+        info["runner_pdk"], info["client_pdk_report"] = {}, {}  # no result, so no stamp yet (the keys a job that ran always carries)
     pts = []
     if rep is None:
         info["outcome"] = why
@@ -1488,9 +1606,10 @@ def _archive_attempt(d: Path, keep_receipt: bool = False) -> Path | None:
 
     `keep_receipt` leaves `job.json` in place: an attach re-reads the same job, so its launch receipt must stay
     reachable for a re-collect, `--reattach` and the `--retry-failed` pending guard.  Returns the attempt
-    directory, or None when there was nothing to archive.
+    directory, or None when there was nothing to archive.  A notice klt printed ahead of the report (`STDOUT_NOTICE_NAME`)
+    is that report's own and goes with it.
     """
-    names = [n for n in ("report.json", "klt.stderr", "job.json", SUBMISSION_NAME, ERROR_CODE_NAME)
+    names = [n for n in ("report.json", "klt.stderr", STDOUT_NOTICE_NAME, "job.json", SUBMISSION_NAME, ERROR_CODE_NAME)
              if (d / n).is_file() and not (keep_receipt and n == "job.json")]
     if not names:
         return None
@@ -1526,6 +1645,50 @@ def _unarchive_attempt(d: Path, ad: Path) -> None:
         pass
 
 
+def _swap_in_report(d: Path, report_text: str, stderr_text: str, notice: str = "") -> Path:
+    """Archive d's current outcome as ``attemptN/`` and publish ``report_text`` / ``stderr_text`` in its place; ``d/report.json`` is never absent.
+    ``notice`` (what klt printed ahead of ``report_text``) is published beside it as ``STDOUT_NOTICE_NAME``; the archived outcome's own goes with it.
+
+    ``_archive_attempt`` moves the report away before its replacement exists.  That suits a new submit, and not a report that is the only
+    record of the fleet job being answered (``reattach_polled``; ``d`` holds no ``job.json``): a publish that then failed (a full disk) or
+    was interrupted would leave no report, and the next ``--retry-failed`` would submit that job again.  So the new files are staged in
+    full first, the old outcome is COPIED into ``attemptN/``, and one ``os.replace`` swaps the report: at every instant ``d/report.json`` is
+    the old report or all of the new one.  A failure up to and including the swap removes the staged files and the copy, leaving ``d`` as
+    it was, and is re-raised; everything that needs disk space happens before the swap, and only after it do the old outcome's other
+    files leave ``d``.  A process killed just before the swap can leave its copy behind as an extra ``attemptN/``; the report in ``d`` is
+    untouched.  Returns the attempt directory.
+    """
+    names = [n for n in ("report.json", "klt.stderr", STDOUT_NOTICE_NAME, SUBMISSION_NAME, ERROR_CODE_NAME) if (d / n).is_file()]
+    texts = {"report.json": report_text, "klt.stderr": stderr_text, **({STDOUT_NOTICE_NAME: notice} if notice else {})}
+    staged = {n: d / (n + ".tmp") for n in texts}
+    ad, made = _next_attempt(d), False
+    try:
+        for n, tmp in staged.items():
+            tmp.write_text(texts[n])
+        ad.mkdir()
+        made = True
+        for n in names:
+            shutil.copy2(d / n, ad / n)
+        if (d / CURRENT_MARK).is_file():
+            shutil.copy2(d / CURRENT_MARK, ad / IMPORT_MARK)
+        os.replace(staged["report.json"], d / "report.json")
+    except BaseException:
+        for tmp in staged.values():
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+        if made:
+            shutil.rmtree(ad, ignore_errors=True)
+        raise
+    os.replace(staged["klt.stderr"], d / "klt.stderr")
+    if notice:
+        os.replace(staged[STDOUT_NOTICE_NAME], d / STDOUT_NOTICE_NAME)
+    else:
+        (d / STDOUT_NOTICE_NAME).unlink(missing_ok=True)  # the archived report's notice, not this one's: its copy is in attemptN/
+    for n in (SUBMISSION_NAME, ERROR_CODE_NAME, CURRENT_MARK):  # the archived outcome's own: its copies are in attemptN/
+        (d / n).unlink(missing_ok=True)
+    return ad
+
+
 def archive_interrupted(d: Path, status: dict) -> Path:
     """Archive the launch receipt of a Spot-interrupted job as the attempt it was, with the fleet's own status beside it.
 
@@ -1548,6 +1711,37 @@ def _klt_report_status(stdout: str) -> str:
     except json.JSONDecodeError:
         body = None
     return body.get("status", "?") if isinstance(body, dict) else "NO-JSON"
+
+
+# errno values that prove the client process never existed: the child could not exec the program (it reports the failure over the
+# exec-status pipe, with the program as `filename`) or the parent could not create the process / its pipes at all.
+_EXEC_FAILED = frozenset({errno.ENOENT, errno.EACCES, errno.ENOEXEC, errno.ENOTDIR, errno.ETXTBSY})
+_SPAWN_FAILED = frozenset({errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE})
+
+
+def _raised_after_start(exc: BaseException) -> bool:
+    """True when `exc` was raised by a client process that already existed: from `communicate`/`wait` (reading its output, reaping it)."""
+    tb = exc.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_name in ("communicate", "_communicate", "wait", "_wait") and "subprocess" in tb.tb_frame.f_code.co_filename.rsplit("/", 1)[-1]:
+            return True
+        tb = tb.tb_next
+    return False
+
+
+def _client_never_started(exc: OSError, program: str) -> bool:
+    """True only when `exc` establishes that the klt client was never executed, so nothing can have reached the fleet.
+
+    Everything else stays in flight: an I/O error on the parent's read of the exec-status pipe (`EIO`) arrives *after* a successful
+    exec, so the child may already have submitted its job.  Positive evidence is required: the child's own exec failure (an exec-type
+    errno naming `program`), or the parent failing to fork / open pipes (a spawn-type errno).  A traceback through
+    `communicate`/`wait` is also proof of a started child, whatever the errno.
+    """
+    if _raised_after_start(exc):
+        return False
+    if exc.errno in _EXEC_FAILED:
+        return exc.filename in (program, None)
+    return exc.errno in _SPAWN_FAILED
 
 
 SUBMIT_TIMEOUT_S = 4 * 3600
@@ -1602,7 +1796,8 @@ def _write_atomic(path: Path, text: str) -> None:
 
 def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
                     files: dict[str, str] | None = None, submit_only: bool = False,
-                    return_client_timeout: bool = False, on_locked=None) -> dict:
+                    return_client_timeout: bool = False, on_locked=None, *,
+                    before_launch=None, on_not_started=None, keep_answer_on_write_error: bool = False) -> dict:
     """Archive d's earlier attempt, write netlist.spice + request.json, run `klt sim --backend batch`.
 
     An earlier attempt's report.json/klt.stderr is archived to attemptN/, never
@@ -1629,7 +1824,23 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     Returns `{"exit", "status"}`: klt's own exit code, and the report's `status` --
     `?` when the object carries none, `NO-JSON` when stdout is not a JSON object
     (klt failed ahead of its report; the diagnostic is the saved `klt.stderr`).
-    A `--submit-only` run adds `"job_id"` (None when the launch was refused).
+    A blocking run's `report.json` is klt's JSON document alone: a client notice printed
+    ahead of it is kept beside it (`STDOUT_NOTICE_NAME`), so the strict readers of the
+    report -- the retry selection among them -- find the job it names.
+    A `--submit-only` run adds `"job_id"` (None when the launch was refused); a blocking run adds it when its report names the fleet job.
+
+    `before_launch`, when given, is called once everything is on disk and immediately before klt runs: a caller that must record
+    "the fleet may now hold a job" does so there, so a local failure while preparing (full disk, bad input) proves nothing reached
+    the fleet.  An exception from it stops the submit before klt is invoked.
+
+    `on_not_started`, when given, is called when the operating system could not start the klt client at all (`subprocess.run` raised
+    `OSError`: no process, so nothing reached the fleet), just before that error propagates: a caller that recorded "the fleet may now
+    hold a job" in `before_launch` withdraws it there.  A client that did start and then timed out or died raises no `OSError` and
+    leaves the attempt in flight -- the fleet may hold its job.
+
+    A receipt file (`klt.stderr`, `job.json`, `report.json`) that cannot be written raises its `OSError`, as it always has, so the
+    caller sees the failure.  With `keep_answer_on_write_error` the error is instead returned as `res["write_errors"]` together with
+    the fleet's answer, for a caller that records the attempt from that answer itself (the brownout ledger).
 
     `on_locked()`, when given, runs once the submit lock is held AND the request has been durably prepared (the previous
     attempt archived, `request.json` written), immediately before klt is invoked: a caller that records "this request was
@@ -1638,11 +1849,13 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     request that was not put in place.  A raising callback stops the submit before klt runs.
     """
     with submit_lock(d):
-        return _submit_prepared_locked(d, netlist, request, submit_msg, done_label, files, submit_only, return_client_timeout, on_locked)
+        return _submit_prepared_locked(d, netlist, request, submit_msg, done_label, files, submit_only, before_launch, on_not_started,
+                                       keep_answer_on_write_error, return_client_timeout, on_locked)
 
 
 def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_msg: str, done_label: str,
-                            files: dict[str, str] | None, submit_only: bool, return_client_timeout: bool, on_locked=None) -> dict:
+                            files: dict[str, str] | None, submit_only: bool, before_launch, on_not_started,
+                            keep_answer_on_write_error: bool, return_client_timeout: bool, on_locked=None) -> dict:
     # the files this preparation replaces, so a failure part-way leaves the previous attempt as it was: its report, receipt
     # AND the deck/request it ran, never a new deck beside the old job's request.  They are read BEFORE anything is
     # archived: an unreadable deck then fails with the previous attempt (receipt included) still in place.
@@ -1677,11 +1890,14 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
     if submit_only:
         cmd.append("--submit-only")
     say(f"[submit] {submit_msg}")
+    if before_launch is not None:
+        before_launch()
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBMIT_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
         # The client stopped waiting; nothing says whether a worker ran.  Keep whatever klt had printed, write no report
-        # (there is none), and record the timeout so the record never reads this request as "not submitted".
+        # (there is none), and record the timeout so the record never reads this request as "not submitted".  The client
+        # existed, so its job may be held: the attempt stays in flight (no `on_not_started`).
         err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         # Atomic replacement: a failed write here must leave the `submitting` receipt intact (unknown), never truncate it.
         _write_atomic(d / "klt.stderr", err)
@@ -1691,45 +1907,192 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
             raise
         res = {"exit": None, "status": "CLIENT-TIMEOUT"}
         return {**res, "job_id": None} if submit_only else res
+    except OSError as exc:
+        # Only a failure to create the process proves nothing reached the fleet.  An OSError raised while reading a started child's output
+        # (or waiting for it) comes from communicate()/wait(): the client existed, so its job may be held and the attempt stays in flight.
+        if on_not_started is not None and _client_never_started(exc, cmd[0]):
+            on_not_started()
+        raise
+    # klt has answered: whatever the fleet said must survive a local write that fails from here on (a full disk).  The answer, and the error
+    # envelopes it carried (``error_envelopes``), are returned in ``res`` so the caller records the attempt from them even when a receipt
+    # file could not be written; a confirmed pre-launch refusal is then not read later as an answer that never arrived.
+    write_errors = []
+    def keep(name: str, text: str) -> None:
+        try:
+            _write_atomic(d / name, text)
+        except OSError as exc:
+            if not keep_answer_on_write_error:
+                raise
+            write_errors.append(f"{name}: {exc}")
     # Publish the result BEFORE the receipt says it was returned: an interruption between the two leaves `submitting`
     # (unresolved: a worker may have run), never a `returned` receipt with no result behind it.
-    _write_atomic(d / "klt.stderr", p.stderr)
+    keep("klt.stderr", p.stderr)
+    # A blocking run's report is published as its JSON document alone, the notice klt printed ahead of it beside it: the report is the only
+    # record of the accepted job (no ``job.json``), and the retry path reads it strictly -- a notice left inside it would send that job to
+    # the fleet a second time.  A ``--submit-only`` receipt is kept as klt printed it: every reader of ``job.json`` parses tolerantly.
+    text, notice = (p.stdout, "") if submit_only else _split_report(p.stdout)
+    keep("job.json" if submit_only else "report.json", text)
+    if notice:
+        keep(STDOUT_NOTICE_NAME, notice)
+        _note_stdout_notice(d.name, notice)
+    body = _json_document(p.stdout)
+    errs = [doc["error"] for doc in (body, _json_document(p.stderr)) if isinstance(doc, dict) and doc.get("error")]
+    res = {"exit": p.returncode, "status": _klt_report_status(text)}
+    if errs:
+        res["error_envelopes"] = errs
     if submit_only:
-        _write_atomic(d / "job.json", p.stdout)
-        try:
-            body = json.loads(p.stdout)
-        except json.JSONDecodeError:
-            body = None
-        res = {"exit": p.returncode, "status": _klt_report_status(p.stdout), "job_id": body.get("job_id") if isinstance(body, dict) else None}
-    else:
-        _write_atomic(d / "report.json", p.stdout)
-        res = {"exit": p.returncode, "status": _klt_report_status(p.stdout)}
-    _write_atomic(d / SUBMISSION_NAME, json.dumps({"outcome": "returned", "exit": p.returncode}, indent=2) + "\n")
+        # the same tolerant parse ``launch_receipt`` applies when it reads ``job.json`` back: a client notice ahead of the JSON receipt
+        # must not make the submit forget the id of a job the fleet accepted
+        parsed = _json_document(p.stdout)
+        res["job_id"] = parsed.get("job_id") if isinstance(parsed, dict) else None
+    elif isinstance(body, dict):
+        # a blocking run that the fleet accepted names its job in the report (``environment.remote.job_id``): carried in ``res`` so the
+        # caller records it even when ``report.json`` could not be written
+        jid = ((body.get("environment") or {}).get("remote") or {}).get("job_id")
+        if jid:
+            res["job_id"] = jid
+    if not write_errors:  # a result that could not be published stays `submitting` (unresolved), never `returned`
+        keep(SUBMISSION_NAME, json.dumps({"outcome": "returned", "exit": p.returncode}, indent=2) + "\n")
+    if write_errors:
+        res["write_errors"] = write_errors
     say(f"[done]   {done_label}: exit {p.returncode}, report status {res['status']}")
     return res
 
 
-def attach_submitted(d: Path, job_id: str, *, locked: bool = False) -> dict:
+def holds_receipt_of(d: Path, job_id: str) -> bool:
+    """Whether ``d/job.json`` is still the launch receipt of fleet job ``job_id``: the job directory still belongs to the attempt that job answers.
+    A later submit archives the receipt as it starts (``submit_prepared``), so a directory that no longer holds it has moved on to that submit."""
+    try:
+        receipt = launch_receipt(d)  # the parser that chose this job_id (tolerates a leading client notice), not a stricter one
+    except OSError:
+        return False
+    return receipt is not None and receipt["job_id"] == job_id
+
+
+def _late_report_dir(d: Path, job_id: str) -> Path:
+    """Where the report of ``job_id`` goes once a later submit has taken ``d``: the archived attempt that holds that job's receipt (when it has no
+    report yet), else a fresh ``attemptN/``.  Never ``d`` itself, never an existing file."""
+    for ad in sorted(d.glob("attempt*")):
+        if ad.is_dir() and holds_receipt_of(ad, job_id) and not (ad / "report.json").exists():
+            return ad
+    ad = _next_attempt(d)
+    ad.mkdir()
+    return ad
+
+
+def _publish_attached(where: Path, report_text: str, stderr_name: str, stderr_text: str, notice: str) -> None:
+    """Publish an attach's answer in ``where`` with the report LAST: ``report.json`` lands only once what goes beside it is written.
+
+    A collect takes a usable ``report.json`` for a job it already collected.  Written first, a report whose notice or stderr write
+    then failed (a full disk) left exactly that: a completed job the ledger never recorded, skipped by every later collect and never
+    graded.  The diagnostics are therefore written first and the report is the step that publishes the answer; a write that fails
+    raises with no report in place (the diagnostics this call wrote are removed again), so the next collect attaches to the same
+    fleet job and records, grades and stores it once, the notice klt prints then kept with it."""
+    written: list[Path] = []
+    try:
+        for name, body in ((STDOUT_NOTICE_NAME, notice), (stderr_name, stderr_text)):
+            if name == STDOUT_NOTICE_NAME and not body:
+                continue
+            _write_atomic(where / name, body)
+            written.append(where / name)
+        _write_atomic(where / "report.json", report_text)
+    except BaseException:
+        for p in written:
+            with contextlib.suppress(OSError):
+                p.unlink(missing_ok=True)
+        raise
+
+
+def attach_submitted(d: Path, job_id: str, guard=None, keep_report: bool = False, *, locked: bool = False) -> dict:
     """Collect a `--submit-only` job of `d/request.json`: `klt sim --attach JOB_ID`, which never re-launches.
 
     Waits for the job (bounded by the request's own `batch.poll_timeout_s`) and writes its report as
-    `report.json` exactly as the blocking submit would have; an earlier report of the job is archived
+    `report.json` exactly as the blocking submit would have (the JSON document alone; a client notice klt printed
+    ahead of it is kept beside it as `STDOUT_NOTICE_NAME`, wherever the report lands); an earlier report of the job is archived
     like a retry's; the launch receipt (`job.json`) stays in place. Returns `{"job_id", "exit", "status"}`.
+
+    The report is published only while `d` is still the attempt that job answers (`holds_receipt_of`): the wait can outlive a later submit
+    of the same declared job (a Spot-reclaimed job's replacement), and that submit's directory must never receive its predecessor's report.
+    A report that arrives after the directory moved on is written beside the archived receipt of its own job (`attemptN/`) and the result
+    says so (`superseded`, `report_path`); nothing at `d/report.json` or `d/klt.stderr` is touched.  With `keep_report` the result also carries the report body that was written
+    (`report_text`; never part of the default result): a caller records the attach from that body, never from a re-read of `d/report.json`, which a retry may archive once the guard is
+    released.  `guard`, when given, returns a context
+    manager that serialises the check and the write with the other writers of the job directory (the campaign passes the job's reservation).
 
     `locked=True` means the caller already holds `submit_lock(d)` (an `flock` is not re-entrant across file
     descriptors, so taking it again would refuse the caller's own lock): the caller took ownership before it
-    changed anything in `d`, and the attach runs under that ownership.
+    changed anything in `d`, and the attach runs under that ownership.  The receipt check above still applies.
     """
+    guard = guard or contextlib.nullcontext
     with (contextlib.nullcontext() if locked else submit_lock(d)):
-        _archive_attempt(d, keep_receipt=True)
+        with guard():
+            if not holds_receipt_of(d, job_id):
+                say(f"[attach] {d.name}: fleet job {job_id} is no longer this directory's attempt; not attached")
+                return {"job_id": job_id, "exit": None, "status": "superseded", "superseded": True, "report_path": None}
+            _archive_attempt(d, keep_receipt=True)
         cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
         say(f"[attach] {d.name}: fleet job {job_id}")
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=4 * 3600)
-        _write_atomic(d / "klt.stderr", p.stderr)
-        _write_atomic(d / "report.json", p.stdout)
-    res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(p.stdout)}
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBMIT_TIMEOUT_S)
+        # one published form wherever the report lands: the JSON document alone, a client notice ahead of it kept beside it.  The body the
+        # caller records the attach from (``report_text``) is that same text, so the ledger and the grader read one report.
+        text, notice = _split_report(p.stdout)
+        with guard():
+            if holds_receipt_of(d, job_id):
+                _publish_attached(d, text, "klt.stderr", p.stderr, notice)
+                res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(text)}
+            else:
+                ad = _late_report_dir(d, job_id)
+                _publish_attached(ad, text, "klt.stderr" if not (ad / "klt.stderr").exists() else "klt.attach.stderr", p.stderr, notice)
+                res = {"job_id": job_id, "exit": p.returncode, "status": _klt_report_status(text), "superseded": True, "report_path": str(ad / "report.json")}
+                say(f"[late]   {d.name}: fleet job {job_id} answered after a later submit took the directory; its report is kept in {ad.name}/")
+        if notice:
+            _note_stdout_notice(d.name, notice)
     say(f"[done]   {d.name}: exit {p.returncode}, report status {res['status']}")
-    return res
+    return {**res, "report_text": text} if keep_report else res
+
+
+def reattach_polled(d: Path) -> str | None:
+    """The recovery path of a BLOCKING submit whose poll budget ran out: attach to the job its ``report.json`` names.
+
+    A blocking run keeps no launch receipt (``job.json``), so the poll-timeout report is the only record of the accepted job.  It is
+    therefore replaced only by that job's terminal answer, in one step that never leaves the directory without a report
+    (``_swap_in_report``; the poll-timeout outcome is kept as ``attemptN/``, like any archived attempt).  A failed attach, another poll
+    timeout or an answer that could not be written leaves the directory's report as it was, so the job id survives for the next
+    ``--retry-failed``.  What is published is the answer's JSON document alone: a client notice klt printed ahead of it is kept beside
+    it (``STDOUT_NOTICE_NAME``) and logged, never written into the report, because every reader of ``report.json`` parses it strictly
+    and would otherwise take the answered job for one with no report.  The same holds for the report already in ``d``: one that an
+    earlier revision of the submit wrote with a notice ahead of it is republished as its document first (``_republish_noisy_report``),
+    so the job it names is found here and by the caller's retry selection.  Nothing is ever submitted.  Returns None when ``d`` holds
+    no poll-timeout report, else ``"answered"``, ``"outstanding"`` or ``"no-job-id"``."""
+    with submit_lock(d):
+        rp = d / "report.json"
+        if (d / "job.json").is_file():
+            return None  # a ``--submit-only`` launch: its receipt names the job, and ``collect`` attaches to it
+        _republish_noisy_report(d)
+        if not report_poll_timeout(rp):
+            return None
+        job_id = ((json.loads(rp.read_text()).get("environment") or {}).get("remote") or {}).get("job_id")
+        if not job_id:
+            say(f"[kept]   {d.name}: its report ran out of poll budget and names no job id; not submitted again")
+            return "no-job-id"
+        cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "--attach", job_id, "-o", str(d / "out"), "--format", "json"]
+        say(f"[attach] {d.name}: fleet job {job_id} (its blocking submit ran out of poll budget)")
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBMIT_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            say(f"[kept]   {d.name}: fleet job {job_id} did not answer within {SUBMIT_TIMEOUT_S} s; `run --retry-failed` attaches again")
+            return "outstanding"
+        body, text = _json_document_text(p.stdout) or (None, "")
+        if not isinstance(body, dict) or "corners" not in body or body_poll_timeout(body):
+            _write_atomic(d / "klt.attach.stderr", p.stderr)
+            say(f"[kept]   {d.name}: fleet job {job_id} has no terminal answer yet (klt exit {p.returncode}); `run --retry-failed` attaches again")
+            return "outstanding"
+        notice = p.stdout[:len(p.stdout) - len(text)]
+        _swap_in_report(d, text, p.stderr, notice)
+        if notice:
+            _note_stdout_notice(d.name, notice)
+        say(f"[done]   {d.name}: fleet job {job_id} answered, report status {_klt_report_status(text)}")
+        return "answered"
 
 
 def job_status(d: Path, job_id: str) -> dict | None:
