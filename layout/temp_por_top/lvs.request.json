@@ -1,6 +1,6 @@
 {
   "layout": {
-    "netlist": "temp_por_top.spice",
+    "file": "temp_por_top.gds",
     "deck": "sky130"
   },
   "reference": {
@@ -12,6 +12,7 @@
   "options": {
     "flatten_reference": true,
     "flatten_layout": true,
+    "compare_mos_flavour": true,
     "compare_parameters": {
       "pnp": [
         "NE"
