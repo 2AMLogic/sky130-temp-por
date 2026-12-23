@@ -87,6 +87,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import difflib
 import fcntl
 import functools
 import hashlib
@@ -503,6 +504,11 @@ def submit_one(req: dict, job: dict, head: str, man: dict, run_dir: Path, capaci
 
 LEDGER_NAME = "launch-ledger"
 LAUNCH_EVENTS = ("launched", "adopted")
+#: The withdrawal of a link between a lost submit and a fleet job (``unbind``): the link no longer settles the attempt.
+UNBOUND_EVENT = "attempt_unbound"
+#: The events a written record's launch-ledger citation may be re-read after (``amend-ledger``): they re-state what is known about a submit
+#: attempt and change no launch, report or grade.
+AMENDABLE_EVENTS = ("attempt_bound", UNBOUND_EVENT)
 # The keys of a fleet job's uploaded request (klt's runner-side form) that must equal the client
 # request this runner regenerates.  ``netlist``/``backend`` differ by construction (klt renames the
 # deck to netlist.cir and the job instance runs ``local-parallel``) and the ``batch`` block is
@@ -842,6 +848,9 @@ def ledger_jobs(run_id: str) -> dict:
                 filter(None, (_parse_utc(e["at_utc"]) for e in s["events"] if e["seq"] < r["seq"])), default=None)
             ended = _parse_utc(r.get("at_utc"))
             disposed = {e.get("fleet_job_id") for e in [*s.get("adopted", []), *s.get("abandoned", {}).values()]}
+            # a link withdrawn afterwards (``attempt_unbound`` naming this attempt and that fleet job: the evidence did not tie the job to the
+            # attempt) settles nothing; a link recorded after the withdrawal is a new one and is judged on its own
+            withdrawn = [w for w in s.get(UNBOUND_EVENT, []) if w.get("attempt_seq") == r["seq"]]
             # a link appended after the disposition (``attempt_bound``) counts only for a fleet job the ledger holds a disposition of
             for e in [*s.get("adopted", []), *s.get("abandoned", {}).values(), *(b for b in s.get("attempt_bound", []) if b.get("fleet_job_id") in disposed)]:
                 up = _parse_utc(e.get("launched_at"))
@@ -849,11 +858,16 @@ def ledger_jobs(run_id: str) -> dict:
                 # settling needs the disposition itself to name this attempt and give its evidence (``adopt --lost-attempt SEQ --attempt-evidence``)
                 if (e["seq"] > r["seq"] and e.get("attempt_seq") == r["seq"] and str(e.get("attempt_evidence") or "").strip()
                         and e.get("fleet_job_id") not in before and up is not None
-                        and (began is None or up >= began) and (ended is None or up <= ended)):
+                        and (began is None or up >= began) and (ended is None or up <= ended)
+                        and not any(w["seq"] > e["seq"] and w.get("fleet_job_id") == e.get("fleet_job_id") for w in withdrawn)):
                     return True
             return False
-        s["uncertain"] = any(not refusal_definitive(e.get("refusal") or {}) and not settled(e)
-                             for e in s.get("refused", []))
+        s["unresolved_attempts"] = [e for e in s.get("refused", []) if not refusal_definitive(e.get("refusal") or {}) and not settled(e)]
+        s["uncertain"] = bool(s["unresolved_attempts"])
+        # the lost submits recorded AFTER the current launch (every one while nothing is launched): such an attempt may own the job directory.
+        # One recorded before the current launch (its link was withdrawn after the replacement was launched) still holds the job against a
+        # further launch, but the directory and the stored grade are the later launch's
+        s["uncertain_since_launch"] = any(e["seq"] > since for e in s["unresolved_attempts"])
         # the current launch ended by Spot reclamation: `basis` says whether a report (every corner
         # batch_job_interrupted, after --reattach) or only the fleet's status (collect's job_status probe) records it
         col = disposition_event(s.get("collected", {}).get(fid)) if fid else None
@@ -881,13 +895,25 @@ def ledger_summary(run_id: str) -> dict | None:
     def refusal(e: dict) -> dict:
         r = e.get("refusal") or {}
         return {"at_utc": e["at_utc"], "tag": e["tag"], "job": e.get("job"), "code": r.get("code"), "message": (r.get("message") or "")[:200], "status": e.get("status")}
+
+    def unresolved(s: dict, r: dict) -> dict:
+        """One lost submit no record ties to a fleet job: the attempt, each withdrawn link, and the launch recorded after it (whose report and
+        grade are that launch's own, whatever became of the lost attempt)."""
+        later = [l for l in s["launches"] if l["seq"] > r["seq"]]
+        return {"tag": s["tag"], "job": s["job"], "attempt_seq": r["seq"], "at_utc": r["at_utc"], "attempt_started_utc": r.get("attempt_started_utc"),
+                "message": ((r.get("refusal") or {}).get("message") or "")[:200],
+                "withdrawn_links": [{"seq": w["seq"], "at_utc": w["at_utc"], "fleet_job_id": w.get("fleet_job_id"), "withdraws_seq": w.get("withdraws_seq"),
+                                     "reason": w.get("reason"), "observed": w.get("observed")}
+                                    for w in s.get(UNBOUND_EVENT, []) if w.get("attempt_seq") == r["seq"]],
+                "later_launches": [{"seq": l["seq"], "fleet_job_id": l.get("fleet_job_id")} for l in later]}
     return {"path": _rel(p), "sha256": sim_common.file_sha256(p), "events": len(events),
             "event_counts": {k: sum(1 for e in events if e["event"] == k) for k in sorted({e["event"] for e in events})},
             "jobs": {k: standing(s) for k, s in sorted(jobs.items())},
             "refusals": [refusal(e) for e in events if e["event"] == "refused"],
             "abandoned": [{"tag": e["tag"], "job": e.get("job"), "fleet_job_id": e.get("fleet_job_id"), "reason": e.get("reason"), "at_utc": e["at_utc"]}
                           for e in events if e["event"] == "abandoned"],
-            "pending": [k for k, s in sorted(jobs.items()) if s["pending"]]}
+            "pending": [k for k, s in sorted(jobs.items()) if s["pending"]],
+            "unresolved_attempts": [unresolved(s, r) for _, s in sorted(jobs.items()) for r in s["unresolved_attempts"]]}
 
 
 def _receipt_body(d: Path, name: str) -> dict | None:
@@ -2573,6 +2599,129 @@ def cmd_adopt(args) -> int:
     return 0
 
 
+def cmd_unbind(args) -> int:
+    """Withdraw the link between a lost submit and a fleet job: the evidence recorded for it does not tie that job to that submission.
+
+    Appends one ``attempt_unbound`` event (no recorded event is edited) that names the attempt (``--lost-attempt``, the ledger seq of the
+    non-definitive refusal), the fleet job and the events whose link it withdraws.  From then on those links settle nothing: the attempt is an
+    unresolved lost submit again (``uncertain``), its job is held against a further launch, and a record names it.  The fleet job's own
+    disposition (abandoned, adopted) and every launch, report and grade stay as recorded.  A link given afterwards with the record that ties
+    the job to the attempt (``adopt --lost-attempt --attempt-evidence``) settles it again.  Launches nothing."""
+    reason = (args.reason or "").strip()
+    if not reason:
+        raise SystemExit("--reason is required: why the recorded evidence does not tie the fleet job to that submission attempt")
+    lost = next((e for e in ledger_read(args.run_id) if e["seq"] == args.lost_attempt and e["event"] == "refused"
+                 and not refusal_definitive(e.get("refusal") or {})), None)
+    if lost is None:
+        raise SystemExit(f"--lost-attempt {args.lost_attempt} is not a lost submit (a non-definitive refusal) of run {args.run_id}")
+    key = ledger_key(lost["tag"], lost.get("job"))
+    s = ledger_jobs(args.run_id)[key]
+    links = sorted((e for e in [*s.get("adopted", []), *s.get("abandoned", {}).values(), *s.get("attempt_bound", [])]
+                    if e.get("fleet_job_id") == args.fleet_job and e.get("attempt_seq") == args.lost_attempt and str(e.get("attempt_evidence") or "").strip()),
+                   key=lambda e: e["seq"])
+    if not links:
+        raise SystemExit(f"{key}: the ledger holds no link between lost attempt {args.lost_attempt} and fleet job {args.fleet_job} -- nothing to withdraw")
+    done = [w for w in s.get(UNBOUND_EVENT, []) if w.get("attempt_seq") == args.lost_attempt and w.get("fleet_job_id") == args.fleet_job and w["seq"] > links[-1]["seq"]]
+    if done:
+        print(f"{key}: the link between lost attempt {args.lost_attempt} and {args.fleet_job} is already withdrawn (seq {done[-1]['seq']}); nothing appended")
+        return 0
+    row = ledger_append(args.run_id, {"event": UNBOUND_EVENT, "tag": lost["tag"], "job": lost.get("job"), "fleet_job_id": args.fleet_job,
+                                      "attempt_seq": args.lost_attempt, "withdraws_seq": [e["seq"] for e in links],
+                                      "withdrawn_evidence": sorted({str(e["attempt_evidence"]) for e in links}), "reason": reason, "observed": args.observed})
+    now = ledger_jobs(args.run_id)[key]
+    print(f"{key}: link between lost attempt {args.lost_attempt} and {args.fleet_job} withdrawn (seq {row['seq']}, withdraws {row['withdraws_seq']}); "
+          f"the attempt is {'unresolved' if any(e['seq'] == args.lost_attempt for e in now['unresolved_attempts']) else 'still settled by another link'}; nothing launched")
+    return 0
+
+
+def cmd_amend_ledger(args) -> int:
+    """Re-read a written record's launch-ledger citation from the run's ledger as it stands now.
+
+    A record cites the ledger as it was when the record was written.  While the only events appended since re-state what is known about a
+    submit attempt (``AMENDABLE_EVENTS``: a link given or withdrawn), no launch, report or grade has changed, and the record can say what the
+    ledger now says without being graded again: its ``launch_ledger`` block and each declared job's ``launch`` standing are replaced by the
+    ledger's present summary, and the change is kept under ``amendments`` (when, at which commit, why, both ledger digests, each changed
+    standing before and after).  Refused unless the tree is clean, the ledger the record cites is a byte-for-byte prefix of the present one,
+    every appended event is amendable and no job's launch, fleet job or collection differs.  The Markdown twin is patched with the rendering's
+    own difference, so every other line keeps its bytes.  Launches nothing and stores nothing; points, summary and mapping are not touched."""
+    reason = (args.reason or "").strip()
+    if not reason:
+        raise SystemExit("--reason is required: why the record's launch-ledger citation is re-read")
+    jp = HERE / "records" / f"{args.record_id}.json"
+    mp = jp.with_suffix(".md")
+    if not (jp.is_file() and mp.is_file()):
+        raise SystemExit(f"{_rel(jp)} or its Markdown twin does not exist")
+    rec = json.loads(jp.read_text())
+    old, run_id = rec.get("launch_ledger"), (rec.get("run_meta") or {}).get("run_id")
+    if not old or not run_id:
+        raise SystemExit(f"record {args.record_id} cites no launch ledger")
+    p = ledger_path(run_id)
+    if _rel(p) != old["path"] or not p.is_file():
+        raise SystemExit(f"record {args.record_id} cites {old['path']}, which is not the ledger of its run {run_id} here ({_rel(p)})")
+    events = ledger_read(run_id)
+    lines = p.read_bytes().splitlines(keepends=True)
+    if len(lines) != len(events) or len(events) < old["events"] or _sha(b"".join(lines[:old["events"]])) != old["sha256"]:
+        raise SystemExit(f"the ledger record {args.record_id} cites ({old['events']} event(s), sha256 {old['sha256']}) is not a prefix of {_rel(p)} as it stands -- "
+                         "refusing: a ledger is only ever appended to")
+    appended = events[old["events"]:]
+    if not appended:
+        print(f"record {args.record_id}: its launch-ledger citation is current ({old['events']} event(s)); nothing amended")
+        return 0
+    other = sorted({e["event"] for e in appended} - set(AMENDABLE_EVENTS))
+    if other:
+        raise SystemExit(f"record {args.record_id}: {other} event(s) were appended to {_rel(p)} since it was written -- they change what was launched, collected or "
+                         "graded, which only a new record can state")
+    gi = source_state()
+    if gi.get("dirty"):
+        raise SystemExit("refusing to amend a record from a dirty tree: commit the ledger (and the driver) first, so the amendment names the commit it was made at")
+    new = ledger_summary(run_id)
+    changed = {}
+    if set(new["jobs"]) != set(old["jobs"]):
+        raise SystemExit(f"record {args.record_id}: the declared jobs of the ledger differ from the ones it cites -- refusing")
+    for k, a in old["jobs"].items():
+        b = new["jobs"][k]
+        moved = sorted(f for f in set(a) | set(b) if a.get(f) != b.get(f))
+        if set(moved) - {"uncertain", "last_event"}:
+            raise SystemExit(f"record {args.record_id}: {k} differs in {moved} -- more than the standing of a submit attempt; refusing")
+        if moved:
+            changed[k] = {"before": a, "after": b}
+    before_md = render_md(rec).splitlines()
+    amended = json.loads(json.dumps(rec))
+    amended["launch_ledger"] = new
+    for q in amended["requests"]:
+        for row in [q, *(q.get("jobs") or [])]:
+            if "launch" in row:
+                row["launch"] = new["jobs"].get(ledger_key(q["tag"], row.get("job") if row is not q else None), row["launch"])
+    counts: dict = {}
+    for e in appended:
+        counts[e["event"]] = counts.get(e["event"], 0) + 1
+    amended.setdefault("amendments", []).append({
+        "kind": "launch_ledger", "at_utc": _utc(), "host": _host(), "author": args.author or cr.default_author(),
+        "git": {k: gi.get(k) for k in ("sha", "sha_full", "branch", "dirty")}, "reason": reason,
+        "launch_ledger_before": {k: old.get(k) for k in ("path", "sha256", "events", "event_counts")},
+        "launch_ledger_after": {k: new.get(k) for k in ("path", "sha256", "events", "event_counts")},
+        "appended_seqs": [e["seq"] for e in appended], "appended_event_counts": counts, "jobs_changed": changed,
+        "unchanged": "points, summary, per-request fleet outcomes, predecessor-to-successor mapping, stored evidence"})
+    after_md = render_md(amended).splitlines()
+    text = mp.read_text()
+    cur = text.splitlines()
+    if "\n".join(cur) + "\n" != text or len(cur) != len(before_md):
+        raise SystemExit(f"{_rel(mp)} is not this driver's rendering of its JSON twin (line count) -- refusing to patch it")
+    out: list[str] = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(a=before_md, b=after_md, autojunk=False).get_opcodes():
+        if op == "equal":
+            out += cur[i1:i2]
+            continue
+        if cur[i1:i2] != before_md[i1:i2]:  # a line the amendment rewrites must be the rendering's own (key order aside, every line is)
+            raise SystemExit(f"{_rel(mp)}: line(s) {i1 + 1}-{i2} are not this driver's rendering of the JSON twin -- refusing to patch them")
+        out += after_md[j1:j2]
+    jp.write_text(json.dumps(amended, indent=1, sort_keys=True, default=float) + "\n")
+    mp.write_text("\n".join(out) + "\n")
+    print(f"record {args.record_id}: launch-ledger citation re-read ({old['events']} -> {new['events']} event(s)); standing changed for {len(changed)} job(s); "
+          f"{len(new.get('unresolved_attempts') or [])} unresolved lost submit(s); points and summary untouched")
+    return 0
+
+
 def cmd_probe(args) -> int:
     """ONE single-corner local request for netlist/channel validation.  Never a grid."""
     man = sim_common.load_manifest(MANIFEST)
@@ -3130,8 +3279,8 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
         d = job_dir(run_dir, req, job)
         store = st["store"]
         label = job_label(job)
-        if _restore_settled(run_dir, label, d, store) or (d / UNRECORDED_NAME).is_file() or s.get("uncertain"):
-            continue  # a runner's report here is never replaced (a client-only diagnostic is not one; the stored report with entries still missing is an unfinished restore); a marker, or a submit whose answer was lost, means a later attempt owns this directory
+        if _restore_settled(run_dir, label, d, store) or (d / UNRECORDED_NAME).is_file() or s.get("uncertain_since_launch"):
+            continue  # a runner's report here is never replaced (a client-only diagnostic is not one; the stored report with entries still missing is an unfinished restore); a marker, or a submit whose answer was lost after this launch, means a later attempt owns this directory
         manifest = REPO_ROOT / store["manifest"]
         if sim_common.file_sha256(manifest) != store["manifest_sha256"]:
             raise SystemExit(f"{key}: {store['manifest']} does not hash to the digest launch ledger {_rel(ledger_path(run_id))} recorded for it (seq {st['seq']}) -- "
@@ -3154,7 +3303,7 @@ def restore_grades(run_id: str, run_dir: Path, man: dict, variant_key: str) -> l
         with _file_lock(reservation_lock_path(run_dir, key)):
             held = (d / UNRECORDED_NAME).is_file()  # the marker is read BEFORE the ledger: a submitter appends its event, then removes the marker
             now = ledger_jobs(run_id).get(key) or {}
-            if held or _restore_settled(run_dir, label, d, store) or now.get("uncertain") or now.get("fleet_job_id") != ev.get("fleet_job_id"):
+            if held or _restore_settled(run_dir, label, d, store) or now.get("uncertain_since_launch") or now.get("fleet_job_id") != ev.get("fleet_job_id"):
                 shutil.rmtree(run_dir / "grade-fetch" / store["id"], ignore_errors=True)
                 continue
             cache = grade_cache_dir(run_dir) / label
@@ -3824,6 +3973,12 @@ def _job_ids(x):
     return x
 
 
+def _sentence(x) -> str:
+    """Free text closed as a sentence, so the text rendered after it starts a new one."""
+    t = str(x or "").strip()
+    return t if not t or t[-1] in ".!?" else t + "."
+
+
 def _launch_text(l: dict | None) -> str:
     """A job's launch standing from the ledger, for the per-job table: ``adopted 2026-12-07T17:23:14Z from c913bb71, not collected``."""
     if not l:
@@ -3832,7 +3987,8 @@ def _launch_text(l: dict | None) -> str:
         return "not launched" + (f", {l['n_refused']} refusal(s)" if l.get("n_refused") else "")
     return (f"{l['launch_event']} {l.get('launched_at') or 'time unknown'} from {l.get('launch_source_sha') or '?'}"
             + (", Spot-reclaimed, no result" if l.get("interrupted") and l.get("collected_at") else
-               f", collected {l['collected_state']}" if l.get("collected_at") else ", not collected"))
+               f", collected {l['collected_state']}" if l.get("collected_at") else ", not collected")
+            + ("; an earlier lost submit is unresolved" if l.get("uncertain") else ""))
 
 
 def _cap_label(x) -> str:
@@ -4229,7 +4385,7 @@ def render_md(rec: dict) -> str:
         L.append("## Launch ledger")
         L.append("")
         c = ll.get("event_counts") or {}
-        L.append(f"`{ll['path']}` (sha256 `{ll['sha256']}`, {ll['events']} event(s) when this record was written: "
+        L.append(f"`{ll['path']}` (sha256 `{ll['sha256']}`, {ll['events']} event(s) when this record was {'last amended' if rec.get('amendments') else 'written'}: "
                  + ", ".join(f"{k} {c[k]}" for k in sorted(c)) + ") is the receipt of every fleet launch of this run, appended as each launch, "
                  "refusal, adoption or attach happened: declared job, fleet job id, deck and request digests, the commit launched from, the klt receipt. "
                  "It lives in the repository so a step that ends before its fleet jobs return does not strand the collection on its own host.")
@@ -4246,7 +4402,21 @@ def render_md(rec: dict) -> str:
             L.append(f"- refused {f['at_utc']} `{f['tag']}{'' if f.get('job') is None else '/' + f['job']}`: {f.get('code') or f.get('status')} {f.get('message', '')[:160]}")
         for f in ll.get("abandoned") or []:
             L.append(f"- abandoned `{f['tag']}{'' if f.get('job') is None else '/' + f['job']}` fleet job {f.get('fleet_job_id')} (recorded {f['at_utc']}): {f.get('reason')}")
+        for u in ll.get("unresolved_attempts") or []:
+            later = ", ".join(f"{l['fleet_job_id']} (seq {l['seq']})" for l in u.get("later_launches") or [])
+            L.append(f"- **unresolved lost submit** `{u['tag']}{'' if u.get('job') is None else '/' + u['job']}` (ledger seq {u['attempt_seq']}, recorded {u['at_utc']}): "
+                     "no record ties a fleet job to this submission, so whether it left a job on the fleet, and whether that job ran, is NOT known. "
+                     + ("".join(f"The link to fleet job {w['fleet_job_id']} was withdrawn at seq {w['seq']} ({w['at_utc']}): {_sentence(w.get('reason'))} "
+                                + (f"Observed then: {_sentence(w['observed'])} " if w.get("observed") else "") for w in u.get("withdrawn_links") or []))
+                     + (f"Launched after it: {later}; the points below are graded from that launch's own report." if later else "Nothing was launched after it."))
         L.append("")
+        for a in rec.get("amendments") or []:
+            b, n = a["launch_ledger_before"], a["launch_ledger_after"]
+            L.append(f"**Amended {a['at_utc']}** (`amend-ledger`, at `{a['git'].get('sha')}`, by {a.get('author')}): the launch-ledger citation above was re-read from the ledger "
+                     f"after {n['events'] - b['events']} event(s) were appended to it ({', '.join(f'{k} {v}' for k, v in sorted(a['appended_event_counts'].items()))}); as written, "
+                     f"this record cited {b['events']} event(s), sha256 `{b['sha256']}`. Reason: {_sentence(a.get('reason'))} Standing changed for {len(a['jobs_changed'])} declared job(s) "
+                     f"({', '.join(f'`{k}`' for k in a['jobs_changed'])}); no launch, report, grade or point of this record changed (the earlier standing of each is in the JSON twin).")
+            L.append("")
     L.append("## Per-corner table")
     L.append("Columns: outcome; asserts = RESETn assertions after t0; req = required-to-assert (dwell below V_MUST); VDD@assert; t_assert/t_release (ms, absolute); baseline ok; Ibias delivered baseline / min / end (uA, = +id of XMPIB); IBIAS node baseline / min (V); max sample gap vs required (us); note = failure codes, else unresolved reasons or error class.")
     for r in rec["requests"]:
@@ -4309,6 +4479,10 @@ def render_md(rec: dict) -> str:
     L.append("")
     if rec.get("follow_on"):
         L += ["## Notes", rec["follow_on"], ""]
+        if rec.get("amendments"):  # the notes are kept as written: what they say of the launch history is read with the amendment
+            L += [f"**Amended since these notes were written** ({', '.join(a['at_utc'] for a in rec['amendments'])}): the notes above are kept as written. Where they describe "
+                  "how a lost submit was closed, the launch ledger section above is the statement that stands"
+                  + (f": {len(rec['launch_ledger'].get('unresolved_attempts') or [])} lost submit(s) are unresolved, each named there." if rec.get("launch_ledger") else "."), ""]
     L += sim_common.record_footer_lines(
         rec, "sim/brownout-top/run_brownout_campaign.py",
         after_supersedes=[f"- **Companion of**: `{rec['companion_of']}` -- the default-deck record stays as evidence; this solver-variant record is reported beside it and does not replace it."]
@@ -4577,6 +4751,17 @@ def main(argv: list[str]) -> int:
     a.add_argument("--attempt-evidence", help="with --lost-attempt: the record tying the fleet job to that submission attempt")
     add_decks_from_arg(a)
     sim_common.add_capacity_wait_arg(a)
+    u = sub.add_parser("unbind")
+    u.add_argument("--run-id", required=True)
+    u.add_argument("--lost-attempt", type=int, required=True, help="ledger seq of the lost submit (a non-definitive refusal) whose link is withdrawn")
+    u.add_argument("--fleet-job", required=True, help="the fleet job the ledger links to that attempt")
+    u.add_argument("--reason", required=True, help="why the recorded evidence does not tie the fleet job to that submission attempt")
+    u.add_argument("--observed", help="what was observed of the fleet job when the link was withdrawn (kept beside the withdrawal)")
+    m = sub.add_parser("amend-ledger")
+    m.add_argument("--record-id", required=True, help="a written record whose launch-ledger citation is re-read from the ledger as it stands "
+                   "(only link and withdrawal events may have been appended since)")
+    m.add_argument("--reason", required=True)
+    sim_common.add_record_args(m)
     x = sub.add_parser("probe")
     x.add_argument("--tag", required=True)
     x.add_argument("--variant", help="declared solver variant key (experiment.json solver_variants); default deck if omitted")
@@ -4601,8 +4786,8 @@ def main(argv: list[str]) -> int:
     k.add_argument("--limit-s", type=float, help="project against this per-job limit instead (e.g. the limit the fleet harness actually enforced); recorded with --limit-note")
     k.add_argument("--limit-note", help="where the --limit-s value comes from")
     args = ap.parse_args(argv)
-    return {"plan": cmd_plan, "run": cmd_run, "collect": cmd_collect, "restore": cmd_restore, "adopt": cmd_adopt, "probe": cmd_probe, "record": cmd_record,
-            "selftest": cmd_selftest, "cost": cmd_cost}[args.cmd](args)
+    return {"plan": cmd_plan, "run": cmd_run, "collect": cmd_collect, "restore": cmd_restore, "adopt": cmd_adopt, "unbind": cmd_unbind,
+            "amend-ledger": cmd_amend_ledger, "probe": cmd_probe, "record": cmd_record, "selftest": cmd_selftest, "cost": cmd_cost}[args.cmd](args)
 
 
 if __name__ == "__main__":

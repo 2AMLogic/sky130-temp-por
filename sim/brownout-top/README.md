@@ -326,6 +326,12 @@ KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py collect 
 # (read-only: inputs/request.json + inputs/netlist.cir of each job's S3 prefix, an optional index.json)
 python3 sim/brownout-top/run_brownout_campaign.py adopt --run-id <id> --variant reltol2e-4-klu \
     --job-inputs <dir> --source-sha <commit the jobs were launched from> [--abandon <fleet job id> ...]
+
+# a link between a lost submit and a fleet job that rests on inference: withdraw it (one appended event; no recorded event is edited)
+python3 sim/brownout-top/run_brownout_campaign.py unbind --run-id <id> --lost-attempt <ledger seq of the refusal> --fleet-job <fleet job id> \
+    --reason "<why the evidence names no submission>" [--observed "<the fleet job's state as read now>"]
+# a record written before the withdrawal: re-read its launch-ledger citation from the ledger as it stands (points and summary untouched)
+python3 sim/brownout-top/run_brownout_campaign.py amend-ledger --record-id <record id> --reason "<why>"
 ```
 
 `restore` regenerates each missing job's deck and request from the manifest and
@@ -363,6 +369,33 @@ too: a record of the run (`run_meta.run_id`) copied them into its netlist
 snapshot, and `restore` copies each one the run directory lacks back in, so
 `--retry-failed` finds the projection its cost rule requires and `record`
 summarizes it.
+
+**A link that rests on inference is withdrawn, not left standing** (`unbind`). Matching
+inputs, an upload inside the attempt's window and the run's lease do not name a
+submission: an independent submit of the same frozen request would show all three.
+`unbind` appends one `attempt_unbound` event that names the attempt, the fleet job and
+the events whose link it withdraws; no recorded event is edited, and the fleet job's own
+disposition (abandoned, adopted) stays. From then on the link settles nothing. The
+attempt is an unresolved lost submit again: whether it left a job on the fleet, and
+whether that job ran, is not known. Its declared job is held against a further launch
+(`run --retry-failed` refuses the run), and a record lists the attempt under its launch
+ledger (`launch_ledger.unresolved_attempts`: the attempt, each withdrawn link with what
+was observed of that fleet job, and every launch recorded after it). A launch recorded
+after such an attempt keeps its own report and stored grade, because the report names
+its fleet job: the points stay graded, and `restore` still fetches that grade on a fresh
+host. A lost submit recorded after the current launch holds the directory, as before. A
+link given afterwards with the record that ties the job to the attempt
+(`adopt --lost-attempt --attempt-evidence`) settles it again.
+
+A record written before the withdrawal is brought up to date with `amend-ledger`. It
+replaces the record's `launch_ledger` block and each declared job's launch standing by
+the ledger's present summary, keeps the earlier citation and every changed standing
+under `amendments` (when, at which commit, why), and patches the Markdown twin with the
+rendering's own difference so every other line keeps its bytes. It refuses unless the
+tree is clean, the ledger the record cites is a byte-for-byte prefix of the present one,
+only link or withdrawal events (`attempt_bound`, `attempt_unbound`) were appended, and
+no job's launch, fleet job or collection differs. Anything that changes a launch, a
+report or a grade needs a new record. Neither command launches or stores anything.
 
 **Grade cache** (`collect --grade`). A 9-point tightened job brings home 6-14 GiB of
 waveform (`waveform.raw` and `waveform.raw.json` per corner) and the whole run is
@@ -518,6 +551,7 @@ Spec/design are never edited to improve results; a failing cell is evidence.
 | `records/20261219-194845-4bba507a-checker-selftest.md` (+ `.json`) | Checker self-test re-run at the build base and mapped case by case against `20261010-222928-0265c45-checker-selftest`, which it supersedes: **16/16 cases with the predecessor's verdict, PASS**, no simulation. The #680 re-qualification's simulation-free successor; the grid's successor record is `20261219-232558-c2e378a1` (next row). |
 | `records/20261219-232558-c2e378a1.md` (+ `.json`) | #680 default-deck **re-qualification** under open_pdks f6eeac7, supersedes `20261010-222529-41bde9f`: the predecessor's committed decks byte-for-byte (22 of the 22 launched jobs), every reporting runner stamped the pin (`fleet_matches_pin: match`). **PASS 78, FAIL 3, NONPHYSICAL 96 of 177 points graded; 768 NOT_COVERED** (the fleet's shared vCPU budget: 24 launches refused `batch_no_capacity` after the 600 s wait). Over the 177 points graded on both sides: 24 verdict changes (15 PASS to NONPHYSICAL, 7 NONPHYSICAL to PASS, 2 FAIL to NONPHYSICAL), no PASS/FAIL change, and no tolerance declared. A partial successor of the 108-job grid: the other 86 jobs are launched by the same command (see "Re-qualifying under a new PDK pin") and recorded as a further record superseding the same predecessor. |
 | `records/20261222-003433-74d42b71.md` (+ `.json`) | #153 `reltol2e-4-klu` **companion record** (Progress item 3), companion of `20261010-222529-41bde9f`: all 108 declared jobs of the 21 requests on the batch fleet, 945 of 945 points accounted for (the 673 source-NONPHYSICAL targets and the 272 source-physical controls, request tag and PVT identity unchanged). **PASS 346, FAIL 0, NONPHYSICAL 597, ERROR 2, UNRESOLVED 0, NOT_COVERED 0.** Targets: 199 PASS, 473 NONPHYSICAL, 1 ERROR. Controls: 143 PASS, 123 PASS to NONPHYSICAL, 4 FAIL to PASS, 1 FAIL to NONPHYSICAL, 1 ERROR. The two ERROR points are `waveform_too_large` (one over klt's default 1 GiB cap, one over the declared 4 GiB cap). One job was Spot-reclaimed and submitted again (`klt-sim-f436895ee85c` -> `klt-sim-a68494bc96c1`). The per-point default-vs-tightened comparison is in the record, but it compares two (circuit, solver) pairs, not two solver settings: the source record was submitted from `bcf00bf9` and this run was first submitted from `b8e3aef2` (its four later submits, `c913bb71`, `e6f940dd`, `f931f9b7` and `e13cac3b`, have tracked deck inputs identical to the first), and five deck inputs differ between those two submit commits (`design/netlist/bias_core.spice`, `por_output_chain.spice` and `temp_por_top.spice` for the #455 `bias_core` OK-detector redesign, and `sim/pdk.json` / `sim/spiceinit` for the `open_pdks` `f6eeac7` re-pin; commits `bf125674`, `4a0deb8a`, `50e1d37f`, `c4d7a4db`, `686a1a52`, `3f6adb44`). The ngspice and runner versions differ between the arms too (ngspice 46 against 47). Each per-point delta is a joint effect of those changes, and the record cannot identify the cause of any individual verdict change; see the reading guide below. |
+| `records/20261223-105019-c45dd46b.md` (+ `.json`) | #680 default-deck **re-qualification, complete**, under open_pdks f6eeac7; supersedes `20261010-222529-41bde9f` and completes the partial record `20261219-232558-c2e378a1` (same run, its 22 jobs included). The predecessor's committed decks byte-for-byte on all 108 declared jobs, every runner stamped the pin (`fleet_matches_pin: match`). **PASS 279, FAIL 6, NONPHYSICAL 660, ERROR 0, UNRESOLVED 0, NOT_COVERED 0.** 122 verdict changes of 945: 65 NONPHYSICAL to PASS, 52 PASS to NONPHYSICAL, 2 FAIL to NONPHYSICAL, 2 NONPHYSICAL to FAIL, and **one PASS to FAIL** (`recovery_v1.2_h0.0001_f2000_r100000` fs/-40 C/2.97 V: RESETn releases early and asserts again). No tolerance is declared, so none is exceeded. The simulator moved too (ngspice-46 to ngspice-47), so the changes are not attributable to the pin alone. **Two lost submits of this run are unresolved** (ledger seq 118 and 119, amended 2026-12-23): no record ties a fleet job to either submission, so whether either left a job on the fleet is not known; the links to the staged jobs that were abandoned were withdrawn (seq 469, 470). The 18 points of those two declared jobs are graded from the replacement launches' own reports. |
 
 How to read the graded record:
 
