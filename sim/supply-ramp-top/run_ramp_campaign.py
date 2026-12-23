@@ -1590,7 +1590,7 @@ def cmd_endpoint_solver_run(args) -> int:
         raise SystemExit(f"--point names endpoint(s) the request does not declare: {unknown}")
     run_id, run_dir, now = sim_common.open_run(BUILD, args.solver_run_id, git_info["sha"])
     cases = [{"id": f"{p}__{v}", "point": p, "variant": v, "deck": solver_deck(base_deck, variants[v]),
-              "request": solver_request(man, points[p], variants[v])} for p in sel_p for v in sel_v]
+              "request": solver_request(man, points[p], variants[v], args.wait_for_capacity)} for p in sel_p for v in sel_v]
     meta = {"run_id": run_id, "kind": "endpoint-solver", "source_run_id": args.run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "git": git_info, "klt_client": sim_common.klt_version(), "base_deck_sha256": base_meta.get("deck_sha256"),
             "cases": {c["id"]: {"point": c["point"], "variant": c["variant"], "deck_sha256": hashlib.sha256(c["deck"].encode()).hexdigest(),
