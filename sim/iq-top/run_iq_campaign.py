@@ -230,6 +230,15 @@ def nonempty(path: Path) -> bool:
     return path.is_file() and path.stat().st_size > 0
 
 
+def stage_klt_outputs(d: Path, run_dir: Path, corners_dir: Path, tag: str) -> None:
+    """Stage request directory ``d``'s klt report and stderr, scrubbed, as ``<tag>.klt-report.json`` and
+    ``<tag>.klt.stderr``. An empty report or a blank stderr is not staged (see nonempty())."""
+    if nonempty(d / "report.json"):
+        (corners_dir / f"{tag}.klt-report.json").write_text(scrub((d / "report.json").read_text(), run_dir))
+    if (d / "klt.stderr").is_file() and (d / "klt.stderr").read_text().strip():
+        (corners_dir / f"{tag}.klt.stderr").write_text(scrub((d / "klt.stderr").read_text(), run_dir))
+
+
 def compare_with_predecessor_deck(fresh: str, predecessor: str) -> dict | None:
     """Like-for-like on the decks themselves (issue #679): is the DUT section the predecessor's bytes?
 
@@ -1031,10 +1040,7 @@ def cmd_record(args) -> int:
         for name in ("netlist.spice", "request.json"):
             if (d / name).is_file():
                 (snap_dir / f"{st}.{name}").write_text(scrub((d / name).read_text(), run_dir))
-        if nonempty(d / "report.json"):  # a refused submit leaves klt's stdout empty; see nonempty()
-            (corners_dir / f"{st}.klt-report.json").write_text(scrub((d / "report.json").read_text(), run_dir))
-        if (d / "klt.stderr").is_file() and (d / "klt.stderr").read_text().strip():
-            (corners_dir / f"{st}.klt.stderr").write_text(scrub((d / "klt.stderr").read_text(), run_dir))
+        stage_klt_outputs(d, run_dir, corners_dir, st)
         if st in traces:
             with gzip.open(corners_dir / f"{st}.traces.json.gz", "wt") as fh:
                 json.dump(traces[st], fh)
