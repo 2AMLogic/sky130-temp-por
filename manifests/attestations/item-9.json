@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 51/51 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 53/53 attestation checks passed (klt signoff --attest)",
   "source": "manifests/inventories/item-9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 51,
-    "passed_count": 51,
+    "check_count": 53,
+    "passed_count": 53,
     "checks": [
       {
         "check": "present",
@@ -81,6 +81,20 @@
         "path": "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
         "passed": true,
         "content_hash": "sha256:e5965faf119859bb4f3ee358aeef74d4b816085f3deabd9947bf26949fd063a3"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-por-chain-check/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:13302256c0ed5cfed0ded9e49253d7002f669f01cbdd74c98c9b72f8d24ccd45"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
+        "passed": true,
+        "content_hash": "sha256:ac6969b06a71a515af1a29f2e8d5c2df66ee5d7307c921ca805192f3df906a57"
       },
       {
         "check": "present",
@@ -393,7 +407,7 @@
         "path": "manifests/inventories/item-9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:4d3a11f1f15a9958762acc59b16e514f1e227a624841cf3194e1fa1d91e2cef1"
+      "content_hash": "sha256:9c33158194cdce8f0406f39faf4f9dddc8e3e851b00a8d8149abac488393b1c9"
     }
   }
 }

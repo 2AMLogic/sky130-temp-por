@@ -65,6 +65,10 @@
       {
         "file": "sim/dr003-rows-temp-core-startup-en-delayed-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json",
         "rows": ["operating-temperature", "supply"]
+      },
+      {
+        "file": "sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
       }
     ],
     "6": [
@@ -75,7 +79,7 @@
     ],
     "9": {
       "file": "manifests/attestations/item-9.json",
-      "content_hash": "sha256:4d3a11f1f15a9958762acc59b16e514f1e227a624841cf3194e1fa1d91e2cef1"
+      "content_hash": "sha256:9c33158194cdce8f0406f39faf4f9dddc8e3e851b00a8d8149abac488393b1c9"
     },
     "10": {
       "file": "manifests/attestations/item-10.json",

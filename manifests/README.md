@@ -87,8 +87,8 @@ uvx --from "klayout-tools==0.9.2" klt signoff --attest 8 \
 ```
 
 **Run of record (2026-12-23, `klt 0.9.2`, inventory
-`sha256:f6b2c2e5…0b96`): exit `3`, 31/35 checks passed.** 1/1 `report`
-present, 13/13 cited envelopes present, 13/13 `envelope_checks` commands exit
+`sha256:55a4f818…7206`): exit `3`, 33/37 checks passed.** 1/1 `report`
+present, 14/14 cited envelopes present, 14/14 `envelope_checks` commands exit
 `0`, 4/8 rows cited. The four failing checks are all `citation` checks, one
 per uncited row, each with the issue that owns closing it:
 
@@ -138,10 +138,22 @@ untagged, harness-graded, not cited here) no campaign FAIL recurs and no FAIL
 is physical, so none is a design-iteration issue; the per-point disposition is
 in the characterization report (E21 to E24).
 
+A fourth DR-003 envelope is cited for both rows: `dr003-rows-por-chain-check`
+(#614, [DR-012](../spec/decision-records/DR-012-por-chain-cold-start-row-check.md)), the `bias_core` -> `por_comparator` ->
+`por_output_chain` path cold-started at the 20 endpoints only. It declares 21
+checks per row with `limits` and `spec_row`, is `status: pass` at 20/20 corners
+with 1680 of 1680 limit checks applied, and is graded `met` for both rows. It
+is preserved in the tree at
+`sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json`
+with its request and netlist. Its three untagged observations carry no limit,
+so klt grades nothing of them; they record a `POR_RAW` release-then-reassert
+pulse at zero offset at 17 of the 20 endpoints, absorbed by the output chain
+(`RESETn` released inside the window and held at every corner).
+
 **Freshness of the cited envelopes, and its blind spot.** The `klt yield`
 report's command is the repo's record → sample set → report consistency test
 (`python3 -I manifests/yield/test_build_por_thresholds_vup_yield.py`,
-stdlib only). For each of the three DR-003 envelopes,
+stdlib only). For each of the four DR-003 envelopes,
 `manifests/check-sim-netlist.py` compares the SHA-256 of the adjacent
 `netlist.spice` to the report's `provenance.input.content_hash`. Editing or
 removing a snapshot fails that envelope's freshness check, shared by both
@@ -402,7 +414,10 @@ part of the claim and travel with it):
     for `operating-temperature` and `supply` (#605), and
     `sim/dr003-rows-temp-core-startup{,-en-delayed}-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json`
     for the same two rows (#615; both `status: fail`, 16/20 and 19/20, cited
-    as FAILs). **Every comparator and
+    as FAILs), and
+    `sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json`
+    for the same two rows through the POR signal path (#614; `status: pass`,
+    20/20). **Every comparator and
     ramp envelope fails, and that is the honest result.** Each is
     observation-only: `coverage.measurements_with_limits` is 0, and the
     measurements are end-point observations (`vdd_end` and `por_raw_max` in
@@ -440,7 +455,11 @@ part of the claim and travel with it):
     tag their measurements the same way (16 per request, 640 limit checks
     applied each) and fail 4 and 1 corners respectively, all non-physical, so
     each is graded `unmet` / `check_failed`; with a passing citation per row
-    the rows' own status does not change.
+    the rows' own status does not change. The POR signal path's envelope
+    (`dr003-rows-por-chain-check`, [DR-012](../spec/decision-records/DR-012-por-chain-cold-start-row-check.md))
+    tags 21 checks per row the same way and passes all 20 endpoint corners with
+    1680 limit checks applied; it covers `por_comparator` and `por_output_chain`
+    under real shared-bias drive, not `temp_por_top`.
     [DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)
     defines this scope. Before #605, none of the 117 `*klt-report.json` files
     under `sim/` at `570e77c0` carried a limit. Seven were empty files from
@@ -478,7 +497,7 @@ part of the claim and travel with it):
   `.github/scripts/check_characterization_coverage.py` so every `sim/`
   experiment with records is cited), and since #459 it has a `klt signoff
   --attest 8` inventory (`inventories/item-8.json`, see "Item 8 inventory"
-  above) — but that attestation fails (31/35 checks; four rows cite no
+  above) — but that attestation fails (33/37 checks; four rows cite no
   envelope), so there is no envelope to cite and item 8 stays `unmet`. The
   report itself states FAILs and gaps as such; it is not a passing check and
   is not cited pretend-adjacent.
@@ -486,7 +505,7 @@ part of the claim and travel with it):
   pinned to its inventory by content hash. The inventories live in
   `manifests/inventories/`; the passing envelopes `klt signoff --attest N
   --inventory ... -o` produced live in `manifests/attestations/`.
-  - **Item 9** (`item-9.json`, 51/51 checks): 48 files present (every
+  - **Item 9** (`item-9.json`, 53/53 checks): 50 files present (every
     `sim/*/experiment.json`, testbench schematic or `.spice`, campaign
     runner, the corner runner, `sim/pdk.json`, `spiceinit`, `xschemrc`), the
     cold start, and the PDK/tool pins. `sim/pdk.json` is inventoried, so a PDK
@@ -503,7 +522,7 @@ part of the claim and travel with it):
     marked `"local_only": true` and is **never run under `--check` on any
     host**; re-attesting runs it, as does `python3 sim/bin/corner-run.py
     sim/bias-core-smoke --dry-run` on its own. CI does re-attest the rest of
-    the envelope unconditionally (since #303): all 48 files this envelope
+    the envelope unconditionally (since #303): all 50 files this envelope
     recorded a hash for are re-hashed — which is how 8 of them were found
     stale on `main` — and the inventory pin, the check count and every
     committed outcome are diffed.
@@ -643,7 +662,7 @@ push/PR:
 4. re-attests items 10, 9 and 1 against their committed envelopes
    (`klt signoff --attest N ... --check`), **unconditionally — no toolchain
    guard, no skipped step**. Each `--check` re-hashes every file that item's
-   inventory lists (4 + 48 + 17 = 69 today) and diffs the whole envelope:
+   inventory lists (4 + 50 + 17 = 71 today) and diffs the whole envelope:
    the input pin (item 1: the aggregate over its sources and inventory;
    items 9 and 10: the inventory file's hash), the check count, and every
    committed check outcome. So

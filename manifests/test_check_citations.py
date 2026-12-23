@@ -620,6 +620,7 @@ class RealManifestTest(unittest.TestCase):
          "20261223-165349-a5fb4721/batch/klt-report.json"),
         ("sim/dr003-rows-temp-core-startup-en-delayed-check/netlist-snapshots/"
          "20261223-165349-a5fb4721/batch/klt-report.json"),
+        "sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json",
     )
 
     def test_dr003_freshness_command_checks_the_preserved_netlist(self):

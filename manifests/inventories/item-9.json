@@ -14,6 +14,8 @@
     "sim/brownout-top/experiment.json",
     "sim/brownout-top/run_brownout_campaign.py",
     "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
+    "sim/dr003-rows-por-chain-check/experiment.json",
+    "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
     "sim/dr003-rows-startup-check/experiment.json",
     "sim/dr003-rows-temp-core-startup-check/experiment.json",
     "sim/dr003-rows-temp-core-startup-control/experiment.json",

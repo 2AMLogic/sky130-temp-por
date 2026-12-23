@@ -11,7 +11,7 @@
   decision itself). The table below is the index of every `DR-*.md` file;
   the status is copied from each file's own `Status` line, and the last
   column names the README target-specification row(s) the record addresses.
-  `DR-004` through `DR-010` are all `proposed` recommendations awaiting the
+  `DR-004` through `DR-012` are all `proposed` recommendations awaiting the
   two-key ceremony (see [`ratification/`](../ratification/)) — none of them
   is ratified.
 
@@ -28,6 +28,7 @@
   | [`DR-009`](decision-records/DR-009-operating-range-row-check.md) | How the two ratified range rows are checked: `bias_core` cold-start branch selection and settling at each range endpoint, declared to `klt` with `limits` and `spec_row` (`sim/dr003-rows-startup-check/`) | `proposed` (a verification reading; changes no value or row status; does not self-ratify) | rows 1 and 6 — the check each is read by, no value change |
   | [`DR-010`](decision-records/DR-010-por-iq-quoting-condition-and-temp-iq-definition.md) | por-iq quoting condition and temp-iq definition after the 2026-12-06 operator ruling (`fixed-core`): por-iq at a fixed in-reset VDD with natural reset and no reset clamp, temp-iq as the released `temp_core` supply current; with the first natural-reset measurement (`sim/iq-top/records/20261206-212751-d4cda11a`, issue #618) | `proposed` (records the ruling and its measurement; chooses no VDD and proposes no value; does not self-ratify) | Iq (block total): `[TBD-4]` por-iq (condition ruled, VDD value the integrator's) and `[TBD-5]` temp-iq (definition ruled) — supersedes DR-006 §6.4 for those two rows only; `[TBD-6]` stays with DR-006 |
 | [`DR-011`](decision-records/DR-011-sensor-operating-range-row-check.md) | The DR-009 endpoint reading applied to the sensor: `temp_core` cold-start branch selection, settling and physicality at the 20 DR-003 endpoints under both EN orderings, declared to `klt` with `limits` and `spec_row` (`sim/dr003-rows-temp-core-startup{,-en-delayed}-check/`), with the three FAIL classes and the declared solver control (`ramp2m`, every endpoint, `sim/dr003-rows-temp-core-startup{,-en-delayed}-control/`) fixed before any result was read | `proposed` (a verification reading and a declared control; changes no value or row status; extends DR-009, does not supersede it; does not self-ratify) | rows 1 and 6 — the sensor's check of each, no value change |
+  | [`DR-012`](decision-records/DR-012-por-chain-cold-start-row-check.md) | How the two ratified range rows are checked through the POR signal path: `bias_core` + `por_comparator` + `por_output_chain` on the shared `IBIAS`, cold-started from 0 V at exactly the 20 endpoint combinations, with `POR_RAW` and `RESETn` released by the circuit's own transitions and held (`sim/dr003-rows-por-chain-check/`); extends DR-009's reading past `bias_core` and records, ungraded, a zero-offset `POR_RAW` release-then-reassert pulse that the output chain absorbs | `proposed` (a verification reading; changes no value or row status; does not self-ratify) | rows 1 and 6 — the check each is read by for the POR signal path, no value change |
 - [`ratification/`](../ratification/) — the two-key ratification process
   (`market-key`, `ee-key`) `DR-003`'s recommendation and any future
   `target-spec.md` ratification goes through.
