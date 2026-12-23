@@ -3973,6 +3973,12 @@ def _job_ids(x):
     return x
 
 
+def _sentence(x) -> str:
+    """Free text closed as a sentence, so the text rendered after it starts a new one."""
+    t = str(x or "").strip()
+    return t if not t or t[-1] in ".!?" else t + "."
+
+
 def _launch_text(l: dict | None) -> str:
     """A job's launch standing from the ledger, for the per-job table: ``adopted 2026-12-07T17:23:14Z from c913bb71, not collected``."""
     if not l:
@@ -4379,7 +4385,7 @@ def render_md(rec: dict) -> str:
         L.append("## Launch ledger")
         L.append("")
         c = ll.get("event_counts") or {}
-        L.append(f"`{ll['path']}` (sha256 `{ll['sha256']}`, {ll['events']} event(s) when this record was written: "
+        L.append(f"`{ll['path']}` (sha256 `{ll['sha256']}`, {ll['events']} event(s) when this record was {'last amended' if rec.get('amendments') else 'written'}: "
                  + ", ".join(f"{k} {c[k]}" for k in sorted(c)) + ") is the receipt of every fleet launch of this run, appended as each launch, "
                  "refusal, adoption or attach happened: declared job, fleet job id, deck and request digests, the commit launched from, the klt receipt. "
                  "It lives in the repository so a step that ends before its fleet jobs return does not strand the collection on its own host.")
@@ -4400,15 +4406,15 @@ def render_md(rec: dict) -> str:
             later = ", ".join(f"{l['fleet_job_id']} (seq {l['seq']})" for l in u.get("later_launches") or [])
             L.append(f"- **unresolved lost submit** `{u['tag']}{'' if u.get('job') is None else '/' + u['job']}` (ledger seq {u['attempt_seq']}, recorded {u['at_utc']}): "
                      "no record ties a fleet job to this submission, so whether it left a job on the fleet, and whether that job ran, is NOT known. "
-                     + ("".join(f"The link to fleet job {w['fleet_job_id']} was withdrawn at seq {w['seq']} ({w['at_utc']}): {w.get('reason')} "
-                                + (f"Observed then: {w['observed']} " if w.get("observed") else "") for w in u.get("withdrawn_links") or []))
+                     + ("".join(f"The link to fleet job {w['fleet_job_id']} was withdrawn at seq {w['seq']} ({w['at_utc']}): {_sentence(w.get('reason'))} "
+                                + (f"Observed then: {_sentence(w['observed'])} " if w.get("observed") else "") for w in u.get("withdrawn_links") or []))
                      + (f"Launched after it: {later}; the points below are graded from that launch's own report." if later else "Nothing was launched after it."))
         L.append("")
         for a in rec.get("amendments") or []:
             b, n = a["launch_ledger_before"], a["launch_ledger_after"]
             L.append(f"**Amended {a['at_utc']}** (`amend-ledger`, at `{a['git'].get('sha')}`, by {a.get('author')}): the launch-ledger citation above was re-read from the ledger "
                      f"after {n['events'] - b['events']} event(s) were appended to it ({', '.join(f'{k} {v}' for k, v in sorted(a['appended_event_counts'].items()))}); as written, "
-                     f"this record cited {b['events']} event(s), sha256 `{b['sha256']}`. Reason: {a.get('reason')} Standing changed for {len(a['jobs_changed'])} declared job(s) "
+                     f"this record cited {b['events']} event(s), sha256 `{b['sha256']}`. Reason: {_sentence(a.get('reason'))} Standing changed for {len(a['jobs_changed'])} declared job(s) "
                      f"({', '.join(f'`{k}`' for k in a['jobs_changed'])}); no launch, report, grade or point of this record changed (the earlier standing of each is in the JSON twin).")
             L.append("")
     L.append("## Per-corner table")
@@ -4473,6 +4479,10 @@ def render_md(rec: dict) -> str:
     L.append("")
     if rec.get("follow_on"):
         L += ["## Notes", rec["follow_on"], ""]
+        if rec.get("amendments"):  # the notes are kept as written: what they say of the launch history is read with the amendment
+            L += [f"**Amended since these notes were written** ({', '.join(a['at_utc'] for a in rec['amendments'])}): the notes above are kept as written. Where they describe "
+                  "how a lost submit was closed, the launch ledger section above is the statement that stands"
+                  + (f": {len(rec['launch_ledger'].get('unresolved_attempts') or [])} lost submit(s) are unresolved, each named there." if rec.get("launch_ledger") else "."), ""]
     L += sim_common.record_footer_lines(
         rec, "sim/brownout-top/run_brownout_campaign.py",
         after_supersedes=[f"- **Companion of**: `{rec['companion_of']}` -- the default-deck record stays as evidence; this solver-variant record is reported beside it and does not replace it."]

@@ -3438,6 +3438,9 @@ class FrozenDecks(unittest.TestCase):
         self.assertIn("The link to fleet job klt-sim-staged was withdrawn at seq 4", md2)
         self.assertIn("an earlier lost submit is unresolved", md2)
         self.assertIn("(`amend-ledger`, at `abc0772`, by t)", md2)
+        self.assertIn("an upload time names no submission. Observed then: pending. Launched after it:", md2)  # free text is closed as a sentence
+        self.assertIn("4 event(s) when this record was last amended", md2)
+        self.assertEqual("**Amended since these notes were written**" in md2, bool(rec.get("follow_on")))  # only beside notes
         gone = [ln for ln in md.splitlines() if ln not in set(md2.splitlines())]
         self.assertTrue(gone and all(job in ln or "event(s) when this record was written" in ln for ln in gone), gone)  # every other line keeps its bytes
         self.assertEqual(rb.render_md(got).splitlines().__len__(), len(md2.splitlines()))
