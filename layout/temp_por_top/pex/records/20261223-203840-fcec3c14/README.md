@@ -29,7 +29,7 @@ stays `unmet`, and the manifest and signoff report are not changed.
 | [`grid-2p970/`](grid-2p970/klt-pex.report.json), [`grid-3p300/`](grid-3p300/klt-pex.report.json) | the fleet reports, one per rail (15 corners x 9 cards): `status: error`, 121 and 122 rows pass, 14 and 13 error |
 | [`grid-3p630/`](grid-3p630/klt-pex.report.json) | the 3.630 V fleet report: `status: error`, 108 rows pass and 27 error. Its extracted leg holds 14 corners; the 15th, `fs/3.630V/125C`, is recorded `lost_shard` and named in `unfinished` |
 | [`grid-3p630-fs125c/`](grid-3p630-fs125c/klt-pex.report.json) | that leg on the fleet: the 3.630 V request at `fs/3.630V/125C` only, both legs, `status: pass`, 9 of 9 rows. Its schematic leg repeats the rail report's values exactly |
-| [`comparison/compare_uic.py`](comparison/compare_uic.py) | joins the `uic` reports with both controls; `--check` re-derives the three files below and byte-compares with the committed ones, `--selftest` runs synthetic inputs |
+| [`comparison/compare_uic.py`](comparison/compare_uic.py) | joins the `uic` reports with both controls; `--check` re-derives the three files below, byte-compares with the committed ones and runs two incomplete-leg cases on in-memory copies of the reports, `--selftest` runs synthetic inputs |
 | [`comparison/uic-comparison.tsv`](comparison/uic-comparison.tsv) | the 90 legs (45 corners x 2 legs): the unseeded, seeded and `uic` classes, whether the `uic` leg completed, its first failing diagnostic, the three release times, and the `uic` RESETn at 30 ms, RESETn maximum, PTAT and CTAT at 30 ms, fall and re-rise rows and diagnostic codes |
 | [`comparison/release-stability.tsv`](comparison/release-stability.tsv) | `release_stability.py` over the four `uic` reports: one line per corner, leg and report |
 | [`comparison/summary.json`](comparison/summary.json) | the counts quoted below, every leg whose class differs from either control, and every fleet job |
@@ -165,8 +165,10 @@ at the 11 `no_release` corners; the 6 `reasserted` corners pass both.
 **Legs that did not complete: none.** All 90 `uic` legs reach 30 ms. No leg
 carries `timestep_too_small`, `singular_matrix`, `nonconvergence` or
 `analysis_aborted` at any severity, and no leg is `incomplete`. Every failing
-leg below is a completed transient, and its only error diagnostic is
-`measurement` on the two required cards: V_IH was not crossed.
+leg below is a completed transient. At the 11 `no_release` legs the only error
+diagnostic is `measurement` on the two required cards: V_IH was not crossed.
+The 6 `reasserted` legs crossed V_IH, have a release time and carry no
+diagnostic code.
 
 The extracted leg's class changes at 17 corners against the unseeded control
 and at 21 against the seed. Over the three starts, **16 corners release and
@@ -241,7 +243,8 @@ On the extracted leg at 30 ms, from an all-zero start:
 The range is -3.3475 V to +15.028 V. The start states every node at 0 V, so
 these operating points are reached along the transient, not only chosen by
 an operating-point solve. `ff/3.630V/27C` releases and holds with PTAT 3.34 V
-below ground; `tt/3.300V/125C` with PTAT 15.0 V above a 3.30 V rail.
+below ground; `tt/3.300V/125C` with PTAT at 15.028 V, 11.728 V above its
+3.30 V rail.
 
 The schematic leg reads PTAT from -2.097 V to +4.705 V at 30 ms, outside
 ground and the rail at 3 corners (`fs/2.970V/-40C` 4.705 V, `ff/3.300V/-40C`
@@ -253,8 +256,10 @@ operating point the solver found without `uic`.
 ## One corner crawls
 
 `tt/3.630V/125C`, the pre-flight corner. Its extracted unit took 862 s on the
-fleet and 1169.92 s locally, against 17 to 38 s for every other extracted
-unit, and inside the 3000 s unit timeout. The deck's own `tstep` would give
+fleet and 1169.92 s locally, against 17 to 38 s for the other individually
+timed extracted jobs (the rest of the 3.630 V rail and the one-corner report),
+and inside the 3000 s unit timeout. The 2.970 V and 3.300 V rails report only
+whole 15-unit job times, 43 s and 41 s. The deck's own `tstep` would give
 30 000 rows; this transient kept 256 637, against 3 040 on the schematic leg
 of the same corner. [`preflight/wall-time.tsv`](preflight/wall-time.tsv) is
 the same deck with `tstop` shortened:
@@ -291,7 +296,7 @@ and move the extracted netlist's at 17 corners against the unseeded run.
 ## What stays open
 
 - **Which start-up state the silicon has.** This record adds a third start and a third set of failing corners (17). Which one the part has is a question for the spec and the startup check (DR-003); #616 covers the schematic-side endpoint check.
-- **The four corners that fail under all three starts**, and the other 21 that fail under at least one. Each is one comparison away from a cause; this record does not make it.
+- **The four corners that fail under all three starts**, and the other 25 that fail under at least one start but not all three. Each is one comparison away from a cause; this record does not make it.
 - **A ramp harness whose result does not depend on the start** is a harness question. Item 7 stays `unmet` on a grid that reports `error` under every start tried.
 
 ## Disclosure

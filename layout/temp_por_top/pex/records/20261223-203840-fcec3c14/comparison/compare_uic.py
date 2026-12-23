@@ -43,7 +43,8 @@ is an outcome of this increment and is not refused: it is classified
 Usage:
   compare_uic.py            derive the three files beside this script
   compare_uic.py --check    re-derive and byte-compare with the committed
-                            files; exit 1 on drift
+                            files, then run two incomplete-leg cases made from
+                            in-memory copies of the reports; exit 1 on drift
   compare_uic.py --selftest synthetic inputs; no report is read, nothing is written
 """
 
@@ -373,15 +374,56 @@ def report_counts(doc: dict) -> dict:
     return {"status": doc["status"], "passed": doc["passed"], "failed": doc["failed"], "errored": doc["errored"]}
 
 
-def first_failing(diagnostics: list[dict], release) -> str:
-    """The first diagnostic that stopped or lost a leg, else the missing release of a completed leg."""
+def first_failing(diagnostics: list[dict], leg: dict) -> str:
+    """The first diagnostic that stopped or lost a leg, else the missing release of a completed leg.
+
+    ``leg`` is the classifier's row: only its ``complete`` status lets a missing
+    release read as V_IH never crossed.  An incomplete leg names the failed card,
+    or else the missing endpoint."""
     for diagnostic in diagnostics or ():
         code = diagnostic.get("code")
         if diagnostic.get("severity") == "error" and code != "measurement":
             return str(code)
-    if any(d.get("severity") == "error" and d.get("code") == "measurement" for d in diagnostics or ()) or release is None:
+    if not leg["complete"]:
+        for diagnostic in diagnostics or ():
+            message = " ".join(str(diagnostic.get("message") or "").split())
+            if diagnostic.get("code") == "measurement" and ("out of interval" not in message or f"'{WINDOW_END}'" in message):
+                return f"measurement: {message}"
+        if leg["v_resetn_end_v"] is None:
+            return f"incomplete: no {WINDOW_END} value (30 ms endpoint missing)"
+        return "incomplete: the classifier did not accept the 30 ms window"
+    if leg["t_release_s"] is None:
         return f"measurement: no {RELEASE} value on a completed 30 ms transient (V_IH never crossed)"
     return ""
+
+
+def repeat_relative(reference: dict, repeat: dict) -> float | None:
+    """Largest per-card relative difference between two runs of one leg, card -> value.
+
+    Each card is scaled by its own reference value, so times and voltages are never
+    mixed.  A card missing from one run only is refused; a card missing from both
+    is skipped; against a zero reference only an exact zero agrees.  None when no
+    card has a value."""
+    diffs = []
+    for card, a in reference.items():
+        b = repeat[card]
+        check((a is None) == (b is None), f"schematic {card} at {LOST_CORNER}: present in one report only")
+        if a is None:
+            continue
+        diffs.append(0.0 if a == b else (abs(b - a) / abs(a) if a else float("inf")))
+    return max(diffs, default=None)
+
+
+def value_range(values) -> tuple[float | None, float | None]:
+    """(min, max) over the values that exist; (None, None) when none does."""
+    present = [v for v in values if v is not None]
+    return (min(present), max(present)) if present else (None, None)
+
+
+def drift_summary(drift: list[tuple[str, float]]) -> dict:
+    """The largest release-time drift and its corner; nulls when no corner has both release times."""
+    at, worst = max(drift, key=lambda x: x[1]) if drift else (None, None)
+    return {"max_relative": worst, "at": at}
 
 
 def group_of(klass: str, complete: bool) -> str:
@@ -502,16 +544,11 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
     def leg_diagnostics(name: str, corner: str, leg: str) -> list[dict]:
         return corner_records(only_testbench(docs_by_name[name], ""), leg).get(corner, {}).get("diagnostics") or []
 
-    repeat = [
-        abs(main_delta["3p630"][(LOST_CORNER, m)]["schematic_value"] - supp_delta[(LOST_CORNER, m)]["schematic_value"])
-        for m in UIC_MEASUREMENTS
-        if main_delta["3p630"][(LOST_CORNER, m)]["schematic_value"] is not None and supp_delta[(LOST_CORNER, m)]["schematic_value"] is not None
-    ]
-    scale = max(abs(main_delta["3p630"][(LOST_CORNER, m)]["schematic_value"]) for m in UIC_MEASUREMENTS if main_delta["3p630"][(LOST_CORNER, m)]["schematic_value"])
-    check(not repeat or max(repeat) / scale <= FLEET_REPEAT_RTOL, f"the one-corner report's schematic leg disagrees with the rail report's at {LOST_CORNER}")
-    for m in UIC_MEASUREMENTS:
-        a, b = main_delta["3p630"][(LOST_CORNER, m)]["schematic_value"], supp_delta[(LOST_CORNER, m)]["schematic_value"]
-        check((a is None) == (b is None), f"schematic {m} at {LOST_CORNER}: present in one report only")
+    repeat = repeat_relative(
+        {m: main_delta["3p630"][(LOST_CORNER, m)]["schematic_value"] for m in UIC_MEASUREMENTS},
+        {m: supp_delta[(LOST_CORNER, m)]["schematic_value"] for m in UIC_MEASUREMENTS},
+    )
+    check(repeat is None or repeat <= FLEET_REPEAT_RTOL, f"the one-corner report's schematic leg disagrees with the rail report's at {LOST_CORNER}")
 
     preflight = check_preflight(docs["decks"], docs["logs"])
 
@@ -546,7 +583,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
                 "uic_t_first_fall_s": after["t_first_fall_s"],
                 "uic_t_last_fall_s": after["t_last_fall_s"],
                 "uic_t_last_rise_s": after["t_last_rise_s"],
-                "uic_first_failing_diagnostic": first_failing(diags, after["t_release_s"]),
+                "uic_first_failing_diagnostic": first_failing(diags, after),
                 "unseeded_codes": control_codes[rail].get((corner, leg), ""),
                 "seeded_codes": seeded_codes[rail].get((corner, leg), ""),
                 "uic_codes": uic_codes[name].get((corner, leg), ""),
@@ -569,6 +606,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
 
     sustained_uic = [r["corner"] for r in ext if r["uic_class"] == "sustained_release"]
     pct = {r["corner"]: r["uic_release_vs_schematic_pct"] for r in ext if r["uic_class"] == "sustained_release"}
+    pct_min, pct_max = value_range(pct.values())
     vf = {c: float(split_corner(c)[1][:-1]) for c in corners}
 
     def ptat_state(c: str, leg: str = "extracted") -> str:
@@ -593,7 +631,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
         "control_reports": {f"unseeded/{report_name(rail)}": report_counts(docs["control"][rail]) for rail in RAILS}
         | {f"seeded/{report_name(rail)}": report_counts(docs["seeded"][rail]) for rail in RAILS},
         "fleet": jobs,
-        "lost_leg": {"corner": LOST_CORNER, "side": "extracted", "code": LOST_CODE, "taken_from": SUPP_REPORT, "schematic_repeat_max_relative": (max(repeat) / scale if repeat and scale else None)},
+        "lost_leg": {"corner": LOST_CORNER, "side": "extracted", "code": LOST_CODE, "taken_from": SUPP_REPORT, "schematic_repeat_max_relative": repeat},
         "extraction": {
             "netlist_sha256": expect["extraction_sha256"],
             "device_count": last["extraction"]["device_count"],
@@ -630,7 +668,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
         "completed_without_release": [brief(r) | {"diagnostic": r["uic_first_failing_diagnostic"]} for r in ext if r["uic_class"] in ("no_release", "released_unsettled", "inconsistent")],
         "seed_unrecovered": {c: brief(leg_row(c, "extracted")) for c in SEED_UNRECOVERED},
         "release_vs_schematic_pct": {
-            "uic_sustained": {"corners": len(pct), "min": min(pct.values()) if pct else None, "max": max(pct.values()) if pct else None},
+            "uic_sustained": {"corners": len(pct), "min": pct_min, "max": pct_max},
             "uic_over_10pct": sorted(c for c, p in pct.items() if p is not None and p > 10.0),
         },
         "ptat_at_30ms": {
@@ -640,7 +678,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
             "extracted_max": max((leg_row(c, "extracted")["uic_v_ptat_at_30ms_v"] or 0.0) for c in corners),
             "extracted_min": min((leg_row(c, "extracted")["uic_v_ptat_at_30ms_v"] or 0.0) for c in corners),
         },
-        "schematic_leg_t_release_drift_vs_unseeded": {"max_relative": max(d for _, d in sch_drift), "at": max(sch_drift, key=lambda x: x[1])[0]},
+        "schematic_leg_t_release_drift_vs_unseeded": drift_summary(sch_drift),
         "operating_point_diagnostics": op_point,
         "preflight": {"corner": PREFLIGHT_CORNER, "legs": {}},
     }
@@ -717,6 +755,36 @@ def load_docs(paths: dict) -> tuple[dict, dict]:
     return docs, expect
 
 
+# ---------------------------------------------------------------------------- incomplete-leg cases
+
+EXERCISE_CORNER = "tt/2.970V/-40C"
+
+
+def exercise_incomplete(docs: dict, expect: dict, classifier) -> None:
+    """Two incomplete legs, made from copies of the committed reports, through ``build``; nothing is written."""
+
+    def edited(side: str, cards: tuple[str, ...], diagnostic: dict) -> tuple[dict, dict]:
+        mutated = copy.deepcopy(docs)
+        report = mutated["uic"]["2p970"]
+        for (corner, measurement), row in index_rows(report["delta"], UIC_MEASUREMENTS).items():
+            if corner == EXERCISE_CORNER and measurement in cards:
+                row[f"{side}_value"] = None
+        corner_records(only_testbench(report, "exercise"), side)[EXERCISE_CORNER].setdefault("diagnostics", []).append(diagnostic)
+        summary = json.loads(build(mutated, expect, classifier)["summary.json"])
+        found = [r for r in summary["not_completed"] if (r["corner"], r["leg"]) == (EXERCISE_CORNER, side)]
+        check(len(found) == 1, f"incomplete {side} leg of {EXERCISE_CORNER} is not listed once in not_completed")
+        return found[0], summary
+
+    entry, summary = edited("schematic", UIC_MEASUREMENTS, {"severity": "error", "code": "timestep_too_small"})
+    check(entry["diagnostic"] == "timestep_too_small", f"aborted schematic leg reports {entry['diagnostic']!r}")
+    check(summary["release_vs_schematic_pct"]["uic_sustained"]["min"] is not None, "aborted schematic leg: no timing range over the comparable pairs")
+
+    card = {"severity": "error", "code": "measurement", "message": f"measurement '{WINDOW_END}' produced no value -- ngspice reported: out of interval"}
+    entry, _ = edited("extracted", (WINDOW_END,), card)
+    check(entry["uic_t_release_s"] is not None, "truncated extracted leg lost its measured release")
+    check(entry["diagnostic"] == f"measurement: {card['message']}", f"truncated extracted leg reports {entry['diagnostic']!r}")
+
+
 # ---------------------------------------------------------------------------- selftest
 
 
@@ -788,9 +856,22 @@ def selftest() -> int:
     check([j["job_id"] for j in fleet_jobs(sharded, "extracted", "t")] == ["klt-sim-000000000001"], "unsharded leg: its one job")
     failures += _expect_error("leg without a job", lambda: fleet_jobs({"sides": {"schematic": {"environment": {"remote": {"fleet": [None]}}}}}, "schematic", "t"), "no fleet job")
 
-    check(first_failing([{"severity": "error", "code": "timestep_too_small"}], None) == "timestep_too_small", "abort first")
-    check(first_failing([{"severity": "info", "code": "measurement_absent"}, {"severity": "error", "code": "measurement"}], None).startswith("measurement:"), "completed leg without a release")
-    check(first_failing([{"severity": "info", "code": "measurement_absent"}], 1e-3) == "", "released leg")
+    done = {"complete": True, "t_release_s": None, "v_resetn_end_v": 0.0}
+    cut = {"complete": False, "t_release_s": 1e-3, "v_resetn_end_v": None}
+    end_card = {"severity": "error", "code": "measurement", "message": f"measurement '{WINDOW_END}' produced no value -- out of interval"}
+    check(first_failing([{"severity": "error", "code": "timestep_too_small"}], cut) == "timestep_too_small", "abort first")
+    check("V_IH never crossed" in first_failing([{"severity": "info", "code": "measurement_absent"}, {"severity": "error", "code": "measurement"}], done), "completed leg without a release")
+    check(first_failing([{"severity": "info", "code": "measurement_absent"}], {**done, "t_release_s": 1e-3}) == "", "released leg")
+    check(first_failing([end_card], cut) == f"measurement: {end_card['message']}", "incomplete leg names the failed card")
+    check(first_failing([], cut).startswith(f"incomplete: no {WINDOW_END}"), "incomplete leg names the missing endpoint")
+
+    check(repeat_relative({"t": 0.0038054, "v": 3.63, "z": 0.0, "n": None}, {"t": 0.0038054, "v": 3.63, "z": 0.0, "n": None}) == 0.0, "exact repeat")
+    check(repeat_relative({"t": 0.0038054, "v": 3.63}, {"t": 0.0038064, "v": 3.63}) > FLEET_REPEAT_RTOL, "a time is scaled by itself, not by a voltage")
+    check(repeat_relative({"z": 0.0}, {"z": 1e-9}) == float("inf"), "zero reference")
+    check(repeat_relative({"n": None}, {"n": None}) is None, "no comparable card")
+    failures += _expect_error("card in one run only", lambda: repeat_relative({"t": 1.0}, {"t": None}), "one report only")
+    check(value_range([None, 2.0, 1.0]) == (1.0, 2.0) and value_range([None]) == (None, None), "ranges over comparable values")
+    check(drift_summary([]) == {"max_relative": None, "at": None}, "empty drift")
     check(group_of("incomplete", False) == "aborted_or_incomplete" and group_of("no_release", True) == "no_release", "groups")
     check(change_of("no_release", "sustained_release") == "recovered" and change_of("sustained_release", "no_release") == "regressed", "changes")
 
@@ -815,7 +896,10 @@ def main() -> int:
         return selftest()
     try:
         docs, expect = load_docs(default_paths())
-        outputs = build(docs, expect, load_classifier())
+        classifier = load_classifier()
+        outputs = build(docs, expect, classifier)
+        if args.check:
+            exercise_incomplete(docs, expect, classifier)
     except (CheckError, KeyError, IndexError, ValueError, TypeError, OSError) as e:
         print(f"FAIL {type(e).__name__}: {e}", file=sys.stderr)
         return 1
