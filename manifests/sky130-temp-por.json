@@ -69,6 +69,10 @@
       {
         "file": "sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json",
         "rows": ["operating-temperature", "supply"]
+      },
+      {
+        "file": "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
       }
     ],
     "6": [

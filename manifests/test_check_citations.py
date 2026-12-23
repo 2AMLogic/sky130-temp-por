@@ -612,8 +612,9 @@ class ManifestPinTest(unittest.TestCase):
 class RealManifestTest(unittest.TestCase):
     """The committed manifest's own shapes, not a synthetic fixture."""
 
-    # every DR-003 envelope: the bias_core check (DR-009) and the sensor's two
-    # EN orderings (DR-011), each cited under both ratified rows
+    # every DR-003 envelope: the bias_core check (DR-009), the sensor's two
+    # EN orderings (DR-011), the POR signal path (DR-012) and the assembled
+    # block (DR-013), each cited under both ratified rows
     DR003_ENVELOPES = (
         "sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json",
         ("sim/dr003-rows-temp-core-startup-check/netlist-snapshots/"
@@ -621,6 +622,8 @@ class RealManifestTest(unittest.TestCase):
         ("sim/dr003-rows-temp-core-startup-en-delayed-check/netlist-snapshots/"
          "20261223-165349-a5fb4721/batch/klt-report.json"),
         "sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json",
+        ("sim/supply-ramp-top/netlist-snapshots/"
+         "20261223-171102-137b59ea-endpoints/batch/klt-report.json"),
     )
 
     def test_dr003_freshness_command_checks_the_preserved_netlist(self):

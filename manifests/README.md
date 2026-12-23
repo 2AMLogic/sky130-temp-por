@@ -87,8 +87,8 @@ uvx --from "klayout-tools==0.9.2" klt signoff --attest 8 \
 ```
 
 **Run of record (2026-12-23, `klt 0.9.2`, inventory
-`sha256:55a4f818…7206`): exit `3`, 33/37 checks passed.** 1/1 `report`
-present, 14/14 cited envelopes present, 14/14 `envelope_checks` commands exit
+`sha256:3e0fc8f8…566f`): exit `3`, 35/39 checks passed.** 1/1 `report`
+present, 15/15 cited envelopes present, 15/15 `envelope_checks` commands exit
 `0`, 4/8 rows cited. The four failing checks are all `citation` checks, one
 per uncited row, each with the issue that owns closing it:
 
@@ -106,6 +106,8 @@ envelopes; `operating-temperature` and `supply` cite the
 [DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)) and
 the two `dr003-rows-temp-core-startup{,-en-delayed}-check` envelopes (#615,
 [DR-011](../spec/decision-records/DR-011-sensor-operating-range-row-check.md))
+and the assembled-bench endpoint envelope of `supply-ramp-top` (#616,
+[DR-013](../spec/decision-records/DR-013-assembled-bench-endpoint-check.md))
 — exactly the envelopes the manifest cites for items 5 and 6, so item 8 and the
 graded rows never disagree about which envelope backs a row. The comparator
 and ramp envelopes are observation-only: the thresholds and ramp verdicts are
@@ -138,7 +140,7 @@ untagged, harness-graded, not cited here) no campaign FAIL recurs and no FAIL
 is physical, so none is a design-iteration issue; the per-point disposition is
 in the characterization report (E21 to E24).
 
-A fourth DR-003 envelope is cited for both rows: `dr003-rows-por-chain-check`
+A further DR-003 envelope is cited for both rows: `dr003-rows-por-chain-check`
 (#614, [DR-012](../spec/decision-records/DR-012-por-chain-cold-start-row-check.md)), the `bias_core` -> `por_comparator` ->
 `por_output_chain` path cold-started at the 20 endpoints only. It declares 21
 checks per row with `limits` and `spec_row`, is `status: pass` at 20/20 corners
@@ -153,7 +155,7 @@ pulse at zero offset at 17 of the 20 endpoints, absorbed by the output chain
 **Freshness of the cited envelopes, and its blind spot.** The `klt yield`
 report's command is the repo's record → sample set → report consistency test
 (`python3 -I manifests/yield/test_build_por_thresholds_vup_yield.py`,
-stdlib only). For each of the four DR-003 envelopes,
+stdlib only). For each of the five DR-003 envelopes,
 `manifests/check-sim-netlist.py` compares the SHA-256 of the adjacent
 `netlist.spice` to the report's `provenance.input.content_hash`. Editing or
 removing a snapshot fails that envelope's freshness check, shared by both
@@ -417,7 +419,10 @@ part of the claim and travel with it):
     as FAILs), and
     `sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json`
     for the same two rows through the POR signal path (#614; `status: pass`,
-    20/20). **Every comparator and
+    20/20), and
+    `sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json`
+    for the same two rows on the assembled `temp_por_top` (#616;
+    `status: fail`, 15/20, cited as a FAIL). **Every comparator and
     ramp envelope fails, and that is the honest result.** Each is
     observation-only: `coverage.measurements_with_limits` is 0, and the
     measurements are end-point observations (`vdd_end` and `por_raw_max` in
@@ -459,7 +464,14 @@ part of the claim and travel with it):
     (`dr003-rows-por-chain-check`, [DR-012](../spec/decision-records/DR-012-por-chain-cold-start-row-check.md))
     tags 21 checks per row the same way and passes all 20 endpoint corners with
     1680 limit checks applied; it covers `por_comparator` and `por_output_chain`
-    under real shared-bias drive, not `temp_por_top`.
+    under real shared-bias drive, not `temp_por_top`. The assembled-bench
+    endpoint envelope
+    (#616, [DR-013](../spec/decision-records/DR-013-assembled-bench-endpoint-check.md))
+    tags the same two rows on the as-drawn `temp_por_top` at the 20 DR-003
+    endpoints and 100 kV/s (12 measurements, 360 bounds applied) and fails 5
+    corners, all non-physical, so it too is a cited FAIL
+    ([E26](../docs/characterization-report.md#e26): 1 solver/nonphysical
+    artifact, 4 unresolved), not a second credit.
     [DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)
     defines this scope. Before #605, none of the 117 `*klt-report.json` files
     under `sim/` at `570e77c0` carried a limit. Seven were empty files from
@@ -497,7 +509,7 @@ part of the claim and travel with it):
   `.github/scripts/check_characterization_coverage.py` so every `sim/`
   experiment with records is cited), and since #459 it has a `klt signoff
   --attest 8` inventory (`inventories/item-8.json`, see "Item 8 inventory"
-  above) — but that attestation fails (33/37 checks; four rows cite no
+  above) — but that attestation fails (35/39 checks; four rows cite no
   envelope), so there is no envelope to cite and item 8 stays `unmet`. The
   report itself states FAILs and gaps as such; it is not a passing check and
   is not cited pretend-adjacent.
