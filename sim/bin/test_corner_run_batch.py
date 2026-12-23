@@ -654,6 +654,8 @@ ALL_EXPERIMENTS = [
     "bias-core-smoke", "bias-core-startup", "temp-core-startup",
     "temp-core-startup-en-delayed", "native-device-characterization",
     "por-output-chain-deglitch", "dr003-rows-startup-check",
+    "dr003-rows-temp-core-startup-check", "dr003-rows-temp-core-startup-en-delayed-check",
+    "dr003-rows-temp-core-startup-control", "dr003-rows-temp-core-startup-en-delayed-control",
 ]
 
 
@@ -743,10 +745,13 @@ class AllManifestsBuildRequests(unittest.TestCase):
 
     def test_startup_supply_is_a_parameter_axis_at_both_ends_of_the_range(self):
         for slug in ("bias-core-startup", "temp-core-startup", "temp-core-startup-en-delayed",
-                     "dr003-rows-startup-check"):
+                     "dr003-rows-startup-check", "dr003-rows-temp-core-startup-check",
+                     "dr003-rows-temp-core-startup-en-delayed-check",
+                     "dr003-rows-temp-core-startup-control",
+                     "dr003-rows-temp-core-startup-en-delayed-control"):
             exp = cr.load_experiment(REPO / "sim" / slug)
             req = cr.build_batch_request(exp, make_pdk(), full_matrix(exp), 300)
-            self.assertEqual(req["corners"]["params"], {"vsup": [2.97, 3.3, 3.63]}, slug)
+            self.assertEqual(req["corners"]["params"], {"vsup": exp.raw["corners"]["supply_v"]}, slug)
             self.assertNotIn("supply_v", req["corners"], slug)  # an alter cannot move a PWL source
             for end in (2.97, 3.63):
                 one = cr.build_batch_request(exp, make_pdk(), [cr.Corner("tt", 27.0, end)], 300)
@@ -754,7 +759,8 @@ class AllManifestsBuildRequests(unittest.TestCase):
             text = cr.build_batch_netlist(
                 exp, ["V1 VDD 0 PWL(0 0 'tramp' 'vsup' 'tstop' 'vsup')"], full_matrix(exp)
             )
-            self.assertIn(".param vsup=3.3", text)  # the param the axis re-points
+            supplies = exp.raw["corners"]["supply_v"]
+            self.assertIn(f".param vsup={supplies[len(supplies) // 2]:g}", text)  # the param the axis re-points
 
 
 class NativeTwoSweeps(unittest.TestCase):
@@ -1311,6 +1317,149 @@ class SpecRowRequests(unittest.TestCase):
         manifest.update(overrides)
         (d / "experiment.json").write_text(json.dumps(manifest))
         return d
+
+
+# ----------------------------------------------------------------------
+# the sensor's row campaigns (issue #615, DR-011): the two temp_core cold-start
+# benches at the DR-003 endpoints, tagged per row, and their declared control
+# ----------------------------------------------------------------------
+
+SENSOR_CHECKS = ("ptat", "ptat_settled", "ctat", "ctat_settled", "na", "nb", "isup", "bias_ok")
+SENSOR_BENCHES = {
+    # campaign slug: (source experiment, control slug)
+    "dr003-rows-temp-core-startup-check": ("temp-core-startup", "dr003-rows-temp-core-startup-control"),
+    "dr003-rows-temp-core-startup-en-delayed-check": (
+        "temp-core-startup-en-delayed", "dr003-rows-temp-core-startup-en-delayed-control"),
+}
+ENDPOINT_AXES = (["tt", "ss", "ff", "sf", "fs"], [-40.0, 125.0], [2.97, 3.63])
+
+
+class SensorRowCampaigns(unittest.TestCase):
+    """Each campaign is its source bench's deck and windows, at the 20 DR-003 endpoints only,
+    with every check declared once per ratified row."""
+
+    def campaign(self, slug):
+        exp = cr.load_experiment(REPO / "sim" / slug)
+        return exp, cr.build_batch_request(exp, make_pdk(), full_matrix(exp), 300)
+
+    def test_the_matrix_is_the_twenty_endpoints_and_nothing_else(self):
+        for slug in SENSOR_BENCHES:
+            with self.subTest(slug=slug):
+                exp, req = self.campaign(slug)
+                matrix = full_matrix(exp)
+                self.assertEqual(len(matrix), 20)
+                self.assertEqual({c.id for c in matrix}, ENDPOINT_IDS)
+                self.assertEqual(exp.raw["corners"], {
+                    "process": ENDPOINT_AXES[0], "temperature_c": [-40, 125], "supply_v": [2.97, 3.63]})
+                c = req["corners"]
+                self.assertEqual(c["process"], ENDPOINT_AXES[0])
+                self.assertEqual(c["temperature_c"], ENDPOINT_AXES[1])
+                self.assertEqual(c["params"], {"vsup": ENDPOINT_AXES[2]})
+                self.assertNotIn("quick_subset", exp.raw)
+
+    def test_every_check_is_declared_once_per_row_with_the_source_window(self):
+        for slug, (source, _) in SENSOR_BENCHES.items():
+            with self.subTest(slug=slug):
+                exp, req = self.campaign(slug)
+                src = cr.load_experiment(REPO / "sim" / source)
+                self.assertEqual([m.name for m in src.measurements], list(SENSOR_CHECKS))
+                self.assertEqual(len(req["measurements"]), 2 * len(SENSOR_CHECKS))
+                for m in req["measurements"]:
+                    self.assertEqual(set(m), {"name", "expr", "unit", "limits", "spec_row"}, m)
+                    self.assertIn(m["spec_row"], DR003_ROWS)
+                by_manifest = {m.name: m for m in exp.measurements}
+                for m in req["measurements"]:
+                    s = by_manifest[m["name"].removeprefix(cr.MEAS_PREFIX)]
+                    self.assertEqual(m["spec_row"], s.spec_row)
+                    self.assertEqual(m["limits"], {"min": s.min, "max": s.max})
+                    self.assertEqual(m["unit"], s.unit)
+                self.assertEqual(cr.spec_row_map(exp), {
+                    row: [f"{c}_row_{row.replace('-', '_')}" for c in SENSOR_CHECKS] for row in DR003_ROWS})
+                # per row, the eight declared checks are the source manifest's, in its order:
+                # the inlined `nlast` expression, the unit and the window, nothing moved
+                source_checks = [
+                    (cr.request_expr(s.expr, {"nlast": "length(v(ptat))-1"}), s.unit, s.min, s.max)
+                    for s in src.measurements]
+                for row in DR003_ROWS:
+                    declared = [c[:4] for c in request_checks(req) if c[4] == row]
+                    self.assertEqual(declared, source_checks, row)
+
+    def test_the_deck_and_the_bench_are_the_source_experiment_s_own(self):
+        for slug, (source, _) in SENSOR_BENCHES.items():
+            with self.subTest(slug=slug):
+                exp, req = self.campaign(slug)
+                src = cr.load_experiment(REPO / "sim" / source)
+                self.assertEqual(exp.raw["deck"], src.raw["deck"])
+                self.assertEqual(exp.schematic, src.schematic)  # referenced, not copied
+                self.assertEqual(exp.raw["provenance_source"], f"../{source}/{src.raw['schematic']}")
+                self.assertEqual(req["analysis"], {"kind": "tran", "args": "10u 10m uic"})
+                text = cr.build_batch_netlist(
+                    exp, ["V1 VDD 0 PWL(0 0 'tramp' 'vsup' 'tstop' 'vsup')"], full_matrix(exp))
+                self.assertIn(".param tramp=100u", text)
+                self.assertIn(".param tstop=10m", text)
+                self.assertEqual(".param ten_start=300u" in text, source == "temp-core-startup-en-delayed")
+                self.assertEqual(
+                    cr.build_batch_request(exp, make_pdk(), full_matrix(exp), 300, 600)["batch"],
+                    {"runner_version_check": "warn", "capacity_wait_s": 600})
+
+    def test_the_spread_guard_is_declared_on_a_tagged_measurement(self):
+        for slug in SENSOR_BENCHES:
+            exp, _ = self.campaign(slug)
+            names = [m.name for m in exp.measurements]
+            self.assertEqual([s["measurement"] for s in exp.raw["spread_checks"]],
+                             ["ptat_row_operating_temperature"])
+            self.assertIn("ptat_row_operating_temperature", names)
+
+
+class SensorControls(unittest.TestCase):
+    """The declared solver control: the campaign's own bench, DUT, EN ordering and endpoints,
+    under the `ramp2m` stimulus, graded by the harness against the same windows."""
+
+    def load(self, slug):
+        exp = cr.load_experiment(REPO / "sim" / slug)
+        return exp, cr.build_batch_request(exp, make_pdk(), full_matrix(exp), 300)
+
+    def test_the_control_is_the_campaign_s_deck_with_only_the_ramp_moved(self):
+        ramp2m = {"tramp": "2m", "tstop": "10m"}
+        en_ramp2m = {"tramp": "2m", "ten_start": "2.2m", "ten_end": "2.25m", "tstop": "10m"}
+        for slug, (source, control) in SENSOR_BENCHES.items():
+            with self.subTest(slug=slug):
+                camp, _ = self.load(slug)
+                ctrl, _ = self.load(control)
+                delayed = source == "temp-core-startup-en-delayed"
+                self.assertEqual(ctrl.raw["corners"], camp.raw["corners"])
+                self.assertEqual(ctrl.schematic, camp.schematic)
+                self.assertEqual(ctrl.raw["deck"]["options"], camp.raw["deck"]["options"])
+                self.assertEqual(ctrl.raw["deck"]["analyses"], camp.raw["deck"]["analyses"])
+                self.assertEqual(ctrl.raw["deck"]["params"], en_ramp2m if delayed else ramp2m)
+                self.assertEqual(len(full_matrix(ctrl)), 20)
+                text = cr.build_batch_netlist(
+                    ctrl, ["V1 VDD 0 PWL(0 0 'tramp' 'vsup' 'tstop' 'vsup')"], full_matrix(ctrl))
+                self.assertIn(".param tramp=2m", text)
+                self.assertIn(".param tstop=10m", text)
+                self.assertEqual(".param ten_start=2.2m" in text, delayed)
+                self.assertEqual(".param ten_end=2.25m" in text, delayed)
+
+    def test_the_control_is_untagged_and_keeps_every_source_window(self):
+        for slug, (source, control) in SENSOR_BENCHES.items():
+            with self.subTest(slug=slug):
+                ctrl, req = self.load(control)
+                src = cr.load_experiment(REPO / "sim" / source)
+                self.assertFalse(cr.declares_spec_rows(ctrl))
+                self.assertEqual([m.name for m in ctrl.measurements], list(SENSOR_CHECKS))
+                for m, s in zip(ctrl.measurements, src.measurements):
+                    self.assertEqual(m.spec_row, "")
+                    self.assertEqual((m.expr, m.unit, m.min, m.max), (s.expr, s.unit, s.min, s.max))
+                for m in req["measurements"]:
+                    self.assertEqual(set(m), {"name", "expr", "unit"}, m)
+                self.assertEqual([s["measurement"] for s in ctrl.raw["spread_checks"]], ["ptat"])
+
+    def test_a_record_names_the_axes_a_non_standard_matrix_ran(self):
+        standard = {"temperature_c": [-40.0, 27.0, 125.0], "supply_v": [2.97, 3.3, 3.63]}
+        self.assertEqual(cr.declared_matrix_axes(standard), "−40/27/125 °C × ±10 % supply × process corners")
+        endpoints = {"temperature_c": [-40.0, 125.0], "supply_v": [2.97, 3.63]}
+        self.assertEqual(cr.declared_matrix_axes(endpoints),
+                         "-40/125 °C × 2.97/3.63 V supply × process corners")
 
 
 class RowCampaignRun(unittest.TestCase):

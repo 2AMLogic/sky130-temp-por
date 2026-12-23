@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 47/47 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 51/51 attestation checks passed (klt signoff --attest)",
   "source": "manifests/inventories/item-9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 47,
-    "passed_count": 47,
+    "check_count": 51,
+    "passed_count": 51,
     "checks": [
       {
         "check": "present",
@@ -52,7 +52,7 @@
         "role": "testbench",
         "path": "sim/bin/corner-run.py",
         "passed": true,
-        "content_hash": "sha256:9a5a73787f422e1702b52b1dbc4ee1d0cab8ec9482080a557e54ac2f14ae554c"
+        "content_hash": "sha256:22ebb2b9c515b420a5d5bad1122018a934632dbed272fa3cee84f5a7a1fa4d13"
       },
       {
         "check": "present",
@@ -88,6 +88,34 @@
         "path": "sim/dr003-rows-startup-check/experiment.json",
         "passed": true,
         "content_hash": "sha256:10f1ddc69c864ef11d9d55d310fe0a07e3cd38c89498aa4ce7af9f0a740c3799"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-temp-core-startup-check/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:1bc2f4880a881e253a5a2da21de41af17744fc084cda651fcce9068907c9cc8a"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-temp-core-startup-control/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:9784a4b5c6208533a878f6cce95d2a9dacd6762369ebafe471b636678eee8a32"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-temp-core-startup-en-delayed-check/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:28775a8fc8525a50e5639d42d07c91b4a522dc3d1cfa9bd76cfc194345547450"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-temp-core-startup-en-delayed-control/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:ab2120230b38fc68f09c9f3dfb1a12545f3dbbec8f01a00c54e3bbf6fcc53d5b"
       },
       {
         "check": "present",
@@ -365,7 +393,7 @@
         "path": "manifests/inventories/item-9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:66aae4aa27d629cc8de2d1af7ebfdd3f1aba80a0e08bc639985b7eecd275b03f"
+      "content_hash": "sha256:4d3a11f1f15a9958762acc59b16e514f1e227a624841cf3194e1fa1d91e2cef1"
     }
   }
 }

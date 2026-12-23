@@ -1,4 +1,4 @@
-# DR-011: Checking the ratified operating-temperature and supply rows on the assembled `temp_por_top` — cold-start branch selection and a single RESETn release at the range endpoints
+# DR-012: Checking the ratified operating-temperature and supply rows on the assembled `temp_por_top` — cold-start branch selection and a single RESETn release at the range endpoints
 
 - **Status**: proposed (a verification reading that extends [DR-009](DR-009-operating-range-row-check.md)
   from `bias_core` to the assembled block; it changes no ratified number and no row status,

@@ -1112,6 +1112,26 @@ def spread_checks(exp: Experiment, results: list[dict]) -> list[dict]:
 # --------------------------------------------------------------------------
 
 
+def declared_matrix_axes(matrix: dict) -> str:
+    """The one-line description of the matrix a full-matrix record ran.
+
+    The 45-point grid every experiment ran before DR-011 keeps its established wording,
+    because the committed records re-render through here; a manifest that declares
+    another matrix (DR-011: the DR-003 endpoints only) is described by its own axes, so
+    a record never names a temperature or a supply it did not run.
+    """
+    temps = [float(t) for t in matrix["temperature_c"]]
+    volts = [float(v) for v in matrix["supply_v"]]
+    if temps == [-40.0, 27.0, 125.0] and volts == [2.97, 3.3, 3.63]:
+        return "−40/27/125 °C × ±10 % supply × process corners"
+    return (
+        "/".join(fmt_temp(t) for t in temps)
+        + " °C × "
+        + "/".join(f"{v:.2f}" for v in volts)
+        + " V supply × process corners"
+    )
+
+
 def render_record(record: dict) -> str:
     r = record
     lines = [f"# Record {r['record_id']}", ""]
@@ -1178,7 +1198,7 @@ def render_record(record: dict) -> str:
     else:
         lines.append(
             "  - Full PVT matrix declared in `experiment.json` "
-            "(−40/27/125 °C × ±10 % supply × process corners)"
+            f"({declared_matrix_axes(matrix)})"
         )
     lines.append(f"- **Statistical convention**: {r['experiment']['statistical_convention']}")
 

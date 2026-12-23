@@ -24,7 +24,7 @@ Stages (each is a subcommand):
              preserving traces, markdown + JSON record twins.
   selftest   run the transition checker on controlled waveforms (including a
              deliberate double release) and write a self-test record.
-  endpoints  (issue #616, DR-011) ONE bounded, row-tagged klt request: the 20
+  endpoints  (issue #616, DR-012) ONE bounded, row-tagged klt request: the 20
               DR-003 endpoint combinations at the 100 kV/s primary rate on a
               live build of the as-drawn block, submitted to the fleet.
               ``endpoints-record`` grades it (klt's bounds beside the
@@ -1033,7 +1033,7 @@ def cmd_selftest(args) -> int:
 
 
 # --------------------------------------------------------------------------
-# DR-003 endpoint envelope on the ASSEMBLED bench (issue #616, DR-011)
+# DR-003 endpoint envelope on the ASSEMBLED bench (issue #616, DR-012)
 #
 # One klt request: the four DR-003 endpoint combinations (-40 / 125 C x 2.97 /
 # 3.63 V) over every process corner = 20 points, at the campaign's 100 kV/s
@@ -1077,7 +1077,7 @@ def endpoint_tuples(man: dict) -> list[tuple[str, float, float]]:
 
 
 def row_checks(man: dict) -> list[dict]:
-    """The six bounded checks of the assembled-bench reading (DR-011), each with the origin of its bound.
+    """The six bounded checks of the assembled-bench reading (DR-012), each with the origin of its bound.
 
     Every bound is an existing definition: the two shared-core windows are DR-009's (read from
     its committed manifest), the release levels and the physicality window are
@@ -1158,7 +1158,7 @@ def solver_deck(base: str, variant: dict) -> str:
     if base.count(DUT_SPLICE_MARKER) != 1:
         raise SystemExit("cannot locate the DUT splice point in the endpoint deck")
     pre, post = base.split(DUT_SPLICE_MARKER)
-    return pre + f"\n* ---- DR-011 solver discriminator {variant.get('options')}; circuit untouched ----\n.options {opts}\n" + DUT_SPLICE_MARKER + post
+    return pre + f"\n* ---- DR-012 solver discriminator {variant.get('options')}; circuit untouched ----\n.options {opts}\n" + DUT_SPLICE_MARKER + post
 
 
 def solver_request(man: dict, point: dict, variant: dict, capacity_wait_s: float = 0) -> dict:
@@ -1395,8 +1395,8 @@ def cmd_endpoint_record(args) -> int:
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),
         "supersedes": args.supersedes, "kind": "dr003-endpoint-envelope",
         "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
-        "reading": {"decision_record": "spec/decision-records/DR-011-assembled-bench-endpoint-check.md",
-                    "claim": "Issue #616, DR-011 -- the two rows DR-003 ratified (operating temperature -40...+125 C; supply 2.97-3.63 V) read on the ASSEMBLED temp_por_top per DR-009's reading: at each range endpoint the as-drawn block starts from a physical 0 V cold start, settles on its intended branch and releases RESETn once. NOT a ramp-rate claim (no ratified envelope, DR-003 Sec8) and not an accuracy claim. Each bounded measurement is declared once per row with its bound as klt `limits` and the row id as `spec_row`, so klt grades it; the transitions, the 14-node physicality window and the resolution guards are graded from the full-resolution waveforms by ramp_checker.py."},
+        "reading": {"decision_record": "spec/decision-records/DR-012-assembled-bench-endpoint-check.md",
+                    "claim": "Issue #616, DR-012 -- the two rows DR-003 ratified (operating temperature -40...+125 C; supply 2.97-3.63 V) read on the ASSEMBLED temp_por_top per DR-009's reading: at each range endpoint the as-drawn block starts from a physical 0 V cold start, settles on its intended branch and releases RESETn once. NOT a ramp-rate claim (no ratified envelope, DR-003 Sec8) and not an accuracy claim. Each bounded measurement is declared once per row with its bound as klt `limits` and the row id as `spec_row`, so klt grades it; the transitions, the 14-node physicality window and the resolution guards are graded from the full-resolution waveforms by ramp_checker.py."},
         "stimulus": endpoint_stimulus(man), "expected_sequence": endpoint_expected_sequence(),
         "rows": list(ENDPOINT_ROWS), "corner_axes": endpoint_corner_axes(man), "n_tuples": len(declared),
         "checks": [{k: v for k, v in c.items() if k != "spice"} for c in checks],
@@ -1413,7 +1413,7 @@ def cmd_endpoint_record(args) -> int:
         "absent_coverage": ENDPOINT_ABSENT,
         "links": {
             "testbench": TB_REL, "manifest": "sim/supply-ramp-top/experiment.json", "driver": "sim/supply-ramp-top/run_ramp_campaign.py",
-            "checker": "sim/supply-ramp-top/ramp_checker.py", "decision_record": "spec/decision-records/DR-011-assembled-bench-endpoint-check.md",
+            "checker": "sim/supply-ramp-top/ramp_checker.py", "decision_record": "spec/decision-records/DR-012-assembled-bench-endpoint-check.md",
             "netlist_snapshot": f"sim/supply-ramp-top/netlist-snapshots/{record_id}/batch/netlist.spice",
             "request": f"sim/supply-ramp-top/netlist-snapshots/{record_id}/batch/request.json",
             "klt_report": f"sim/supply-ramp-top/netlist-snapshots/{record_id}/batch/klt-report.json",
@@ -1445,7 +1445,7 @@ def render_endpoint_md(rec: dict) -> str:
     recon = rec["reconciliation"]
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], rec["experiment"]["slug"], rec["experiment"]["title"])
-    L.append(f"- **Kind**: DR-003 endpoint envelope on the assembled bench ([DR-011](../../../{r['decision_record']}))")
+    L.append(f"- **Kind**: DR-003 endpoint envelope on the assembled bench ([DR-012](../../../{r['decision_record']}))")
     L.append(f"- **Claim**: {r['claim']}")
     L.append(f"- **Variant**: `as-drawn` -- live build of {rec['experiment']['provenance_source']}; nothing replaced by an ideal bias or ideal sensor load")
     L.append(f"- **Netlist provenance**: schematic (`{rec['experiment']['provenance_source']}`; the testbench netlisted by `klt netlist` and the DUT spliced from the committed export)")
@@ -1671,8 +1671,8 @@ def cmd_endpoint_solver_record(args) -> int:
         "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),
         "supersedes": args.supersedes, "kind": "dr003-endpoint-solver",
         "experiment": {k: man[k] for k in ("slug", "title", "provenance", "provenance_source", "statistical_convention")},
-        "reading": {"decision_record": "spec/decision-records/DR-011-assembled-bench-endpoint-check.md",
-                    "claim": "Issue #616, DR-011 -- solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope: the endpoint and its stimulus held fixed while the re-assertion diagnosis's solver discriminators (experiment.json reassert_diagnosis.variants) vary, each a single-corner klt sim request on the same live deck. The per-endpoint verdict (solver/nonphysical artifact | physical design-level failure | physical, single clean release | unresolved) is assigned mechanically by run_ramp_campaign.endpoint_verdict under the re-assertion diagnosis's rules. NOT a spec claim; no ratified ramp envelope exists (DR-003 Sec8)."},
+        "reading": {"decision_record": "spec/decision-records/DR-012-assembled-bench-endpoint-check.md",
+                    "claim": "Issue #616, DR-012 -- solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope: the endpoint and its stimulus held fixed while the re-assertion diagnosis's solver discriminators (experiment.json reassert_diagnosis.variants) vary, each a single-corner klt sim request on the same live deck. The per-endpoint verdict (solver/nonphysical artifact | physical design-level failure | physical, single clean release | unresolved) is assigned mechanically by run_ramp_campaign.endpoint_verdict under the re-assertion diagnosis's rules. NOT a spec claim; no ratified ramp envelope exists (DR-003 Sec8)."},
         "source_run_id": meta.get("source_run_id"), "endpoint_record": args.endpoint_record,
         "stimulus": endpoint_stimulus(man), "variants": meta["variants"], "points": meta["points"],
         "pdk": pdk_d, "tools": tools_d, "git": git_info, "requests": requests, "cases": cases, "verdicts": verdicts,
@@ -1682,7 +1682,7 @@ def cmd_endpoint_solver_record(args) -> int:
         ],
         "links": {
             "testbench": TB_REL, "manifest": "sim/supply-ramp-top/experiment.json", "driver": "sim/supply-ramp-top/run_ramp_campaign.py",
-            "checker": "sim/supply-ramp-top/ramp_checker.py", "decision_record": "spec/decision-records/DR-011-assembled-bench-endpoint-check.md",
+            "checker": "sim/supply-ramp-top/ramp_checker.py", "decision_record": "spec/decision-records/DR-012-assembled-bench-endpoint-check.md",
             "endpoint_record": f"sim/supply-ramp-top/records/{args.endpoint_record}.md" if args.endpoint_record else None,
             "artifact_manifest": str(evidence_store.manifest_path(SLUG, record_id).relative_to(REPO_ROOT)) if staged else None,
             "artifact_summary": str(evidence_store.summary_path(SLUG, record_id).relative_to(REPO_ROOT)) if staged else None,
@@ -1701,7 +1701,7 @@ def cmd_endpoint_solver_record(args) -> int:
 def render_solver_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], rec["experiment"]["slug"], rec["experiment"]["title"])
-    L.append(f"- **Kind**: solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope ([DR-011](../../../{rec['reading']['decision_record']}))")
+    L.append(f"- **Kind**: solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope ([DR-012](../../../{rec['reading']['decision_record']}))")
     L.append(f"- **Claim**: {rec['reading']['claim']}")
     L.append(f"- **Companion endpoint record**: `{rec['endpoint_record']}` (run `{rec['source_run_id']}`); every case here is the same live deck at the same endpoint, rate and window, with one solver discriminator changed")
     L += sim_common.render_pdk_tools_repo_state(rec)
@@ -1747,7 +1747,7 @@ def render_solver_md(rec: dict) -> str:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    e = sub.add_parser("endpoints", help="DR-003 endpoint envelope on the assembled bench: one bounded, row-tagged 20-point request (issue #616, DR-011)")
+    e = sub.add_parser("endpoints", help="DR-003 endpoint envelope on the assembled bench: one bounded, row-tagged 20-point request (issue #616, DR-012)")
     e.add_argument("--run-id")
     e.add_argument("--dry-run", action="store_true", help="print the request and the 20 tuples; submit nothing")
     sim_common.add_capacity_wait_arg(e)
