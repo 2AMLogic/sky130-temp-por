@@ -274,7 +274,7 @@ three outcomes.
 
 All 45 schematic legs are `sustained_release` on all three runs. Under `uic`
 their release times move by 0.55 % at most against the unseeded run
-(`sf/3.630V/27C`) and by less than 0.1 % at 20 corners. The same bench,
+(`fs/3.630V/27C`) and by less than 0.1 % at 20 corners. The same bench,
 stimulus and start leave the schematic netlist's class unchanged everywhere
 and move the extracted netlist's at 17 corners against the unseeded run.
 
