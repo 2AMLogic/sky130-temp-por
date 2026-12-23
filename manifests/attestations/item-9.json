@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 47/47 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 49/49 attestation checks passed (klt signoff --attest)",
   "source": "manifests/inventories/item-9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 47,
-    "passed_count": 47,
+    "check_count": 49,
+    "passed_count": 49,
     "checks": [
       {
         "check": "present",
@@ -52,7 +52,7 @@
         "role": "testbench",
         "path": "sim/bin/corner-run.py",
         "passed": true,
-        "content_hash": "sha256:9a5a73787f422e1702b52b1dbc4ee1d0cab8ec9482080a557e54ac2f14ae554c"
+        "content_hash": "sha256:8b6160346edbad2b56b9fcba8cd82f95497cd9395c9db31a3deded6d4a3a293d"
       },
       {
         "check": "present",
@@ -81,6 +81,20 @@
         "path": "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
         "passed": true,
         "content_hash": "sha256:e5965faf119859bb4f3ee358aeef74d4b816085f3deabd9947bf26949fd063a3"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-por-chain-check/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:b53ce06535033dccdd15e2d8eaeb3ef0595c4da2eed4e534d7021333aea371fb"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
+        "passed": true,
+        "content_hash": "sha256:5d23c158e67b0f48d0ac12ecc22942d571ca8e0ae652889ed01bdf93661829d3"
       },
       {
         "check": "present",
@@ -365,7 +379,7 @@
         "path": "manifests/inventories/item-9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:66aae4aa27d629cc8de2d1af7ebfdd3f1aba80a0e08bc639985b7eecd275b03f"
+      "content_hash": "sha256:5f2aeadb0c3f2e93d143b0e7be2d7718a99d08b6befc50817c27233810b56c1c"
     }
   }
 }
