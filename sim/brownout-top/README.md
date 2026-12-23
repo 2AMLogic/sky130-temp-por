@@ -326,6 +326,12 @@ KLT_SIM_BACKEND=batch python3 sim/brownout-top/run_brownout_campaign.py collect 
 # (read-only: inputs/request.json + inputs/netlist.cir of each job's S3 prefix, an optional index.json)
 python3 sim/brownout-top/run_brownout_campaign.py adopt --run-id <id> --variant reltol2e-4-klu \
     --job-inputs <dir> --source-sha <commit the jobs were launched from> [--abandon <fleet job id> ...]
+
+# a link between a lost submit and a fleet job that rests on inference: withdraw it (one appended event; no recorded event is edited)
+python3 sim/brownout-top/run_brownout_campaign.py unbind --run-id <id> --lost-attempt <ledger seq of the refusal> --fleet-job <fleet job id> \
+    --reason "<why the evidence names no submission>" [--observed "<the fleet job's state as read now>"]
+# a record written before the withdrawal: re-read its launch-ledger citation from the ledger as it stands (points and summary untouched)
+python3 sim/brownout-top/run_brownout_campaign.py amend-ledger --record-id <record id> --reason "<why>"
 ```
 
 `restore` regenerates each missing job's deck and request from the manifest and
@@ -363,6 +369,33 @@ too: a record of the run (`run_meta.run_id`) copied them into its netlist
 snapshot, and `restore` copies each one the run directory lacks back in, so
 `--retry-failed` finds the projection its cost rule requires and `record`
 summarizes it.
+
+**A link that rests on inference is withdrawn, not left standing** (`unbind`). Matching
+inputs, an upload inside the attempt's window and the run's lease do not name a
+submission: an independent submit of the same frozen request would show all three.
+`unbind` appends one `attempt_unbound` event that names the attempt, the fleet job and
+the events whose link it withdraws; no recorded event is edited, and the fleet job's own
+disposition (abandoned, adopted) stays. From then on the link settles nothing. The
+attempt is an unresolved lost submit again: whether it left a job on the fleet, and
+whether that job ran, is not known. Its declared job is held against a further launch
+(`run --retry-failed` refuses the run), and a record lists the attempt under its launch
+ledger (`launch_ledger.unresolved_attempts`: the attempt, each withdrawn link with what
+was observed of that fleet job, and every launch recorded after it). A launch recorded
+after such an attempt keeps its own report and stored grade, because the report names
+its fleet job: the points stay graded, and `restore` still fetches that grade on a fresh
+host. A lost submit recorded after the current launch holds the directory, as before. A
+link given afterwards with the record that ties the job to the attempt
+(`adopt --lost-attempt --attempt-evidence`) settles it again.
+
+A record written before the withdrawal is brought up to date with `amend-ledger`. It
+replaces the record's `launch_ledger` block and each declared job's launch standing by
+the ledger's present summary, keeps the earlier citation and every changed standing
+under `amendments` (when, at which commit, why), and patches the Markdown twin with the
+rendering's own difference so every other line keeps its bytes. It refuses unless the
+tree is clean, the ledger the record cites is a byte-for-byte prefix of the present one,
+only link or withdrawal events (`attempt_bound`, `attempt_unbound`) were appended, and
+no job's launch, fleet job or collection differs. Anything that changes a launch, a
+report or a grade needs a new record. Neither command launches or stores anything.
 
 **Grade cache** (`collect --grade`). A 9-point tightened job brings home 6-14 GiB of
 waveform (`waveform.raw` and `waveform.raw.json` per corner) and the whole run is

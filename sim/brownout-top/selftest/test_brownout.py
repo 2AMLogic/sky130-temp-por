@@ -3369,6 +3369,94 @@ class FrozenDecks(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(rec)), rec)
         rb.render_md(rec)  # re-renderable from the .json twin alone
 
+    def test_amend_ledger_rereads_a_written_records_citation_after_a_withdrawn_link(self):
+        """Judge finding on #772: a record written while a lost submit read as settled is amended once the link is withdrawn -- it then names
+        the submission as unresolved, keeps what it said before, and nothing it graded moves."""
+        self.set_deck(self.deck)
+        rep = json.loads(json.dumps(self.USABLE))
+        rep["environment"]["netlist_sha256"] = self.sha
+        tag, job = "control", "control__tt_-40c"
+        key = f"{tag}/{job}"
+        self._run(["run", "--decks-from", self.PRED, "--run-id", "r1", "--pilot", "--only", "control"], reports={job: rep})
+        # the history under test, written as the ledger would hold it: a lost submit, a staged job abandoned and linked to it by inference,
+        # then the launch that answered
+        ledger = self.here / rb.LEDGER_NAME / "r1.jsonl"
+        (launch,) = [json.loads(ln) for ln in ledger.read_text().splitlines()]
+        prov = {k: launch[k] for k in ("host", "run_id", "tag", "job", "solver_variant", "submit_mode", "capacity_wait_s", "source", "klt_client", "netlist_sha256",
+                                       "request_sha256", "deck_source") if k in launch}
+        lost = {**prov, "seq": 1, "at_utc": "2000-01-01T00:10:00Z", "event": "refused", "fleet_job_id": None, "attempt_started_utc": "2000-01-01T00:00:00Z",
+                "refusal": {"code": None, "message": "no answer was recorded for this submit attempt", "definitive": False}}
+        staged = {"seq": 2, "at_utc": "2000-01-01T00:20:00Z", "host": launch["host"], "run_id": "r1", "event": "abandoned", "tag": tag, "job": job,
+                  "fleet_job_id": "klt-sim-staged", "reason": "staged but never launched", "launched_at": "2000-01-01T00:00:06Z", "attempt_seq": 1,
+                  "attempt_evidence": "inferred from the upload time"}
+        ledger.write_text("".join(json.dumps(e, sort_keys=True) + "\n" for e in (lost, staged, {**launch, "seq": 3})))
+        gi = {**self.GI, "sha": "f80a772"}  # its own record id: another test writes a record in the same second
+        ns = mock.Mock(run_id="r1", variant=None, compare_source=None, notes_file=None, author="t", supersedes=None, allow_dirty=False, allow_deck_drift=False)
+        with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=gi), self._stage(), \
+                mock.patch.object(rb, "deck_drift", return_value=[]), _fake_store(), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rb.cmd_record(ns), 0)
+        jp = self._new_record()
+        mp = jp.with_suffix(".md")
+        rec, md = json.loads(jp.read_text()), mp.read_text()
+        self.assertEqual((rec["launch_ledger"]["jobs"][key]["uncertain"], rec["launch_ledger"]["unresolved_attempts"], rec["launch_ledger"]["events"]), (False, [], 3))
+        self.assertNotIn("unresolved lost submit", md)
+
+        def amend(state=None, reason="the link rested on inference"):
+            out = io.StringIO()
+            with mock.patch.object(rb, "BUILD", self.td), mock.patch.object(rb, "source_state", return_value=state or {**gi, "sha": "abc0772"}), \
+                    contextlib.redirect_stdout(out):
+                rb.main(["amend-ledger", "--record-id", jp.stem, "--reason", reason, "--author", "t"])
+            return out.getvalue()
+        self.assertIn("nothing amended", amend())  # nothing appended since the record was written
+        self.assertEqual((jp.read_text(), mp.read_text()), (json.dumps(rec, indent=1, sort_keys=True, default=float) + "\n", md))
+        with mock.patch.object(rb, "BUILD", self.td), contextlib.redirect_stdout(io.StringIO()):
+            rb.main(["unbind", "--run-id", "r1", "--lost-attempt", "1", "--fleet-job", "klt-sim-staged", "--reason", "an upload time names no submission",
+                     "--observed", "pending"])
+        with self.assertRaises(SystemExit) as cm:
+            amend({**gi, "dirty": True})
+        self.assertIn("dirty tree", str(cm.exception))
+        self.assertEqual(json.loads(jp.read_text()), rec)
+        self.assertIn("standing changed for 1 job(s); 1 unresolved lost submit(s)", amend())
+        got, md2 = json.loads(jp.read_text()), mp.read_text()
+        ll = got["launch_ledger"]
+        self.assertEqual((ll["jobs"][key]["uncertain"], ll["events"], ll["sha256"]), (True, 4, rb.sim_common.file_sha256(ledger)))
+        (u,) = ll["unresolved_attempts"]
+        self.assertEqual((u["attempt_seq"], [w["fleet_job_id"] for w in u["withdrawn_links"]], [l["seq"] for l in u["later_launches"]]), (1, ["klt-sim-staged"], [3]))
+        (a,) = got["amendments"]
+        self.assertEqual((a["launch_ledger_before"]["sha256"], a["launch_ledger_before"]["events"], a["launch_ledger_after"]["events"], a["appended_seqs"],
+                          a["appended_event_counts"], a["git"]["sha"], a["reason"]),
+                         (rec["launch_ledger"]["sha256"], 3, 4, [4], {rb.UNBOUND_EVENT: 1}, "abc0772", "the link rested on inference"))
+        self.assertEqual((list(a["jobs_changed"]), a["jobs_changed"][key]["before"], a["jobs_changed"][key]["after"]),
+                         ([key], rec["launch_ledger"]["jobs"][key], ll["jobs"][key]))
+        row = next(j for q in got["requests"] if q["tag"] == tag for j in q["jobs"] if j["job"] == job)
+        self.assertEqual(row["launch"], ll["jobs"][key])
+        for k in set(rec) - {"launch_ledger", "requests"}:  # nothing the record graded moved
+            self.assertEqual(got[k], rec[k], k)
+        was = next(j for q in rec["requests"] if q["tag"] == tag for j in q["jobs"] if j["job"] == job)
+        self.assertEqual({k: v for k, v in row.items() if k != "launch"}, {k: v for k, v in was.items() if k != "launch"})
+        self.assertIn(f"- **unresolved lost submit** `{key}` (ledger seq 1, recorded 2000-01-01T00:10:00Z)", md2)
+        self.assertIn("The link to fleet job klt-sim-staged was withdrawn at seq 4", md2)
+        self.assertIn("an earlier lost submit is unresolved", md2)
+        self.assertIn("(`amend-ledger`, at `abc0772`, by t)", md2)
+        gone = [ln for ln in md.splitlines() if ln not in set(md2.splitlines())]
+        self.assertTrue(gone and all(job in ln or "event(s) when this record was written" in ln for ln in gone), gone)  # every other line keeps its bytes
+        self.assertEqual(rb.render_md(got).splitlines().__len__(), len(md2.splitlines()))
+        self.assertIn("nothing amended", amend())  # the citation is current again
+        self.assertEqual(json.loads(jp.read_text()), got)
+        # an event that changes what was launched cannot be amended in: only a new record can state it
+        with mock.patch.object(rb, "BUILD", self.td):
+            rb.ledger_append("r1", {"event": "launched", "tag": tag, "job": job, "fleet_job_id": "klt-sim-later", "submit_mode": "submit-only"})
+        with self.assertRaises(SystemExit) as cm:
+            amend()
+        self.assertIn("only a new record can state", str(cm.exception))
+        # and a ledger whose cited events were edited is not the ledger this record cites
+        lines = ledger.read_text().splitlines()
+        ledger.write_text("\n".join([lines[0].replace("no answer was recorded", "edited"), *lines[1:4]]) + "\n")
+        with self.assertRaises(SystemExit) as cm:
+            amend()
+        self.assertIn("not a prefix", str(cm.exception))
+        self.assertEqual((json.loads(jp.read_text()), mp.read_text()), (got, md2))
+
     def test_record_matches_every_job_against_its_predecessor_deck(self):
         reqs = rb.plan_requests(MAN)
         snap = self.here / "netlist-snapshots" / self.PRED
@@ -3722,6 +3810,95 @@ class RetryAfterInterruption(unittest.TestCase):
         rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost", "reason": "never launched",
                                 "launched_at": _lost_at("r1", "control/control__tt_-40c"), **_bind("r1", "control/control__tt_-40c")})  # uploaded by this attempt: that settles it
         self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+
+    def _settled_then_replaced(self):
+        """A lost retry of ``KEY`` linked to a staged job that was abandoned (``klt-sim-lost``), then the replacement the settled ledger let
+        through, collected.  Returns the lost attempt's ledger seq and the replacement's fleet job id."""
+        self._interrupted_pilot()
+        self.mode = "lost"
+        self._retry()
+        seq = _bind("r1", self.KEY)["attempt_seq"]
+        rb.ledger_append("r1", {"event": "abandoned", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost", "reason": "never launched",
+                                "launched_at": _lost_at("r1", self.KEY), **_bind("r1", self.KEY)})
+        self.mode = "ok"
+        self._retry()
+        fid = rb.ledger_jobs("r1")[self.KEY]["fleet_job_id"]
+        self.assertNotIn(fid, (None, "klt-sim-lost"))
+        (self.td / "r1" / "control" / "control__tt_-40c" / "report.json").write_text(
+            json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": fid, "state": "done"}}}))
+        rb.ledger_append("r1", {"event": "collected", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": fid, "state": "done", "basis": rb.REPORT_BASIS})
+        return seq, fid
+
+    UNBIND = ["--fleet-job", "klt-sim-lost", "--reason", "the upload time and the inputs do not name the submission", "--observed", "pending, no instance"]
+
+    def test_a_withdrawn_link_leaves_the_lost_submit_unresolved(self):
+        """Judge finding on #772: a link recorded on inference (matching inputs, an upload inside the attempt's window) is withdrawn; the lost
+        submit is unresolved again, the replacement launched meanwhile stays the job's launch, and nothing is launched a third time."""
+        seq, fid = self._settled_then_replaced()
+        self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        abandoned_seq = rb.ledger_jobs("r1")[self.KEY]["abandoned"]["klt-sim-lost"]["seq"]
+        n = len(self.calls)
+        out = self._main(["unbind", "--run-id", "r1", "--lost-attempt", str(seq), *self.UNBIND])
+        self.assertIn("the attempt is unresolved", out)
+        last = rb.ledger_read("r1")[-1]
+        self.assertEqual((last["event"], last["attempt_seq"], last["fleet_job_id"], last["withdraws_seq"]), (rb.UNBOUND_EVENT, seq, "klt-sim-lost", [abandoned_seq]))
+        s = rb.ledger_jobs("r1")[self.KEY]
+        self.assertTrue(s["uncertain"])
+        self.assertEqual([e["seq"] for e in s["unresolved_attempts"]], [seq])
+        self.assertFalse(s["uncertain_since_launch"])  # the replacement was launched after the lost attempt: the directory and the grade are its own
+        self.assertEqual((s["fleet_job_id"], s["pending"], sorted(s["abandoned"])), (fid, False, ["klt-sim-lost"]))  # no disposition was edited
+        summary = rb.ledger_summary("r1")
+        self.assertTrue(summary["jobs"][self.KEY]["uncertain"])
+        (u,) = summary["unresolved_attempts"]
+        self.assertEqual((u["attempt_seq"], [(w["fleet_job_id"], w["seq"], w["observed"]) for w in u["withdrawn_links"]], [l["fleet_job_id"] for l in u["later_launches"]]),
+                         (seq, [("klt-sim-lost", last["seq"], "pending, no instance")], [fid]))
+        with self.assertRaises(SystemExit) as cm:  # an unresolved lost submit holds the job: no third launch
+            self._retry()
+        self.assertIn("not collected yet", str(cm.exception))
+        self.assertEqual(len(self.calls), n)
+        events = len(rb.ledger_read("r1"))
+        self.assertIn("already withdrawn", self._main(["unbind", "--run-id", "r1", "--lost-attempt", str(seq), *self.UNBIND]))
+        self.assertEqual(len(rb.ledger_read("r1")), events)  # repeating a withdrawal appends nothing
+        # a link given afterwards, with the record that ties the job to the attempt, is a new one and settles it
+        rb.ledger_append("r1", {"event": "attempt_bound", "tag": "control", "job": "control__tt_-40c", "fleet_job_id": "klt-sim-lost",
+                                "launched_at": _lost_at("r1", self.KEY), "attempt_seq": seq, "attempt_evidence": "the fleet's audit record names the submitting attempt"})
+        self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+        self.assertEqual(rb.ledger_summary("r1")["unresolved_attempts"], [])
+
+    def test_unbind_refuses_what_the_ledger_does_not_link(self):
+        seq, _fid = self._settled_then_replaced()
+        events = len(rb.ledger_read("r1"))
+        for argv, msg in ((["--lost-attempt", str(seq), "--fleet-job", "klt-sim-other", "--reason", "r"], "nothing to withdraw"),
+                          (["--lost-attempt", "1", "--fleet-job", "klt-sim-lost", "--reason", "r"], "not a lost submit"),  # seq 1 is a launch
+                          (["--lost-attempt", str(seq), "--fleet-job", "klt-sim-lost", "--reason", " "], "--reason is required")):
+            with self.assertRaises(SystemExit) as cm:
+                self._main(["unbind", "--run-id", "r1", *argv])
+            self.assertIn(msg, str(cm.exception))
+        self.assertEqual(len(rb.ledger_read("r1")), events)
+        self.assertFalse(rb.ledger_jobs("r1")[self.KEY]["uncertain"])
+
+    def test_a_replacements_stored_grade_is_restored_beside_an_unresolved_earlier_submit(self):
+        """The grade of the launch made AFTER an unresolved lost submit is that launch's own (its report names its fleet job), so a fresh host
+        still gets it back; a lost submit recorded after the launch may own the directory and holds the restore, as before."""
+        seq, fid = self._settled_then_replaced()
+        tag, job = "control", "control__tt_-40c"
+        manifest = self.td / "m.json"
+        manifest.write_text("{}")
+        rb.ledger_append("r1", {"event": "graded", "tag": tag, "job": job, "fleet_job_id": fid, "report_sha256": "x"})
+        rb.ledger_append("r1", {"event": rb.STORE_EVENT, "tag": tag, "job": job, "fleet_job_id": fid, "graded_seq": rb.ledger_read("r1")[-1]["seq"],
+                                "store": {"id": "s", "manifest": "m.json", "manifest_sha256": rb.sim_common.file_sha256(manifest), "prefix": "p/", "entries": {}}})
+        self._main(["unbind", "--run-id", "r1", "--lost-attempt", str(seq), *self.UNBIND])
+        shutil.rmtree(self.td / "r1" / tag / job)  # a host that never held the replacement's report
+
+        class Fetched(Exception):
+            pass
+        with mock.patch.object(rb, "REPO_ROOT", self.td), mock.patch.object(rb.evidence_store, "fetch_run", side_effect=Fetched):
+            with self.assertRaises(Fetched):  # reached the store: the unresolved earlier submit does not hold the replacement's grade back
+                rb.restore_grades("r1", self.td / "r1", MAN, "reltol2e-4-klu")
+        rb.ledger_append("r1", {"event": "refused", "tag": tag, "job": job, "fleet_job_id": None, "refusal": {"code": None, "message": "lost the launch response", "definitive": False}})
+        self.assertTrue(rb.ledger_jobs("r1")[self.KEY]["uncertain_since_launch"])
+        with mock.patch.object(rb, "REPO_ROOT", self.td), mock.patch.object(rb.evidence_store, "fetch_run", side_effect=AssertionError("a later lost submit owns the directory")):
+            self.assertEqual(rb.restore_grades("r1", self.td / "r1", MAN, "reltol2e-4-klu"), [])
 
     def _lost_retry(self):
         self._interrupted_pilot()
