@@ -32,7 +32,7 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
 | 4 LVS clean | met | `layout/temp_por_top/lvs.json`: `match` 154/154 devices, 71/71 nets, native-Vt `XMASSIST` included, no exclusion (#453, #643). It compares MOS flavour since the 5 V devices' `hvi` marker was drawn (#467) |
 | 5 Corner verification vs a ratified spec | unmet (`no_limits_checked`) | Eight rows declared (#458): two ratified, six not. The report grades ten citations. Nine are observation-only `klt sim` envelopes (one comparator, eight supply-ramp), so `por-thresholds` and `supply-ramp` fail; the tenth, the DR-003 startup check, is `met`. `temperature-error`, `por-hysteresis` and `iq` are uncovered. The report's `unratified_rows` lists five rows; the sixth unratified row, `sensor-output`, is listed separately as a declared gap. The two ratified rows are credited as `derived` from the `bias_core` check only (DR-009, #605) |
 | 6 Monte Carlo for statistical claims | unmet (`undersized_sample`) | One `klt yield` report cited for `por-thresholds` (`manifests/yield/por-thresholds-vup-a21a8ca0/`): 20 draws at each of 15 corners is insufficient and no negative control is declared. `temperature-error` and `por-hysteresis` are uncovered; all three rows unratified |
-| 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. On the `hvi`-marked top (`layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/`) the por-Iq grid passes 45 of 45 rows and the ramp grid 72 of 90: no `ss` leg aborts, and on the extracted leg RESETn does not release at 9 corners and is taken back at 5 (#454) |
+| 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. On the `hvi`-marked top (`layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/`) the por-Iq grid passes 45 of 45 rows and the ramp grid 72 of 90: no `ss` leg aborts, and on the extracted leg RESETn does not release at 9 corners and is taken back at 5. Re-run with one fixed `.nodeset` (`layout/temp_por_top/pex/records/20261223-155806-3f830e76/`): 9 of those 14 legs release and hold, 10 that held without it no longer do, and the schematic leg is unchanged at all 45; the release class follows the solver's starting point at 22 of 45 extracted corners (#454) |
 | 8 Characterization report | unmet (`no_evidence`) | `docs/characterization-report.md` records FAILs and gaps; the item-8 inventory exists (`manifests/inventories/item-8.json`, #459) but rows such as `iq` have no envelope to cite (#606) |
 | 9 Testbenches shipped | met | `manifests/attestations/`, item 9 |
 | 10 Repo hygiene | met | `manifests/attestations/`, item 10 |
@@ -166,9 +166,17 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   leg completes the 30 ms window, and the schematic leg releases and holds
   at all 45. At a probed corner the extracted leg ends on the negative-PTAT
   branch with RESETn at 11.7 mV, and the same netlist releases and holds
-  once it is given a `.nodeset` on `ptat` and `ctat`. Whether the other 12
-  corners behave the same, and which start-up state the silicon would have,
-  is the open question (#454).
+  once it is given a `.nodeset` on `ptat` and `ctat`. The three ramp
+  requests have since been re-run with that one `.nodeset` at every corner
+  (`layout/temp_por_top/pex/records/20261223-155806-3f830e76/`): 9 of the
+  14 failing extracted legs release and hold under it and 5 do not, while
+  10 legs that released and held without it no longer do. The extracted
+  leg's release class follows the solver's starting point at 22 of 45
+  corners, and the failing count goes from 14 to 15; the schematic leg
+  releases and holds at all 45 with and without the seed. The ramp harness
+  therefore does not yet measure one release per corner on the extracted
+  netlist. Which start-up state the silicon has, and what keeps the five
+  unrecovered corners from releasing, are the open questions (#454).
 - **Remaining ladder rungs** from the README: post-layout re-verification,
   shuttle seat, measured silicon (`measurements/` is empty by design).
 
@@ -180,8 +188,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   and #599 (citing the sensor-output pad-load evidence).
 - **#454, block-level pex grid (item 7)**: nothing is waiting. The `hvi`
   marker re-render (#467) is delivered and the grid has been re-run on it.
-  The item is unmet on its own evidence, the nine no-release and five
-  re-asserting corners under Later, not on a blocker.
+  The item is unmet on its own evidence, not on a blocker: the ramp grid
+  reports `error` with or without the fixed `.nodeset`, 14 failing
+  extracted corners unseeded and 15 seeded, as under Later.
 - **#605, DR-003 rows declared to `klt`**: PR #613 merged; the issue is held
   for the operator on its "real run on the batch fleet" acceptance criterion.
   It blocks #614, #615 and #616 (endpoint checks through the POR chain, the
@@ -204,8 +213,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
 - #3 is a standing hold unrelated to the design.
 
 Nothing on the path to the four unmet items is ready to draw beyond the Now
-list. Items 5 and 6 wait on ratification. Item 7 waits on the nine extracted corners
-that do not release RESETn and the five that take it back (#454). No layout
+list. Items 5 and 6 wait on ratification. Item 7 waits on the extracted
+corners whose release depends on the solver's starting point (#454): 14
+fail unseeded and 10 others fail under the fixed seed. No layout
 work or tool release is outstanding for it.
 
 ## Not planned
