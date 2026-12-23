@@ -120,7 +120,7 @@ future envelope is cited as such, never withheld.
 
 **Freshness of the cited envelopes, and its blind spot.** The `klt yield`
 report's command is the repo's record → sample set → report consistency test
-(`python3 -I manifests/yield/test_build_por_thresholds_vup_samples.py`,
+(`python3 -I manifests/yield/test_build_por_thresholds_vup_yield.py`,
 stdlib only). For the DR-003 envelope, `manifests/check-sim-netlist.py`
 compares the SHA-256 of the adjacent `netlist.spice` to the report's
 `provenance.input.content_hash`. Editing or removing the snapshot fails the
@@ -378,7 +378,8 @@ part of the claim and travel with it):
   - **Citations**: `sim/por-comparator-thresholds/corners/20261009-054331-79eebd4-real-bias-core/r100/klt-report.json`
     for `por-thresholds` (the real-bias-core primary sweep whose traces gave
     DR-004 §2a its corner envelope), the eight rate envelopes of the
-    as-drawn ramp grid,
+    as-drawn ramp grid (all nine are on the old PDK pin; see
+    "Item 5: old-pin envelopes" below),
     `sim/supply-ramp-top/corners/20261010-015905-fbd6329/r*/klt-report.json`,
     for `supply-ramp`, and
     `sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json`
@@ -425,18 +426,18 @@ part of the claim and travel with it):
   (`undersized_sample`)** (#458). `spec_rows."6"` declares the three
   statistical rows, `temperature-error`, `por-thresholds` and
   `por-hysteresis`, all `"ratified": false`, and cites one `klt yield`
-  report for `por-thresholds` (see "Yield evidence" below). It is derived
-  from the committed mismatch-MC record
-  `20261123-210355-a21a8ca0-real-bias-core-mismatch-mc` (15 corners x 20
-  valid `vup` draws, none excluded), against the one limit a committed
-  decision record states for that row: DR-004 §2b's provisional "VPOR-up,
-  max < 2.97 V". The report's own verdict is `insufficient` on every corner
-  (N = 20 against 183 or more required) and it declares no negative control,
-  so the grader refuses it as `undersized_sample` and records
-  `detail.yield_campaign.negative_control: not_declared` beside the refusal;
-  5 of the 300 draws exceed 2.97 V, the same tail that
-  `docs/characterization-report.md` (E8) quantifies and #494 (closed)
-  dispositioned as expected, so the report is no new design finding. No
+  report for `por-thresholds` (`yield/por-thresholds-vup-999676dc/`, #749;
+  see "Yield evidence" above). It is derived from the committed mismatch-MC
+  record `20261221-225231-999676dc-real-bias-core-mismatch-mc` (15 corners x
+  1,000 valid `vup` draws, none excluded, current PDK pin), against the one
+  limit a committed decision record states for that row: DR-004 §2b's
+  provisional "VPOR-up, max < 2.97 V". 265 of the 15,000 draws exceed it. The
+  report's sample size is sufficient at 14 corners and `insufficient` at one,
+  `vup_ss_125C`, so the grader refuses it as `undersized_sample`; its
+  known-bad negative control is `detected` at all 15 corners. It replaced the
+  #458 report on record `20261123-210355-a21a8ca0-real-bias-core-mismatch-mc`
+  (20 draws per corner, no negative control, 5 of 300 over the limit), which
+  stays committed. No
   `target_yield` is declared, because none is ratified, and all three rows
   stay in `detail.unratified_rows`. `temperature-error` is left uncovered on
   purpose: DR-007's ±12 °C / ±4.5 °C are worst-corner 3σ figures for the
@@ -462,7 +463,7 @@ part of the claim and travel with it):
   pinned to its inventory by content hash. The inventories live in
   `manifests/inventories/`; the passing envelopes `klt signoff --attest N
   --inventory ... -o` produced live in `manifests/attestations/`.
-  - **Item 9** (`item-9.json`, 46/46 checks): 43 files present (every
+  - **Item 9** (`item-9.json`, 47/47 checks): 44 files present (every
     `sim/*/experiment.json`, testbench schematic or `.spice`, campaign
     runner, the corner runner, `sim/pdk.json`, `spiceinit`, `xschemrc`), the
     cold start, and the PDK/tool pins. `sim/pdk.json` is inventoried, so a PDK
@@ -472,13 +473,14 @@ part of the claim and travel with it):
     the testbench with xschem and prints the corner list and one deck. It does
     **not** run ngspice, so it shows the harness starts cold, not that any
     result is right (the PVT-corner results are in `sim/*/records/`, graded by
-    no klt check). The `pins` block (PDK `c6d73a35…`, ngspice 46, xschem
-    3.4.7, klt) is recorded as claimed; klt checks it is non-empty, not that
+    no klt check). The `pins` block (PDK `f6eeac7…`, ngspice 46, xschem
+    3.4.7, klt 0.9.2) is recorded as claimed (the current-pin records ran on
+    fleet ngspice-47); klt checks it is non-empty, not that
     the installed tools match. The cold start needs xschem and the PDK, so it is
     marked `"local_only": true` and is **never run under `--check` on any
     host**; re-attesting runs it, as does `python3 sim/bin/corner-run.py
     sim/bias-core-smoke --dry-run` on its own. CI does re-attest the rest of
-    the envelope unconditionally (since #303): all 43 files this envelope
+    the envelope unconditionally (since #303): all 44 files this envelope
     recorded a hash for are re-hashed — which is how 8 of them were found
     stale on `main` — and the inventory pin, the check count and every
     committed outcome are diffed.
@@ -512,6 +514,53 @@ A nearly-all-`unmet` manifest is a correct result — "the honest
 machine-readable statement of the gap" — and that is what these rows are.
 No envelope is cited that does not support the item it backs, and no row
 goes green on evidence it does not actually have.
+
+### Item 5: old-pin envelopes, reviewed (issue #683)
+
+Reviewed on 2026-12-23 against the `sim/pdk.json` pin (open_pdks
+`f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`). **Result: no citation changed,
+`signoff-report.json` was not re-rendered, and no verdict moved.**
+
+- **On the pin, no action**: the DR-003 startup envelope
+  (`20261203-234637-e3587f4a`, items 5 and 8) and the item 6 yield report
+  (`por-thresholds-vup-999676dc`).
+- **Open gap: nine cited envelopes are on the old pin**, open_pdks
+  `c6d73a35f524070e85faff4a6a9eef49553ebc2b`. That pin comes from their records;
+  the envelopes themselves carry no runner PDK stamp. Item 5 and the item 8
+  inventory cite all nine.
+
+Each one has a current-pin successor envelope, but only in the artifact store:
+
+| Cited envelope (old pin): experiment, record, rate | sha256 | Successor record (current pin) | Stored successor envelope, sha256 |
+|---|---|---|---|
+| `por-comparator-thresholds` `20261009-054331-79eebd4-real-bias-core` `r100` | `7900b38e90ca…` | `20261220-040528-63dfa644-real-bias-core` | `a7bc1630f3d4…` |
+| `supply-ramp-top` `20261010-015905-fbd6329` `r1e06` | `54261c9e38be…` | `20261220-131121-604b257d` | `5e1d9fada4f7…` |
+| `supply-ramp-top` `20261010-015905-fbd6329` `r500000` | `468420fa2a46…` | `20261220-131121-604b257d` | `59530cb23206…` |
+| `supply-ramp-top` `20261010-015905-fbd6329` `r100000` | `c7083cf8cb45…` | `20261220-131121-604b257d` | `df5374aa445d…` |
+| `supply-ramp-top` `20261010-015905-fbd6329` `r50000` | `fc734363fa13…` | `20261220-131121-604b257d` | `85c3d88e8c21…` |
+| `supply-ramp-top` `20261010-015905-fbd6329` `r10000` | `d2fb70a8c649…` | `20261220-131121-604b257d` | `95a8e5bb268f…` |
+| `supply-ramp-top` `20261010-015905-fbd6329` `r5000` | `293db5730e1e…` | `20261220-131121-604b257d` | `aef5aefff24f…` |
+| `supply-ramp-top` `20261010-015905-fbd6329` `r1000` | `a980a3e61666…` | `20261220-131121-604b257d` | `624153065574…` |
+| `supply-ramp-top` `20261010-015905-fbd6329` `r500` | `d4661888e2f2…` | `20261220-131121-604b257d` | `b4f03d694078…` |
+
+The stored object for a row is
+`sim/.work/.stage/<experiment>/<successor record>/<rate>/klt-report.json`, listed
+with its full sha256 in `manifests/artifacts/<experiment>-<successor record>.manifest.json`.
+Fetch it with `klt artifact get` on that manifest. Each successor ran its
+predecessor's own decks, so these are the pre-#455 `bias_core` circuit too.
+
+Why the successors are not cited: `klt signoff` needs a file in the tree.
+`check_records_append_only.py` closes `sim/*/corners/` to new files, and
+`check_artifact_manifests.py` rejects a tree copy of bytes that are already
+stored. Reformatting the JSON to change its bytes, or relaxing either check,
+would defeat the rule. Allowing a stored envelope in the tree is a separate
+policy decision.
+
+Citing them would not turn the item green. They are observation-only like the
+nine they replace, so the grader would still refuse them as `no_limits_checked`
+(a trial `klt 0.9.2` render recorded in #683 changed only the citation paths).
+The current-pin results themselves are in `docs/characterization-report.md`
+(E8, E9 and section 7).
 
 ## CI: freshness is enforced, not remembered
 
