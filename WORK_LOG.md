@@ -12,6 +12,11 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-23
 
+- **PR #772**: feat(sim): complete the brown-out re-qualification on the new PDK pin
+- **PR #769**: refactor: stage IQ klt reports and refusals through one function
+- **PR #691**: feat(sim): re-qualify brownout record on frozen decks, point by point
+- **Issue #680** (closed): Re-qualify brownout campaign under open_pdks f6eeac7
+- **Issue #733** (closed): Consolidate IQ campaign and sensitivity refusal-artifact staging
 - **Issue #679** (closed): Re-qualify whole-block IQ and solver sensitivity under open_pdks f6eeac7
 
 ### 2026-12-22
