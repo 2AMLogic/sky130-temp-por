@@ -1,0 +1,194 @@
+{
+  "run_id": "20261223-134717-7662a3ab-reltol2e-4-779",
+  "started_utc": "2026-12-23T13:47:19Z",
+  "source": {
+    "sha": "7662a3ab",
+    "branch": "feature/issue-779",
+    "dirty": false,
+    "sha_full": "7662a3abf3d8d37dd011200b488a1a7598bb46d5",
+    "pushed_to_remote": true,
+    "remote_branches": [
+      "origin/feature/issue-779"
+    ]
+  },
+  "klt_client": "klt 0.10.11.dev670+ge2af956e0845",
+  "klt_sim_backend_env": "batch",
+  "declared": {
+    "requests": 21,
+    "points_per_request": 45,
+    "points": 945
+  },
+  "solver_variant": "reltol2e-4",
+  "capacity_wait_s": 600.0,
+  "submit_mode": "submit-only",
+  "job_split": {
+    "groups_per_job": 3,
+    "pilot_groups": [
+      {
+        "tag": "control",
+        "process": "tt",
+        "temperature_c": -40
+      },
+      {
+        "tag": "cube_v1.2_h0.0001_f50000_r10000",
+        "process": "tt",
+        "temperature_c": 27
+      },
+      {
+        "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+        "process": "tt",
+        "temperature_c": -40
+      }
+    ]
+  },
+  "submitted_tags": [
+    "recovery_v1.2_h0.0001_f2000_r100000"
+  ],
+  "submitted_jobs": [
+    "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c"
+  ],
+  "deferred_over_limit": [],
+  "submit_results": [
+    {
+      "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+      "job": "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c",
+      "exit": 1,
+      "status": "NO-JSON",
+      "error_envelopes": [
+        {
+          "command": "sim",
+          "message": "batch backend failed: AWS credential resolution failed during batch-fleet-provision.sh launch (exit 1): EC2 instance metadata (IMDS) request failed or timed out. Check host IMDS availability and consider raising AWS_METADATA_SERVICE_TIMEOUT or AWS_METADATA_SERVICE_NUM_ATTEMPTS.",
+          "code": "batch_launch_credentials"
+        }
+      ],
+      "job_id": null
+    }
+  ],
+  "retries": [
+    {
+      "at_utc": "2026-12-23T13:49:36Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "f5045a0f",
+        "branch": "feature/issue-779",
+        "dirty": false,
+        "sha_full": "f5045a0f51d4498b18a399b3082a546bc6e2b007",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-779"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev670+ge2af956e0845",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "recovery_v1.2_h0.0001_f2000_r100000"
+      ],
+      "submitted_jobs": [
+        "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+          "job": "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: AWS credential resolution failed during batch-fleet-provision.sh launch (exit 1): EC2 instance metadata (IMDS) request failed or timed out. Check host IMDS availability and consider raising AWS_METADATA_SERVICE_TIMEOUT or AWS_METADATA_SERVICE_NUM_ATTEMPTS.",
+              "code": "batch_launch_credentials"
+            }
+          ],
+          "job_id": null
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T13:54:34Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "f122763b",
+        "branch": "feature/issue-779",
+        "dirty": false,
+        "sha_full": "f122763bc30021ab976438fc3e9645be1a677e39",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-779"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev670+ge2af956e0845",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "recovery_v1.2_h0.0001_f2000_r100000"
+      ],
+      "submitted_jobs": [
+        "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+          "job": "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-03a8f4758125"
+        }
+      ]
+    }
+  ],
+  "collects": [
+    {
+      "at_utc": "2026-12-23T14:07:43Z",
+      "results": [
+        {
+          "job_id": "klt-sim-03a8f4758125",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    }
+  ]
+}

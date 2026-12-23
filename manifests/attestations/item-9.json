@@ -66,7 +66,7 @@
         "role": "testbench",
         "path": "sim/brownout-top/experiment.json",
         "passed": true,
-        "content_hash": "sha256:e04fe4b1f4ab00cf5e5ef8be91cbb37cc856085817f0997793a64342ca1f6c5b"
+        "content_hash": "sha256:3abd5bd67d51d689f0494850b907e7e419fc752c58a962085ea8297d27177f89"
       },
       {
         "check": "present",

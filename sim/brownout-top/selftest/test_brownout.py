@@ -386,7 +386,7 @@ class SolverVariantDeck(unittest.TestCase):
         self.assertEqual(rb.build_netlist(self.head, r), rb.build_netlist(self.head, r, MAN, None))
 
     def test_variant_changes_only_options_line_and_banner(self):
-        for key, suffix in (("reltol2e-4", " reltol=2e-4"), ("reltol2e-4-klu", " reltol=2e-4 klu")):
+        for key, suffix in (("reltol2e-4", " reltol=2e-4"), ("reltol2e-4-klu", " reltol=2e-4 klu"), ("klu", " klu")):
             r = rb.plan_requests(MAN)[0]
             a = rb.build_netlist(self.head, r)
             b = rb.build_netlist(self.head, r, MAN, key)
@@ -405,7 +405,7 @@ class SolverVariantDeck(unittest.TestCase):
 
     def test_variant_keeps_method_and_trtol(self):
         r = rb.plan_requests(MAN)[0]
-        for key in ("reltol2e-4", "reltol2e-4-klu"):
+        for key in ("reltol2e-4", "reltol2e-4-klu", "klu"):
             b = rb.build_netlist(self.head, r, MAN, key)
             self.assertIn("method=gear trtol=50", b)
 
@@ -416,7 +416,7 @@ class SolverVariantDeck(unittest.TestCase):
             rb.build_netlist(self.head, rb.plan_requests(MAN)[0], MAN, "trtol7")
 
     def test_head_without_declared_options_line_refuses(self):
-        for key in ("reltol2e-4", "reltol2e-4-klu"):
+        for key in ("reltol2e-4", "reltol2e-4-klu", "klu"):
             with self.assertRaises(SystemExit):
                 rb.build_netlist("* head\n", rb.plan_requests(MAN)[0], MAN, key)
 
@@ -471,6 +471,91 @@ class TightenedRerunDeclared(unittest.TestCase):
         tags = {r["tag"] for r in rb.plan_requests(MAN)}
         self.assertEqual(sum(nonphys.values()), 673)
         self.assertEqual(set(nonphys), tags)  # every request holds >= 1 target, so whole-request reruns cover the set
+
+
+class PassToFailDispositionDeclared(unittest.TestCase):
+    """The issue #779 disposition of the one PASS to FAIL point: the arms, the unit and the reading are predeclared."""
+
+    PRED = HERE.parent / "records" / "20261010-222529-41bde9f.json"
+    SUCC = HERE.parent / "records" / "20261223-105019-c45dd46b.json"
+    COMP = HERE.parent / "records" / "20261222-003433-74d42b71.json"
+    POINT = ("recovery_v1.2_h0.0001_f2000_r100000", "fs_-40c_2.97v")
+
+    @classmethod
+    def _rec(cls, path):
+        return json.loads(path.read_text()) if path.is_file() else None
+
+    def _at(self, rec):
+        return [p for p in rec["points"] if (p["tag"], p["id"]) == self.POINT]
+
+    def test_klu_is_declared_as_the_linear_solver_alone(self):
+        v = MAN["solver_variants"]["klu"]
+        self.assertEqual(v["options_extra"], ["klu"])
+        self.assertIn("#779", v["rationale"])
+        self.assertIn("before any submission", v["rationale"])
+        self.assertIn("not a circuit change", v["netlist_application"])
+        self.assertIsNone(rb.waveform_cap_of(MAN, "klu"))  # the cap belongs to the rerun variant only
+
+    def test_the_declared_point_is_the_only_pass_to_fail_move(self):
+        d = MAN["pass_to_fail_disposition"]
+        self.assertEqual((d["point"]["request"], d["point"]["corner"]), self.POINT)
+        pred, succ = self._rec(self.PRED), self._rec(self.SUCC)
+        self.assertEqual([p["outcome"] for p in self._at(pred)], ["PASS"])
+        self.assertEqual([p["outcome"] for p in self._at(succ)], ["FAIL"])
+        new = {(p["tag"], p["id"]): p["outcome"] for p in succ["points"]}
+        moves = [(p["tag"], p["id"]) for p in pred["points"] if p["outcome"] == "PASS" and new.get((p["tag"], p["id"])) == "FAIL"]
+        self.assertEqual(moves, [self.POINT])
+
+    @unittest.skipUnless(COMP.is_file(), "companion record not on disk")
+    def test_the_companion_already_lands_the_point_nonphysical(self):
+        comp = self._rec(self.COMP)
+        p = self._at(comp)[0]
+        self.assertEqual(p["outcome"], "NONPHYSICAL")
+        self.assertTrue(p["check"]["physical"]["supply_current_reversed_at_end"])
+        self.assertFalse(p["check"]["physical"]["supply_current_reversed_at_baseline"])
+        self.assertEqual(comp["solver_variant"]["key"], "reltol2e-4-klu")
+
+    def test_every_arm_is_a_declared_setting_on_the_declared_job_that_holds_the_point(self):
+        d = MAN["pass_to_fail_disposition"]
+        job_id = d["point"]["fleet_job"]
+        req = next(r for r in rb.plan_requests(MAN) if r["tag"] == self.POINT[0])
+        job = next(j for j in rb.plan_jobs(MAN, req) if j["job"] == job_id)
+        self.assertIn(("fs", -40.0, 2.97), job["corners"])
+        self.assertEqual(len(job["corners"]), 9)
+        self.assertFalse(job["pilot"])
+        by = {a["role"]: a for a in d["arms"].values()}
+        self.assertEqual(sorted(by), ["conditional", "current design", "current design, klu", "deck repeat"])
+        for arm, a in d["arms"].items():
+            with self.subTest(arm):
+                self.assertEqual(rb.variant_of(MAN, a["variant"])["key"], a["variant"])
+        self.assertEqual(by["deck repeat"]["deck"], "frozen:20261010-222529-41bde9f")
+        self.assertEqual(by["deck repeat"]["variant"], "default")
+        self.assertEqual({by[k]["variant"] for k in ("current design", "current design, klu")}, {"default", "klu"})
+        self.assertTrue(all(by[k]["deck"] == "this tree" for k in ("current design", "current design, klu")))
+        self.assertEqual(by["conditional"]["variant"], "reltol2e-4")
+        self.assertIn("only if", by["conditional"]["when"])
+
+    def test_the_deck_repeat_is_the_predecessors_default_deck_and_carries_no_variant(self):
+        req = next(r for r in rb.plan_requests(MAN) if r["tag"] == self.POINT[0])
+        deck = rb.frozen_deck("20261010-222529-41bde9f", req)
+        self.assertEqual([ln for ln in deck.splitlines() if ln.startswith(".options")], [rb.DEFAULT_OPTIONS_LINE])
+        source = {"kind": "frozen", "record": "20261010-222529-41bde9f"}
+        rb.refuse_variant_beside_frozen(source, "default")
+        with self.assertRaises(SystemExit):
+            rb.refuse_variant_beside_frozen(source, "klu")
+
+    def test_the_reading_rule_is_fixed_before_any_result(self):
+        d = MAN["pass_to_fail_disposition"]
+        self.assertIn("DECLARED", d["status"])
+        self.assertIn("before any submission", d["status"])
+        rule = d["reading_rule"]
+        for token in ("REPRODUCED", "NOT REPRODUCED", "GRADED ON THE CURRENT DESIGN", "UNKNOWN"):
+            self.assertIn(token, rule)
+        self.assertIn("does not resolve", rule)
+        self.assertIn("--allow-unprojected", d["cost_basis"])
+        self.assertIn("79 s", d["cost_basis"])
+        self.assertIn("517 s", d["cost_basis"])
+        self.assertIn("3600", d["cost_basis"])
 
 
 def _cpt(tag, cid, outcome, runtime=None, phys=None, codes=()):
