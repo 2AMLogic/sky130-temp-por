@@ -1,0 +1,170 @@
+{
+  "netlist": "netlist.spice",
+  "backend": "batch",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/combined/sky130.lib.spice"
+  },
+  "corners": {
+    "process": [
+      "tt",
+      "ss",
+      "ff",
+      "sf",
+      "fs"
+    ],
+    "supply_v": {
+      "vset": [
+        2.97,
+        3.63
+      ]
+    },
+    "temperature_c": [
+      -40.0,
+      125.0
+    ]
+  },
+  "analysis": {
+    "kind": "tran",
+    "args": "1u 0.0150363 0 5e-06"
+  },
+  "measurements": [
+    {
+      "name": "vref_end_row_operating_temperature",
+      "unit": "V",
+      "spice": ".meas tran vref_end_row_operating_temperature FIND v(xdut.vref) AT=0.0149363",
+      "limits": {
+        "min": 1.0,
+        "max": 1.4
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "vref_end_row_supply",
+      "unit": "V",
+      "spice": ".meas tran vref_end_row_supply FIND v(xdut.vref) AT=0.0149363",
+      "limits": {
+        "min": 1.0,
+        "max": 1.4
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "bias_ok_end_row_operating_temperature",
+      "unit": "V",
+      "spice": ".meas tran bias_ok_end_row_operating_temperature FIND v(xdut.bias_ok) AT=0.0149363",
+      "limits": {
+        "min": 2.0,
+        "max": 3.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "bias_ok_end_row_supply",
+      "unit": "V",
+      "spice": ".meas tran bias_ok_end_row_supply FIND v(xdut.bias_ok) AT=0.0149363",
+      "limits": {
+        "min": 2.0,
+        "max": 3.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "ibias_end_row_operating_temperature",
+      "unit": "V",
+      "spice": ".meas tran ibias_end_row_operating_temperature FIND v(xdut.ibias) AT=0.0149363",
+      "limits": {
+        "min": -0.3,
+        "max": 4.13
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "ibias_end_row_supply",
+      "unit": "V",
+      "spice": ".meas tran ibias_end_row_supply FIND v(xdut.ibias) AT=0.0149363",
+      "limits": {
+        "min": -0.3,
+        "max": 4.13
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "por_raw_max_row_operating_temperature",
+      "unit": "V",
+      "spice": ".meas tran por_raw_max_row_operating_temperature MAX v(xdut.por_raw)",
+      "limits": {
+        "min": {
+          "frac_of": "vset",
+          "fraction": 0.5
+        }
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "por_raw_max_row_supply",
+      "unit": "V",
+      "spice": ".meas tran por_raw_max_row_supply MAX v(xdut.por_raw)",
+      "limits": {
+        "min": {
+          "frac_of": "vset",
+          "fraction": 0.5
+        }
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "resetn_end_row_operating_temperature",
+      "unit": "V",
+      "spice": ".meas tran resetn_end_row_operating_temperature FIND v(resetn) AT=0.0149363",
+      "limits": {
+        "min": {
+          "frac_of": "vset",
+          "fraction": 0.8
+        }
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "resetn_end_row_supply",
+      "unit": "V",
+      "spice": ".meas tran resetn_end_row_supply FIND v(resetn) AT=0.0149363",
+      "limits": {
+        "min": {
+          "frac_of": "vset",
+          "fraction": 0.8
+        }
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "isup_end_row_operating_temperature",
+      "unit": "A",
+      "spice": ".meas tran isup_end_row_operating_temperature AVG par('-i(bvdd)') FROM=0.0139363 TO=0.0149363",
+      "limits": {
+        "min": 0.0,
+        "exclusive_min": true
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "isup_end_row_supply",
+      "unit": "A",
+      "spice": ".meas tran isup_end_row_supply AVG par('-i(bvdd)') FROM=0.0139363 TO=0.0149363",
+      "limits": {
+        "min": 0.0,
+        "exclusive_min": true
+      },
+      "spec_row": "supply"
+    }
+  ],
+  "options": {
+    "timeout_s": 1500,
+    "keep_artifacts": true,
+    "waveforms": true
+  },
+  "batch": {
+    "runner_version_check": "warn",
+    "capacity_wait_s": 600.0
+  }
+}

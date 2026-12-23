@@ -1,0 +1,4112 @@
+{
+ "absent_coverage": [
+  "One ramp rate (100 kV/s), the campaign's existing primary rate: this is a cold-start endpoint check at one representative rate under the campaign's solver settings, not ramp-rate coverage (the `supply-ramp` row, no ratified envelope, DR-003 Sec8).",
+  "Two temperature and two supply points (the range endpoints) over five process corners: not a continuous range, no mismatch Monte Carlo, no ll/hh passive-skew axis.",
+  "The interior point (27 C, 3.30 V) and every non-endpoint combination of the rate campaign are outside this envelope; the full 360-point grid is the rate campaign's own record.",
+  "PTAT/CTAT are left open-circuit; no accuracy figure, brown-out, glitch or post-layout behaviour is exercised.",
+  "The klt-graded bounds sample the waveform at its end (or its extremes); release, re-assertion, runt and premature-release counting, the 14-node physicality window, sample-gap and ramp-error resolution guards come from the full-resolution checker (ramp_checker.py) and are recorded per point beside klt's grade. A corner klt passes can still be nonphysical on a node klt does not sample.",
+  "A nonphysical landing at an endpoint is a solver/starting-point observation (#86 lineage), not a demonstrated circuit failure; its disposition is the companion endpoint-solver record, and it stays outside any claim of physical coverage."
+ ],
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "checks": [
+  {
+   "key": "vref_end",
+   "limits": {
+    "max": 1.4,
+    "min": 1.0
+   },
+   "origin": "sim/dr003-rows-startup-check/experiment.json `vref_row_<row>` (the sim/bias-core-startup `vref` window, DR-009 \u00a73), unchanged",
+   "role": "branch selection of the shared reference core, in the assembled block: the intended branch lands near 1.25 V",
+   "unit": "V"
+  },
+  {
+   "key": "bias_ok_end",
+   "limits": {
+    "max": 3.7,
+    "min": 2.0
+   },
+   "origin": "sim/dr003-rows-startup-check/experiment.json `bias_ok_row_<row>` (the sim/bias-core-startup `bias_ok` window, DR-009 \u00a73), unchanged",
+   "role": "startup assertion: the settle flag both por_comparator's enable path and the reading's release sequence need",
+   "unit": "V"
+  },
+  {
+   "key": "ibias_end",
+   "limits": {
+    "max": 4.13,
+    "min": -0.3
+   },
+   "origin": "ramp_checker.PHYS_LO (-0.3 V) and PHYS_HI_MARGIN (0.5 V above vf, taken at vf = 3.63 V): experiment.json grading.physicality's node window at its loosest over the endpoints",
+   "role": "the shared IBIAS node settles inside the physicality window every saved node within [-0.3 V, vf+0.5 V] for t>0 and settled supply current -i(BVDD) > 0; the t=0 sample (degenerate all-zero-supply solve) is reported separately; the checker's per-corner window (vf + 0.5 V) is tighter at 2.97 V and stays the authority",
+   "unit": "V"
+  },
+  {
+   "key": "por_raw_max",
+   "limits": {
+    "min": {
+     "frac_of": "vset",
+     "fraction": 0.5
+    }
+   },
+   "origin": "ramp_checker.FRAC_MID (0.5): experiment.json grading.levels V_MID = 0.5*vf, the POR_RAW rise crossing",
+   "role": "POR_RAW rose through V_MID before the window ended: the release has comparator authority behind it",
+   "unit": "V"
+  },
+  {
+   "key": "resetn_end",
+   "limits": {
+    "min": {
+     "frac_of": "vset",
+     "fraction": 0.8
+    }
+   },
+   "origin": "ramp_checker.FRAC_IH (0.8): experiment.json grading.levels V_IH = 0.8*vf, the RESETn release level",
+   "role": "RESETn is released and still above V_IH at the end of the window (a settled level alone cannot exclude a re-assertion: the waveform checker counts the transitions)",
+   "unit": "V"
+  },
+  {
+   "key": "isup_end",
+   "limits": {
+    "exclusive_min": true,
+    "min": 0.0
+   },
+   "origin": "ramp_checker physicality: settled supply current -i(BVDD) > 0, averaged over the trailing SETTLE_WINDOW (0.001 s) as the checker does (experiment.json grading.physicality)",
+   "role": "physicality: a strictly positive settled supply current rejects the zero-current state and a sign-flipped false convergence",
+   "unit": "A"
+  }
+ ],
+ "corner_axes": {
+  "process": [
+   "tt",
+   "ss",
+   "ff",
+   "sf",
+   "fs"
+  ],
+  "supply_v": {
+   "vset": [
+    2.97,
+    3.63
+   ]
+  },
+  "temperature_c": [
+   -40.0,
+   125.0
+  ]
+ },
+ "envelope": {
+  "checked_bounds": 360,
+  "corner_count": 20,
+  "corners_simulated": 20,
+  "coverage_known": true,
+  "diagnostic_counts": {
+   "by_code": {
+    "dc_homotopy_recovery": 8,
+    "singular_matrix": 2
+   },
+   "by_severity": {
+    "info": 8,
+    "warning": 2
+   },
+   "corners_with_diagnostics": 8
+  },
+  "diagnostics": [
+   {
+    "code": "batch_runner_request_feature_unverified",
+    "message": "the client could not verify support for exclusive_bounds before launch because the published batch runner image identity is unknown. The worker will check these mandatory features when it starts.",
+    "severity": "warning"
+   },
+   {
+    "code": "save_all_supersedes",
+    "message": "the netlist body restricts the saved signal set (.save v(vdd) v(resetn) i(bvdd) v(ptat) v(ctat)) but the request widens it: the generated 'save all' supersedes the body's .save card(s) (options.save_mode defaults to \"all\"), so with options.waveforms on the waveform.raw artifact holds every node of the flattened design and can be orders of magnitude larger than the body's own .save implies. Set options.save_mode to \"netlist\" to honor the body's .save, or options.save_vectors to name the signals to keep; leave both unset to keep 'save all' deliberately",
+    "severity": "warning"
+   }
+  ],
+  "errored": 0,
+  "failed": 5,
+  "inconclusive": 0,
+  "measurements": [
+   {
+    "limits": {
+     "max": 1.4,
+     "min": 1.0
+    },
+    "max": {
+     "corner_id": "ss/3.630V/-40C",
+     "value": 3.62638
+    },
+    "min": {
+     "corner_id": "sf/2.970V/-40C",
+     "value": 1.24678
+    },
+    "name": "vref_end_row_operating_temperature",
+    "spec_row": "operating-temperature",
+    "status": "fail",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "ss/3.630V/-40C",
+     "margin": -2.2263800000000002,
+     "value": 3.62638
+    }
+   },
+   {
+    "limits": {
+     "max": 1.4,
+     "min": 1.0
+    },
+    "max": {
+     "corner_id": "ss/3.630V/-40C",
+     "value": 3.62638
+    },
+    "min": {
+     "corner_id": "sf/2.970V/-40C",
+     "value": 1.24678
+    },
+    "name": "vref_end_row_supply",
+    "spec_row": "supply",
+    "status": "fail",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "ss/3.630V/-40C",
+     "margin": -2.2263800000000002,
+     "value": 3.62638
+    }
+   },
+   {
+    "limits": {
+     "max": 3.7,
+     "min": 2.0
+    },
+    "max": {
+     "corner_id": "tt/3.630V/-40C",
+     "value": 3.63
+    },
+    "min": {
+     "corner_id": "sf/2.970V/125C",
+     "value": 2.9697
+    },
+    "name": "bias_ok_end_row_operating_temperature",
+    "spec_row": "operating-temperature",
+    "status": "pass",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "tt/3.630V/-40C",
+     "margin": 0.07000000000000028,
+     "value": 3.63
+    }
+   },
+   {
+    "limits": {
+     "max": 3.7,
+     "min": 2.0
+    },
+    "max": {
+     "corner_id": "tt/3.630V/-40C",
+     "value": 3.63
+    },
+    "min": {
+     "corner_id": "sf/2.970V/125C",
+     "value": 2.9697
+    },
+    "name": "bias_ok_end_row_supply",
+    "spec_row": "supply",
+    "status": "pass",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "tt/3.630V/-40C",
+     "margin": 0.07000000000000028,
+     "value": 3.63
+    }
+   },
+   {
+    "limits": {
+     "max": 4.13,
+     "min": -0.3
+    },
+    "max": {
+     "corner_id": "ss/3.630V/-40C",
+     "value": 2.9853
+    },
+    "min": {
+     "corner_id": "sf/2.970V/125C",
+     "value": 0.641895
+    },
+    "name": "ibias_end_row_operating_temperature",
+    "spec_row": "operating-temperature",
+    "status": "pass",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "sf/2.970V/125C",
+     "margin": 0.9418949999999999,
+     "value": 0.641895
+    }
+   },
+   {
+    "limits": {
+     "max": 4.13,
+     "min": -0.3
+    },
+    "max": {
+     "corner_id": "ss/3.630V/-40C",
+     "value": 2.9853
+    },
+    "min": {
+     "corner_id": "sf/2.970V/125C",
+     "value": 0.641895
+    },
+    "name": "ibias_end_row_supply",
+    "spec_row": "supply",
+    "status": "pass",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "sf/2.970V/125C",
+     "margin": 0.9418949999999999,
+     "value": 0.641895
+    }
+   },
+   {
+    "limits": {
+     "min": {
+      "frac_of": "vset",
+      "fraction": 0.5
+     }
+    },
+    "max": {
+     "corner_id": "tt/3.630V/-40C",
+     "value": 3.63001
+    },
+    "min": {
+     "corner_id": "tt/2.970V/125C",
+     "value": 2.97
+    },
+    "name": "por_raw_max_row_operating_temperature",
+    "spec_row": "operating-temperature",
+    "status": "pass",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "tt/2.970V/125C",
+     "margin": 1.485,
+     "value": 2.97
+    }
+   },
+   {
+    "limits": {
+     "min": {
+      "frac_of": "vset",
+      "fraction": 0.5
+     }
+    },
+    "max": {
+     "corner_id": "tt/3.630V/-40C",
+     "value": 3.63001
+    },
+    "min": {
+     "corner_id": "tt/2.970V/125C",
+     "value": 2.97
+    },
+    "name": "por_raw_max_row_supply",
+    "spec_row": "supply",
+    "status": "pass",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "tt/2.970V/125C",
+     "margin": 1.485,
+     "value": 2.97
+    }
+   },
+   {
+    "limits": {
+     "min": {
+      "frac_of": "vset",
+      "fraction": 0.8
+     }
+    },
+    "max": {
+     "corner_id": "fs/3.630V/125C",
+     "value": 3.38337
+    },
+    "min": {
+     "corner_id": "ss/3.630V/-40C",
+     "value": 6.50921e-10
+    },
+    "name": "resetn_end_row_operating_temperature",
+    "spec_row": "operating-temperature",
+    "status": "fail",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "ss/3.630V/-40C",
+     "margin": -2.903999999349079,
+     "value": 6.50921e-10
+    }
+   },
+   {
+    "limits": {
+     "min": {
+      "frac_of": "vset",
+      "fraction": 0.8
+     }
+    },
+    "max": {
+     "corner_id": "fs/3.630V/125C",
+     "value": 3.38337
+    },
+    "min": {
+     "corner_id": "ss/3.630V/-40C",
+     "value": 6.50921e-10
+    },
+    "name": "resetn_end_row_supply",
+    "spec_row": "supply",
+    "status": "fail",
+    "unit": "V",
+    "worst_case": {
+     "corner_id": "ss/3.630V/-40C",
+     "margin": -2.903999999349079,
+     "value": 6.50921e-10
+    }
+   },
+   {
+    "limits": {
+     "exclusive_min": true,
+     "min": 0.0
+    },
+    "max": {
+     "corner_id": "sf/3.630V/-40C",
+     "value": 3.53885e-05
+    },
+    "min": {
+     "corner_id": "tt/2.970V/-40C",
+     "value": -0.00626224
+    },
+    "name": "isup_end_row_operating_temperature",
+    "spec_row": "operating-temperature",
+    "status": "fail",
+    "unit": "A",
+    "worst_case": {
+     "corner_id": "tt/2.970V/-40C",
+     "margin": -0.00626224,
+     "value": -0.00626224
+    }
+   },
+   {
+    "limits": {
+     "exclusive_min": true,
+     "min": 0.0
+    },
+    "max": {
+     "corner_id": "sf/3.630V/-40C",
+     "value": 3.53885e-05
+    },
+    "min": {
+     "corner_id": "tt/2.970V/-40C",
+     "value": -0.00626224
+    },
+    "name": "isup_end_row_supply",
+    "spec_row": "supply",
+    "status": "fail",
+    "unit": "A",
+    "worst_case": {
+     "corner_id": "tt/2.970V/-40C",
+     "margin": -0.00626224,
+     "value": -0.00626224
+    }
+   }
+  ],
+  "measurements_declared": 12,
+  "measurements_with_limits": 12,
+  "passed": 15,
+  "status": "fail",
+  "unrecognized_limit_keys": []
+ },
+ "expected_sequence": [
+  "bias_core starts from the 0 V cold start on its intended branch: VREF settles near 1.25 V and BIAS_OK asserts (the settle flag por_comparator's enable and clamp path waits for)",
+  "the shared IBIAS node comes alive and settles at its loaded operating point inside the physicality window (both por_comparator and temp_core consume it)",
+  "por_comparator releases POR_RAW: its first rising 0.5*vf (V_MID) crossing is the release's authority",
+  "por_output_chain releases RESETn once: one rising 0.8*vf (V_IH) crossing, no falling 0.2*vf (V_IL) re-assertion, no runt above 0.1*vf, no release before POR_RAW rose",
+  "RESETn high enables temp_core through the internal EN feedback; the released block settles with a strictly positive supply current"
+ ],
+ "experiment": {
+  "claim": "Issue #98 -- NOT a spec claim (no ratified numeric ramp envelope exists: DR-003 Sec8; spec/porting-plan.md Sec3.3 defines only the SHAPE of the sweep). Records, for the unchanged assembled design/temp_por_top.sch (bias_core + temp_core + por_comparator + por_output_chain, real shared IBIAS node, real RESETn -> temp_core.EN feedback, nothing replaced by an ideal bias or ideal sensor load), whether RESETn is held low from 0 V and released once and only once across an exploratory set of constant-dVDD/dt ramp rates x {tt, ss, ff, sf, fs} x {-40, 27, 125 C} x {2.97, 3.30, 3.63 V}. Each rate is paired with a half-rate quasi-staticity guard segment. Grading is from the full-resolution RESETn/POR_RAW/IBIAS/VDD waveforms (sim/supply-ramp-top/ramp_checker.py), never from end-point measurements alone. This first increment is NOT the complete porting-plan grid: the orthogonal ll/hh passive-skew axis is not crossed in.",
+  "provenance": "schematic",
+  "provenance_source": "sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch (DUT: design/netlist/temp_por_top.spice, the committed export of design/temp_por_top.sch)",
+  "slug": "supply-ramp-top",
+  "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+  "title": "Assembled temp_por_top supply-ramp behavior across ramp rates and the PVT grid"
+ },
+ "git": {
+  "branch": "feature/issue-616",
+  "dirty": false,
+  "sha": "137b59ea"
+ },
+ "kind": "dr003-endpoint-envelope",
+ "links": {
+  "artifact_manifest": "manifests/artifacts/supply-ramp-top-20261223-171102-137b59ea-endpoints.manifest.json",
+  "artifact_summary": "manifests/artifacts/supply-ramp-top-20261223-171102-137b59ea-endpoints.summary.md",
+  "checker": "sim/supply-ramp-top/ramp_checker.py",
+  "decision_record": "spec/decision-records/DR-011-assembled-bench-endpoint-check.md",
+  "driver": "sim/supply-ramp-top/run_ramp_campaign.py",
+  "json": "sim/supply-ramp-top/records/20261223-171102-137b59ea-endpoints.json",
+  "klt_report": "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json",
+  "manifest": "sim/supply-ramp-top/experiment.json",
+  "netlist_snapshot": "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/netlist.spice",
+  "record": "sim/supply-ramp-top/records/20261223-171102-137b59ea-endpoints.md",
+  "request": "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/request.json",
+  "testbench": "sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch"
+ },
+ "measurements": [
+  {
+   "limits": {
+    "max": 1.4,
+    "min": 1.0
+   },
+   "name": "vref_end_row_operating_temperature",
+   "spec_row": "operating-temperature",
+   "spice": ".meas tran vref_end_row_operating_temperature FIND v(xdut.vref) AT=0.0149363",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "max": 1.4,
+    "min": 1.0
+   },
+   "name": "vref_end_row_supply",
+   "spec_row": "supply",
+   "spice": ".meas tran vref_end_row_supply FIND v(xdut.vref) AT=0.0149363",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "max": 3.7,
+    "min": 2.0
+   },
+   "name": "bias_ok_end_row_operating_temperature",
+   "spec_row": "operating-temperature",
+   "spice": ".meas tran bias_ok_end_row_operating_temperature FIND v(xdut.bias_ok) AT=0.0149363",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "max": 3.7,
+    "min": 2.0
+   },
+   "name": "bias_ok_end_row_supply",
+   "spec_row": "supply",
+   "spice": ".meas tran bias_ok_end_row_supply FIND v(xdut.bias_ok) AT=0.0149363",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "max": 4.13,
+    "min": -0.3
+   },
+   "name": "ibias_end_row_operating_temperature",
+   "spec_row": "operating-temperature",
+   "spice": ".meas tran ibias_end_row_operating_temperature FIND v(xdut.ibias) AT=0.0149363",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "max": 4.13,
+    "min": -0.3
+   },
+   "name": "ibias_end_row_supply",
+   "spec_row": "supply",
+   "spice": ".meas tran ibias_end_row_supply FIND v(xdut.ibias) AT=0.0149363",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "min": {
+     "frac_of": "vset",
+     "fraction": 0.5
+    }
+   },
+   "name": "por_raw_max_row_operating_temperature",
+   "spec_row": "operating-temperature",
+   "spice": ".meas tran por_raw_max_row_operating_temperature MAX v(xdut.por_raw)",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "min": {
+     "frac_of": "vset",
+     "fraction": 0.5
+    }
+   },
+   "name": "por_raw_max_row_supply",
+   "spec_row": "supply",
+   "spice": ".meas tran por_raw_max_row_supply MAX v(xdut.por_raw)",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "min": {
+     "frac_of": "vset",
+     "fraction": 0.8
+    }
+   },
+   "name": "resetn_end_row_operating_temperature",
+   "spec_row": "operating-temperature",
+   "spice": ".meas tran resetn_end_row_operating_temperature FIND v(resetn) AT=0.0149363",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "min": {
+     "frac_of": "vset",
+     "fraction": 0.8
+    }
+   },
+   "name": "resetn_end_row_supply",
+   "spec_row": "supply",
+   "spice": ".meas tran resetn_end_row_supply FIND v(resetn) AT=0.0149363",
+   "unit": "V"
+  },
+  {
+   "limits": {
+    "exclusive_min": true,
+    "min": 0.0
+   },
+   "name": "isup_end_row_operating_temperature",
+   "spec_row": "operating-temperature",
+   "spice": ".meas tran isup_end_row_operating_temperature AVG par('-i(bvdd)') FROM=0.0139363 TO=0.0149363",
+   "unit": "A"
+  },
+  {
+   "limits": {
+    "exclusive_min": true,
+    "min": 0.0
+   },
+   "name": "isup_end_row_supply",
+   "spec_row": "supply",
+   "spice": ".meas tran isup_end_row_supply AVG par('-i(bvdd)') FROM=0.0139363 TO=0.0149363",
+   "unit": "A"
+  }
+ ],
+ "n_tuples": 20,
+ "pdk": {
+  "fleet_matches_pin": "match",
+  "fleet_pdk": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "fleet_pdk_jobs": 1,
+  "fleet_pdk_reporting": 1,
+  "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "lib_file": "libs.tech/combined/sky130.lib.spice (resolved on the runner as /opt/pdk/sky130A/...)",
+  "matches_pin": true,
+  "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "root": "<host $PDK_ROOT>",
+  "variant": "sky130A"
+ },
+ "physical_coverage": {
+  "clean_pass_both_graders": 15,
+  "endpoints": 20,
+  "error": 0,
+  "nonphysical": 5,
+  "note": "only the clean-pass endpoints are inside any statement that the assembled block starts at the DR-003 endpoints; the others are recorded as nonphysical, unresolved or missing and are not claimed",
+  "outside_physical_coverage": [
+   "tt_-40c_2.97v",
+   "ss_-40c_3.63v",
+   "ff_-40c_2.97v",
+   "ff_-40c_3.63v",
+   "sf_125c_2.97v"
+  ]
+ },
+ "points": [
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999846327151,
+     "ctat_v": 0.5231291106191396,
+     "ptat_v": -2.097578895079613,
+     "vdd_v": 2.97,
+     "vref_v": 1.249621784054921
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8823281426892668,
+     "max_v": 0.9631341937284187,
+     "min_v": -1.517702001565752e-05,
+     "post_release_p2p_v": 1.1187084592023666e-10,
+     "release_step_v": -0.03326970345553648,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3043,
+    "physical": {
+     "isup_end_a": -0.006262240383460167,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 2580,
+       "max": -1.442794956369009,
+       "min": -2.266730238240732
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 2580,
+       "max": 4.572109654096185,
+       "min": 4.565867874453068
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.3111958924846166e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 2.220446049250313e-16,
+    "ramp_ok": true,
+    "ramp_samples": 23,
+    "release_delay_s": 0.002173970022777019,
+    "resetn": {
+     "end_v": 2.671691031086814,
+     "max_during_ramp_v": 0.06602617574646492,
+     "max_v": 2.671694422704509,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002217081981701865,
+     "t_release_s": 0.0022172411665604954,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3043,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 45
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "tt_-40c_2.97v",
+   "klt_failed": [
+    "isup_end_row_operating_temperature",
+    "isup_end_row_supply"
+   ],
+   "klt_status": "fail",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.182328,
+     "status": "pass",
+     "value": 0.882328
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.182328,
+     "status": "pass",
+     "value": 0.882328
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": -0.00626224,
+     "status": "fail",
+     "value": -0.00626224
+    },
+    "isup_end_row_supply": {
+     "margin": -0.00626224,
+     "status": "fail",
+     "value": -0.00626224
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.29568999999999956,
+     "status": "pass",
+     "value": 2.67169
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.29568999999999956,
+     "status": "pass",
+     "value": 2.67169
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15037999999999996,
+     "status": "pass",
+     "value": 1.24962
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15037999999999996,
+     "status": "pass",
+     "value": 1.24962
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "process": "tt",
+   "runtime_s": 5.616,
+   "supply_v": 2.97,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969937126605263,
+     "ctat_v": 0.4661266548890202,
+     "ptat_v": 1.876130842700699,
+     "vdd_v": 2.97,
+     "vref_v": 1.259512334721936
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.7018460896270947,
+     "max_v": 0.8234724562262021,
+     "min_v": 1.86080428423295e-06,
+     "post_release_p2p_v": 6.00810512452199e-11,
+     "release_step_v": -0.05594657589124741,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3049,
+    "physical": {
+     "isup_end_a": 1.7100659808113347e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.656146069250348e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 19,
+    "release_delay_s": 0.0022080485271778936,
+    "resetn": {
+     "end_v": 2.747647111222124,
+     "max_during_ramp_v": 0.01351560936118204,
+     "max_v": 2.74764788916318,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002254609987870397,
+     "t_release_s": 0.0022547155489762768,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3049,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 52
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "tt_125c_2.97v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.7300600000000004,
+     "status": "pass",
+     "value": 2.96994
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.7300600000000004,
+     "status": "pass",
+     "value": 2.96994
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.001846,
+     "status": "pass",
+     "value": 0.701846
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.001846,
+     "status": "pass",
+     "value": 0.701846
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 1.71007e-05,
+     "status": "pass",
+     "value": 1.71007e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 1.71007e-05,
+     "status": "pass",
+     "value": 1.71007e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.485,
+     "status": "pass",
+     "value": 2.97
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.485,
+     "status": "pass",
+     "value": 2.97
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3716499999999998,
+     "status": "pass",
+     "value": 2.74765
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3716499999999998,
+     "status": "pass",
+     "value": 2.74765
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14049,
+     "status": "pass",
+     "value": 1.25951
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14049,
+     "status": "pass",
+     "value": 1.25951
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "tt",
+   "runtime_s": 5.614,
+   "supply_v": 2.97,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999848678577,
+     "ctat_v": 0.7824696900670353,
+     "ptat_v": 1.099429654539102,
+     "vdd_v": 3.63,
+     "vref_v": 1.249820024347153
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.8839040023022476,
+     "max_v": 0.9631341937284187,
+     "min_v": -1.517702001565752e-05,
+     "post_release_p2p_v": 1.215570977208813e-10,
+     "release_step_v": -0.03343541981085185,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3035,
+    "physical": {
+     "isup_end_a": 3.4499452084969743e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.214967897023485e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 2.220446049250313e-16,
+    "ramp_ok": true,
+    "ramp_samples": 25,
+    "release_delay_s": 0.002692803800597011,
+    "resetn": {
+     "end_v": 3.263889748112044,
+     "max_during_ramp_v": 0.06602617574646492,
+     "max_v": 3.263892490406084,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0027349534795672458,
+     "t_release_s": 0.0027366279307775706,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3035,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 47
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "tt_-40c_3.63v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.183904,
+     "status": "pass",
+     "value": 0.883904
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.183904,
+     "status": "pass",
+     "value": 0.883904
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 3.44995e-05,
+     "status": "pass",
+     "value": 3.44995e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 3.44995e-05,
+     "status": "pass",
+     "value": 3.44995e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.35989000000000004,
+     "status": "pass",
+     "value": 3.26389
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.35989000000000004,
+     "status": "pass",
+     "value": 3.26389
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15017999999999998,
+     "status": "pass",
+     "value": 1.24982
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15017999999999998,
+     "status": "pass",
+     "value": 1.24982
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "tt",
+   "runtime_s": 5.616,
+   "supply_v": 3.63,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629938577857206,
+     "ctat_v": 0.4661300444924725,
+     "ptat_v": 1.87648531936936,
+     "vdd_v": 3.63,
+     "vref_v": 1.259790179959854
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.703755408517747,
+     "max_v": 0.8234724562262021,
+     "min_v": 1.86080428423295e-06,
+     "post_release_p2p_v": 8.07359734622537e-11,
+     "release_step_v": -0.056218699507927905,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3036,
+    "physical": {
+     "isup_end_a": 2.180387238497872e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.3761596967962717e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 22,
+    "release_delay_s": 0.0026912272005802764,
+    "resetn": {
+     "end_v": 3.366028661257426,
+     "max_during_ramp_v": 0.01351560936118204,
+     "max_v": 3.366030890184644,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002734988797548239,
+     "t_release_s": 0.0027351959876568952,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3036,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 50
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "tt_125c_3.63v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07006000000000023,
+     "status": "pass",
+     "value": 3.62994
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07006000000000023,
+     "status": "pass",
+     "value": 3.62994
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.003755,
+     "status": "pass",
+     "value": 0.703755
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.003755,
+     "status": "pass",
+     "value": 0.703755
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.18039e-05,
+     "status": "pass",
+     "value": 2.18039e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.18039e-05,
+     "status": "pass",
+     "value": 2.18039e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.815,
+     "status": "pass",
+     "value": 3.63
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.815,
+     "status": "pass",
+     "value": 3.63
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.46202999999999994,
+     "status": "pass",
+     "value": 3.36603
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.46202999999999994,
+     "status": "pass",
+     "value": 3.36603
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14020999999999995,
+     "status": "pass",
+     "value": 1.25979
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14020999999999995,
+     "status": "pass",
+     "value": 1.25979
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "tt",
+   "runtime_s": 5.525,
+   "supply_v": 3.63,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999835459858,
+     "ctat_v": 0.7828843825571871,
+     "ptat_v": 1.099529417841042,
+     "vdd_v": 2.97,
+     "vref_v": 1.2502636526108
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9091945659182793,
+     "max_v": 0.9906745568675199,
+     "min_v": -4.587837532844085e-05,
+     "post_release_p2p_v": 1.2268697169304232e-10,
+     "release_step_v": -0.03294818840896285,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3064,
+    "physical": {
+     "isup_end_a": 2.3077010018721214e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.730983491419297e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 1.1102230246251565e-15,
+    "ramp_ok": true,
+    "ramp_samples": 22,
+    "release_delay_s": 0.002349635290550564,
+    "resetn": {
+     "end_v": 2.667450459391639,
+     "max_during_ramp_v": 0.06914474331114961,
+     "max_v": 2.667478611579774,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0023969451254647572,
+     "t_release_s": 0.002397158865889879,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3064,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 44
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node xdut.xtemp.xr2.t2",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "ss_-40c_2.97v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.209195,
+     "status": "pass",
+     "value": 0.909195
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.209195,
+     "status": "pass",
+     "value": 0.909195
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.3077e-05,
+     "status": "pass",
+     "value": 2.3077e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.3077e-05,
+     "status": "pass",
+     "value": 2.3077e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.29144999999999976,
+     "status": "pass",
+     "value": 2.66745
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.29144999999999976,
+     "status": "pass",
+     "value": 2.66745
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14973999999999998,
+     "status": "pass",
+     "value": 1.25026
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14973999999999998,
+     "status": "pass",
+     "value": 1.25026
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "ss",
+   "runtime_s": 5.674,
+   "supply_v": 2.97,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969968615678905,
+     "ctat_v": 0.4664125553780565,
+     "ptat_v": 1.87648588574762,
+     "vdd_v": 2.97,
+     "vref_v": 1.260037376447554
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.7295623258874763,
+     "max_v": 0.8534300372706753,
+     "min_v": -2.206388454252705e-05,
+     "post_release_p2p_v": 6.204603497650396e-11,
+     "release_step_v": -0.055774140819701445,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3054,
+    "physical": {
+     "isup_end_a": 1.6414036447571434e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.519505158482491e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 2.220446049250313e-16,
+    "ramp_ok": true,
+    "ramp_samples": 21,
+    "release_delay_s": 0.002326008891984214,
+    "resetn": {
+     "end_v": 2.744989060403186,
+     "max_during_ramp_v": 0.01637050143747116,
+     "max_v": 2.745007474474946,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002371203943569039,
+     "t_release_s": 0.0023712753804695477,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3054,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 52
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "ss_125c_2.97v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.7300300000000002,
+     "status": "pass",
+     "value": 2.96997
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.7300300000000002,
+     "status": "pass",
+     "value": 2.96997
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.029562,
+     "status": "pass",
+     "value": 0.729562
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.029562,
+     "status": "pass",
+     "value": 0.729562
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 1.6414e-05,
+     "status": "pass",
+     "value": 1.6414e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 1.6414e-05,
+     "status": "pass",
+     "value": 1.6414e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3689899999999997,
+     "status": "pass",
+     "value": 2.74499
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3689899999999997,
+     "status": "pass",
+     "value": 2.74499
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.13995999999999986,
+     "status": "pass",
+     "value": 1.26004
+    },
+    "vref_end_row_supply": {
+     "margin": 0.13995999999999986,
+     "status": "pass",
+     "value": 1.26004
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "ss",
+   "runtime_s": 5.612,
+   "supply_v": 2.97,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999838424572,
+     "ctat_v": 1.238115625905206e-08,
+     "ptat_v": 1.236867922117249e-08,
+     "vdd_v": 3.63,
+     "vref_v": 3.626378011098228
+    },
+    "fail_codes": [
+     "no_release",
+     "runt_glitch",
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 2.9852987143889917,
+     "max_v": 2.985298717059765,
+     "min_v": -4.587837532844085e-05,
+     "post_release_p2p_v": null,
+     "release_step_v": null,
+     "swings_gt_5mV": 4
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3043,
+    "physical": {
+     "isup_end_a": -0.0035051766587206423,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(xdut.xbias.nb)": {
+       "count": 2437,
+       "max": 980.0192365732867,
+       "min": 665.4751234523885
+      }
+     },
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 1,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.304270667993331e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 1.1102230246251565e-15,
+    "ramp_ok": true,
+    "ramp_samples": 24,
+    "release_delay_s": null,
+    "resetn": {
+     "end_v": 6.509211666104943e-10,
+     "max_during_ramp_v": 0.06914474331114961,
+     "max_v": 0.80818174823393,
+     "n_episodes_returned": 1,
+     "n_mid_down": 0,
+     "n_mid_up": 0,
+     "n_reassert": 0,
+     "n_release": 0,
+     "n_runt": 1,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": null,
+     "t_release_s": null,
+     "vdd_at_release_v": null
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3043,
+     "n_reassert": 0,
+     "n_release": 0,
+     "n_runt": 1,
+     "premature": false,
+     "rows": 157
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [
+     "no_release",
+     "runt_glitch"
+    ],
+    "transition_verdict": "FAIL",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node xdut.xtemp.xr2.t2",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "ss_-40c_3.63v",
+   "klt_failed": [
+    "isup_end_row_operating_temperature",
+    "isup_end_row_supply",
+    "resetn_end_row_operating_temperature",
+    "resetn_end_row_supply",
+    "vref_end_row_operating_temperature",
+    "vref_end_row_supply"
+   ],
+   "klt_status": "fail",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.1446999999999998,
+     "status": "pass",
+     "value": 2.9853
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.1446999999999998,
+     "status": "pass",
+     "value": 2.9853
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": -0.00350518,
+     "status": "fail",
+     "value": -0.00350518
+    },
+    "isup_end_row_supply": {
+     "margin": -0.00350518,
+     "status": "fail",
+     "value": -0.00350518
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": -2.903999999349079,
+     "status": "fail",
+     "value": 6.50921e-10
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": -2.903999999349079,
+     "status": "fail",
+     "value": 6.50921e-10
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": -2.2263800000000002,
+     "status": "fail",
+     "value": 3.62638
+    },
+    "vref_end_row_supply": {
+     "margin": -2.2263800000000002,
+     "status": "fail",
+     "value": 3.62638
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "process": "ss",
+   "runtime_s": 5.525,
+   "supply_v": 3.63,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629969827803305,
+     "ctat_v": 0.4664158401880855,
+     "ptat_v": 1.876830657736664,
+     "vdd_v": 3.63,
+     "vref_v": 1.260302329177993
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.7314732259751558,
+     "max_v": 0.8534300372706753,
+     "min_v": -2.206388454252705e-05,
+     "post_release_p2p_v": 7.789802136670687e-11,
+     "release_step_v": -0.05605292870345446,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3057,
+    "physical": {
+     "isup_end_a": 2.086526618064447e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.513463993995382e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 1.3322676295501878e-15,
+    "ramp_ok": true,
+    "ramp_samples": 23,
+    "release_delay_s": 0.002801906861885012,
+    "resetn": {
+     "end_v": 3.363965340652274,
+     "max_during_ramp_v": 0.01637050143747116,
+     "max_v": 3.363966444550812,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002847041501824966,
+     "t_release_s": 0.00284712477300275,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3057,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 61
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "ss_125c_3.63v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07003000000000004,
+     "status": "pass",
+     "value": 3.62997
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07003000000000004,
+     "status": "pass",
+     "value": 3.62997
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.031473,
+     "status": "pass",
+     "value": 0.731473
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.031473,
+     "status": "pass",
+     "value": 0.731473
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.08653e-05,
+     "status": "pass",
+     "value": 2.08653e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.08653e-05,
+     "status": "pass",
+     "value": 2.08653e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.4599700000000002,
+     "status": "pass",
+     "value": 3.36397
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.4599700000000002,
+     "status": "pass",
+     "value": 3.36397
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.13969999999999994,
+     "status": "pass",
+     "value": 1.2603
+    },
+    "vref_end_row_supply": {
+     "margin": 0.13969999999999994,
+     "status": "pass",
+     "value": 1.2603
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "ss",
+   "runtime_s": 5.609,
+   "supply_v": 3.63,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999854749723,
+     "ctat_v": 0.8540431917198793,
+     "ptat_v": -2.095062387909791,
+     "vdd_v": 2.97,
+     "vref_v": 1.248955631284236
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8553712698001807,
+     "max_v": 0.9357377849902977,
+     "min_v": -1.053998767173898e-05,
+     "post_release_p2p_v": 1.3891510164398824e-10,
+     "release_step_v": -0.03352065370228319,
+     "swings_gt_5mV": 0
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3030,
+    "physical": {
+     "isup_end_a": -0.003034546187822563,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 3029,
+       "max": -2.086966457868003,
+       "min": -2.097467864999835
+      }
+     },
+     "violations_at_t0": {
+      "v(ptat)": -2.097468106857842
+     }
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.245390552225805e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 22,
+    "release_delay_s": 0.0020103271780877864,
+    "resetn": {
+     "end_v": 2.67564110212418,
+     "max_during_ramp_v": 0.05869815088506593,
+     "max_v": 2.675939359382514,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0020527810836100443,
+     "t_release_s": 0.002054071322795125,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3030,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 41
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [],
+   "id": "ff_-40c_2.97v",
+   "klt_failed": [
+    "isup_end_row_operating_temperature",
+    "isup_end_row_supply"
+   ],
+   "klt_status": "fail",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.155371,
+     "status": "pass",
+     "value": 0.855371
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.155371,
+     "status": "pass",
+     "value": 0.855371
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": -0.00303455,
+     "status": "fail",
+     "value": -0.00303455
+    },
+    "isup_end_row_supply": {
+     "margin": -0.00303455,
+     "status": "fail",
+     "value": -0.00303455
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2996399999999997,
+     "status": "pass",
+     "value": 2.67564
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2996399999999997,
+     "status": "pass",
+     "value": 2.67564
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15103999999999984,
+     "status": "pass",
+     "value": 1.24896
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15103999999999984,
+     "status": "pass",
+     "value": 1.24896
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "process": "ff",
+   "runtime_s": 4.987,
+   "supply_v": 2.97,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969870426963527,
+     "ctat_v": 0.465820478734268,
+     "ptat_v": 1.875662970916361,
+     "vdd_v": 2.97,
+     "vref_v": 1.258963673359352
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.6740744675682641,
+     "max_v": 0.7928042822749781,
+     "min_v": 9.968145340768156e-06,
+     "post_release_p2p_v": 9.172351767006148e-11,
+     "release_step_v": -0.05608947103246864,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3050,
+    "physical": {
+     "isup_end_a": 1.783526042340995e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.0939458930080254e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 20,
+    "release_delay_s": 0.0020881193166294725,
+    "resetn": {
+     "end_v": 2.75015253031816,
+     "max_during_ramp_v": 0.01081162263866773,
+     "max_v": 2.750154260745119,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002129058775559553,
+     "t_release_s": 0.0021292318468326154,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3050,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 54
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "ff_125c_2.97v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.7301300000000004,
+     "status": "pass",
+     "value": 2.96987
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.7301300000000004,
+     "status": "pass",
+     "value": 2.96987
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 0.9740739999999999,
+     "status": "pass",
+     "value": 0.674074
+    },
+    "ibias_end_row_supply": {
+     "margin": 0.9740739999999999,
+     "status": "pass",
+     "value": 0.674074
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 1.78353e-05,
+     "status": "pass",
+     "value": 1.78353e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 1.78353e-05,
+     "status": "pass",
+     "value": 1.78353e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.485,
+     "status": "pass",
+     "value": 2.97
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.485,
+     "status": "pass",
+     "value": 2.97
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.37414999999999976,
+     "status": "pass",
+     "value": 2.75015
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.37414999999999976,
+     "status": "pass",
+     "value": 2.75015
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14103999999999983,
+     "status": "pass",
+     "value": 1.25896
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14103999999999983,
+     "status": "pass",
+     "value": 1.25896
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "ff",
+   "runtime_s": 5.202,
+   "supply_v": 2.97,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999856080512,
+     "ctat_v": 0.8564561195692455,
+     "ptat_v": -2.094697334316769,
+     "vdd_v": 3.63,
+     "vref_v": 1.249161753202289
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.856947347880388,
+     "max_v": 0.9357377849902977,
+     "min_v": -1.053998767173898e-05,
+     "post_release_p2p_v": 1.3446899149727187e-10,
+     "release_step_v": -0.033684412559896515,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3027,
+    "physical": {
+     "isup_end_a": -0.0026638619708638242,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 3026,
+       "max": -2.08478680737755,
+       "min": -2.097467864999835
+      }
+     },
+     "violations_at_t0": {
+      "v(ptat)": -2.097468106857842
+     }
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.216280412086438e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 24,
+    "release_delay_s": 0.0025125597640578705,
+    "resetn": {
+     "end_v": 3.266301069839531,
+     "max_during_ramp_v": 0.05869815088506593,
+     "max_v": 3.266515635001406,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0025547225681787347,
+     "t_release_s": 0.0025563959515505275,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3027,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 46
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [],
+   "id": "ff_-40c_3.63v",
+   "klt_failed": [
+    "isup_end_row_operating_temperature",
+    "isup_end_row_supply"
+   ],
+   "klt_status": "fail",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.156947,
+     "status": "pass",
+     "value": 0.856947
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.156947,
+     "status": "pass",
+     "value": 0.856947
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": -0.00266386,
+     "status": "fail",
+     "value": -0.00266386
+    },
+    "isup_end_row_supply": {
+     "margin": -0.00266386,
+     "status": "fail",
+     "value": -0.00266386
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.3623000000000003,
+     "status": "pass",
+     "value": 3.2663
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.3623000000000003,
+     "status": "pass",
+     "value": 3.2663
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15083999999999986,
+     "status": "pass",
+     "value": 1.24916
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15083999999999986,
+     "status": "pass",
+     "value": 1.24916
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "process": "ff",
+   "runtime_s": 5.041,
+   "supply_v": 3.63,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629871727160371,
+     "ctat_v": 0.4658239431733074,
+     "ptat_v": 1.876025957271715,
+     "vdd_v": 3.63,
+     "vref_v": 1.259254648015471
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.6759852648342338,
+     "max_v": 0.7928042822749781,
+     "min_v": 9.968145340768156e-06,
+     "post_release_p2p_v": 6.800504603887703e-11,
+     "release_step_v": -0.05635588907915279,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3050,
+    "physical": {
+     "isup_end_a": 2.2824995147435167e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.624857996391309e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 22,
+    "release_delay_s": 0.0025406431334444755,
+    "resetn": {
+     "end_v": 3.367985030901831,
+     "max_during_ramp_v": 0.01081162263866773,
+     "max_v": 3.367986524663734,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002586891713408389,
+     "t_release_s": 0.002586963343945814,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3050,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 60
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "ff_125c_3.63v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07013000000000025,
+     "status": "pass",
+     "value": 3.62987
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07013000000000025,
+     "status": "pass",
+     "value": 3.62987
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 0.9759849999999999,
+     "status": "pass",
+     "value": 0.675985
+    },
+    "ibias_end_row_supply": {
+     "margin": 0.9759849999999999,
+     "status": "pass",
+     "value": 0.675985
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.2825e-05,
+     "status": "pass",
+     "value": 2.2825e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.2825e-05,
+     "status": "pass",
+     "value": 2.2825e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.815,
+     "status": "pass",
+     "value": 3.63
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.815,
+     "status": "pass",
+     "value": 3.63
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.4639899999999999,
+     "status": "pass",
+     "value": 3.36799
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.4639899999999999,
+     "status": "pass",
+     "value": 3.36799
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14074999999999993,
+     "status": "pass",
+     "value": 1.25925
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14074999999999993,
+     "status": "pass",
+     "value": 1.25925
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "ff",
+   "runtime_s": 5.106,
+   "supply_v": 3.63,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999828507083,
+     "ctat_v": 0.7802076833784511,
+     "ptat_v": 1.098152661614958,
+     "vdd_v": 2.97,
+     "vref_v": 1.246776636431344
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.8226512858917125,
+     "max_v": 0.9045358396466121,
+     "min_v": -1.221412037512351e-05,
+     "post_release_p2p_v": 1.1655076903593908e-10,
+     "release_step_v": -0.03424492644984922,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3047,
+    "physical": {
+     "isup_end_a": 2.513535151529272e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.356133886925374e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 21,
+    "release_delay_s": 0.0014886037317035983,
+    "resetn": {
+     "end_v": 2.638281950186533,
+     "max_during_ramp_v": 0.05102111278164137,
+     "max_v": 2.638313537581897,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.001532165070572852,
+     "t_release_s": 0.0015323988154376533,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3047,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 46
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "sf_-40c_2.97v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.122651,
+     "status": "pass",
+     "value": 0.822651
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.122651,
+     "status": "pass",
+     "value": 0.822651
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.51354e-05,
+     "status": "pass",
+     "value": 2.51354e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.51354e-05,
+     "status": "pass",
+     "value": 2.51354e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2622799999999996,
+     "status": "pass",
+     "value": 2.63828
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2622799999999996,
+     "status": "pass",
+     "value": 2.63828
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.1532199999999999,
+     "status": "pass",
+     "value": 1.24678
+    },
+    "vref_end_row_supply": {
+     "margin": 0.1532199999999999,
+     "status": "pass",
+     "value": 1.24678
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "sf",
+   "runtime_s": 5.078,
+   "supply_v": 2.97,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969702026759173,
+     "ctat_v": 0.5856702399256843,
+     "ptat_v": 2.95483131651428,
+     "vdd_v": 2.97,
+     "vref_v": 1.257551189947941
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.641895146180802,
+     "max_v": 0.761459630971941,
+     "min_v": 2.52935287364767e-05,
+     "post_release_p2p_v": 7.235678722850025e-11,
+     "release_step_v": -0.05704241248562203,
+     "swings_gt_5mV": 0
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3031,
+    "physical": {
+     "isup_end_a": -0.003540029420370828,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.493621576349817e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 24,
+    "release_delay_s": 0.0016993436070013139,
+    "resetn": {
+     "end_v": 2.727425894061428,
+     "max_during_ramp_v": 0.00900517160370896,
+     "max_v": 2.727836475139048,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.001744279822764812,
+     "t_release_s": 0.0017459275425239162,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3031,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 46
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [],
+   "id": "sf_125c_2.97v",
+   "klt_failed": [
+    "isup_end_row_operating_temperature",
+    "isup_end_row_supply"
+   ],
+   "klt_status": "fail",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.7303000000000002,
+     "status": "pass",
+     "value": 2.9697
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.7303000000000002,
+     "status": "pass",
+     "value": 2.9697
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 0.9418949999999999,
+     "status": "pass",
+     "value": 0.641895
+    },
+    "ibias_end_row_supply": {
+     "margin": 0.9418949999999999,
+     "status": "pass",
+     "value": 0.641895
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": -0.00354003,
+     "status": "fail",
+     "value": -0.00354003
+    },
+    "isup_end_row_supply": {
+     "margin": -0.00354003,
+     "status": "fail",
+     "value": -0.00354003
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.485,
+     "status": "pass",
+     "value": 2.97
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.485,
+     "status": "pass",
+     "value": 2.97
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3514299999999997,
+     "status": "pass",
+     "value": 2.72743
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3514299999999997,
+     "status": "pass",
+     "value": 2.72743
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14244999999999997,
+     "status": "pass",
+     "value": 1.25755
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14244999999999997,
+     "status": "pass",
+     "value": 1.25755
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "process": "sf",
+   "runtime_s": 5.014,
+   "supply_v": 2.97,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999832916873,
+     "ctat_v": 0.780209516413085,
+     "ptat_v": 1.098277761089488,
+     "vdd_v": 3.63,
+     "vref_v": 1.246971878042462
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.8242342425983704,
+     "max_v": 0.9045358396466121,
+     "min_v": -1.221412037512351e-05,
+     "post_release_p2p_v": 1.2314460562379281e-10,
+     "release_step_v": -0.03441507972662117,
+     "swings_gt_5mV": 3
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3063,
+    "physical": {
+     "isup_end_a": 3.538848160694221e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.213759489859339e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 1.3322676295501878e-15,
+    "ramp_ok": true,
+    "ramp_samples": 25,
+    "release_delay_s": 0.0018759298429174463,
+    "resetn": {
+     "end_v": 3.232671117627004,
+     "max_during_ramp_v": 0.05102111278164137,
+     "max_v": 3.232691946911054,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0019180674378160396,
+     "t_release_s": 0.0019181330252260496,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3063,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 57
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "sf_-40c_3.63v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.124234,
+     "status": "pass",
+     "value": 0.824234
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.124234,
+     "status": "pass",
+     "value": 0.824234
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 3.53885e-05,
+     "status": "pass",
+     "value": 3.53885e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 3.53885e-05,
+     "status": "pass",
+     "value": 3.53885e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.32867000000000024,
+     "status": "pass",
+     "value": 3.23267
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.32867000000000024,
+     "status": "pass",
+     "value": 3.23267
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15303,
+     "status": "pass",
+     "value": 1.24697
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15303,
+     "status": "pass",
+     "value": 1.24697
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "sf",
+   "runtime_s": 5.222,
+   "supply_v": 3.63,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629710356694826,
+     "ctat_v": 0.4645161388071305,
+     "ptat_v": 1.874807938633215,
+     "vdd_v": 3.63,
+     "vref_v": 1.257828304816021
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.6438114550928352,
+     "max_v": 0.7620743527288508,
+     "min_v": 2.52935287364767e-05,
+     "post_release_p2p_v": 7.284661762696487e-11,
+     "release_step_v": -0.05731310961177616,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3053,
+    "physical": {
+     "isup_end_a": 2.225879040349377e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.30702221081272e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 1.3322676295501878e-15,
+    "ramp_ok": true,
+    "ramp_samples": 27,
+    "release_delay_s": 0.0020996639128500927,
+    "resetn": {
+     "end_v": 3.347051406858302,
+     "max_during_ramp_v": 0.00900517160370896,
+     "max_v": 3.347054594173369,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.00214273413495822,
+     "t_release_s": 0.0021429432055504573,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3053,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 59
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "sf_125c_3.63v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07028999999999996,
+     "status": "pass",
+     "value": 3.62971
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07028999999999996,
+     "status": "pass",
+     "value": 3.62971
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 0.943811,
+     "status": "pass",
+     "value": 0.643811
+    },
+    "ibias_end_row_supply": {
+     "margin": 0.943811,
+     "status": "pass",
+     "value": 0.643811
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.22588e-05,
+     "status": "pass",
+     "value": 2.22588e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.22588e-05,
+     "status": "pass",
+     "value": 2.22588e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.815,
+     "status": "pass",
+     "value": 3.63
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.815,
+     "status": "pass",
+     "value": 3.63
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.44304999999999994,
+     "status": "pass",
+     "value": 3.34705
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.44304999999999994,
+     "status": "pass",
+     "value": 3.34705
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.1421699999999999,
+     "status": "pass",
+     "value": 1.25783
+    },
+    "vref_end_row_supply": {
+     "margin": 0.1421699999999999,
+     "status": "pass",
+     "value": 1.25783
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "sf",
+   "runtime_s": 5.097,
+   "supply_v": 3.63,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.9699998543335,
+     "ctat_v": 0.7833406603809621,
+     "ptat_v": 1.099803724273383,
+     "vdd_v": 2.97,
+     "vref_v": 1.250739383858481
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9415432380895242,
+     "max_v": 1.019932499039104,
+     "min_v": 0.0003517560641338894,
+     "post_release_p2p_v": 1.763992285575e-10,
+     "release_step_v": -0.032016370266746974,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3073,
+    "physical": {
+     "isup_end_a": 2.3678455699164655e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.2043419402564046e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 17,
+    "release_delay_s": 0.003293388017390117,
+    "resetn": {
+     "end_v": 2.700318352527397,
+     "max_during_ramp_v": 0.06493234952122184,
+     "max_v": 2.700336340040417,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0033354314367926813,
+     "t_release_s": 0.0033355947646317363,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3073,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 47
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "fs_-40c_2.97v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.241543,
+     "status": "pass",
+     "value": 0.941543
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.241543,
+     "status": "pass",
+     "value": 0.941543
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.36785e-05,
+     "status": "pass",
+     "value": 2.36785e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.36785e-05,
+     "status": "pass",
+     "value": 2.36785e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3243199999999997,
+     "status": "pass",
+     "value": 2.70032
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3243199999999997,
+     "status": "pass",
+     "value": 2.70032
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14925999999999995,
+     "status": "pass",
+     "value": 1.25074
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14925999999999995,
+     "status": "pass",
+     "value": 1.25074
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "fs",
+   "runtime_s": 5.182,
+   "supply_v": 2.97,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969985467002348,
+     "ctat_v": 0.4667210136080697,
+     "ptat_v": 1.876775512358445,
+     "vdd_v": 2.97,
+     "vref_v": 1.260234486265485
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.7614718314257356,
+     "max_v": 0.8831863423791935,
+     "min_v": 7.494965081880532e-05,
+     "post_release_p2p_v": 6.607647762280067e-11,
+     "release_step_v": -0.054719024064360466,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3049,
+    "physical": {
+     "isup_end_a": 1.6721377740858153e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.2662398447123724e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 2.220446049250313e-16,
+    "ramp_ok": true,
+    "ramp_samples": 19,
+    "release_delay_s": 0.002929897977860893,
+    "resetn": {
+     "end_v": 2.765652916925359,
+     "max_during_ramp_v": 0.01795194302228044,
+     "max_v": 2.765657595145875,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0029725603763080164,
+     "t_release_s": 0.002972669876094354,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3049,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 52
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "fs_125c_2.97v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73001,
+     "status": "pass",
+     "value": 2.96999
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73001,
+     "status": "pass",
+     "value": 2.96999
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.061472,
+     "status": "pass",
+     "value": 0.761472
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.061472,
+     "status": "pass",
+     "value": 0.761472
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 1.67214e-05,
+     "status": "pass",
+     "value": 1.67214e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 1.67214e-05,
+     "status": "pass",
+     "value": 1.67214e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3896499999999996,
+     "status": "pass",
+     "value": 2.76565
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3896499999999996,
+     "status": "pass",
+     "value": 2.76565
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.13976999999999995,
+     "status": "pass",
+     "value": 1.26023
+    },
+    "vref_end_row_supply": {
+     "margin": 0.13976999999999995,
+     "status": "pass",
+     "value": 1.26023
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "fs",
+   "runtime_s": 5.152,
+   "supply_v": 2.97,
+   "temperature_c": 125.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999855041164,
+     "ctat_v": 0.7833425430509029,
+     "ptat_v": 1.099927674587131,
+     "vdd_v": 3.63,
+     "vref_v": 1.250939893574582
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9431192465324779,
+     "max_v": 1.022690125021791,
+     "min_v": 0.0003517560641338894,
+     "post_release_p2p_v": 1.2353984502055937e-10,
+     "release_step_v": -0.03218432379698655,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3034,
+    "physical": {
+     "isup_end_a": 3.3599823933477104e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.6536306242431475e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 19,
+    "release_delay_s": 0.003992430304963045,
+    "resetn": {
+     "end_v": 3.291756779511639,
+     "max_during_ramp_v": 0.06493234952122184,
+     "max_v": 3.291757130531032,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.004038966611205477,
+     "t_release_s": 0.004039185392025157,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3034,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 45
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "fs_-40c_3.63v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.243119,
+     "status": "pass",
+     "value": 0.943119
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.243119,
+     "status": "pass",
+     "value": 0.943119
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 3.35998e-05,
+     "status": "pass",
+     "value": 3.35998e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 3.35998e-05,
+     "status": "pass",
+     "value": 3.35998e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.3877600000000001,
+     "status": "pass",
+     "value": 3.29176
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.3877600000000001,
+     "status": "pass",
+     "value": 3.29176
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14905999999999997,
+     "status": "pass",
+     "value": 1.25094
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14905999999999997,
+     "status": "pass",
+     "value": 1.25094
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "fs",
+   "runtime_s": 4.97,
+   "supply_v": 3.63,
+   "temperature_c": -40.0
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629985912242524,
+     "ctat_v": 0.4667244483366472,
+     "ptat_v": 1.877132785548716,
+     "vdd_v": 3.63,
+     "vref_v": 1.26051135252392
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.7633844366379783,
+     "max_v": 0.8831863423791935,
+     "min_v": 7.494965081880532e-05,
+     "post_release_p2p_v": 8.279477103911859e-11,
+     "release_step_v": -0.054995879608937814,
+     "swings_gt_5mV": 2
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3060,
+    "physical": {
+     "isup_end_a": 2.135625372030042e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.272740429439565e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 1.3322676295501878e-15,
+    "ramp_ok": true,
+    "ramp_samples": 21,
+    "release_delay_s": 0.0035222080197455834,
+    "resetn": {
+     "end_v": 3.383366756580056,
+     "max_during_ramp_v": 0.01795194302228044,
+     "max_v": 3.383368449811267,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.003564935424039979,
+     "t_release_s": 0.0035650217522773366,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3060,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 61
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "id": "fs_125c_3.63v",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07001000000000035,
+     "status": "pass",
+     "value": 3.62999
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07001000000000035,
+     "status": "pass",
+     "value": 3.62999
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.0633839999999999,
+     "status": "pass",
+     "value": 0.763384
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.0633839999999999,
+     "status": "pass",
+     "value": 0.763384
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.13563e-05,
+     "status": "pass",
+     "value": 2.13563e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.13563e-05,
+     "status": "pass",
+     "value": 2.13563e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81501,
+     "status": "pass",
+     "value": 3.63001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.4793700000000003,
+     "status": "pass",
+     "value": 3.38337
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.4793700000000003,
+     "status": "pass",
+     "value": 3.38337
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.1394899999999999,
+     "status": "pass",
+     "value": 1.26051
+    },
+    "vref_end_row_supply": {
+     "margin": 0.1394899999999999,
+     "status": "pass",
+     "value": 1.26051
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "fs",
+   "runtime_s": 4.974,
+   "supply_v": 3.63,
+   "temperature_c": 125.0
+  }
+ ],
+ "reading": {
+  "claim": "Issue #616, DR-011 -- the two rows DR-003 ratified (operating temperature -40...+125 C; supply 2.97-3.63 V) read on the ASSEMBLED temp_por_top per DR-009's reading: at each range endpoint the as-drawn block starts from a physical 0 V cold start, settles on its intended branch and releases RESETn once. NOT a ramp-rate claim (no ratified envelope, DR-003 Sec8) and not an accuracy claim. Each bounded measurement is declared once per row with its bound as klt `limits` and the row id as `spec_row`, so klt grades it; the transitions, the 14-node physicality window and the resolution guards are graded from the full-resolution waveforms by ramp_checker.py.",
+  "decision_record": "spec/decision-records/DR-011-assembled-bench-endpoint-check.md"
+ },
+ "reconciliation": {
+  "declared": 20,
+  "duplicate": [],
+  "klt_graded_the_bounds": true,
+  "missing": [],
+  "request_outcome": "report returned",
+  "returned": 20,
+  "unexpected": []
+ },
+ "record_id": "20261223-171102-137b59ea-endpoints",
+ "request": {
+  "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+  "client_pdk_report": {
+   "install": {
+    "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+    "synced": "2026-11-23T06:50:51Z",
+    "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "via": "artifact-broker"
+   },
+   "name": "sky130A",
+   "source": "search root: ~/.ciel",
+   "store_layout": "manager_family",
+   "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+  },
+  "corner_count": 20,
+  "elapsed_seconds": 52,
+  "instance_type": "c7i.4xlarge",
+  "job_id": "klt-sim-af7213089dd4",
+  "lifecycle": "spot",
+  "outcome": "fail",
+  "rate_v_per_s": 100000.0,
+  "runner_klt_version": "0.10.0",
+  "runner_pdk": {
+   "install": null,
+   "models_staged": false,
+   "root": "/opt/pdk",
+   "stamp_scheme": "sources-sha256",
+   "stamp_scope": "executed",
+   "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+   "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+   "store_layout": "flat",
+   "variant": "sky130A"
+  },
+  "state": "failed",
+  "tstop_s": 0.015036299999999999
+ },
+ "rows": [
+  "operating-temperature",
+  "supply"
+ ],
+ "stimulus": {
+  "construction": "V(VDD) = min(final_supply, rate*t) from a physical 0 V start; ramp duration = final_supply/rate, so each rate is independent of the swept final supply (no fixed-duration confound, gf180 DR-021).",
+  "observation_window": "tstop = 3.63 V / rate + 15 ms hold after the longest ramp of the request. Pilot runs (tt/27C/3.3V and ss/ff/fs/sf at -40 and 125 C, 2.97 V) released 1.7-3.0 ms after POR_RAW rose, so 15 ms of hold is ~5x the slowest pilot release. A point that does not release within the window is reported as 'no_release within window', not as a proven non-release.",
+  "rate_v_per_s": 100000.0,
+  "sample_offset_s": 0.0001,
+  "settle_window_s": 0.001,
+  "tmax_s": 5e-06,
+  "tstop_s": 0.015036299999999999,
+  "vdd_expression": "V(VDD) = min(vf, rate*t) from a physical 0 V start"
+ },
+ "summary": {
+  "error": 0,
+  "fail_codes": {
+   "no_release": 1,
+   "nonphysical": 5,
+   "runt_glitch": 1
+  },
+  "klt_failed_measurements": {
+   "isup_end_row_operating_temperature": 5,
+   "isup_end_row_supply": 5,
+   "resetn_end_row_operating_temperature": 1,
+   "resetn_end_row_supply": 1,
+   "vref_end_row_operating_temperature": 1,
+   "vref_end_row_supply": 1
+  },
+  "klt_status": {
+   "fail": 5,
+   "pass": 15
+  },
+  "n": 20,
+  "nonphysical": 5,
+  "outcome": {
+   "FAIL": 5,
+   "PASS": 15
+  },
+  "transition_verdict": {
+   "FAIL": 1,
+   "PASS": 19
+  }
+ },
+ "supersedes": null,
+ "suspects": [
+  "tt_-40c_2.97v",
+  "ss_-40c_3.63v",
+  "ff_-40c_2.97v",
+  "ff_-40c_3.63v",
+  "sf_125c_2.97v"
+ ],
+ "timestamp": "2026-12-23T17:11:02Z",
+ "tools": {
+  "fleet_ngspice": "ngspice-47",
+  "fleet_note": "client/runner klt skew accepted with batch.runner_version_check=warn; the runner ignores options.ngspice_init so a netlist-carried `set ng_nomodcheck` is used",
+  "fleet_runner_klt": "0.10.0",
+  "klt_client": "klt 0.10.11.dev670+ge2af956e0845",
+  "ngspice": "ngspice-47 : Circuit level simulation program (host; not evidence of where, or whether, the grid ran -- see `request` and the per-point `ngspice`)",
+  "platform": "Linux 7.0.0-1018-aws x86_64",
+  "python": "3.12.3",
+  "xschem": "XSCHEM V3.4.7",
+  "xschem_note": "only the testbench is netlisted by xschem here; the DUT is spliced from the committed design/netlist/temp_por_top.spice (host xschem leaves expr() parameters unevaluated)"
+ }
+}
