@@ -27,6 +27,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sim_common as sc  # noqa: E402
+from klt_fixture import into_receipt  # noqa: E402
 
 
 def _request(td: str, *, report: str | None = None, stderr: str | None = None) -> Path:
@@ -55,7 +56,7 @@ def _mock_submit(td: str, stdout: str, stderr: str = STDERR) -> tuple[Path, Path
     run_dir = Path(td) / "build"
     d = run_dir / "tt" / "r1"
     klt = subprocess.CompletedProcess(["klt", "sim"], 2, stdout=stdout, stderr=stderr)
-    with mock.patch.object(sc.subprocess, "run", return_value=klt) as run:
+    with mock.patch.object(sc.subprocess, "run", side_effect=into_receipt(klt)) as run:
         with mock.patch.object(sc, "say"):  # the [submit]/[done] lines are noise here
             summary = sc.submit_prepared(d, "* netlist\n.end\n", {}, "msg", "label")
     if run.call_count != 1:

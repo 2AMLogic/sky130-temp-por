@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Stub `klt` for the interrupted-submit test (sim/bin/test_sim_common_submit_stderr.py).
+
+Answers `--version`.  To a `sim` submit it does what the client does ahead of its
+upload and launch: records its own pid in $STUB_KLT_PIDFILE, prints `klt: batch job
+$STUB_KLT_JOB_ID submitting to ...` to stderr and flushes it, then sits in the wait
+the real client holds while the fleet makes room.  It never answers a submit on its
+own: the test that launched it ends it, and SIGALRM ends it anyway should that test
+die first.  Any other argv fails an assertion.
+
+Tracked and executable on purpose (issue #539): the test puts this directory first
+on PATH and checks that `klt` resolves here and executes before the first call.  A
+stub written into the temporary directory is skipped by PATH lookup when TMPDIR is
+mounted noexec, and the installed client is invoked instead -- and submits for real.
+"""
+import os, signal, sys, time
+args = sys.argv[1:]
+if args[:1] == ["--version"]:
+    print("klt 9.9.9-stub")
+    sys.exit(0)
+assert args[:1] == ["sim"], args
+job_id = os.environ["STUB_KLT_JOB_ID"]
+with open(os.environ["STUB_KLT_PIDFILE"], "w") as fh:  # first: once the id is in the receipt, the test can find this process
+    fh.write(str(os.getpid()) + "\n")
+sys.stderr.write(f"klt: batch job {job_id} submitting to s3://<bucket>/jobs/{job_id}\n")
+sys.stderr.flush()
+signal.alarm(300)
+while True:
+    time.sleep(60)

@@ -46,6 +46,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run_thresholds_campaign as m  # noqa: E402
+from klt_fixture import into_receipt  # noqa: E402  -- sim/bin, which the runner just put on sys.path
 
 sim_common = m.sim_common
 PIN = json.loads((m.SIM_DIR / "pdk.json").read_text())
@@ -879,11 +880,9 @@ class JudgeReview703Round2Test(JudgeReview703Test):
         import subprocess
         from unittest import mock
         d = tmp / "variant" / tag
-        if timeout:
-            effect = subprocess.TimeoutExpired("klt", 1, stderr=b"submitted, waiting")
-            run = mock.Mock(side_effect=effect)
-        else:
-            run = mock.Mock(return_value=subprocess.CompletedProcess([], 1, stdout=stdout, stderr=""))
+        effect = (subprocess.TimeoutExpired("klt", 1, stderr=b"submitted, waiting") if timeout
+                  else subprocess.CompletedProcess([], 1, stdout=stdout, stderr=""))
+        run = mock.Mock(side_effect=into_receipt(effect))
         with mock.patch.object(m.sim_common.subprocess, "run", run), mock.patch.object(m.sim_common, "say"):
             m.sim_common.submit_prepared(d, "* deck\n", {"netlist": "netlist.spice"}, tag, tag, return_client_timeout=True)
         rep, why = m.sim_common.load_request_report(d, tmp, tmp)
@@ -957,8 +956,8 @@ class JudgeReview703Round3Test(unittest.TestCase):
     def submit(self, d, *, effect=None, stdout=None, **kw):
         import subprocess
         from unittest import mock
-        run = mock.Mock(side_effect=effect) if effect is not None else mock.Mock(
-            return_value=subprocess.CompletedProcess([], 0 if stdout is None else 1, stdout=stdout or "", stderr=""))
+        answer = effect if effect is not None else subprocess.CompletedProcess([], 0 if stdout is None else 1, stdout=stdout or "", stderr="")
+        run = mock.Mock(side_effect=into_receipt(answer))
         with mock.patch.object(m.sim_common.subprocess, "run", run), mock.patch.object(m.sim_common, "say"):
             return m.sim_common.submit_prepared(d, "* deck\n", {"netlist": "netlist.spice"}, "t", "t", **kw)
 

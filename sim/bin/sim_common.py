@@ -1817,9 +1817,11 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
 
     The client's own observation is recorded in `submission.json` before klt is invoked (`submitting`) and replaced
     when klt returns (`returned`) or the client gives up (`client_timeout`), so a request left holding `submitting`
-    was interrupted inside the call.  A client timeout is re-raised (`subprocess.TimeoutExpired`, receipt already
-    written) unless `return_client_timeout`, which returns `{"exit": None, "status": "CLIENT-TIMEOUT"}` instead
-    for a caller that records the structured result.
+    was interrupted inside the call.  klt's stderr is written into `klt.stderr` as klt writes it (the file is klt's
+    stderr, never a captured pipe), so that request also holds what klt had printed: the `batch job <id>` line it
+    prints ahead of its upload, which names the fleet job a stopped submit may have staged.  A client timeout is
+    re-raised (`subprocess.TimeoutExpired`, receipt already written) unless `return_client_timeout`, which returns
+    `{"exit": None, "status": "CLIENT-TIMEOUT"}` instead for a caller that records the structured result.
 
     Returns `{"exit", "status"}`: klt's own exit code, and the report's `status` --
     `?` when the object carries none, `NO-JSON` when stdout is not a JSON object
@@ -1838,9 +1840,11 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
     hold a job" in `before_launch` withdraws it there.  A client that did start and then timed out or died raises no `OSError` and
     leaves the attempt in flight -- the fleet may hold its job.
 
-    A receipt file (`klt.stderr`, `job.json`, `report.json`) that cannot be written raises its `OSError`, as it always has, so the
+    A receipt file (`job.json`, `report.json`) that cannot be written raises its `OSError`, as it always has, so the
     caller sees the failure.  With `keep_answer_on_write_error` the error is instead returned as `res["write_errors"]` together with
-    the fleet's answer, for a caller that records the attempt from that answer itself (the brownout ledger).
+    the fleet's answer, for a caller that records the attempt from that answer itself (the brownout ledger).  `klt.stderr` is
+    opened before klt runs, so a failure to create it is a preparation failure: it raises ahead of `before_launch`, leaving
+    no in-flight record to withdraw.
 
     `on_locked()`, when given, runs once the submit lock is held AND the request has been durably prepared (the previous
     attempt archived, `request.json` written), immediately before klt is invoked: a caller that records "this request was
@@ -1886,33 +1890,41 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
             _unarchive_attempt(d, ad)
         raise
     (d / SUBMISSION_NAME).write_text(json.dumps({"outcome": "submitting"}, indent=2) + "\n")
-    cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "-o", str(d / "out"), "--format", "json"]
-    if submit_only:
-        cmd.append("--submit-only")
-    say(f"[submit] {submit_msg}")
-    if before_launch is not None:
-        before_launch()
+    # klt writes its own stderr straight into the receipt (a file, never a captured pipe): a driver stopped inside the
+    # call -- at the capacity wait, mid-upload, mid-launch -- leaves what klt had printed, the `batch job <id>` line it
+    # prints ahead of its upload, which names the fleet job it went on to stage.  Opened ahead of `before_launch`: a
+    # receipt that cannot be created proves klt was never invoked, like any other preparation failure.
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBMIT_TIMEOUT_S)
-    except subprocess.TimeoutExpired as exc:
-        # The client stopped waiting; nothing says whether a worker ran.  Keep whatever klt had printed, write no report
-        # (there is none), and record the timeout so the record never reads this request as "not submitted".  The client
-        # existed, so its job may be held: the attempt stays in flight (no `on_not_started`).
-        err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-        # Atomic replacement: a failed write here must leave the `submitting` receipt intact (unknown), never truncate it.
-        _write_atomic(d / "klt.stderr", err)
-        _write_atomic(d / SUBMISSION_NAME, json.dumps({"outcome": "client_timeout", "timeout_s": SUBMIT_TIMEOUT_S}, indent=2) + "\n")
-        say(f"[done]   {done_label}: klt did not return within {SUBMIT_TIMEOUT_S} s (client timeout; worker execution unknown)")
-        if not return_client_timeout:
-            raise
-        res = {"exit": None, "status": "CLIENT-TIMEOUT"}
-        return {**res, "job_id": None} if submit_only else res
-    except OSError as exc:
-        # Only a failure to create the process proves nothing reached the fleet.  An OSError raised while reading a started child's output
-        # (or waiting for it) comes from communicate()/wait(): the client existed, so its job may be held and the attempt stays in flight.
-        if on_not_started is not None and _client_never_started(exc, cmd[0]):
-            on_not_started()
+        err = open(d / "klt.stderr", "wb")
+    except BaseException:
+        (d / SUBMISSION_NAME).unlink(missing_ok=True)  # `submitting` says klt was invoked; it was not
         raise
+    with err:
+        cmd = ["klt", "sim", str(d / "request.json"), "--backend", "batch", "-o", str(d / "out"), "--format", "json"]
+        if submit_only:
+            cmd.append("--submit-only")
+        say(f"[submit] {submit_msg}")
+        if before_launch is not None:
+            before_launch()
+        try:
+            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=err, text=True, timeout=SUBMIT_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            # The client stopped waiting; nothing says whether a worker ran.  klt's stderr is already in the receipt as klt
+            # left it; write no report (there is none), and record the timeout so the record never reads this request as
+            # "not submitted".  The client existed, so its job may be held: the attempt stays in flight (no `on_not_started`).
+            _write_atomic(d / SUBMISSION_NAME, json.dumps({"outcome": "client_timeout", "timeout_s": SUBMIT_TIMEOUT_S}, indent=2) + "\n")
+            say(f"[done]   {done_label}: klt did not return within {SUBMIT_TIMEOUT_S} s (client timeout; worker execution unknown)")
+            if not return_client_timeout:
+                raise
+            res = {"exit": None, "status": "CLIENT-TIMEOUT"}
+            return {**res, "job_id": None} if submit_only else res
+        except OSError as exc:
+            # Only a failure to create the process proves nothing reached the fleet.  An OSError raised while reading a started child's output
+            # (or waiting for it) comes from communicate()/wait(): the client existed, so its job may be held and the attempt stays in flight.
+            if on_not_started is not None and _client_never_started(exc, cmd[0]):
+                on_not_started()
+            raise
+    stderr_text = (d / "klt.stderr").read_text(errors="replace")
     # klt has answered: whatever the fleet said must survive a local write that fails from here on (a full disk).  The answer, and the error
     # envelopes it carried (``error_envelopes``), are returned in ``res`` so the caller records the attempt from them even when a receipt
     # file could not be written; a confirmed pre-launch refusal is then not read later as an answer that never arrived.
@@ -1924,9 +1936,9 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
             if not keep_answer_on_write_error:
                 raise
             write_errors.append(f"{name}: {exc}")
-    # Publish the result BEFORE the receipt says it was returned: an interruption between the two leaves `submitting`
-    # (unresolved: a worker may have run), never a `returned` receipt with no result behind it.
-    keep("klt.stderr", p.stderr)
+    # klt's stderr is already in the receipt, as klt wrote it.  Publish the result BEFORE the receipt says it was returned: an
+    # interruption between the two leaves `submitting` (unresolved: a worker may have run), never a `returned` receipt with no
+    # result behind it.
     # A blocking run's report is published as its JSON document alone, the notice klt printed ahead of it beside it: the report is the only
     # record of the accepted job (no ``job.json``), and the retry path reads it strictly -- a notice left inside it would send that job to
     # the fleet a second time.  A ``--submit-only`` receipt is kept as klt printed it: every reader of ``job.json`` parses tolerantly.
@@ -1936,7 +1948,7 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
         keep(STDOUT_NOTICE_NAME, notice)
         _note_stdout_notice(d.name, notice)
     body = _json_document(p.stdout)
-    errs = [doc["error"] for doc in (body, _json_document(p.stderr)) if isinstance(doc, dict) and doc.get("error")]
+    errs = [doc["error"] for doc in (body, _json_document(stderr_text)) if isinstance(doc, dict) and doc.get("error")]
     res = {"exit": p.returncode, "status": _klt_report_status(text)}
     if errs:
         res["error_envelopes"] = errs
