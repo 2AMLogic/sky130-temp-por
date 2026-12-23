@@ -612,22 +612,29 @@ class ManifestPinTest(unittest.TestCase):
 class RealManifestTest(unittest.TestCase):
     """The committed manifest's own shapes, not a synthetic fixture."""
 
+    # every DR-003 envelope: the bias_core check (DR-009) and the sensor's two
+    # EN orderings (DR-011), each cited under both ratified rows
+    DR003_ENVELOPES = (
+        "sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json",
+        ("sim/dr003-rows-temp-core-startup-check/netlist-snapshots/"
+         "20261223-165349-a5fb4721/batch/klt-report.json"),
+        ("sim/dr003-rows-temp-core-startup-en-delayed-check/netlist-snapshots/"
+         "20261223-165349-a5fb4721/batch/klt-report.json"),
+        "sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json",
+    )
+
     def test_dr003_freshness_command_checks_the_preserved_netlist(self):
-        """Both DR-003 row envelopes (DR-009 `bias_core`, DR-011 the POR chain) are cited
-        under each ratified row, and each one's freshness command compares the netlist
-        preserved beside it with the hash the report recorded."""
         root = Path(__file__).resolve().parent.parent
         inventory = json.loads((root / "manifests/inventories/item-8.json").read_text())
-        for report in (
-            "sim/dr003-rows-startup-check/netlist-snapshots/"
-            "20261203-234637-e3587f4a/batch/klt-report.json",
-            "sim/dr003-rows-por-chain-check/netlist-snapshots/"
-            "20261223-174640-91caca65/batch/klt-report.json",
-        ):
+        manifest = json.loads((root / "manifests" / "sky130-temp-por.json").read_text())
+        cited = {c["file"]: c["rows"] for c in manifest["evidence"]["5"]}
+        for report in self.DR003_ENVELOPES:
             with self.subTest(report=report):
                 for row in ("operating-temperature", "supply"):
                     self.assertIn(report, inventory["citations"][row])
+                self.assertEqual(cited[report], ["operating-temperature", "supply"])
                 argv = inventory["envelope_checks"][report]["argv"]
+                self.assertEqual(argv[1:3], ["-I", "manifests/check-sim-netlist.py"])
 
                 with tempfile.TemporaryDirectory() as tmp:
                     checkout = Path(tmp)
@@ -647,6 +654,14 @@ class RealManifestTest(unittest.TestCase):
                     missing = subprocess.run(argv, cwd=checkout, capture_output=True, text=True)
                     self.assertNotEqual(missing.returncode, 0)
                     self.assertIn("netlist.spice", missing.stderr)
+
+    def test_every_cited_envelope_has_a_freshness_command_and_vice_versa(self):
+        """One `envelope_checks` entry per cited envelope: no citation without a check,
+        no check without a citation (#459)."""
+        root = Path(__file__).resolve().parent.parent
+        inventory = json.loads((root / "manifests/inventories/item-8.json").read_text())
+        cited = {e for rows in inventory["citations"].values() for e in rows}
+        self.assertEqual(set(inventory["envelope_checks"]), cited)
 
     def test_item_11_is_a_list_and_erc_records_a_dict_file(self):
         """Pins why both branches above exist, against the real files.

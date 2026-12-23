@@ -87,11 +87,9 @@ uvx --from "klayout-tools==0.9.2" klt signoff --attest 8 \
 ```
 
 **Run of record (2026-12-23, `klt 0.9.2`, inventory
-`sha256:1e973748…9824`): exit `3`, 29/33 checks passed.** 1/1 `report`
-present, 12/12 cited envelopes present, 12/12 `envelope_checks` commands exit
-`0`, 4/8 rows cited. (The 2026-12-04 run, before the second DR-003 envelope
-was added, read 27/31 with 11 envelopes and the same four failures.) The four
-failing checks are all `citation` checks, one
+`sha256:55a4f818…7206`): exit `3`, 33/37 checks passed.** 1/1 `report`
+present, 14/14 cited envelopes present, 14/14 `envelope_checks` commands exit
+`0`, 4/8 rows cited. The four failing checks are all `citation` checks, one
 per uncited row, each with the issue that owns closing it:
 
 | Failing row | Why no envelope is cited | Owner |
@@ -103,40 +101,63 @@ per uncited row, each with the issue that owns closing it:
 
 `por-thresholds` cites the real-bias-core primary comparator sweep and the
 item-6 `klt yield` report; `supply-ramp` cites the eight as-drawn ramp-rate
-envelopes; `operating-temperature` and `supply` cite two envelopes,
-`dr003-rows-startup-check` (#605,
+envelopes; `operating-temperature` and `supply` cite the
+`dr003-rows-startup-check` envelope (#605,
 [DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)) and
-`dr003-rows-por-chain-check` (#614,
-[DR-011](../spec/decision-records/DR-011-por-chain-cold-start-row-check.md)) —
-exactly the envelopes the manifest cites for items 5 and 6, so item 8 and the
+the two `dr003-rows-temp-core-startup{,-en-delayed}-check` envelopes (#615,
+[DR-011](../spec/decision-records/DR-011-sensor-operating-range-row-check.md))
+— exactly the envelopes the manifest cites for items 5 and 6, so item 8 and the
 graded rows never disagree about which envelope backs a row. The comparator
 and ramp envelopes are observation-only: the thresholds and ramp verdicts are
 extracted from their waveforms by the harness, so a citation of those binds
-the report to the run, not to a limit check. The two DR-003 envelopes are
-the ones klt graded itself. `dr003-rows-startup-check` declares every
+the report to the run, not to a limit check. The `dr003-rows-startup-check`
+envelope is the first one klt graded itself: its request declares every
 measurement for one of the two rows with `limits` and `spec_row` (the
-`bias-core-startup` windows, unchanged, scoped to `bias_core`): `status:
-pass` at 45/45 corners with 900 of 900 limit checks applied, preserved in
+`bias-core-startup` windows, unchanged), the envelope is `status: pass` at
+45/45 corners with 900 of 900 limit checks applied, and it is preserved in
 the tree at
 `sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json`
-with the request and the netlist it was produced from. `dr003-rows-por-chain-check`
-declares 21 checks per row for the `bias_core` -> `por_comparator` ->
-`por_output_chain` path at exactly the 20 endpoint combinations (scoped to
-the POR signal path, [DR-011](../spec/decision-records/DR-011-por-chain-cold-start-row-check.md)): `status: pass` at 20/20 corners with 1680 of
-1680 limit checks applied, preserved in the tree at
+with the request and the netlist it was produced from. A FAIL recorded by a
+future envelope is cited as such, never withheld.
+
+**Two of those envelopes are FAILs, cited as FAILs (#615, DR-011).** The
+sensor's row campaigns grade the same way — every check declared once per row
+with its `temp-core-startup*` window, unchanged — and both are `status: fail`:
+`dr003-rows-temp-core-startup-check` (EN tied high) passes 16 of its 20
+endpoint corners, `dr003-rows-temp-core-startup-en-delayed-check` (EN released
+after the supply is up) 19 of 20, with 640 of 640 limit checks applied in each
+and every FAIL non-physical (a negative supply current, or a settled PTAT
+outside the rails). They are preserved under
+`sim/dr003-rows-temp-core-startup{,-en-delayed}-check/netlist-snapshots/20261223-165349-a5fb4721/batch/`.
+In the rendered report each is an item 5 citation graded `unmet` /
+`check_failed` and named in `detail.failed_citations`, beside the nine
+`no_limits_checked` ones; the DR-009 citation stays `met`, both rows stay
+`derived`, and `t1_met_count` does not move. Under each campaign's declared
+solver control (`sim/dr003-rows-temp-core-startup{,-en-delayed}-control/`,
+untagged, harness-graded, not cited here) no campaign FAIL recurs and no FAIL
+is physical, so none is a design-iteration issue; the per-point disposition is
+in the characterization report (E21 to E24).
+
+A fourth DR-003 envelope is cited for both rows: `dr003-rows-por-chain-check`
+(#614, [DR-012](../spec/decision-records/DR-012-por-chain-cold-start-row-check.md)), the `bias_core` -> `por_comparator` ->
+`por_output_chain` path cold-started at the 20 endpoints only. It declares 21
+checks per row with `limits` and `spec_row`, is `status: pass` at 20/20 corners
+with 1680 of 1680 limit checks applied, and is graded `met` for both rows. It
+is preserved in the tree at
 `sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json`
-with its request and netlist. Each row's evidence is the union of the two
-scopes; neither shows `temp_core` or `temp_por_top` at the endpoints. A FAIL
-recorded by a future envelope is cited as such, never withheld.
+with its request and netlist. Its three untagged observations carry no limit,
+so klt grades nothing of them; they record a `POR_RAW` release-then-reassert
+pulse at zero offset at 17 of the 20 endpoints, absorbed by the output chain
+(`RESETn` released inside the window and held at every corner).
 
 **Freshness of the cited envelopes, and its blind spot.** The `klt yield`
 report's command is the repo's record → sample set → report consistency test
 (`python3 -I manifests/yield/test_build_por_thresholds_vup_yield.py`,
-stdlib only). For each of the two DR-003 envelopes,
+stdlib only). For each of the four DR-003 envelopes,
 `manifests/check-sim-netlist.py` compares the SHA-256 of the adjacent
 `netlist.spice` to the report's `provenance.input.content_hash`. Editing or
-removing a snapshot fails the freshness check that row shares with both
-envelopes. For the nine older `klt sim` envelopes
+removing a snapshot fails that envelope's freshness check, shared by both
+rows. For the nine older `klt sim` envelopes
 the inventory names
 `python3 manifests/check-citations.py manifests/sky130-temp-por.json`, the
 citation gate CI already runs, because at the pinned `klt 0.9.2` neither
@@ -223,7 +244,7 @@ yield` report has no `provenance.input.content_hash` for `check-citations.py`
 to compare a pin against (the grader hashes the named sample set itself), so
 a pin there fails that checker closed. The `klt sim` envelopes record the hash
 of a gitignored build netlist. CI byte-compares the re-rendered report, and
-the DR-003 item 8 checks verify the preserved copies of those runs' netlists.
+the DR-003 item 8 check verifies the preserved copy of that run's netlist.
 Raw outputs of a *new* campaign go to the artifact store as described above.
 
 ## Regenerate
@@ -390,9 +411,13 @@ part of the claim and travel with it):
     `sim/supply-ramp-top/corners/20261010-015905-fbd6329/r*/klt-report.json`,
     for `supply-ramp`, and
     `sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json`
-    and `sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json`
-    for `operating-temperature` and `supply` (#605 for `bias_core`, #614 for
-    the POR signal path). **Every comparator and
+    for `operating-temperature` and `supply` (#605), and
+    `sim/dr003-rows-temp-core-startup{,-en-delayed}-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json`
+    for the same two rows (#615; both `status: fail`, 16/20 and 19/20, cited
+    as FAILs), and
+    `sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json`
+    for the same two rows through the POR signal path (#614; `status: pass`,
+    20/20). **Every comparator and
     ramp envelope fails, and that is the honest result.** Each is
     observation-only: `coverage.measurements_with_limits` is 0, and the
     measurements are end-point observations (`vdd_end` and `por_raw_max` in
@@ -426,15 +451,17 @@ part of the claim and travel with it):
     `"derived"`. The `dr003-rows-startup-check` request tags each measurement
     with its row and limits. The envelope passed all 45 corners and applied
     all 900 limit checks. These checks cover cold-start branch selection and
-    settling of `bias_core` at the range endpoints.
+    settling of `bias_core` at the range endpoints. The two sensor envelopes
+    tag their measurements the same way (16 per request, 640 limit checks
+    applied each) and fail 4 and 1 corners respectively, all non-physical, so
+    each is graded `unmet` / `check_failed`; with a passing citation per row
+    the rows' own status does not change. The POR signal path's envelope
+    (`dr003-rows-por-chain-check`, [DR-012](../spec/decision-records/DR-012-por-chain-cold-start-row-check.md))
+    tags 21 checks per row the same way and passes all 20 endpoint corners with
+    1680 limit checks applied; it covers `por_comparator` and `por_output_chain`
+    under real shared-bias drive, not `temp_por_top`.
     [DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)
-    defines this scope. The `dr003-rows-por-chain-check` envelope does the
-    same for the `bias_core` -> `por_comparator` -> `por_output_chain` path at
-    the 20 endpoint combinations only: it passed all 20 corners and applied
-    all 1680 limit checks ([DR-011](../spec/decision-records/DR-011-por-chain-cold-start-row-check.md)).
-    Its three untagged observations are unlimited, so klt grades nothing of
-    them; they record, per corner, a `POR_RAW` release-then-reassert pulse
-    that the output chain absorbed. Before #605, none of the 117 `*klt-report.json` files
+    defines this scope. Before #605, none of the 117 `*klt-report.json` files
     under `sim/` at `570e77c0` carried a limit. Seven were empty files from
     the fleet-refused `20261009-055755-5346c37` run.
 - **Item 6 — Statistical claims carry Monte Carlo evidence: `unmet`
@@ -470,7 +497,7 @@ part of the claim and travel with it):
   `.github/scripts/check_characterization_coverage.py` so every `sim/`
   experiment with records is cited), and since #459 it has a `klt signoff
   --attest 8` inventory (`inventories/item-8.json`, see "Item 8 inventory"
-  above) — but that attestation fails (29/33 checks; four rows cite no
+  above) — but that attestation fails (33/37 checks; four rows cite no
   envelope), so there is no envelope to cite and item 8 stays `unmet`. The
   report itself states FAILs and gaps as such; it is not a passing check and
   is not cited pretend-adjacent.
@@ -478,7 +505,7 @@ part of the claim and travel with it):
   pinned to its inventory by content hash. The inventories live in
   `manifests/inventories/`; the passing envelopes `klt signoff --attest N
   --inventory ... -o` produced live in `manifests/attestations/`.
-  - **Item 9** (`item-9.json`, 49/49 checks): 46 files present (every
+  - **Item 9** (`item-9.json`, 53/53 checks): 50 files present (every
     `sim/*/experiment.json`, testbench schematic or `.spice`, campaign
     runner, the corner runner, `sim/pdk.json`, `spiceinit`, `xschemrc`), the
     cold start, and the PDK/tool pins. `sim/pdk.json` is inventoried, so a PDK
@@ -495,7 +522,7 @@ part of the claim and travel with it):
     marked `"local_only": true` and is **never run under `--check` on any
     host**; re-attesting runs it, as does `python3 sim/bin/corner-run.py
     sim/bias-core-smoke --dry-run` on its own. CI does re-attest the rest of
-    the envelope unconditionally (since #303): all 46 files this envelope
+    the envelope unconditionally (since #303): all 50 files this envelope
     recorded a hash for are re-hashed — which is how 8 of them were found
     stale on `main` — and the inventory pin, the check count and every
     committed outcome are diffed.
@@ -635,7 +662,7 @@ push/PR:
 4. re-attests items 10, 9 and 1 against their committed envelopes
    (`klt signoff --attest N ... --check`), **unconditionally — no toolchain
    guard, no skipped step**. Each `--check` re-hashes every file that item's
-   inventory lists (4 + 46 + 17 = 67 today) and diffs the whole envelope:
+   inventory lists (4 + 50 + 17 = 71 today) and diffs the whole envelope:
    the input pin (item 1: the aggregate over its sources and inventory;
    items 9 and 10: the inventory file's hash), the check count, and every
    committed check outcome. So

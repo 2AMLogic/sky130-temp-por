@@ -1,5 +1,5 @@
 v {xschem version=3.4.7 file_version=1.2
-* sky130-temp-por POR signal-path cold-start testbench (issue #614, DR-011).
+* sky130-temp-por POR signal-path cold-start testbench (issue #614, DR-012).
 *
 * The as-drawn bias_core -> por_comparator -> por_output_chain signal path on
 * the shared IBIAS node, started from a physical 0 V cold start, for the

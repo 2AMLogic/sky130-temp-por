@@ -3,7 +3,7 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-23T14:50:21Z (snapshot; compare against live labels)_
+_Generated: 2026-12-23T16:36:24Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -14,7 +14,7 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#454**: T1 item 7: isolate the slow-process startup failure in the temp_por_top post-layout grid
+- **#454**: T1 item 7: test whether the temp_por_top post-layout release failures depend on the solver starting point
 
 ## Important
 
@@ -22,7 +22,9 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 
 - **#137**: Run the two-key ratification ceremony on DR-004 and DR-005 *(held)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456)
-- **#605**: Declare the ratified operating-temperature and supply rows in a klt sim request with limits + spec_row so items 5 and 8 can cite an envelope *(held)*
+- **#614**: Check the DR-003 range endpoints through the real-bias POR comparator and output chain
+- **#615**: Verify sensor startup at the DR-003 endpoints for both EN orderings
+- **#616**: Verify as-drawn temp_por_top startup and RESETn release at the DR-003 endpoints
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(held)*
 - **#634**: Route the iq-total physical-start run to a broker-enabled batch submit worker *(held)*
 
@@ -42,29 +44,27 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#454**: T1 item 7: isolate the slow-process startup failure in the temp_por_top post-layout grid
+- **#454**: T1 item 7: test whether the temp_por_top post-layout release failures depend on the solver starting point
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#786**: feat(pex): record the fixed-seed block PEX ramp grid
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
 - **#763**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
-- **#783**: feat(pex): record the block PEX grid on the hvi-marked top
 
 ## Proposed
 
 Issues carrying `loom:curated`.
 
 - **#4**: Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers) *(curated)* *(held)*
-- **#454**: T1 item 7: isolate the slow-process startup failure in the temp_por_top post-layout grid *(curated)*
+- **#454**: T1 item 7: test whether the temp_por_top post-layout release failures depend on the solver starting point *(curated)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
-- **#618**: Rule on the por-iq quoting condition and the temp-iq definition, then measure por-iq in that state (reopens DR-006 TBD-4/TBD-5) *(curated)* *(held)*
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
@@ -83,13 +83,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 1 |
 | Very important | 1 |
-| Important | 5 |
+| Important | 7 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 12 |
-| PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 2 |
-| Curated | 5 |
+| Held, no other bucket | 10 |
+| PRs awaiting review | 1 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 4 |
 | Architect / Hermit proposals | 3 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 49/49 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 53/53 attestation checks passed (klt signoff --attest)",
   "source": "manifests/inventories/item-9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 49,
-    "passed_count": 49,
+    "check_count": 53,
+    "passed_count": 53,
     "checks": [
       {
         "check": "present",
@@ -52,7 +52,7 @@
         "role": "testbench",
         "path": "sim/bin/corner-run.py",
         "passed": true,
-        "content_hash": "sha256:8b6160346edbad2b56b9fcba8cd82f95497cd9395c9db31a3deded6d4a3a293d"
+        "content_hash": "sha256:22ebb2b9c515b420a5d5bad1122018a934632dbed272fa3cee84f5a7a1fa4d13"
       },
       {
         "check": "present",
@@ -87,14 +87,14 @@
         "role": "testbench",
         "path": "sim/dr003-rows-por-chain-check/experiment.json",
         "passed": true,
-        "content_hash": "sha256:b53ce06535033dccdd15e2d8eaeb3ef0595c4da2eed4e534d7021333aea371fb"
+        "content_hash": "sha256:13302256c0ed5cfed0ded9e49253d7002f669f01cbdd74c98c9b72f8d24ccd45"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
         "passed": true,
-        "content_hash": "sha256:5d23c158e67b0f48d0ac12ecc22942d571ca8e0ae652889ed01bdf93661829d3"
+        "content_hash": "sha256:ac6969b06a71a515af1a29f2e8d5c2df66ee5d7307c921ca805192f3df906a57"
       },
       {
         "check": "present",
@@ -102,6 +102,34 @@
         "path": "sim/dr003-rows-startup-check/experiment.json",
         "passed": true,
         "content_hash": "sha256:10f1ddc69c864ef11d9d55d310fe0a07e3cd38c89498aa4ce7af9f0a740c3799"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-temp-core-startup-check/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:1bc2f4880a881e253a5a2da21de41af17744fc084cda651fcce9068907c9cc8a"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-temp-core-startup-control/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:9784a4b5c6208533a878f6cce95d2a9dacd6762369ebafe471b636678eee8a32"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-temp-core-startup-en-delayed-check/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:28775a8fc8525a50e5639d42d07c91b4a522dc3d1cfa9bd76cfc194345547450"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/dr003-rows-temp-core-startup-en-delayed-control/experiment.json",
+        "passed": true,
+        "content_hash": "sha256:ab2120230b38fc68f09c9f3dfb1a12545f3dbbec8f01a00c54e3bbf6fcc53d5b"
       },
       {
         "check": "present",
@@ -379,7 +407,7 @@
         "path": "manifests/inventories/item-9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:5f2aeadb0c3f2e93d143b0e7be2d7718a99d08b6befc50817c27233810b56c1c"
+      "content_hash": "sha256:9c33158194cdce8f0406f39faf4f9dddc8e3e851b00a8d8149abac488393b1c9"
     }
   }
 }

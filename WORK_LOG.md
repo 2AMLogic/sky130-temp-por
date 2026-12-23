@@ -12,6 +12,10 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-23
 
+- **PR #786**: feat(pex): record the fixed-seed block PEX ramp grid
+- **Issue #618** (closed): Rule on the por-iq quoting condition and the temp-iq definition, then measure por-iq in that state (reopens DR-006 TBD-4/TBD-5)
+- **Issue #605** (closed): Declare the ratified operating-temperature and supply rows in a klt sim request with limits + spec_row so items 5 and 8 can cite an envelope
+- **PR #783**: feat(pex): record the block PEX grid on the hvi-marked top
 - **PR #784**: docs(sim): dispose the brown-out PASS to FAIL point with fleet runs
 - **PR #782**: docs: record old-pin item 5 envelope citations as an exception
 - **PR #781**: docs(sim): repair record link and add three experiment-table rows

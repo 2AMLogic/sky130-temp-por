@@ -1,4 +1,4 @@
-# DR-011: Checking the DR-003 range endpoints through the real-bias POR comparator and output chain — POR_RAW and RESETn from a 0 V cold start
+# DR-012: Checking the DR-003 range endpoints through the real-bias POR comparator and output chain — POR_RAW and RESETn from a 0 V cold start
 
 - **Status**: proposed (a verification reading, not a value: it changes no
   ratified number and no row status, invents no limit, and awards no T1 tier.
@@ -221,7 +221,12 @@ required ≥ 0.005 V). VREF agrees with the DR-009 record to the printed digit
 at every shared endpoint (`sf_-40c_2.97v` 1.24678 V here and there).
 
 The envelope's `provenance.input.content_hash` is the sha256 of the
-`netlist.spice` preserved beside it.
+`netlist.spice` preserved beside it. The record's own claim text calls this
+reading `DR-011`, its working number when the run was submitted: the sensor
+endpoint check (#615, [DR-011](DR-011-sensor-operating-range-row-check.md))
+took that number on `main` first, so this reading is DR-012. Records are
+append-only, so the embedded claim is left as written; the manifest now says
+DR-012.
 
 **8. `RESETn` below 1.0 V.** `resetn_below_floor_peak` records that `RESETn`
 is not driven low from the first millivolt of VDD, as
