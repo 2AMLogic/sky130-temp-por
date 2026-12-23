@@ -365,7 +365,7 @@ delta of the paired record leaves unnamed. Records rendered from this commit on 
 
 #### POR rising-threshold yield campaign (issue #749)
 
-Record: `records/20261221-225231-999676dc-real-bias-core-mismatch-mc-real-bias-core-mismatch-mc.md` (+ `.json`),
+Record: `records/20261221-225231-999676dc-real-bias-core-mismatch-mc.md` (+ `.json`),
 from run `yield749` (15/15 corners with a distribution, 15,000 valid nominal draws of 15,000; control 2,958 valid of 3,000). It is the successor of the N = 20
 record `20261123-210355-a21a8ca0` for the `por-thresholds` yield report
 (`manifests/yield/por-thresholds-vup-999676dc/README.md`).
