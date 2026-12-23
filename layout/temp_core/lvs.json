@@ -2,14 +2,14 @@
   "schema_version": 3,
   "engine": "klayout",
   "layout": {
-    "path": "layout/temp_core/temp_core.spice",
+    "path": "layout/temp_core/temp_core.gds",
     "scope": "repo"
   },
   "reference": {
     "path": "layout/temp_core/temp_core.ref.spice",
     "scope": "repo"
   },
-  "top": "TEMP_CORE",
+  "top": "temp_core",
   "reference_top": "TEMP_CORE",
   "reference_conversion": {
     "form": "subckt-call",
@@ -33,7 +33,7 @@
     "power_connectivity": null,
     "anchor_top_level_pins": null,
     "strict_top_level_pin_count": false,
-    "compare_mos_flavour": false,
+    "compare_mos_flavour": true,
     "ignore_mos_bulk": false,
     "supply_nets": [
       "GND",
@@ -78,7 +78,7 @@
   },
   "device_parameter_coverage": [
     {
-      "class": "NFET",
+      "class": "nfet__hvi",
       "device_kind": "mos",
       "layout_devices": 17,
       "reference_devices": 17,
@@ -106,7 +106,7 @@
       ]
     },
     {
-      "class": "PFET",
+      "class": "pfet__hvi",
       "device_kind": "mos",
       "layout_devices": 16,
       "reference_devices": 16,
@@ -185,12 +185,13 @@
     }
   ],
   "mismatches_omitted": false,
-  "mismatch_count": 5,
+  "mismatch_count": 7,
   "error_count": 0,
   "category_counts": {
     "device.geometry_not_compared": 2,
     "device.parameter_excluded": 1,
-    "device.placeholder_value": 2
+    "device.placeholder_value": 2,
+    "topology": 2
   },
   "category_error_counts": {},
   "counts": {
@@ -222,7 +223,7 @@
       "NA",
       "NB",
       "NBG",
-      "NC|EC",
+      "NC,ec",
       "ND",
       "NR",
       "NT",
@@ -231,7 +232,7 @@
       "PCAS",
       "PG",
       "PTAT_TRIM",
-      "VSS|VSS"
+      "VSS,vss"
     ],
     "layout_only_pins_count": 19,
     "layout_only_pins_truncated": false,
@@ -241,7 +242,13 @@
     "reference_only_pins_count": 1,
     "reference_only_pins_truncated": false
   },
-  "ignored_layers": [],
+  "ignored_layers": [
+    {
+      "layer": 95,
+      "datatype": 20,
+      "shapes": 38
+    }
+  ],
   "warnings": [],
   "device_classes": [
     "nfet",
@@ -263,14 +270,7 @@
     "engine": "klayout",
     "engine_version": "0.30.14",
     "netgen_binary": null,
-    "layout_sha256": "6923ee8302126bc2672b12371db565892d8375075aa6a87ed48b98e2eead5029",
-    "layout_netlist_closure": [
-      {
-        "path": "layout/temp_core/temp_core.spice",
-        "scope": "repo",
-        "sha256": "6923ee8302126bc2672b12371db565892d8375075aa6a87ed48b98e2eead5029"
-      }
-    ],
+    "layout_sha256": "3aa3087d521509f6ddbcf34c6411c75390fee28d6844d60501b8c464a6ff3f48",
     "reference_sha256": "78854d50565eb743e4499942a6429cebf378bfd4cd5643bd357d4c2af4b52a65",
     "extracted_netlist": null
   },
@@ -286,8 +286,8 @@
       "released": false
     },
     "input": {
-      "content_hash": "sha256:6923ee8302126bc2672b12371db565892d8375075aa6a87ed48b98e2eead5029",
-      "role": "netlist"
+      "content_hash": "sha256:3aa3087d521509f6ddbcf34c6411c75390fee28d6844d60501b8c464a6ff3f48",
+      "role": "layout"
     },
     "klayout_version_mismatch": true
   },
@@ -349,13 +349,13 @@
     {
       "category": "device.parameter_excluded",
       "severity": "warning",
-      "description": "options.compare_parameters scoped device class 'PNP' to compare only ['NE'] -- 'AE' was excluded from this compare and is NOT verified; a 'match' does not confirm the two sides agree on it (see docs/cli/lvs.md, 'device.parameter_excluded')",
+      "description": "options.compare_parameters scoped device class 'pnp' to compare only ['NE'] -- 'AE' was excluded from this compare and is NOT verified; a 'match' does not confirm the two sides agree on it (see docs/cli/lvs.md, 'device.parameter_excluded')",
       "side": "both",
       "net": null,
       "device": {
         "layout": null,
         "reference": null,
-        "class": "PNP"
+        "class": "pnp"
       },
       "property": null,
       "details": {
@@ -400,7 +400,7 @@
     {
       "category": "device.placeholder_value",
       "severity": "warning",
-      "description": "reference device class 'SKY130_FD_PR__MODEL__CAP_MIM' was converted from a subcircuit call (request.reference.form: \"subckt-call\"), so its 'C' value is the literal 0 placeholder on all 1 reference instance(s) -- klt lvs has no PDK sheet-resistance/capacitance-per-area data to compute a real one. 'C' was therefore excluded from this compare on both sides (layout: 1 instance(s), C 2.9712e-13) and the two sides were paired on topology alone -- that dimension of the compare is not independently verified. Supply a reference in the plain-element form carrying real 'C' values to compare it (see docs/cli/lvs.md, 'device.placeholder_value')",
+      "description": "reference device class 'SKY130_FD_PR__MODEL__CAP_MIM' was converted from a subcircuit call (request.reference.form: \"subckt-call\"), so its 'C' value is the literal 0 placeholder on all 1 reference instance(s) -- klt lvs has no PDK sheet-resistance/capacitance-per-area data to compute a real one. 'C' was therefore excluded from this compare on both sides (layout: 1 instance(s), C 2.9712000000000005e-13) and the two sides were paired on topology alone -- that dimension of the compare is not independently verified. Supply a reference in the plain-element form carrying real 'C' values to compare it (see docs/cli/lvs.md, 'device.placeholder_value')",
       "side": "reference",
       "net": null,
       "device": {
@@ -415,9 +415,43 @@
         "reference_devices": 1,
         "layout_devices": 1,
         "layout_values": [
-          2.9712e-13
+          2.9712000000000005e-13
         ]
       },
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'nfet'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "nfet"
+      },
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'pfet'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "pfet"
+      },
+      "property": null,
+      "details": null,
       "circuit": null,
       "instance": null,
       "subcircuit": null
@@ -426,154 +460,154 @@
   "net_correspondence": [
     {
       "layout": "CTAT",
-      "layout_id": 0,
+      "layout_id": 13,
       "reference": "CTAT",
       "reference_id": 5,
       "pin": true
     },
     {
       "layout": "EN",
-      "layout_id": 1,
+      "layout_id": 5,
       "reference": "EN",
       "reference_id": 3,
       "pin": true
     },
     {
       "layout": "ENB",
-      "layout_id": 2,
+      "layout_id": 6,
       "reference": "ENB",
       "reference_id": 7,
       "pin": true
     },
     {
       "layout": "IBIAS",
-      "layout_id": 3,
+      "layout_id": 8,
       "reference": "IBIAS",
       "reference_id": 2,
       "pin": true
     },
     {
       "layout": "M1D",
-      "layout_id": 4,
+      "layout_id": 18,
       "reference": "M1D",
       "reference_id": 17,
       "pin": true
     },
     {
       "layout": "M2D",
-      "layout_id": 5,
+      "layout_id": 15,
       "reference": "M2D",
       "reference_id": 18,
       "pin": true
     },
     {
       "layout": "M3D",
-      "layout_id": 6,
+      "layout_id": 20,
       "reference": "M3D",
       "reference_id": 19,
       "pin": true
     },
     {
       "layout": "N1",
-      "layout_id": 7,
+      "layout_id": 4,
       "reference": "N1",
       "reference_id": 11,
       "pin": true
     },
     {
       "layout": "N2",
-      "layout_id": 8,
+      "layout_id": 14,
       "reference": "N2",
       "reference_id": 13,
       "pin": true
     },
     {
       "layout": "NA",
-      "layout_id": 9,
+      "layout_id": 17,
       "reference": "NA",
       "reference_id": 12,
       "pin": true
     },
     {
       "layout": "NB",
-      "layout_id": 10,
+      "layout_id": 19,
       "reference": "NB",
       "reference_id": 14,
       "pin": true
     },
     {
       "layout": "NBG",
-      "layout_id": 11,
+      "layout_id": 7,
       "reference": "NBG",
       "reference_id": 6,
       "pin": true
     },
     {
-      "layout": "NC|EC",
-      "layout_id": 12,
+      "layout": "NC|ec",
+      "layout_id": 2,
       "reference": "NC",
       "reference_id": 22,
       "pin": true
     },
     {
       "layout": "ND",
-      "layout_id": 13,
+      "layout_id": 10,
       "reference": "ND",
       "reference_id": 20,
       "pin": true
     },
     {
       "layout": "NR",
-      "layout_id": 14,
+      "layout_id": 3,
       "reference": "NR",
       "reference_id": 21,
       "pin": true
     },
     {
       "layout": "NT",
-      "layout_id": 15,
+      "layout_id": 12,
       "reference": "NT",
       "reference_id": 10,
       "pin": true
     },
     {
       "layout": "NZ",
-      "layout_id": 16,
+      "layout_id": 1,
       "reference": "NZ",
       "reference_id": 16,
       "pin": true
     },
     {
       "layout": "PB",
-      "layout_id": 17,
+      "layout_id": 16,
       "reference": "PB",
       "reference_id": 8,
       "pin": true
     },
     {
       "layout": "PCAS",
-      "layout_id": 18,
+      "layout_id": 9,
       "reference": "PCAS",
       "reference_id": 9,
       "pin": true
     },
     {
       "layout": "PG",
-      "layout_id": 19,
+      "layout_id": 11,
       "reference": "PG",
       "reference_id": 15,
       "pin": true
     },
     {
       "layout": "PTAT",
-      "layout_id": 20,
+      "layout_id": 21,
       "reference": "PTAT",
       "reference_id": 4,
       "pin": true
     },
     {
       "layout": "PTAT_TRIM",
-      "layout_id": 21,
+      "layout_id": 0,
       "reference": "PTAT_TRIM",
       "reference_id": 23,
       "pin": true
@@ -586,7 +620,7 @@
       "pin": true
     },
     {
-      "layout": "VSS|VSS",
+      "layout": "VSS|vss",
       "layout_id": 23,
       "reference": "VSS",
       "reference_id": 1,

@@ -58,119 +58,119 @@
      "generator": "mos_array",
      "cell_name": "minvn",
      "orientation": "none",
-     "params": {"w_um": 1, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 1, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "mpass",
      "generator": "mos_array",
      "cell_name": "mpass",
      "orientation": "none",
-     "params": {"w_um": 2, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 2, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "mbd",
      "generator": "mos_array",
      "cell_name": "mbd",
      "orientation": "none",
-     "params": {"w_um": 4, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 4, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "mdnb",
      "generator": "mos_array",
      "cell_name": "mdnb",
      "orientation": "none",
-     "params": {"w_um": 2, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 2, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "mbn1",
      "generator": "mos_array",
      "cell_name": "mbn1",
      "orientation": "none",
-     "params": {"w_um": 4, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 4, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "mbn2",
      "generator": "mos_array",
      "cell_name": "mbn2",
      "orientation": "none",
-     "params": {"w_um": 4, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 4, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "msu5",
      "generator": "mos_array",
      "cell_name": "msu5",
      "orientation": "none",
-     "params": {"w_um": 2, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 2, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "msu2",
      "generator": "mos_array",
      "cell_name": "msu2",
      "orientation": "none",
-     "params": {"w_um": 2, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 2, "l_um": 2, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "mdnd",
      "generator": "mos_array",
      "cell_name": "mdnd",
      "orientation": "none",
-     "params": {"w_um": 2, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 2, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "msu3",
      "generator": "mos_array",
      "cell_name": "msu3",
      "orientation": "none",
-     "params": {"w_um": 4, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 4, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "mdnt",
      "generator": "mos_array",
      "cell_name": "mdnt",
      "orientation": "none",
-     "params": {"w_um": 2, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 2, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "ml1",
      "generator": "mos_array",
      "cell_name": "ml1",
      "orientation": "none",
-     "params": {"w_um": 8, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "ml2",
      "generator": "mos_array",
      "cell_name": "ml2",
      "orientation": "none",
-     "params": {"w_um": 8, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "ms2n",
      "generator": "mos_array",
      "cell_name": "ms2n",
      "orientation": "none",
-     "params": {"w_um": 8, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "mdn2",
      "generator": "mos_array",
      "cell_name": "mdn2",
      "orientation": "none",
-     "params": {"w_um": 2, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 2, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "menpt",
      "generator": "mos_array",
      "cell_name": "menpt",
      "orientation": "none",
-     "params": {"w_um": 1, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 1, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "menct",
      "generator": "mos_array",
      "cell_name": "menct",
      "orientation": "none",
-     "params": {"w_um": 1, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "gate_contact": true}
+     "params": {"w_um": 1, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "nfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "pst1",
@@ -247,224 +247,224 @@
      "generator": "guard_ring",
      "cell_name": "nwt_minvp",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "minvp",
      "generator": "mos_array",
      "cell_name": "minvp",
      "orientation": "mirror_y",
-     "params": {"w_um": 2, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 2, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_menpg",
      "generator": "guard_ring",
      "cell_name": "nwt_menpg",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "menpg",
      "generator": "mos_array",
      "cell_name": "menpg",
      "orientation": "mirror_y",
-     "params": {"w_um": 4, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 4, "l_um": 0.5, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mbp",
      "generator": "guard_ring",
      "cell_name": "nwt_mbp",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mbp",
      "generator": "mos_array",
      "cell_name": "mbp",
      "orientation": "mirror_y",
-     "params": {"w_um": 10, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 10, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mcb",
      "generator": "guard_ring",
      "cell_name": "nwt_mcb",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mcb",
      "generator": "mos_array",
      "cell_name": "mcb",
      "orientation": "mirror_y",
-     "params": {"w_um": 1, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 1, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_msu1",
      "generator": "guard_ring",
      "cell_name": "nwt_msu1",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "msu1",
      "generator": "mos_array",
      "cell_name": "msu1",
      "orientation": "mirror_y",
-     "params": {"w_um": 1, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 1, "l_um": 8, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_msu4",
      "generator": "guard_ring",
      "cell_name": "nwt_msu4",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "msu4",
      "generator": "mos_array",
      "cell_name": "msu4",
      "orientation": "mirror_y",
-     "params": {"w_um": 1, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 1, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_ms2p",
      "generator": "guard_ring",
      "cell_name": "nwt_ms2p",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "ms2p",
      "generator": "mos_array",
      "cell_name": "ms2p",
      "orientation": "mirror_y",
-     "params": {"w_um": 10, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 10, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mt",
      "generator": "guard_ring",
      "cell_name": "nwt_mt",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mt",
      "generator": "mos_array",
      "cell_name": "mt",
      "orientation": "mirror_y",
-     "params": {"w_um": 20, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 20, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mi1",
      "generator": "guard_ring",
      "cell_name": "nwt_mi1",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mi1",
      "generator": "mos_array",
      "cell_name": "mi1",
      "orientation": "mirror_y",
-     "params": {"w_um": 32, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 32, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mi2",
      "generator": "guard_ring",
      "cell_name": "nwt_mi2",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mi2",
      "generator": "mos_array",
      "cell_name": "mi2",
      "orientation": "mirror_y",
-     "params": {"w_um": 32, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 32, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mp1",
      "generator": "guard_ring",
      "cell_name": "nwt_mp1",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mp1",
      "generator": "mos_array",
      "cell_name": "mp1",
      "orientation": "mirror_y",
-     "params": {"w_um": 8, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mpc1",
      "generator": "guard_ring",
      "cell_name": "nwt_mpc1",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mpc1",
      "generator": "mos_array",
      "cell_name": "mpc1",
      "orientation": "mirror_y",
-     "params": {"w_um": 8, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mp2",
      "generator": "guard_ring",
      "cell_name": "nwt_mp2",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mp2",
      "generator": "mos_array",
      "cell_name": "mp2",
      "orientation": "mirror_y",
-     "params": {"w_um": 8, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mpc2",
      "generator": "guard_ring",
      "cell_name": "nwt_mpc2",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mpc2",
      "generator": "mos_array",
      "cell_name": "mpc2",
      "orientation": "mirror_y",
-     "params": {"w_um": 8, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mp3",
      "generator": "guard_ring",
      "cell_name": "nwt_mp3",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mp3",
      "generator": "mos_array",
      "cell_name": "mp3",
      "orientation": "mirror_y",
-     "params": {"w_um": 8, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 4, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "nwt_mpc3",
      "generator": "guard_ring",
      "cell_name": "nwt_mpc3",
      "orientation": "none",
-     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true}
+     "params": {"inner_width_um": 1.0, "inner_height_um": 1.0, "ring_width_um": 0.42, "contacts_per_side": 2, "add_well": true, "voltage_flavor": "hvi"}
     },
     {
      "id": "mpc3",
      "generator": "mos_array",
      "cell_name": "mpc3",
      "orientation": "mirror_y",
-     "params": {"w_um": 8, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "gate_contact": true}
+     "params": {"w_um": 8, "l_um": 1, "rows": 1, "cols": 1, "dummy": 0, "flavor": "pfet", "voltage_flavor": "hvi", "gate_contact": true}
     },
     {
      "id": "riso",
@@ -4299,36 +4299,36 @@
      "pst10": {"x": 90.88, "y": -3.5},
      "nwt_minvp": {"x": 0.0, "y": 25.46},
      "minvp": {"x": 2.04, "y": 28.23},
-     "nwt_menpg": {"x": 5.13, "y": 25.46},
-     "menpg": {"x": 7.17, "y": 30.23},
-     "nwt_mbp": {"x": 10.26, "y": 25.46},
-     "mbp": {"x": 12.3, "y": 36.23},
-     "nwt_mcb": {"x": 18.89, "y": 25.46},
-     "mcb": {"x": 20.93, "y": 27.23},
-     "nwt_msu1": {"x": 31.52, "y": 25.46},
-     "msu1": {"x": 33.56, "y": 27.23},
-     "nwt_msu4": {"x": 44.15, "y": 25.46},
-     "msu4": {"x": 46.19, "y": 27.23},
-     "nwt_ms2p": {"x": 52.78, "y": 25.46},
-     "ms2p": {"x": 54.82, "y": 36.23},
-     "nwt_mt": {"x": 61.41, "y": 25.46},
-     "mt": {"x": 63.45, "y": 46.23},
-     "nwt_mi1": {"x": 72.04, "y": 25.46},
-     "mi1": {"x": 74.08, "y": 58.23},
-     "nwt_mi2": {"x": 80.67, "y": 25.46},
-     "mi2": {"x": 82.71, "y": 58.23},
-     "nwt_mp1": {"x": 91.3, "y": 25.46},
-     "mp1": {"x": 93.34, "y": 34.23},
-     "nwt_mpc1": {"x": 99.93, "y": 25.46},
-     "mpc1": {"x": 101.97, "y": 34.23},
-     "nwt_mp2": {"x": 105.56, "y": 25.46},
-     "mp2": {"x": 107.6, "y": 34.23},
-     "nwt_mpc2": {"x": 114.19, "y": 25.46},
-     "mpc2": {"x": 116.23, "y": 34.23},
-     "nwt_mp3": {"x": 119.82, "y": 25.46},
-     "mp3": {"x": 121.86, "y": 34.23},
-     "nwt_mpc3": {"x": 128.45, "y": 25.46},
-     "mpc3": {"x": 130.49, "y": 34.23},
+     "nwt_menpg": {"x": 5.19, "y": 25.46},
+     "menpg": {"x": 7.23, "y": 30.23},
+     "nwt_mbp": {"x": 10.38, "y": 25.46},
+     "mbp": {"x": 12.42, "y": 36.23},
+     "nwt_mcb": {"x": 19.07, "y": 25.46},
+     "mcb": {"x": 21.11, "y": 27.23},
+     "nwt_msu1": {"x": 31.76, "y": 25.46},
+     "msu1": {"x": 33.8, "y": 27.23},
+     "nwt_msu4": {"x": 44.45, "y": 25.46},
+     "msu4": {"x": 46.49, "y": 27.23},
+     "nwt_ms2p": {"x": 53.14, "y": 25.46},
+     "ms2p": {"x": 55.18, "y": 36.23},
+     "nwt_mt": {"x": 61.83, "y": 25.46},
+     "mt": {"x": 63.87, "y": 46.23},
+     "nwt_mi1": {"x": 72.52, "y": 25.46},
+     "mi1": {"x": 74.56, "y": 58.23},
+     "nwt_mi2": {"x": 81.21, "y": 25.46},
+     "mi2": {"x": 83.25, "y": 58.23},
+     "nwt_mp1": {"x": 91.9, "y": 25.46},
+     "mp1": {"x": 93.94, "y": 34.23},
+     "nwt_mpc1": {"x": 100.59, "y": 25.46},
+     "mpc1": {"x": 102.63, "y": 34.23},
+     "nwt_mp2": {"x": 106.28, "y": 25.46},
+     "mp2": {"x": 108.32, "y": 34.23},
+     "nwt_mpc2": {"x": 114.97, "y": 25.46},
+     "mpc2": {"x": 117.01, "y": 34.23},
+     "nwt_mp3": {"x": 120.66, "y": 25.46},
+     "mp3": {"x": 122.7, "y": 34.23},
+     "nwt_mpc3": {"x": 129.35, "y": 25.46},
+     "mpc3": {"x": 131.39, "y": 34.23},
      "riso": {"x": 149.48, "y": 1.0},
      "r1": {"x": 146.48, "y": -3.5},
      "rz": {"x": 143.48, "y": -8.0},
@@ -4343,30 +4343,30 @@
      "stub_en": {"x": -10.0, "y": 23.635},
      "stub_ptat": {"x": -10.0, "y": 24.635},
      "stub_ctat": {"x": -10.0, "y": 12.635},
-     "j_pg_menpg_u0_d": {"x": 8.3, "y": 11.22},
+     "j_pg_menpg_u0_d": {"x": 8.36, "y": 11.22},
      "j_pg_msu3_u0_d": {"x": 40.99, "y": 11.22},
-     "j_pg_msu4_u0_g": {"x": 48.61, "y": 11.22},
-     "j_pg_ms2p_u0_d": {"x": 59.45, "y": 11.22},
+     "j_pg_msu4_u0_g": {"x": 48.91, "y": 11.22},
+     "j_pg_ms2p_u0_d": {"x": 59.81, "y": 11.22},
      "j_pg_ms2n_u0_d": {"x": 78.15, "y": 11.22},
-     "j_pg_mp1_u0_g": {"x": 95.76, "y": 11.22},
-     "j_pg_mp2_u0_g": {"x": 110.02, "y": 11.22},
-     "j_pg_mp3_u0_g": {"x": 124.28, "y": 11.22},
+     "j_pg_mp1_u0_g": {"x": 96.36, "y": 11.22},
+     "j_pg_mp2_u0_g": {"x": 110.74, "y": 11.22},
+     "j_pg_mp3_u0_g": {"x": 125.12, "y": 11.22},
      "j_pg_cc_c0_top": {"x": 1154.61, "y": 11.22},
      "j_ctat_menct_u0_d": {"x": 90.27, "y": 12.72},
      "j_ctat_riso_r0_b": {"x": 261.16, "y": 12.72},
-     "j_na_mi1_u0_g": {"x": 76.5, "y": 18.72},
-     "j_na_mpc1_u0_d": {"x": 103.6, "y": 18.72},
+     "j_na_mi1_u0_g": {"x": 76.98, "y": 18.72},
+     "j_na_mpc1_u0_d": {"x": 104.26, "y": 18.72},
      "j_na_riso_r0_a": {"x": 149.69, "y": 18.72},
      "j_na_xq1_na": {"x": 308.08, "y": 18.72},
      "j_ptat_menpt_u0_d": {"x": 86.23, "y": 24.72},
-     "j_ptat_mpc3_u0_d": {"x": 132.12, "y": 24.72},
+     "j_ptat_mpc3_u0_d": {"x": 133.02, "y": 24.72},
      "j_ptat_r2_r0_a": {"x": 140.69, "y": 24.72},
      "j_pcas_mbn2_u0_d": {"x": 23.33, "y": 20.72},
-     "j_pcas_mcb_u0_g": {"x": 25.35, "y": 20.72},
-     "j_pcas_mcb_u0_d": {"x": 29.56, "y": 20.72},
-     "j_pcas_mpc1_u0_g": {"x": 102.89, "y": 20.72},
-     "j_pcas_mpc2_u0_g": {"x": 117.15, "y": 20.72},
-     "j_pcas_mpc3_u0_g": {"x": 131.41, "y": 20.72},
+     "j_pcas_mcb_u0_g": {"x": 25.53, "y": 20.72},
+     "j_pcas_mcb_u0_d": {"x": 29.74, "y": 20.72},
+     "j_pcas_mpc1_u0_g": {"x": 103.55, "y": 20.72},
+     "j_pcas_mpc2_u0_g": {"x": 117.93, "y": 20.72},
+     "j_pcas_mpc3_u0_g": {"x": 132.31, "y": 20.72},
      "j_enb_minvn_u0_d": {"x": 1.13, "y": 15.72},
      "j_enb_minvp_u0_d": {"x": 3.17, "y": 15.72},
      "j_enb_mdnb_u0_g": {"x": 12.79, "y": 15.72},
@@ -4378,52 +4378,52 @@
      "j_n2_ml2_u0_d": {"x": 67.11, "y": 11.72},
      "j_n2_ms2n_u0_g": {"x": 73.94, "y": 11.72},
      "j_n2_mdn2_u0_d": {"x": 82.19, "y": 11.72},
-     "j_n2_mi2_u0_d": {"x": 87.34, "y": 11.72},
+     "j_n2_mi2_u0_d": {"x": 87.88, "y": 11.72},
      "j_n2_rz_r0_a": {"x": 143.69, "y": 11.72},
-     "j_nb_mi2_u0_g": {"x": 85.13, "y": 20.22},
-     "j_nb_mpc2_u0_d": {"x": 117.86, "y": 20.22},
+     "j_nb_mi2_u0_g": {"x": 85.67, "y": 20.22},
+     "j_nb_mpc2_u0_d": {"x": 118.64, "y": 20.22},
      "j_nb_r1_r0_a": {"x": 146.69, "y": 20.22},
-     "j_pb_mbp_u0_g": {"x": 14.72, "y": 12.22},
-     "j_pb_mbp_u0_d": {"x": 16.93, "y": 12.22},
+     "j_pb_mbp_u0_g": {"x": 14.84, "y": 12.22},
+     "j_pb_mbp_u0_d": {"x": 17.05, "y": 12.22},
      "j_pb_mbn1_u0_d": {"x": 18.29, "y": 12.22},
-     "j_pb_msu1_u0_g": {"x": 37.98, "y": 12.22},
-     "j_pb_ms2p_u0_g": {"x": 57.24, "y": 12.22},
-     "j_pb_mt_u0_g": {"x": 65.87, "y": 12.22},
+     "j_pb_msu1_u0_g": {"x": 38.22, "y": 12.22},
+     "j_pb_ms2p_u0_g": {"x": 57.6, "y": 12.22},
+     "j_pb_mt_u0_g": {"x": 66.29, "y": 12.22},
      "j_nt_mdnt_u0_d": {"x": 45.03, "y": 21.22},
-     "j_nt_mt_u0_d": {"x": 68.08, "y": 21.22},
-     "j_nt_nwt_mi1_tap_s": {"x": 72.96, "y": 21.22},
-     "j_nt_mi1_u0_s": {"x": 74.29, "y": 21.22},
-     "j_nt_nwt_mi2_tap_s": {"x": 81.59, "y": 21.22},
-     "j_nt_mi2_u0_s": {"x": 82.92, "y": 21.22},
+     "j_nt_mt_u0_d": {"x": 68.5, "y": 21.22},
+     "j_nt_nwt_mi1_tap_s": {"x": 73.44, "y": 21.22},
+     "j_nt_mi1_u0_s": {"x": 74.77, "y": 21.22},
+     "j_nt_nwt_mi2_tap_s": {"x": 82.13, "y": 21.22},
+     "j_nt_mi2_u0_s": {"x": 83.46, "y": 21.22},
      "j_en_minvn_u0_g": {"x": 0.67, "y": 23.72},
      "j_en_minvp_u0_g": {"x": 2.71, "y": 23.72},
      "j_en_mpass_u0_g": {"x": 4.21, "y": 23.72},
-     "j_en_menpg_u0_g": {"x": 7.84, "y": 23.72},
+     "j_en_menpg_u0_g": {"x": 7.9, "y": 23.72},
      "j_ibias_mpass_u0_d": {"x": 4.67, "y": 14.22},
      "j_ibias_mbd_u0_s": {"x": 7.29, "y": 14.22},
      "j_nr_msu5_u0_g": {"x": 27.16, "y": 19.22},
      "j_nr_msu5_u0_d": {"x": 28.37, "y": 19.22},
      "j_nr_msu2_u0_g": {"x": 32.2, "y": 19.22},
-     "j_nr_msu4_u0_d": {"x": 50.82, "y": 19.22},
+     "j_nr_msu4_u0_d": {"x": 51.12, "y": 19.22},
      "j_n1_ml1_u0_g": {"x": 51.86, "y": 10.72},
      "j_n1_ml1_u0_d": {"x": 56.07, "y": 10.72},
      "j_n1_ml2_u0_g": {"x": 62.9, "y": 10.72},
-     "j_n1_mi1_u0_d": {"x": 78.71, "y": 10.72},
+     "j_n1_mi1_u0_d": {"x": 79.19, "y": 10.72},
      "j_nbg_mpass_u0_s": {"x": 3.75, "y": 10.22},
      "j_nbg_mbd_u0_g": {"x": 8.5, "y": 10.22},
      "j_nbg_mdnb_u0_d": {"x": 13.25, "y": 10.22},
      "j_nbg_mbn1_u0_g": {"x": 17.08, "y": 10.22},
      "j_nbg_mbn2_u0_g": {"x": 22.12, "y": 10.22},
-     "j_m1d_mp1_u0_d": {"x": 97.97, "y": 15.72},
-     "j_m1d_mpc1_u0_s": {"x": 102.18, "y": 15.72},
+     "j_m1d_mp1_u0_d": {"x": 98.57, "y": 15.72},
+     "j_m1d_mpc1_u0_s": {"x": 102.84, "y": 15.72},
      "j_nd_msu2_u0_d": {"x": 33.41, "y": 22.22},
      "j_nd_mdnd_u0_d": {"x": 36.95, "y": 22.22},
      "j_nd_msu3_u0_g": {"x": 40.28, "y": 22.22},
-     "j_nd_msu1_u0_d": {"x": 42.19, "y": 22.22},
-     "j_m3d_mp3_u0_d": {"x": 126.49, "y": 21.72},
-     "j_m3d_mpc3_u0_s": {"x": 130.7, "y": 21.72},
-     "j_m2d_mp2_u0_d": {"x": 112.23, "y": 10.72},
-     "j_m2d_mpc2_u0_s": {"x": 116.44, "y": 10.72}
+     "j_nd_msu1_u0_d": {"x": 42.43, "y": 22.22},
+     "j_m3d_mp3_u0_d": {"x": 127.33, "y": 21.72},
+     "j_m3d_mpc3_u0_s": {"x": 131.6, "y": 21.72},
+     "j_m2d_mp2_u0_d": {"x": 112.95, "y": 10.72},
+     "j_m2d_mpc2_u0_s": {"x": 117.22, "y": 10.72}
     }
    },
    "routing": {"layer_role": "metal", "width_um": 0.17},
@@ -4473,117 +4473,117 @@
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "menpg", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [7.38, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [7.44, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_menpg", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [6.05, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [6.11, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "mbp", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [12.51, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [12.63, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mbp", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [11.18, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [11.3, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "mcb", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [21.14, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [21.32, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mcb", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [19.81, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [19.99, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "msu1", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [33.77, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [34.01, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_msu1", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [32.44, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [32.68, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "msu4", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [46.4, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [46.7, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_msu4", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [45.07, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [45.37, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "ms2p", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [55.03, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [55.39, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_ms2p", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [53.7, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [54.06, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "mt", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [63.66, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [64.08, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mt", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [62.33, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [62.75, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "mp1", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [93.55, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [94.15, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mp1", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [92.22, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [92.82, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mpc1", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [100.85, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [101.51, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "mp2", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [107.81, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [108.53, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mp2", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [106.48, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [107.2, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mpc2", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [115.11, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [115.89, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "mp3", "port": "U0_S"},
-       "waypoints_um": [[-4.5, 59.58], [122.07, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [122.91, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mp3", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [120.74, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [121.58, 59.58]]
       },
       {
        "from_pin": {"block": "stub_vdd", "port": "CONN"},
        "to_pin": {"block": "nwt_mpc3", "port": "TAP_N"},
-       "waypoints_um": [[-4.5, 59.58], [129.37, 59.58]]
+       "waypoints_um": [[-4.5, 59.58], [130.27, 59.58]]
       }
      ]
     },
@@ -4869,32 +4869,32 @@
       {
        "from_pin": {"block": "menpg", "port": "U0_D"},
        "to_pin": {"block": "j_pg_menpg_u0_d", "port": "N"},
-       "waypoints_um": [[8.3, 11.22]]
+       "waypoints_um": [[8.36, 11.22]]
       },
       {
        "from_pin": {"block": "msu4", "port": "U0_G"},
        "to_pin": {"block": "j_pg_msu4_u0_g", "port": "N"},
-       "waypoints_um": [[48.61, 11.22]]
+       "waypoints_um": [[48.91, 11.22]]
       },
       {
        "from_pin": {"block": "ms2p", "port": "U0_D"},
        "to_pin": {"block": "j_pg_ms2p_u0_d", "port": "N"},
-       "waypoints_um": [[59.45, 11.22]]
+       "waypoints_um": [[59.81, 11.22]]
       },
       {
        "from_pin": {"block": "mp1", "port": "U0_G"},
        "to_pin": {"block": "j_pg_mp1_u0_g", "port": "N"},
-       "waypoints_um": [[95.76, 11.22]]
+       "waypoints_um": [[96.36, 11.22]]
       },
       {
        "from_pin": {"block": "mp2", "port": "U0_G"},
        "to_pin": {"block": "j_pg_mp2_u0_g", "port": "N"},
-       "waypoints_um": [[110.02, 11.22]]
+       "waypoints_um": [[110.74, 11.22]]
       },
       {
        "from_pin": {"block": "mp3", "port": "U0_G"},
        "to_pin": {"block": "j_pg_mp3_u0_g", "port": "N"},
-       "waypoints_um": [[124.28, 11.22]]
+       "waypoints_um": [[125.12, 11.22]]
       },
       {
        "from_pin": {"block": "j_pg_cc_c0_top", "port": "S"},
@@ -4906,49 +4906,49 @@
       {
        "from_pin": {"block": "j_pg_menpg_u0_d", "port": "E"},
        "to_pin": {"block": "j_pg_msu3_u0_d", "port": "W"},
-       "waypoints_um": [[8.3, 11.22], [40.99, 11.22]],
+       "waypoints_um": [[8.36, 11.22], [40.99, 11.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pg_msu3_u0_d", "port": "E"},
        "to_pin": {"block": "j_pg_msu4_u0_g", "port": "W"},
-       "waypoints_um": [[40.99, 11.22], [48.61, 11.22]],
+       "waypoints_um": [[40.99, 11.22], [48.91, 11.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pg_msu4_u0_g", "port": "E"},
        "to_pin": {"block": "j_pg_ms2p_u0_d", "port": "W"},
-       "waypoints_um": [[48.61, 11.22], [59.45, 11.22]],
+       "waypoints_um": [[48.91, 11.22], [59.81, 11.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pg_ms2p_u0_d", "port": "E"},
        "to_pin": {"block": "j_pg_ms2n_u0_d", "port": "W"},
-       "waypoints_um": [[59.45, 11.22], [78.15, 11.22]],
+       "waypoints_um": [[59.81, 11.22], [78.15, 11.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pg_ms2n_u0_d", "port": "E"},
        "to_pin": {"block": "j_pg_mp1_u0_g", "port": "W"},
-       "waypoints_um": [[78.15, 11.22], [95.76, 11.22]],
+       "waypoints_um": [[78.15, 11.22], [96.36, 11.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pg_mp1_u0_g", "port": "E"},
        "to_pin": {"block": "j_pg_mp2_u0_g", "port": "W"},
-       "waypoints_um": [[95.76, 11.22], [110.02, 11.22]],
+       "waypoints_um": [[96.36, 11.22], [110.74, 11.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pg_mp2_u0_g", "port": "E"},
        "to_pin": {"block": "j_pg_mp3_u0_g", "port": "W"},
-       "waypoints_um": [[110.02, 11.22], [124.28, 11.22]],
+       "waypoints_um": [[110.74, 11.22], [125.12, 11.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pg_mp3_u0_g", "port": "E"},
        "to_pin": {"block": "j_pg_cc_c0_top", "port": "W"},
-       "waypoints_um": [[124.28, 11.22], [1154.61, 11.22]],
+       "waypoints_um": [[125.12, 11.22], [1154.61, 11.22]],
        "layer_role": "metal3"
       }
      ]
@@ -5014,12 +5014,12 @@
       {
        "from_pin": {"block": "mi1", "port": "U0_G"},
        "to_pin": {"block": "j_na_mi1_u0_g", "port": "N"},
-       "waypoints_um": [[76.5, 18.72]]
+       "waypoints_um": [[76.98, 18.72]]
       },
       {
        "from_pin": {"block": "mpc1", "port": "U0_D"},
        "to_pin": {"block": "j_na_mpc1_u0_d", "port": "N"},
-       "waypoints_um": [[103.6, 18.72]]
+       "waypoints_um": [[104.26, 18.72]]
       },
       {
        "from_pin": {"block": "riso", "port": "R0_A"},
@@ -5034,13 +5034,13 @@
       {
        "from_pin": {"block": "j_na_mi1_u0_g", "port": "E"},
        "to_pin": {"block": "j_na_mpc1_u0_d", "port": "W"},
-       "waypoints_um": [[76.5, 18.72], [103.6, 18.72]],
+       "waypoints_um": [[76.98, 18.72], [104.26, 18.72]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_na_mpc1_u0_d", "port": "E"},
        "to_pin": {"block": "j_na_riso_r0_a", "port": "W"},
-       "waypoints_um": [[103.6, 18.72], [149.69, 18.72]],
+       "waypoints_um": [[104.26, 18.72], [149.69, 18.72]],
        "layer_role": "metal3"
       },
       {
@@ -5077,7 +5077,7 @@
       {
        "from_pin": {"block": "mpc3", "port": "U0_D"},
        "to_pin": {"block": "j_ptat_mpc3_u0_d", "port": "N"},
-       "waypoints_um": [[132.12, 24.72]]
+       "waypoints_um": [[133.02, 24.72]]
       },
       {
        "from_pin": {"block": "r2", "port": "R0_A"},
@@ -5093,13 +5093,13 @@
       {
        "from_pin": {"block": "j_ptat_menpt_u0_d", "port": "E"},
        "to_pin": {"block": "j_ptat_mpc3_u0_d", "port": "W"},
-       "waypoints_um": [[86.23, 24.72], [132.12, 24.72]],
+       "waypoints_um": [[86.23, 24.72], [133.02, 24.72]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_ptat_mpc3_u0_d", "port": "E"},
        "to_pin": {"block": "j_ptat_r2_r0_a", "port": "W"},
-       "waypoints_um": [[132.12, 24.72], [140.69, 24.72]],
+       "waypoints_um": [[133.02, 24.72], [140.69, 24.72]],
        "layer_role": "metal3"
       }
      ]
@@ -5140,56 +5140,56 @@
       {
        "from_pin": {"block": "mcb", "port": "U0_G"},
        "to_pin": {"block": "j_pcas_mcb_u0_g", "port": "N"},
-       "waypoints_um": [[25.35, 20.72]]
+       "waypoints_um": [[25.53, 20.72]]
       },
       {
        "from_pin": {"block": "mcb", "port": "U0_D"},
        "to_pin": {"block": "j_pcas_mcb_u0_d", "port": "N"},
-       "waypoints_um": [[29.56, 20.72]]
+       "waypoints_um": [[29.74, 20.72]]
       },
       {
        "from_pin": {"block": "mpc1", "port": "U0_G"},
        "to_pin": {"block": "j_pcas_mpc1_u0_g", "port": "N"},
-       "waypoints_um": [[102.89, 20.72]]
+       "waypoints_um": [[103.55, 20.72]]
       },
       {
        "from_pin": {"block": "mpc2", "port": "U0_G"},
        "to_pin": {"block": "j_pcas_mpc2_u0_g", "port": "N"},
-       "waypoints_um": [[117.15, 20.72]]
+       "waypoints_um": [[117.93, 20.72]]
       },
       {
        "from_pin": {"block": "mpc3", "port": "U0_G"},
        "to_pin": {"block": "j_pcas_mpc3_u0_g", "port": "N"},
-       "waypoints_um": [[131.41, 20.72]]
+       "waypoints_um": [[132.31, 20.72]]
       },
       {
        "from_pin": {"block": "j_pcas_mbn2_u0_d", "port": "E"},
        "to_pin": {"block": "j_pcas_mcb_u0_g", "port": "W"},
-       "waypoints_um": [[23.33, 20.72], [25.35, 20.72]],
+       "waypoints_um": [[23.33, 20.72], [25.53, 20.72]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pcas_mcb_u0_g", "port": "E"},
        "to_pin": {"block": "j_pcas_mcb_u0_d", "port": "W"},
-       "waypoints_um": [[25.35, 20.72], [29.56, 20.72]],
+       "waypoints_um": [[25.53, 20.72], [29.74, 20.72]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pcas_mcb_u0_d", "port": "E"},
        "to_pin": {"block": "j_pcas_mpc1_u0_g", "port": "W"},
-       "waypoints_um": [[29.56, 20.72], [102.89, 20.72]],
+       "waypoints_um": [[29.74, 20.72], [103.55, 20.72]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pcas_mpc1_u0_g", "port": "E"},
        "to_pin": {"block": "j_pcas_mpc2_u0_g", "port": "W"},
-       "waypoints_um": [[102.89, 20.72], [117.15, 20.72]],
+       "waypoints_um": [[103.55, 20.72], [117.93, 20.72]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pcas_mpc2_u0_g", "port": "E"},
        "to_pin": {"block": "j_pcas_mpc3_u0_g", "port": "W"},
-       "waypoints_um": [[117.15, 20.72], [131.41, 20.72]],
+       "waypoints_um": [[117.93, 20.72], [132.31, 20.72]],
        "layer_role": "metal3"
       }
      ]
@@ -5356,7 +5356,7 @@
       {
        "from_pin": {"block": "mi2", "port": "U0_D"},
        "to_pin": {"block": "j_n2_mi2_u0_d", "port": "N"},
-       "waypoints_um": [[87.34, 11.72]]
+       "waypoints_um": [[87.88, 11.72]]
       },
       {
        "from_pin": {"block": "rz", "port": "R0_A"},
@@ -5378,13 +5378,13 @@
       {
        "from_pin": {"block": "j_n2_mdn2_u0_d", "port": "E"},
        "to_pin": {"block": "j_n2_mi2_u0_d", "port": "W"},
-       "waypoints_um": [[82.19, 11.72], [87.34, 11.72]],
+       "waypoints_um": [[82.19, 11.72], [87.88, 11.72]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_n2_mi2_u0_d", "port": "E"},
        "to_pin": {"block": "j_n2_rz_r0_a", "port": "W"},
-       "waypoints_um": [[87.34, 11.72], [143.69, 11.72]],
+       "waypoints_um": [[87.88, 11.72], [143.69, 11.72]],
        "layer_role": "metal3"
       }
      ]
@@ -5408,12 +5408,12 @@
       {
        "from_pin": {"block": "mi2", "port": "U0_G"},
        "to_pin": {"block": "j_nb_mi2_u0_g", "port": "N"},
-       "waypoints_um": [[85.13, 20.22]]
+       "waypoints_um": [[85.67, 20.22]]
       },
       {
        "from_pin": {"block": "mpc2", "port": "U0_D"},
        "to_pin": {"block": "j_nb_mpc2_u0_d", "port": "N"},
-       "waypoints_um": [[117.86, 20.22]]
+       "waypoints_um": [[118.64, 20.22]]
       },
       {
        "from_pin": {"block": "r1", "port": "R0_A"},
@@ -5423,13 +5423,13 @@
       {
        "from_pin": {"block": "j_nb_mi2_u0_g", "port": "E"},
        "to_pin": {"block": "j_nb_mpc2_u0_d", "port": "W"},
-       "waypoints_um": [[85.13, 20.22], [117.86, 20.22]],
+       "waypoints_um": [[85.67, 20.22], [118.64, 20.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_nb_mpc2_u0_d", "port": "E"},
        "to_pin": {"block": "j_nb_r1_r0_a", "port": "W"},
-       "waypoints_um": [[117.86, 20.22], [146.69, 20.22]],
+       "waypoints_um": [[118.64, 20.22], [146.69, 20.22]],
        "layer_role": "metal3"
       }
      ]
@@ -5470,56 +5470,56 @@
       {
        "from_pin": {"block": "mbp", "port": "U0_G"},
        "to_pin": {"block": "j_pb_mbp_u0_g", "port": "N"},
-       "waypoints_um": [[14.72, 12.22]]
+       "waypoints_um": [[14.84, 12.22]]
       },
       {
        "from_pin": {"block": "mbp", "port": "U0_D"},
        "to_pin": {"block": "j_pb_mbp_u0_d", "port": "N"},
-       "waypoints_um": [[16.93, 12.22]]
+       "waypoints_um": [[17.05, 12.22]]
       },
       {
        "from_pin": {"block": "msu1", "port": "U0_G"},
        "to_pin": {"block": "j_pb_msu1_u0_g", "port": "N"},
-       "waypoints_um": [[37.98, 12.22]]
+       "waypoints_um": [[38.22, 12.22]]
       },
       {
        "from_pin": {"block": "ms2p", "port": "U0_G"},
        "to_pin": {"block": "j_pb_ms2p_u0_g", "port": "N"},
-       "waypoints_um": [[57.24, 12.22]]
+       "waypoints_um": [[57.6, 12.22]]
       },
       {
        "from_pin": {"block": "mt", "port": "U0_G"},
        "to_pin": {"block": "j_pb_mt_u0_g", "port": "N"},
-       "waypoints_um": [[65.87, 12.22]]
+       "waypoints_um": [[66.29, 12.22]]
       },
       {
        "from_pin": {"block": "j_pb_mbp_u0_g", "port": "E"},
        "to_pin": {"block": "j_pb_mbp_u0_d", "port": "W"},
-       "waypoints_um": [[14.72, 12.22], [16.93, 12.22]],
+       "waypoints_um": [[14.84, 12.22], [17.05, 12.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pb_mbp_u0_d", "port": "E"},
        "to_pin": {"block": "j_pb_mbn1_u0_d", "port": "W"},
-       "waypoints_um": [[16.93, 12.22], [18.29, 12.22]],
+       "waypoints_um": [[17.05, 12.22], [18.29, 12.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pb_mbn1_u0_d", "port": "E"},
        "to_pin": {"block": "j_pb_msu1_u0_g", "port": "W"},
-       "waypoints_um": [[18.29, 12.22], [37.98, 12.22]],
+       "waypoints_um": [[18.29, 12.22], [38.22, 12.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pb_msu1_u0_g", "port": "E"},
        "to_pin": {"block": "j_pb_ms2p_u0_g", "port": "W"},
-       "waypoints_um": [[37.98, 12.22], [57.24, 12.22]],
+       "waypoints_um": [[38.22, 12.22], [57.6, 12.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_pb_ms2p_u0_g", "port": "E"},
        "to_pin": {"block": "j_pb_mt_u0_g", "port": "W"},
-       "waypoints_um": [[57.24, 12.22], [65.87, 12.22]],
+       "waypoints_um": [[57.6, 12.22], [66.29, 12.22]],
        "layer_role": "metal3"
       }
      ]
@@ -5560,56 +5560,56 @@
       {
        "from_pin": {"block": "mt", "port": "U0_D"},
        "to_pin": {"block": "j_nt_mt_u0_d", "port": "N"},
-       "waypoints_um": [[68.08, 21.22]]
+       "waypoints_um": [[68.5, 21.22]]
       },
       {
        "from_pin": {"block": "mi1", "port": "U0_S"},
        "to_pin": {"block": "j_nt_mi1_u0_s", "port": "N"},
-       "waypoints_um": [[74.29, 21.22]]
+       "waypoints_um": [[74.77, 21.22]]
       },
       {
        "from_pin": {"block": "nwt_mi1", "port": "TAP_S"},
        "to_pin": {"block": "j_nt_nwt_mi1_tap_s", "port": "N"},
-       "waypoints_um": [[72.96, 21.22]]
+       "waypoints_um": [[73.44, 21.22]]
       },
       {
        "from_pin": {"block": "mi2", "port": "U0_S"},
        "to_pin": {"block": "j_nt_mi2_u0_s", "port": "N"},
-       "waypoints_um": [[82.92, 21.22]]
+       "waypoints_um": [[83.46, 21.22]]
       },
       {
        "from_pin": {"block": "nwt_mi2", "port": "TAP_S"},
        "to_pin": {"block": "j_nt_nwt_mi2_tap_s", "port": "N"},
-       "waypoints_um": [[81.59, 21.22]]
+       "waypoints_um": [[82.13, 21.22]]
       },
       {
        "from_pin": {"block": "j_nt_mdnt_u0_d", "port": "E"},
        "to_pin": {"block": "j_nt_mt_u0_d", "port": "W"},
-       "waypoints_um": [[45.03, 21.22], [68.08, 21.22]],
+       "waypoints_um": [[45.03, 21.22], [68.5, 21.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_nt_mt_u0_d", "port": "E"},
        "to_pin": {"block": "j_nt_nwt_mi1_tap_s", "port": "W"},
-       "waypoints_um": [[68.08, 21.22], [72.96, 21.22]],
+       "waypoints_um": [[68.5, 21.22], [73.44, 21.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_nt_nwt_mi1_tap_s", "port": "E"},
        "to_pin": {"block": "j_nt_mi1_u0_s", "port": "W"},
-       "waypoints_um": [[72.96, 21.22], [74.29, 21.22]],
+       "waypoints_um": [[73.44, 21.22], [74.77, 21.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_nt_mi1_u0_s", "port": "E"},
        "to_pin": {"block": "j_nt_nwt_mi2_tap_s", "port": "W"},
-       "waypoints_um": [[74.29, 21.22], [81.59, 21.22]],
+       "waypoints_um": [[74.77, 21.22], [82.13, 21.22]],
        "layer_role": "metal3"
       },
       {
        "from_pin": {"block": "j_nt_nwt_mi2_tap_s", "port": "E"},
        "to_pin": {"block": "j_nt_mi2_u0_s", "port": "W"},
-       "waypoints_um": [[81.59, 21.22], [82.92, 21.22]],
+       "waypoints_um": [[82.13, 21.22], [83.46, 21.22]],
        "layer_role": "metal3"
       }
      ]
@@ -5654,7 +5654,7 @@
       {
        "from_pin": {"block": "menpg", "port": "U0_G"},
        "to_pin": {"block": "j_en_menpg_u0_g", "port": "N"},
-       "waypoints_um": [[7.84, 23.72]]
+       "waypoints_um": [[7.9, 23.72]]
       },
       {
        "from_pin": {"block": "stub_en", "port": "CONN"},
@@ -5677,7 +5677,7 @@
       {
        "from_pin": {"block": "j_en_mpass_u0_g", "port": "E"},
        "to_pin": {"block": "j_en_menpg_u0_g", "port": "W"},
-       "waypoints_um": [[4.21, 23.72], [7.84, 23.72]],
+       "waypoints_um": [[4.21, 23.72], [7.9, 23.72]],
        "layer_role": "metal3"
       }
      ]
@@ -5758,7 +5758,7 @@
       {
        "from_pin": {"block": "msu4", "port": "U0_D"},
        "to_pin": {"block": "j_nr_msu4_u0_d", "port": "N"},
-       "waypoints_um": [[50.82, 19.22]]
+       "waypoints_um": [[51.12, 19.22]]
       },
       {
        "from_pin": {"block": "j_nr_msu5_u0_g", "port": "E"},
@@ -5775,7 +5775,7 @@
       {
        "from_pin": {"block": "j_nr_msu2_u0_g", "port": "E"},
        "to_pin": {"block": "j_nr_msu4_u0_d", "port": "W"},
-       "waypoints_um": [[32.2, 19.22], [50.82, 19.22]],
+       "waypoints_um": [[32.2, 19.22], [51.12, 19.22]],
        "layer_role": "metal3"
       }
      ]
@@ -5818,7 +5818,7 @@
       {
        "from_pin": {"block": "mi1", "port": "U0_D"},
        "to_pin": {"block": "j_n1_mi1_u0_d", "port": "N"},
-       "waypoints_um": [[78.71, 10.72]]
+       "waypoints_um": [[79.19, 10.72]]
       },
       {
        "from_pin": {"block": "j_n1_ml1_u0_g", "port": "E"},
@@ -5835,7 +5835,7 @@
       {
        "from_pin": {"block": "j_n1_ml2_u0_g", "port": "E"},
        "to_pin": {"block": "j_n1_mi1_u0_d", "port": "W"},
-       "waypoints_um": [[62.9, 10.72], [78.71, 10.72]],
+       "waypoints_um": [[62.9, 10.72], [79.19, 10.72]],
        "layer_role": "metal3"
       }
      ]
@@ -5930,17 +5930,17 @@
       {
        "from_pin": {"block": "mp1", "port": "U0_D"},
        "to_pin": {"block": "j_m1d_mp1_u0_d", "port": "N"},
-       "waypoints_um": [[97.97, 15.72]]
+       "waypoints_um": [[98.57, 15.72]]
       },
       {
        "from_pin": {"block": "mpc1", "port": "U0_S"},
        "to_pin": {"block": "j_m1d_mpc1_u0_s", "port": "N"},
-       "waypoints_um": [[102.18, 15.72]]
+       "waypoints_um": [[102.84, 15.72]]
       },
       {
        "from_pin": {"block": "j_m1d_mp1_u0_d", "port": "E"},
        "to_pin": {"block": "j_m1d_mpc1_u0_s", "port": "W"},
-       "waypoints_um": [[97.97, 15.72], [102.18, 15.72]],
+       "waypoints_um": [[98.57, 15.72], [102.84, 15.72]],
        "layer_role": "metal3"
       }
      ]
@@ -5983,7 +5983,7 @@
       {
        "from_pin": {"block": "msu1", "port": "U0_D"},
        "to_pin": {"block": "j_nd_msu1_u0_d", "port": "N"},
-       "waypoints_um": [[42.19, 22.22]]
+       "waypoints_um": [[42.43, 22.22]]
       },
       {
        "from_pin": {"block": "j_nd_msu2_u0_d", "port": "E"},
@@ -6000,7 +6000,7 @@
       {
        "from_pin": {"block": "j_nd_msu3_u0_g", "port": "E"},
        "to_pin": {"block": "j_nd_msu1_u0_d", "port": "W"},
-       "waypoints_um": [[40.28, 22.22], [42.19, 22.22]],
+       "waypoints_um": [[40.28, 22.22], [42.43, 22.22]],
        "layer_role": "metal3"
       }
      ]
@@ -6020,17 +6020,17 @@
       {
        "from_pin": {"block": "mp3", "port": "U0_D"},
        "to_pin": {"block": "j_m3d_mp3_u0_d", "port": "N"},
-       "waypoints_um": [[126.49, 21.72]]
+       "waypoints_um": [[127.33, 21.72]]
       },
       {
        "from_pin": {"block": "mpc3", "port": "U0_S"},
        "to_pin": {"block": "j_m3d_mpc3_u0_s", "port": "N"},
-       "waypoints_um": [[130.7, 21.72]]
+       "waypoints_um": [[131.6, 21.72]]
       },
       {
        "from_pin": {"block": "j_m3d_mp3_u0_d", "port": "E"},
        "to_pin": {"block": "j_m3d_mpc3_u0_s", "port": "W"},
-       "waypoints_um": [[126.49, 21.72], [130.7, 21.72]],
+       "waypoints_um": [[127.33, 21.72], [131.6, 21.72]],
        "layer_role": "metal3"
       }
      ]
@@ -6050,17 +6050,17 @@
       {
        "from_pin": {"block": "mp2", "port": "U0_D"},
        "to_pin": {"block": "j_m2d_mp2_u0_d", "port": "N"},
-       "waypoints_um": [[112.23, 10.72]]
+       "waypoints_um": [[112.95, 10.72]]
       },
       {
        "from_pin": {"block": "mpc2", "port": "U0_S"},
        "to_pin": {"block": "j_m2d_mpc2_u0_s", "port": "N"},
-       "waypoints_um": [[116.44, 10.72]]
+       "waypoints_um": [[117.22, 10.72]]
       },
       {
        "from_pin": {"block": "j_m2d_mp2_u0_d", "port": "E"},
        "to_pin": {"block": "j_m2d_mpc2_u0_s", "port": "W"},
-       "waypoints_um": [[112.23, 10.72], [116.44, 10.72]],
+       "waypoints_um": [[112.95, 10.72], [117.22, 10.72]],
        "layer_role": "metal3"
       }
      ]
@@ -6080,6 +6080,7 @@
   "reference": "design/netlist/temp_core.spice",
   "subckt": "temp_core",
   "options": {
+   "compare_mos_flavour": true,
    "compare_parameters": {
     "pnp": [
      "NE"

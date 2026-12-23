@@ -10,11 +10,12 @@
   },
   "dbu_um": 0.001,
   "bbox_um": {
-    "x0": -2.365,
-    "y0": -0.15,
-    "x1": 6.445,
-    "y1": 2.97
+    "x0": -2.42,
+    "y0": -0.18,
+    "x1": 6.5,
+    "y1": 3.3000000000000003
   },
+  "subcell_naming_scheme": "core-suffix-v1",
   "device_count": 2,
   "ports": [
     {
@@ -102,21 +103,30 @@
     "matched_group_id": "mos_array:1x2:array",
     "snapped_to_grid": false,
     "notes": [],
-    "voltage_flavor": null,
-    "voltage_flavor_mark_present": false,
+    "voltage_flavor": "hvi",
+    "voltage_flavor_mark_present": true,
     "sd_implant_present": true
   },
   "warnings": [],
   "provenance": {
-    "klt_version": "0.7.1.dev1610+g758c6e224053",
-    "klayout_version": "0.30.12",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130A",
       "source": "search root: ~/.ciel",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
       "ambiguous_sources": [
         "search root: ~/.volare"
-      ]
+      ],
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:02Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": null,
     "input": null

@@ -305,12 +305,12 @@ part of the claim and travel with it):
   (0 findings), and an LVS `match` (154/154 devices, 71/71 nets) with the
   native-Vt `XMASSIST` included and no exclusion (#453 re-rendered the top
   from the current leaf streams at klt `0.9.2`, and #643 re-rendered it
-  again at the layout pin `ae519b7923a1`; the compare stays
-  flavour-blind, see item 4 below). See
+  again at the layout pin `ae519b7923a1`; #467 drew the 5 V `hvi` marker
+  at that same pin and turned the flavour compare on, see item 4 below). See
   `layout/temp_por_top/README.md`.
 - **Item 3 — DRC clean: `met`** via `layout/temp_por_top/drc.json` (`status:
   clean`, 0 violations), pinned to
-  `content_hash sha256:576e195a…1943c11e`, the sha256 of the committed
+  `content_hash sha256:ca234a2c…a372e72813`, the sha256 of the committed
   `layout/temp_por_top/temp_por_top.gds` the run executed on, so the
   citation is provably fresh against the current artifact (CI re-asserts
   this). T1 is block-scoped (#259), so this grades the block's own layout,
@@ -336,25 +336,20 @@ part of the claim and travel with it):
   (`sky130_fd_pr__nfet_05v0_nvt`) included on both sides — the #453
   re-render recomposed the top from the current leaf streams and retired the
   `lvs.drop_prefixes` exclusion that klayout-tools#2912 once forced, so this
-  is a full-block compare. **Not proven by this envelope:** the compare is
-  flavour-blind — the extracted netlist bins MOS generically, so the match
-  proves the card's topology and `L`/`W`, not the native-Vt flavour binding
-  itself; a flavoured compare additionally needs the 28 5 V devices drawn
-  with their `hvi` marker, blocked when the leaves were rendered by
-  [klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025)
-  (fix merged after `0.9.2` in
-  [klayout-tools PR #6185](https://github.com/2AMLogic/klayout-tools/pull/6185),
-  `89b2cc61a9c4` — an ancestor of the layout pin since #643, so only the
-  leaf re-render, #467, is left). Since #643 the envelope reports
-  `counts.pins` 9 (was 10) and a `pin_set_difference` block: the dropped
-  entry was a label-promoted sub-circuit pin, not a designed top-level pin,
-  and the block names pin *spellings* (`VDD|VDD` vs `VDD`,
-  `EN|RESETN` vs `RESETN`), not opens — see
-  `layout/temp_por_top/README.md`. It also
+  is a full-block compare. **The compare covers MOS flavour since
+  #467**: every 5 V device is drawn with its `hvi` marker, `cell.json` sets
+  `compare_mos_flavour`, and swapping one reference card's flavour in a
+  scratch copy gives `mismatch` (153/154). A flavoured compare extracts the
+  layout inline, so the envelope names `temp_por_top.gds` as its layout input,
+  not the extracted netlist, and `check-citations.py` re-hashes that GDS. For
+  the same reason `counts.pins` reads 71 on the layout side (it was 9): each
+  labelled net counts as a pin, and `pin_set_difference` lists the extra
+  names. They are not opens -- see `layout/temp_por_top/README.md`. It also
   carries disclosed warnings: the `PNP` compare is scoped to `NE`, so `AE`
   is not verified; the reference has `R=0`/`C=0` placeholders on the
   `res_xhigh_po` and MiM caps, so their values are not compared; and the
-  reference is flattened. The match is a topology match. The envelope
+  reference is flattened. The match covers topology, MOS `L`/`W` and MOS
+  flavour. The envelope
   carries no `power_connectivity` verdict, because that sub-check does not
   arise for an analog SPICE-reference compare. The `bias_core` sub-block
   LVS (51/51 devices, 27/27 nets) is sub-block evidence and is no longer
@@ -496,7 +491,7 @@ part of the claim and travel with it):
 - **Item 11 — Power delivery (structural): `met`**
   (#259, #260). It cites the block-level
   `layout/temp_por_top/erc.json` (pinned to the GDS
-  `sha256:576e195a…1943c11e`, the same pin as item 3) and item 4's
+  `sha256:ca234a2c…a372e72813`, the same pin as item 3) and item 4's
   `layout/temp_por_top/lvs.json`. The ERC run uses the block-specific supply
   spec (`layout/temp_por_top/erc-supply-spec.json`, with the `NT` well tie
   for the `temp_core` nwells of `XMI1`/`XMI2`) and reports
@@ -524,10 +519,10 @@ Reviewed on 2026-12-23 against the `sim/pdk.json` pin (open_pdks
 - **On the pin, no action**: the DR-003 startup envelope
   (`20261203-234637-e3587f4a`, items 5 and 8) and the item 6 yield report
   (`por-thresholds-vup-999676dc`).
-- **Open gap: nine cited envelopes are on the old pin**, open_pdks
-  `c6d73a35f524070e85faff4a6a9eef49553ebc2b`. That pin comes from their records;
-  the envelopes themselves carry no runner PDK stamp. Item 5 and the item 8
-  inventory cite all nine.
+- **Documented exception (#780): nine cited envelopes are on the old pin**,
+  open_pdks `c6d73a35f524070e85faff4a6a9eef49553ebc2b`. That pin comes from
+  their records; the envelopes themselves carry no runner PDK stamp. Item 5 and
+  the item 8 inventory cite all nine.
 
 Each one has a current-pin successor envelope, but only in the artifact store:
 
@@ -553,14 +548,52 @@ Why the successors are not cited: `klt signoff` needs a file in the tree.
 `check_records_append_only.py` closes `sim/*/corners/` to new files, and
 `check_artifact_manifests.py` rejects a tree copy of bytes that are already
 stored. Reformatting the JSON to change its bytes, or relaxing either check,
-would defeat the rule. Allowing a stored envelope in the tree is a separate
-policy decision.
+would defeat the rule. Allowing a stored envelope in the tree was decided
+against (#780, below).
 
 Citing them would not turn the item green. They are observation-only like the
 nine they replace, so the grader would still refuse them as `no_limits_checked`
 (a trial `klt 0.9.2` render recorded in #683 changed only the citation paths).
 The current-pin results themselves are in `docs/characterization-report.md`
 (E8, E9 and section 7).
+
+**Decision (#780, 2026-12-23): the nine old-pin citations stay, as a
+documented exception.** Signoff keeps citing the old-pin envelopes for
+`por-thresholds` and `supply-ramp`, and the item 8 inventory keeps its nine
+entries, so item 8 and the graded rows still agree on which envelope backs a
+row. No check is relaxed, no citation changes and `signoff-report.json` is not
+re-rendered. The two alternatives were rejected:
+
+- *Materialise a stored successor for signoff*, by fetching it before
+  `klt signoff` or by committing a copy. `signoff-manifest.yml` runs on
+  `ubuntu-latest`, which has no artifact broker (`klt artifact get` and
+  `verify` need one and run from fleet workers), so a fetch step cannot be
+  relied on there. A committed copy outside `sim/*/corners/` fails
+  `check_artifact_manifests.py` (a tracked, same-experiment byte copy of a
+  stored object); a copy under `sim/*/corners/` fails
+  `check_records_append_only.py` (closed to added files); reformatting the
+  JSON to change its bytes evades the first check and defeats the rule. Every
+  route weakens an append-only or artifact guard, and none moves the grade:
+  the successors are observation-only and would be refused as
+  `no_limits_checked` exactly as the nine are.
+- *Drop the nine citations from item 5.* The item stays `unmet`, but its
+  reason changes from `no_limits_checked` to `partial_coverage`,
+  `failed_rows` empties and `por-thresholds` and `supply-ramp` move into
+  `uncovered_rows` (a `klt 0.9.2` trial render with only those nine removed;
+  `t1_met_count` stays 7). The report would then say that nothing ran for
+  those two rows, which is false: evidence exists and carries no limits. That
+  hides the gap instead of stating it.
+
+**When to revisit.** The exception stands until a current-pin envelope for one
+of these rows declares the row's quantity with `limits` and a `spec_row` tag,
+as the DR-003 startup envelope does for `operating-temperature` and `supply`.
+Only then can a citation change a verdict, and the storage question must be
+solved for that envelope before it replaces the old-pin citation for its row.
+Until then the nine are cited for what they are: committed, append-only
+evidence that the comparator and ramp campaigns ran, not a limit check. The
+current-pin results are quoted from the records in
+`docs/characterization-report.md` (E8, E9 and section 7), which needs no
+signoff citation.
 
 ## CI: freshness is enforced, not remembered
 

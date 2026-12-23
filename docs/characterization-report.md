@@ -938,7 +938,16 @@ new decision record, so it is listed as a gap:
 ### 7.4 Signoff envelopes
 
 The signoff manifest still cites nine old-pin envelopes for item 5. Their
-successors exist only in the artifact store, so this is an **open gap**.
+successors exist only in the artifact store. **Decision (#780, 2026-12-23): the
+nine stay cited, as a documented exception.** No append-only or artifact check
+is relaxed, no citation changes and no signoff verdict moves: the successors
+are observation-only like the nine they replace, so the grader would refuse
+them as `no_limits_checked` all the same. Materialising a stored envelope would
+weaken a guard without moving the grade, and dropping the nine citations would
+move `por-thresholds` and `supply-ramp` from `failed_rows` to `uncovered_rows`,
+which reads as if nothing had run. The exception is revisited once a
+current-pin envelope for one of these rows carries `limits` and a `spec_row`
+tag, because only then can its citation change a verdict.
 [`manifests/README.md`](../manifests/README.md#item-5-old-pin-envelopes-reviewed-issue-683)
-lists each envelope with its pin, successor record and stored object. No signoff
-verdict changes.
+records the choice, the rejected alternatives and that trigger, and lists each
+envelope with its pin, successor record and stored object.

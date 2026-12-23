@@ -29,7 +29,7 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
 | 1 Design sources | met | `design/` (four leaf cells and `temp_por_top`), attested in `manifests/attestations/` |
 | 2 Layout | met | `layout/temp_por_top/temp_por_top.gds` |
 | 3 DRC clean | met | `layout/temp_por_top/drc.json` |
-| 4 LVS clean | met | `layout/temp_por_top/lvs.json`: `match` 154/154 devices, 71/71 nets, native-Vt `XMASSIST` included, no exclusion (#453, #643). The compare is flavour-blind until the 5 V devices' `hvi` marker is drawn (#467) |
+| 4 LVS clean | met | `layout/temp_por_top/lvs.json`: `match` 154/154 devices, 71/71 nets, native-Vt `XMASSIST` included, no exclusion (#453, #643). It compares MOS flavour since the 5 V devices' `hvi` marker was drawn (#467) |
 | 5 Corner verification vs a ratified spec | unmet (`no_limits_checked`) | Eight rows declared (#458): two ratified, six not. The report grades ten citations. Nine are observation-only `klt sim` envelopes (one comparator, eight supply-ramp), so `por-thresholds` and `supply-ramp` fail; the tenth, the DR-003 startup check, is `met`. `temperature-error`, `por-hysteresis` and `iq` are uncovered. The report's `unratified_rows` lists five rows; the sixth unratified row, `sensor-output`, is listed separately as a declared gap. The two ratified rows are credited as `derived` from the `bias_core` check only (DR-009, #605) |
 | 6 Monte Carlo for statistical claims | unmet (`undersized_sample`) | One `klt yield` report cited for `por-thresholds` (`manifests/yield/por-thresholds-vup-a21a8ca0/`): 20 draws at each of 15 corners is insufficient and no negative control is declared. `temperature-error` and `por-hysteresis` are uncovered; all three rows unratified |
 | 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. In `layout/temp_por_top/pex/records/20261124-092216-9307a231/` the single-corner pilot (tt / 27 C / 3.30 V) reads `status: pass`; the 45-corner grid reads `status: error`, with 84 of 135 delta rows passing and 51 erroring (#454) |
@@ -152,9 +152,12 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   that holds from the release-then-re-assert trajectory `diagnosis-454-2/`
   recorded; the rows are checked on the archived cold control, the nominal
   pilot and synthetic traces
-  (`layout/temp_por_top/pex/records/20261221-193604-4565da46/`). The path to
-  a passing grid is the `hvi` re-render (#467) and a re-run of the grid; `ss`
-  rows that still abort after it are a different cause (#454).
+  (`layout/temp_por_top/pex/records/20261221-193604-4565da46/`). The
+  committed streams now carry the `hvi` marker (#467), and the comparator alone
+  extracts with no model mismatch
+  (`layout/por_comparator/pex/klt-pex.hvi.report.json`). What is left is a
+  re-run of the grid on the marked top; `ss` rows that still abort are a
+  different cause (#454).
 - **Remaining ladder rungs** from the README: post-layout re-verification,
   shuttle seat, measured silicon (`measurements/` is empty by design).
 
@@ -164,17 +167,10 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   keys (operator triage of 2026-10-15). The ratification pull requests can be
   prepared; they merge only when both keys are recorded. Gates items 5 and 6,
   and #599 (citing the sensor-output pad-load evidence).
-- **#467, `hvi` marker re-render**: no longer waits on a release.
-  `klayout-tools==0.10.0` was verified installable from PyPI on 2026-12-06
-  (#467), and `layout/pdk.json` already pins a later build
-  (`0.10.1.dev489+gae519b7923a1`) that contains the marker fix. Three things
-  remain. The park record on #467 still names klayout-tools#6897, which stays
-  open for its own remaining steps (a runner image bake and smoke test), so
-  the hold stands until a person or Curator lifts it. A person chooses the
-  build for the `por_comparator` re-render, the `0.10.0` release or the
-  current commit pin, so that every stream shares one pin. Then the re-render
-  itself. #467 is the sole blocker of **#454** (item 7) and of a
-  flavour-aware LVS compare.
+- **#454, block-level pex grid (item 7)**: its blocker, the `hvi` marker
+  re-render (#467), is delivered. All 113 5 V devices are drawn with the marker
+  at the existing layout pin (`0.10.1.dev489+gae519b7923a1`), and the block's LVS
+  compares MOS flavour. #454 can go back to the grid.
 - **#605, DR-003 rows declared to `klt`**: PR #613 merged; the issue is held
   for the operator on its "real run on the batch fleet" acceptance criterion.
   It blocks #614, #615 and #616 (endpoint checks through the POR chain, the
@@ -197,9 +193,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
 - #3 is a standing hold unrelated to the design.
 
 Nothing on the path to the four unmet items is ready to draw beyond the Now
-list. Items 5 and 6 wait on ratification. Item 7 waits on #467: lifting its
-park, the choice of build and the `por_comparator` re-render. No tool release
-is outstanding for it.
+list. Items 5 and 6 wait on ratification. Item 7 waits on the re-run of the pex grid
+on the marked streams (#454). No layout work or tool release is outstanding for
+it.
 
 ## Not planned
 

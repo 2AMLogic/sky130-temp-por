@@ -1,11 +1,14 @@
 {
   "layout": {
-    "netlist": "bias_core_mirror_amp.spice",
+    "file": "bias_core_mirror_amp.gds",
     "deck": "sky130"
   },
   "reference": {
     "netlist": "bias_core_mirror_amp.ref.spice",
     "form": "subckt-call",
     "deck": "sky130"
+  },
+  "options": {
+    "compare_mos_flavour": true
   }
 }

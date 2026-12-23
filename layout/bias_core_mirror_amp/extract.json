@@ -28,6 +28,11 @@
   ],
   "device_recognition_only_layers": [
     {
+      "layer": 75,
+      "datatype": 20,
+      "shapes": 25
+    },
+    {
       "layer": 93,
       "datatype": 44,
       "shapes": 15
@@ -481,6 +486,7 @@
       "name": "N1",
       "pin": true,
       "device_count": 4,
+      "structural_id": null,
       "net_id": 5,
       "pin_index": 0,
       "label_positions_um": [
@@ -495,7 +501,8 @@
       "name": "N2",
       "pin": true,
       "device_count": 3,
-      "net_id": 4,
+      "structural_id": null,
+      "net_id": 3,
       "pin_index": 1,
       "label_positions_um": [
         {
@@ -514,7 +521,8 @@
       "name": "NA",
       "pin": true,
       "device_count": 2,
-      "net_id": 11,
+      "structural_id": null,
+      "net_id": 12,
       "pin_index": 2,
       "label_positions_um": [
         {
@@ -533,6 +541,7 @@
       "name": "NB",
       "pin": true,
       "device_count": 1,
+      "structural_id": null,
       "net_id": 8,
       "pin_index": 3,
       "label_positions_um": [
@@ -547,7 +556,8 @@
       "name": "NBG",
       "pin": true,
       "device_count": 4,
-      "net_id": 3,
+      "structural_id": null,
+      "net_id": 2,
       "pin_index": 4,
       "label_positions_um": [
         {
@@ -561,7 +571,8 @@
       "name": "NT",
       "pin": true,
       "device_count": 3,
-      "net_id": 12,
+      "structural_id": null,
+      "net_id": 9,
       "pin_index": 5,
       "label_positions_um": [
         {
@@ -575,7 +586,8 @@
       "name": "PB",
       "pin": true,
       "device_count": 6,
-      "net_id": 2,
+      "structural_id": null,
+      "net_id": 4,
       "pin_index": 6,
       "label_positions_um": [
         {
@@ -594,6 +606,7 @@
       "name": "PG",
       "pin": true,
       "device_count": 6,
+      "structural_id": null,
       "net_id": 6,
       "pin_index": 7,
       "label_positions_um": [
@@ -613,6 +626,7 @@
       "name": "ibias",
       "pin": true,
       "device_count": 1,
+      "structural_id": null,
       "net_id": 13,
       "pin_index": 8,
       "label_positions_um": [
@@ -627,7 +641,8 @@
       "name": "nbtop",
       "pin": true,
       "device_count": 1,
-      "net_id": 9,
+      "structural_id": null,
+      "net_id": 10,
       "pin_index": 9,
       "label_positions_um": [
         {
@@ -641,6 +656,7 @@
       "name": "vdd",
       "pin": true,
       "device_count": 18,
+      "structural_id": null,
       "net_id": 7,
       "pin_index": 10,
       "label_positions_um": [
@@ -660,7 +676,8 @@
       "name": "vref",
       "pin": true,
       "device_count": 1,
-      "net_id": 10,
+      "structural_id": null,
+      "net_id": 11,
       "pin_index": 11,
       "label_positions_um": [
         {
@@ -674,6 +691,7 @@
       "name": "vss",
       "pin": true,
       "device_count": 10,
+      "structural_id": null,
       "net_id": 14,
       "pin_index": 12,
       "label_positions_um": [
@@ -704,6 +722,13 @@
   "unbiased_pmos_body_nets": [],
   "single_terminal_nets": [],
   "dead_metal": [],
+  "dead_metal_omitted": false,
+  "dead_metal_summary": {
+    "clusters": 0,
+    "shapes": 0,
+    "area_um2": 0.0,
+    "by_layer": []
+  },
   "matched_device_groups": [],
   "def_pin_promotion": null,
   "pin_renames": null,
@@ -715,20 +740,21 @@
   "probes": [],
   "pdk": null,
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
     "klayout_version": "0.30.14",
     "pdk": null,
     "deck": {
       "name": "sky130",
-      "content_hash": "sha256:36027b82e3b16075e72b8e21775cde47ba7d08b7636efa4b73e9c34732a28efd",
-      "released": true
+      "content_hash": "sha256:cd1b585b69182eb6f9c540b988208779842f9431589af6598e9f3cb8391e4135",
+      "released": false
     },
     "input": {
-      "content_hash": "sha256:25a338b03f56bd61cc7c1111c9f7ae8ff9d574cb40b810e6ae01e11688555e0e",
+      "content_hash": "sha256:4184bee0e548928b7f718e77c8b54171b378c7672bd4d727eb0a6fd166ec60c2",
       "role": "layout"
-    }
+    },
+    "klayout_version_mismatch": true
   },
   "parasitics": null,
   "spef_path": null,
@@ -741,13 +767,16 @@
   "timing": {
     "stages": {
       "read_layout": 0.001,
-      "device_extraction": 0.08,
+      "l2n_extract_netlist": 0.005,
+      "device_extraction": 0.072,
       "diagnostics": 0.0,
+      "unsupported_devices": 0.0,
+      "unmodeled_marker_diagnostic": 0.0,
       "netlist_write": 0.001,
       "netlist_hash": 0.0,
-      "netlist_normalized_hash": 0.0
+      "netlist_normalized_hash": 0.001
     },
-    "total_seconds": 0.113,
-    "unattributed_seconds": 0.03
+    "total_seconds": 0.099,
+    "unattributed_seconds": 0.021
   }
 }
