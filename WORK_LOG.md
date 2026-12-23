@@ -12,6 +12,11 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-23
 
+- **PR #796**: feat(sim): row-tagged DR-003 endpoint envelope on the assembled block
+- **PR #795**: feat(sim): klt-graded cold-start row check for the POR signal path
+- **Issue #612** (closed): Extend the operating-temperature and supply row checks beyond bias_core: row-tagged benches for temp_core, por_comparator and temp_por_top at the range endpoints
+- **Issue #616** (closed): Verify as-drawn temp_por_top startup and RESETn release at the DR-003 endpoints
+- **Issue #614** (closed): Check the DR-003 range endpoints through the real-bias POR comparator and output chain
 - **PR #763**: Bump Repo Skills 0.29.20 -> 0.29.29
 - **PR #791**: test(ci): re-derive the fixed-seed PEX record in self-checks
 - **PR #790**: feat(sim): declare and run the sensor's DR-003 endpoint row check
