@@ -10,7 +10,7 @@
         "cell_name": "bias_core_settle_flag",
         "ports": [
           {
-            "name": "na",
+            "name": "NA",
             "x_um": 45.58,
             "y_um": 22.21,
             "layer": {
@@ -54,7 +54,7 @@
             "direction_deg": 180
           },
           {
-            "name": "pb",
+            "name": "PB",
             "x_um": -4.0,
             "y_um": 11.585,
             "layer": {
@@ -101,7 +101,7 @@
         "bbox_um": {
           "x0": -6.5,
           "y0": -6.0,
-          "x1": 79.99,
+          "x1": 80.17,
           "y1": 43.17
         }
       }
@@ -147,7 +147,7 @@
       }
     },
     {
-      "id": "dummy_pb",
+      "id": "dummy_PB",
       "cell": {
         "gds_path": "promo_stub.gds",
         "cell_name": "promo_stub",
@@ -233,7 +233,7 @@
       "sub",
       "dummy_vdd",
       "dummy_vss",
-      "dummy_pb",
+      "dummy_PB",
       "dummy_nokx",
       "dummy_nkg",
       "dummy_bias_ok"
@@ -251,7 +251,7 @@
         "x": -44.0,
         "y": -6.0
       },
-      "dummy_pb": {
+      "dummy_PB": {
         "x": -44.0,
         "y": 11.5
       },
@@ -297,14 +297,14 @@
       ]
     },
     {
-      "net": "pb",
+      "net": "PB",
       "pins": [
         {
           "block": "sub",
-          "port": "pb"
+          "port": "PB"
         },
         {
-          "block": "dummy_pb",
+          "block": "dummy_PB",
           "port": "PAD"
         }
       ]

@@ -94,16 +94,16 @@
       "generator": "mos_array",
       "cell_name": "mbd",
       "source_path": "gen/mbd.gds",
-      "source_digest": "sha256:494c44b7f2faaab44d242640f9fcd2e6824d201ca9251b7f7ea14445b3b8ee5a",
+      "source_digest": "sha256:db6579e4e915e75ba31f305546306248f3c626cf4a9d1809a73d01cfe62d1989",
       "offset_um": {
         "x": 0.0,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": -0.125,
-        "y0": -0.15,
-        "x1": 4.965,
-        "y1": 4.97
+        "x0": -0.18,
+        "y0": -0.18,
+        "x1": 5.0200000000000005,
+        "y1": 5.3
       },
       "orientation": "none",
       "placed_cell_name": "mbd__mbd",
@@ -115,16 +115,16 @@
       "generator": "mos_array",
       "cell_name": "mn1",
       "source_path": "gen/mn1.gds",
-      "source_digest": "sha256:89dc82b900295a2469bcc333ac4a8a5160337d20b23704818f06335122a8be68",
+      "source_digest": "sha256:fc973555868f2b8d571e2f0fd5b17c82c73dfde679161ea3db37af1660bca550",
       "offset_um": {
         "x": 8.84,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 8.715,
-        "y0": -0.15,
-        "x1": 29.805,
-        "y1": 1.3900000000000001
+        "x0": 8.66,
+        "y0": -0.18,
+        "x1": 29.86,
+        "y1": 1.72
       },
       "orientation": "none",
       "placed_cell_name": "mn1__mn1",
@@ -136,16 +136,16 @@
       "generator": "mos_array",
       "cell_name": "mpd",
       "source_path": "gen/mpd.gds",
-      "source_digest": "sha256:2c9e257c2abedafb53a0370db08c82c72fa6b1e3b35edb0c7a8fb167d8905c57",
+      "source_digest": "sha256:0b6eb03ada59765ff3b6cf393f9bbb8b61fa7fca73d433ff60d9ec5085a4ee24",
       "offset_um": {
         "x": 2.64,
         "y": 47.81
       },
       "bbox_um": {
-        "x0": 2.49,
-        "y0": 44.54,
-        "x1": 13.63,
-        "y1": 47.96
+        "x0": 2.31,
+        "y0": 44.36,
+        "x1": 13.81,
+        "y1": 48.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mpd__mpd",
@@ -157,16 +157,16 @@
       "generator": "mos_array",
       "cell_name": "mp2",
       "source_path": "gen/mp2.gds",
-      "source_digest": "sha256:eb23c5107174d673fda022c9d219a32160b836e991f5f0737867213374beccaa",
+      "source_digest": "sha256:b902cc0fce7cef2161b0f4a24483deb369241e2e4725cdad2233cd72d9f5ad39",
       "offset_um": {
         "x": 20.27,
         "y": 47.81
       },
       "bbox_um": {
-        "x0": 20.12,
-        "y0": 44.54,
-        "x1": 31.259999999999998,
-        "y1": 47.96
+        "x0": 19.94,
+        "y0": 44.36,
+        "x1": 31.44,
+        "y1": 48.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mp2__mp2",
@@ -178,16 +178,16 @@
       "generator": "mos_array",
       "cell_name": "mnd",
       "source_path": "gen/mnd.gds",
-      "source_digest": "sha256:9f2e4f9b531c7aaf87ed3947a6d76796c4434f0e9967e1c842459cd0642d483f",
+      "source_digest": "sha256:7ba8ba9ea7c448190900fa10ae7bb025964add1be9d37183d7f2021c83e6fda5",
       "offset_um": {
         "x": 41.68,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 41.555,
-        "y0": -0.15,
-        "x1": 52.644999999999996,
-        "y1": 2.97
+        "x0": 41.5,
+        "y0": -0.18,
+        "x1": 52.7,
+        "y1": 3.3000000000000003
       },
       "orientation": "none",
       "placed_cell_name": "mnd__mnd",
@@ -199,16 +199,16 @@
       "generator": "mos_array",
       "cell_name": "mdgpt",
       "source_path": "gen/mdgpt.gds",
-      "source_digest": "sha256:a2dcdd925d2ab888fcec2fc990cd2e7a538bd475ee9d332074c538be429eadb5",
+      "source_digest": "sha256:816896c94ba233af82fe7ce42b0b15318f2f94405b98c1e98a39c3ad37f5e8a1",
       "offset_um": {
         "x": 55.53,
         "y": 55.81
       },
       "bbox_um": {
-        "x0": 55.38,
-        "y0": 44.540000000000006,
-        "x1": 66.52,
-        "y1": 55.96
+        "x0": 55.2,
+        "y0": 44.36,
+        "x1": 66.7,
+        "y1": 56.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mdgpt__mdgpt",
@@ -220,16 +220,16 @@
       "generator": "mos_array",
       "cell_name": "mdgpi",
       "source_path": "gen/mdgpi.gds",
-      "source_digest": "sha256:289bb324d3179430498270cec93677373605010948d0e6ece55a2899bf70840a",
+      "source_digest": "sha256:6de9dacb37fe850be0c8b50eb7338069a0b79535266d0534fdec650da96f022a",
       "offset_um": {
         "x": 73.16,
         "y": 46.81
       },
       "bbox_um": {
-        "x0": 73.00999999999999,
-        "y0": 44.54,
-        "x1": 74.64999999999999,
-        "y1": 46.96
+        "x0": 72.83,
+        "y0": 44.36,
+        "x1": 74.83,
+        "y1": 47.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mdgpi__mdgpi",
@@ -241,16 +241,16 @@
       "generator": "mos_array",
       "cell_name": "mdgni",
       "source_path": "gen/mdgni.gds",
-      "source_digest": "sha256:6c3cdeb5ed4a8e39272310937f24bfc3fc5623d504c8be81ca8b1d9de064b37a",
+      "source_digest": "sha256:beae2448f8ac3eb15d447d82a72604045de15ffa6ae91485bd7fc8c4ec5b1a6a",
       "offset_um": {
         "x": 74.36,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 74.235,
-        "y0": -0.15,
-        "x1": 75.825,
-        "y1": 1.97
+        "x0": 74.18,
+        "y0": -0.18,
+        "x1": 75.88,
+        "y1": 2.3000000000000003
       },
       "orientation": "none",
       "placed_cell_name": "mdgni__mdgni",
@@ -262,16 +262,16 @@
       "generator": "mos_array",
       "cell_name": "mdgnt",
       "source_path": "gen/mdgnt.gds",
-      "source_digest": "sha256:d3cb4b915d128936e2e98f88d7b016d48cc2761e4f83e1d764f7a5d9f2986b18",
+      "source_digest": "sha256:6cdaf7cda54b0b874c74c3d31b44a29f6252ac1550e93e3565b9055a23be6aea",
       "offset_um": {
         "x": 56.52,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 56.395,
-        "y0": -0.15,
-        "x1": 67.485,
-        "y1": 10.97
+        "x0": 56.34,
+        "y0": -0.18,
+        "x1": 67.54,
+        "y1": 11.3
       },
       "orientation": "none",
       "placed_cell_name": "mdgnt__mdgnt",
@@ -283,16 +283,16 @@
       "generator": "mos_array",
       "cell_name": "mg1p",
       "source_path": "gen/mg1p.gds",
-      "source_digest": "sha256:ffa7120953e9ff032dfc1ba4e91d78d8f2c79cd8bb0dbf99b034e15eb1f85c3c",
+      "source_digest": "sha256:91fb8d1206412def5f7e86010879e267f1c57c48c88fa8c597497b7fb2b2ab7f",
       "offset_um": {
         "x": 81.29,
         "y": 46.31
       },
       "bbox_um": {
-        "x0": 81.14,
-        "y0": 44.54,
-        "x1": 84.28,
-        "y1": 46.46
+        "x0": 80.96,
+        "y0": 44.36,
+        "x1": 84.46,
+        "y1": 46.64
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mg1p__mg1p",
@@ -304,16 +304,16 @@
       "generator": "mos_array",
       "cell_name": "mg1n",
       "source_path": "gen/mg1n.gds",
-      "source_digest": "sha256:11662a9106414d39e868e3e06e0036225520d8ebfd9d911a2d17eb9a205cdcb5",
+      "source_digest": "sha256:a6468a5d34d742e169f006a8768025efa4a4a7bf48a6a19f99858428bace30ce",
       "offset_um": {
         "x": 79.7,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 79.575,
-        "y0": -0.15,
-        "x1": 81.165,
-        "y1": 2.97
+        "x0": 79.52,
+        "y0": -0.18,
+        "x1": 81.22,
+        "y1": 3.3000000000000003
       },
       "orientation": "none",
       "placed_cell_name": "mg1n__mg1n",
@@ -325,16 +325,16 @@
       "generator": "mos_array",
       "cell_name": "mg2p",
       "source_path": "gen/mg2p.gds",
-      "source_digest": "sha256:da96dced3797b82b32b2c1b80c2edfb7fcb5414bb9f4c621b5d6cbf09e2fd3d1",
+      "source_digest": "sha256:2592de3e27e3a167775100635db6e32e7f1c646a0c1a4970736ada9b8f5d9c6f",
       "offset_um": {
         "x": 90.92,
         "y": 47.81
       },
       "bbox_um": {
-        "x0": 90.77,
-        "y0": 44.54,
-        "x1": 92.41,
-        "y1": 47.96
+        "x0": 90.59,
+        "y0": 44.36,
+        "x1": 92.59,
+        "y1": 48.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mg2p__mg2p",
@@ -346,16 +346,16 @@
       "generator": "mos_array",
       "cell_name": "mg2n",
       "source_path": "gen/mg2n.gds",
-      "source_digest": "sha256:4d45b8b98875b01b5235f92ce77fdea878da95c3de13149e9798d85b89e8ab59",
+      "source_digest": "sha256:64000cce9b98d34bfa47fca25f41c8927e40028a6251dcc71a1ff976c1792ccd",
       "offset_um": {
         "x": 88.04,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 87.915,
-        "y0": -0.15,
-        "x1": 91.00500000000001,
-        "y1": 1.47
+        "x0": 87.86,
+        "y0": -0.18,
+        "x1": 91.06,
+        "y1": 1.8
       },
       "orientation": "none",
       "placed_cell_name": "mg2n__mg2n",
@@ -367,16 +367,16 @@
       "generator": "mos_array",
       "cell_name": "mpt",
       "source_path": "gen/mpt.gds",
-      "source_digest": "sha256:1a99f0246dd1ca931c17dd604d13aea3c64b5d71a094c277e99df8311e2bfb0b",
+      "source_digest": "sha256:124bc60e502850dba16bb63579b202592ea6203467bbcd1b747bace7fd5c8dde",
       "offset_um": {
         "x": 37.9,
         "y": 46.31
       },
       "bbox_um": {
-        "x0": 37.75,
-        "y0": 44.54,
-        "x1": 48.89,
-        "y1": 46.46
+        "x0": 37.57,
+        "y0": 44.36,
+        "x1": 49.07,
+        "y1": 46.64
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mpt__mpt",
@@ -388,16 +388,16 @@
       "generator": "mos_array",
       "cell_name": "mtsw",
       "source_path": "gen/mtsw.gds",
-      "source_digest": "sha256:b4f04b86232b3fa7140ea24b7d240492d1de3dd8494749319081086cdc9d43a9",
+      "source_digest": "sha256:c952e98e81c1d8ad36ca2c9da65094b1cba951787aa88cf6326f5e70ebe449bd",
       "offset_um": {
         "x": 99.05,
         "y": 47.81
       },
       "bbox_um": {
-        "x0": 98.89999999999999,
-        "y0": 44.54,
-        "x1": 101.03999999999999,
-        "y1": 47.96
+        "x0": 98.72,
+        "y0": 44.36,
+        "x1": 101.22,
+        "y1": 48.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mtsw__mtsw",
@@ -409,16 +409,16 @@
       "generator": "mos_array",
       "cell_name": "mdis",
       "source_path": "gen/mdis.gds",
-      "source_digest": "sha256:b01c1581f46a7922cdf99080d04ed2eb4533ff8cdb5d141a98ef52098d1f1a90",
+      "source_digest": "sha256:7d6b5159f77e91d145fd258bee95480447df735639e86b768e4ea006c41f2e67",
       "offset_um": {
         "x": 94.88,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 94.755,
-        "y0": -0.15,
-        "x1": 96.845,
-        "y1": 1.97
+        "x0": 94.7,
+        "y0": -0.18,
+        "x1": 96.9,
+        "y1": 2.3000000000000003
       },
       "orientation": "none",
       "placed_cell_name": "mdis__mdis",
@@ -430,16 +430,16 @@
       "generator": "mos_array",
       "cell_name": "mdapi",
       "source_path": "gen/mdapi.gds",
-      "source_digest": "sha256:b14ea75c8e7caafa520a2fc1eea55371cb087daebfd31b1c715dfc44e0481a29",
+      "source_digest": "sha256:e9b8275935fccdfd60b54712ed1e52d3c72d6376be11dbc7cc4c345a90ef0f22",
       "offset_um": {
         "x": 107.68,
         "y": 47.81
       },
       "bbox_um": {
-        "x0": 107.53,
-        "y0": 44.54,
-        "x1": 109.67,
-        "y1": 47.96
+        "x0": 107.35,
+        "y0": 44.36,
+        "x1": 109.85,
+        "y1": 48.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mdapi__mdapi",
@@ -451,16 +451,16 @@
       "generator": "mos_array",
       "cell_name": "mdant",
       "source_path": "gen/mdant.gds",
-      "source_digest": "sha256:cdd39a053be8074ada4ed19b61dae601d72bebc248ccf826258368cacf36b098",
+      "source_digest": "sha256:b9010b025c65db698c1079f64618b7eba05ffee0060e28b7a91e41c53299c379",
       "offset_um": {
         "x": 103.72,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 103.595,
-        "y0": -0.15,
-        "x1": 114.685,
-        "y1": 1.47
+        "x0": 103.54,
+        "y0": -0.18,
+        "x1": 114.74,
+        "y1": 1.8
       },
       "orientation": "none",
       "placed_cell_name": "mdant__mdant",
@@ -472,16 +472,16 @@
       "generator": "mos_array",
       "cell_name": "mdbni",
       "source_path": "gen/mdbni.gds",
-      "source_digest": "sha256:505666c8acc2f773d608a8e38b48bc7327b946a4fff201f7349739cf30aeaab1",
+      "source_digest": "sha256:4e05bdd5fb1e013e6fede136abe5d1c2784f3a6b3c2ffd26bf3247c158eeaa03",
       "offset_um": {
         "x": 118.56,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 118.435,
-        "y0": -0.15,
-        "x1": 120.525,
-        "y1": 1.97
+        "x0": 118.38,
+        "y0": -0.18,
+        "x1": 120.58,
+        "y1": 2.3000000000000003
       },
       "orientation": "none",
       "placed_cell_name": "mdbni__mdbni",
@@ -493,16 +493,16 @@
       "generator": "mos_array",
       "cell_name": "mdbpt",
       "source_path": "gen/mdbpt.gds",
-      "source_digest": "sha256:25b230094d0a86a8d4b10104c22d0b30fc3e175013177bcc7193b34d4dedcc5e",
+      "source_digest": "sha256:4f3a02cf60f5a8de97fa2fff29458269370c0e265a08ea86f0f322f0b4e95c3b",
       "offset_um": {
         "x": 116.31,
         "y": 46.31
       },
       "bbox_um": {
-        "x0": 116.16,
-        "y0": 44.54,
-        "x1": 127.3,
-        "y1": 46.46
+        "x0": 115.98,
+        "y0": 44.36,
+        "x1": 127.48,
+        "y1": 46.64
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mdbpt__mdbpt",
@@ -514,16 +514,16 @@
       "generator": "mos_array",
       "cell_name": "mrlk",
       "source_path": "gen/mrlk.gds",
-      "source_digest": "sha256:7e7ae601865b0f21f30d0fcb4a27f479ac9e6ed5a31e99771c19370e1d6eb55f",
+      "source_digest": "sha256:fc0f65bb56b298dd524a6fb1753c068b9c0aefe62643c65fbe6c23c1ade3c6d1",
       "offset_um": {
         "x": 127.4,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 127.275,
-        "y0": -0.15,
-        "x1": 129.365,
-        "y1": 1.97
+        "x0": 127.22,
+        "y0": -0.18,
+        "x1": 129.42,
+        "y1": 2.3000000000000003
       },
       "orientation": "none",
       "placed_cell_name": "mrlk__mrlk",
@@ -535,16 +535,16 @@
       "generator": "mos_array",
       "cell_name": "mnap1",
       "source_path": "gen/mnap1.gds",
-      "source_digest": "sha256:60d9c35b1a9d0540a57caee38c2fe99956b459f3578ee2dea1ea9fe96a24834e",
+      "source_digest": "sha256:cbe3ae466543e491c5a7c44fd9a9d8e6f2fb025a133e90537fb49497035c637d",
       "offset_um": {
         "x": 142.07,
         "y": 49.81
       },
       "bbox_um": {
-        "x0": 141.92,
-        "y0": 44.54,
-        "x1": 143.56,
-        "y1": 49.96
+        "x0": 141.74,
+        "y0": 44.36,
+        "x1": 143.74,
+        "y1": 50.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mnap1__mnap1",
@@ -556,16 +556,16 @@
       "generator": "mos_array",
       "cell_name": "mnap2",
       "source_path": "gen/mnap2.gds",
-      "source_digest": "sha256:7ae6bde885ea7bb0f23c6e44269a4ab0536030ad6189cef28a90357fa2eeb3c7",
+      "source_digest": "sha256:9c95a8b17462449a34fd8c39d4c829875f90a167be499ada32c39d730e4363f8",
       "offset_um": {
         "x": 133.94,
         "y": 49.81
       },
       "bbox_um": {
-        "x0": 133.79,
-        "y0": 44.54,
-        "x1": 135.43,
-        "y1": 49.96
+        "x0": 133.61,
+        "y0": 44.36,
+        "x1": 135.61,
+        "y1": 50.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mnap2__mnap2",
@@ -577,16 +577,16 @@
       "generator": "mos_array",
       "cell_name": "mnan1",
       "source_path": "gen/mnan1.gds",
-      "source_digest": "sha256:df49ce8cd994aef864ee337fcb514229a16b769d9dccfe3e22a7eb36960ae9cf",
+      "source_digest": "sha256:e8c99ef292c4b2f32fd88133f3200f8695d51d296b5705b7a04afb6bedda1663",
       "offset_um": {
         "x": 141.58,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 141.455,
-        "y0": -0.15,
-        "x1": 143.04500000000002,
-        "y1": 2.97
+        "x0": 141.4,
+        "y0": -0.18,
+        "x1": 143.1,
+        "y1": 3.3000000000000003
       },
       "orientation": "none",
       "placed_cell_name": "mnan1__mnan1",
@@ -598,16 +598,16 @@
       "generator": "mos_array",
       "cell_name": "mnan2",
       "source_path": "gen/mnan2.gds",
-      "source_digest": "sha256:c68e37b481217a507d2600e71435d244b83284f32cde79c1c2c527c47220b9a5",
+      "source_digest": "sha256:2a76409d2218842e1a6786c95244a66462314880a1025febd3ccd0dfb36925af",
       "offset_um": {
         "x": 133.24,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 133.115,
-        "y0": -0.15,
-        "x1": 134.705,
-        "y1": 2.97
+        "x0": 133.06,
+        "y0": -0.18,
+        "x1": 134.76,
+        "y1": 3.3000000000000003
       },
       "orientation": "none",
       "placed_cell_name": "mnan2__mnan2",
@@ -619,16 +619,16 @@
       "generator": "mos_array",
       "cell_name": "mast",
       "source_path": "gen/mast.gds",
-      "source_digest": "sha256:ffb8b3423c2c16c62e5a25202c014dec90defa0c1c4cd91a8c006f9f78c986e1",
+      "source_digest": "sha256:0b5513498fbeba66a4237cab8ba41a3da7364c241991a245e97c48f9d3a3bf60",
       "offset_um": {
         "x": 150.2,
         "y": 46.31
       },
       "bbox_um": {
-        "x0": 150.04999999999998,
-        "y0": 44.54,
-        "x1": 161.19,
-        "y1": 46.46
+        "x0": 149.87,
+        "y0": 44.36,
+        "x1": 161.37,
+        "y1": 46.64
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mast__mast",
@@ -640,16 +640,16 @@
       "generator": "mos_array",
       "cell_name": "mop",
       "source_path": "gen/mop.gds",
-      "source_digest": "sha256:2188e7ac64bc29dc3163b173f7897c5f74e43528c7150d47cfd264a60328533f",
+      "source_digest": "sha256:3fc8323b84e8597b024f5107ae6deadd3930b67cef69f30dae7ec8df8f7a656a",
       "offset_um": {
         "x": 167.83,
         "y": 46.81
       },
       "bbox_um": {
-        "x0": 167.68,
-        "y0": 44.54,
-        "x1": 169.82000000000002,
-        "y1": 46.96
+        "x0": 167.5,
+        "y0": 44.36,
+        "x1": 170.0,
+        "y1": 47.14
       },
       "orientation": "mirror_y",
       "placed_cell_name": "mop__mop",
@@ -661,16 +661,16 @@
       "generator": "mos_array",
       "cell_name": "mon",
       "source_path": "gen/mon.gds",
-      "source_digest": "sha256:48d7cdd3117a9cdfcfdbc15c9927aa2b9cc4664f85670245f9d506ec5011b0b0",
+      "source_digest": "sha256:8e8c92d38c2fa068b41b54ded53fc6e11ea7d129a1723c75744e01590f593d93",
       "offset_um": {
         "x": 146.92,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": 146.795,
-        "y0": -0.15,
-        "x1": 148.385,
-        "y1": 10.97
+        "x0": 146.74,
+        "y0": -0.18,
+        "x1": 148.44,
+        "y1": 11.3
       },
       "orientation": "none",
       "placed_cell_name": "mon__mon",
@@ -682,16 +682,16 @@
       "generator": "mos_array",
       "cell_name": "massist",
       "source_path": "gen/massist.gds",
-      "source_digest": "sha256:bafecc79ebc88cb5b90e8d9ac5b998a6833bb43fbe5fee0219dbc92e697f018d",
+      "source_digest": "sha256:dbd1aa4457c6f9c4d534a32acd008277f2477c93110686a4dd0e57700c887117",
       "offset_um": {
         "x": 185.0,
         "y": 33.0
       },
       "bbox_um": {
-        "x0": 184.85,
-        "y0": 32.85,
-        "x1": 210.99,
-        "y1": 35.27
+        "x0": 184.82,
+        "y0": 32.82,
+        "x1": 211.02,
+        "y1": 35.3
       },
       "orientation": "none",
       "placed_cell_name": "massist__massist",
@@ -703,14 +703,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mpd",
       "source_path": "gen/nwt_mpd.gds",
-      "source_digest": "sha256:533f3221848c22aff74db9ef4377b8ce92f5c60c578c1c7de4bce2cf51719489",
+      "source_digest": "sha256:07c9b2baedc3b5c3b45d781948e226d59f59aaf85f27f764d4a18aaad6dceaa3",
       "offset_um": {
         "x": 0.6,
         "y": 45.04
       },
       "bbox_um": {
-        "x0": 0.39999999999999997,
-        "y0": 44.839999999999996,
+        "x0": 0.4,
+        "y0": 44.84,
         "x1": 2.64,
         "y1": 47.08
       },
@@ -724,14 +724,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mp2",
       "source_path": "gen/nwt_mp2.gds",
-      "source_digest": "sha256:9cc44df214cb02c8dd3421a2708aebc2b02d8ce4d1166901148c8bcea4c59de4",
+      "source_digest": "sha256:715bab0e5d56532c87ae41cf3cbca1ba47e7d7e0449761d3618c758d8ca5b649",
       "offset_um": {
         "x": 18.23,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 18.03,
-        "y0": 44.839999999999996,
+        "y0": 44.84,
         "x1": 20.27,
         "y1": 47.08
       },
@@ -745,14 +745,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mpt",
       "source_path": "gen/nwt_mpt.gds",
-      "source_digest": "sha256:5aa046967f4587b8251bfd5dee99bf701614ba58adfd1ef1c4ddf0046a63ae2c",
+      "source_digest": "sha256:01076a5f98805bad09edf5ff77af9b948081e61f45731d476e2bbe1020e481f2",
       "offset_um": {
         "x": 35.86,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 35.66,
-        "y0": 44.839999999999996,
+        "y0": 44.84,
         "x1": 37.9,
         "y1": 47.08
       },
@@ -766,14 +766,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mdgpt",
       "source_path": "gen/nwt_mdgpt.gds",
-      "source_digest": "sha256:71079d33cf0e6ebac56c4cef87743f38e73e9d8c00a4e339ffa7eebdeeb47c95",
+      "source_digest": "sha256:e1747e683075517424de793358b6bf3e2221f14fe3cdf5e433ddc52c64299964",
       "offset_um": {
         "x": 53.49,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 53.29,
-        "y0": 44.839999999999996,
+        "y0": 44.84,
         "x1": 55.53,
         "y1": 47.08
       },
@@ -787,15 +787,15 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mdgpi",
       "source_path": "gen/nwt_mdgpi.gds",
-      "source_digest": "sha256:ea643b44d9f54196f3b024d5a5b9fb68761b56f95c0557b4ca719ff820b96923",
+      "source_digest": "sha256:f16186578ef67abfbfeae32c3a78a67d82ff4bc4fcc14849ec1dc01b3c020b98",
       "offset_um": {
         "x": 71.12,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 70.92,
-        "y0": 44.839999999999996,
-        "x1": 73.16000000000001,
+        "y0": 44.84,
+        "x1": 73.16,
         "y1": 47.08
       },
       "orientation": "none",
@@ -808,14 +808,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mg1p",
       "source_path": "gen/nwt_mg1p.gds",
-      "source_digest": "sha256:5eb63df812765b04fff9b3963c7d0e771dc2d3914d805e23b68f5946e9ed9d68",
+      "source_digest": "sha256:0ceacdc97140d94a5c3473676e129c08af373cf8342320a2be62e1e241e8b513",
       "offset_um": {
         "x": 79.25,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 79.05,
-        "y0": 44.839999999999996,
+        "y0": 44.84,
         "x1": 81.29,
         "y1": 47.08
       },
@@ -829,14 +829,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mg2p",
       "source_path": "gen/nwt_mg2p.gds",
-      "source_digest": "sha256:0c343633e0e6fe8cf53d9a9f942655d969d0da927fa4070c5b6cac4fe0641bd0",
+      "source_digest": "sha256:1c98c6e8ec870ad9608ba3d2d3b5756e50f71614ec30aedbd4492cc46645c401",
       "offset_um": {
         "x": 88.88,
         "y": 45.04
       },
       "bbox_um": {
-        "x0": 88.67999999999999,
-        "y0": 44.839999999999996,
+        "x0": 88.68,
+        "y0": 44.84,
         "x1": 90.92,
         "y1": 47.08
       },
@@ -850,15 +850,15 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mtsw",
       "source_path": "gen/nwt_mtsw.gds",
-      "source_digest": "sha256:5aa6400015ecdff6f6afe1d2d35a17868e063aba570c2c54d7de1f286a9cb819",
+      "source_digest": "sha256:fe66b9d2992fef662c992dce690600aa6ed10a052b44dac6013aed58240646fb",
       "offset_um": {
         "x": 97.01,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 96.81,
-        "y0": 44.839999999999996,
-        "x1": 99.05000000000001,
+        "y0": 44.84,
+        "x1": 99.05,
         "y1": 47.08
       },
       "orientation": "none",
@@ -871,14 +871,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mdapi",
       "source_path": "gen/nwt_mdapi.gds",
-      "source_digest": "sha256:3f9a93d54483cc403066e3151ed64f2198f414424ed5b8a4a6c1bf8c1d8c1bcd",
+      "source_digest": "sha256:c78367a6f84883d636c6def7ad8b7fe7123ce022a94eb0f89080c83bab1ededc",
       "offset_um": {
         "x": 105.64,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 105.44,
-        "y0": 44.839999999999996,
+        "y0": 44.84,
         "x1": 107.68,
         "y1": 47.08
       },
@@ -892,14 +892,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mdbpt",
       "source_path": "gen/nwt_mdbpt.gds",
-      "source_digest": "sha256:be5bbdee970262f8ba38ab24afa5e001878115a38a908e8b2b5af1bef2e7b1de",
+      "source_digest": "sha256:31cb60f9f78e92d794d8fa46b9bbcb613af901de280282cff4c02e2f66e1f277",
       "offset_um": {
         "x": 114.27,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 114.07,
-        "y0": 44.839999999999996,
+        "y0": 44.84,
         "x1": 116.31,
         "y1": 47.08
       },
@@ -913,14 +913,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mnap2",
       "source_path": "gen/nwt_mnap2.gds",
-      "source_digest": "sha256:43a6d36c0675dc8bf09cdfd5e8bc8b5dc240598333c9e545ca074786b8011bfb",
+      "source_digest": "sha256:17af1976bd4d0df1b8748f5e58d6853d5aaa44fd5cbd53df1be0dcc81469aca8",
       "offset_um": {
         "x": 131.9,
         "y": 45.04
       },
       "bbox_um": {
-        "x0": 131.70000000000002,
-        "y0": 44.839999999999996,
+        "x0": 131.7,
+        "y0": 44.84,
         "x1": 133.94,
         "y1": 47.08
       },
@@ -934,14 +934,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mnap1",
       "source_path": "gen/nwt_mnap1.gds",
-      "source_digest": "sha256:9799b7d949b6f29019654f414b1d0eeb6c7c2c7810aeb21a237a7cb218fa0840",
+      "source_digest": "sha256:875dd9bfd3575ee1145b788f0b51dbb75700cc3783f8ee7d06395a92342bc60c",
       "offset_um": {
         "x": 140.03,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 139.83,
-        "y0": 44.839999999999996,
+        "y0": 44.84,
         "x1": 142.07,
         "y1": 47.08
       },
@@ -955,14 +955,14 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mast",
       "source_path": "gen/nwt_mast.gds",
-      "source_digest": "sha256:96f94be7c64209834dec6daae1165c84c1963c381f410b0aa8d5cd16954035ba",
+      "source_digest": "sha256:7419eccc7ae87b7762b70f98c70609c9f1870c370f23975d32dd4e6d25acd0ca",
       "offset_um": {
         "x": 148.16,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 147.96,
-        "y0": 44.839999999999996,
+        "y0": 44.84,
         "x1": 150.2,
         "y1": 47.08
       },
@@ -976,15 +976,15 @@
       "generator": "guard_ring",
       "cell_name": "nwt_mop",
       "source_path": "gen/nwt_mop.gds",
-      "source_digest": "sha256:391769090b96f03e9608db0221712513097fc09dd500e9dc09b08329ef4b04b2",
+      "source_digest": "sha256:c6982d1664369f2c39166a88b7b45e22074d4fad018eb9f236e3c394700b0ad2",
       "offset_um": {
         "x": 165.79,
         "y": 45.04
       },
       "bbox_um": {
         "x0": 165.59,
-        "y0": 44.839999999999996,
-        "x1": 167.82999999999998,
+        "y0": 44.84,
+        "x1": 167.83,
         "y1": 47.08
       },
       "orientation": "none",
@@ -1144,7 +1144,7 @@
       "generator": "cap_array",
       "cell_name": "cdg",
       "source_path": "gen/cdg.gds",
-      "source_digest": "sha256:69fba285c6e193316fbba35f029c07ac89d57423e9af817eef125e459992a007",
+      "source_digest": "sha256:a0445c9c22fb3259fc191bb6db129b3544bbbc17de7aa1587c193960e51ecd1e",
       "offset_um": {
         "x": 187.82,
         "y": -2.0
@@ -1153,7 +1153,7 @@
         "x0": 187.82,
         "y0": -2.0,
         "x1": 199.82,
-        "y1": 10.92
+        "y1": 11.42
       },
       "orientation": "none",
       "placed_cell_name": "cdg__cdg",
@@ -1165,7 +1165,7 @@
       "generator": "cap_array",
       "cell_name": "ctim0",
       "source_path": "gen/ctim0.gds",
-      "source_digest": "sha256:071bb3a20ec380c9371cf74eda7e9d8f678feb192ea1a5eadccbedeb043f9943",
+      "source_digest": "sha256:8e8d892d8dc672b45900f3f090434588d7e2de0912d00f5fac22f53f1982eabc",
       "offset_um": {
         "x": 202.82,
         "y": -2.0
@@ -1174,7 +1174,7 @@
         "x0": 202.82,
         "y0": -2.0,
         "x1": 231.82,
-        "y1": 27.92
+        "y1": 28.42
       },
       "orientation": "none",
       "placed_cell_name": "ctim0__ctim0",
@@ -1186,7 +1186,7 @@
       "generator": "cap_array",
       "cell_name": "ctim1",
       "source_path": "gen/ctim1.gds",
-      "source_digest": "sha256:620201b3b34d36cadf45d0fcaac7258fe25d10fef6c453c818dc3ed107d4f227",
+      "source_digest": "sha256:3d114b79e35d9fe7a6b888d246770e54f424c780d5e84bf287a20430aa1c2665",
       "offset_um": {
         "x": 234.82,
         "y": -2.0
@@ -1195,7 +1195,7 @@
         "x0": 234.82,
         "y0": -2.0,
         "x1": 263.82,
-        "y1": 27.92
+        "y1": 28.42
       },
       "orientation": "none",
       "placed_cell_name": "ctim1__ctim1",
@@ -1207,7 +1207,7 @@
       "generator": "cap_array",
       "cell_name": "ctim2",
       "source_path": "gen/ctim2.gds",
-      "source_digest": "sha256:f7c8539b5fe0fb207909cf052f3993e7269379a99a5e6b7c59b0bcb4cf55bb1c",
+      "source_digest": "sha256:484a505d2716c7adf0a429a465db8b02d5e84d702d1119dc208949584ef59f73",
       "offset_um": {
         "x": 266.82,
         "y": -2.0
@@ -1216,7 +1216,7 @@
         "x0": 266.82,
         "y0": -2.0,
         "x1": 295.82,
-        "y1": 27.92
+        "y1": 28.42
       },
       "orientation": "none",
       "placed_cell_name": "ctim2__ctim2",
@@ -1228,7 +1228,7 @@
       "generator": "cap_array",
       "cell_name": "ctim3",
       "source_path": "gen/ctim3.gds",
-      "source_digest": "sha256:8c50ca56ed9fe72b826fd0d2855fe4f0fbf82d2206bf539c56487c02b544e080",
+      "source_digest": "sha256:41829c0d26bb5c0fee4537285f9ac9d49ad9bbc4b499d3c0c58a42acf4669051",
       "offset_um": {
         "x": 298.82,
         "y": -2.0
@@ -1237,7 +1237,7 @@
         "x0": 298.82,
         "y0": -2.0,
         "x1": 327.82,
-        "y1": 27.92
+        "y1": 28.42
       },
       "orientation": "none",
       "placed_cell_name": "ctim3__ctim3",
@@ -1258,7 +1258,7 @@
         "x0": -10.0,
         "y0": 12.915,
         "x1": -8.5,
-        "y1": 13.084999999999999
+        "y1": 13.085
       },
       "orientation": "none",
       "placed_cell_name": "stub_ibias__promo_stub",
@@ -1729,7 +1729,7 @@
         }
       ],
       "routed": true,
-      "route_length_um": 267.63000000000005,
+      "route_length_um": 267.13000000000005,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -1796,7 +1796,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 145.45000000000002,
+          "route_length_um": 144.95000000000002,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -2163,7 +2163,7 @@
         }
       ],
       "routed": true,
-      "route_length_um": 776.2600000000002,
+      "route_length_um": 774.2600000000002,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -2213,7 +2213,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 126.06000000000003,
+          "route_length_um": 125.56000000000003,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -2230,7 +2230,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 158.06000000000003,
+          "route_length_um": 157.56000000000003,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -2247,7 +2247,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 190.06000000000003,
+          "route_length_um": 189.56000000000003,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -2264,7 +2264,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 222.06000000000003,
+          "route_length_um": 221.56000000000003,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -3394,7 +3394,7 @@
         }
       ],
       "routed": true,
-      "route_length_um": 3283.3300000000004,
+      "route_length_um": 3284.5800000000004,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -3733,7 +3733,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 202.32,
+          "route_length_um": 202.57,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -3750,7 +3750,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 225.82,
+          "route_length_um": 226.07,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -3767,7 +3767,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 257.82,
+          "route_length_um": 258.07,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -3784,7 +3784,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 289.82,
+          "route_length_um": 290.07,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -3801,7 +3801,7 @@
             }
           ],
           "routed": true,
-          "route_length_um": 321.82,
+          "route_length_um": 322.07,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -3942,17 +3942,24 @@
     "block 'mop' is placed 0.00um from block 'nwt_mop' (strategy: explicit), closer than nwt_mop's own declared drc_hints.min_spacing_um of 0.40um"
   ],
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
-    "klayout_version": "0.30.13",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130A",
       "source": "search root: ~/.ciel",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
       "ambiguous_sources": [
         "search root: ~/.volare"
-      ]
+      ],
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:02Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": null,
     "input": null

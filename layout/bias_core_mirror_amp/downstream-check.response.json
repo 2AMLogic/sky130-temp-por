@@ -6,13 +6,13 @@
   "pdk": {
     "name": "sky130A",
     "variant": "sky130A",
-    "version": "open_pdks c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
   },
   "dbu_um": 0.001,
   "bbox_um": {
     "x0": -44.0,
     "y0": -31.085,
-    "x1": 87.84,
+    "x1": 88.02,
     "y1": 65.17
   },
   "ports": [],
@@ -22,6 +22,8 @@
       "source": "cell",
       "generator": null,
       "cell_name": "bias_core_mirror_amp",
+      "source_path": "bias_core_mirror_amp.gds",
+      "source_digest": "sha256:4eb418173c76184ee10a6863b0ba6cd1edd98c8727ccf7cec0fbe2d13c65620d",
       "offset_um": {
         "x": 0.0,
         "y": 0.0
@@ -29,16 +31,20 @@
       "bbox_um": {
         "x0": -6.5,
         "y0": -6.0,
-        "x1": 87.84,
+        "x1": 88.02,
         "y1": 65.17
       },
-      "orientation": "none"
+      "orientation": "none",
+      "placed_cell_name": "sub__bias_core_mirror_amp",
+      "abuts": []
     },
     {
       "id": "dummy_vdd",
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
+      "source_path": "promo_stub.gds",
+      "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -44.0,
         "y": 65.0
@@ -49,13 +55,17 @@
         "x1": -42.5,
         "y1": 65.17
       },
-      "orientation": "none"
+      "orientation": "none",
+      "placed_cell_name": "dummy_vdd__promo_stub",
+      "abuts": []
     },
     {
       "id": "dummy_vss",
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
+      "source_path": "promo_stub.gds",
+      "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -44.0,
         "y": -6.0
@@ -66,13 +76,17 @@
         "x1": -42.5,
         "y1": -5.83
       },
-      "orientation": "none"
+      "orientation": "none",
+      "placed_cell_name": "dummy_vss__promo_stub",
+      "abuts": []
     },
     {
-      "id": "dummy_pg",
+      "id": "dummy_PG",
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
+      "source_path": "promo_stub.gds",
+      "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -44.0,
         "y": 14.0
@@ -83,13 +97,17 @@
         "x1": -42.5,
         "y1": 14.17
       },
-      "orientation": "none"
+      "orientation": "none",
+      "placed_cell_name": "dummy_PG__promo_stub",
+      "abuts": []
     },
     {
-      "id": "dummy_pb",
+      "id": "dummy_PB",
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
+      "source_path": "promo_stub.gds",
+      "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -44.0,
         "y": 18.0
@@ -100,13 +118,17 @@
         "x1": -42.5,
         "y1": 18.17
       },
-      "orientation": "none"
+      "orientation": "none",
+      "placed_cell_name": "dummy_PB__promo_stub",
+      "abuts": []
     },
     {
-      "id": "dummy_n2",
+      "id": "dummy_N2",
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
+      "source_path": "promo_stub.gds",
+      "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -44.0,
         "y": 12.0
@@ -117,13 +139,17 @@
         "x1": -42.5,
         "y1": 12.17
       },
-      "orientation": "none"
+      "orientation": "none",
+      "placed_cell_name": "dummy_N2__promo_stub",
+      "abuts": []
     },
     {
-      "id": "dummy_na",
+      "id": "dummy_NA",
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
+      "source_path": "promo_stub.gds",
+      "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -6.415,
         "y": -31.085
@@ -134,7 +160,9 @@
         "x1": -4.915,
         "y1": -30.915
       },
-      "orientation": "none"
+      "orientation": "none",
+      "placed_cell_name": "dummy_NA__promo_stub",
+      "abuts": []
     }
   ],
   "nets": [
@@ -153,6 +181,7 @@
       "routed": true,
       "route_length_um": 40.0,
       "status": "routed",
+      "landed_on_block": true,
       "legs": [
         {
           "pins": [
@@ -168,7 +197,8 @@
           "routed": true,
           "route_length_um": 40.0,
           "reason": null,
-          "channel_track": 0
+          "channel_track": 0,
+          "landed_on_block": true
         }
       ]
     },
@@ -187,6 +217,7 @@
       "routed": true,
       "route_length_um": 40.0,
       "status": "routed",
+      "landed_on_block": true,
       "legs": [
         {
           "pins": [
@@ -202,143 +233,152 @@
           "routed": true,
           "route_length_um": 40.0,
           "reason": null,
-          "channel_track": 0
+          "channel_track": 0,
+          "landed_on_block": true
         }
       ]
     },
     {
-      "net": "pg",
+      "net": "PG",
       "pins": [
         {
           "block": "sub",
-          "port": "pg"
+          "port": "PG"
         },
         {
-          "block": "dummy_pg",
+          "block": "dummy_PG",
           "port": "PAD"
         }
       ],
       "routed": true,
       "route_length_um": 40.0,
       "status": "routed",
+      "landed_on_block": true,
       "legs": [
         {
           "pins": [
             {
               "block": "sub",
-              "port": "pg"
+              "port": "PG"
             },
             {
-              "block": "dummy_pg",
+              "block": "dummy_PG",
               "port": "PAD"
             }
           ],
           "routed": true,
           "route_length_um": 40.0,
           "reason": null,
-          "channel_track": 0
+          "channel_track": 0,
+          "landed_on_block": true
         }
       ]
     },
     {
-      "net": "pb",
+      "net": "PB",
       "pins": [
         {
           "block": "sub",
-          "port": "pb"
+          "port": "PB"
         },
         {
-          "block": "dummy_pb",
+          "block": "dummy_PB",
           "port": "PAD"
         }
       ],
       "routed": true,
       "route_length_um": 40.0,
       "status": "routed",
+      "landed_on_block": true,
       "legs": [
         {
           "pins": [
             {
               "block": "sub",
-              "port": "pb"
+              "port": "PB"
             },
             {
-              "block": "dummy_pb",
+              "block": "dummy_PB",
               "port": "PAD"
             }
           ],
           "routed": true,
           "route_length_um": 40.0,
           "reason": null,
-          "channel_track": 0
+          "channel_track": 0,
+          "landed_on_block": true
         }
       ]
     },
     {
-      "net": "n2",
+      "net": "N2",
       "pins": [
         {
           "block": "sub",
-          "port": "n2"
+          "port": "N2"
         },
         {
-          "block": "dummy_n2",
+          "block": "dummy_N2",
           "port": "PAD"
         }
       ],
       "routed": true,
       "route_length_um": 40.0,
       "status": "routed",
+      "landed_on_block": true,
       "legs": [
         {
           "pins": [
             {
               "block": "sub",
-              "port": "n2"
+              "port": "N2"
             },
             {
-              "block": "dummy_n2",
+              "block": "dummy_N2",
               "port": "PAD"
             }
           ],
           "routed": true,
           "route_length_um": 40.0,
           "reason": null,
-          "channel_track": 0
+          "channel_track": 0,
+          "landed_on_block": true
         }
       ]
     },
     {
-      "net": "na",
+      "net": "NA",
       "pins": [
         {
           "block": "sub",
-          "port": "na"
+          "port": "NA"
         },
         {
-          "block": "dummy_na",
+          "block": "dummy_NA",
           "port": "PAD"
         }
       ],
       "routed": true,
       "route_length_um": 40.0,
       "status": "routed",
+      "landed_on_block": true,
       "legs": [
         {
           "pins": [
             {
               "block": "sub",
-              "port": "na"
+              "port": "NA"
             },
             {
-              "block": "dummy_na",
+              "block": "dummy_NA",
               "port": "PAD"
             }
           ],
           "routed": true,
           "route_length_um": 40.0,
           "reason": null,
-          "channel_track": 0
+          "channel_track": 0,
+          "landed_on_block": true
         }
       ]
     }
@@ -350,5 +390,28 @@
     "matched_groups": [],
     "notes": []
   },
-  "warnings": []
+  "warnings": [],
+  "provenance": {
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "ambiguous_sources": [
+        "search root: ~/.volare"
+      ],
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:02Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": null,
+    "input": null
+  }
 }
