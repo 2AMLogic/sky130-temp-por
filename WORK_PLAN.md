@@ -3,11 +3,12 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-22T20:40:13Z (snapshot; compare against live labels)_
+_Generated: 2026-12-23T07:37:54Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
+- **#691**: feat(sim): re-qualify brownout record on frozen decks, point by point *(held: champion merge-risk hold)*
 - **#763**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
 
 ## Very Important
@@ -53,6 +54,7 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
+- **#691**: feat(sim): re-qualify brownout record on frozen decks, point by point *(held: champion merge-risk hold)*
 - **#763**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
 
 ## Proposed
@@ -64,13 +66,12 @@ Issues carrying `loom:curated`.
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
 - **#618**: Rule on the por-iq quoting condition and the temp-iq definition, then measure por-iq in that state (reopens DR-006 TBD-4/TBD-5) *(curated)* *(held)*
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(curated)* *(held)*
-- **#679**: Re-qualify whole-block IQ and solver sensitivity under open_pdks f6eeac7 *(curated)* *(held)*
 - **#680**: Re-qualify brownout campaign under open_pdks f6eeac7 *(curated)*
 
 ## Proposed (Architect / Hermit)
 
 - **#137**: Run the two-key ratification ceremony on DR-004 and DR-005 *(architect)* *(held)*
-- **#733**: Consolidate IQ campaign and sensitivity refusal-artifact staging *(hermit)* *(held)*
+- **#733**: Consolidate IQ campaign and sensitivity refusal-artifact staging *(hermit)*
 
 ## Epics
 
@@ -80,15 +81,15 @@ Issues carrying `loom:curated`.
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 2 |
 | Very important | 2 |
 | Important | 3 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 15 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 7 |
+| Approved PRs awaiting merge | 2 |
+| Curated | 6 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

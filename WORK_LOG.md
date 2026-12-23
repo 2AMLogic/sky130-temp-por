@@ -10,6 +10,10 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-23
+
+- **Issue #679** (closed): Re-qualify whole-block IQ and solver sensitivity under open_pdks f6eeac7
+
 ### 2026-12-22
 
 - **PR #764**: chore(loom): resync installed Loom to v0.20.165
@@ -525,24 +529,4 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **Issue #245** (closed): Consolidate duplicated fleet-request scaffolding (batch block, MODEL_LIB) in campaign build_request into sim_common
 - **PR #244**: feat: assemble temp_por_top GDS from the leaf streams and cite it for T1 item 2
 - **Issue #240** (closed): T1 item 2 (layout): assemble the temp_por_top GDS from the committed leaf cells and cite it as block-level layout evidence
-
-### 2026-10-23
-
-- **PR #236**: refactor: netlist sim testbenches via klt netlist, remove raw xschem path
-- **Issue #235** (closed): Remove raw-xschem netlist_with_xschem from sim harness: use netlist_with_klt everywhere
-- **PR #237**: refactor(sim): share record-assembly helpers between brownout and glitch drivers
-- **Issue #228** (closed): Consolidate duplicated record-assembly block in brownout/glitch campaign drivers into sim_common
-
-- **PR #231**: sim(glitch-top): fleet subset run record with stored-evidence manifest
-- **PR #233**: fix(sim): glitch record skips evidence store for empty classes
-- **Issue #230** (closed): glitch-top record fails on a single-class subset run: empty stage refused for the all-NOT_COVERED class
-- **PR #227**: refactor: hoist DUT .end-strip and ng_nomodcheck control into sim_common
-- **Issue #225** (closed): Dedupe campaign-runner netlist boilerplate (.end strip, ng_nomodcheck banner) into sim_common
-- **PR #226**: feat(sim): store campaign driver evidence in the artifact store
-- **Issue #218** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
-- **PR #224**: feat(signoff): attest design sources and cite the item-1 envelope
-- **Issue #220** (closed): T1 item 1: run the design-source attestation through klt netlist (#193) and commit the passing envelope
-- **PR #222**: feat(sim): add --backend batch to corner-run for fleet-routed PVT grids
-- **Issue #219** (closed): corner-run.py: add a klt sim --backend batch path so the six local-grid experiments can be re-run on the fleet
-- **PR #221**: feat(sim): route new corner-run evidence through the fleet artifact store
 
