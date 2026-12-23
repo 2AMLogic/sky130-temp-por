@@ -1,0 +1,206 @@
+{
+  "slug": "dr003-rows-temp-core-startup-en-delayed-check",
+  "title": "DR-003 operating-temperature and supply rows: temp_core cold-start branch selection and settling, with EN released after the supply is up (the DR-002 ordering), at the range endpoints, declared to klt with limits and spec_row",
+  "claim": "Issue #615, DR-011 -- the two rows DR-003 ratified (spec/target-spec.md: operating temperature -40...+125 C; supply 2.97-3.63 V), checked for the sensor core at the range endpoints with EN released after the supply is up (the DR-002 ordering) by the reading DR-011 records: at each endpoint temp_core, co-instantiated with bias_core on the shared IBIAS node, starts from a physical 0 V cold start and settles on its intended branch. The bench, deck and measurement windows are those of sim/temp-core-startup-en-delayed/ (record 20261219-223710-33b50139, 43/45 PASS on the current design), unchanged; the differences are that the matrix is the 20 DR-003 endpoint conditions (-40 and 125 C x 2.97 and 3.63 V over the five process corners) rather than the full 45-point grid, and that every measurement declares a spec_row, so the klt sim request carries each window as `limits` with the row id as `spec_row`, klt itself grades it, and the fleet envelope is preserved in the tree as citable evidence for signoff items 5 and 8. The limits are the existing harness windows -- DR-011 invents no limit. What it establishes about the block: whether the sensor starts on its intended physical branch at each endpoint under this ordering. A FAIL is cited as a FAIL (DR-011: never a reason to withhold the citation); its disposition per point, against the declared solver control sim/dr003-rows-temp-core-startup-en-delayed-control/, is in the characterization report. What it does not establish: the EN-tied-high ordering (sim/dr003-rows-temp-core-startup-check/), por_comparator or the assembled temp_por_top at the endpoints, any accuracy figure, and any ramp-rate behaviour -- those stay with their own experiments (characterization report, section 3).",
+  "provenance": "schematic",
+  "provenance_source": "../temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
+  "schematic": "../temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
+  "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+  "corners": {
+    "process": [
+      "tt",
+      "ss",
+      "ff",
+      "sf",
+      "fs"
+    ],
+    "temperature_c": [
+      -40,
+      125
+    ],
+    "supply_v": [
+      2.97,
+      3.63
+    ]
+  },
+  "deck": {
+    "options": [
+      "wnflag=1",
+      "method=gear",
+      "trtol=50"
+    ],
+    "params": {
+      "tramp": "100u",
+      "ten_start": "300u",
+      "ten_end": "350u",
+      "tstop": "10m"
+    },
+    "supply_param": "vsup",
+    "analyses": [
+      "tran 10u 10m uic",
+      "let nlast = length(v(ptat))-1"
+    ]
+  },
+  "measurements": [
+    {
+      "name": "ptat_row_operating_temperature",
+      "expr": "v(ptat)[nlast]",
+      "unit": "V",
+      "min": 0.3,
+      "max": 2.6,
+      "note": "`operating-temperature` row. Settled PTAT at t=tstop. Window 0.3..2.6 V is sim/temp-core-startup-en-delayed/'s own `ptat` bound, unchanged: DR-011 invents no limit. Branch selection: the settled PTAT must land in the band around design/temp_core.md's own untrimmed spot check; the degenerate near-0 V branch and the railed landings outside it both fail. Source derivation: Same window as sim/temp-core-startup/'s own ptat measurement (see that manifest for the full derivation) -- settled PTAT at t=tstop, open circuit, generous harness-liveness band around design/temp_core.md's own untrimmed DC spot-check table, NOT a spec claim.",
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "ptat_row_supply",
+      "expr": "v(ptat)[nlast]",
+      "unit": "V",
+      "min": 0.3,
+      "max": 2.6,
+      "note": "`supply` row. Settled PTAT at t=tstop. Window 0.3..2.6 V is sim/temp-core-startup-en-delayed/'s own `ptat` bound, unchanged: DR-011 invents no limit. Branch selection: the settled PTAT must land in the band around design/temp_core.md's own untrimmed spot check; the degenerate near-0 V branch and the railed landings outside it both fail. Source derivation: Same window as sim/temp-core-startup/'s own ptat measurement (see that manifest for the full derivation) -- settled PTAT at t=tstop, open circuit, generous harness-liveness band around design/temp_core.md's own untrimmed DC spot-check table, NOT a spec claim.",
+      "spec_row": "supply"
+    },
+    {
+      "name": "ptat_settled_row_operating_temperature",
+      "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "note": "`operating-temperature` row. PTAT movement over the last 100 output steps, V. Window 0..0.001 V is sim/temp-core-startup-en-delayed/'s own `ptat_settled` bound, unchanged: DR-011 invents no limit. Settling: without it a run still moving at t=tstop could report an in-band PTAT it had not settled to. Source derivation: Settling guard, same convention as sim/temp-core-startup/ and sim/bias-core-startup/: PTAT must move less than 1 mV over the last 100 output steps (1 ms of the 10 ms window), well past both the 100 us supply ramp and the 350 us EN release at every corner.",
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "ptat_settled_row_supply",
+      "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "note": "`supply` row. PTAT movement over the last 100 output steps, V. Window 0..0.001 V is sim/temp-core-startup-en-delayed/'s own `ptat_settled` bound, unchanged: DR-011 invents no limit. Settling: without it a run still moving at t=tstop could report an in-band PTAT it had not settled to. Source derivation: Settling guard, same convention as sim/temp-core-startup/ and sim/bias-core-startup/: PTAT must move less than 1 mV over the last 100 output steps (1 ms of the 10 ms window), well past both the 100 us supply ramp and the 350 us EN release at every corner.",
+      "spec_row": "supply"
+    },
+    {
+      "name": "ctat_row_operating_temperature",
+      "expr": "v(ctat)[nlast]",
+      "unit": "V",
+      "min": 0.2,
+      "max": 1.1,
+      "note": "`operating-temperature` row. Settled CTAT at t=tstop. Window 0.2..1.1 V is sim/temp-core-startup-en-delayed/'s own `ctat` bound, unchanged: DR-011 invents no limit. Branch selection, on the CTAT output: the settled CTAT must land in the band around the same spot check. Source derivation: Same window as sim/temp-core-startup/'s own ctat measurement.",
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "ctat_row_supply",
+      "expr": "v(ctat)[nlast]",
+      "unit": "V",
+      "min": 0.2,
+      "max": 1.1,
+      "note": "`supply` row. Settled CTAT at t=tstop. Window 0.2..1.1 V is sim/temp-core-startup-en-delayed/'s own `ctat` bound, unchanged: DR-011 invents no limit. Branch selection, on the CTAT output: the settled CTAT must land in the band around the same spot check. Source derivation: Same window as sim/temp-core-startup/'s own ctat measurement.",
+      "spec_row": "supply"
+    },
+    {
+      "name": "ctat_settled_row_operating_temperature",
+      "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "note": "`operating-temperature` row. CTAT movement over the last 100 output steps, V. Window 0..0.001 V is sim/temp-core-startup-en-delayed/'s own `ctat_settled` bound, unchanged: DR-011 invents no limit. Settling, on the CTAT output. Source derivation: Settling guard for CTAT, same convention as ptat_settled.",
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "ctat_settled_row_supply",
+      "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "note": "`supply` row. CTAT movement over the last 100 output steps, V. Window 0..0.001 V is sim/temp-core-startup-en-delayed/'s own `ctat_settled` bound, unchanged: DR-011 invents no limit. Settling, on the CTAT output. Source derivation: Settling guard for CTAT, same convention as ptat_settled.",
+      "spec_row": "supply"
+    },
+    {
+      "name": "na_row_operating_temperature",
+      "expr": "v(xdut.na)[nlast]",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "note": "`operating-temperature` row. V(XDUT.NA) at t=tstop. Window -1..4.7 V is sim/temp-core-startup-en-delayed/'s own `na` bound, unchanged: DR-011 invents no limit. Physicality (sim/README.md branch-selection rule 4): an internal DeltaVBE loop node outside the rails plus about a volt marks a false convergence to a non-physical branch, which must fail loudly instead of reading as a plausible number. Source derivation: Physicality guard (sim/README.md Branch selection rule 4), same as sim/temp-core-startup/'s own na measurement: XDUT.NA is one of the two error-amplifier/DeltaVBE loop nodes internal to temp_core. Bound is the rails plus about a volt of margin (VSS - 1 V .. VDD + 1 V, using the matrix's own 3.63 V supply ceiling as the fixed upper number) -- a false convergence to a degenerate/non-physical branch fails this loudly instead of reading as a plausible number.",
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "na_row_supply",
+      "expr": "v(xdut.na)[nlast]",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "note": "`supply` row. V(XDUT.NA) at t=tstop. Window -1..4.7 V is sim/temp-core-startup-en-delayed/'s own `na` bound, unchanged: DR-011 invents no limit. Physicality (sim/README.md branch-selection rule 4): an internal DeltaVBE loop node outside the rails plus about a volt marks a false convergence to a non-physical branch, which must fail loudly instead of reading as a plausible number. Source derivation: Physicality guard (sim/README.md Branch selection rule 4), same as sim/temp-core-startup/'s own na measurement: XDUT.NA is one of the two error-amplifier/DeltaVBE loop nodes internal to temp_core. Bound is the rails plus about a volt of margin (VSS - 1 V .. VDD + 1 V, using the matrix's own 3.63 V supply ceiling as the fixed upper number) -- a false convergence to a degenerate/non-physical branch fails this loudly instead of reading as a plausible number.",
+      "spec_row": "supply"
+    },
+    {
+      "name": "nb_row_operating_temperature",
+      "expr": "v(xdut.nb)[nlast]",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "note": "`operating-temperature` row. V(XDUT.NB) at t=tstop. Window -1..4.7 V is sim/temp-core-startup-en-delayed/'s own `nb` bound, unchanged: DR-011 invents no limit. Physicality (rule 4), on the loop's other DeltaVBE node. Source derivation: Same rail-bound physicality guard as na, on the loop's other DeltaVBE node.",
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "nb_row_supply",
+      "expr": "v(xdut.nb)[nlast]",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "note": "`supply` row. V(XDUT.NB) at t=tstop. Window -1..4.7 V is sim/temp-core-startup-en-delayed/'s own `nb` bound, unchanged: DR-011 invents no limit. Physicality (rule 4), on the loop's other DeltaVBE node. Source derivation: Same rail-bound physicality guard as na, on the loop's other DeltaVBE node.",
+      "spec_row": "supply"
+    },
+    {
+      "name": "isup_row_operating_temperature",
+      "expr": "-i(v1)[nlast]",
+      "unit": "A",
+      "min": 1e-08,
+      "max": 5e-05,
+      "note": "`operating-temperature` row. -I(V1) at t=tstop. Window 1e-08..5e-05 A is sim/temp-core-startup-en-delayed/'s own `isup` bound, unchanged: DR-011 invents no limit. Physicality (rule 4): the lower bound rejects the degenerate zero-current state and the sign rejects a false convergence that reports the circuit sourcing current into its only supply. Source derivation: Total quiescent supply current at t=tstop (bias_core + temp_core together, both drawing from V1; EN's own source V2 carries no rail current). Same bound and same rationale as sim/temp-core-startup/'s own isup measurement -- the sign (via the leading '-') rejects the non-physical negative-supply-current artifact this experiment's cold-start method exists to avoid.",
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "isup_row_supply",
+      "expr": "-i(v1)[nlast]",
+      "unit": "A",
+      "min": 1e-08,
+      "max": 5e-05,
+      "note": "`supply` row. -I(V1) at t=tstop. Window 1e-08..5e-05 A is sim/temp-core-startup-en-delayed/'s own `isup` bound, unchanged: DR-011 invents no limit. Physicality (rule 4): the lower bound rejects the degenerate zero-current state and the sign rejects a false convergence that reports the circuit sourcing current into its only supply. Source derivation: Total quiescent supply current at t=tstop (bias_core + temp_core together, both drawing from V1; EN's own source V2 carries no rail current). Same bound and same rationale as sim/temp-core-startup/'s own isup measurement -- the sign (via the leading '-') rejects the non-physical negative-supply-current artifact this experiment's cold-start method exists to avoid.",
+      "spec_row": "supply"
+    },
+    {
+      "name": "bias_ok_row_operating_temperature",
+      "expr": "v(bias_ok)[nlast]",
+      "unit": "V",
+      "min": 2.0,
+      "max": 3.7,
+      "note": "`operating-temperature` row. V(BIAS_OK) at t=tstop. Window 2..3.7 V is sim/temp-core-startup-en-delayed/'s own `bias_ok` bound, unchanged: DR-011 invents no limit. Startup assertion of the shared bias: XBIAS's own settle flag must read rail-high, or temp_core's result is not evidence about temp_core. Source derivation: bias_core's own settle flag, read from the XBIAS instance this testbench needs to drive IBIAS -- same rationale as sim/temp-core-startup/'s own bias_ok measurement.",
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "bias_ok_row_supply",
+      "expr": "v(bias_ok)[nlast]",
+      "unit": "V",
+      "min": 2.0,
+      "max": 3.7,
+      "note": "`supply` row. V(BIAS_OK) at t=tstop. Window 2..3.7 V is sim/temp-core-startup-en-delayed/'s own `bias_ok` bound, unchanged: DR-011 invents no limit. Startup assertion of the shared bias: XBIAS's own settle flag must read rail-high, or temp_core's result is not evidence about temp_core. Source derivation: bias_core's own settle flag, read from the XBIAS instance this testbench needs to drive IBIAS -- same rationale as sim/temp-core-startup/'s own bias_ok measurement.",
+      "spec_row": "supply"
+    }
+  ],
+  "spread_checks": [
+    {
+      "measurement": "ptat_row_operating_temperature",
+      "min_spread": 0.02,
+      "note": "Corner-blindness guard, sim/temp-core-startup/'s own ptat spread check on the row-declared name: if every corner returns the same settled PTAT, the .lib/.temp injection is not taking effect. PTAT is PTAT-by-construction, so its spread across a -40..125 C matrix is well above this floor."
+    }
+  ],
+  "notes": [
+    "The testbench is sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch, referenced rather than copied so there is one schematic and one hash behind both experiments; `provenance_source` and the record's testbench link name it. Deck options (`wnflag=1`, `method=gear`, `trtol=50`, reltol at ngspice's default), parameters, the `vsup` parameter axis and the `tran 10u 10m uic` analysis are byte-identical to sim/temp-core-startup-en-delayed/experiment.json.",
+    "Each of the eight sim/temp-core-startup-en-delayed/ measurements is declared twice, once per row, named `<measurement>_row_<row id>` with the row id's hyphen spelled as an underscore (klt measurement names match [A-Za-z_][A-Za-z0-9_]*). klt's `spec_row` is single-valued and `klt signoff` credits a row only from a passing tagged measurement that carries a limit, so one declaration per (check, row) is the smallest request that lets both rows rest on the same branch-selection, settling and physicality checks (DR-011). sim/bin/test_corner_run_batch.py pins the two declarations of each check to the source manifest's expression, unit and bounds.",
+    "The matrix is the 20 DR-003 endpoint conditions, not the full 45-point grid: five process corners x {-40, 125} C x {2.97, 3.63} V. DR-009 reads a range row at its endpoints (DR-011 keeps that reading for the sensor); the interior points (27 C, 3.30 V) stay with the source experiment's own records and are not required here.",
+    "A spec-row campaign is one klt request per record: there is no `quick_subset`, and the runner refuses a selection that would need more than one request (a --quick list, a multi-sweep deck). A single point may still be run locally as `--backend local` with a --subset-reason; its one-corner envelope is not the row's evidence.",
+    "The run's klt netlist, request and report are preserved under netlist-snapshots/<record-id>/batch/ (the report as klt-report.json) and cited from manifests/sky130-temp-por.json (item 5) and manifests/inventories/item-8.json; the raw corner logs go to the artifact store like every other run's. The preserved netlist.spice is byte-exact, so it hashes to the envelope's provenance.input.content_hash.",
+    "A FAIL is evidence and is cited as recorded: klt grades each window and the envelope's `status` follows the corners; DR-011 forbids withholding the citation for a FAIL or re-running this deck until a point passes. `isup`, `na` and `nb` are the physicality guards (sim/README.md branch-selection rule 4): a FAIL that violates one of them is non-physical, and its disposition is the declared solver control run sim/dr003-rows-temp-core-startup-en-delayed-control/ (DR-011), compared point by point with this record.",
+    "Ramp rate, the default reltol and the fixed-duration PWL ramp carry exactly the caveats of sim/temp-core-startup-en-delayed/experiment.json's own notes (sim/README.md rules 5 and 6): this is branch selection at one representative ramp under the deck that is tractable in wall time, with the guards, not the tolerance, as the defense. It is not dv/dt immunity and not supply-ramp coverage (the `supply-ramp` row)."
+  ]
+}
