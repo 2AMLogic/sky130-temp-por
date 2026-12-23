@@ -38,6 +38,15 @@ relaxed; nothing here edits existing records.
 > ports -- but the parasitic deltas below were not measured against it. PEX
 > was **not** re-run for #643.
 
+> **Grid on the `hvi`-marked top (#454, 2026-12-23).** The stream
+> `../temp_por_top.gds` is now `sha256:ca234a2c...` (#467): every 5 V MOS
+> extracts as `g5v0d10v5`, and `model_mismatch` is `count_only`, the timer
+> capacitor's card count alone. The re-run is in
+> **`records/20261223-132003-c70cdfd1/`**: no `ss` leg aborts, por-Iq 45 of
+> 45 rows, ramp 72 of 90. On the extracted leg RESETn does not release at 9
+> corners and is taken back at 5. The ramp reports read `status: error`, and
+> item 7 stays `unmet`.
+
 ## What is here
 
 | file | what |
@@ -46,7 +55,7 @@ relaxed; nothing here edits existing records.
 | `klt-pex.report.json` | the `klt pex` report -- **status `error`**: both schematic legs `pass`, both extracted legs `error` (`ngspice_fatal`, `analysis_started: false`), 3/3 delta rows `error` |
 | `pextb/` | the two `klt sim` testbench requests + netlists (the spec suite, below) |
 | `release_stability.py` | classifies every leg of a `klt pex` or `klt sim` ramp report as `sustained_release`, `reasserted`, `no_release`, `incomplete`, `released_unsettled` or `inconsistent` from the ramp request's rows (#748); `--selftest` runs synthetic reports, `--check` byte-compares a committed table |
-| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds; `records/20261221-193604-4565da46/` is the release-stability companion rows' own check (#748: archived cold control, nominal pilot, synthetic traces) |
+| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds; `records/20261221-193604-4565da46/` is the release-stability companion rows' own check (#748: archived cold control, nominal pilot, synthetic traces); `records/20261223-132003-c70cdfd1/` is the grid on the `hvi`-marked top with the companion rows (#454: por-Iq 45 of 45, ramp 72 of 90, no `ss` abort) |
 
 ### Correcting a record
 
