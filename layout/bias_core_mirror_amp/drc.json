@@ -23,6 +23,7 @@
       "64/20",
       "65/20",
       "65/44",
+      "66/13",
       "66/20",
       "66/44",
       "67/20",
@@ -44,6 +45,7 @@
       "78/44",
       "79/20",
       "80/20",
+      "81/2",
       "81/125",
       "82/64",
       "86/20",
@@ -68,6 +70,7 @@
       "68/20",
       "68/44",
       "69/20",
+      "75/20",
       "93/44",
       "94/20",
       "95/20"
@@ -83,6 +86,8 @@
       "diff.ongrid.1",
       "diff.space.1",
       "diff.width.1",
+      "hvi.angle.1",
+      "hvi.ongrid.1",
       "li1.angle.1",
       "li1.enclosing.licon1.1",
       "li1.ongrid.1",
@@ -121,6 +126,7 @@
       "nsdm.space.1",
       "nsdm.width.1",
       "nwell.angle.1",
+      "nwell.enclosed.hvi.1",
       "nwell.ongrid.1",
       "nwell.space.1",
       "nwell.width.1",
@@ -135,6 +141,7 @@
       "psdm.space.1",
       "psdm.width.1",
       "tap.angle.1",
+      "tap.enclosed.nwell.1",
       "tap.enclosing.licon.1",
       "tap.ongrid.1",
       "tap.space.1",
@@ -156,8 +163,6 @@
       "capm2.width.1",
       "dnwell.angle.1",
       "dnwell.ongrid.1",
-      "hvi.angle.1",
-      "hvi.ongrid.1",
       "hvntm.angle.1",
       "hvntm.ongrid.1",
       "hvtp.angle.1",
@@ -200,7 +205,6 @@
       "ncm.ongrid.1",
       "nsm.angle.1",
       "nsm.ongrid.1",
-      "nwell.enclosed.hvi.1",
       "pad.angle.1",
       "pad.ongrid.1",
       "pwbm.angle.1",
@@ -234,7 +238,12 @@
       "vpp.angle.1",
       "vpp.ongrid.1"
     ],
-    "voltage_domain_warnings": [],
+    "voltage_domain_warnings": [
+      {
+        "marker": "75/20",
+        "description": "hvi (75/20) marks sky130's 5V-gate/10.5V-drain thick-oxide voltage domain (see sky130.lvs's ngate_high_voltage/pgate_high_voltage). This curated deck models it for MOS device recognition/model binding (issue #1369: sky130_fd_pr__nfet_g5v0d10v5/pfet_g5v0d10v5 under --pdk) and for one DRC rule (nwell.enclosed.hvi.1, nwell.9, issue #3031); no other DRC rule here reads hvi, so every rule still applies its general-case threshold to geometry drawn inside hvi (e.g. diff.width.1 checks difftap.1's 0.15 um where the real DRM's medium-voltage column, difftap.14, requires 0.29 um -- not transcribed in this deck yet)."
+      }
+    ],
     "unchecked_rules": [],
     "marker_blind_layers_in_stream": [],
     "deck_scope": [
@@ -282,6 +291,7 @@
       "capm.6",
       "capm.7",
       "capm.8",
+      "ct.1",
       "ct.3",
       "ct.3_a",
       "ct.3_b",
@@ -315,7 +325,6 @@
       "depmos.8",
       "depmos.9a",
       "depmos.9b",
-      "difftap.10",
       "difftap.11",
       "difftap.1_a",
       "difftap.1_b",
@@ -611,6 +620,21 @@
       "vpp.8",
       "vpp.9"
     ],
+    "unmodeled_notes": [
+      {
+        "topic": "implant_enclosure_overlap",
+        "rules": [
+          "n/psdm.10a",
+          "n/psdm.10b",
+          "n/psdm.5a",
+          "n/psdm.5b",
+          "n/psdm.6",
+          "n/psdm.7",
+          "n/psdm.8"
+        ],
+        "description": "The curated sky130 deck does not check nsdm/psdm implant enclosure of diffusion and tap, overlap of the implants with them, or implant area. A clean verdict says nothing about whether diffusion or tap has implant over it."
+      }
+    ],
     "schema_version": 1,
     "known": true,
     "checked": [
@@ -619,6 +643,8 @@
       "diff.ongrid.1",
       "diff.space.1",
       "diff.width.1",
+      "hvi.angle.1",
+      "hvi.ongrid.1",
       "li1.angle.1",
       "li1.enclosing.licon1.1",
       "li1.ongrid.1",
@@ -657,6 +683,7 @@
       "nsdm.space.1",
       "nsdm.width.1",
       "nwell.angle.1",
+      "nwell.enclosed.hvi.1",
       "nwell.ongrid.1",
       "nwell.space.1",
       "nwell.width.1",
@@ -671,6 +698,7 @@
       "psdm.space.1",
       "psdm.width.1",
       "tap.angle.1",
+      "tap.enclosed.nwell.1",
       "tap.enclosing.licon.1",
       "tap.ongrid.1",
       "tap.space.1",
@@ -724,14 +752,6 @@
       },
       {
         "id": "dnwell.ongrid.1",
-        "reason": "no_applicable_geometry"
-      },
-      {
-        "id": "hvi.angle.1",
-        "reason": "no_applicable_geometry"
-      },
-      {
-        "id": "hvi.ongrid.1",
         "reason": "no_applicable_geometry"
       },
       {
@@ -903,10 +923,6 @@
         "reason": "no_applicable_geometry"
       },
       {
-        "id": "nwell.enclosed.hvi.1",
-        "reason": "no_applicable_geometry"
-      },
-      {
         "id": "pad.angle.1",
         "reason": "no_applicable_geometry"
       },
@@ -1040,18 +1056,18 @@
     "nothing_checked_reasons": []
   },
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
     "klayout_version": "0.30.14",
     "pdk": null,
     "deck": {
       "name": "sky130",
-      "content_hash": "sha256:36027b82e3b16075e72b8e21775cde47ba7d08b7636efa4b73e9c34732a28efd",
-      "released": true
+      "content_hash": "sha256:cd1b585b69182eb6f9c540b988208779842f9431589af6598e9f3cb8391e4135",
+      "released": false
     },
     "input": {
-      "content_hash": "sha256:25a338b03f56bd61cc7c1111c9f7ae8ff9d574cb40b810e6ae01e11688555e0e",
+      "content_hash": "sha256:4184bee0e548928b7f718e77c8b54171b378c7672bd4d727eb0a6fd166ec60c2",
       "role": "layout"
     },
     "klayout_version_mismatch": true

@@ -12,7 +12,7 @@
   "bbox_um": {
     "x0": -340.2,
     "y0": -60.2,
-    "x1": 7998.47,
+    "x1": 8002.01,
     "y1": 759.79
   },
   "ports": [
@@ -94,7 +94,7 @@
       "generator": null,
       "cell_name": "bias_core",
       "source_path": "../bias_core/bias_core.gds",
-      "source_digest": "sha256:8f617ae59bbf101ceb3a7c90eef8d801889ee6e49fc3ff70fa966532b8e6dd9c",
+      "source_digest": "sha256:b75f8b2f374ab7a5e499a07a8ff2974e7a334360d8dd0fb90b7d58f58ee31038",
       "offset_um": {
         "x": 0.0,
         "y": 0.0
@@ -155,7 +155,7 @@
       "generator": null,
       "cell_name": "por_comparator",
       "source_path": "../por_comparator/por_comparator.gds",
-      "source_digest": "sha256:aab10a11bc5b5c036863582039385725b376036ea69d9841bcc37e4d686adb4e",
+      "source_digest": "sha256:ca21cd9ef20ee70812688ecd044288d52fd7726457c4c8d0c486a79a4aa5ea81",
       "offset_um": {
         "x": 0.0,
         "y": 300.0
@@ -163,7 +163,7 @@
       "bbox_um": {
         "x0": -10.0,
         "y0": 271.915,
-        "x1": 7998.47,
+        "x1": 8002.01,
         "y1": 337.5
       },
       "orientation": "none",
@@ -176,7 +176,7 @@
       "generator": null,
       "cell_name": "por_output_chain",
       "source_path": "../por_output_chain/por_output_chain.gds",
-      "source_digest": "sha256:34dc20ce08c9f011de045a866145357b222bdd77f1f5143b10b590bb15a55978",
+      "source_digest": "sha256:8fdbc2d7d67f086418b93671404fba7c62ab945dff192ea1debaee81f49fc556",
       "offset_um": {
         "x": 0.0,
         "y": 520.0
@@ -197,7 +197,7 @@
       "generator": null,
       "cell_name": "temp_core",
       "source_path": "../temp_core/temp_core.gds",
-      "source_digest": "sha256:546522e5d8941125ebe4a644903205ce8f579091ced00ff04a35747b58ed79ce",
+      "source_digest": "sha256:0e4ad83b512f2640deeaf9dc2a24a60a9edf12739ade4d509421ab63214dc833",
       "offset_um": {
         "x": 0.0,
         "y": 700.0

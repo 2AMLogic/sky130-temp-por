@@ -10,10 +10,10 @@
   },
   "dbu_um": 0.001,
   "bbox_um": {
-    "x0": -0.125,
-    "y0": -0.15,
-    "x1": 1.465,
-    "y1": 2.97
+    "x0": -0.18,
+    "y0": -0.18,
+    "x1": 1.52,
+    "y1": 3.3000000000000003
   },
   "subcell_naming_scheme": "core-suffix-v1",
   "device_count": 1,
@@ -64,8 +64,8 @@
     "matched_group_id": "mos_array:1x1:common_centroid",
     "snapped_to_grid": false,
     "notes": [],
-    "voltage_flavor": null,
-    "voltage_flavor_mark_present": false,
+    "voltage_flavor": "hvi",
+    "voltage_flavor_mark_present": true,
     "sd_implant_present": true
   },
   "warnings": [],

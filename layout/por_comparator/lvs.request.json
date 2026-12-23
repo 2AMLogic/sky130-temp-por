@@ -1,6 +1,6 @@
 {
   "layout": {
-    "netlist": "por_comparator.spice",
+    "file": "por_comparator.gds",
     "deck": "sky130"
   },
   "reference": {
@@ -9,6 +9,7 @@
     "deck": "sky130"
   },
   "options": {
+    "compare_mos_flavour": true,
     "compare_parameters": {
       "res_xhigh_po": [
         "L",

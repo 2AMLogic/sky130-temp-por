@@ -298,12 +298,10 @@ through the substrate.
 
 ## Known gaps
 
-1. **No `hvi` thick-oxide marker** at the pinned build. All 33 MOS are the
-   5 V devices' `W`/`L` drawn without the marker, and neither `klt drc` nor
-   `klt lvs` can see it. This is the same disclosure as every other MOS cell
-   here
-   ([#1912](https://github.com/2AMLogic/klayout-tools/issues/1912)).
-   **This cell is not 5 V sign-off.**
+1. **5 V marker drawn, not full 5 V sign-off.** All 33 MOS carry the `hvi`
+   marker since #467 (see "Re-render with the `hvi` marker" below). The curated
+   deck still models only part of sky130's rules (`drc.json`
+   `unmodeled_rules`).
 2. **Matching is by construction only, and only partly.** `XQ1` is a
    separate single-unit ring about 5.5 um east of the 8-unit
    `bias_core_pnp8_leg` array. It is not common-centroid with the 8, which
@@ -369,3 +367,27 @@ clearance hint. The sky130 DRC reports zero violations.
   `res_xhigh_po` instance coordinates moved (+1.77 um in x).
 - **`klt lvs`: `match`** -- 48/48 devices, 24/24 nets, 0 errors, the same
   `counts` as before.
+
+## Re-render with the `hvi` marker (issue #467)
+
+Same klt build as #643, with `voltage_flavor: "hvi"` on the 33 `mos_array`
+blocks and the 16 n-well tap rings.
+
+**The PMOS row is wider.** The marker makes each device's n-well larger, so the
+gaps between neighbouring wells fell from 1.40 to 1.22 um, below the 1.27 um
+rule (13 x `nwell.space.1`). Each PMOS column now sits a further 0.06 um east of
+the one before it: `MINVP` stays, `MPC3` moves 0.90 um. The tap ring, junction
+blocks and waypoints of a column move with it, and nothing else does. The
+smallest n-well gap in the drawn stream is 1.28 um. 0.06 um was chosen against
+the channel routing: at 0.08 um the met1 of `MI2`'s `NB` riser would come to
+0.135 um from `MENPT`'s `PTAT` junction, and met1 needs 0.14 um. The extra 2 um around the `NT` wells of
+`XMI1`/`XMI2` is kept, and PMOS x positions quoted above are the earlier ones.
+
+- **`klt drc`: clean, 0 violations over 101 rules**, `nwell.enclosed.hvi.1`
+  among them.
+- **`klt lvs`: `match` with `compare_mos_flavour: true`**, 48/48 devices, 24/24
+  nets, 7 warnings: the 5 above and 2 naming the unused generic `nfet`/`pfet`
+  classes. Changing `XMI1` to `pfet_01v8` in a scratch reference gives
+  `mismatch` (47/48).
+- `check-promotion.py` passes for all six ports, which did not move. The cell's
+  bbox is unchanged.

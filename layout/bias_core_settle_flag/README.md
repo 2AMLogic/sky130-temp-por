@@ -240,67 +240,32 @@ drc`-clean. Evidence: `downstream-check.request.json`/`.response.json`/
 python3 layout/bin/check-promotion.py layout/bias_core_settle_flag/cell.json
 ```
 
-## The one thing this layout does not yet say
+## 5 V `hvi` marker (issue #467)
 
-**At the pin that rendered this stream (`klt 0.7.1.dev1610+g758c6e224053`,
-the `layout/pdk.json` pin of the 2026-10-27 regeneration),** `klt gen`
-**could not draw sky130's `hvi` (75/20) thick-oxide marker**, so every
-device in this cell is the design's 5V `g5v0d10v5` `W`/`L` drawn in the 1.8V
-domain's geometry. `klayout_tools.gen_layer_params`'
-`_PDK_VOLTAGE_FLAVOR_LAYERS` then had an empty `sky130` entry, so
-`voltage_flavor: "hvi"` resolved to no layer and reported
-`voltage_flavor_mark_present: false` rather than drawing anything — even
-though the curated sky130 *extraction* deck already declared
-`MOSFlavour(marker=(75, 20), flavour="hvi")` and `pdk_models` already bound
-that flavour to the real `sky130_fd_pr__nfet_g5v0d10v5` /
-`sky130_fd_pr__pfet_g5v0d10v5` subcircuits.
+All 11 devices are drawn with sky130's `hvi` (75/20) thick-oxide marker:
+`cell.json` sets `voltage_flavor: "hvi"` on every `mos_array` and on the six n-well `guard_ring` tap islands, so the
+marker encloses the whole n-well and not only the device array. Rendered at
+the `layout/pdk.json` pin, klt `0.10.1.dev489+gae519b7923a1`:
 
-**The chain cannot see this, which is why it is called out here rather than
-left to the evidence.** `klt drc`'s sky130 deck reads no `hvi` rule at all
-(its own note records that every rule applies its general-case threshold to
-`hvi`-marked geometry), and `klt lvs`'s `subckt-call` conversion deliberately
-maps both flavour subcircuit names onto the same base `nfet`/`pfet` class —
-so the `match` above is exactly as clean as it would be if the marker were
-there. Filed generically per this repo's friction protocol as
-[`2AMLogic/klayout-tools#1912`](https://github.com/2AMLogic/klayout-tools/issues/1912).
+- **`klt drc`: clean, 0 violations over 69 rules**, `nwell.enclosed.hvi.1`,
+  `hvi.angle.1` and `hvi.ongrid.1` among them.
+- **`klt lvs`: `match` with `compare_mos_flavour: true`**, same device and net
+  counts as before. The compare now tells a `g5v0d10v5` device from an `01v8`
+  one. Its three warnings name device classes (`nfet`, `pfet`, `pnp`) that
+  neither side uses once the flavours are split.
+- Ports, pins and route legs are unchanged. The block's bbox grows to x=80.17 um
+  because the marker extends past the last device.
 
-**Update (issue #420, 2026-11-17) — the drawing half of this gap has closed
-upstream; the disclosure above remains true of this stream.**
-[#1912](https://github.com/2AMLogic/klayout-tools/issues/1912) closed as
-COMPLETED, and at the klt `0.9.2` release (`046ba74652fc`, which the repo's
-`layout/pdk.json` pin moved to; PR #419, merged) `klt gen mos_array` accepts
-sky130
-`voltage_flavor: "nvt"` and draws that flavour's marker pair — `hvi` (75/20)
-+ `lvtn` (125/44) — with the HV marker rules checked rather than skipped
-(measured on PR #419's `por_output_chain` re-render, head `81837fe3`). This
-cell's committed stream still predates that pin and still carries no `hvi`
-marker, so the sign-off statement below stands. Drawing the marker on this
-cell's guard-ringed 5V devices was blocked upstream: the marker
-covers only the device array, so a flavour-marked device with a well tap
-ring trips the deck's `nwell.enclosed.hvi.1` rule —
-[klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025),
-measured at `0.9.2` and on `main` (`0.9.3.dev239`) per PR #419's
-README. The issue closed 2026-11-18 (fix
-[klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185),
-merged past the `v0.9.2` tag, in no klt release yet); until the pin bump
-([#467](https://github.com/2AMLogic/sky130-temp-por/issues/467)) the marker
-still cannot be drawn here.
+What this does not say: the deck is a curated subset of sky130's rules (each
+`drc.json` lists its `unmodeled_rules`), so a clean run is not a full 5 V
+sign-off.
 
-What that means for this increment: the **topology** of this device group is
-verified against the schematic, and the floorplan is not expected to change
-when the marker can be drawn here (the blocker,
-[klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025),
-closed 2026-11-18 — its fix,
-[klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185),
-is past the `v0.9.2` tag and in no klt release yet, so this still gates on
-the [#467](https://github.com/2AMLogic/sky130-temp-por/issues/467) pin
-bump; see the update above) — the redraw is a marker-layer overlay over the
-same unit devices, plus (a question #1912 raises but does not assume)
-whether the 5V
-flavour's own minimum `L`/`W` should widen the drawn device. Its **device
-flavour** is not verified, and this cell must not be treated as 5V-domain
-sign-off until it is redrawn with the marker and re-run against a deck that
-checks the `hvi` thresholds.
+Earlier renders carried no marker, first because `klt gen` could not draw it
+([klayout-tools#1912](https://github.com/2AMLogic/klayout-tools/issues/1912)),
+then because it covered only the device array and tripped
+`nwell.enclosed.hvi.1` beside a well tap ring
+([klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025)).
+Both are fixed in the pinned build.
 
 ## Re-render after the #455 OK-detector change (issue #473)
 
@@ -320,5 +285,5 @@ tall), the `vdd` rail is at
 `y=43.0`, and the cell is now about 86.5 x 49.2 um. `PB` keeps its `y=11.5` lane and stub so
 its pad stays where `bias_core` already lands it. The `bias_ok` stub moved to `y=30.0`:
 at `y=19.5`, `layout/bin/check-promotion.py` reported `bias_ok` unrouted.
-`check-promotion.py` now passes for all six promoted pins. The same hvi-marker disclosure as
-above still applies (no marker drawn; #6025).
+`check-promotion.py` now passes for all six promoted pins. This render carried no `hvi`
+marker; the marked re-render is described in "5 V `hvi` marker" above.

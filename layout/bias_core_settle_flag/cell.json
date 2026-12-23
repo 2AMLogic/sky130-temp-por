@@ -16,11 +16,9 @@
     "array: no two of these ten devices share a W/L, and none of them are",
     "meant to match each other.",
     "",
-    "KNOWN GAP, disclosed here because a clean LVS match below cannot see",
-    "it: `klt gen` cannot draw sky130's hvi (75/20) thick-oxide marker, so",
-    "these are the 5V devices' W/L drawn in the 1.8V domain's geometry. See",
-    "README.md's 'The one thing this layout does not yet say' section and",
-    "2AMLogic/klayout-tools#1912.",
+    "Every device and every n-well tap ring here carries voltage_flavor hvi",
+    "(#467), so the 5V marker (75/20) is drawn, klt drc checks its rules and",
+    "klt lvs compares the device flavour (lvs.options.compare_mos_flavour).",
     "",
     "FLOORPLAN (placement.strategy 'explicit'): the standard two-row CMOS",
     "shape -- NMOS row along y=0 (orientation 'none', gates facing north),",
@@ -75,6 +73,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -90,6 +89,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -105,6 +105,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -120,6 +121,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -135,6 +137,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -150,6 +153,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -165,6 +169,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -180,6 +185,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -195,6 +201,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -210,6 +217,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -225,6 +233,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -238,7 +247,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -251,7 +261,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -264,7 +275,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -277,7 +289,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -290,7 +303,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -303,7 +317,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -1723,6 +1738,9 @@
   ],
   "lvs": {
     "reference": "layout/bias_core_settle_flag/reference.spice",
-    "subckt": "bias_core_settle_flag"
+    "subckt": "bias_core_settle_flag",
+    "options": {
+      "compare_mos_flavour": true
+    }
   }
 }
