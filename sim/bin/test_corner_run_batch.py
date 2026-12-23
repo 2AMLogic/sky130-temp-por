@@ -654,6 +654,7 @@ ALL_EXPERIMENTS = [
     "bias-core-smoke", "bias-core-startup", "temp-core-startup",
     "temp-core-startup-en-delayed", "native-device-characterization",
     "por-output-chain-deglitch", "dr003-rows-startup-check",
+    "dr003-rows-por-chain-check",
 ]
 
 
@@ -1214,6 +1215,22 @@ ENDPOINT_IDS = {
     for t in (-40, 125) for v in (2.97, 3.63)
 }
 
+# the POR signal-path row check (issue #614, DR-011): the same 20 endpoint
+# combinations through bias_core -> por_comparator -> por_output_chain
+CHAIN_EXPERIMENT = REPO / "sim" / "dr003-rows-por-chain-check"
+CHAIN_PROCESSES = ["tt", "ss", "ff", "sf", "fs"]
+CHAIN_CHECKS = (
+    "vref", "vref_settled", "bias_ok", "isup",
+    "por_raw_below_rail", "por_raw_settled", "por_raw_held_after_reference", "por_raw_released_hold",
+    "rstn_released", "rstn_settled", "rstn_asserted_through_ramp", "rstn_release_time",
+    "rstn_released_hold",
+    "maximum_tim", "minimum_tim", "maximum_ndg", "minimum_ndg",
+    "maximum_trip", "minimum_trip", "maximum_rstb", "minimum_rstb",
+)
+CHAIN_OBSERVATIONS = (
+    "por_raw_first_release_vdd", "vref_at_por_raw_first_release", "resetn_below_floor_peak",
+)
+
 
 def request_checks(request: dict) -> list[tuple]:
     """`[(expr, unit, min, max, spec_row)]` for a request's measurements, in request order;
@@ -1346,9 +1363,13 @@ class RowCampaignRun(unittest.TestCase):
                     lim = m.get("limits") or {}
                     lo = lim.get("min") if lim else manifest_ms[m["name"]].min
                     hi = lim.get("max") if lim else manifest_ms[m["name"]].max
-                    mid = (lo + hi) / 2
-                    # mid-window, moving with the corner so the spread checks have a spread
-                    value = mid * (1 + 0.01 * c.temp_c / 100 + 0.001 * c.supply_v)
+                    if lo is None and hi is None:
+                        # an unlimited observation: klt reports a value and grades nothing
+                        value = 0.0
+                    else:
+                        mid = (lo + hi) / 2
+                        # mid-window, moving with the corner so the spread checks have a spread
+                        value = mid * (1 + 0.01 * c.temp_c / 100 + 0.001 * c.supply_v)
                     ms.append({"name": m["name"], "value": value, "unit": m.get("unit", ""),
                                "status": "pass", "margin": None})
                 row = {"corner_id": c.id, "process": c.process, "temperature_c": c.temp_c, "status": "pass",
@@ -1444,6 +1465,12 @@ class RowCampaignRun(unittest.TestCase):
         self.assertIn("**Spec rows declared**", md)
         self.assertIn("`operating-temperature` <- `vref_row_operating_temperature`", md)
         self.assertIn("**Overall: PASS**", md)
+        # the conventional three-temperature x three-supply grid is still "the full PVT matrix"
+        self.assertIn(
+            "  - Full PVT matrix declared in `experiment.json` "
+            "(−40/27/125 °C × ±10 % supply × process corners)",
+            md,
+        )
         # and it still re-renders from its own .json twin, as sim/bin/test_record_footer.py does
         self.assertEqual(cr.render_record(doc), md)
 
@@ -1488,6 +1515,199 @@ class RowCampaignRun(unittest.TestCase):
         self.assertIn('"spec_row": "supply"', text)
         self.assertEqual(self.submitted, [])
         self.assertFalse((self.exp_dir / "netlist-snapshots").exists())
+
+    def test_an_endpoint_only_full_matrix_is_rendered_as_what_it_is(self):
+        """A manifest whose own full matrix is the 20 DR-003 endpoint combinations is not a
+        subset, and is not the three-temperature x three-supply grid either: the record must
+        describe the axes it ran, never the conventional ones it did not."""
+        self.load_manifest(CHAIN_EXPERIMENT)
+        self.assertEqual(self.run_main(), 0)
+        rec = ROW_CAMPAIGN_REC_ID
+        md = (self.exp_dir / "records" / f"{rec}.md").read_text()
+        self.assertIn("  - Temperature: -40 °C, 125 °C", md)
+        self.assertIn("  - Supply: 2.97 V, 3.63 V", md)
+        self.assertIn("  - 20 corner point(s) executed", md)
+        self.assertNotIn("Subset of the full PVT matrix", md)
+        self.assertNotIn("Full PVT matrix declared in `experiment.json`", md)
+        self.assertNotIn("−40/27/125 °C", md)
+        self.assertIn("Full matrix declared in `experiment.json` (the axes above)", md)
+        self.assertIn("-40, 125 °C x 2.97, 3.63 V x process corners", md)
+        doc = json.loads((self.exp_dir / "records" / f"{rec}.json").read_text())
+        self.assertFalse(doc["matrix"]["is_subset"])
+        self.assertEqual(doc["matrix"]["points"], [[p, t, v] for p in CHAIN_PROCESSES
+                                                   for t in (-40.0, 125.0) for v in (2.97, 3.63)])
+        self.assertEqual({r: len(n) for r, n in doc["spec_rows"].items()},
+                         {row: len(CHAIN_CHECKS) for row in DR003_ROWS})
+        report = json.loads((self.exp_dir / "netlist-snapshots" / rec / "batch" / "klt-report.json").read_text())
+        self.assertEqual((report["status"], len(report["corners"])), ("pass", 20))
+        # the three observations reach klt without a limit and come back in the record
+        sent = {m["name"]: m for m in self.submitted[0]["measurements"]}
+        for name in CHAIN_OBSERVATIONS:
+            self.assertEqual(set(sent[cr.MEAS_PREFIX + name]), {"name", "expr", "unit"}, name)
+            self.assertIn(f"{name}=0", md)
+        self.assertEqual(cr.render_record(doc), md)
+
+
+class PorChainRowRequests(unittest.TestCase):
+    """The DR-011 row check (issue #614): the shared-IBIAS POR signal path on the DR-009
+    cold-start ramp, at exactly the 20 endpoint combinations, every check tagged per row."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exp = cr.load_experiment(CHAIN_EXPERIMENT)
+        cls.matrix = full_matrix(cls.exp)
+        cls.req = cr.build_batch_request(cls.exp, make_pdk(), cls.matrix, 300)
+        cls.by = {m["name"].removeprefix(cr.MEAS_PREFIX): m for m in cls.req["measurements"]}
+        cls.helpers = dict(cr.split_analyses(cls.exp)[1])
+        cls.startup = {m.name: m for m in cr.load_experiment(REPO / "sim" / "bias-core-startup").measurements}
+        cls.deglitch = {m.name: m for m in cr.load_experiment(REPO / "sim" / "por-output-chain-deglitch").measurements}
+
+    def bounds(self, name):
+        return self.by[name]["limits"]["min"], self.by[name]["limits"]["max"]
+
+    def test_the_matrix_is_exactly_the_twenty_endpoint_combinations(self):
+        self.assertEqual(len(self.matrix), 20)
+        self.assertEqual({c.id for c in self.matrix}, ENDPOINT_IDS)
+        self.assertEqual(self.req["corners"], {
+            "process": CHAIN_PROCESSES, "params": {"vsup": [2.97, 3.63]},
+            "temperature_c": [-40.0, 125.0],
+        })
+        # `uic` is the cold start: no operating point is solved; the circuit integrates
+        # forward from the all-zero state the PWL's first point imposes
+        self.assertEqual(self.req["analysis"], {"kind": "tran", "args": "10u 10m uic"})
+        self.assertEqual(self.req["backend"], "batch")
+
+    def test_the_supply_is_the_dr009_cold_start_ramp_and_the_deck_is_dr009_s(self):
+        text = self.exp.schematic.read_text()
+        pwl = "name=V1 value=\"PWL(0 0 'tramp' 'vsup' 'tstop' 'vsup')\" savecurrent=true"
+        self.assertIn(pwl, text)
+        deck = cr.build_batch_netlist(self.exp, ["V1 VDD 0 PWL(0 0 'tramp' 'vsup' 'tstop' 'vsup')"], self.matrix)
+        # the placeholder is the middle of the sorted rails, which for two rails is the upper one
+        for line in (".param vsup=3.63", ".param tramp=100u", ".param tstop=10m",
+                     ".option wnflag=1", ".option reltol=1e-4"):
+            self.assertIn(line, deck)
+        # the early-assert bench's behavioural sweep and solver options are not inherited
+        for inherited in ("method=gear", "trtol", "VSETN", "{rate}", "reltol=1e-3"):
+            self.assertNotIn(inherited, deck)
+
+    def test_the_testbench_is_the_shared_ibias_wiring_with_the_unmodified_bias_core(self):
+        text = self.exp.schematic.read_text()
+        early = (REPO / "sim" / "por-bias-ok-early-assert" / "testbench"
+                 / "tb_bias_ok_early_assert.sch").read_text()
+        cells = {ln for ln in text.splitlines() if ln.startswith(("C {design/", "C {devices/lab_pin"))}
+        # every cell instance and every cell pin line is byte-identical to the early-assert
+        # bench's; the only wiring lines of its own are the PWL source's two pins
+        self.assertEqual(cells - set(early.splitlines()), {
+            "C {devices/lab_pin.sym} 200 -230 0 0 {name=v1p lab=VDD}",
+            "C {devices/lab_pin.sym} 200 -170 0 0 {name=v1m lab=0}",
+        })
+        self.assertEqual(len(cells), 21)
+        for sym in ("design/bias_core.sym", "design/por_comparator.sym", "design/por_output_chain.sym"):
+            self.assertIn(sym, text)
+        for inst in ("name=XBIAS", "name=XDUT", "name=XCHAIN"):
+            self.assertIn(inst, text)
+        # one IBIAS pin per cell: the bias node is shared by all three
+        self.assertEqual(text.count("lab=IBIAS"), 3)
+        for lab, n in (("VDD", 4), ("POR_RAW", 2), ("RESETn", 1), ("VREF", 2), ("BIAS_OK", 2)):
+            self.assertEqual(text.count(f"lab={lab}"), n, lab)
+        # no forced offset and no behavioural sweep, and no option or save block of
+        # its own: the early-assert bench carries its solver options in a code_shown
+        # block, this one takes them from the manifest's deck block
+        inst = [ln for ln in text.splitlines() if ln.startswith("C {")]
+        self.assertEqual(sum("code_shown.sym" in ln for ln in inst), 0)
+        self.assertEqual(sum("vsource.sym" in ln for ln in inst), 1)
+        for absent in ("VOFF", "bsource", "VSET", "lab=VSETN"):
+            self.assertNotIn(absent, text)
+
+    def test_each_row_rests_on_every_check_with_numeric_bounds_and_a_unit(self):
+        tagged = [m for m in self.req["measurements"] if "spec_row" in m]
+        manifest = {m.name: m for m in self.exp.measurements}
+        for row in DR003_ROWS:
+            under = row.replace("-", "_")
+            mine = [m for m in tagged if m["spec_row"] == row]
+            self.assertEqual([m["name"] for m in mine], [cr.MEAS_PREFIX + f"{c}_row_{under}" for c in CHAIN_CHECKS])
+            for m in mine:
+                self.assertEqual(set(m), {"name", "expr", "unit", "limits", "spec_row"}, m["name"])
+                lo, hi = m["limits"]["min"], m["limits"]["max"]
+                self.assertIsInstance(lo, float, m["name"])
+                self.assertIsInstance(hi, float, m["name"])
+                self.assertLess(lo, hi, m["name"])
+                self.assertTrue(m["unit"], m["name"])
+                src = manifest[m["name"].removeprefix(cr.MEAS_PREFIX)]
+                self.assertEqual((m["expr"], m["unit"], lo, hi),
+                                 (cr.request_expr(src.expr, self.helpers), src.unit, src.min, src.max))
+            # the comparator and the output chain each carry their own checks under the row
+            names = {m["name"].removeprefix(cr.MEAS_PREFIX).rsplit("_row_", 1)[0] for m in mine}
+            self.assertTrue({"por_raw_below_rail", "por_raw_settled", "por_raw_held_after_reference",
+                             "por_raw_released_hold"} <= names, row)
+            self.assertTrue({"rstn_released", "rstn_settled", "rstn_asserted_through_ramp",
+                             "rstn_release_time", "rstn_released_hold"} <= names, row)
+        self.assertEqual(cr.spec_row_map(self.exp),
+                         {row: [f"{c}_row_{row.replace('-', '_')}" for c in CHAIN_CHECKS] for row in DR003_ROWS})
+
+    def test_the_observations_carry_no_row_and_no_bound(self):
+        untagged = [m for m in self.req["measurements"] if "spec_row" not in m]
+        self.assertEqual([m["name"] for m in untagged], [cr.MEAS_PREFIX + n for n in CHAIN_OBSERVATIONS])
+        for m in untagged:
+            self.assertEqual(set(m), {"name", "expr", "unit"}, m["name"])
+        rows = cr.spec_row_map(self.exp)
+        self.assertFalse({cr.MEAS_PREFIX + n for n in CHAIN_OBSERVATIONS} & {n for v in rows.values() for n in v})
+
+    def test_carried_over_windows_are_unchanged(self):
+        for row in DR003_ROWS:
+            r = row.replace("-", "_")
+            for check, window in (("vref", (1.0, 1.4)), ("vref_settled", (0.0, 1e-3)), ("bias_ok", (2.0, 3.7))):
+                self.assertEqual(self.bounds(f"{check}_row_{r}"), window)
+                self.assertEqual(window, (self.startup[check].min, self.startup[check].max))
+            self.assertEqual(self.by[f"isup_row_{r}"]["limits"]["min"], self.startup["isup"].min)
+            self.assertEqual(self.bounds(f"rstn_released_row_{r}"),
+                             (self.deglitch["rstn_released"].min, self.deglitch["rstn_released"].max))
+            self.assertEqual(self.by[f"rstn_release_time_row_{r}"]["limits"]["max"], self.deglitch["t_release"].max)
+            for node in ("tim", "ndg", "trip", "rstb"):
+                for fn, suffix in (("maximum", "max"), ("minimum", "min")):
+                    src = self.deglitch[f"{node}_{suffix}"]
+                    self.assertEqual(self.by[f"{fn}_{node}_row_{r}"]["expr"], src.expr.replace("xdut.", "xchain."))
+                    self.assertEqual(self.bounds(f"{fn}_{node}_row_{r}"), (src.min, src.max))
+
+    def test_re_derived_bounds_are_anchored_to_committed_evidence(self):
+        # isup: bias_core's floor, and a ceiling above the largest released whole-block
+        # current on record (36.504 uA, E10 iq-total), which already contains this assembly
+        self.assertEqual(self.by["isup_row_supply"]["limits"], {"min": 1e-8, "max": 1e-4})
+        self.assertGreater(1e-4, 36.504e-6)
+        # RESETn asserted from the 1.0 V state-validity floor to 2.5 V, 0.18 V under the
+        # lowest characterized static VPOR-up (2.6832 V)
+        m = self.by["rstn_asserted_through_ramp_row_supply"]
+        self.assertEqual(m["expr"], "maximum(v(resetn)*(v(vdd) gt 1.0)*(v(vdd) lt 2.5))")
+        self.assertEqual(m["limits"], {"min": -0.05, "max": 0.05})
+        self.assertLess(2.5, 2.6832)
+        # the release instant: no earlier than twice the 100 us ramp, no later than
+        # deglitch's own t_release ceiling
+        m = self.by["rstn_release_time_row_supply"]
+        self.assertEqual(m["expr"], "1e-2 - integ(v(resetn) gt 1.65)[(length(v(vref))-1)]")
+        self.assertEqual(m["limits"], {"min": 2e-4, "max": 6e-3})
+        # POR_RAW released sits on its own rail
+        m = self.by["por_raw_below_rail_row_supply"]
+        self.assertEqual(m["expr"], "v(vdd)[(length(v(vref))-1)] - v(por_raw)[(length(v(vref))-1)]")
+        self.assertEqual(m["limits"], {"min": -0.1, "max": 0.1})
+
+    def test_the_checks_are_transitions_and_end_states_not_end_states_alone(self):
+        expr = {n[: -len("_row_supply")]: self.by[n]["expr"] for n in self.by if n.endswith("_row_supply")}
+        # time domain: the release instant and the held-release windows are integrals
+        # over the whole waveform, not samples of it
+        self.assertIn("integ(v(resetn) gt 1.65)", expr["rstn_release_time"])
+        for n in ("rstn_released_hold", "por_raw_released_hold"):
+            self.assertTrue(expr[n].startswith("integ("), n)
+            self.assertIn("(time gt 6e-3)", expr[n])
+        # the comparator's release must be its own decision: POR_RAW is still asserted at
+        # some sample after the reference entered its window
+        self.assertEqual(expr["por_raw_held_after_reference"], "minimum(v(por_raw) + 10*(v(vref) lt 1.0))")
+        # and RESETn is asserted throughout the powered, pre-release part of the ramp
+        self.assertIn("(v(vdd) gt 1.0)*(v(vdd) lt 2.5)", expr["rstn_asserted_through_ramp"])
+        # the absorbed pulse is recorded by expressions that no limit grades
+        obs = {m["name"].removeprefix(cr.MEAS_PREFIX): m["expr"] for m in self.req["measurements"]
+               if "spec_row" not in m}
+        self.assertIn("(v(por_raw) lt 0.8*v(vdd))", obs["por_raw_first_release_vdd"])
+        self.assertEqual(obs["resetn_below_floor_peak"], "maximum(v(resetn)*(v(vdd) lt 1.0))")
 
 
 if __name__ == "__main__":

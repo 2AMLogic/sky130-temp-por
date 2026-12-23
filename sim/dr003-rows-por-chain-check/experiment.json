@@ -1,0 +1,457 @@
+{
+  "slug": "dr003-rows-por-chain-check",
+  "title": "DR-003 operating-temperature and supply rows: the as-drawn bias_core -> por_comparator -> por_output_chain path from a 0 V cold start at the range endpoints, declared to klt with limits and spec_row",
+  "claim": "Issue #614, DR-011 -- the two rows DR-003 ratified (spec/target-spec.md: operating temperature -40...+125 C; supply 2.97-3.63 V), checked at each range endpoint through the as-drawn bias_core -> por_comparator -> por_output_chain signal path on the shared IBIAS node, extending the reading DR-009 records for bias_core alone: from a physical 0 V cold start the reference core settles on its intended branch under its real loads, the comparator releases POR_RAW as its own decision against that reference, and the output chain holds RESETn asserted through the ramp and then releases it once, inside the window. The matrix is exactly the 20 DR-003 endpoint combinations (5 process x -40/+125 C x 2.97/3.63 V), the conditions the reading names. Every check declares a spec_row, so the klt sim request carries each window as `limits` with the row id as `spec_row`, klt itself grades it, and the fleet envelope is preserved in the tree as citable evidence for signoff items 5 and 8 beside the bias_core envelope. Three untagged, unlimited observations are recorded per corner and graded by nothing. The bounds are harness windows justified in experiment.json and DR-011 -- none is a ratified spec limit, and hysteresis, glitch rejection, deglitch time and mismatch are outside this experiment. What it does not establish: temp_core or the assembled temp_por_top at those endpoints, any accuracy figure, any ramp-rate behaviour (one fixed-duration ramp), and behaviour between the endpoints.",
+  "provenance": "schematic",
+  "provenance_source": "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch (DUTs: design/bias_core.sym, design/por_comparator.sym and design/por_output_chain.sym, expanded by klt netlist from the committed schematics; the shared-IBIAS wiring of sim/por-bias-ok-early-assert/testbench/tb_bias_ok_early_assert.sch with the unmodified bias core and no injected offset)",
+  "schematic": "testbench/tb_por_chain_cold_start.sch",
+  "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+  "corners": {
+    "process": [
+      "tt",
+      "ss",
+      "ff",
+      "sf",
+      "fs"
+    ],
+    "temperature_c": [
+      -40,
+      125
+    ],
+    "supply_v": [
+      2.97,
+      3.63
+    ]
+  },
+  "deck": {
+    "options": [
+      "wnflag=1",
+      "reltol=1e-4"
+    ],
+    "params": {
+      "tramp": "100u",
+      "tstop": "10m"
+    },
+    "supply_param": "vsup",
+    "analyses": [
+      "tran 10u 10m uic",
+      "let nlast = length(v(vref))-1"
+    ]
+  },
+  "measurements": [
+    {
+      "name": "vref_row_operating_temperature",
+      "expr": "v(vref)[nlast]",
+      "unit": "V",
+      "min": 1.0,
+      "max": 1.4,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Settled reference at t=tstop, now loaded by its two real dependents (por_comparator and por_output_chain both hang a mirror diode on the shared IBIAS). Window 1.0-1.4 V is sim/bias-core-startup/'s own `vref` bound, unchanged, as DR-009 re-expressed it: a few hundred mV around design/bias_core.md's 1.2477-1.2574 V spot check, so the degenerate zero-current branch (near 0 V) and the railed branch (near VDD) both fail. For this row it is the branch-selection check of DR-009, taken inside the assembly the row is now claimed for: the comparator decides against this reference, so VREF must be on its intended branch for POR_RAW's release to mean anything."
+    },
+    {
+      "name": "vref_settled_row_operating_temperature",
+      "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Settling guard on VREF: less than 1 mV of movement over the last 100 output steps (1 ms of the 10 ms window), well past the 100 us supply ramp. sim/bias-core-startup/'s own bound, unchanged (DR-009). Here it also says the reference the comparator decided against was not still moving at the end of the window: a VREF still drifting would leave the decision unfinalised, which the POR_RAW end-state and hold checks would then fail."
+    },
+    {
+      "name": "bias_ok_row_operating_temperature",
+      "expr": "v(bias_ok)[nlast]",
+      "unit": "V",
+      "min": 2.0,
+      "max": 3.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. BIAS_OK active-high settle flag at t=tstop; rail-high once the core is up. sim/bias-core-startup/'s bound (2.0-3.7 V covers the full 2.97-3.63 V range with margin), unchanged (DR-009). For this row it is the startup-assertion check of DR-009: BIAS_OK low at the end of a 0 V cold-start ramp means the on-die kick failed to clear the degenerate state at that corner, and por_comparator's enable path never releases without it."
+    },
+    {
+      "name": "isup_row_operating_temperature",
+      "expr": "-i(v1)[nlast]",
+      "unit": "A",
+      "min": 1e-08,
+      "max": 0.0001,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Total quiescent supply current of the three-cell assembly at t=tstop (the current through the PWL source V1). Physicality check (sim/README.md branch-selection rule 4). The floor 1e-8 A is sim/bias-core-startup/'s own, unchanged: it rejects the degenerate zero-current state, and the sign rejects the non-physical false-convergence artifact that reports a negative supply current (the mA-magnitude landings of the whole-block records fail it too). The ceiling is re-derived for this assembly, because bias-core-startup/'s own 1e-5 A ceiling does not carry over once por_output_chain draws its always-on MASSIST bleed (design/por_output_chain.md; sim/native-device-characterization): 1e-4 A is 2.7x the largest released whole-block current on record (36.504 uA, sim/iq-top iq-total), and that current CONTAINS this assembly's plus temp_core's -- so no physical landing of this assembly can reach the ceiling, while the mA-class artifact sits far above it. A harness window, not an Iq claim."
+    },
+    {
+      "name": "por_raw_below_rail_row_operating_temperature",
+      "expr": "v(vdd)[nlast] - v(por_raw)[nlast]",
+      "unit": "V",
+      "min": -0.1,
+      "max": 0.1,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. POR_RAW's released state at t=tstop, as its drop below its own supply rail: VDD - POR_RAW within +-0.1 V. POR_RAW is an unloaded CMOS inverter output (XMI2P/XMI2N) whose only load is the output chain's transmission-gate gates, so released means sitting on VDD. It is measured against VDD rather than as an absolute level so one window serves both rails of the range. 0.1 V is a tenth of the released-RESETn drop the same signal path's output stage is known to have (sim/por-output-chain-deglitch `rstn_released`: 90-93 % of the rail) and orders above the numerical ringing at a point 9 ms past every edge, so a comparator that only pulls POR_RAW part-way up fails. POR_RAW is active high (design/por_output_chain.md Interface): high = rail above VPOR-up. Both ratified rails exceed the highest characterized VPOR-up (2.7130 V, sim/por-comparator-thresholds real-bias-core), so released is the intended end state at every endpoint."
+    },
+    {
+      "name": "por_raw_settled_row_operating_temperature",
+      "expr": "abs(v(por_raw)[nlast] - v(por_raw)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Settling guard on POR_RAW: less than 1 mV of movement over the last 100 output steps (1 ms of the 10 ms window). Same window as DR-009's `vref_settled`. At a supply held flat for 9.9 ms the comparator's decision is a DC state; movement here means POR_RAW was still changing at the end of the window (an unmade or oscillating decision), which a single end-point sample would hide."
+    },
+    {
+      "name": "por_raw_held_after_reference_row_operating_temperature",
+      "expr": "minimum(v(por_raw) + 10*(v(vref) lt 1.0))",
+      "unit": "V",
+      "min": -0.1,
+      "max": 0.1,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Transition check on the comparator: the lowest level POR_RAW reaches at any sample taken after VREF has entered its own window (VREF >= 1.0 V, the floor of the DR-009 `vref` window); every sample before that reads POR_RAW+10. It must be an asserted level (<= 0.1 V): once the reference is on its intended branch, the comparator must still be seen holding POR_RAW asserted before the release the end-state check reports, so that release is the comparator's own decision against a valid reference. A premature release that stays high -- the early-release class of sim/por-bias-ok-early-assert, where POR_RAW releases near BIAS_OK's assertion and never re-asserts -- leaves no such sample and reads >= 10 V here, failing the ceiling, although its settled end state would pass every end-state check. What it does not reject: a release-then-reassert pulse that ends before the genuine release, which leaves the asserted sample behind; such a pulse is shorter than the output chain's deglitch delay and is recorded, not graded (see `por_raw_first_release_vdd`)."
+    },
+    {
+      "name": "por_raw_released_hold_row_operating_temperature",
+      "expr": "integ((v(por_raw) gt 0.8*v(vdd))*(time gt 6e-3))[nlast]",
+      "unit": "s",
+      "min": 0.0039,
+      "max": 0.0041,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Transition check that the release is held: the time POR_RAW spends released (at or above 80 % of VDD) in the last 4 ms of the window. It must be all 4 ms, within the 0.1 ms one output step can straddle the 6 ms boundary (the running integral over the tran's own non-uniform grid, as sim/por-output-chain-deglitch's `t_release`; the 6 ms literal is written out because a .param is not readable as a vector). Together with `rstn_released_hold` this is what the record means by a transition check: POR_RAW is asserted while the reference settles, released inside the window and still released continuously at the end. A re-assertion after the release that corrects itself before 6 ms is not resolved by it."
+    },
+    {
+      "name": "rstn_released_row_operating_temperature",
+      "expr": "v(resetn)[nlast]",
+      "unit": "V",
+      "min": 1.8,
+      "max": 3.8,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. RESETn's released (high) level at t=tstop, in sim/por-output-chain-deglitch's own `rstn_released` window, unchanged. The expression is the end state rather than that experiment's maximum over the window, because here the released state is the one that has to hold (the holds prove it does); the window transfers as is: the cell has no load in this testbench either, so this is the push-pull output stage's own high level, XMOP's pull-up against the always-on MASSIST bleed (design/por_output_chain.md records MASSIST alone at 9.4-31.9 uA across this matrix, so the released level settles where MOP's drive balances that bleed -- a real, supply-dependent drop, not a hard rail). A harness liveness band, NOT the (unratified) por-digital valid-high spec row. RESETn is active low: released = high is the intended end state once the rail is above VPOR-up."
+    },
+    {
+      "name": "rstn_settled_row_operating_temperature",
+      "expr": "abs(v(resetn)[nlast] - v(resetn)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Settling guard on RESETn: less than 1 mV of movement over the last 100 output steps (1 ms of the 10 ms window). Same window as DR-009's `vref_settled`. The released level is an analog divider (XMOP against MASSIST), so an unsettled or cycling output stage shows as movement where one end-point sample would not."
+    },
+    {
+      "name": "rstn_asserted_through_ramp_row_operating_temperature",
+      "expr": "maximum(v(resetn)*(v(vdd) gt 1.0)*(v(vdd) lt 2.5))",
+      "unit": "V",
+      "min": -0.05,
+      "max": 0.05,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Transition check on the output chain's asserted state: the highest level RESETn reaches from the 1.0 V state-validity floor (the extractor floor sim/por-bias-ok-early-assert uses) up to 2.5 V; outside that window the product is 0, so the maximum is taken over the window only. The cell must hold RESETn asserted (low) once it is powered -- the NAND below-floor default plus MASSIST -- independently of POR_RAW (design/por_output_chain.md Interface). 2.5 V is 0.18 V under the lowest characterized static VPOR-up (2.6832 V), so no legitimate release can have happened yet; 50 mV is the in-reset level sim/iq-top's natural-reset checker holds RESETn to. A chain that comes up released, or glitches high during the ramp, reads that level here and fails, where the settled end state would pass. Below the 1.0 V floor the cell is undriven and RESETn is not checked; `resetn_below_floor_peak` records its peak. The lower bound tolerates the sub-mV edge-undershoot class of the push-pull stage."
+    },
+    {
+      "name": "rstn_release_time_row_operating_temperature",
+      "expr": "1e-2 - integ(v(resetn) gt 1.65)[nlast]",
+      "unit": "s",
+      "min": 0.0002,
+      "max": 0.006,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Transition check on the release: RESETn's apparent release instant, tstop minus the total time RESETn spends above 1.65 V (the running integral over the tran's own non-uniform grid, as sim/por-output-chain-deglitch's `t_release`). Window 0.2-6 ms. Floor 0.2 ms = twice the ramp: the release must come after the supply has stood at its final value for 100 us, i.e. it must be the output chain's one-shot that releases after the deglitch delay, not the ramp or a pass-through (E16's shortest measured deglitch delay after a trip is 0.624 ms). Ceiling 6 ms is deglitch's own `t_release` ceiling, unchanged: the release must land well inside the window so the end state is settled. Deglitch's `release_delay` and its 2 ms trip literal are NOT carried over: with a real comparator edge there is no fixed trip time. A chain that never releases reads tstop and a chain that comes up released reads 0, both outside."
+    },
+    {
+      "name": "rstn_released_hold_row_operating_temperature",
+      "expr": "integ((v(resetn) gt 1.65)*(time gt 6e-3))[nlast]",
+      "unit": "s",
+      "min": 0.0039,
+      "max": 0.0041,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Transition check that the release is held: the time RESETn spends released in the last 4 ms of the window. It must be all 4 ms, within the 0.1 ms one output step can straddle the 6 ms boundary (the running integral over the tran's own non-uniform grid, as sim/por-output-chain-deglitch's `t_release`; the 6 ms literal is written out because a .param is not readable as a vector). With `rstn_release_time` and `rstn_asserted_through_ramp` this is what the record means by a transition check: RESETn is asserted while the supply rises, released inside the window and still released continuously at the end. What it does not resolve: a re-assertion that corrects itself before 6 ms moves the apparent release instant later by exactly its own duration."
+    },
+    {
+      "name": "maximum_tim_row_operating_temperature",
+      "expr": "maximum(v(xchain.tim))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the maximum over the window of TIM -- XCTIM, the one-shot timing node the release decision is read from. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "minimum_tim_row_operating_temperature",
+      "expr": "minimum(v(xchain.tim))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the minimum over the window of TIM -- XCTIM, the one-shot timing node the release decision is read from. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "maximum_ndg_row_operating_temperature",
+      "expr": "maximum(v(xchain.ndg))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the maximum over the window of NDG -- XCDG, the deglitch filter capacitor node. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "minimum_ndg_row_operating_temperature",
+      "expr": "minimum(v(xchain.ndg))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the minimum over the window of NDG -- XCDG, the deglitch filter capacitor node. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "maximum_trip_row_operating_temperature",
+      "expr": "maximum(v(xchain.trip))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the maximum over the window of TRIP -- the nA-limited trip detector's output that feeds the release NAND. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "minimum_trip_row_operating_temperature",
+      "expr": "minimum(v(xchain.trip))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the minimum over the window of TRIP -- the nA-limited trip detector's output that feeds the release NAND. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "maximum_rstb_row_operating_temperature",
+      "expr": "maximum(v(xchain.rstb))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the maximum over the window of RSTB -- the release NAND output that drives the push-pull stage and MAST. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "minimum_rstb_row_operating_temperature",
+      "expr": "minimum(v(xchain.rstb))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "operating-temperature",
+      "note": "`operating-temperature` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the minimum over the window of RSTB -- the release NAND output that drives the push-pull stage and MAST. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "vref_row_supply",
+      "expr": "v(vref)[nlast]",
+      "unit": "V",
+      "min": 1.0,
+      "max": 1.4,
+      "spec_row": "supply",
+      "note": "`supply` row. Settled reference at t=tstop, now loaded by its two real dependents (por_comparator and por_output_chain both hang a mirror diode on the shared IBIAS). Window 1.0-1.4 V is sim/bias-core-startup/'s own `vref` bound, unchanged, as DR-009 re-expressed it: a few hundred mV around design/bias_core.md's 1.2477-1.2574 V spot check, so the degenerate zero-current branch (near 0 V) and the railed branch (near VDD) both fail. For this row it is the branch-selection check of DR-009, taken inside the assembly the row is now claimed for: the comparator decides against this reference, so VREF must be on its intended branch for POR_RAW's release to mean anything."
+    },
+    {
+      "name": "vref_settled_row_supply",
+      "expr": "abs(v(vref)[nlast] - v(vref)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "spec_row": "supply",
+      "note": "`supply` row. Settling guard on VREF: less than 1 mV of movement over the last 100 output steps (1 ms of the 10 ms window), well past the 100 us supply ramp. sim/bias-core-startup/'s own bound, unchanged (DR-009). Here it also says the reference the comparator decided against was not still moving at the end of the window: a VREF still drifting would leave the decision unfinalised, which the POR_RAW end-state and hold checks would then fail."
+    },
+    {
+      "name": "bias_ok_row_supply",
+      "expr": "v(bias_ok)[nlast]",
+      "unit": "V",
+      "min": 2.0,
+      "max": 3.7,
+      "spec_row": "supply",
+      "note": "`supply` row. BIAS_OK active-high settle flag at t=tstop; rail-high once the core is up. sim/bias-core-startup/'s bound (2.0-3.7 V covers the full 2.97-3.63 V range with margin), unchanged (DR-009). For this row it is the startup-assertion check of DR-009: BIAS_OK low at the end of a 0 V cold-start ramp means the on-die kick failed to clear the degenerate state at that corner, and por_comparator's enable path never releases without it."
+    },
+    {
+      "name": "isup_row_supply",
+      "expr": "-i(v1)[nlast]",
+      "unit": "A",
+      "min": 1e-08,
+      "max": 0.0001,
+      "spec_row": "supply",
+      "note": "`supply` row. Total quiescent supply current of the three-cell assembly at t=tstop (the current through the PWL source V1). Physicality check (sim/README.md branch-selection rule 4). The floor 1e-8 A is sim/bias-core-startup/'s own, unchanged: it rejects the degenerate zero-current state, and the sign rejects the non-physical false-convergence artifact that reports a negative supply current (the mA-magnitude landings of the whole-block records fail it too). The ceiling is re-derived for this assembly, because bias-core-startup/'s own 1e-5 A ceiling does not carry over once por_output_chain draws its always-on MASSIST bleed (design/por_output_chain.md; sim/native-device-characterization): 1e-4 A is 2.7x the largest released whole-block current on record (36.504 uA, sim/iq-top iq-total), and that current CONTAINS this assembly's plus temp_core's -- so no physical landing of this assembly can reach the ceiling, while the mA-class artifact sits far above it. A harness window, not an Iq claim."
+    },
+    {
+      "name": "por_raw_below_rail_row_supply",
+      "expr": "v(vdd)[nlast] - v(por_raw)[nlast]",
+      "unit": "V",
+      "min": -0.1,
+      "max": 0.1,
+      "spec_row": "supply",
+      "note": "`supply` row. POR_RAW's released state at t=tstop, as its drop below its own supply rail: VDD - POR_RAW within +-0.1 V. POR_RAW is an unloaded CMOS inverter output (XMI2P/XMI2N) whose only load is the output chain's transmission-gate gates, so released means sitting on VDD. It is measured against VDD rather than as an absolute level so one window serves both rails of the range. 0.1 V is a tenth of the released-RESETn drop the same signal path's output stage is known to have (sim/por-output-chain-deglitch `rstn_released`: 90-93 % of the rail) and orders above the numerical ringing at a point 9 ms past every edge, so a comparator that only pulls POR_RAW part-way up fails. POR_RAW is active high (design/por_output_chain.md Interface): high = rail above VPOR-up. Both ratified rails exceed the highest characterized VPOR-up (2.7130 V, sim/por-comparator-thresholds real-bias-core), so released is the intended end state at every endpoint."
+    },
+    {
+      "name": "por_raw_settled_row_supply",
+      "expr": "abs(v(por_raw)[nlast] - v(por_raw)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "spec_row": "supply",
+      "note": "`supply` row. Settling guard on POR_RAW: less than 1 mV of movement over the last 100 output steps (1 ms of the 10 ms window). Same window as DR-009's `vref_settled`. At a supply held flat for 9.9 ms the comparator's decision is a DC state; movement here means POR_RAW was still changing at the end of the window (an unmade or oscillating decision), which a single end-point sample would hide."
+    },
+    {
+      "name": "por_raw_held_after_reference_row_supply",
+      "expr": "minimum(v(por_raw) + 10*(v(vref) lt 1.0))",
+      "unit": "V",
+      "min": -0.1,
+      "max": 0.1,
+      "spec_row": "supply",
+      "note": "`supply` row. Transition check on the comparator: the lowest level POR_RAW reaches at any sample taken after VREF has entered its own window (VREF >= 1.0 V, the floor of the DR-009 `vref` window); every sample before that reads POR_RAW+10. It must be an asserted level (<= 0.1 V): once the reference is on its intended branch, the comparator must still be seen holding POR_RAW asserted before the release the end-state check reports, so that release is the comparator's own decision against a valid reference. A premature release that stays high -- the early-release class of sim/por-bias-ok-early-assert, where POR_RAW releases near BIAS_OK's assertion and never re-asserts -- leaves no such sample and reads >= 10 V here, failing the ceiling, although its settled end state would pass every end-state check. What it does not reject: a release-then-reassert pulse that ends before the genuine release, which leaves the asserted sample behind; such a pulse is shorter than the output chain's deglitch delay and is recorded, not graded (see `por_raw_first_release_vdd`)."
+    },
+    {
+      "name": "por_raw_released_hold_row_supply",
+      "expr": "integ((v(por_raw) gt 0.8*v(vdd))*(time gt 6e-3))[nlast]",
+      "unit": "s",
+      "min": 0.0039,
+      "max": 0.0041,
+      "spec_row": "supply",
+      "note": "`supply` row. Transition check that the release is held: the time POR_RAW spends released (at or above 80 % of VDD) in the last 4 ms of the window. It must be all 4 ms, within the 0.1 ms one output step can straddle the 6 ms boundary (the running integral over the tran's own non-uniform grid, as sim/por-output-chain-deglitch's `t_release`; the 6 ms literal is written out because a .param is not readable as a vector). Together with `rstn_released_hold` this is what the record means by a transition check: POR_RAW is asserted while the reference settles, released inside the window and still released continuously at the end. A re-assertion after the release that corrects itself before 6 ms is not resolved by it."
+    },
+    {
+      "name": "rstn_released_row_supply",
+      "expr": "v(resetn)[nlast]",
+      "unit": "V",
+      "min": 1.8,
+      "max": 3.8,
+      "spec_row": "supply",
+      "note": "`supply` row. RESETn's released (high) level at t=tstop, in sim/por-output-chain-deglitch's own `rstn_released` window, unchanged. The expression is the end state rather than that experiment's maximum over the window, because here the released state is the one that has to hold (the holds prove it does); the window transfers as is: the cell has no load in this testbench either, so this is the push-pull output stage's own high level, XMOP's pull-up against the always-on MASSIST bleed (design/por_output_chain.md records MASSIST alone at 9.4-31.9 uA across this matrix, so the released level settles where MOP's drive balances that bleed -- a real, supply-dependent drop, not a hard rail). A harness liveness band, NOT the (unratified) por-digital valid-high spec row. RESETn is active low: released = high is the intended end state once the rail is above VPOR-up."
+    },
+    {
+      "name": "rstn_settled_row_supply",
+      "expr": "abs(v(resetn)[nlast] - v(resetn)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "spec_row": "supply",
+      "note": "`supply` row. Settling guard on RESETn: less than 1 mV of movement over the last 100 output steps (1 ms of the 10 ms window). Same window as DR-009's `vref_settled`. The released level is an analog divider (XMOP against MASSIST), so an unsettled or cycling output stage shows as movement where one end-point sample would not."
+    },
+    {
+      "name": "rstn_asserted_through_ramp_row_supply",
+      "expr": "maximum(v(resetn)*(v(vdd) gt 1.0)*(v(vdd) lt 2.5))",
+      "unit": "V",
+      "min": -0.05,
+      "max": 0.05,
+      "spec_row": "supply",
+      "note": "`supply` row. Transition check on the output chain's asserted state: the highest level RESETn reaches from the 1.0 V state-validity floor (the extractor floor sim/por-bias-ok-early-assert uses) up to 2.5 V; outside that window the product is 0, so the maximum is taken over the window only. The cell must hold RESETn asserted (low) once it is powered -- the NAND below-floor default plus MASSIST -- independently of POR_RAW (design/por_output_chain.md Interface). 2.5 V is 0.18 V under the lowest characterized static VPOR-up (2.6832 V), so no legitimate release can have happened yet; 50 mV is the in-reset level sim/iq-top's natural-reset checker holds RESETn to. A chain that comes up released, or glitches high during the ramp, reads that level here and fails, where the settled end state would pass. Below the 1.0 V floor the cell is undriven and RESETn is not checked; `resetn_below_floor_peak` records its peak. The lower bound tolerates the sub-mV edge-undershoot class of the push-pull stage."
+    },
+    {
+      "name": "rstn_release_time_row_supply",
+      "expr": "1e-2 - integ(v(resetn) gt 1.65)[nlast]",
+      "unit": "s",
+      "min": 0.0002,
+      "max": 0.006,
+      "spec_row": "supply",
+      "note": "`supply` row. Transition check on the release: RESETn's apparent release instant, tstop minus the total time RESETn spends above 1.65 V (the running integral over the tran's own non-uniform grid, as sim/por-output-chain-deglitch's `t_release`). Window 0.2-6 ms. Floor 0.2 ms = twice the ramp: the release must come after the supply has stood at its final value for 100 us, i.e. it must be the output chain's one-shot that releases after the deglitch delay, not the ramp or a pass-through (E16's shortest measured deglitch delay after a trip is 0.624 ms). Ceiling 6 ms is deglitch's own `t_release` ceiling, unchanged: the release must land well inside the window so the end state is settled. Deglitch's `release_delay` and its 2 ms trip literal are NOT carried over: with a real comparator edge there is no fixed trip time. A chain that never releases reads tstop and a chain that comes up released reads 0, both outside."
+    },
+    {
+      "name": "rstn_released_hold_row_supply",
+      "expr": "integ((v(resetn) gt 1.65)*(time gt 6e-3))[nlast]",
+      "unit": "s",
+      "min": 0.0039,
+      "max": 0.0041,
+      "spec_row": "supply",
+      "note": "`supply` row. Transition check that the release is held: the time RESETn spends released in the last 4 ms of the window. It must be all 4 ms, within the 0.1 ms one output step can straddle the 6 ms boundary (the running integral over the tran's own non-uniform grid, as sim/por-output-chain-deglitch's `t_release`; the 6 ms literal is written out because a .param is not readable as a vector). With `rstn_release_time` and `rstn_asserted_through_ramp` this is what the record means by a transition check: RESETn is asserted while the supply rises, released inside the window and still released continuously at the end. What it does not resolve: a re-assertion that corrects itself before 6 ms moves the apparent release instant later by exactly its own duration."
+    },
+    {
+      "name": "maximum_tim_row_supply",
+      "expr": "maximum(v(xchain.tim))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "supply",
+      "note": "`supply` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the maximum over the window of TIM -- XCTIM, the one-shot timing node the release decision is read from. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "minimum_tim_row_supply",
+      "expr": "minimum(v(xchain.tim))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "supply",
+      "note": "`supply` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the minimum over the window of TIM -- XCTIM, the one-shot timing node the release decision is read from. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "maximum_ndg_row_supply",
+      "expr": "maximum(v(xchain.ndg))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "supply",
+      "note": "`supply` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the maximum over the window of NDG -- XCDG, the deglitch filter capacitor node. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "minimum_ndg_row_supply",
+      "expr": "minimum(v(xchain.ndg))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "supply",
+      "note": "`supply` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the minimum over the window of NDG -- XCDG, the deglitch filter capacitor node. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "maximum_trip_row_supply",
+      "expr": "maximum(v(xchain.trip))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "supply",
+      "note": "`supply` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the maximum over the window of TRIP -- the nA-limited trip detector's output that feeds the release NAND. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "minimum_trip_row_supply",
+      "expr": "minimum(v(xchain.trip))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "supply",
+      "note": "`supply` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the minimum over the window of TRIP -- the nA-limited trip detector's output that feeds the release NAND. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "maximum_rstb_row_supply",
+      "expr": "maximum(v(xchain.rstb))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "supply",
+      "note": "`supply` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the maximum over the window of RSTB -- the release NAND output that drives the push-pull stage and MAST. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "minimum_rstb_row_supply",
+      "expr": "minimum(v(xchain.rstb))",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "spec_row": "supply",
+      "note": "`supply` row. Rail-band physicality guard (sim/README.md Branch selection rule 4) on the minimum over the window of RSTB -- the release NAND output that drives the push-pull stage and MAST. sim/por-output-chain-deglitch's own guard on the same node, unchanged: the rails plus about a volt (VSS - 1 V .. 3.63 V + ~1 V), so one band covers every corner and a solver landing that drives the node outside the rails fails loudly instead of reading as a plausible delay. Not a functional assertion about the node's polarity."
+    },
+    {
+      "name": "por_raw_first_release_vdd",
+      "expr": "minimum(v(vdd) + 10*(v(por_raw) lt 0.8*v(vdd)) + 100*(v(vdd) lt 1.0))",
+      "unit": "V",
+      "note": "Observation, graded by nothing (no spec_row, no bound): the lowest VDD at or above the 1.0 V state-validity floor at which POR_RAW has stood released (at or above 80 % of VDD); samples where POR_RAW is low read VDD+10 and samples below the floor read VDD+100. On the pre-submit single-corner local probes this reads 1.6-2.4 V at most endpoints, well under the characterized VPOR-up, while every corner's held release is at its final supply: BIAS_OK asserts while VREF is still near 0.56 V and the divider is already above it, so the enabled comparator releases POR_RAW until the rising VREF overtakes the divider, then re-asserts. That is the release-then-reassert pulse of sim/por-bias-ok-early-assert (issue #495), at zero forced offset, on this ramp; it is 0.2-3 us long against a deglitch delay of 0.6 ms or more and is absorbed before RESETn. Whether a sub-deglitch POR_RAW pulse is acceptable is the supply-ramp and glitch rows' question, not this row check's, so it is recorded per corner rather than graded."
+    },
+    {
+      "name": "vref_at_por_raw_first_release",
+      "expr": "minimum(v(vref) + 10*(v(por_raw) lt 0.8*v(vdd)) + 100*(v(vdd) lt 1.0))",
+      "unit": "V",
+      "note": "Observation, graded by nothing: the lowest VREF at any sample where POR_RAW stands released (VDD at or above the 1.0 V floor). Read beside `por_raw_first_release_vdd`: a value under 1.0 V means POR_RAW was released while the reference was still below its own window, i.e. before the reference had reached its intended branch."
+    },
+    {
+      "name": "resetn_below_floor_peak",
+      "expr": "maximum(v(resetn)*(v(vdd) lt 1.0))",
+      "unit": "V",
+      "note": "Observation, graded by nothing: the highest level RESETn reaches while VDD is below the 1.0 V state-validity floor, where no output of these cells is driven. Recorded because design/por_output_chain.md describes RESETn as held low from the first millivolt of VDD: on the pre-submit single-corner local probes RESETn instead follows VDD at roughly half its level for the first few microseconds of the ramp, peaking below 60 mV, and is driven to nanovolts once the cell is powered. Below 1.0 V no logic level is defined, so the row check starts at that floor."
+    }
+  ],
+  "spread_checks": [
+    {
+      "measurement": "vref_row_operating_temperature",
+      "min_spread": 0.005,
+      "note": "Same corner-blindness guard as sim/bias-core-startup/ and sim/dr003-rows-startup-check/: if every corner returns the same settled vref, the .lib/.temp injection is not taking effect."
+    }
+  ],
+  "notes": [
+    "The testbench re-uses the shared-IBIAS wiring of sim/por-bias-ok-early-assert/testbench/tb_bias_ok_early_assert.sch unchanged: the same three cells with the same instance names (XBIAS, XDUT, XCHAIN) and the same net-label connections. bias_core is the unmodified design/bias_core.sym -- no offset source is drawn and none is spliced into a derived copy (that experiment's driver does the splicing; this one goes through the corner runner, so `klt netlist` expands the three symbols from the committed schematics). Before the first submit the inlined bias_core, por_comparator and por_output_chain subcircuits were compared with design/netlist/*.spice: element for element identical, and no VOFF in the netlist.",
+    "Stimulus, window and deck are DR-009's, not the early-assert bench's: V1 is the PWL cold-start ramp of sim/bias-core-startup/testbench/tb_bias_core_startup.sch (0 V -> 'vsup' over tramp = 100 us, held to tstop = 10 ms), run as `tran 10u 10m uic` with `wnflag=1` and `reltol=1e-4`, and vsup is a parameter axis (deck.supply_param) so one schematic serves both rails. The early-assert bench's behavioural up-then-down sweep and its `method=gear trtol=50` are NOT inherited. reltol=1e-4 is sim/README.md branch-selection rule 5 for any deck containing bias_core, and it is the setting under which the reference core's own cold start is on record at 45/45; the default integration method is what both source benches ran (bias-core-startup and por-output-chain-deglitch). One fixed-duration ramp: about 30 kV/s at 3.3 V, varying with the rail (29.7 kV/s at 2.97 V, 36.3 kV/s at 3.63 V). That is one point on the ramp-rate axis and not ramp-rate coverage (the `supply-ramp` row).",
+    "The corner matrix is exactly the 20 DR-003 endpoint combinations -- 5 process x {-40, 125} C x {2.97, 3.63} V -- so the run is the manifest's full matrix, not a subset. DR-009's reading names these as the conditions a row is checked at; its bias_core bench also recorded the interior points (27 C, 3.30 V) because it re-used a 45-point campaign unchanged. This bench has no such predecessor and runs the endpoints only.",
+    "Each of the 21 checks is declared twice, once per row, named `<check>_row_<row id>` with the row id's hyphen spelled as an underscore (klt measurement names match [A-Za-z_][A-Za-z0-9_]*). klt's `spec_row` is single-valued and `klt signoff` credits a row only from a passing tagged measurement that carries a limit, so one declaration per (check, row) is the smallest request that lets both rows rest on the same checks. sim/bin/test_corner_run_batch.py pins the two declarations of each check to the same expression, unit and bounds.",
+    "What the transition checks establish, and what they do not. Checked: RESETn's level from the 1.0 V state-validity floor to 2.5 V; POR_RAW asserted at some sample after VREF entered its window; RESETn's apparent release instant; and both signals released continuously over the last 4 ms. Not resolved: a re-assertion after the genuine release that corrects itself before 6 ms is invisible to the hold checks and moves RESETn's apparent release instant later by exactly the time it spent low, which the 0.2-6 ms window may still admit; POR_RAW has no release-instant check of its own, only its asserted sample, its hold and its end state. End state and settling are checked separately, so a settled level never stands on its own.",
+    "Three observations carry no spec_row and no bound, so neither klt nor the harness grades them; the corner runner refuses a tagged measurement without a bound, which is why they carry no row. `por_raw_first_release_vdd` and `vref_at_por_raw_first_release` record a POR_RAW release-then-reassert pulse at zero forced offset that the pre-submit single-corner local probes showed at most endpoints: BIAS_OK asserts while VREF is still near 0.56 V and the divider is already above it, the enabled comparator releases POR_RAW until the rising VREF overtakes the divider, then re-asserts; the genuine release follows at the final supply. The pulse is 0.2-3 us long against a deglitch delay of 0.6 ms or more and was absorbed before RESETn at every probed corner. It is the mechanism sim/por-bias-ok-early-assert reproduced with a forced offset at 100-1000 V/s (issue #495), reached here without an offset on a 30 kV/s ramp. Whether a sub-deglitch POR_RAW pulse is acceptable belongs to the supply-ramp and glitch rows, which are unratified; this experiment records it and does not grade it. `resetn_below_floor_peak` records the undriven RESETn level below 1.0 V.",
+    "A spec-row campaign is one klt request per record: there is no `quick_subset`, and the runner refuses a selection that would need more than one request. A single point may still be run locally as `--backend local` with a --subset-reason; its one-corner envelope is not the row's evidence. The pre-submit probes were single-corner local klt runs outside sim/, not records.",
+    "The run's klt netlist, request and report are preserved under netlist-snapshots/<record-id>/batch/ (the report as klt-report.json) and cited from manifests/sky130-temp-por.json (item 5) and manifests/inventories/item-8.json; the raw corner logs go to the artifact store like every other run's. The preserved netlist.spice is byte-exact, so it hashes to the envelope's provenance.input.content_hash.",
+    "Every window here is a harness window with its basis stated in the measurement's note. None is a ratified spec limit and this experiment invents none: where a window existed it is carried over unchanged (DR-009's vref, vref_settled, bias_ok and the isup floor; por-output-chain-deglitch's rstn_released, the t_release ceiling and the rail-band guards), and where none existed the note derives the bound from the design's own interface or from committed evidence. Hysteresis, glitch rejection, deglitch time and mismatch limits are outside this experiment."
+  ]
+}

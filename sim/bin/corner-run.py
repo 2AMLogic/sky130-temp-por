@@ -1112,6 +1112,35 @@ def spread_checks(exp: Experiment, results: list[dict]) -> list[dict]:
 # --------------------------------------------------------------------------
 
 
+FULL_PVT_TEMPS = (-40.0, 27.0, 125.0)
+FULL_PVT_SUPPLIES = (2.97, 3.3, 3.63)
+
+
+def matrix_scope_line(matrix: dict) -> str:
+    """How the executed matrix relates to the PVT matrix, as the record's one line.
+
+    A subset says so. The conventional three-temperature x three-supply x process
+    grid is "the full PVT matrix". A manifest whose own full matrix is another
+    cross product (sim/dr003-rows-por-chain-check: the DR-003 endpoints, two
+    temperatures x two supplies) is printed as the axes it ran.
+    """
+    if matrix["is_subset"]:
+        return f"  - **Subset of the full PVT matrix.** Reason: {matrix['subset_reason']}"
+    temps = [float(t) for t in matrix["temperature_c"]]
+    supplies = [float(v) for v in matrix["supply_v"]]
+    if temps == list(FULL_PVT_TEMPS) and supplies == list(FULL_PVT_SUPPLIES):
+        return (
+            "  - Full PVT matrix declared in `experiment.json` "
+            "(−40/27/125 °C × ±10 % supply × process corners)"
+        )
+    return (
+        "  - Full matrix declared in `experiment.json` (the axes above): not the "
+        "three-temperature x three-supply PVT grid; "
+        f"{', '.join(fmt_temp(t) for t in temps)} °C x "
+        f"{', '.join(f'{v:g}' for v in supplies)} V x process corners"
+    )
+
+
 def render_record(record: dict) -> str:
     r = record
     lines = [f"# Record {r['record_id']}", ""]
@@ -1176,10 +1205,7 @@ def render_record(record: dict) -> str:
     if matrix["is_subset"]:
         lines.append(f"  - **Subset of the full PVT matrix.** Reason: {matrix['subset_reason']}")
     else:
-        lines.append(
-            "  - Full PVT matrix declared in `experiment.json` "
-            "(−40/27/125 °C × ±10 % supply × process corners)"
-        )
+        lines.append(matrix_scope_line(matrix))
     lines.append(f"- **Statistical convention**: {r['experiment']['statistical_convention']}")
 
     rows = r.get("spec_rows") or {}
