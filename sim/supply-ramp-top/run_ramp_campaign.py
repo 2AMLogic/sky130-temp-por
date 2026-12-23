@@ -1649,7 +1649,7 @@ def cmd_endpoint_solver_record(args) -> int:
         requests.append(req_rec)
         for cor in rep.get("corners", []):
             pt = grade_corner(cor, run_dir, corners_dir, cid, write=True)
-            cases.append({"id": cid, "point": c["point"], "variant": c["variant"], "role": "solver", **pt, "earlier_attempts": att})
+            cases.append({**pt, "id": cid, "point": c["point"], "variant": c["variant"], "role": "solver", "earlier_attempts": att})
     by_point: dict[str, list[dict]] = {}
     for cse in cases:
         by_point.setdefault(cse["point"], []).append(cse)
