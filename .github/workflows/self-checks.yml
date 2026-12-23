@@ -128,6 +128,13 @@ jobs:
           python3 -I comparison/compare_grid.py --check
           python3 -I ../../release_stability.py --check comparison/release-stability.tsv grid-2p970/klt-pex.report.json grid-3p300/klt-pex.report.json grid-3p630/klt-pex.report.json
 
+      - name: Block PEX fixed-seed ramp grid compares byte for byte with its unseeded control, and its classifier table equals the classifier's own run (issue 454)
+        run: |
+          cd layout/temp_por_top/pex/records/20261223-155806-3f830e76
+          python3 -I comparison/compare_seed.py --selftest
+          python3 -I comparison/compare_seed.py --check
+          python3 -I ../../release_stability.py --check comparison/release-stability.tsv grid-2p970/klt-pex.report.json grid-3p300/klt-pex.report.json grid-3p630/klt-pex.report.json
+
       - name: Committed netlists satisfy the pinout invariants
         run: python3 design/check_committed_netlists.py
 
