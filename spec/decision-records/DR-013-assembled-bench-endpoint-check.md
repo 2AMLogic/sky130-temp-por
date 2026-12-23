@@ -158,13 +158,13 @@ fails a transition check; *unresolved* otherwise. The companion record is
 
 | Endpoint | Verdict | What the runs show |
 |---|---|---|
-| `sf` / 125 °C / 2.97 V | solver/nonphysical artifact | 2 physical, resolved runs (`trtol7`, `reltol2e-4-tmax1u`), one clean release each, spread 0.06 %; one further run (`reltol2e-4`) returned a klt `pass` but no exportable waveform (`waveform_too_large`), so it is ungraded |
+| `sf` / 125 °C / 2.97 V | solver/nonphysical artifact | 2 physical, resolved runs (`trtol7`, `reltol2e-4-tmax1u`), one clean release each, spread 0.06 %; one further run (`reltol2e-4`) returned a klt `pass` but no exportable waveform (`waveform_too_large`), so it is ungraded; 1 request (`tmax1u`) refused for capacity |
 | `ss` / −40 °C / 3.63 V | unresolved | 1 physical, resolved run only (`reltol2e-4`: VREF 1.25 V, one release at 2.9197 ms, +32.6 µA); under `trtol7` the block starts and releases (2.9199 ms) but the current is still −1.2 mA; 2 requests refused for capacity |
 | `ff` / −40 °C / 2.97 V | unresolved | 3 runs (`trtol7`, `tmax1u`, `reltol2e-4-tmax1u`): the current turns positive (+25.8 µA, klt `pass`) and `RESETn` releases once on time, but `PTAT` still leaves the window at every setting, so no physical-branch run exists; 1 request refused |
 | `ff` / −40 °C / 3.63 V | unresolved | the same picture at 3.63 V (`trtol7`, `reltol2e-4-tmax1u`: +36.5 µA, `PTAT` out of window); 2 requests refused |
 | `tt` / −40 °C / 2.97 V | unresolved | no run: all 4 requests were refused with `batch_no_capacity` after exhausting the 600 s capacity wait (a fleet gap, not a simulation result) |
 
-Eleven of the twenty requests returned a report; nine were refused for fleet capacity
+Ten of the twenty requests returned a report; ten were refused for fleet capacity
 (`batch_no_capacity`, shared vCPU budget, each after its full 600 s wait) and are recorded
 as missing, not as outcomes. **No physical, resolved run anywhere in the matrix fails a
 transition check, so no measured physical FAIL exists at these endpoints and no

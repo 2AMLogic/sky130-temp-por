@@ -1896,7 +1896,7 @@
   }
  },
  "reading": {
-  "claim": "Issue #616, DR-011 -- solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope: the endpoint and its stimulus held fixed while the re-assertion diagnosis's solver discriminators (experiment.json reassert_diagnosis.variants) vary, each a single-corner klt sim request on the same live deck. The per-endpoint verdict (solver/nonphysical artifact | physical design-level failure | physical, single clean release | unresolved) is assigned mechanically by run_ramp_campaign.endpoint_verdict under the re-assertion diagnosis's rules. NOT a spec claim; no ratified ramp envelope exists (DR-003 Sec8).",
+  "claim": "Issue #616, DR-013 -- solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope: the endpoint and its stimulus held fixed while the re-assertion diagnosis's solver discriminators (experiment.json reassert_diagnosis.variants) vary, each a single-corner klt sim request on the same live deck. The per-endpoint verdict (solver/nonphysical artifact | physical design-level failure | physical, single clean release | unresolved) is assigned mechanically by run_ramp_campaign.endpoint_verdict under the re-assertion diagnosis's rules. NOT a spec claim; no ratified ramp envelope exists (DR-003 Sec8).",
   "decision_record": "spec/decision-records/DR-013-assembled-bench-endpoint-check.md"
  },
  "record_id": "20261223-184035-b1558fe9-endpoint-solver",

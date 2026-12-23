@@ -3996,7 +3996,7 @@
   }
  ],
  "reading": {
-  "claim": "Issue #616, DR-011 -- the two rows DR-003 ratified (operating temperature -40...+125 C; supply 2.97-3.63 V) read on the ASSEMBLED temp_por_top per DR-009's reading: at each range endpoint the as-drawn block starts from a physical 0 V cold start, settles on its intended branch and releases RESETn once. NOT a ramp-rate claim (no ratified envelope, DR-003 Sec8) and not an accuracy claim. Each bounded measurement is declared once per row with its bound as klt `limits` and the row id as `spec_row`, so klt grades it; the transitions, the 14-node physicality window and the resolution guards are graded from the full-resolution waveforms by ramp_checker.py.",
+  "claim": "Issue #616, DR-013 -- the two rows DR-003 ratified (operating temperature -40...+125 C; supply 2.97-3.63 V) read on the ASSEMBLED temp_por_top per DR-009's reading: at each range endpoint the as-drawn block starts from a physical 0 V cold start, settles on its intended branch and releases RESETn once. NOT a ramp-rate claim (no ratified envelope, DR-003 Sec8) and not an accuracy claim. Each bounded measurement is declared once per row with its bound as klt `limits` and the row id as `spec_row`, so klt grades it; the transitions, the 14-node physicality window and the resolution guards are graded from the full-resolution waveforms by ramp_checker.py.",
   "decision_record": "spec/decision-records/DR-013-assembled-bench-endpoint-check.md"
  },
  "reconciliation": {
