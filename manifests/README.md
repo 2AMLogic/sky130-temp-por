@@ -519,10 +519,10 @@ Reviewed on 2026-12-23 against the `sim/pdk.json` pin (open_pdks
 - **On the pin, no action**: the DR-003 startup envelope
   (`20261203-234637-e3587f4a`, items 5 and 8) and the item 6 yield report
   (`por-thresholds-vup-999676dc`).
-- **Open gap: nine cited envelopes are on the old pin**, open_pdks
-  `c6d73a35f524070e85faff4a6a9eef49553ebc2b`. That pin comes from their records;
-  the envelopes themselves carry no runner PDK stamp. Item 5 and the item 8
-  inventory cite all nine.
+- **Documented exception (#780): nine cited envelopes are on the old pin**,
+  open_pdks `c6d73a35f524070e85faff4a6a9eef49553ebc2b`. That pin comes from
+  their records; the envelopes themselves carry no runner PDK stamp. Item 5 and
+  the item 8 inventory cite all nine.
 
 Each one has a current-pin successor envelope, but only in the artifact store:
 
@@ -548,14 +548,52 @@ Why the successors are not cited: `klt signoff` needs a file in the tree.
 `check_records_append_only.py` closes `sim/*/corners/` to new files, and
 `check_artifact_manifests.py` rejects a tree copy of bytes that are already
 stored. Reformatting the JSON to change its bytes, or relaxing either check,
-would defeat the rule. Allowing a stored envelope in the tree is a separate
-policy decision.
+would defeat the rule. Allowing a stored envelope in the tree was decided
+against (#780, below).
 
 Citing them would not turn the item green. They are observation-only like the
 nine they replace, so the grader would still refuse them as `no_limits_checked`
 (a trial `klt 0.9.2` render recorded in #683 changed only the citation paths).
 The current-pin results themselves are in `docs/characterization-report.md`
 (E8, E9 and section 7).
+
+**Decision (#780, 2026-12-23): the nine old-pin citations stay, as a
+documented exception.** Signoff keeps citing the old-pin envelopes for
+`por-thresholds` and `supply-ramp`, and the item 8 inventory keeps its nine
+entries, so item 8 and the graded rows still agree on which envelope backs a
+row. No check is relaxed, no citation changes and `signoff-report.json` is not
+re-rendered. The two alternatives were rejected:
+
+- *Materialise a stored successor for signoff*, by fetching it before
+  `klt signoff` or by committing a copy. `signoff-manifest.yml` runs on
+  `ubuntu-latest`, which has no artifact broker (`klt artifact get` and
+  `verify` need one and run from fleet workers), so a fetch step cannot be
+  relied on there. A committed copy outside `sim/*/corners/` fails
+  `check_artifact_manifests.py` (a tracked, same-experiment byte copy of a
+  stored object); a copy under `sim/*/corners/` fails
+  `check_records_append_only.py` (closed to added files); reformatting the
+  JSON to change its bytes evades the first check and defeats the rule. Every
+  route weakens an append-only or artifact guard, and none moves the grade:
+  the successors are observation-only and would be refused as
+  `no_limits_checked` exactly as the nine are.
+- *Drop the nine citations from item 5.* The item stays `unmet`, but its
+  reason changes from `no_limits_checked` to `partial_coverage`,
+  `failed_rows` empties and `por-thresholds` and `supply-ramp` move into
+  `uncovered_rows` (a `klt 0.9.2` trial render with only those nine removed;
+  `t1_met_count` stays 7). The report would then say that nothing ran for
+  those two rows, which is false: evidence exists and carries no limits. That
+  hides the gap instead of stating it.
+
+**When to revisit.** The exception stands until a current-pin envelope for one
+of these rows declares the row's quantity with `limits` and a `spec_row` tag,
+as the DR-003 startup envelope does for `operating-temperature` and `supply`.
+Only then can a citation change a verdict, and the storage question must be
+solved for that envelope before it replaces the old-pin citation for its row.
+Until then the nine are cited for what they are: committed, append-only
+evidence that the comparator and ramp campaigns ran, not a limit check. The
+current-pin results are quoted from the records in
+`docs/characterization-report.md` (E8, E9 and section 7), which needs no
+signoff citation.
 
 ## CI: freshness is enforced, not remembered
 
