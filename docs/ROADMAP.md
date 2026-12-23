@@ -32,7 +32,7 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
 | 4 LVS clean | met | `layout/temp_por_top/lvs.json`: `match` 154/154 devices, 71/71 nets, native-Vt `XMASSIST` included, no exclusion (#453, #643). It compares MOS flavour since the 5 V devices' `hvi` marker was drawn (#467) |
 | 5 Corner verification vs a ratified spec | unmet (`no_limits_checked`) | Eight rows declared (#458): two ratified, six not. The report grades ten citations. Nine are observation-only `klt sim` envelopes (one comparator, eight supply-ramp), so `por-thresholds` and `supply-ramp` fail; the tenth, the DR-003 startup check, is `met`. `temperature-error`, `por-hysteresis` and `iq` are uncovered. The report's `unratified_rows` lists five rows; the sixth unratified row, `sensor-output`, is listed separately as a declared gap. The two ratified rows are credited as `derived` from the `bias_core` check only (DR-009, #605) |
 | 6 Monte Carlo for statistical claims | unmet (`undersized_sample`) | One `klt yield` report cited for `por-thresholds` (`manifests/yield/por-thresholds-vup-a21a8ca0/`): 20 draws at each of 15 corners is insufficient and no negative control is declared. `temperature-error` and `por-hysteresis` are uncovered; all three rows unratified |
-| 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. In `layout/temp_por_top/pex/records/20261124-092216-9307a231/` the single-corner pilot (tt / 27 C / 3.30 V) reads `status: pass`; the 45-corner grid reads `status: error`, with 84 of 135 delta rows passing and 51 erroring (#454) |
+| 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. On the `hvi`-marked top (`layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/`) the por-Iq grid passes 45 of 45 rows and the ramp grid 72 of 90: no `ss` leg aborts, and on the extracted leg RESETn does not release at 9 corners and is taken back at 5 (#454) |
 | 8 Characterization report | unmet (`no_evidence`) | `docs/characterization-report.md` records FAILs and gaps; the item-8 inventory exists (`manifests/inventories/item-8.json`, #459) but rows such as `iq` have no envelope to cite (#606) |
 | 9 Testbenches shipped | met | `manifests/attestations/`, item 9 |
 | 10 Repo hygiene | met | `manifests/attestations/`, item 10 |
@@ -60,7 +60,9 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
   declared to `klt` (#605, DR-009). The item-7 `ss` abort was isolated at one
   corner, `ss/3.300V/27C`, to an invalid PDK model parameter that the
   extractor's `01v8` substitution puts on one device (#553); at the other
-  eight `ss` corners that cause is inferred, not measured. A second invalid
+  eight `ss` corners that cause is inferred, not measured. The grid re-run on
+  the `hvi`-marked top, which removes that substitution, shows no `ss` abort
+  at any of the nine corners (#454). A second invalid
   parameter, in the native-Vt model, stops ngspice's parameter check before
   it reaches any `01v8` device, so the check cannot list the affected models
   (#560). Eight of the ten re-qualification campaigns under the current PDK
@@ -155,9 +157,18 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   (`layout/temp_por_top/pex/records/20261221-193604-4565da46/`). The
   committed streams now carry the `hvi` marker (#467), and the comparator alone
   extracts with no model mismatch
-  (`layout/por_comparator/pex/klt-pex.hvi.report.json`). What is left is a
-  re-run of the grid on the marked top; `ss` rows that still abort are a
-  different cause (#454).
+  (`layout/por_comparator/pex/klt-pex.hvi.report.json`). The grid has been
+  re-run on the marked top
+  (`layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/`): no `ss` leg
+  aborts and the por-Iq grid passes 45 of 45, but the ramp grid passes 72 of
+  90 rows. On the extracted leg RESETn never reaches 0.8 x rail at 9 corners,
+  two of them `tt` at 3.63 V, and falls back after releasing at 5 more; every
+  leg completes the 30 ms window, and the schematic leg releases and holds
+  at all 45. At a probed corner the extracted leg ends on the negative-PTAT
+  branch with RESETn at 11.7 mV, and the same netlist releases and holds
+  once it is given a `.nodeset` on `ptat` and `ctat`. Whether the other 12
+  corners behave the same, and which start-up state the silicon would have,
+  is the open question (#454).
 - **Remaining ladder rungs** from the README: post-layout re-verification,
   shuttle seat, measured silicon (`measurements/` is empty by design).
 
@@ -167,10 +178,10 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   keys (operator triage of 2026-10-15). The ratification pull requests can be
   prepared; they merge only when both keys are recorded. Gates items 5 and 6,
   and #599 (citing the sensor-output pad-load evidence).
-- **#454, block-level pex grid (item 7)**: its blocker, the `hvi` marker
-  re-render (#467), is delivered. All 113 5 V devices are drawn with the marker
-  at the existing layout pin (`0.10.1.dev489+gae519b7923a1`), and the block's LVS
-  compares MOS flavour. #454 can go back to the grid.
+- **#454, block-level pex grid (item 7)**: nothing is waiting. The `hvi`
+  marker re-render (#467) is delivered and the grid has been re-run on it.
+  The item is unmet on its own evidence, the nine no-release and five
+  re-asserting corners under Later, not on a blocker.
 - **#605, DR-003 rows declared to `klt`**: PR #613 merged; the issue is held
   for the operator on its "real run on the batch fleet" acceptance criterion.
   It blocks #614, #615 and #616 (endpoint checks through the POR chain, the
@@ -193,9 +204,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
 - #3 is a standing hold unrelated to the design.
 
 Nothing on the path to the four unmet items is ready to draw beyond the Now
-list. Items 5 and 6 wait on ratification. Item 7 waits on the re-run of the pex grid
-on the marked streams (#454). No layout work or tool release is outstanding for
-it.
+list. Items 5 and 6 wait on ratification. Item 7 waits on the nine extracted corners
+that do not release RESETn and the five that take it back (#454). No layout
+work or tool release is outstanding for it.
 
 ## Not planned
 

@@ -121,6 +121,13 @@ jobs:
           cd layout/temp_por_top/pex/records/20261221-193604-4565da46
           python3 -I ../../release_stability.py --check release-stability.tsv schematic=cold-control/report-cold-schematic.json extracted=cold-control/report-cold-extracted.json extracted=cold-control/report-cold-extracted-100us-probe.json nominal-pilot/klt-pex.report.json synthetic=synthetic/report-cold-shape-30ms.json synthetic=synthetic/report-dip-then-high-30ms.json synthetic=synthetic/report-dip-then-high-trunc.json synthetic=synthetic/report-no-release-30ms.json synthetic=synthetic/report-runt-then-release-30ms.json synthetic=synthetic/report-single-release-30ms.json synthetic=synthetic/report-single-release-trunc.json
 
+      - name: Block PEX grid on the hvi-marked top compares byte for byte with the baseline and the per-rail run, and its classifier table equals the classifier's own run (issue 454)
+        run: |
+          cd layout/temp_por_top/pex/records/20261223-132003-c70cdfd1
+          python3 -I comparison/compare_grid.py --selftest
+          python3 -I comparison/compare_grid.py --check
+          python3 -I ../../release_stability.py --check comparison/release-stability.tsv grid-2p970/klt-pex.report.json grid-3p300/klt-pex.report.json grid-3p630/klt-pex.report.json
+
       - name: Committed netlists satisfy the pinout invariants
         run: python3 design/check_committed_netlists.py
 
