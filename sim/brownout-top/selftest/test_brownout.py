@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE.parent))
 
 import brownout_checker as bc  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
+from klt_fixture import into_receipt  # noqa: E402  -- sim/bin, which the runner just put on sys.path
 
 MAN = json.loads((HERE.parent / "experiment.json").read_text())
 
@@ -1167,7 +1168,7 @@ class JobSplit(unittest.TestCase):
             d = Path(td) / "job"
             cmds = []
 
-            def fake_run(cmd, capture_output, text, timeout):
+            def fake_run(cmd, **kw):  # the submit hands klt its receipt as `stderr`; the attach still captures
                 cmds.append(cmd)
                 out = json.dumps({"status": "submitted", "job_id": "klt-sim-abc", "unit_count": 3}) if "--submit-only" in cmd else json.dumps({"status": "pass", "corners": []})
                 return subprocess.CompletedProcess(cmd, 0, out, "")
@@ -1414,7 +1415,7 @@ class LaunchLedger(unittest.TestCase):
         """klt prints ``notice: submitted`` before its JSON receipt: the ledger must carry the job id and ordinary collect must attach to it."""
         attached = []
 
-        def fake_klt(cmd, capture_output, text, timeout):
+        def fake_klt(cmd, **kw):  # takes the submit too, which passes `stderr=` rather than capturing
             if "--submit-only" in cmd:
                 jid = "klt-sim-" + hashlib.sha1(cmd[2].encode()).hexdigest()[:8]
                 return subprocess.CompletedProcess(cmd, 0, "notice: submitted\n" + json.dumps({"status": "submitted", "job_id": jid, "unit_count": 3}), "")
@@ -1653,7 +1654,7 @@ class LaunchLedger(unittest.TestCase):
         """``run --retry-failed --submit-only`` with only klt faked: the real ``submit_prepared`` (archiving included), a new job id per launch."""
         launched = []
 
-        def fake_klt(cmd, capture_output, text, timeout):
+        def fake_klt(cmd, **kw):  # takes the submit too, which passes `stderr=` rather than capturing
             launched.append(Path(cmd[2]).parent.name)
             return subprocess.CompletedProcess(cmd, 0, json.dumps({"schema_version": 1, "status": "submitted", "job_id": f"klt-sim-new-{len(launched)}"}), "")
         stack, out = self._patches(klt=mock.patch.object(rb.sim_common.subprocess, "run", side_effect=fake_klt),
@@ -4355,10 +4356,13 @@ class LostAttemptDisposition(RetryAfterInterruption):
 
     # -- the real ``submit_prepared`` with only the ``klt`` subprocess faked: what a lost response and a full disk look like to the driver --
     def _real_submit(self, klt):
-        """Route the driver's submits through the real ``submit_prepared``; ``klt(cmd)`` answers each ``klt sim`` call (and counts the fleet's)."""
+        """Route the driver's submits through the real ``submit_prepared``; ``klt(cmd)`` answers each ``klt sim`` call (and counts the fleet's).
+
+        ``into_receipt`` writes each answer's stderr into the receipt the submit opens for klt, so an envelope these stand-ins put on
+        stderr (a capacity refusal) is read where the driver looks for it."""
         real = rb.sim_common.submit_prepared
         self._submit = lambda *a, **k: real(*a, **k)
-        return mock.patch.object(rb.sim_common.subprocess, "run", side_effect=lambda cmd, **kw: klt(cmd))
+        return mock.patch.object(rb.sim_common.subprocess, "run", side_effect=into_receipt(lambda cmd, **kw: klt(cmd)))
 
     def _blocking_run(self, extra=()):
         return self._main(["run", "--variant", "reltol2e-4-klu", "--run-id", "r1", "--pilot", "--wait-for-capacity", "600", *extra])

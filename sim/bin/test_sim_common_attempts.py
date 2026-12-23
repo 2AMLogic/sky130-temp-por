@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import sim_common as sc  # noqa: E402
+from klt_fixture import into_receipt  # noqa: E402
 
 CAP_MSG = "8 instance(s) already running + 1 requested exceeds BATCH_MAX_CONCURRENT_INSTANCES=8"
 
@@ -340,7 +341,7 @@ class NoticeAheadOfReportTest(unittest.TestCase):
             if during is not None:
                 during()
             return subprocess.CompletedProcess(cmd, 0, stdout, stderr)
-        return mock.patch.object(sc.subprocess, "run", side_effect=run)
+        return mock.patch.object(sc.subprocess, "run", side_effect=into_receipt(run))  # a submit takes its stderr from the receipt
 
     def _submit(self, d: Path, stdout: str, **kw) -> dict:
         with self._klt(stdout, "submitting\n"), mock.patch.object(sc, "say"):
