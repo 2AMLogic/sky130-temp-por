@@ -15,7 +15,7 @@ options, the solver settings, the thresholds or the 30 ms window.
 **Measured result.** Every one of the 90 legs completes the 30 ms transient;
 none aborts and none times out. On the extracted leg RESETn releases and
 holds at 28 of 45 corners, is taken back at 6 and never releases at 11. The
-class differs from the default-start control at 13 corners and from the
+class differs from the default-start control at 17 corners and from the
 fixed-seed run at 21. Extracted PTAT at 30 ms is outside ground and the rail
 at 12 of 45 corners. Of the five corners the seed did not recover, one
 releases and holds and four do not. The schematic leg is unchanged: 45 of 45
@@ -168,7 +168,7 @@ carries `timestep_too_small`, `singular_matrix`, `nonconvergence` or
 leg below is a completed transient, and its only error diagnostic is
 `measurement` on the two required cards: V_IH was not crossed.
 
-The extracted leg's class changes at 13 corners against the unseeded control
+The extracted leg's class changes at 17 corners against the unseeded control
 and at 21 against the seed. Over the three starts, **16 corners release and
 hold every time, 4 never do, and the other 25 depend on the start.**
 
@@ -276,13 +276,13 @@ All 45 schematic legs are `sustained_release` on all three runs. Under `uic`
 their release times move by 0.55 % at most against the unseeded run
 (`sf/3.630V/27C`) and by less than 0.1 % at 20 corners. The same bench,
 stimulus and start leave the schematic netlist's class unchanged everywhere
-and move the extracted netlist's at 13 corners against the unseeded run.
+and move the extracted netlist's at 17 corners against the unseeded run.
 
 ## What this establishes
 
 1. **The pinned klt can state a discharged-node start**, and the fleet ran it: `uic` in `analysis.args` reaches both legs' decks, both pre-flight logs say the operating point was skipped, and no `uic` leg carries an operating-point diagnostic where the controls carry 27 and 18.
 2. **From a discharged start every leg completes 30 ms.** No abort and no timeout at any of the 90 legs. The missing releases are completed transients in which RESETn stays low or is taken back, not solver failures.
-3. **Stating the initial condition does not make the extracted block release and hold across the grid.** 17 of 45 corners fail from the discharged start, against 14 from the default operating point and 15 from the seed. The class follows the start at 13 corners against the default and 21 against the seed; 16 corners hold under all three starts and 4 under none.
+3. **Stating the initial condition does not make the extracted block release and hold across the grid.** 17 of 45 corners fail from the discharged start, against 14 from the default operating point and 15 from the seed. The class follows the start at 17 corners against the default and 21 against the seed; 16 corners hold under all three starts and 4 under none.
 4. **Extracted PTAT does not stay between ground and the rail.** 12 of 45 corners read it outside at 30 ms, 8 below ground and 4 above the rail, from a start at 0 V.
 5. **One of the five seed-unrecovered corners releases and holds** from the discharged start (`ss/3.630V/27C`); the other four do not, and their cause is open.
 6. **The schematic leg is unchanged**, 45 of 45, within 0.55 %.
