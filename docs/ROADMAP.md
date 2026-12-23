@@ -32,7 +32,7 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
 | 4 LVS clean | met | `layout/temp_por_top/lvs.json`: `match` 154/154 devices, 71/71 nets, native-Vt `XMASSIST` included, no exclusion (#453, #643). It compares MOS flavour since the 5 V devices' `hvi` marker was drawn (#467) |
 | 5 Corner verification vs a ratified spec | unmet (`no_limits_checked`) | Eight rows declared (#458): two ratified, six not. The report grades fourteen item 5 citations. Nine are observation-only `klt sim` envelopes (one comparator, eight supply-ramp), so `por-thresholds` and `supply-ramp` fail; the DR-003 checks for `bias_core` and the POR signal path (DR-012 #614) are `met`; the sensor and assembled-block endpoint checks (DR-011 #615, DR-013 #616) are `unmet` (`check_failed`), the assembled one at 15 of 20 endpoints. `temperature-error`, `por-hysteresis` and `iq` are uncovered. The report's `unratified_rows` lists five rows; the sixth unratified row, `sensor-output`, is listed separately as a declared gap. The two ratified rows are credited as `derived` from the `bias_core` (DR-009, #605) and POR-chain (DR-012, #614) checks; the sensor and assembled-block checks (DR-011 #615, DR-013 #616) are cited as FAILs beside them (1 of its 5 failing endpoints is a solver/nonphysical artifact, 4 are unresolved) |
 | 6 Monte Carlo for statistical claims | unmet (`undersized_sample`) | One `klt yield` report cited for `por-thresholds` (`manifests/yield/por-thresholds-vup-a21a8ca0/`): 20 draws at each of 15 corners is insufficient and no negative control is declared. `temperature-error` and `por-hysteresis` are uncovered; all three rows unratified |
-| 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. On the `hvi`-marked top (`layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/`) the por-Iq grid passes 45 of 45 rows and the ramp grid 72 of 90: no `ss` leg aborts, and on the extracted leg RESETn does not release at 9 corners and is taken back at 5. Re-run with one fixed `.nodeset` (`layout/temp_por_top/pex/records/20261223-155806-3f830e76/`): 9 of those 14 legs release and hold, 10 that held without it no longer do, and the schematic leg is unchanged at all 45; the release class follows the solver's starting point at 22 of 45 extracted corners (#454) |
+| 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. On the `hvi`-marked top (`layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/`) the por-Iq grid passes 45 of 45 rows and the ramp grid 72 of 90: no `ss` leg aborts, and on the extracted leg RESETn does not release at 9 corners and is taken back at 5. Re-run with one fixed `.nodeset` (`layout/temp_por_top/pex/records/20261223-155806-3f830e76/`): 9 of those 14 legs release and hold, 10 that held without it no longer do, and the schematic leg is unchanged at all 45; the release class follows the solver's starting point at 22 of 45 extracted corners (#454). Re-run from a discharged-node start with `uic` (`layout/temp_por_top/pex/records/20261223-203840-fcec3c14/`): all 90 legs complete 30 ms and none aborts; 28 extracted corners release and hold, 6 are taken back and 11 never release, the class moves at 17 corners from the default start and at 21 from the seed, and extracted PTAT is outside ground and the rail at 12 of 45 corners at 30 ms (#454) |
 | 8 Characterization report | unmet (`no_evidence`) | `docs/characterization-report.md` records FAILs and gaps; the item-8 inventory exists (`manifests/inventories/item-8.json`, #459) but rows such as `iq` have no envelope to cite (#606) |
 | 9 Testbenches shipped | met | `manifests/attestations/`, item 9 |
 | 10 Repo hygiene | met | `manifests/attestations/`, item 10 |
@@ -174,10 +174,22 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   10 legs that released and held without it no longer do. The extracted
   leg's release class follows the solver's starting point at 22 of 45
   corners, and the failing count goes from 14 to 15; the schematic leg
-  releases and holds at all 45 with and without the seed. The ramp harness
-  therefore does not yet measure one release per corner on the extracted
-  netlist. Which start-up state the silicon has, and what keeps the five
-  unrecovered corners from releasing, are the open questions (#454).
+  releases and holds at all 45 with and without the seed. The three ramp
+  requests have then been re-run from a stated start, every node discharged
+  and the transient run with `uic` so that no operating-point solve chooses
+  it (`layout/temp_por_top/pex/records/20261223-203840-fcec3c14/`). Every
+  leg completes the 30 ms window and none aborts. On the extracted leg 28
+  corners release and hold, 6 are taken back and 11 never release: the class
+  moves at 17 corners from the default start and at 21 from the seed, and 16
+  corners release and hold under all three starts while 4 never do. Extracted
+  PTAT at 30 ms is outside ground and the rail at 12 of 45 corners, from a
+  start at 0 V. One of the five seed-unrecovered corners releases and holds
+  from the discharged start and four do not. The schematic leg releases and
+  holds at all 45 under all three starts. The ramp
+  harness therefore does not yet measure one release per corner on the extracted
+  netlist. Which start-up state the silicon has, and what keeps the four
+  corners that fail under all three starts from releasing, are the open
+  questions (#454).
 - **Remaining ladder rungs** from the README: post-layout re-verification,
   shuttle seat, measured silicon (`measurements/` is empty by design).
 
@@ -190,8 +202,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
 - **#454, block-level pex grid (item 7)**: nothing is waiting. The `hvi`
   marker re-render (#467) is delivered and the grid has been re-run on it.
   The item is unmet on its own evidence, not on a blocker: the ramp grid
-  reports `error` with or without the fixed `.nodeset`, 14 failing
-  extracted corners unseeded and 15 seeded, as under Later.
+  reports `error` with or without the fixed `.nodeset` and from a
+  discharged-node start (`uic`): 14 failing extracted corners unseeded, 15
+  seeded, 17 discharged.
 - **#605, DR-003 rows declared to `klt`**: closed 2026-12-23 (PR #613, 45 of 45
   corners). #615 (the sensor) landed as DR-011 and #616 (the assembled block) as
   DR-013: envelope `fail` at 15 of 20, one solver/nonphysical artifact, four
@@ -217,7 +230,8 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
 Nothing on the path to the four unmet items is ready to draw beyond the Now
 list. Items 5 and 6 wait on ratification. Item 7 waits on the extracted
 corners whose release depends on the solver's starting point (#454): 14
-fail unseeded and 10 others fail under the fixed seed. No layout
+fail unseeded and 10 others fail under the fixed seed; 17 fail from a
+discharged-node start, and 4 fail under all three starts. No layout
 work or tool release is outstanding for it.
 
 ## Not planned
