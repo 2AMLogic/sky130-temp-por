@@ -461,6 +461,15 @@
           ],
           "status": "met",
           "reason": null
+        },
+        {
+          "citation": "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json",
+          "rows": [
+            "operating-temperature",
+            "supply"
+          ],
+          "status": "unmet",
+          "reason": "check_failed"
         }
       ],
       "detail": {
@@ -473,7 +482,8 @@
           "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r10000/klt-report.json",
           "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r5000/klt-report.json",
           "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1000/klt-report.json",
-          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json"
+          "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json",
+          "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json"
         ],
         "failed_rows": [
           "por-thresholds",

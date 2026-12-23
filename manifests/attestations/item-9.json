@@ -248,7 +248,7 @@
         "role": "testbench",
         "path": "sim/supply-ramp-top/run_ramp_campaign.py",
         "passed": true,
-        "content_hash": "sha256:49e18c633a21c4b7e801a1de7069bd435e2d9d7e1c590f4dfebc89f53dc15c9b"
+        "content_hash": "sha256:87f6032377320d80f4fd0f57f5189b3e19926a6529b15e985c9980f92d0f924a"
       },
       {
         "check": "present",

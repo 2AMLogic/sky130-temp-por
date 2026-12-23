@@ -86,9 +86,9 @@ uvx --from "klayout-tools==0.9.2" klt signoff --attest 8 \
   --inventory manifests/inventories/item-8.json --format json
 ```
 
-**Run of record (2026-12-04, `klt 0.9.2`, inventory
-`sha256:bfa6b3fc…08a2aa`): exit `3`, 27/31 checks passed.** 1/1 `report`
-present, 11/11 cited envelopes present, 11/11 `envelope_checks` commands exit
+**Run of record (2026-12-23, `klt 0.9.2`, inventory
+`sha256:7b85b4ed…b28bc8`): exit `3`, 29/33 checks passed.** 1/1 `report`
+present, 12/12 cited envelopes present, 12/12 `envelope_checks` commands exit
 `0`, 4/8 rows cited. The four failing checks are all `citation` checks, one
 per uncited row, each with the issue that owns closing it:
 
@@ -103,7 +103,9 @@ per uncited row, each with the issue that owns closing it:
 item-6 `klt yield` report; `supply-ramp` cites the eight as-drawn ramp-rate
 envelopes; `operating-temperature` and `supply` cite the
 `dr003-rows-startup-check` envelope (#605,
-[DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)) —
+[DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)) and
+the assembled-bench endpoint envelope of `supply-ramp-top` (#616,
+[DR-011](../spec/decision-records/DR-011-assembled-bench-endpoint-check.md)) —
 exactly the envelopes the manifest cites for items 5 and 6, so item 8 and the
 graded rows never disagree about which envelope backs a row. The comparator
 and ramp envelopes are observation-only: the thresholds and ramp verdicts are
@@ -115,15 +117,24 @@ measurement for one of the two rows with `limits` and `spec_row` (the
 45/45 corners with 900 of 900 limit checks applied, and it is preserved in
 the tree at
 `sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json`
-with the request and the netlist it was produced from. A FAIL recorded by a
-future envelope is cited as such, never withheld.
+with the request and the netlist it was produced from. The assembled-bench
+envelope ([E21](../docs/characterization-report.md#e21)) is the second one klt
+graded itself: the same 20 DR-003 endpoint combinations at 100 kV/s on a live
+build of the as-drawn `temp_por_top`, six checks each declared once per row with
+`limits` and `spec_row` (DR-009's two shared-core windows and the ramp checker's
+release levels and physicality rule, unchanged), 360 of 360 bounds applied. It is
+**`status: fail` at 15 of 20 corners**, the same five the full-resolution checker
+grades nonphysical, and it is cited as that FAIL, never withheld: the grader
+reads it `unmet` / `check_failed` under both rows, which stay `derived` through
+the passing `bias_core` envelope. A FAIL recorded by any future envelope is
+cited the same way.
 
 **Freshness of the cited envelopes, and its blind spot.** The `klt yield`
 report's command is the repo's record → sample set → report consistency test
 (`python3 -I manifests/yield/test_build_por_thresholds_vup_yield.py`,
-stdlib only). For the DR-003 envelope, `manifests/check-sim-netlist.py`
+stdlib only). For the two DR-003 envelopes, `manifests/check-sim-netlist.py`
 compares the SHA-256 of the adjacent `netlist.spice` to the report's
-`provenance.input.content_hash`. Editing or removing the snapshot fails the
+`provenance.input.content_hash`. Editing or removing either snapshot fails the
 freshness check shared by both rows. For the nine older `klt sim` envelopes
 the inventory names
 `python3 manifests/check-citations.py manifests/sky130-temp-por.json`, the
@@ -376,10 +387,13 @@ part of the claim and travel with it):
     as-drawn ramp grid (all nine are on the old PDK pin; see
     "Item 5: old-pin envelopes" below),
     `sim/supply-ramp-top/corners/20261010-015905-fbd6329/r*/klt-report.json`,
-    for `supply-ramp`, and
+    for `supply-ramp`,
     `sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json`
-    for `operating-temperature` and `supply` (#605). **Every comparator and
-    ramp envelope fails, and that is the honest result.** Each is
+    for `operating-temperature` and `supply` (#605), and
+    `sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json`
+    for the same two rows on the assembled block (#616). **Every comparator and
+    ramp envelope fails, and that is the honest result; so does the assembled
+    endpoint envelope.** Each is
     observation-only: `coverage.measurements_with_limits` is 0, and the
     measurements are end-point observations (`vdd_end` and `por_raw_max` in
     the comparator envelope; `resetn_end`, `resetn_max`, `por_raw_max`,
@@ -414,7 +428,16 @@ part of the claim and travel with it):
     all 900 limit checks. These checks cover cold-start branch selection and
     settling of `bias_core` at the range endpoints.
     [DR-009](../spec/decision-records/DR-009-operating-range-row-check.md)
-    defines this scope. Before #605, none of the 117 `*klt-report.json` files
+    defines this scope. The assembled-bench endpoint envelope (#616,
+    [DR-011](../spec/decision-records/DR-011-assembled-bench-endpoint-check.md))
+    tags the same two rows on the as-drawn `temp_por_top` at the 20 DR-003
+    endpoints and 100 kV/s: klt applied all 360 bounds and graded it
+    `unmet` (`check_failed`) at 15 of 20 corners, so it is a cited FAIL beside
+    the passing `bias_core` envelope, not a second credit. The checker's
+    disposition of its five failing corners (1 solver/nonphysical artifact at
+    `sf` / 125 C / 2.97 V; 4 unresolved: `ss` / -40 C / 3.63 V, `ff` / -40 C at
+    both supplies, `tt` / -40 C / 2.97 V) is
+    [E21](../docs/characterization-report.md#e21). Before #605, none of the 117 `*klt-report.json` files
     under `sim/` at `570e77c0` carried a limit. Seven were empty files from
     the fleet-refused `20261009-055755-5346c37` run.
 - **Item 6 — Statistical claims carry Monte Carlo evidence: `unmet`
@@ -450,7 +473,7 @@ part of the claim and travel with it):
   `.github/scripts/check_characterization_coverage.py` so every `sim/`
   experiment with records is cited), and since #459 it has a `klt signoff
   --attest 8` inventory (`inventories/item-8.json`, see "Item 8 inventory"
-  above) — but that attestation fails (27/31 checks; four rows cite no
+  above) — but that attestation fails (29/33 checks; four rows cite no
   envelope), so there is no envelope to cite and item 8 stays `unmet`. The
   report itself states FAILs and gaps as such; it is not a passing check and
   is not cited pretend-adjacent.

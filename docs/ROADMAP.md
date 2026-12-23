@@ -30,7 +30,7 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
 | 2 Layout | met | `layout/temp_por_top/temp_por_top.gds` |
 | 3 DRC clean | met | `layout/temp_por_top/drc.json` |
 | 4 LVS clean | met | `layout/temp_por_top/lvs.json`: `match` 154/154 devices, 71/71 nets, native-Vt `XMASSIST` included, no exclusion (#453, #643). It compares MOS flavour since the 5 V devices' `hvi` marker was drawn (#467) |
-| 5 Corner verification vs a ratified spec | unmet (`no_limits_checked`) | Eight rows declared (#458): two ratified, six not. The report grades ten citations. Nine are observation-only `klt sim` envelopes (one comparator, eight supply-ramp), so `por-thresholds` and `supply-ramp` fail; the tenth, the DR-003 startup check, is `met`. `temperature-error`, `por-hysteresis` and `iq` are uncovered. The report's `unratified_rows` lists five rows; the sixth unratified row, `sensor-output`, is listed separately as a declared gap. The two ratified rows are credited as `derived` from the `bias_core` check only (DR-009, #605) |
+| 5 Corner verification vs a ratified spec | unmet (`no_limits_checked`) | Eight rows declared (#458): two ratified, six not. The report grades eleven citations. Nine are observation-only `klt sim` envelopes (one comparator, eight supply-ramp), so `por-thresholds` and `supply-ramp` fail; the tenth, the DR-003 startup check, is `met`; the eleventh, the DR-003 endpoint check on the assembled block (DR-011, #616), is `unmet` (`check_failed`) at 15 of 20 endpoints. `temperature-error`, `por-hysteresis` and `iq` are uncovered. The report's `unratified_rows` lists five rows; the sixth unratified row, `sensor-output`, is listed separately as a declared gap. The two ratified rows are credited as `derived` from the `bias_core` check (DR-009, #605); the assembled-block check is cited as a FAIL beside it (1 of its 5 failing endpoints is a solver/nonphysical artifact, 4 are unresolved) |
 | 6 Monte Carlo for statistical claims | unmet (`undersized_sample`) | One `klt yield` report cited for `por-thresholds` (`manifests/yield/por-thresholds-vup-a21a8ca0/`): 20 draws at each of 15 corners is insufficient and no negative control is declared. `temperature-error` and `por-hysteresis` are uncovered; all three rows unratified |
 | 7 Post-layout verification | unmet (`no_evidence`) | No passing block-level `klt pex` grid, and the manifest cites no pex report. On the `hvi`-marked top (`layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/`) the por-Iq grid passes 45 of 45 rows and the ramp grid 72 of 90: no `ss` leg aborts, and on the extracted leg RESETn does not release at 9 corners and is taken back at 5 (#454) |
 | 8 Characterization report | unmet (`no_evidence`) | `docs/characterization-report.md` records FAILs and gaps; the item-8 inventory exists (`manifests/inventories/item-8.json`, #459) but rows such as `iq` have no envelope to cite (#606) |
@@ -49,7 +49,8 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
   their FAILs in the characterization report (E1 to E20). Its section 6 lists
   the open gaps: non-physical solver branches in the whole-block Iq, brown-out
   and glitch campaigns; `temp_core` startup failures; row-tagged checks of the
-  ratified rows on `bias_core` only; no ratified target for six rows.
+  ratified rows on `bias_core` and, at 15 of 20 endpoints, on the assembled block
+  (four endpoints unresolved); no ratified target for six rows.
 - **Since the last pass (PRs #384 to #746).** The three evidence gaps that
   were in flight closed: the POR-threshold mismatch Monte Carlo (#348), the
   `por_output_chain` cell-level record (#349) and the store-routed live record
@@ -182,10 +183,11 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   marker re-render (#467) is delivered and the grid has been re-run on it.
   The item is unmet on its own evidence, the nine no-release and five
   re-asserting corners under Later, not on a blocker.
-- **#605, DR-003 rows declared to `klt`**: PR #613 merged; the issue is held
-  for the operator on its "real run on the batch fleet" acceptance criterion.
-  It blocks #614, #615 and #616 (endpoint checks through the POR chain, the
-  sensor and the assembled block), and #612 waits on those three.
+- **#605, DR-003 rows declared to `klt`**: closed 2026-12-23 (PR #613, 45 of 45
+  corners). #616, the assembled-block endpoint check, landed as DR-011: envelope
+  `fail` at 15 of 20, one solver/nonphysical artifact, four endpoints unresolved
+  (`ss`, `ff` and `tt` at -40 °C). #614 and #615 (endpoint checks through the POR chain and the
+  sensor) are still open, and #612 waits on them.
 - **#679, Iq re-qualification**: PR #711 merged; the issue was reopened and
   is held for the operator on a live-fleet verification criterion. With #680
   it gates #683, and through it #189. #733 is parked on it too.
