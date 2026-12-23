@@ -1848,7 +1848,7 @@
   "artifact_manifest": "manifests/artifacts/supply-ramp-top-20261223-184035-b1558fe9-endpoint-solver.manifest.json",
   "artifact_summary": "manifests/artifacts/supply-ramp-top-20261223-184035-b1558fe9-endpoint-solver.summary.md",
   "checker": "sim/supply-ramp-top/ramp_checker.py",
-  "decision_record": "spec/decision-records/DR-012-assembled-bench-endpoint-check.md",
+  "decision_record": "spec/decision-records/DR-011-assembled-bench-endpoint-check.md",
   "driver": "sim/supply-ramp-top/run_ramp_campaign.py",
   "endpoint_record": "sim/supply-ramp-top/records/20261223-171102-137b59ea-endpoints.md",
   "json": "sim/supply-ramp-top/records/20261223-184035-b1558fe9-endpoint-solver.json",
@@ -1896,8 +1896,8 @@
   }
  },
  "reading": {
-  "claim": "Issue #616, DR-012 -- solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope: the endpoint and its stimulus held fixed while the re-assertion diagnosis's solver discriminators (experiment.json reassert_diagnosis.variants) vary, each a single-corner klt sim request on the same live deck. The per-endpoint verdict (solver/nonphysical artifact | physical design-level failure | physical, single clean release | unresolved) is assigned mechanically by run_ramp_campaign.endpoint_verdict under the re-assertion diagnosis's rules. NOT a spec claim; no ratified ramp envelope exists (DR-003 Sec8).",
-  "decision_record": "spec/decision-records/DR-012-assembled-bench-endpoint-check.md"
+  "claim": "Issue #616, DR-011 -- solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope: the endpoint and its stimulus held fixed while the re-assertion diagnosis's solver discriminators (experiment.json reassert_diagnosis.variants) vary, each a single-corner klt sim request on the same live deck. The per-endpoint verdict (solver/nonphysical artifact | physical design-level failure | physical, single clean release | unresolved) is assigned mechanically by run_ramp_campaign.endpoint_verdict under the re-assertion diagnosis's rules. NOT a spec claim; no ratified ramp envelope exists (DR-003 Sec8).",
+  "decision_record": "spec/decision-records/DR-011-assembled-bench-endpoint-check.md"
  },
  "record_id": "20261223-184035-b1558fe9-endpoint-solver",
  "requests": [

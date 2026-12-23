@@ -1,4 +1,4 @@
-"""Unit tests for the DR-003 endpoint envelope on the assembled bench (issue #616, DR-012).
+"""Unit tests for the DR-003 endpoint envelope on the assembled bench (issue #616, DR-013).
 
 Pure standard library; no simulation.  Pins the request the `endpoints` subcommand submits
 (20 tuples at the campaign's 100 kV/s primary rate, both exact row ids, every bound and its
@@ -205,7 +205,7 @@ class RecordShapeTest(unittest.TestCase):
         self.assertIn("| a | pass | PASS | PASS |", md)
         self.assertIn("| b | pass | FAIL | PASS |", md)
         self.assertIn("NONPHYSICAL", md)
-        self.assertIn("DR-012", md)
+        self.assertIn("DR-013", md)
 
 
 if __name__ == "__main__":

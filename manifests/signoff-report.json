@@ -5,7 +5,7 @@
   "tier": null,
   "t1_item_count": 11,
   "build_t1_item_count": 11,
-  "t1_met_count": 6,
+  "t1_met_count": 7,
   "source_doc": "docs/design-evidence-tiers.md",
   "source_doc_content_hash": "sha256:d9287ec9dc6107e560e00b1a8b7a670f757722713b5c651dee3d2cbde058490a",
   "build": {
@@ -472,6 +472,24 @@
           "reason": "check_failed"
         },
         {
+          "citation": "sim/dr003-rows-temp-core-startup-en-delayed-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json",
+          "rows": [
+            "operating-temperature",
+            "supply"
+          ],
+          "status": "unmet",
+          "reason": "check_failed"
+        },
+        {
+          "citation": "sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json",
+          "rows": [
+            "operating-temperature",
+            "supply"
+          ],
+          "status": "met",
+          "reason": null
+        },
+        {
           "citation": "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json",
           "rows": [
             "operating-temperature",
@@ -493,6 +511,7 @@
           "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r1000/klt-report.json",
           "sim/supply-ramp-top/corners/20261010-015905-fbd6329/r500/klt-report.json",
           "sim/dr003-rows-temp-core-startup-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json",
+          "sim/dr003-rows-temp-core-startup-en-delayed-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json",
           "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json"
         ],
         "failed_rows": [
@@ -610,19 +629,33 @@
       "partition": null,
       "text": "every claimed measurement's testbench committed, with a documented cold-start invocation a third party can run; pinned PDK revision.",
       "notes": [],
-      "status": "unmet",
-      "reason": "stale_evidence",
+      "status": "met",
+      "reason": null,
       "graded_by_build": true,
-      "citation": null,
-      "detail": {
+      "citation": {
+        "file": "manifests/attestations/item-9.json",
+        "command": null,
+        "kind": "generic",
+        "check_status": "pass",
+        "content_hash": "sha256:9c33158194cdce8f0406f39faf4f9dddc8e3e851b00a8d8149abac488393b1c9",
+        "input_verified": true,
+        "exit_status": 0,
         "artifact_binding": {
-          "members": [
-            {
-              "path": "sim/supply-ramp-top/run_ramp_campaign.py",
-              "content_hash": "sha256:87f6032377320d80f4fd0f57f5189b3e19926a6529b15e985c9980f92d0f924a",
-              "status": "stale"
-            }
-          ]
+          "t1_item": 9,
+          "path": {
+            "path": "manifests/inventories/item-9.json",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:9c33158194cdce8f0406f39faf4f9dddc8e3e851b00a8d8149abac488393b1c9",
+          "input_verified": true,
+          "summary": "T1 item 9 (Testbenches shipped): 53/53 attestation checks passed (klt signoff --attest)",
+          "source": "manifests/inventories/item-9.json",
+          "attestation": {
+            "producer": "klt signoff --attest",
+            "inventory_schema_version": 1,
+            "check_count": 53,
+            "passed_count": 53
+          }
         }
       }
     },

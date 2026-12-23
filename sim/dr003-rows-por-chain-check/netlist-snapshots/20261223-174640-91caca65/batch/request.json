@@ -1,0 +1,476 @@
+{
+  "netlist": "netlist.spice",
+  "backend": "batch",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/combined/sky130.lib.spice"
+  },
+  "corners": {
+    "process": [
+      "tt",
+      "ss",
+      "ff",
+      "sf",
+      "fs"
+    ],
+    "params": {
+      "vsup": [
+        2.97,
+        3.63
+      ]
+    },
+    "temperature_c": [
+      -40.0,
+      125.0
+    ]
+  },
+  "analysis": {
+    "kind": "tran",
+    "args": "10u 10m uic"
+  },
+  "measurements": [
+    {
+      "name": "meas_vref_row_operating_temperature",
+      "expr": "v(vref)[(length(v(vref))-1)]",
+      "unit": "V",
+      "limits": {
+        "min": 1.0,
+        "max": 1.4
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_vref_settled_row_operating_temperature",
+      "expr": "abs(v(vref)[(length(v(vref))-1)] - v(vref)[(length(v(vref))-1)-100])",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_bias_ok_row_operating_temperature",
+      "expr": "v(bias_ok)[(length(v(vref))-1)]",
+      "unit": "V",
+      "limits": {
+        "min": 2.0,
+        "max": 3.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_isup_row_operating_temperature",
+      "expr": "-i(v1)[(length(v(vref))-1)]",
+      "unit": "A",
+      "limits": {
+        "min": 1e-08,
+        "max": 0.0001
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_por_raw_below_rail_row_operating_temperature",
+      "expr": "v(vdd)[(length(v(vref))-1)] - v(por_raw)[(length(v(vref))-1)]",
+      "unit": "V",
+      "limits": {
+        "min": -0.1,
+        "max": 0.1
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_por_raw_settled_row_operating_temperature",
+      "expr": "abs(v(por_raw)[(length(v(vref))-1)] - v(por_raw)[(length(v(vref))-1)-100])",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_por_raw_held_after_reference_row_operating_temperature",
+      "expr": "minimum(v(por_raw) + 10*(v(vref) lt 1.0))",
+      "unit": "V",
+      "limits": {
+        "min": -0.1,
+        "max": 0.1
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_por_raw_released_hold_row_operating_temperature",
+      "expr": "integ((v(por_raw) gt 0.8*v(vdd))*(time gt 6e-3))[(length(v(vref))-1)]",
+      "unit": "s",
+      "limits": {
+        "min": 0.0039,
+        "max": 0.0041
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_rstn_released_row_operating_temperature",
+      "expr": "v(resetn)[(length(v(vref))-1)]",
+      "unit": "V",
+      "limits": {
+        "min": 1.8,
+        "max": 3.8
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_rstn_settled_row_operating_temperature",
+      "expr": "abs(v(resetn)[(length(v(vref))-1)] - v(resetn)[(length(v(vref))-1)-100])",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_rstn_asserted_through_ramp_row_operating_temperature",
+      "expr": "maximum(v(resetn)*(v(vdd) gt 1.0)*(v(vdd) lt 2.5))",
+      "unit": "V",
+      "limits": {
+        "min": -0.05,
+        "max": 0.05
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_rstn_release_time_row_operating_temperature",
+      "expr": "1e-2 - integ(v(resetn) gt 1.65)[(length(v(vref))-1)]",
+      "unit": "s",
+      "limits": {
+        "min": 0.0002,
+        "max": 0.006
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_rstn_released_hold_row_operating_temperature",
+      "expr": "integ((v(resetn) gt 1.65)*(time gt 6e-3))[(length(v(vref))-1)]",
+      "unit": "s",
+      "limits": {
+        "min": 0.0039,
+        "max": 0.0041
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_maximum_tim_row_operating_temperature",
+      "expr": "maximum(v(xchain.tim))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_minimum_tim_row_operating_temperature",
+      "expr": "minimum(v(xchain.tim))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_maximum_ndg_row_operating_temperature",
+      "expr": "maximum(v(xchain.ndg))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_minimum_ndg_row_operating_temperature",
+      "expr": "minimum(v(xchain.ndg))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_maximum_trip_row_operating_temperature",
+      "expr": "maximum(v(xchain.trip))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_minimum_trip_row_operating_temperature",
+      "expr": "minimum(v(xchain.trip))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_maximum_rstb_row_operating_temperature",
+      "expr": "maximum(v(xchain.rstb))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_minimum_rstb_row_operating_temperature",
+      "expr": "minimum(v(xchain.rstb))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_vref_row_supply",
+      "expr": "v(vref)[(length(v(vref))-1)]",
+      "unit": "V",
+      "limits": {
+        "min": 1.0,
+        "max": 1.4
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_vref_settled_row_supply",
+      "expr": "abs(v(vref)[(length(v(vref))-1)] - v(vref)[(length(v(vref))-1)-100])",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_bias_ok_row_supply",
+      "expr": "v(bias_ok)[(length(v(vref))-1)]",
+      "unit": "V",
+      "limits": {
+        "min": 2.0,
+        "max": 3.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_isup_row_supply",
+      "expr": "-i(v1)[(length(v(vref))-1)]",
+      "unit": "A",
+      "limits": {
+        "min": 1e-08,
+        "max": 0.0001
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_por_raw_below_rail_row_supply",
+      "expr": "v(vdd)[(length(v(vref))-1)] - v(por_raw)[(length(v(vref))-1)]",
+      "unit": "V",
+      "limits": {
+        "min": -0.1,
+        "max": 0.1
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_por_raw_settled_row_supply",
+      "expr": "abs(v(por_raw)[(length(v(vref))-1)] - v(por_raw)[(length(v(vref))-1)-100])",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_por_raw_held_after_reference_row_supply",
+      "expr": "minimum(v(por_raw) + 10*(v(vref) lt 1.0))",
+      "unit": "V",
+      "limits": {
+        "min": -0.1,
+        "max": 0.1
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_por_raw_released_hold_row_supply",
+      "expr": "integ((v(por_raw) gt 0.8*v(vdd))*(time gt 6e-3))[(length(v(vref))-1)]",
+      "unit": "s",
+      "limits": {
+        "min": 0.0039,
+        "max": 0.0041
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_rstn_released_row_supply",
+      "expr": "v(resetn)[(length(v(vref))-1)]",
+      "unit": "V",
+      "limits": {
+        "min": 1.8,
+        "max": 3.8
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_rstn_settled_row_supply",
+      "expr": "abs(v(resetn)[(length(v(vref))-1)] - v(resetn)[(length(v(vref))-1)-100])",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_rstn_asserted_through_ramp_row_supply",
+      "expr": "maximum(v(resetn)*(v(vdd) gt 1.0)*(v(vdd) lt 2.5))",
+      "unit": "V",
+      "limits": {
+        "min": -0.05,
+        "max": 0.05
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_rstn_release_time_row_supply",
+      "expr": "1e-2 - integ(v(resetn) gt 1.65)[(length(v(vref))-1)]",
+      "unit": "s",
+      "limits": {
+        "min": 0.0002,
+        "max": 0.006
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_rstn_released_hold_row_supply",
+      "expr": "integ((v(resetn) gt 1.65)*(time gt 6e-3))[(length(v(vref))-1)]",
+      "unit": "s",
+      "limits": {
+        "min": 0.0039,
+        "max": 0.0041
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_maximum_tim_row_supply",
+      "expr": "maximum(v(xchain.tim))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_minimum_tim_row_supply",
+      "expr": "minimum(v(xchain.tim))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_maximum_ndg_row_supply",
+      "expr": "maximum(v(xchain.ndg))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_minimum_ndg_row_supply",
+      "expr": "minimum(v(xchain.ndg))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_maximum_trip_row_supply",
+      "expr": "maximum(v(xchain.trip))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_minimum_trip_row_supply",
+      "expr": "minimum(v(xchain.trip))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_maximum_rstb_row_supply",
+      "expr": "maximum(v(xchain.rstb))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_minimum_rstb_row_supply",
+      "expr": "minimum(v(xchain.rstb))",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_por_raw_first_release_vdd",
+      "expr": "minimum(v(vdd) + 10*(v(por_raw) lt 0.8*v(vdd)) + 100*(v(vdd) lt 1.0))",
+      "unit": "V"
+    },
+    {
+      "name": "meas_vref_at_por_raw_first_release",
+      "expr": "minimum(v(vref) + 10*(v(por_raw) lt 0.8*v(vdd)) + 100*(v(vdd) lt 1.0))",
+      "unit": "V"
+    },
+    {
+      "name": "meas_resetn_below_floor_peak",
+      "expr": "maximum(v(resetn)*(v(vdd) lt 1.0))",
+      "unit": "V"
+    }
+  ],
+  "options": {
+    "timeout_s": 300,
+    "keep_artifacts": true
+  },
+  "batch": {
+    "runner_version_check": "warn",
+    "capacity_wait_s": 600.0
+  }
+}
