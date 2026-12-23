@@ -182,7 +182,7 @@ hold every time, 4 never do, and the other 25 depend on the start.**
 The 11 `no_release` corners, extracted leg: `ss/2.970V/-40C`,
 `ff/2.970V/-40C`, `ff/2.970V/27C`, `sf/2.970V/-40C`, `ff/3.300V/-40C`,
 `sf/3.300V/-40C`, `fs/3.300V/-40C`, `ss/3.630V/-40C`, `ff/3.630V/-40C`,
-`sf/3.630V/27C`, `sf/3.630V/125C`. RESETn peaks between -6.4 mV and 32.2 mV
+`sf/3.630V/27C`, `sf/3.630V/125C`. RESETn peaks between -7.6 mV and 32.2 mV
 on all eleven.
 
 The 6 `reasserted` corners, extracted leg:
