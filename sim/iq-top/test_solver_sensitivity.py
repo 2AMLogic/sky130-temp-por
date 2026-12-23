@@ -1052,6 +1052,43 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(check["status"], "ok")
         self.assertFalse(check["corner_id"].startswith("tt_"))
 
+    def check_staging(self, d, tag, others):
+        """Record once per outcome of the request in ``d``; the staged files must be ``others`` (untouched requests) plus this one's."""
+        good = json.dumps({**json.loads((d / "report.json").read_text()), "log": f"{self.rd}/klt.log"})
+        refusal = json.dumps({"error": {"code": "batch_no_capacity", "message": f"full: {self.rd}/job, /home/worker/spool"}}) + "\n"
+        report_out = {f"{tag}.klt-report.json": rc.scrub(good, self.rd).encode()}
+        stderr_out = {f"{tag}.klt.stderr": refusal.replace(str(self.rd), "<build>").replace("/home/worker", "<home>").encode()}
+        self.assertIn(b'"<build>/klt.log"', report_out[f"{tag}.klt-report.json"])
+        for case, report, stderr, expected in (
+                ("report, blank stderr", good, " \n", report_out),
+                ("report, no stderr", good, None, report_out),
+                ("report and stderr", good, refusal, report_out | stderr_out),
+                ("zero-byte report, refusal", "", refusal, stderr_out),
+                ("no report, refusal", None, refusal, stderr_out),
+                ("zero-byte report, blank stderr", "", "\n", {}),
+                ("neither", None, None, {})):
+            with self.subTest(case):
+                for name, text in (("report.json", report), ("klt.stderr", stderr)):
+                    (d / name).unlink(missing_ok=True)
+                    if text is not None:
+                        (d / name).write_text(text)
+                for out in ("records", "stage", "netlist-snapshots"):  # each case records afresh
+                    shutil.rmtree(self.root / out, ignore_errors=True)
+                self.record()
+                staged, = (self.root / "stage" / rc.SLUG).iterdir()
+                got = {p.name: p.read_bytes() for p in staged.iterdir() if not p.name.endswith(".traces.json.gz")}
+                self.assertEqual({n: b for n, b in got.items() if n not in others}, expected)
+                self.assertEqual(set(got) - set(expected), others)
+
+    def test_a_whole_grid_request_stages_its_report_and_refusal_under_the_variant_tag(self):
+        self.start_pair(split=False)
+        self.check_staging(self.rd / "trap50" / rs.STATE / self.tag, "trap50", {"baseline.klt-report.json"})
+
+    def test_a_process_split_stages_its_report_and_refusal_under_the_split_tag(self):
+        self.start_pair()
+        others = {f"{n}.split-{p}.klt-report.json" for n in ("baseline", "trap50") for p in MAN["corners"]["process"]}
+        self.check_staging(self.rd / "trap50/split-ss" / rs.STATE / self.tag, "trap50.split-ss", others - {"trap50.split-ss.klt-report.json"})
+
 
     def prepare_physical_start(self, raw_cid=None, raw_wave=None):
         """Run the 18-corner physical-start campaign against fixtures; `raw_cid` keeps that corner as a rawfile only."""

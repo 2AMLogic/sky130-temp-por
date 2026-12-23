@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -320,6 +321,34 @@ class NaturalRecord(unittest.TestCase):
         md = rc.render_md(rec)
         self.assertIn("No point produced a value", md)
         self.assertNotIn("| all | 75 / 75 |", md)
+
+    def test_the_record_stages_the_scrubbed_report_and_refusal_under_the_state_tag(self):
+        """Issue #733: which of klt's two outputs reach the evidence store, under which name and with which bytes."""
+        self.assertEqual(rc.main(["run", "--run-id", "nat", "--state", NAT, "--allow-dirty", "--jobs", "1"]), 0)
+        d = self.rd / NAT / self.tag
+        good = json.dumps({**json.loads((d / "report.json").read_text()), "log": f"{self.rd}/klt.log"})
+        refusal = json.dumps({"error": {"code": "batch_no_capacity", "message": f"full: {self.rd}/job, /home/worker/spool"}}) + "\n"
+        report_out = {f"{NAT}.klt-report.json": rc.scrub(good, self.rd).encode()}
+        stderr_out = {f"{NAT}.klt.stderr": refusal.replace(str(self.rd), "<build>").replace("/home/worker", "<home>").encode()}
+        self.assertIn(b'"<build>/klt.log"', report_out[f"{NAT}.klt-report.json"])
+        for case, report, stderr, expected in (
+                ("report, blank stderr", good, " \n", report_out),
+                ("report, no stderr", good, None, report_out),
+                ("report and stderr", good, refusal, report_out | stderr_out),
+                ("zero-byte report, refusal", "", refusal, stderr_out),
+                ("no report, refusal", None, refusal, stderr_out),
+                ("zero-byte report, blank stderr", "", "\n", {}),
+                ("neither", None, None, {})):
+            with self.subTest(case):
+                for name, text in (("report.json", report), ("klt.stderr", stderr)):
+                    (d / name).unlink(missing_ok=True)
+                    if text is not None:
+                        (d / name).write_text(text)
+                for out in ("records", "stage", "netlist-snapshots"):  # each case records afresh
+                    shutil.rmtree(self.root / out, ignore_errors=True)
+                self.record()
+                staged, = (self.root / "stage" / rc.SLUG).iterdir()
+                self.assertEqual({p.name: p.read_bytes() for p in staged.iterdir() if not p.name.endswith(".traces.json.gz")}, expected)
 
 
 if __name__ == "__main__":

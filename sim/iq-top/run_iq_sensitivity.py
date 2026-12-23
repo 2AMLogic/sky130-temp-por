@@ -1559,12 +1559,6 @@ def citation_lineage_lines(rec: dict) -> list[str]:
             "their text corrections carry over."]
 
 
-def nonempty(path: Path) -> bool:
-    """A request's `report.json` holds klt's stdout; a submit the fleet refused leaves it empty, and
-    the artifact store takes no empty object (its `klt.stderr` carries the refusal envelope)."""
-    return path.is_file() and path.stat().st_size > 0
-
-
 def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir: Path, traces: dict) -> None:
     rate_tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
     d = run_dir / n / STATE / rate_tag
@@ -1574,10 +1568,7 @@ def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir
             (sdir / f"{n}.{name}").write_text(rc.scrub((d / name).read_text(), run_dir))
             if name == "netlist.spice":
                 wrote_deck = True
-    if nonempty(d / "report.json"):  # a refused submit leaves klt's stdout empty; its refusal envelope is klt.stderr
-        (cdir / f"{n}.klt-report.json").write_text(rc.scrub((d / "report.json").read_text(), run_dir))
-    if (d / "klt.stderr").is_file() and (d / "klt.stderr").read_text().strip():
-        (cdir / f"{n}.klt.stderr").write_text(rc.scrub((d / "klt.stderr").read_text(), run_dir))
+    rc.stage_klt_outputs(d, run_dir, cdir, n)
     for pr in man["corners"]["process"]:
         sd = run_dir / n / f"split-{pr}" / STATE / rate_tag
         if not sd.is_dir():
@@ -1587,10 +1578,7 @@ def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir
             wrote_deck = True
         if (sd / "request.json").is_file():
             (sdir / f"{n}.split-{pr}.request.json").write_text(rc.scrub((sd / "request.json").read_text(), run_dir))
-        if nonempty(sd / "report.json"):
-            (cdir / f"{n}.split-{pr}.klt-report.json").write_text(rc.scrub((sd / "report.json").read_text(), run_dir))
-        if (sd / "klt.stderr").is_file() and (sd / "klt.stderr").read_text().strip():
-            (cdir / f"{n}.split-{pr}.klt.stderr").write_text(rc.scrub((sd / "klt.stderr").read_text(), run_dir))
+        rc.stage_klt_outputs(sd, run_dir, cdir, f"{n}.split-{pr}")
     if traces.get(n):
         with gzip.open(cdir / f"{n}.traces.json.gz", "wt") as fh:
             json.dump(traces[n], fh)
