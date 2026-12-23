@@ -3,7 +3,7 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-23T20:05:45Z (snapshot; compare against live labels)_
+_Generated: 2026-12-23T23:04:40Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -23,13 +23,13 @@ _None._
 - **#137**: Run the two-key ratification ceremony on DR-004 and DR-005 *(held)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456)
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(held)*
-- **#634**: Route the iq-total physical-start run to a broker-enabled batch submit worker *(held)*
+- **#634**: Route the iq-total physical-start run to a broker-enabled batch submit worker
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#454**: T1 item 7: re-run the temp_por_top post-layout ramp grid from a discharged-node (uic) start
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -41,13 +41,13 @@ Human-approved issues (`loom:issue`) ready for implementation — excluding held
 
 Issues currently being built (`loom:building`).
 
-- **#793**: docs: characterization report 3.1.1.2 overstates campaign/control digit agreement by one pair
+- **#454**: T1 item 7: re-run the temp_por_top post-layout ramp grid from a discharged-node (uic) start
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#798**: feat(pex): record the discharged-node (uic) block ramp grid
 
 ## Approved (Awaiting Merge)
 
@@ -63,7 +63,6 @@ Issues carrying `loom:curated`.
 - **#454**: T1 item 7: re-run the temp_por_top post-layout ramp grid from a discharged-node (uic) start *(curated)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(curated)* *(held)*
-- **#793**: docs: characterization report 3.1.1.2 overstates campaign/control digit agreement by one pair *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -82,12 +81,12 @@ Issues carrying `loom:curated`.
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 4 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 9 |
-| PRs awaiting review | 0 |
+| PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 5 |
+| Curated | 4 |
 | Architect / Hermit proposals | 3 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

@@ -12,6 +12,9 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-23
 
+- **PR #799**: docs: correct 32-pair agreement claim in characterization report
+- **Issue #793** (closed): docs: characterization report 3.1.1.2 overstates campaign/control digit agreement by one pair
+- **Issue #800** (closed): docs: 3.1.1.2's 1.8e-07 relative figure is the JSON-precision difference, not that of the two values quoted beside it
 - **PR #796**: feat(sim): row-tagged DR-003 endpoint envelope on the assembled block
 - **PR #795**: feat(sim): klt-graded cold-start row check for the POR signal path
 - **Issue #612** (closed): Extend the operating-temperature and supply row checks beyond bias_core: row-tagged benches for temp_core, por_comparator and temp_por_top at the range endpoints

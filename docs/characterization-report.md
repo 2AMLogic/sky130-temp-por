@@ -311,11 +311,15 @@ What the four records show:
   current design at the endpoints; like there, it does not establish the cause
   at any point.
 - **A single physical branch.** At the 16 endpoints where a campaign and its
-  control both PASS, PTAT and supply current agree to every recorded digit
-  (32 pairs), and the PASS values of the two campaigns agree with each other
-  and with [E5g](#e5g) and [E5h](#e5h): PTAT 1.09822-1.87739 V, CTAT
-  0.46452-0.78334 V, supply current 5.5802e-06-9.8449e-06 A, settling
-  movement at most 5.98e-10 V, BIAS_OK 2.9697-3.63 V.
+  control both PASS (32 campaign/control pairs over the two orderings), PTAT
+  agrees to every recorded digit at all 32 and the supply current at 31; the
+  remaining pair, `ff_-40c_2.97v` under EN tied high ([E21](#e21) against
+  [E23](#e23)), differs by one unit in the last recorded digit (5.65143e-06 A
+  against 5.65142e-06 A, 1.8e-07 relative). The PASS values of the two
+  campaigns agree with each other and with [E5g](#e5g) and [E5h](#e5h): PTAT
+  1.09822-1.87739 V, CTAT 0.46452-0.78334 V, supply current
+  5.5802e-06-9.8449e-06 A, settling movement at most 5.98e-10 V, BIAS_OK
+  2.9697-3.63 V.
 - **Recurring landing states.** PTAT 5.365 V with -6.22 mA (2 entries), PTAT
   4.70 V with -6.22 or -13.6 mA (2), PTAT -1.91 V (1, the state [E5g](#e5g)
   records at this corner), PTAT 3.62 V with -2.69 mA (1, a state [E5f](#e5f)
