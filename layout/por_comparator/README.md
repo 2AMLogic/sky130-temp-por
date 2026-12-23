@@ -23,7 +23,7 @@ Generated and checked with the `klt` build `layout/pdk.json` pins (see
 |---|---|
 | `klt drc --deck sky130` | `clean`, 0 violations |
 | `klt extract --deck sky130` | 21 devices (`nfet` 12, `pfet` 6, `res_xhigh_po` 3), 15 nets, 15 pin labels |
-| `klt lvs` vs `design/netlist/por_comparator.spice` | `match`: 21/21 devices, 15/15 nets, 0 errors, 3 warnings (below) |
+| `klt lvs` vs `design/netlist/por_comparator.spice` | `match`, MOS flavour compared (#467): 21/21 devices, 15/15 nets, 0 errors, 6 warnings (3 below, 3 naming unused device classes) |
 | `compose-cell.py ... --check` | exit 0, "rebuild matches committed evidence" |
 
 The LVS reference is the design netlist itself (`lvs.reference:
@@ -275,15 +275,10 @@ verdict to `mismatch` with `device.property` errors on `l_um` and `w_um`, so
 
 ## Known gaps
 
-1. **No `hvi` thick-oxide marker is drawn** at the pinned build: all 18 MOS
-   are the 5 V devices' `W`/`L` drawn in the 1.8 V domain's geometry, and
-   neither `klt drc` nor `klt lvs` can see it, so the match is as clean as it
-   would be with the marker present (same disclosure as the `bias_core_*`
-   MOS cells, [2AMLogic/klayout-tools#1912](https://github.com/2AMLogic/klayout-tools/issues/1912)).
-   The issue is closed upstream and a later `klt` (the host's `0.7.0+g6fd0278268cc`
-   reports `voltage_flavor_mark_present: true` in a probe) draws the marker;
-   redrawing this cell with it belongs to the pin bump that regenerates every
-   `layout/*/` directory together. This cell is not 5 V sign-off.
+1. **5 V marker drawn, not full 5 V sign-off.** All 18 MOS carry the `hvi`
+   marker since #467 (see "Re-render with the `hvi` marker" below), and DRC and
+   LVS both use it. The curated deck still models only part of sky130's rules
+   (`drc.json` `unmodeled_rules`).
 2. **Floating dummy units** in both arrays (#2904, above).
 3. **No substrate tap along the resistor bodies**: the three bodies run up to
    7.9 mm over p-substrate; the nearest taps are at the two ends of the
@@ -296,3 +291,22 @@ verdict to `mismatch` with `device.property` errors on `l_um` and `w_um`, so
 6. **Not a signoff citation.** `manifests/` is unchanged apart from the
    item-2 explanation in `manifests/README.md`; no citation points at this
    directory.
+
+## Re-render with the `hvi` marker (issue #467)
+
+Rendered at the `layout/pdk.json` pin, klt `0.10.1.dev489+gae519b7923a1`, with
+`voltage_flavor: "hvi"` on the 16 `mos_array` blocks (18 devices) and the five
+n-well tap rings:
+
+- **`klt drc`: clean, 0 violations over 96 rules**, `nwell.enclosed.hvi.1`
+  among them.
+- **`klt lvs`: `match` with `compare_mos_flavour: true`**, 21/21 devices, 15/15
+  nets. Changing one reference card (`XMBD`) to `nfet_01v8` in a scratch copy
+  turns it into `mismatch` (20/21).
+- **`klt pex`: `model_mismatch` is null.** See [`pex/README.md`](pex/README.md).
+
+The pin also brought `res_array`'s longer end contacts (`layout/README.md`,
+#643): every resistor port moved, and the cell's right edge went from x=7998.47 to
+8002.01 um. The `SNSB` leg from `rbot` to `rhys` then approached `rbot` from behind
+and was refused, so its first two waypoints moved from x=6870.41 to 6874.1 um,
+east of the new end contact. All named legs route.

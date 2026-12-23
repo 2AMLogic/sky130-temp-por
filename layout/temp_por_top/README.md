@@ -55,8 +55,8 @@ All artifacts below were produced by this re-render (#453) at one klt build:
   bulk is the signal net `NT` in the schematic, tied to `NT`). One n-tub layer
   carries both classes and no drawn layer separates them, so each entry is
   scoped by `well_requires_boxes` / `well_excludes_boxes` using the two well
-  boxes `(71.84, 724.96, 79.07, 758.38)` and `(80.47, 724.96, 87.7, 758.38)`
-  um, taken from the earlier `erc.missing_tie` findings. That membership is the
+  boxes, `(72.32, 724.78, 79.73, 758.56)` and `(81.01, 724.78, 88.42, 758.56)`
+  um since #467, measured on the drawn n-wells. That membership is the
   caller's assertion, so both ties are named under
   `erc_coverage.checked_by_well_assertion`; neither was skipped as degenerate.
   The declaration is falsifiable: pointing `nwell_nt` at `VDD` in a scratch
@@ -86,17 +86,10 @@ All artifacts below were produced by this re-render (#453) at one klt build:
   reference's `XMASSIST ... sky130_fd_pr__nfet_05v0_nvt` card; the
   `lvs.drop_prefixes` entry is gone. Also disclosed by klt: `PNP` compared on
   `NE` only; resistor/MiM values not compared (reference `R=0`/`C=0`
-  placeholders); `topology.flattened` (reference flattened). The compare is
-  **flavour-blind**: the extracted netlist bins MOS generically (`nfet`, no
-  per-flavour class), so the match proves the card's topology and `L`/`W`, not
-  the native-Vt flavour binding itself. Turning `compare_mos_flavour` on needs
-  the 28 5 V devices drawn with their `hvi` marker, which
-  [klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025)
-  blocked at this pin; the fix merged after the `0.9.2` release in
-  [klayout-tools PR #6185](https://github.com/2AMLogic/klayout-tools/pull/6185)
-  (commit `89b2cc61a9c4`), so a flavour-aware run needs a klt release
-  containing that commit — a separate issue, with the leaf re-render it
-  requires.
+  placeholders); `topology.flattened` (reference flattened). At that
+  render the compare was flavour-blind, because the 28 5 V devices of
+  `por_output_chain` and every other 5 V MOS had no `hvi` marker. It compares
+  flavour since #467 (below).
 - LVS needs `extract.hierarchical_cells` + `lvs.flatten_layout`: flat
   extraction collapsed leaf-internal nets whose labels recur across leaves
   (`pb`/`PB`, `nz`/`NZ`, ...), giving a false 120/152 mismatch.
@@ -151,6 +144,34 @@ report itself is still rendered with the CI build, klt `0.9.2` (see
 `manifests/README.md`). The committed `pex/` records predate this stream
 and were not re-run.
 
-The pin contains klayout-tools#6185 (`89b2cc61a9c4`), so the 5 V `hvi`
-re-render above no longer waits on a klt release -- only on #467. Nothing
-was re-drawn for it here and the compare is still flavour-blind.
+The 5 V `hvi` re-render followed at the same pin in #467, below.
+
+## Recompose from the `hvi`-marked leaves (issue #467)
+
+All four leaves changed (`layout/README.md`, "Evidence regenerated with the 5 V
+`hvi` marker"). The top was re-composed from them at the same klt build
+(`0.10.1.dev489+gae519b7923a1`), with no change to its own placement or routes.
+
+- **DRC: clean, 0 violations over 115 rules**, `nwell.enclosed.hvi.1` among
+  them. It was checked before too, but only `massist` drew the marker.
+- **LVS: `match` with `compare_mos_flavour: true`, 154/154 devices, 71/71
+  nets.** All 113 5 V MOS compare as 5 V devices and `XMASSIST` as native. In
+  scratch references, changing `XMI1` to `pfet_01v8` or `XMASSIST` to
+  `nfet_g5v0d10v5` gives `mismatch` (153/154 each).
+- **ERC: `erc_status: clean`, 0 findings.** `temp_core`'s wider PMOS row moved
+  the two `NT` wells, so the spec's boxes were re-measured. Pointing `nwell_nt`
+  at `VDD` in a scratch copy still returns the two `erc.missing_tie` findings.
+
+**The LVS envelope now names the GDS as its layout input**, because a flavoured
+compare extracts the layout inline and cannot use the pre-extracted netlist.
+That changes how pins are counted: `counts.pins` reads 71 on the layout side
+(it was 9), since every labelled net counts as a pin, and `pin_set_difference`
+lists 57 layout-only names. The designed ports are still VDD, VSS, RESETn, PTAT
+and CTAT. Device and net counts are unchanged. There is one more warning than before
+(9): two name the unused generic `nfet`/`pfet` classes, and one earlier warning
+is gone.
+
+The right edge is now x=8002.01 um, set by the re-rendered `por_comparator`. The
+item-2 attestation, the manifest pins for items 2, 3 and 11, and the signoff
+report were re-rendered with this GDS (`sha256:ca234a2c…a372e72813`). The
+committed `pex/` records predate this stream and were not re-run (#454).

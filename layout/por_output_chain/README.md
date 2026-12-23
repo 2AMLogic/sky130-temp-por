@@ -24,14 +24,14 @@ one device the first increment had to leave out — and removed the
 `design/por_output_chain.md`, "`XMN1` model-bin legality"). `cell.json`'s
 `massist` block was added this increment; no existing block changed.
 
-Generated and checked with the `klt` build `layout/pdk.json` pins, `0.9.2`
-(commit `046ba74652fc`; see "Tool build").
+Generated and checked with the `klt` build `layout/pdk.json` pins,
+`0.10.1.dev489+gae519b7923a1` since #467 (`0.9.2` before it; see "Tool build").
 
 | Step | Result |
 |---|---|
 | `klt drc --deck sky130` | `clean`, 0 violations |
 | `klt extract --deck sky130` | 34 devices (`nfet` 15, `pfet` 14, `sky130_fd_pr__model__cap_mim` 5), 18 nets, 18 pin labels |
-| `klt lvs` vs `design/netlist/por_output_chain.spice` | `match`: 34/34 devices, 18/18 nets, 0 errors, 2 warnings (below), **no exclusions — `XMASSIST` included** |
+| `klt lvs` vs `design/netlist/por_output_chain.spice` | `match`, MOS flavour compared (#467): 34/34 devices, 18/18 nets, 0 errors, 5 warnings (2 below, 3 naming unused device classes), **no exclusions — `XMASSIST` included** |
 | `compose-cell.py ... --check` | exit 0, "rebuild matches committed evidence" |
 
 Drawn extent 337.8 x 65.0 um (x -10.0..327.8, y -6.1..58.9) — unchanged: the
@@ -59,50 +59,18 @@ via klayout-tools #3599/#3600/#3634; #2912 was closed as covered by them):
    card and compares it — `match`, 34/34 devices, with the card present and
    `lvs.drop_prefixes` removed. This was #2912's blocker; it is resolved.
 
-**What is still not verified: the flavour binding.** The extracted netlist
-(and every artifact of this chain) bins MOS generically — `nfet`/`pfet`, no
-per-flavour class — so the committed compare proves the card's *topology* and
-`L`/`W`, not that the drawn device is the native bin rather than a plain 5 V
-NMOS. The deck does have a flavour-aware compare
-(`klt lvs` `options.compare_mos_flavour`, klayout-tools#3650), and
-`compose-cell.py` now forwards it by switching the LVS layout side to inline
-extraction. It cannot be turned on for this cell yet:
+**The flavour binding is compared since #467.** The first renders could only
+prove the card's topology and `L`/`W`: with the other 28 MOS unmarked, a
+flavoured compare mismatched all of them, and marking them tripped
+`nwell.enclosed.hvi.1` x 14 until
+[klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025) was
+fixed. Now the 28 5 V devices and the 14 n-well tap rings carry
+`voltage_flavor: "hvi"`, `massist` keeps `nvt`, and LVS runs with
+`compare_mos_flavour: true`: `match`, 34/34 devices, 18/18 nets.
 
-- Under `compare_mos_flavour` the reference's 28 `g5v0d10v5` cards bin as
-  `NFET__HVI`/`PFET__HVI` and mismatch the unmarked layout devices
-  (measured: `mismatch`, 14 nfet + 14 pfet `device.unmatched` on each side).
-  Drawing the `hvi` marker on them is the fix, and it is blocked:
-- Measured blocker: the `hvi` marker covers only the device array, so the
-  pfets' guard-ring n-well touches the marker without being enclosed by it —
-  `nwell.enclosed.hvi.1` x 14 under `klt drc --deck sky130` (same violation
-  with `mos_array`'s own `add_guard_ring`; `guard_ring` has no
-  `voltage_flavor`; no marker-extent parameter exists). Measured at the
-  `0.9.2` release and on `main` (`0.9.3.dev239`); filed upstream, generically,
-  as [2AMLogic/klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025).
-
-Negative controls (scratch runs against the committed evidence, not
-committed), recorded so the gap is falsifiable:
-
-- Swapping the reference card's model to the plain
-  `sky130_fd_pr__nfet_g5v0d10v5` still yields `match` 34/34 — the committed
-  compare really is flavour-blind.
-- `compare_mos_flavour: true` on the committed stream yields `mismatch`, and
-  the massist card pairs as `nfet__nvt` vs the reference's `NFET__NVT` — the
-  native marker is drawn and recognized; only the 28 unmarked 5 V devices
-  fail the flavoured compare.
-
-So: the device is drawn, present in the layout, electrically correct
-(`extract.json`: `massist` at `g=VDD d=RESETn s=VSS b=VSS`, `L=25 W=1`) and
-compared by the same LVS run as everything else, with no exclusion. What a
-grader cannot yet see from this chain is the flavour binding itself — that is
-the disclosure above, and it is the remaining work for this leaf once a klt
-release carries the fix for
-[klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025)
-(closed 2026-11-18; the fix,
-[klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185),
-`89b2cc61a9c4`, merged past the `v0.9.2` tag and in no klt release yet — the
-pin bump that redraws this leaf is tracked in
-[#467](https://github.com/2AMLogic/sky130-temp-por/issues/467)).
+Negative control (scratch copy, run on the assembled `temp_por_top`):
+swapping the `XMASSIST` card for the plain `sky130_fd_pr__nfet_g5v0d10v5` gives
+`mismatch` (153/154). The same swap used to match.
 
 ## Recipe
 
@@ -225,19 +193,13 @@ committed one is the first that was routed, DRC-clean and LVS-clean.
 
 `klt drc --deck sky130`: `clean`, 0 violations. **Deck scope** (from
 `drc.json` `coverage`): 23 deck scopes (`cap2m capm ct difftap li licon m1 m2
-m3 m4 m5 npc nsdm nwell poly psdm rpm urpm via via2 via3 via4 x`), 113 deck
+m3 m4 m5 npc nsdm nwell poly psdm rpm urpm via via2 via3 via4 x`), 114 deck
 rules checked — the curated sky130 deck's spacing/width/enclosure/area/angle/
 grid rules on the layers this cell draws, including the HV marker rules
 `hvi.angle.1`/`hvi.ongrid.1`/`lvtn.angle.1`/`lvtn.ongrid.1` and the
-HV-nwell-enclosure rule `nwell.enclosed.hvi.1`: the stream draws the
-`hvi`/`lvtn` marker pair on `massist` only (one shape each — the native `nvt`
-flavour marker; see the `XMASSIST` section), so those rules are genuinely
-checked, not skipped (`nwell.enclosed.hvi.1` moved out of `rules_skipped`
-precisely because that marker now exists). `nwell.enclosed.hvi.1` passes
-because that lone marker encloses no n-well — `massist` is a single NMOS with
-no abutted n-well tap ring inside its marker; the same rule is exactly what
-trips ×14 when the `hvi` marker is drawn on the 28 guard-ringed 5 V devices
-(klayout-tools#6025). Not covered: 40 rules
+HV-nwell-enclosure rule `nwell.enclosed.hvi.1`. Since #467 the stream draws
+`hvi` on all 29 MOS and the 14 n-well tap rings, and `lvtn` on `massist` only,
+so that rule is tested against real wells. Not covered: 40 rules
 reported as skipped — the `*.angle.1`/`*.ongrid.1` pairs on marker layers
 this cell does not draw (`dnwell`, `hvntm`, `hvtp`, `hvtr`, `mf`, `ncm`,
 `nsm`, `pad`, `pwbm`, `pwde`, `pwell_rs`, `rpm`, `tunm`, `uhvi`, `urpm`,
@@ -245,8 +207,8 @@ this cell does not draw (`dnwell`, `hvntm`, `hvtp`, `hvtr`, `mf`, `ncm`,
 `met4.enclosing.capm2.1`; 347 sky130 rules are `unmodeled_rules` (not in the
 curated deck at all); and anything else the deck does not model (no latch-up,
 antenna, density or well-proximity-to-tap-distance rule is claimed). Layers
-in the stream without rules: 67/5, 68/5, 69/5, 70/5, 72/5. The deck is
-`released: true` at this pin.
+in the stream without rules: 67/5, 68/5, 69/5, 70/5, 72/5. The deck
+reads `released: false`, because the pin is a commit past the last tag.
 
 `klt extract --deck sky130`: `status: extracted`, 34 devices, 18 nets, 18 pin
 labels. `device_counts`: `{"nfet": 15, "pfet": 14,
@@ -254,13 +216,16 @@ labels. `device_counts`: `{"nfet": 15, "pfet": 14,
 (`extract.json` `nets[]`): `IBIAS` (-10, 13), `POR_RAW` (-10, 23.8), `RESETn`
 (174.0, 43.0), `VDD` (-6, 58.8), `VSS` (-6, -6.0). Connectivity to the
 devices is what LVS verifies (below); VDD and VSS tap connectivity is the
-bulk census above. `massist` extracts as a generic `nfet` card (the deck's
-MOS binning is flavour-blind — see the `XMASSIST` section) with
+bulk census above. `massist` reads as a generic `nfet` card
+here, because `klt extract` bins MOS without a flavour (LVS compares it by
+extracting the GDS inline; see the `XMASSIST` section), with
 `g=VDD d=RESETn s=VSS b=VSS` at `L=25 W=1`, matching the reference card's
 connectivity exactly.
 
 `klt lvs`: `match`, devices 34/34, nets 18/18, pins 18 layout / 5 reference,
-`mismatch_count: 2`, `error_count: 0`. The 2 are warnings:
+`mismatch_count: 5`, `error_count: 0`. All are warnings. Three name device
+classes (`nfet`, `pfet`, `pnp`) that neither side uses once the flavours are
+split; the other two limit the compare:
 
 - `device.placeholder_value`: the capacitor `C` is the literal 0 in the
   subckt-call reference, so it is excluded from the compare.
@@ -272,7 +237,7 @@ So capacitor values and areas are **not verified by LVS** (same as
 (1 and 4 units) and by the topology of both plates, and the unit sizes
 (121 and 784 um2 `area_um2`) were read from `extract.json`. MOS classes
 compare `L` and `W` and all four terminals including the bulk (the default);
-flavour is *not* compared (disclosed above).
+flavour is compared too since #467.
 
 **Reference rewrite (`lvs.expand_multiplier`).** `klt lvs` refuses the
 reference card `XCTIM ... MF=4 m=4` ("one device per drawn gate"). The
@@ -286,43 +251,21 @@ Negative controls (scratch copies of the generated reference, re-run at the
 `device.property` errors); `XMDIS`'s gate moved from `PGDGB` to `PGDG` gives
 `mismatch` (`device.unmatched`); dropping `XCTIM_3` gives `mismatch` (34 vs
 33 devices). So `L`, the topology and the capacitor count are really
-compared. The flavour-blindness negative controls live in the `XMASSIST`
-section above.
+compared. The flavour control is in the `XMASSIST` section above.
 
 ## Known gaps
 
-1. **MOS flavour binding is drawn but not LVS-verified** (the `XMASSIST`
-   section above): the native-Vt marker is on the layout and the
-   `nfet_05v0_nvt` card is in the compare, but the flavour-blind compare
-   cannot tell that device from a plain 5 V NMOS of the same `L`/`W`. Turning
-   the flavoured compare on needs the 28 5 V devices drawn with their `hvi`
-   marker, which was blocked on
-   [klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025)
-   (measured at `0.9.2` and on `main`; closed 2026-11-18 — the fix,
-   [klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185),
-   is past the `v0.9.2` tag and in no klt release yet, so it waits on the
-   [#467](https://github.com/2AMLogic/sky130-temp-por/issues/467) pin bump).
-2. **No `hvi` thick-oxide marker** on the 28 5 V devices: the same blocker —
-   the marker cannot be drawn DRC-clean next to a well tap ring
-   ([klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025),
-   closed 2026-11-18; the fix,
-   [klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185),
-   is past the `v0.9.2` tag and in no klt release yet, pin bump
-   [#467](https://github.com/2AMLogic/sky130-temp-por/issues/467)). Until
-   then neither `klt drc` nor `klt lvs` sees the
-   devices' 5 V class (the same disclosure as `por_comparator`, upstream
-   [#1912](https://github.com/2AMLogic/klayout-tools/issues/1912), closed;
-   the deck-side `nwell.enclosed.hvi.1` rule that now fires exists since
-   #3031's direction was implemented). **This cell is not 5 V sign-off.**
-3. **Capacitor values not LVS-compared** (placeholder `C`, secondary `A`/`P`).
-4. **Long-channel devices** (`L` 10, 20 and 25 um) are single-finger, as in
+1. **5 V marker drawn, not full 5 V sign-off.** Every MOS carries its flavour
+   marker and LVS compares it (#467), but the curated deck models only part of
+   sky130's rules (`drc.json` `unmodeled_rules`).
+2. **Capacitor values not LVS-compared** (placeholder `C`, secondary `A`/`P`).
+3. **Long-channel devices** (`L` 10, 20 and 25 um) are single-finger, as in
    `por_comparator`; area is not optimized (336 um wide, mostly the
    capacitors and the long devices). No density or matching work.
-5. **No ERC, no parasitic extraction, no simulation** of the laid-out cell.
+4. **No ERC, no parasitic extraction, no simulation** of the laid-out cell.
    `sim/` is untouched.
-6. **Not a signoff citation.** `manifests/` is not cited from this
+5. **Not a signoff citation.** `manifests/` is not cited from this
    directory. The block-level `temp_por_top` assembly embeds the current
    (post-`massist`) bytes of this stream since its #453 re-render, and its
    LVS matches 154/154 with `XMASSIST` included and no exclusion (see
-   `layout/temp_por_top/README.md`). What still travels from this leaf to
-   the block compare is the flavour-blind limit of gaps 1-2.
+   `layout/temp_por_top/README.md`).
