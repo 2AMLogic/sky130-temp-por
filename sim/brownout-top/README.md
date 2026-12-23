@@ -18,7 +18,7 @@ edit is not used (committed XMN1 is L=20 W=0.42).
 
 | File | Role |
 |---|---|
-| `experiment.json` | the manifest: PVT axes, stimulus construction, the numeric exploratory grid and rationale, expansion policy, grading definitions, declared solver variants and the #153 tightened re-run set |
+| `experiment.json` | the manifest: PVT axes, stimulus construction, the numeric exploratory grid and rationale, expansion policy, grading definitions, declared solver variants, the #153 tightened re-run set and the #779 `pass_to_fail_disposition` |
 | `testbench/tb_temp_por_brownout.sch` | assembled-DUT testbench; BVDD builds power-up + one dip from `.param`s |
 | `brownout_checker.py` | pure-stdlib waveform grader (+ synthetic cases) |
 | `run_brownout_campaign.py` | `plan` / `run` / `collect` / `restore` / `adopt` / `probe` / `record` / `selftest` / `cost`; `--variant` selects a declared solver variant; `run --pilot`, `--only-job` and `cost` work on the declared fleet jobs of `tightened_rerun.job_split`; `run --submit-only` launches and `collect` attaches (`collect --grade` grades each job as it returns and drops its waveforms, `--only-job` collects named jobs); a job the fleet reports Spot-reclaimed is recorded from its status and submitted again by the next retry; a launch the fleet refused is not in flight, so the retry submits it again; every launch is appended to the run's launch ledger, from which `restore` / `adopt` rebuild a run directory on another host; `--decks-from` submits a predecessor record's committed decks and `record --supersedes` maps that record point by point |
@@ -538,6 +538,71 @@ the fleet reports and the request/netlist pairs (`netlist-snapshots/<id>/`).
 
 Spec/design are never edited to improve results; a failing cell is evidence.
 
+## Disposition of the PASS to FAIL point (issue #779)
+
+The #680 re-qualification moved one graded point PASS to FAIL:
+`recovery_v1.2_h0.0001_f2000_r100000` fs/-40 C/2.97 V. #779 disposes it
+with live fleet runs. `experiment.json` `pass_to_fail_disposition`, and
+the `klu` entry of `solver_variants`, were committed before any
+submission under them, and nothing in them was selected from a graded
+result. Every arm is one declared 9-point job of the fs corner
+(`recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c`), submitted with
+`--only` / `--only-job`, `--allow-unprojected` on the cost basis the
+manifest records, and `--wait-for-capacity 600`. Each record is a
+companion: it supersedes nothing and grades 9 of the 945 points.
+
+| arm | deck | `.options` line | record | fleet job | the point |
+|---|---|---|---|---|---|
+| deck repeat | predecessor's committed deck (`--decks-from 20261010-222529-41bde9f`) | `method=gear trtol=50` | `20261223-134619-fa83ed73` | `klt-sim-8da4b3d167a3`, 86 s | **FAIL, reproduced**: the successor's three codes; every graded quantity equal to the successor's to the last digit |
+| current design, default deck | this tree | `method=gear trtol=50` | `20261223-134010-9584b7e1` (with `20261223-134303-9584b7e1-correction`) | `klt-sim-18ca6450f175`, 92 s | NONPHYSICAL: supply current reversed at baseline and at the end; `temp_core` nodes out of the rails before the dip |
+| current design, `klu` | this tree | `method=gear trtol=50 klu` | `20261223-134404-d67b4083` | `klt-sim-fc823011862c`, 262 s | NONPHYSICAL: supply current reversed at the end; no node out of the rails |
+| current design, `reltol2e-4` (conditional arm) | this tree | `method=gear trtol=50 reltol=2e-4` | `20261223-141114-948e0e79` | `klt-sim-03a8f4758125`, 535 s | NONPHYSICAL: supply current reversed at the end; `temp_core` nodes out of the rails after the dip |
+| current design, `reltol2e-4-klu` (on record, #153) | this tree | `method=gear trtol=50 reltol=2e-4 klu` | `20261222-003433-74d42b71` | `klt-sim-5d42ec47e738`, 517 s | NONPHYSICAL: supply current reversed at the end; no node out of the rails |
+
+How to read it:
+
+* **The FAIL reproduces on the same deck.** The successor ran the
+  predecessor's committed decks at the current pin; an independent fleet
+  run of that deck grades the point FAIL again, with the same three codes
+  (`reassert_chatter`, `reassert_after_recovery`, `premature_release`),
+  and every quantity the checker reads equals the successor's to the last
+  digit over the same 14,519 samples. All 9 points of the job carry the
+  successor's verdict. The FAIL is stable on that deck at this pin. The
+  predecessor's PASS (ngspice-46, the old pin) is reproduced by no run,
+  so the predecessor-to-successor move belongs to the runner side as a
+  whole (pin, simulator, runner) and is not attributed to one of them.
+* **The current design is unknown at this point, with the settings
+  tried.** All four cells of the tolerance x linear-solver pair around the
+  default deck leave it NONPHYSICAL, each in a different way (table).
+  A NONPHYSICAL point is unknown, not passing and not failing. In all
+  four landings the checker's ungraded count is one RESETn fall near
+  10.305 ms with VDD near 2.36 V and one rise near 14.32 ms; none is
+  graded, so no behaviour is claimed for the current design at this point.
+  The declared rule stops here: no further variant is declared inside
+  this disposition.
+* **What else the jobs show.** At this corner the linear solver and the
+  tolerance each move verdicts on the current design: `klu` lands 4 of the
+  default deck's 6 NONPHYSICAL points PASS and keeps its 3 PASS points;
+  `reltol2e-4` lands 2 PASS, turns 2 of the 3 PASS points NONPHYSICAL and
+  leaves one ERROR. One corner and four settings: a PASS under one setting
+  does not resolve a FAIL under another, and nothing here is shown to be
+  an artifact in general.
+* **Launch history.** Three submits of this disposition (the deck
+  repeat's first, and the first two of the tolerance arm) were refused
+  with `batch_launch_credentials` before any instance existed: klt had
+  uploaded the job's inputs and `job.json`, then
+  `batch-fleet-provision.sh launch` failed on an instance-metadata
+  timeout. Each staged job is recorded as abandoned in its run's launch
+  ledger, tied to its attempt by the job id in the attempt's own
+  `klt.stderr` and by its upload time inside the attempt
+  (`adopt --abandon --lost-attempt`), and the declared job was submitted
+  again with `run --retry-failed`. The launch that carried the tolerance
+  arm set `AWS_METADATA_SERVICE_TIMEOUT=10` and
+  `AWS_METADATA_SERVICE_NUM_ATTEMPTS=10` in the client's own environment;
+  that reaches the client's credential lookup and no simulated deck. No
+  point ran locally and nothing was submitted outside the fleet.
+* None of this is a ratified bound, and no gf180mcu number is used.
+
 ## Records
 
 | Record | What it is |
@@ -552,6 +617,11 @@ Spec/design are never edited to improve results; a failing cell is evidence.
 | `records/20261219-232558-c2e378a1.md` (+ `.json`) | #680 default-deck **re-qualification** under open_pdks f6eeac7, supersedes `20261010-222529-41bde9f`: the predecessor's committed decks byte-for-byte (22 of the 22 launched jobs), every reporting runner stamped the pin (`fleet_matches_pin: match`). **PASS 78, FAIL 3, NONPHYSICAL 96 of 177 points graded; 768 NOT_COVERED** (the fleet's shared vCPU budget: 24 launches refused `batch_no_capacity` after the 600 s wait). Over the 177 points graded on both sides: 24 verdict changes (15 PASS to NONPHYSICAL, 7 NONPHYSICAL to PASS, 2 FAIL to NONPHYSICAL), no PASS/FAIL change, and no tolerance declared. A partial successor of the 108-job grid: the other 86 jobs are launched by the same command (see "Re-qualifying under a new PDK pin") and recorded as a further record superseding the same predecessor. |
 | `records/20261222-003433-74d42b71.md` (+ `.json`) | #153 `reltol2e-4-klu` **companion record** (Progress item 3), companion of `20261010-222529-41bde9f`: all 108 declared jobs of the 21 requests on the batch fleet, 945 of 945 points accounted for (the 673 source-NONPHYSICAL targets and the 272 source-physical controls, request tag and PVT identity unchanged). **PASS 346, FAIL 0, NONPHYSICAL 597, ERROR 2, UNRESOLVED 0, NOT_COVERED 0.** Targets: 199 PASS, 473 NONPHYSICAL, 1 ERROR. Controls: 143 PASS, 123 PASS to NONPHYSICAL, 4 FAIL to PASS, 1 FAIL to NONPHYSICAL, 1 ERROR. The two ERROR points are `waveform_too_large` (one over klt's default 1 GiB cap, one over the declared 4 GiB cap). One job was Spot-reclaimed and submitted again (`klt-sim-f436895ee85c` -> `klt-sim-a68494bc96c1`). The per-point default-vs-tightened comparison is in the record, but it compares two (circuit, solver) pairs, not two solver settings: the source record was submitted from `bcf00bf9` and this run was first submitted from `b8e3aef2` (its four later submits, `c913bb71`, `e6f940dd`, `f931f9b7` and `e13cac3b`, have tracked deck inputs identical to the first), and five deck inputs differ between those two submit commits (`design/netlist/bias_core.spice`, `por_output_chain.spice` and `temp_por_top.spice` for the #455 `bias_core` OK-detector redesign, and `sim/pdk.json` / `sim/spiceinit` for the `open_pdks` `f6eeac7` re-pin; commits `bf125674`, `4a0deb8a`, `50e1d37f`, `c4d7a4db`, `686a1a52`, `3f6adb44`). The ngspice and runner versions differ between the arms too (ngspice 46 against 47). Each per-point delta is a joint effect of those changes, and the record cannot identify the cause of any individual verdict change; see the reading guide below. |
 | `records/20261223-105019-c45dd46b.md` (+ `.json`) | #680 default-deck **re-qualification, complete**, under open_pdks f6eeac7; supersedes `20261010-222529-41bde9f` and completes the partial record `20261219-232558-c2e378a1` (same run, its 22 jobs included). The predecessor's committed decks byte-for-byte on all 108 declared jobs, every runner stamped the pin (`fleet_matches_pin: match`). **PASS 279, FAIL 6, NONPHYSICAL 660, ERROR 0, UNRESOLVED 0, NOT_COVERED 0.** 122 verdict changes of 945: 65 NONPHYSICAL to PASS, 52 PASS to NONPHYSICAL, 2 FAIL to NONPHYSICAL, 2 NONPHYSICAL to FAIL, and **one PASS to FAIL** (`recovery_v1.2_h0.0001_f2000_r100000` fs/-40 C/2.97 V: RESETn releases early and asserts again). No tolerance is declared, so none is exceeded. The simulator moved too (ngspice-46 to ngspice-47), so the changes are not attributable to the pin alone. **Two lost submits of this run are unresolved** (ledger seq 118 and 119, amended 2026-12-23): no record ties a fleet job to either submission, so whether either left a job on the fleet is not known; the links to the staged jobs that were abandoned were withdrawn (seq 469, 470). The 18 points of those two declared jobs are graded from the replacement launches' own reports. |
+| `records/20261223-134010-9584b7e1.md` (+ `.json`) | #779 disposition arm: **current design, default deck**, the fs corner of `recovery_v1.2_h0.0001_f2000_r100000` as one 9-point fleet job (`klt-sim-18ca6450f175`, 92 s). **PASS 3, NONPHYSICAL 6; 936 NOT_COVERED.** The PASS to FAIL point is NONPHYSICAL: supply current reversed at baseline and at the end, `temp_core` nodes out of the rails before the dip. Against the successor record, each of its three physical points at this corner is NONPHYSICAL and three of its NONPHYSICAL points (125 C) are PASS. Cite it with the correction in the next row. |
+| `records/20261223-134303-9584b7e1-correction.md` | Hand-written correction of the previous record's notes: the point's settled supply current at baseline is -4.67 mA, not the -46.7 uA the notes print; the record's own per-point data was right. No measurement changes. |
+| `records/20261223-134404-d67b4083.md` (+ `.json`) | #779 disposition arm: **current design, `klu` alone**, the same 9-point job (`klt-sim-fc823011862c`, 262 s; KLU announced in all 9 point logs). **PASS 7, NONPHYSICAL 2; 936 NOT_COVERED.** Against the default-deck record of the same corner, 4 of its 6 NONPHYSICAL points are PASS and its 3 PASS points stay PASS. The PASS to FAIL point is still NONPHYSICAL: supply current reversed at the end, no node out of the rails. |
+| `records/20261223-134619-fa83ed73.md` (+ `.json`) | #779 disposition arm: **deck repeat**, the predecessor's committed deck byte for byte through `--decks-from` (`klt-sim-8da4b3d167a3`, 86 s). **FAIL 1, PASS 2, NONPHYSICAL 6; 936 NOT_COVERED.** The PASS to FAIL point reproduces with the successor's three codes, and every graded quantity equals the successor's to the last digit; the comparison records no verdict change. The launch ledger holds a refused submit (`batch_launch_credentials`), the staged job's abandonment and the launch. |
+| `records/20261223-141114-948e0e79.md` (+ `.json`) | #779 disposition arm, run under the declared condition (both current-design arms left the point NONPHYSICAL): **current design, `reltol2e-4` alone**, the same 9-point job (`klt-sim-03a8f4758125`, 535 s). **PASS 2, NONPHYSICAL 6, ERROR 1; 936 NOT_COVERED.** The ERROR is `fs_125c_3.30v` (`waveform_too_large`: a 2.11 GB rawfile over klt's default 1 GiB cap; this variant carries no cap). The PASS to FAIL point is NONPHYSICAL: supply current reversed at the end, `temp_core` nodes out of the rails after the dip. The launch ledger holds two refused submits, two abandonments, the launch and the collection. |
 
 How to read the graded record:
 
