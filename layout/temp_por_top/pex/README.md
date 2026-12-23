@@ -47,6 +47,15 @@ relaxed; nothing here edits existing records.
 > corners and is taken back at 5. The ramp reports read `status: error`, and
 > item 7 stays `unmet`.
 
+> **Fixed-seed re-run (#454, 2026-12-23).** The same three ramp requests
+> with one `.nodeset` line in the testbench are in
+> **`records/20261223-155806-3f830e76/`**. Of the 14 extracted legs that
+> failed unseeded, 9 release and hold under the seed and 5 do not; but 10
+> legs that held unseeded no longer do. The extracted leg's class follows
+> the starting guess at 22 of 45 corners, and the schematic leg is
+> unchanged at all 45. The reports read `status: error`, and item 7 stays
+> `unmet`.
+
 ## What is here
 
 | file | what |
@@ -55,7 +64,7 @@ relaxed; nothing here edits existing records.
 | `klt-pex.report.json` | the `klt pex` report -- **status `error`**: both schematic legs `pass`, both extracted legs `error` (`ngspice_fatal`, `analysis_started: false`), 3/3 delta rows `error` |
 | `pextb/` | the two `klt sim` testbench requests + netlists (the spec suite, below) |
 | `release_stability.py` | classifies every leg of a `klt pex` or `klt sim` ramp report as `sustained_release`, `reasserted`, `no_release`, `incomplete`, `released_unsettled` or `inconsistent` from the ramp request's rows (#748); `--selftest` runs synthetic reports, `--check` byte-compares a committed table |
-| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds; `records/20261221-193604-4565da46/` is the release-stability companion rows' own check (#748: archived cold control, nominal pilot, synthetic traces); `records/20261223-132003-c70cdfd1/` is the grid on the `hvi`-marked top with the companion rows (#454: por-Iq 45 of 45, ramp 72 of 90, no `ss` abort) |
+| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds; `records/20261221-193604-4565da46/` is the release-stability companion rows' own check (#748: archived cold control, nominal pilot, synthetic traces); `records/20261223-132003-c70cdfd1/` is the grid on the `hvi`-marked top with the companion rows (#454: por-Iq 45 of 45, ramp 72 of 90, no `ss` abort); `records/20261223-155806-3f830e76/` is the same three ramp requests with a fixed `.nodeset` on the fleet (#454: 9 of the 14 failing extracted legs recover, 10 others regress, schematic leg unchanged) |
 
 ### Correcting a record
 
