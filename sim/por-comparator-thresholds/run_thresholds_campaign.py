@@ -2620,8 +2620,8 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
     units = [(p, t, o) for p, t, o in mc_units(man, mc)]
     cunits = [(p, t, o) for p, t, o in mc_units(man, mc_c)] if mc_c else []
     submit_git = submit_git_by_key(run_dir, _mc_submit_git_key)
-    corners, requests, fleet_pdks, graded_reps = [], [], [], []
-    c_corners, c_requests, c_pdks, c_graded = [], [], [], []
+    corners, requests, graded_reps = [], [], []
+    c_corners, c_requests, c_graded = [], [], []
     workers = MC_RECORD_WORKERS if compact else 1
     for rq, corner, rep in mc_population_requests(units, mc, variant, run_dir, man, corners_dir, compact=compact,
                                                   submit_git=submit_git, workers=workers):
@@ -2629,14 +2629,13 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         corners.append(corner)
         if rep is not None:
             graded_reps.append(rep)
-            fleet_pdks.append(sim_common.runner_pdk(rep))
     for rq, corner, rep in mc_population_requests(cunits, mc_c, variant, run_dir, man, corners_dir, population="control",
                                                   compact=True, submit_git=submit_git, workers=workers):
         c_requests.append(rq)
         c_corners.append(corner)
         if rep is not None:
             c_graded.append(rep)
-            c_pdks.append(sim_common.runner_pdk(rep))
+    c_pdks = mc_runner_pdks(c_graded)
     snap_dir.mkdir(parents=True)
     stage_mc_requests(units, variant, run_dir, snap_dir, corners_dir)
     if mc_c:
@@ -2646,7 +2645,7 @@ def cmd_record_mc(args, man: dict, run_dir: Path, meta: dict) -> int:
         requests + c_requests,
         lib_file=f"$PDK_ROOT/{pdk.variant}/{pin['ngspice_lib']} (fleet: models.pdk={pdk.variant}, models.lib={MODEL_LIB})",
         xschem_note=None)
-    pdk_d |= sim_common.fleet_pdk_fields(fleet_pdks + c_pdks, pin)
+    pdk_d |= sim_common.fleet_pdk_fields(mc_runner_pdks(graded_reps) + c_pdks, pin)
     v = man["variants"][variant]
     art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir)
     record = {
