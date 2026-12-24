@@ -38,13 +38,28 @@ does not show the ``reltol`` exits 1 and writes nothing.  A leg that times
 out, aborts or does not reach 30 ms is an outcome of this increment and is not
 refused: it is classified ``incomplete`` and listed with its first diagnostic.
 
+A one-corner report (``grid-<name>/klt-pex.report.json`` with
+``pextb-grid/request-<name>.json``) is accepted for a corner in
+``SUPPLEMENTARY`` when its request is that rail's request narrowed to the one
+corner; its legs are then that corner's result and the rail report's legs there
+are a fleet repeat, refused if two completed runs of one leg disagree beyond
+``REPEAT_RTOL``.  A ``grid-*/fleet-jobs.json`` beside a report, written from the
+run's shard maps, names the job that ran each leg and is checked against the
+report's own job records.
+
 Usage:
-  compare_reltol.py            derive the three files beside this script
-  compare_reltol.py --check    re-derive and byte-compare with the committed
-                              files, then run two incomplete-leg cases made
-                              from in-memory copies of the reports; exit 1 on
-                              drift
-  compare_reltol.py --selftest synthetic inputs; no report is read, nothing is written
+  compare_reltol.py             derive the three files beside this script
+  compare_reltol.py --check     re-derive and byte-compare with the committed
+                               files, then run two incomplete-leg cases made
+                               from in-memory copies of the reports; exit 1
+                               on drift
+  compare_reltol.py --selftest  synthetic inputs; no report is read, nothing is
+                               written
+  compare_reltol.py --exercise-on-control
+                               run the derive path end to end with the
+                               control's own reports standing in for the
+                               grid's: not evidence, it only shows the path
+                               runs while no grid report exists
 """
 
 from __future__ import annotations
@@ -67,6 +82,8 @@ PEX = RECORD.parents[1]
 REPO = PEX.parents[2]
 
 CONTROL_RECORD = "20261223-203840-fcec3c14"
+#: The record that holds the committed extraction every run of this series used.
+EXTRACTION_RECORD = "20261223-132003-c70cdfd1"
 RAILS = {"2p970": "2.970V", "3p300": "3.300V", "3p630": "3.630V"}
 CONTROL_SUPP_REPORT = "grid-3p630-fs125c/klt-pex.report.json"
 CONTROL_SUPP_CORNER = "fs/3.630V/125C"
@@ -89,6 +106,16 @@ ANALYSIS_ARGS = "1u 0.03 0 1e-05 uic"
 PREFLIGHT_CORNER = "tt/3.300V/27C"
 PREFLIGHT_RAIL = "3p300"
 ALWAYS_FAILING = ("sf/2.970V/-40C", "fs/3.300V/-40C", "sf/3.630V/-40C", "sf/3.630V/125C")
+#: One-corner re-submissions of the four always-failing corners, name -> corner.
+#: Each is its rail's request narrowed to that corner; its legs are that
+#: corner's result, and the rail report's legs there are a fleet repeat.
+SUPPLEMENTARY = {
+    "ramp-2p970-sfn40c": "sf/2.970V/-40C",
+    "ramp-3p300-fsn40c": "fs/3.300V/-40C",
+    "ramp-3p630-sfn40c": "sf/3.630V/-40C",
+    "ramp-3p630-sf125c": "sf/3.630V/125C",
+}
+REPEAT_RTOL = 1e-6
 SIDES = ("schematic", "extracted")
 PROC_ORDER = {"tt": 0, "ss": 1, "ff": 2, "sf": 3, "fs": 4}
 TEMP_ORDER = {"-40C": 0, "27C": 1, "125C": 2}
@@ -129,6 +156,8 @@ COLUMNS = (
     "reltol_t_last_rise_s",
     "reltol_job_id",
     "reltol_job_elapsed_s",
+    "reltol_source",
+    "reltol_repeat_max_relative",
     "reltol_first_failing_diagnostic",
     "uic_codes",
     "reltol_codes",
@@ -261,8 +290,8 @@ def fleet_jobs(testbench: dict, side: str, name: str) -> list[dict]:
     return jobs
 
 
-def check_inputs(tb: bytes, tb_control: bytes, requests: dict, control_requests: dict) -> None:
-    """The testbench is the control's with ``reltol=1e-4`` on its ``.options`` line; the requests are the control's."""
+def check_inputs(tb: bytes, tb_control: bytes, requests: dict, control_requests: dict, supp: dict) -> None:
+    """The testbench is the control's with ``reltol=1e-4`` on its ``.options`` line; the requests are the control's, narrowed for the one-corner runs."""
     lines = tb.split(b"\n")
     check(lines.count(CONTROL_OPTIONS.encode()) == 0, "tb-ramp.spice still carries the control's .options line")
     check(lines.count(RUN_OPTIONS.encode()) == 1, "tb-ramp.spice does not carry exactly one updated .options line")
@@ -272,6 +301,32 @@ def check_inputs(tb: bytes, tb_control: bytes, requests: dict, control_requests:
         check(base["analysis"] == {"kind": "tran", "args": ANALYSIS_ARGS}, f"control request {rail}: analysis is {base['analysis']!r}")
         check([m["name"] for m in base["measurements"]] == list(MEASUREMENTS), f"control request {rail}: cards differ from {MEASUREMENTS}")
         check(requests[rail] == base, f"pextb-grid/request-ramp-{rail}.json differs from the control request")
+    for name, request in supp.items():
+        check(name in SUPPLEMENTARY, f"pextb-grid/request-{name}.json names no one-corner run of this record")
+        corner = SUPPLEMENTARY[name]
+        rail = rail_of(corner)
+        proc, temp = split_corner(corner)[0], int(split_corner(corner)[2][:-1])
+        want = copy.deepcopy(control_requests[rail])
+        want["corners"]["process"] = [proc]
+        want["corners"]["temperature_c"] = [temp]
+        check(request == want, f"pextb-grid/request-{name}.json is not the {RAILS[rail]} request narrowed to {corner}")
+
+
+def repeat_relative(reference: dict, repeat: dict, where: str) -> float | None:
+    """Largest per-card relative difference between two fleet runs of one leg, card -> value.
+
+    Each card is scaled by its own reference value, so times and voltages are never
+    mixed.  A card missing from one run only is refused; a card missing from both
+    is skipped; against a zero reference only an exact zero agrees.  None when no
+    card has a value."""
+    diffs = []
+    for card, a in reference.items():
+        b = repeat[card]
+        check((a is None) == (b is None), f"{where}: {card} is present in one report only")
+        if a is None:
+            continue
+        diffs.append(0.0 if a == b else (abs(b - a) / abs(a) if a else float("inf")))
+    return max(diffs, default=None)
 
 
 def check_report(
@@ -418,7 +473,7 @@ def check_preflight_decks(decks: dict[str, list[str]], testbenches: dict[str, li
         includes = [line for line in deck if line.startswith(".include ")]
         check(len(includes) == 1 and includes[0].endswith(f".{side}-dut-testbench.spice"), f"preflight {side} deck: DUT include is {includes}")
         lines = testbenches[side]
-        differing = [(a, b) for a, b in zip(tb_lines, lines) if a != b]
+        differing = [(a, b) for a, b in zip(tb_lines, lines, strict=False) if a != b]
         check(len(lines) == len(tb_lines) and [a for a, _ in differing] == [".include ../../../../../../design/netlist/temp_por_top.spice"], f"preflight {side} testbench: differs from the committed testbench beyond the DUT include")
         check(all(b.startswith(".include \"") and b.endswith(".spice\"") for _, b in differing), f"preflight {side} testbench: the rewritten DUT include is {differing}")
         check(lines.count(RUN_OPTIONS) == 1, f"preflight {side} testbench: does not carry exactly one {RUN_OPTIONS!r} line")
@@ -454,10 +509,14 @@ def check_preflight_fleet(local: dict, fleet: dict, side: str) -> float:
     return worst_diff
 
 
-def load_fleet_index(rail: str) -> list[dict]:
-    """The committed shard index of one rail: every shard of both legs, from the run's shard maps."""
-    path = RECORD / f"grid-{rail}" / "fleet-jobs.json"
+def load_fleet_index(grid: str) -> list[dict]:
+    """The committed shard index of one grid directory: every shard of both legs, from the run's shard maps."""
+    path = RECORD / grid / "fleet-jobs.json"
     return json.loads(path.read_text()) if path.exists() else []
+
+
+def supp_report_name(name: str) -> str:
+    return f"grid-{name}/klt-pex.report.json"
 
 
 def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
@@ -466,8 +525,13 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
     by_rail: dict[str, list[str]] = {rail: [c for c in corners if rail_of(c) == rail] for rail in RAILS}
     for rail, members in by_rail.items():
         check(members, f"no corner on the {RAILS[rail]} rail")
+    supp = docs["supp_requests"]
+    for name, corner in SUPPLEMENTARY.items():
+        check((name in supp) == (name in docs["supp"]), f"grid-{name}: its request and its report must be committed together")
+        check((name in supp) == (name in expect["supp_request_paths"]), f"grid-{name}: its request file and its request path disagree")
+        check(corner in corners, f"{corner} is not a corner of the control")
 
-    check_inputs(docs["tb"], docs["tb_control"], docs["requests"], docs["control_requests"])
+    check_inputs(docs["tb"], docs["tb_control"], docs["requests"], docs["control_requests"], supp)
 
     control_all = [r for rail in RAILS for r in classifier.pex_legs(docs["control"][rail], report_name(rail))]
     control_all += classifier.pex_legs(docs["control_supp"], CONTROL_SUPP_REPORT)
@@ -483,14 +547,22 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
     for c in ALWAYS_FAILING:
         check(control_main[(c, "extracted")]["class"] != "sustained_release", f"control: {c} releases and holds, so it is not one of the four always-failing corners")
     control = {key: control_supp.get(key, control_main[key]) for key in control_main}
+    control_delta = {rail: index_rows(docs["control"][rail]["delta"], MEASUREMENTS) for rail in RAILS}
+    control_supp_delta = index_rows(docs["control_supp"]["delta"], MEASUREMENTS)
 
-    reports = [(report_name(rail), docs["run"][rail], expect["request_paths"][rail], expect["request_rels"][rail], by_rail[rail]) for rail in RAILS]
+    # (report name, document, request file, repo-relative request path, the report's corners, its grid directory)
+    reports = [(report_name(rail), docs["run"][rail], expect["request_paths"][rail], expect["request_rels"][rail], by_rail[rail], f"grid-{rail}") for rail in RAILS]
+    reports += [
+        (supp_report_name(name), docs["supp"][name], expect["supp_request_paths"][name], expect["supp_request_rels"][name], [SUPPLEMENTARY[name]], f"grid-{name}")
+        for name in SUPPLEMENTARY
+        if name in supp
+    ]
     docs_by_name = {name: doc for name, doc, *_ in reports}
     jobs: dict[str, dict] = {}
     unfinished: dict[str, list] = {}
     extraction_hashes: set[str] = set()
     layout_hashes: set[str] = set()
-    for name, doc, path, request_rel, corners_of_report in reports:
+    for name, doc, path, request_rel, corners_of_report, _grid in reports:
         jobs[name] = check_report(doc, name, path, request_rel, expect["tb_sha256"], corners_of_report)
         unfinished[name] = doc.get("unfinished") or []
         extraction_hashes.add(doc["extraction"]["netlist_sha256"])
@@ -507,36 +579,68 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
     }
 
     run_all = [r for name, doc, *_ in reports for r in classifier.pex_legs(doc, name)]
-    run = {(r["corner_id"], r["leg"]): r for r in run_all}
-    check(len(run) == 2 * len(corners) and set(run) == set(control), "the reltol run does not classify the same (corner, leg) set as the control")
+    legs_by_report: dict[str, dict] = {}
+    for r in run_all:
+        legs_by_report.setdefault(r["report"], {})[(r["corner_id"], r["leg"])] = r
+    rail_legs = {key: leg for rail in RAILS for key, leg in legs_by_report[report_name(rail)].items()}
+    check(len(rail_legs) == 2 * len(corners) and set(rail_legs) == set(control), "the reltol run's rail reports do not classify the same (corner, leg) set as the control")
+    delta_of = {name: index_rows(doc["delta"], MEASUREMENTS) for name, doc, *_ in reports}
+    source = {key: report_name(rail_of(key[0])) for key in rail_legs}
+    repeat: dict[tuple[str, str], float | None] = {}
+    rail_leg_class: dict[tuple[str, str], str] = {}
+    for name in SUPPLEMENTARY:
+        if name not in supp:
+            continue
+        corner = SUPPLEMENTARY[name]
+        check(set(legs_by_report[supp_report_name(name)]) == {(corner, leg) for leg in SIDES}, f"{supp_report_name(name)} does not classify both legs of {corner}")
+        for leg in SIDES:
+            source[(corner, leg)] = supp_report_name(name)
+            rail_leg = rail_legs[(corner, leg)]
+            rail_leg_class[(corner, leg)] = rail_leg["class"] if rail_leg["complete"] else f"{rail_leg['class']} (rail job did not complete; no repeat)"
+            if not rail_leg["complete"]:
+                continue
+            a = {m: delta_of[report_name(rail_of(corner))][(corner, m)].get(f"{leg}_value") for m in MEASUREMENTS}
+            b = {m: delta_of[supp_report_name(name)][(corner, m)].get(f"{leg}_value") for m in MEASUREMENTS}
+            diff = repeat_relative(a, b, f"{corner} {leg}")
+            check(diff is None or diff <= REPEAT_RTOL, f"the rail report's {leg} leg of {corner} disagrees with the one-corner report's by up to {diff:.3g} relative")
+            repeat[(corner, leg)] = diff
+    run = {key: legs_by_report[source[key]][key] for key in rail_legs}
+    row_source = {c: source[(c, "extracted")] for c in corners}
 
-    run_delta = {rail: index_rows(docs["run"][rail]["delta"], MEASUREMENTS) for rail in RAILS}
-    control_delta = {rail: index_rows(docs["control"][rail]["delta"], MEASUREMENTS) for rail in RAILS}
-    control_supp_delta = index_rows(docs["control_supp"]["delta"], MEASUREMENTS)
-    fleet_index = {rail: load_fleet_index(rail) for rail in RAILS}
-    for rail, entries in fleet_index.items():
+    fleet_index = {grid: load_fleet_index(grid) for *_rest, grid in reports}
+    for _name, _doc, _path, _rel, _corners, grid in reports:
+        entries = fleet_index[grid]
         ids = [entry["job_id"] for entry in entries]
-        check(len(ids) == len(set(ids)), f"grid-{rail}/fleet-jobs.json: a job id is listed twice")
-        for side in SIDES:
-            reported = {job["job_id"] for job in jobs[report_name(rail)][side]}
-            listed = {entry["job_id"] for entry in entries if entry["side"] == side}
-            check(reported <= listed, f"grid-{rail}/fleet-jobs.json: the report's {side} leg has jobs {sorted(reported - listed)} that the index does not list")
-            never_submitted = {entry["job_id"] for entry in entries if entry["side"] == side and entry.get("state") == "pending"}
-            check(listed - never_submitted <= reported, f"grid-{rail}/fleet-jobs.json: lists {side}-leg jobs {sorted(listed - never_submitted - reported)} that the report does not carry")
+        check(len(ids) == len(set(ids)), f"{grid}/fleet-jobs.json: a job id is listed twice")
 
     def leg_diagnostics(name: str, corner: str, leg: str) -> list[dict]:
         return corner_records(only_testbench(docs_by_name[name], ""), leg).get(corner, {}).get("diagnostics") or []
 
-    def leg_fleet(corner: str, leg: str) -> dict | None:
+    def leg_fleet(name: str, corner: str, leg: str) -> dict | None:
         """The report's record of the fleet job that ran one leg, found through the committed shard index."""
-        rail = rail_of(corner)
-        hits = [entry for entry in fleet_index[rail] if entry["side"] == leg and entry["units"] == [corner]]
-        check(len(hits) <= 1, f"grid-{rail}/fleet-jobs.json: {leg} leg of {corner} is listed under {len(hits)} jobs")
+        grid = name.split("/", 1)[0]
+        hits = [entry for entry in fleet_index[grid] if entry["side"] == leg and entry["units"] == [corner]]
+        check(len(hits) <= 1, f"{grid}/fleet-jobs.json: {leg} leg of {corner} is listed under {len(hits)} jobs")
         if not hits or hits[0].get("state") == "pending":
             return None
-        recorded = [job for job in jobs[report_name(rail)][leg] if job["job_id"] == hits[0]["job_id"]]
-        check(len(recorded) == 1, f"grid-{rail}/fleet-jobs.json: job {hits[0]['job_id']} is not in the report's {leg} leg")
+        recorded = [job for job in jobs[name][leg] if job["job_id"] == hits[0]["job_id"]]
+        check(len(recorded) == 1, f"{grid}/fleet-jobs.json: job {hits[0]['job_id']} is not in the report's {leg} leg")
         return {**recorded[0], "state_in_map": hits[0].get("state"), "launched_at": hits[0].get("launched_at")}
+
+    def check_index(name: str, grid: str) -> None:
+        """The report's jobs and the committed shard index name the same jobs; no index commits nothing to check."""
+        entries = fleet_index[grid]
+        if not entries:
+            return
+        for side in SIDES:
+            reported = {job["job_id"] for job in jobs[name][side]}
+            listed = {entry["job_id"] for entry in entries if entry["side"] == side}
+            check(reported <= listed, f"{grid}/fleet-jobs.json: the report's {side} leg has jobs {sorted(reported - listed)} that the index does not list")
+            never_submitted = {entry["job_id"] for entry in entries if entry["side"] == side and entry.get("state") == "pending"}
+            check(listed - never_submitted <= reported, f"{grid}/fleet-jobs.json: lists {side}-leg jobs {sorted(listed - never_submitted - reported)} that the report does not carry")
+
+    for name, _doc, _path, _rel, _corners, grid in reports:
+        check_index(name, grid)
 
     check_preflight_decks(docs["decks"], docs["testbenches"], docs["tb"].decode().splitlines(), docs["probes"])
     preflight = check_preflight_logs(docs["logs"], docs["probe_logs"])
@@ -546,12 +650,13 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
         rail = rail_of(corner)
         for leg in SIDES:
             before, after = control[(corner, leg)], run[(corner, leg)]
-            name = report_name(rail)
+            name = source[(corner, leg)]
             diags = leg_diagnostics(name, corner, leg)
-            job = leg_fleet(corner, leg)
+            job = leg_fleet(name, corner, leg)
             c_delta = control_supp_delta if corner == CONTROL_SUPP_CORNER else control_delta[rail]
+            r_delta = delta_of[name]
 
-            def value(delta: dict, measurement: str) -> float | None:
+            def value(delta: dict, measurement: str, corner: str = corner, leg: str = leg) -> float | None:
                 return delta.get((corner, measurement), {}).get(f"{leg}_value")
 
             row = {
@@ -567,18 +672,20 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
                 "reltol_release_vs_schematic_pct": None,
                 "uic_v_resetn_end_v": before["v_resetn_end_v"],
                 "reltol_v_resetn_end_v": after["v_resetn_end_v"],
-                "reltol_v_resetn_max_v": value(run_delta[rail], "v_resetn_max"),
+                "reltol_v_resetn_max_v": value(r_delta, "v_resetn_max"),
                 "uic_v_ptat_at_30ms_v": value(c_delta, "v_ptat_at_30ms"),
-                "reltol_v_ptat_at_30ms_v": value(run_delta[rail], "v_ptat_at_30ms"),
+                "reltol_v_ptat_at_30ms_v": value(r_delta, "v_ptat_at_30ms"),
                 "uic_v_ctat_at_30ms_v": value(c_delta, "v_ctat_at_30ms"),
-                "reltol_v_ctat_at_30ms_v": value(run_delta[rail], "v_ctat_at_30ms"),
+                "reltol_v_ctat_at_30ms_v": value(r_delta, "v_ctat_at_30ms"),
                 "reltol_t_first_fall_s": after["t_first_fall_s"],
                 "reltol_t_last_fall_s": after["t_last_fall_s"],
                 "reltol_t_last_rise_s": after["t_last_rise_s"],
                 "reltol_job_id": job["job_id"] if job else None,
                 "reltol_job_elapsed_s": job["elapsed_seconds"] if job else None,
+                "reltol_source": name,
+                "reltol_repeat_max_relative": repeat.get((corner, leg)),
                 "reltol_first_failing_diagnostic": first_failing(diags, after),
-                "uic_codes": control_codes[name].get((corner, leg), "") if corner != CONTROL_SUPP_CORNER else control_codes[CONTROL_SUPP_REPORT].get((corner, leg), ""),
+                "uic_codes": control_codes[CONTROL_SUPP_REPORT if corner == CONTROL_SUPP_CORNER else report_name(rail)].get((corner, leg), ""),
                 "reltol_codes": run_codes[name].get((corner, leg), ""),
             }
             if leg == "extracted":
@@ -634,15 +741,26 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
         },
         "required_rows": {
             "uic": count((control_supp_delta if c == CONTROL_SUPP_CORNER else control_delta[rail_of(c)])[(c, m)]["status"] for c in corners for m in REQUIRED),
-            "reltol": count(run_delta[rail_of(c)][(c, m)]["status"] for c in corners for m in REQUIRED),
+            "reltol": count(delta_of[row_source[c]][(c, m)]["status"] for c in corners for m in REQUIRED),
         },
         "class_counts": {label: {leg: count(rows[(c, leg)]["class"] for c in corners) for leg in SIDES} for label, rows in (("uic", control), ("reltol", run))},
         "reltol_groups": {leg: count(leg_row(c, leg)["reltol_group"] for c in corners) for leg in SIDES},
+        "reltol_sources": count(r["reltol_source"] for r in table),
         "change_counts": {leg: count(leg_row(c, leg)["change_vs_uic"].split(":")[0] for c in corners) for leg in SIDES},
         "class_changes": [brief(r) for r in table if r["change_vs_uic"] != "unchanged"],
-        "not_completed": [brief(r) | {"diagnostic": r["reltol_first_failing_diagnostic"]} for r in table if r["reltol_group"] == "aborted_or_incomplete"],
+        "not_completed": [brief(r) | {"diagnostic": r["reltol_first_failing_diagnostic"], "job_elapsed_s": r["reltol_job_elapsed_s"]} for r in table if r["reltol_group"] == "aborted_or_incomplete"],
         "completed_without_release": [brief(r) | {"diagnostic": r["reltol_first_failing_diagnostic"]} for r in ext if r["reltol_class"] in ("no_release", "released_unsettled", "inconsistent")],
-        "always_failing_four": {c: brief(leg_row(c, "extracted")) for c in ALWAYS_FAILING},
+        "always_failing_four": {c: brief(leg_row(c, "extracted")) | {"schematic_class": leg_row(c, "schematic")["reltol_class"]} for c in ALWAYS_FAILING},
+        "supplementary": {
+            name: {
+                "corner": SUPPLEMENTARY[name],
+                "report": supp_report_name(name),
+                "rail_leg": {leg: rail_leg_class.get((SUPPLEMENTARY[name], leg), "no rail leg") for leg in SIDES},
+                "repeat_max_relative": {leg: repeat.get((SUPPLEMENTARY[name], leg)) for leg in SIDES},
+            }
+            for name in SUPPLEMENTARY
+            if name in supp
+        },
         "release_vs_schematic_pct": {
             "reltol_sustained": {"corners": len(pct), "min": pct_min, "max": pct_max},
             "reltol_over_10pct": sorted(c for c, p in pct.items() if p is not None and p > 10.0),
@@ -671,7 +789,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
         },
         "job_elapsed_seconds": {
             "legs_timed": len(elapsed),
-            "slowest": {key: value for key, value in zip(("corner", "leg", "seconds"), max(elapsed, key=lambda x: x[2]))} if elapsed else None,
+            "slowest": {key: value for key, value in zip(("corner", "leg", "seconds"), max(elapsed, key=lambda x: x[2]), strict=True)} if elapsed else None,
             "unit_timeout_s": UNIT_TIMEOUT_S,
             "over_600s": sorted([list(x) for x in elapsed if x[2] is not None and x[2] > 600], key=lambda x: -x[2]),
         },
@@ -679,7 +797,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
         "preflight": {"corner": PREFLIGHT_CORNER, "legs": {}},
     }
     for leg in SIDES:
-        fleet = {m: run_delta[PREFLIGHT_RAIL][(PREFLIGHT_CORNER, m)].get(f"{leg}_value") for m in MEASUREMENTS}
+        fleet = {m: delta_of[report_name(PREFLIGHT_RAIL)][(PREFLIGHT_CORNER, m)].get(f"{leg}_value") for m in MEASUREMENTS}
         worst_diff = check_preflight_fleet(preflight[leg], fleet, leg)
         summary["preflight"]["legs"][leg] = {
             "local": preflight[leg],
@@ -705,21 +823,24 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
 def default_paths() -> dict:
     control = PEX / "records" / CONTROL_RECORD
     rel = RECORD.relative_to(REPO)
+    present = [name for name in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{name}.json").exists()]
     return {
         "tb": RECORD / "pextb-grid" / "tb-ramp.spice",
         "tb_control": control / "pextb-grid" / "tb-ramp.spice",
         "requests": {rail: RECORD / "pextb-grid" / f"request-ramp-{rail}.json" for rail in RAILS},
         "control_requests": {rail: control / "pextb-grid" / f"request-ramp-{rail}.json" for rail in RAILS},
+        "supp_requests": {name: RECORD / "pextb-grid" / f"request-{name}.json" for name in present},
         "control_table": control / "comparison" / "release-stability.tsv",
         "control": {rail: control / f"grid-{rail}" / "klt-pex.report.json" for rail in RAILS},
         "control_supp": control / CONTROL_SUPP_REPORT,
         "run": {rail: RECORD / f"grid-{rail}" / "klt-pex.report.json" for rail in RAILS},
+        "supp": {name: RECORD / f"grid-{name}" / "klt-pex.report.json" for name in present},
         "decks": {side: RECORD / "preflight" / f"{side}.corner.cir" for side in SIDES},
         "testbenches": {side: RECORD / "preflight" / f"{side}.dut-testbench.spice" for side in SIDES},
         "logs": {side: RECORD / "preflight" / f"{side}.ngspice.log.txt" for side in SIDES},
         "probes": {side: RECORD / "preflight" / f"{side}.options-probe.cir" for side in SIDES},
         "probe_logs": {side: RECORD / "preflight" / f"{side}.options-probe.txt" for side in SIDES},
-        "extraction": control / "grid" / "temp_por_top.pex.spice",
+        "extraction": PEX / "records" / EXTRACTION_RECORD / "grid" / "temp_por_top.pex.spice",
         "layout": REPO / "layout" / "temp_por_top" / "temp_por_top.gds",
         "rel": rel,
     }
@@ -731,10 +852,12 @@ def load_docs(paths: dict) -> tuple[dict, dict]:
         "tb_control": paths["tb_control"].read_bytes(),
         "requests": {rail: json.loads(path.read_text()) for rail, path in paths["requests"].items()},
         "control_requests": {rail: json.loads(path.read_text()) for rail, path in paths["control_requests"].items()},
+        "supp_requests": {name: json.loads(path.read_text()) for name, path in paths["supp_requests"].items()},
         "control_table": paths["control_table"].read_text(),
         "control": {rail: json.loads(path.read_text()) for rail, path in paths["control"].items()},
         "control_supp": json.loads(paths["control_supp"].read_text()),
         "run": {rail: json.loads(path.read_text()) for rail, path in paths["run"].items()},
+        "supp": {name: json.loads(path.read_text()) for name, path in paths["supp"].items()},
         "decks": {side: path.read_text().splitlines() for side, path in paths["decks"].items()},
         "testbenches": {side: path.read_text().splitlines() for side, path in paths["testbenches"].items()},
         "logs": {side: path.read_text() for side, path in paths["logs"].items()},
@@ -747,6 +870,8 @@ def load_docs(paths: dict) -> tuple[dict, dict]:
         "corners": sorted(seen, key=lambda c: (order_key(c), c)),
         "request_paths": paths["requests"],
         "request_rels": {rail: (rel / "pextb-grid" / f"request-ramp-{rail}.json").as_posix() for rail in RAILS},
+        "supp_request_paths": paths["supp_requests"],
+        "supp_request_rels": {name: (rel / "pextb-grid" / f"request-{name}.json").as_posix() for name in paths["supp_requests"]},
         "tb_sha256": sha256_bytes(docs["tb"]),
         "extraction_sha256": sha256_file(paths["extraction"]),
         "layout_sha256": sha256_file(paths["layout"]),
@@ -821,16 +946,29 @@ def selftest() -> int:
     tb_control = f"* testbench\n{CONTROL_OPTIONS}\n.include x\n".encode()
     control = {rail: base_request(rail) for rail in RAILS}
     requests = copy.deepcopy(control)
-    good = lambda: check_inputs(tb, tb_control, requests, control)  # noqa: E731
+    good = lambda: check_inputs(tb, tb_control, requests, control, {})  # noqa: E731
     good()
     bad = copy.deepcopy(requests)
     bad["2p970"]["options"] = {"timeout_s": 1}
-    failures += _expect_error("request with another change", lambda: check_inputs(tb, tb_control, bad, control), "differs from the control request")
-    failures += _expect_error("testbench without reltol", lambda: check_inputs(tb_control, tb_control, requests, control), "still carries the control's .options line")
+    failures += _expect_error("request with another change", lambda: check_inputs(tb, tb_control, bad, control, {}), "differs from the control request")
+    failures += _expect_error("testbench without reltol", lambda: check_inputs(tb_control, tb_control, requests, control, {}), "still carries the control's .options line")
     twice = f"* testbench\n{RUN_OPTIONS}\n{RUN_OPTIONS}\n.include x\n".encode()
-    failures += _expect_error("testbench with the line twice", lambda: check_inputs(twice, tb_control, requests, control), "exactly one")
+    failures += _expect_error("testbench with the line twice", lambda: check_inputs(twice, tb_control, requests, control, {}), "exactly one")
     other = f"* testbench\n{RUN_OPTIONS}\n.trtol\n.include y\n".encode()
-    failures += _expect_error("testbench with another change", lambda: check_inputs(other, tb_control, requests, control), "beyond reltol=1e-4")
+    failures += _expect_error("testbench with another change", lambda: check_inputs(other, tb_control, requests, control, {}), "beyond reltol=1e-4")
+    name = next(iter(SUPPLEMENTARY))
+    proc, temp = split_corner(SUPPLEMENTARY[name])[0], int(split_corner(SUPPLEMENTARY[name])[2][:-1])
+    narrowed = copy.deepcopy(control[rail_of(SUPPLEMENTARY[name])])
+    narrowed["corners"]["process"] = [proc]
+    narrowed["corners"]["temperature_c"] = [temp]
+    check_inputs(tb, tb_control, requests, control, {name: narrowed})
+    bad = copy.deepcopy(narrowed)
+    bad["corners"]["process"] = ["tt"]
+    failures += _expect_error("one-corner request at another corner", lambda: check_inputs(tb, tb_control, requests, control, {name: bad}), "narrowed to")
+    bad = copy.deepcopy(narrowed)
+    bad["corners"]["temperature_c"] = sorted({-40, 27, 125})
+    failures += _expect_error("one-corner request over three temperatures", lambda: check_inputs(tb, tb_control, requests, control, {name: bad}), "narrowed to")
+    failures += _expect_error("request that names no one-corner run", lambda: check_inputs(tb, tb_control, requests, control, {"ramp-3p300-tt27c": narrowed}), "names no one-corner run")
 
     tb_lines = tb.decode().split("\n")
     include = ".include ../../../../../../design/netlist/temp_por_top.spice"
@@ -898,6 +1036,11 @@ def selftest() -> int:
     check(first_failing([], cut).startswith(f"incomplete: no {WINDOW_END}"), "incomplete leg names the missing endpoint")
 
     check(value_range([None, 2.0, 1.0]) == (1.0, 2.0) and value_range([None]) == (None, None), "ranges over comparable values")
+    check(repeat_relative({"t": 0.0038054, "v": 3.63, "z": 0.0, "n": None}, {"t": 0.0038054, "v": 3.63, "z": 0.0, "n": None}, "x") == 0.0, "exact repeat")
+    check(repeat_relative({"t": 0.0038054, "v": 3.63}, {"t": 0.0038064, "v": 3.63}, "x") > REPEAT_RTOL, "a time is scaled by itself, not by a voltage")
+    check(repeat_relative({"z": 0.0}, {"z": 1e-9}, "x") == float("inf"), "zero reference")
+    check(repeat_relative({"n": None}, {"n": None}, "x") is None, "no comparable card")
+    failures += _expect_error("card in one run only", lambda: repeat_relative({"t": 1.0}, {"t": None}, "x"), "one report only")
     check(worst([]) == {"max": None, "at": None} and worst([("a", None), ("b", 1.0), ("c", 3.0)]) == {"max": 3.0, "at": "c"}, "largest value and its corner")
     check(group_of("incomplete", False) == "aborted_or_incomplete" and group_of("no_release", True) == "no_release", "groups")
     check(change_of("no_release", "sustained_release", True) == "recovered" and change_of("sustained_release", "no_release", True) == "regressed", "changes")
@@ -920,16 +1063,56 @@ def selftest() -> int:
     return 1 if failures else 0
 
 
+def exercise_on_control() -> int:
+    """Run ``build`` end to end with the control's own reports standing in for the grid's.
+
+    Not evidence.  It exists because no grid report exists yet, so the derive
+    path has nothing real to read.  The checks that name the run's own identity
+    (its testbench hash and its request paths) and the pre-flight-against-fleet
+    comparison are relaxed for the stand-in; every other check runs as it will
+    on the real reports, and nothing is written."""
+    global check_preflight_fleet
+    paths = default_paths()
+    control = PEX / "records" / CONTROL_RECORD
+    paths["run"] = {rail: control / report_name(rail) for rail in RAILS}
+    paths["supp"] = {}
+    paths["supp_requests"] = {}
+    try:
+        docs, expect = load_docs(paths)
+        expect["tb_sha256"] = sha256_bytes(docs["tb_control"])
+        expect["request_rels"] = {rail: (control.relative_to(REPO) / "pextb-grid" / f"request-ramp-{rail}.json").as_posix() for rail in RAILS}
+        classifier = load_classifier()
+        saved, check_preflight_fleet = check_preflight_fleet, lambda local, fleet, side: 0.0
+        try:
+            outputs = build(docs, expect, classifier)
+            exercise_incomplete(docs, expect, classifier)
+        finally:
+            check_preflight_fleet = saved
+    except (CheckError, KeyError, IndexError, ValueError, TypeError, OSError, ZeroDivisionError, AttributeError) as e:
+        print(f"FAIL {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    legs = outputs["reltol-comparison.tsv"].count("\n") - 1
+    print(f"exercise on the control's reports: ok ({legs} legs, the control compared with itself; not evidence, nothing written)")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="re-derive and byte-compare with the committed files; exit 1 on drift")
     mode.add_argument("--selftest", action="store_true", help="synthetic inputs; no repo files are read or written")
+    mode.add_argument("--exercise-on-control", action="store_true", help="run the derive path on the control's reports standing in for the grid's; not evidence")
     args = parser.parse_args()
     if args.selftest:
         return selftest()
+    if args.exercise_on_control:
+        return exercise_on_control()
     try:
-        docs, expect = load_docs(default_paths())
+        paths = default_paths()
+        for path in [*paths["run"].values(), *paths["supp"].values()]:
+            if not path.exists():
+                raise CheckError(f"{path.relative_to(REPO)}: no grid report to read; the grid has not been collected")
+        docs, expect = load_docs(paths)
         classifier = load_classifier()
         outputs = build(docs, expect, classifier)
         if args.check:
