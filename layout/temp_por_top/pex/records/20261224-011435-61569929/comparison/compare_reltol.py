@@ -404,6 +404,11 @@ def count(values) -> dict[str, int]:
     return dict(sorted(Counter(values).items()))
 
 
+def op_point_counts(codes: dict[str, dict], names) -> dict[str, int]:
+    """The operating-point diagnostics over every leg of the named reports, each counted once."""
+    return count(code for name in names for joined in codes[name].values() for code in joined.split("+") if code in OP_POINT_CODES)
+
+
 def report_counts(doc: dict) -> dict:
     return {"status": doc["status"], "passed": doc["passed"], "failed": doc["failed"], "errored": doc["errored"]}
 
@@ -448,7 +453,7 @@ def relative(a, b) -> float | None:
     return None if not a or b is None else (b - a) / a * 100.0
 
 
-MEAS_LINE = re.compile(r"^([a-z][a-z0-9_]+)\s*=\s*([0-9.]+e[+-][0-9]+)", re.IGNORECASE | re.MULTILINE)
+MEAS_LINE = re.compile(r"^([a-z][a-z0-9_]+)\s*=\s*([-+]?[0-9.]+e[+-][0-9]+)", re.IGNORECASE | re.MULTILINE)
 
 
 def log_values(text: str) -> dict[str, float]:
@@ -503,7 +508,8 @@ def check_preflight_fleet(local: dict, fleet: dict, side: str) -> float:
         return float("nan")
     for measurement in MEASUREMENTS:
         check((measurement in local) == (fleet.get(measurement) is not None), f"preflight {side} leg: {measurement} is present on one side only")
-    diffs = {m: abs(local[m] - fleet[m]) / abs(fleet[m]) for m in local}
+    # a zero fleet card has no relative scale: only an exactly-zero local card agrees with it
+    diffs = {m: abs(local[m] - fleet[m]) / abs(fleet[m]) if fleet[m] else (float("inf") if local[m] else 0.0) for m in local}
     worst_diff = max(diffs.values()) if diffs else 0.0
     check(worst_diff <= PREFLIGHT_RTOL, f"preflight {side} leg: disagrees with its fleet row by up to {worst_diff:.3g} relative")
     return worst_diff
@@ -574,8 +580,8 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
     control_codes[CONTROL_SUPP_REPORT] = side_codes(only_testbench(docs["control_supp"], ""))
     run_codes = {name: side_codes(only_testbench(doc, "")) for name, doc, *_ in reports}
     op_point = {
-        "uic": count(code for joined in control_codes[report_name(rail)].values() for code in joined.split("+") if code in OP_POINT_CODES for rail in RAILS),
-        "reltol": count(code for name in run_codes for joined in run_codes[name].values() for code in joined.split("+") if code in OP_POINT_CODES),
+        "uic": op_point_counts(control_codes, [report_name(rail) for rail in RAILS]),
+        "reltol": op_point_counts(run_codes, run_codes),
     }
 
     run_all = [r for name, doc, *_ in reports for r in classifier.pex_legs(doc, name)]
@@ -1016,6 +1022,9 @@ def selftest() -> int:
     probe_log = "Integration Method = GEAR\nreltol      (current) = 0.0001\ntrtol = 50.000000\nngspice-47 done\n"
     vals = check_preflight_logs({"schematic": log, "extracted": log}, {"schematic": probe_log, "extracted": probe_log})
     failures += 0 if set(vals["extracted"]) == set(MEASUREMENTS) else 1
+    negative = log.replace("v_ptat_at_30ms =   1.00000e-03", "v_ptat_at_30ms =  -2.09758e+00")
+    vals = check_preflight_logs({"schematic": negative, "extracted": log}, {"schematic": probe_log, "extracted": probe_log})
+    check(vals["schematic"]["v_ptat_at_30ms"] == -2.09758, "a negative card keeps its sign")
     failures += _expect_error("log with an operating point", lambda: check_preflight_logs({"schematic": log.replace(SKIPPED_OP, ""), "extracted": log}, {"schematic": probe_log, "extracted": probe_log}), "operating point was skipped")
     failures += _expect_error("probe at the default reltol", lambda: check_preflight_logs({"schematic": log, "extracted": log}, {"schematic": probe_log.replace("0.0001", "0.001"), "extracted": probe_log}), "does not report")
     failures += _expect_error("probe with trapezoidal", lambda: check_preflight_logs({"schematic": log, "extracted": log}, {"schematic": probe_log, "extracted": probe_log.replace("GEAR", "TRAPEZOIDAL")}, ), "does not report")
@@ -1025,6 +1034,11 @@ def selftest() -> int:
     check([j["job_id"] for j in fleet_jobs(sharded, "schematic", "t")] == ["klt-sim-000000000001"], "sharded leg: one job after an empty slot")
     check([j["job_id"] for j in fleet_jobs(sharded, "extracted", "t")] == ["klt-sim-000000000001"], "unsharded leg: its one job")
     failures += _expect_error("leg without a job", lambda: fleet_jobs({"sides": {"schematic": {"environment": {"remote": {"fleet": [None]}}}}}, "schematic", "t"), "no fleet job")
+
+    hit = "dc_homotopy_recovery"
+    codes = {"a": {("c1", "schematic"): hit, ("c1", "extracted"): ""}, "b": {("c2", "schematic"): f"measurement+{hit}"}, "c": {}}
+    check(op_point_counts(codes, ["a", "b", "c"]) == {hit: 2}, "operating-point diagnostics: every named report, each leg once")
+    check(op_point_counts(codes, ["c"]) == {}, "operating-point diagnostics: none")
 
     done = {"complete": True, "t_release_s": None, "v_resetn_end_v": 0.0}
     cut = {"complete": False, "t_release_s": 1e-3, "v_resetn_end_v": None}
@@ -1050,6 +1064,9 @@ def selftest() -> int:
     check(check_preflight_fleet(local, {n: 1.0 for n in MEASUREMENTS}, "t") == 0.0, "equal legs")
     check(check_preflight_fleet(local, {n: None for n in MEASUREMENTS}, "t") != check_preflight_fleet(local, {n: None for n in MEASUREMENTS}, "t"), "an incomplete fleet leg is skipped, not compared")
     failures += _expect_error("fleet row that differs", lambda: check_preflight_fleet(local, {**local, RELEASE: 1.1}, "t"), "disagrees")
+    zero = {**local, RELEASE: 0.0}
+    check(check_preflight_fleet(zero, dict(zero), "t") == 0.0, "an exactly-zero card that agrees")
+    failures += _expect_error("zero fleet card that differs", lambda: check_preflight_fleet(local, zero, "t"), "disagrees")
     failures += _expect_error("card on one side only", lambda: check_preflight_fleet(local, {**local, RELEASE: None}, "t"), "one side only")
 
     if classifier is not None:
