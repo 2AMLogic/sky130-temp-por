@@ -12,6 +12,7 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-23
 
+- **PR #798**: feat(pex): record the discharged-node (uic) block ramp grid
 - **PR #799**: docs: correct 32-pair agreement claim in characterization report
 - **Issue #793** (closed): docs: characterization report 3.1.1.2 overstates campaign/control digit agreement by one pair
 - **Issue #800** (closed): docs: 3.1.1.2's 1.8e-07 relative figure is the JSON-precision difference, not that of the two values quoted beside it
