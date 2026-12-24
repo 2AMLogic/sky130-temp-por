@@ -216,7 +216,12 @@ launch answered and reused by this run (uploaded, launch refused, never
 started), and the four one-corner schematic legs' jobs
 (`klt-sim-69bda1a9c8ac`, `klt-sim-3496e7ad3ae5`, `klt-sim-e6704fbe6fa9`,
 `klt-sim-f3815ba4e947`: the same). The other 87 shards of the rails were
-never uploaded. No job of this run has a status.
+never uploaded. After the window all seven were cancelled with `klt sim
+--cancel` (09:38 UTC) so that no later launch could start them: each now
+reads `cancelled` in its status. A later run submits into a fresh
+`--outdir`, as the Reproduce section's `mktemp -d` does; a shard map
+pre-records its job ids, so a re-run from this run's scratch directory
+would meet the cancelled jobs.
 
 ## Reproduce
 
