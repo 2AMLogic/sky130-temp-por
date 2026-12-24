@@ -3,7 +3,7 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-24T01:34:40Z (snapshot; compare against live labels)_
+_Generated: 2026-12-24T12:47:33Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -14,7 +14,7 @@ _None._
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4
+- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4 *(held)*
 
 ## Important
 
@@ -40,7 +40,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4
+_None._
 
 ## PRs Awaiting Review
 
@@ -59,7 +59,7 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#4**: Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers) *(curated)* *(held)*
-- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4 *(curated)*
+- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4 *(curated)* *(held)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
 - **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(curated)* *(held)*
 
@@ -81,7 +81,7 @@ Issues carrying `loom:curated`.
 | Very important | 1 |
 | Important | 3 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 0 |
 | Held, no other bucket | 9 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
