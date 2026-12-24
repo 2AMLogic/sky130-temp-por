@@ -10,6 +10,10 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-24
+
+- **Issue #634** (closed): Route the iq-total physical-start run to a broker-enabled batch submit worker
+
 ### 2026-12-23
 
 - **PR #798**: feat(pex): record the discharged-node (uic) block ramp grid
