@@ -6,7 +6,7 @@ three per-rail ramp requests of the discharged-node control
 the batch fleet with `reltol=1e-4` on the testbench's `.options` line and
 nothing else changed. The inputs are the first attempt's
 ([`../20261224-011435-61569929/`](../20261224-011435-61569929/README.md)),
-byte for byte. From 07:49:06 to 09:30:16 UTC every launch the client
+byte for byte. From 07:49:06 to 09:30:25 UTC every launch the client
 requested was refused with `batch_no_capacity`: in 49 attempts over seven
 requests no unit of the grid's 90 was admitted, and none of the eight
 one-corner units beside it. **No class
@@ -16,9 +16,9 @@ ground and the rail at 30 ms and whether the schematic leg is unchanged
 are all still open, as they were after the first attempt. Roadmap item 7
 stays `unmet`; the manifest and the signoff report are not changed.
 
-What is new here is the reason. The refusals are not a full fleet: at
-every read from 08:36 UTC the inventory held **no instance at all** while
-43 to 167 distinct jobs asked to launch. The batch fleet's admission
+What is new here is the reason. The refusals are not a full fleet: in 40
+of the 49 the provisioner counted **0 vCPU already running**, which is
+every refusal from 08:34:46 UTC on. The batch fleet's admission
 ledger is the cause, and it is tracked outside this repository:
 **2AMLogic/2am#10172** (waiting launches refuse each other) and
 **2AMLogic/2am#10101** (stale admission holds that were never released).
@@ -29,7 +29,7 @@ run read it. Issue #454 is parked on those two.
 |---|---|
 | [`pextb-grid/`](pextb-grid/) | the inputs. [`tb-ramp.spice`](pextb-grid/tb-ramp.spice) and the three `request-ramp-<rail>.json` are the first attempt's, byte for byte. The four `request-ramp-<rail>-<corner>.json` are new: each rail's request narrowed to one of the four corners that fail under every start tried, so that a fleet admitting few launches would spend them on those corners first. `compare_reltol.py` accepts each as a `SUPPLEMENTARY` run when its report is committed beside it |
 | [`preflight/`](preflight/) | the first attempt's one-corner local pre-flight at `tt/3.300V/27C`, **copied, not re-run**: same pinned build, same inputs, same corner, so the same deck. Its README section there says what it shows |
-| [`fleet/`](fleet/) | what the fleet did: [`submits.tsv`](fleet/submits.tsv), every attempt with its result; `submit-error-*.json`, the first refusal's envelope per request in full, and `klt-stderr-*-attempt1.txt`, the client's stderr for the same; [`admission-ledger.tsv`](fleet/admission-ledger.tsv), the ledger at 09:31:44 UTC; [`fleet-condition.log`](fleet/fleet-condition.log), the inventory and the ledger about once a minute; [`shard-maps/`](fleet/shard-maps/), the three rails' maps as last written, 0 of 15 shards launched on each; the scripts that derive the table and the ledger summary, and the submit loop as run |
+| [`fleet/`](fleet/) | what the fleet did: [`submits.tsv`](fleet/submits.tsv), every attempt with its result; `submit-error-*.json`, the first refusal's envelope per request in full, and `klt-stderr-*-attempt1.txt`, the client's stderr for the same; [`admission-ledger.tsv`](fleet/admission-ledger.tsv), the ledger at 09:31:44 UTC; [`shard-maps/`](fleet/shard-maps/), the three rails' maps as last written, 0 of 15 shards launched on each; the scripts that derive the table and the ledger summary, and the submit loop and fleet-condition collector as run (the collector's output is [not committed](#not-committed)) |
 | [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the first attempt's harness, unchanged. It has not been run on the grid: there are no grid reports. `--selftest` passes; `--exercise-on-control` shows the derive path runs |
 
 ## The submit window: every launch refused, none admitted
@@ -96,15 +96,14 @@ the ledger and the inventory (`klt sim --list-jobs`, `s3api
 list-objects-v2`, and `launch` dry runs with no `--apply`); nothing was
 written or released by it.
 
-**The inventory was empty.** `klt sim --list-jobs` about once a minute
-from 08:05:57 to 09:29:27 UTC, 56 reads
-([`fleet/fleet-condition.log`](fleet/fleet-condition.log)): one instance
-(16 vCPU, a `simlong` job of another sweep) to 08:34:05, and **0 instances
-at all 35 reads from 08:36:02 to the end of the window**. (`klt sim
---list-jobs` showed three to four instances, 48 to 64 vCPU, at 07:20,
-07:46 and 07:51.) Over the same minutes 43 to 167 distinct jobs wrote a
-reservation in each eleven-minute listing, with 3 to 26 holds live at a
-read (96 to 832 vCPU).
+**Nothing running, by the refusals' own count.** Each refusal names the
+vCPU the provisioner found running
+([`fleet/submits.tsv`](fleet/submits.tsv), `message` column). It was 16
+in the 9 refusals that ended by 08:21:02 UTC and **0 in all 40 that ended
+from 08:34:46 UTC on**, across all seven requests, while the same messages
+name 256 to 1024 vCPU in flight. These are readings at the moments of
+refusal, not a continuous inventory: no inventory time series is committed
+with this record.
 
 **Five holds a day old never released.** At 09:31:44 UTC, after the last
 attempt, the ledger held 23 holds with no `released` twin
@@ -120,18 +119,19 @@ seconds before the read. The five are
 | `klt-sim-9a48109ac36a` | 2026-12-23 16:19:53 | 17.2 h |
 | `klt-sim-c8b56128979b` | 2026-12-23 22:42:54 | 10.8 h |
 
-These are the five the 2am#10172 thread named at 02:45 UTC the same day, and they
-were the same five at a read this run made at 08:59:39. A durable hold has
+These are the five the 2am#10172 thread named at 02:45 UTC the same day. A durable hold has
 no TTL; together they reserve 160 of the 224 vCPU, so 64 vCPU remain for
 everything running and every waiting launch. With at most two waiting
 launches able to fit and 18 asking, each refused the others, and none was
-admitted: the fleet ran empty while refusing every launch. None of the 23
+admitted: by the provisioner's own count nothing was running in the later
+refusals, and launches were refused all the same. None of the 23
 holds was this run's: its clients had exited. That is the condition
 2AMLogic/2am#10172 describes, on top of the unreleased holds
 2AMLogic/2am#10100 closed and **2AMLogic/2am#10101** (open,
 `loom:operator`) is to release.
 
-**A dry run at an open moment.** At 08:16:07 UTC a read-only `launch`
+**A dry run at an open moment** (observed during the window; the dry-run
+output is not committed). At 08:16:07 UTC a read-only `launch`
 of this record's `klt-sim-3fac3bf05d9d` (no `--apply`) found 16 vCPU
 running and 192 vCPU in flight and would have been admitted, narrowed to
 the four 16-vCPU types that fit the 16 vCPU left; at 08:15:51 and
@@ -146,14 +146,16 @@ backoff, did not land in one.
    101 minutes and 49 attempts over seven requests: 0 of 90 units
    admitted, 0 of the 8 one-corner units.
 2. **The refusals are the batch fleet's admission ledger, not this grid.**
-   The fleet held no instance from 08:36 UTC while refusing every launch;
+   40 of the 49 refusals counted 0 vCPU already running;
    160 of its 224 vCPU are reserved by five holds 10 to 27 hours old that
    were never released, and waiting launches' holds refuse each other in
    the remaining 64. Tracked at 2AMLogic/2am#10172 and
    2AMLogic/2am#10101.
 3. **The inputs are unchanged and ready.** `diff` against the first
    attempt's testbench and requests is empty; the extraction of each
-   submit produced the control's committed netlist (`sha256:bd495bf5...`).
+   submit produced the control's committed netlist (`sha256:bd495bf5...`),
+   as read from the submits' run directories, which are
+   [not committed](#not-committed).
 
 ## What stays open
 
@@ -193,7 +195,7 @@ backoff, did not land in one.
 - **The pre-flight is a copy.** The 12 files under `preflight/` are the
   first attempt's, byte for byte, and their values are quoted there. They
   were not produced by this run.
-- **Ledger reads.** The ledger summaries and `fleet-condition.log` were
+- **Ledger reads.** The ledger was
   read with the `batch-runner-submit` profile from this host, through
   `s3api list-objects-v2` and `klt sim --list-jobs`. The bucket name is
   redacted in the committed files, as the client redacts it.
@@ -201,7 +203,12 @@ backoff, did not land in one.
 
 ## Not committed
 
-The raw ledger listings (about 33 000 keys each), the per-minute
+The output of [`fleet/fleet-condition.sh`](fleet/fleet-condition.sh), a
+`fleet-condition.log` of the inventory and the ledger about once a minute,
+was never committed (`.gitignore` excludes `*.log`) and was not recovered
+from the scratch directory, so nothing in this record rests on it. The
+outputs of the `launch` dry runs are not committed either. The raw ledger
+listings (about 33 000 keys each), the per-minute
 reservation key files, the run directories of the seven submits (the
 flattened schematic DUT and extracted copies each produced, all
 byte-identical to the committed ones), the stdout of every attempt
