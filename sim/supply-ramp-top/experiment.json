@@ -276,5 +276,51 @@
       "Solver variants change integration settings only; none changes the circuit, and none removes the temp_core startup nonphysical-branch behaviour of #86 by construction, so a 'no physical-branch run exists' outcome is possible and is reported as such.",
       "Adjacent-rate behaviour is read off the two committed records (not re-simulated) and is cited as context only."
     ]
+  },
+  "endpoint_retry": {
+    "claim": "Issue #810, DR-013 Sec7 -- NOT a spec claim and NOT a ratified ramp envelope (DR-003 Sec8). Retries the solver cells the fleet refused at the four unresolved cold-start endpoints, and adds one run per endpoint that starts the transient from a discharged circuit (supply 0 V, every node 0 V, `uic`) instead of the solved operating point, at those endpoints and at two that already pass (named here before submission). Same committed endpoint deck, stimulus and bounds; verdicts by run_ramp_campaign.endpoint_verdict, unchanged, over the earlier and the new runs.",
+    "endpoint_record": "20261223-171102-137b59ea-endpoints",
+    "solver_record": "20261223-184035-b1558fe9-endpoint-solver",
+    "deck": "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/netlist.spice",
+    "deck_sha256": "8832627529d2c3285d7dc88f078f64666bbadf755824b88016b3166df172b642",
+    "variants": {
+      "discharged-start": {
+        "description": "The endpoint deck and integration settings unchanged; `uic` appended to the transient command, so no operating point is solved and every node starts at 0 V (the supply source min(vset, rate*t) is 0 V at t=0).",
+        "uic": true
+      }
+    },
+    "reference_endpoints": [
+      "tt_-40c_3.63v",
+      "ss_-40c_2.97v"
+    ],
+    "cells": {
+      "tt_-40c_2.97v": [
+        "trtol7",
+        "reltol2e-4",
+        "tmax1u",
+        "reltol2e-4-tmax1u",
+        "discharged-start"
+      ],
+      "ss_-40c_3.63v": [
+        "tmax1u",
+        "reltol2e-4-tmax1u",
+        "discharged-start"
+      ],
+      "ff_-40c_2.97v": [
+        "reltol2e-4",
+        "discharged-start"
+      ],
+      "ff_-40c_3.63v": [
+        "reltol2e-4",
+        "tmax1u",
+        "discharged-start"
+      ],
+      "tt_-40c_3.63v": [
+        "discharged-start"
+      ],
+      "ss_-40c_2.97v": [
+        "discharged-start"
+      ]
+    }
   }
 }
