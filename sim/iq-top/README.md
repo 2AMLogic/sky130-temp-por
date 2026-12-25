@@ -267,7 +267,10 @@ python3 sim/iq-top/run_iq_sensitivity.py record --run-id ID --supersedes RECORD
 Every saved deck and request is checked against the campaign's recorded sha256
 values before anything is downloaded. A split already in the run directory with
 a usable report is refused; one whose attach died is re-collected and its dead
-attempt is archived as `attemptN/`. Pass the fresh `--variant` names to
+attempt is archived as `attemptN/`. A record from before 2026-12-20 does not
+identify its refused attempts, so it cannot be combined with the run it was
+recorded from (or a copy assembled from that run): import either one alone,
+preferably the run directory. Pass the fresh `--variant` names to
 `record`: a record's `variants` list also names the control columns it joined.
 
 ## Current-DUT integration-method comparison (issue #619)
