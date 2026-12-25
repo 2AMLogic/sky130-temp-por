@@ -1815,6 +1815,7 @@ def cmd_endpoint_retry_run(args) -> int:
                 "klt_client": sim_common.klt_version(), "cases": frozen}
         meta_path.write_text(json.dumps(meta, indent=2) + "\n")
     todo = [c for c in cases if not sim_common.report_usable(run_dir / c["id"] / "report.json", require_corner_result=True)]
+    todo.sort(key=lambda c: c["variant"] != "discharged-start")  # the new observation first, should capacity run out
     say(f"run id {run_id}: {len(todo)} of {len(cases)} declared cell(s) without a corner result -> batch fleet")
     results = sim_common.fan_out(
         lambda c: {"id": c["id"], **sim_common.submit_prepared(run_dir / c["id"], c["deck"], c["request"], f"{c['id']} -> batch fleet", c["id"])},
