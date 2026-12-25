@@ -1802,7 +1802,7 @@ def cmd_endpoint_retry_run(args) -> int:
     evidence_store.preflight_or_exit()
     git_info = cr.git_state()
     sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
-    run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, git_info["sha"])
+    run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, git_info["sha"], reuse="require" if args.run_id else None)
     meta_path = run_dir / "run.json"
     frozen = {c["id"]: {"point": c["point"], "variant": c["variant"], "deck_sha256": _sha(c["deck"]),
                         "request_sha256": _sha(json.dumps(c["request"], sort_keys=True))} for c in retry_cases(man)}
