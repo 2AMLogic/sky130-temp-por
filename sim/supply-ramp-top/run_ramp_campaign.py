@@ -1170,7 +1170,9 @@ def solver_request(man: dict, point: dict, variant: dict, capacity_wait_s: float
     req = build_endpoint_request(man, "batch", capacity_wait_s)
     req["corners"] = {"process": [point["process"]], "supply_v": {ENDPOINT_SUPPLY_KEY: [point["supply_v"]]}, "temperature_c": [point["temperature_c"]]}
     tmax = variant.get("tmax_s", TMAX_S)
-    req["analysis"] = {"kind": "tran", "args": f"1u {endpoint_tstop():.9g} 0 {tmax:.3g}"}
+    # `uic` (the discharged-start variant, issue #810) skips the operating-point solve: every node starts at 0 V.
+    uic = " uic" if variant.get("uic") else ""
+    req["analysis"] = {"kind": "tran", "args": f"1u {endpoint_tstop():.9g} 0 {tmax:.3g}{uic}"}
     return req
 
 
@@ -1698,6 +1700,20 @@ def cmd_endpoint_solver_record(args) -> int:
     return 0
 
 
+CASE_HEADER = [
+    "| case | klt | checker | transition | n_rel | n_re | runt | prem | t_rel (ms) | isup_end (A) | max dt (us) | physical | violated nodes (t > 0) | note |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+]
+
+
+def case_row(cid: str, f: dict) -> str:
+    """One row of a per-case outcome table, from ``run_flags``."""
+    if not f.get("usable"):
+        return f"| {cid} | - | - | - | - | - | - | - | - | - | - | - | - | no gradeable waveform |"
+    klt = str(f.get("klt_status")) + (f" ({', '.join(f['klt_failed'])})" if f.get("klt_failed") else "")
+    return f"| {cid} | {klt} | {f['outcome']} | {f['transition_verdict']} | {f['n_release']} | {f['n_reassert']} | {f['n_runt']} | {'yes' if f['premature'] else 'no'} | {fmt(f['t_release_s'] and f['t_release_s'] * 1e3, '.4g')} | {fmt(f['isup_end_a'], '.4g')} | {fmt(f['max_dt_s'] * 1e6, '.3g')} | {'ok' if f['physical'] else 'NONPHYSICAL'} | {', '.join(f['violations']) or '-'} | {', '.join(f['fail_codes']) or ','.join(f['transition_fail_codes'])} |"
+
+
 def render_solver_md(rec: dict) -> str:
     L = [f"# Record {rec['record_id']}", ""]
     L += sim_common.render_record_id_experiment(rec["record_id"], rec["experiment"]["slug"], rec["experiment"]["title"])
@@ -1720,16 +1736,9 @@ def render_solver_md(rec: dict) -> str:
         L.append("")
     L.append("## Per-case outcomes")
     L.append("`base` is the endpoint campaign's own landing at that point, carried from the companion record; the others are this record's runs. Columns as in the endpoint record.")
-    L.append("| case | klt | checker | transition | n_rel | n_re | runt | prem | t_rel (ms) | isup_end (A) | max dt (us) | physical | violated nodes (t > 0) | note |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    L += CASE_HEADER
     for p, v in sorted(rec["verdicts"].items()):
-        for cid, f in v["per_case_flags"].items():
-            if not f.get("usable"):
-                L.append(f"| {cid} | - | - | - | - | - | - | - | - | - | - | - | - | no gradeable waveform |")
-                continue
-            c = f
-            klt = str(c.get("klt_status")) + (f" ({', '.join(c['klt_failed'])})" if c.get("klt_failed") else "")
-            L.append(f"| {cid} | {klt} | {c['outcome']} | {c['transition_verdict']} | {c['n_release']} | {c['n_reassert']} | {c['n_runt']} | {'yes' if c['premature'] else 'no'} | {fmt(c['t_release_s'] and c['t_release_s'] * 1e3, '.4g')} | {fmt(c['isup_end_a'], '.4g')} | {fmt(c['max_dt_s'] * 1e6, '.3g')} | {'ok' if c['physical'] else 'NONPHYSICAL'} | {', '.join(c['violations']) or '-'} | {', '.join(c['fail_codes']) or ','.join(c['transition_fail_codes'])} |")
+        L += [case_row(cid, f) for cid, f in v["per_case_flags"].items()]
     L.append("")
     L.append("## Requests")
     L.append("| case | outcome | job id | runner klt | state |")
@@ -1741,6 +1750,266 @@ def render_solver_md(rec: dict) -> str:
     L += [f"- {a}" for a in rec["absent_coverage"]]
     L.append("")
     L += sim_common.record_footer_lines(rec, "sim/supply-ramp-top/run_ramp_campaign.py endpoint-solver")
+    return "\n".join(L)
+
+
+# --------------------------------------------------------------------------
+# endpoint retry (issue #810): the refused solver cells again, plus one start from a
+# discharged circuit, on the COMMITTED endpoint deck; graded with the earlier runs
+# --------------------------------------------------------------------------
+
+RETRY_RECORD_SUFFIX = "endpoint-retry"
+
+
+def retry_deck(man: dict) -> str:
+    """The committed endpoint deck, hash-checked: the bytes the endpoint campaign submitted."""
+    spec = man["endpoint_retry"]
+    path = REPO_ROOT / spec["deck"]
+    if sim_common.file_sha256(path) != spec["deck_sha256"]:
+        raise SystemExit(f"{spec['deck']} does not hash as experiment.json endpoint_retry.deck_sha256; refusing to run on other bytes")
+    return path.read_text()
+
+
+def retry_variants(man: dict) -> dict:
+    """The declared solver discriminators plus this section's own variants (kept apart from ``reassert_diagnosis``)."""
+    return {**solver_variants(man), **{k: dict(v) for k, v in man["endpoint_retry"]["variants"].items()}}
+
+
+def retry_cases(man: dict, capacity_wait_s: float = 0) -> list[dict]:
+    """The declared cells (selected per endpoint, never a variant x point product), with deck and request."""
+    base_deck = retry_deck(man)
+    variants = retry_variants(man)
+    points = {corner_id(*t): {"process": t[0], "temperature_c": t[1], "supply_v": t[2]} for t in endpoint_tuples(man)}
+    cases = []
+    for point, names in man["endpoint_retry"]["cells"].items():
+        for v in names:
+            cases.append({"id": f"{point}__{v}", "point": point, "variant": v, "deck": solver_deck(base_deck, variants[v]),
+                          "request": solver_request(man, points[point], variants[v], capacity_wait_s)})
+    return cases
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def cmd_endpoint_retry_run(args) -> int:
+    man = sim_common.load_manifest(MANIFEST)
+    cases = retry_cases(man, args.wait_for_capacity)
+    if args.dry_run:
+        for c in cases:
+            print(c["id"], c["request"]["analysis"]["args"])
+        return 0
+    evidence_store.preflight_or_exit()
+    git_info = cr.git_state()
+    sim_common.refuse_unsubmittable(git_info, args.allow_dirty)
+    run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, git_info["sha"])
+    meta_path = run_dir / "run.json"
+    frozen = {c["id"]: {"point": c["point"], "variant": c["variant"], "deck_sha256": _sha(c["deck"]),
+                        "request_sha256": _sha(json.dumps(c["request"], sort_keys=True))} for c in retry_cases(man)}
+    if meta_path.is_file():
+        meta = json.loads(meta_path.read_text())
+        if meta.get("cases") != frozen:
+            raise SystemExit(f"{meta_path}: the run was opened on different cells, decks or requests; start a new run")
+    else:
+        meta = {"run_id": run_id, "kind": RETRY_RECORD_SUFFIX, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "git": git_info,
+                "klt_client": sim_common.klt_version(), "cases": frozen}
+        meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    todo = [c for c in cases if not sim_common.report_usable(run_dir / c["id"] / "report.json", require_corner_result=True)]
+    say(f"run id {run_id}: {len(todo)} of {len(cases)} declared cell(s) without a corner result -> batch fleet")
+    results = sim_common.fan_out(
+        lambda c: {"id": c["id"], **sim_common.submit_prepared(run_dir / c["id"], c["deck"], c["request"], f"{c['id']} -> batch fleet", c["id"])},
+        todo, args.jobs)
+    meta.setdefault("submit_results", []).extend(results)
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    print(f"raw outputs: {run_dir}")
+    return 0
+
+
+def merge_runs(point: str, base: dict, earlier: list[dict], new: list[dict]) -> list[dict]:
+    """The runs behind one endpoint's verdict: campaign landing, earlier solver runs, new runs.
+
+    A new run replaces an earlier cell of the same id only when that cell had no gradeable waveform; a
+    graded earlier run is evidence and is never displaced."""
+    runs = {f"{point}__base": {"id": f"{point}__base", "point": point, "variant": "base", "role": "base",
+                               **{k: base.get(k) for k in ("outcome", "check", "measurements", "klt_failed", "klt_status", "diagnostics", "error_class")}}}
+    for r in earlier:
+        runs[r["id"]] = {**r, "source": "earlier"}
+    for r in new:
+        if runs.get(r["id"], {}).get("check") is not None:
+            raise SystemExit(f"merge_runs: {r['id']} already has a graded run; it was not a refused cell")
+        runs[r["id"]] = {**r, "source": "new"}
+    return list(runs.values())
+
+
+def release_comparison(reference: dict, run: dict) -> dict:
+    """Release time of a run against the committed endpoint record's, under the verdict rule's band."""
+    import run_reassert_diagnosis as diag  # noqa: PLC0415 -- same import cycle as endpoint_verdict
+
+    ref = reference["check"]["resetn"]["t_release_s"]
+    f = run_flags(run)
+    got = f.get("t_release_s") if f.get("usable") else None
+    diff = None if got is None or ref is None else abs(got - ref) / ((got + ref) / 2)
+    return {"run": run["id"], "committed_t_release_s": ref, "t_release_s": got, "relative_difference": diff,
+            "band": diag.REL_SPREAD_TOL, "agrees": None if diff is None else diff <= diag.REL_SPREAD_TOL,
+            "physical": f.get("physical"), "resolved": f.get("resolved")}
+
+
+def _committed_record(record_id: str, kind: str) -> dict:
+    rec = json.loads(cr.committed_blob(f"sim/supply-ramp-top/records/{record_id}.json") or b"null")
+    if rec is None or rec.get("kind") != kind:
+        raise SystemExit(f"sim/supply-ramp-top/records/{record_id}.json is not a committed {kind} record")
+    return rec
+
+
+def cmd_endpoint_retry_record(args) -> int:
+    evidence_store.preflight_or_exit()
+    man = sim_common.load_manifest(MANIFEST)
+    spec = man["endpoint_retry"]
+    run_dir = BUILD / args.run_id
+    meta = json.loads((run_dir / "run.json").read_text())
+    git_info = cr.git_state()
+    sim_common.refuse_unrecordable(git_info, None, args.allow_dirty, False)
+    base_rec = _committed_record(spec["endpoint_record"], "dr003-endpoint-envelope")
+    solver_rec = _committed_record(spec["solver_record"], "dr003-endpoint-solver")
+    pin = cr.load_pin()
+    pdk = cr.resolve_pdk(pin)
+    now = datetime.now(timezone.utc)
+    record_id = endpoint_record_id(now, git_info["sha"], RETRY_RECORD_SUFFIX)
+    rec_dir = HERE / "records"
+    corners_dir = evidence_store.stage_dir_for(SLUG, record_id)
+    sim_common.refuse_existing((rec_dir / f"{record_id}.md", rec_dir / f"{record_id}.json", corners_dir, evidence_store.manifest_path(SLUG, record_id)))
+    declared = retry_cases(man)
+    if set(meta["cases"]) != {c["id"] for c in declared}:
+        raise SystemExit("the run's cells are not the manifest's declared cells; every requested case needs an outcome")
+    cases, requests = [], []
+    for dc in declared:
+        cid, d = dc["id"], run_dir / dc["id"]
+        base_case = {"id": cid, "point": dc["point"], "variant": dc["variant"], "role": "solver"}
+        missing = {**base_case, "check": None, "error_class": "no report", "measurements": {}, "klt_failed": [], "klt_status": None, "diagnostics": []}
+        req_rec = {"case": cid, "variant": dc["variant"], "analysis": dc["request"]["analysis"]["args"]}
+        requests.append(req_rec)
+        if not (d / "netlist.spice").is_file():
+            req_rec["outcome"] = "not submitted"
+            cases.append({**missing, "outcome": "not submitted", "earlier_attempts": []})
+            continue
+        if sim_common.file_sha256(d / "netlist.spice") != meta["cases"][cid]["deck_sha256"]:
+            raise SystemExit(f"refusing to publish: the deck prepared for {cid} does not hash as the deck frozen at submission")
+        att = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
+        prepared = json.loads((d / "request.json").read_text())
+        prepared.get("batch", {}).pop("capacity_wait_s", None)
+        if prepared != dc["request"]:
+            raise SystemExit(f"refusing to publish: the request prepared for {cid} differs from what the manifest builds")
+        rep, why = sim_common.load_request_report(d, run_dir, REPO_ROOT)
+        if rep is None:
+            req_rec["outcome"] = why
+            cases.append({**missing, "outcome": why, "earlier_attempts": att})
+            continue
+        bad = sim_common.report_deck_mismatch(d)
+        if bad:
+            raise SystemExit(f"refusing to publish, nothing published: {bad}")
+        req_rec.update(sim_common.fleet_job_fields(rep))
+        req_rec["runner_pdk"] = sim_common.runner_pdk(rep)
+        req_rec["client_pdk_report"] = (rep.get("provenance") or {}).get("pdk") or {}
+        if not rep.get("corners"):
+            cases.append({**missing, "outcome": "report without a corner", "earlier_attempts": att})
+        for cor in rep.get("corners", []):
+            pt = grade_corner(cor, run_dir, corners_dir, cid, write=True)
+            cases.append({**pt, **base_case, "earlier_attempts": att})
+    verdicts = {}
+    for point in spec["cells"]:
+        base = next(q for q in base_rec["points"] if q["id"] == point)
+        runs = merge_runs(point, base, [c for c in solver_rec["cases"] if c["point"] == point], [c for c in cases if c["point"] == point])
+        v, basis, flags = endpoint_verdict(runs)
+        verdicts[point] = {"verdict": v, "basis": basis, "per_case_flags": flags, "sources": {r["id"]: r.get("source", "campaign landing") for r in runs},
+                           "role": "reference" if point in spec["reference_endpoints"] else "unresolved"}
+    comparisons = {c["point"]: release_comparison(next(q for q in base_rec["points"] if q["id"] == c["point"]), c) for c in cases if c["variant"] == "discharged-start"}
+    missing_cases = [{"case": c["id"], "reason": _missing_reason(c)} for c in cases if not run_flags(c)["usable"]]
+    fleet_pdk = sim_common.fleet_pdk_fields([q.get("runner_pdk") for q in requests], pin)
+    pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, [c for c in cases if c.get("check")], requests)
+    pdk_d.update(fleet_pdk)
+    staged = corners_dir.is_dir() and any(p.is_file() for p in corners_dir.rglob("*"))
+    if staged:
+        evidence_store.store_or_exit(SLUG, record_id, corners_dir)
+    record = {
+        "record_id": record_id, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),
+        "supersedes": args.supersedes, "kind": "dr003-endpoint-retry",
+        "experiment": {k: man[k] for k in ("slug", "title", "provenance", "provenance_source", "statistical_convention")},
+        "reading": {"decision_record": "spec/decision-records/DR-013-assembled-bench-endpoint-check.md", "claim": spec["claim"]},
+        "source_run_id": args.run_id, "endpoint_record": spec["endpoint_record"], "solver_record": spec["solver_record"],
+        "deck": {"path": spec["deck"], "sha256": spec["deck_sha256"]},
+        "stimulus": endpoint_stimulus(man), "variants": retry_variants(man), "cells": spec["cells"], "reference_endpoints": spec["reference_endpoints"],
+        "pdk": pdk_d, "tools": tools_d, "git": git_info, "requests": requests, "cases": cases, "verdicts": verdicts,
+        "release_comparisons": comparisons, "missing_cases": missing_cases,
+        "absent_coverage": ENDPOINT_ABSENT + [
+            "Only the four unresolved endpoints and the two named reference endpoints are run; the other endpoints are not re-graded here.",
+            "The solver variants change integration settings only. `discharged-start` also leaves the deck unchanged but changes the initial state: the transient starts with every node at 0 V (`uic`) instead of from a solved operating point. None changes the circuit.",
+            "One discharged-start run per endpoint, at the campaign's own integration settings: it is not crossed with the solver variants.",
+        ],
+        "links": {
+            "testbench": TB_REL, "manifest": "sim/supply-ramp-top/experiment.json", "driver": "sim/supply-ramp-top/run_ramp_campaign.py",
+            "checker": "sim/supply-ramp-top/ramp_checker.py", "decision_record": "spec/decision-records/DR-013-assembled-bench-endpoint-check.md",
+            "endpoint_record": f"sim/supply-ramp-top/records/{spec['endpoint_record']}.md",
+            "solver_record": f"sim/supply-ramp-top/records/{spec['solver_record']}.md",
+            "artifact_manifest": str(evidence_store.manifest_path(SLUG, record_id).relative_to(REPO_ROOT)) if staged else None,
+            "artifact_summary": str(evidence_store.summary_path(SLUG, record_id).relative_to(REPO_ROOT)) if staged else None,
+            "json": f"sim/supply-ramp-top/records/{record_id}.json", "record": f"sim/supply-ramp-top/records/{record_id}.md",
+        },
+    }
+    rec_dir.mkdir(parents=True, exist_ok=True)
+    (rec_dir / f"{record_id}.json").write_text(json.dumps(record, indent=1, sort_keys=True, default=float) + "\n")
+    (rec_dir / f"{record_id}.md").write_text(render_retry_md(record))
+    for p, v in verdicts.items():
+        print(f"  {p}: {v['verdict']} -- {v['basis']}")
+    for p, c in comparisons.items():
+        print(f"  {p}: discharged-start release {c['t_release_s']} vs committed {c['committed_t_release_s']} agrees={c['agrees']}")
+    print(f"missing: {len(missing_cases)}\nrecord {record_id}")
+    return 0
+
+
+def _missing_reason(case: dict) -> str:
+    """Why a requested case is not a result: the refusal code when klt gave one, else what came back."""
+    text = str(case.get("outcome"))
+    m = re.search(r'"code": "([a-z_]+)"', text)
+    if m:
+        return m.group(1)
+    codes = sorted({d.get("code") for d in case.get("diagnostics") or [] if d.get("severity") == "error" and d.get("code")})
+    return ", ".join(codes) or str(case.get("error_class") or text)[:200]
+
+
+def render_retry_md(rec: dict) -> str:
+    L = [f"# Record {rec['record_id']}", ""]
+    L += sim_common.render_record_id_experiment(rec["record_id"], rec["experiment"]["slug"], rec["experiment"]["title"])
+    L.append(f"- **Kind**: retry of refused solver cells and a discharged-start check at assembled-bench endpoints ([DR-013](../../../{rec['reading']['decision_record']}))")
+    L.append(f"- **Claim**: {rec['reading']['claim']}")
+    L.append(f"- **Earlier records**: endpoint `{rec['endpoint_record']}`, solver `{rec['solver_record']}`")
+    L.append(f"- **Deck**: `{rec['deck']['path']}` (sha256 `{rec['deck']['sha256']}`), the committed endpoint deck")
+    L += sim_common.render_pdk_tools_repo_state(rec)
+    t = rec["tools"]
+    L.append(f"- **Fleet runner**: klt `{t['fleet_runner_klt'] or 'not observed'}` / `{t['fleet_ngspice'] or 'not observed'}` (client klt `{t['klt_client']}`)")
+    L.append(f"- **Stimulus** (held fixed): rate {rec['stimulus']['rate_v_per_s']:g} V/s, tstop {rec['stimulus']['tstop_s']:.6g} s")
+    L += ["", "## Per-endpoint verdicts", "`run_ramp_campaign.endpoint_verdict`, unchanged, over the campaign landing, the earlier solver runs and this record's runs.", ""]
+    for p, v in sorted(rec["verdicts"].items()):
+        L += [f"### {p} ({'reference, already passing' if v['role'] == 'reference' else 'unresolved before this record'}): **{v['verdict']}**", "", v["basis"], ""]
+        L.append("Runs behind it: " + ", ".join(f"`{i}` ({s}{'' if v['per_case_flags'][i].get('usable') else ', missing'})" for i, s in v["sources"].items()))
+        L.append("")
+    L += ["## Discharged-start release time against the committed endpoint record", "",
+          "| endpoint | role | committed t_rel (ms) | discharged t_rel (ms) | relative difference | within band | physical | resolved |",
+          "|---|---|---|---|---|---|---|---|"]
+    for p, c in rec["release_comparisons"].items():
+        d = c["relative_difference"]
+        L.append(f"| {p} | {rec['verdicts'][p]['role']} | {fmt(c['committed_t_release_s'] and c['committed_t_release_s'] * 1e3, '.5g')} | {fmt(c['t_release_s'] and c['t_release_s'] * 1e3, '.5g')} | "
+                 f"{'-' if d is None else f'{d:.3%}'} (band {c['band']:.0%}) | {'-' if c['agrees'] is None else 'yes' if c['agrees'] else 'NO'} | {c['physical']} | {c['resolved']} |")
+    L += ["", "## Missing cases (not results)"]
+    L += [f"- `{m['case']}`: {m['reason']}" for m in rec["missing_cases"]] or ["None: every requested case returned a gradeable waveform."]
+    L += ["", "## Per-case outcomes"] + CASE_HEADER
+    for p, v in sorted(rec["verdicts"].items()):
+        L += [case_row(cid, f) for cid, f in v["per_case_flags"].items()]
+    L += ["", "## Requests", "| case | tran args | outcome | job id | runner klt | state |", "|---|---|---|---|---|---|"]
+    for q in rec["requests"]:
+        outcome = str(q.get("outcome"))
+        L.append(f"| {q['case']} | `{q['analysis']}` | {outcome if len(outcome) < 40 else 'no report'} | {q.get('job_id')} | {q.get('runner_klt_version')} | {q.get('state')} |")
+    L += ["", "## Absent coverage (stated, not hidden)"] + [f"- {a}" for a in rec["absent_coverage"]] + [""]
+    L += sim_common.record_footer_lines(rec, "sim/supply-ramp-top/run_ramp_campaign.py endpoint-retry")
     return "\n".join(L)
 
 
@@ -1769,6 +2038,16 @@ def main(argv: list[str]) -> int:
     esr.add_argument("--endpoint-record", required=True, metavar="RECORD-ID", help="the committed endpoint envelope record whose base landings are compared")
     sim_common.add_record_args(esr)
     esr.add_argument("--allow-dirty", action="store_true")
+    et = sub.add_parser("endpoint-retry", help="issue #810: the declared refused cells and discharged-start runs on the committed endpoint deck")
+    et.add_argument("--run-id", help="reuse a run: only cells without a corner result are re-submitted")
+    et.add_argument("--jobs", type=int, default=2)
+    et.add_argument("--dry-run", action="store_true", help="print the cells and their tran args; submit nothing")
+    sim_common.add_capacity_wait_arg(et)
+    et.add_argument("--allow-dirty", action="store_true")
+    etr = sub.add_parser("endpoint-retry-record", help="grade the retry with the earlier runs and assign the per-endpoint verdicts")
+    etr.add_argument("--run-id", required=True)
+    sim_common.add_record_args(etr)
+    etr.add_argument("--allow-dirty", action="store_true")
     r = sub.add_parser("run")
     r.add_argument("--variant", action="append", choices=["as-drawn", "diag-mn1-l20"])
     r.add_argument("--jobs", type=int, default=2, help="concurrent fleet submissions (max 2)")
@@ -1791,7 +2070,8 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     return {"run": cmd_run, "crosscheck": cmd_crosscheck, "record": cmd_record, "selftest": cmd_selftest,
             "endpoints": cmd_endpoint_run, "endpoints-record": cmd_endpoint_record,
-            "endpoint-solver": cmd_endpoint_solver_run, "endpoint-solver-record": cmd_endpoint_solver_record}[args.cmd](args)
+            "endpoint-solver": cmd_endpoint_solver_run, "endpoint-solver-record": cmd_endpoint_solver_record,
+            "endpoint-retry": cmd_endpoint_retry_run, "endpoint-retry-record": cmd_endpoint_retry_record}[args.cmd](args)
 
 
 if __name__ == "__main__":
