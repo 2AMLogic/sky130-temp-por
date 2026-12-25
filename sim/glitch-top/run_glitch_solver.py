@@ -414,8 +414,11 @@ def cmd_collect(args) -> int:
 # --------------------------------------------------------------------------
 
 
-def analyze_unit(u: dict, req: dict, man: dict, run_dir: Path, corners_dir: Path, archived: dict, write: bool) -> dict:
-    """All 45 declared corners of one (request tag, variant) unit, graded with the unchanged checker.
+def analyze_unit(u: dict, req: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived: dict, write: bool,
+                 *, declared: list | None = None, subdir: str | None = None) -> dict:
+    """The declared corners (default: all 45) of one (request tag, variant) unit, graded with the unchanged checker.
+
+    `subdir` names the unit's directory under its tag when that is not the variant (a single-corner unit, issue #811).
 
     A corner is attributable only when the deck on disk is the archived deck with this variant's options line, the
     request differs from the archived one in the declared transport/export keys only, and the fleet reported that
@@ -455,7 +458,7 @@ def analyze_unit(u: dict, req: dict, man: dict, run_dir: Path, corners_dir: Path
                 f"# klt status: {c.get('status')}   runtime on runner: {c.get('runtime_s')} s   outcome: {pt['outcome']}"]
 
     res = sim_common.walk_request(
-        req, run_dir, REPO_ROOT, rg.corners_of(man), info, st["t0"],
+        req, run_dir, REPO_ROOT, declared or rg.corners_of(man), info, st["t0"],
         grade=lambda wave, vf: gc.analyze(cls, wave, vf, st, t_obs), refuse=refuse,
         compress=functools.partial(gc.compress, with_inj=with_inj), transitions=gc.bc.transitions_from_stored,
         write_trace=functools.partial(gc.write_trace, with_inj=with_inj), log_header=log_header,
@@ -463,7 +466,7 @@ def analyze_unit(u: dict, req: dict, man: dict, run_dir: Path, corners_dir: Path
         point_fields=lambda c, log_text: {"raw_bytes": (c.get("artifacts") or {}).get("raw_bytes"),
                                           "solver_announced": sim_common.log_solver(log_text)},
         report_fields=lambda rep: {"request_id": (rep.get("environment") or {}).get("request_id") or rep.get("request_id")},
-        corners_dir=corners_dir, write=write, subdir=key, out_name=u["name"])
+        corners_dir=corners_dir, write=write, subdir=subdir or key, out_name=u["name"])
     return rg.apply_launch_receipt(res, d)
 
 

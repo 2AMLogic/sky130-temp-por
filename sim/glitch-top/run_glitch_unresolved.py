@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""Tightened-tolerance re-run of the 53 unresolved glitch-top points, one corner per fleet job (issue #811).
+
+The points are the rows of the two #698 solver-disposition records whose disposition is not SOLVER-ARTIFACT.
+Each job is the archived deck with its one ``.options`` line replaced by the already declared
+``reltol2e-4-klu`` variant of ``run_glitch_solver.py``, and the archived request narrowed to one corner.
+Grading is the unchanged ``glitch_checker.py``.  The plan and stop rule are in ``unresolved-rerun-plan.md``.
+
+  plan     the points, pilots and controls.  No simulation.
+  run      --stage pilot: the pilots and controls.  --stage rest --run-id R: the remaining points of every
+           group whose pilot landed physical.  --retry UNIT: resubmit one unit that failed for infrastructure.
+  collect  attach to every launched job; nothing is launched.
+  record   one append-only record (md + json) per class.
+
+    python3 -I sim/glitch-top/run_glitch_unresolved.py plan
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import run_glitch_solver as rs  # noqa: E402
+
+rg, sim_common, gc, cr, cmp, evidence_store = rs.rg, rs.sim_common, rs.gc, rs.cr, rs.cmp, rs.evidence_store
+
+SCRIPT = "sim/glitch-top/run_glitch_unresolved.py"
+PLAN = "sim/glitch-top/unresolved-rerun-plan.md"
+BUILD = rs.REPO_ROOT / "sim" / "build" / "glitch-top-unresolved"
+VARIANT = "reltol2e-4-klu"
+ISSUE = 811
+SOURCES = {c: f"20261220-085751-8c67d6ec-{c}-solver-disposition" for c in rg.CLASSES}
+N_POINTS = 53
+
+SLEW = "vdd_slew_v1.2_h0.0002_s200000"
+# group -> the pilot whose landing decides whether the rest of the group is submitted
+PILOTS = {
+    "por_raw": ("por_raw_cube_r1000_w0.0002_e2em05", "fs_27c_3.30v"),
+    "slew": (SLEW, "tt_27c_3.30v"),
+    "cube": ("vdd_cube_v2_h2em05_s50000", "ss_125c_3.30v"),
+}
+# points that land physical under `klu` in the #698 records
+CONTROLS = (("por_raw_cube_r1000_w0.0002_e2em05", "sf_-40c_3.30v"), ("vdd_cube_v2_h2em05_s50000", "tt_27c_3.30v"))
+
+
+def group_of(cls: str, tag: str) -> str:
+    return "por_raw" if cls == gc.CLASS_A else "slew" if tag == SLEW else "cube"
+
+
+def points(head: str) -> list[dict]:
+    """The unresolved points and the controls, read from the committed #698 disposition records."""
+    out = []
+    for cls, rid in SOURCES.items():
+        for r in rs.committed_record(rid, head)["comparison"]:
+            key = (r["tag"], r["id"])
+            role = ("control" if key in CONTROLS else
+                    None if r["disposition"] == "SOLVER-ARTIFACT" else
+                    "pilot" if key in PILOTS.values() else "rest")
+            if role:
+                out.append({"class": cls, "tag": r["tag"], "id": r["id"], "role": role, "group": group_of(cls, r["tag"]),
+                            "move": r["move"], "earlier_disposition": r["disposition"],
+                            "klu": {k: r["runs"]["klu"].get(k) for k in ("verdict", "values", "runtime_s")}})
+    n = sum(p["role"] != "control" for p in out)
+    if n != N_POINTS or sum(p["role"] == "control" for p in out) != len(CONTROLS) or sum(p["role"] == "pilot" for p in out) != len(PILOTS):
+        raise SystemExit(f"the source records give {n} unresolved points (expected {N_POINTS}), or lack a pilot or control")
+    return out
+
+
+def unit_of(p: dict) -> dict:
+    return {"name": f"{p['tag']}__{p['id']}__{VARIANT}", "dir": f"{p['tag']}/{p['id']}", "tag": p["tag"], "id": p["id"],
+            "variant": VARIANT, "class": p["class"]}
+
+
+def corner_of(man: dict, cid: str) -> tuple:
+    return next(c for c in rg.corners_of(man) if rg.corner_id(*c) == cid)
+
+
+def narrowed(request: dict, corner: tuple) -> dict:
+    """The archived request with its corner matrix narrowed to one corner: the declared difference of this re-run."""
+    proc, temp, vf = corner
+    r = copy.deepcopy(request)
+    r["corners"] = {"process": [proc], "supply_v": {"vset": [vf]}, "temperature_c": [temp]}
+    return r
+
+
+def archives(classes) -> dict:
+    return {c: rg.archived_netlists(rs.PAIRS[c]["successor"], c) for c in classes}
+
+
+def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived: dict, write: bool) -> dict:
+    tag, corner = u["tag"], corner_of(man, u["id"])
+    one = {**archived, "requests": {tag: narrowed(archived["requests"][tag], corner)}}
+    req = next(r for r in rg.plan_requests(man, u["class"]) if r["tag"] == tag)
+    res = rs.analyze_unit(u, req, man, run_dir, corners_dir, one, write, declared=[corner], subdir=u["id"])
+    for pt in res["points"]:
+        pt["job_id"] = res["info"].get("job_id")
+    return res
+
+
+def netlist_check(u: dict, run_dir: Path, archived: dict) -> list[list[str]]:
+    """Every `[archived line, submitted line]` pair that differs between the archived and the submitted netlist."""
+    f = run_dir / u["dir"] / "netlist.spice"
+    a, b = archived["netlists"][u["tag"]].split("\n"), (f.read_text().split("\n") if f.is_file() else [])
+    return [[x, y] for x, y in zip(a, b) if x != y] + ([["<line count>", f"{len(a)} != {len(b)}"]] if len(a) != len(b) else [])
+
+
+def landed_physical(res: dict) -> tuple[bool, str]:
+    pt = res["points"][0]
+    why = pt["outcome"]
+    if pt["outcome"] == "ERROR":
+        why += f" ({(pt.get('check') or {}).get('error_class')})"
+    return pt["outcome"] in rs.RESOLVED, why
+
+
+def gate(meta: dict, man: dict, run_dir: Path, arch: dict) -> dict:
+    """`{group: {proceed, pilot, outcome}}` from the collected pilot reports."""
+    out = {}
+    for g, (tag, cid) in PILOTS.items():
+        u = next(u for u in meta["units"] if (u["tag"], u["id"]) == (tag, cid))
+        if rs.pending(run_dir, u):
+            raise SystemExit(f"pilot {u['name']} is not collected yet")
+        ok, why = landed_physical(grade(u, man, run_dir, None, arch[u["class"]], False))
+        out[g] = {"proceed": ok, "pilot": f"{tag} {cid}", "outcome": why}
+    return out
+
+
+def cmd_plan(args) -> int:
+    for p in points(cr.git("rev-parse", "--verify", "HEAD^{commit}")):
+        print(f"{p['role']:<8} {p['group']:<8} {p['tag']:<40} {p['id']:<16} {p['earlier_disposition']}")
+    return 0
+
+
+def cmd_run(args) -> int:
+    evidence_store.preflight_or_exit()
+    cr.resolve_pdk(cr.load_pin())
+    gi = rg.source_state()
+    sim_common.refuse_unsubmittable(gi, False, require_pushed=True)
+    first = args.stage == "pilot" and not args.retry
+    run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse=None if first else "require")
+    man = sim_common.load_manifest(rs.MANIFEST)
+    rp = run_dir / "run.json"
+    if first:
+        meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "head": gi["sha_full"],
+                "klt_client": sim_common.klt_version(), "script": SCRIPT, "issue": ISSUE, "submit_mode": "submit-only",
+                "capacity_wait_s": args.wait_for_capacity, "save_mode": rs.SAVE_MODE, "units": [], "submits": []}
+    else:
+        meta = json.loads(rp.read_text())
+    arch = archives(rg.CLASSES)
+    all_points = points(meta["head"])
+    if args.retry:
+        todo = [u for u in meta["units"] if u["name"] in args.retry]
+        if len(todo) != len(args.retry):
+            raise SystemExit("--retry names a unit this run never launched")
+        if any(rs.pending(run_dir, u) for u in todo):
+            raise SystemExit("--retry names a unit that is still outstanding")
+    else:
+        if args.stage == "pilot":
+            sel = [p for p in all_points if p["role"] in ("pilot", "control")]
+        else:
+            meta["gate"] = gate(meta, man, run_dir, arch)
+            sel = [p for p in all_points if p["role"] == "rest" and meta["gate"][p["group"]]["proceed"]]
+            print(json.dumps(meta["gate"], indent=1))
+        have = {u["name"] for u in meta["units"]}
+        todo = [u for u in map(unit_of, sel) if u["name"] not in have]
+    prepared = []
+    for u in todo:
+        a = arch[u["class"]]
+        deck = rs.variant_deck(a["netlists"][u["tag"]], VARIANT)
+        req = rs.variant_request(narrowed(a["requests"][u["tag"]], corner_of(man, u["id"])), args.wait_for_capacity, None)
+        prepared.append(({**u, "archived_sha256": a["sha256"][u["tag"]], "deck_sha256": rs.sha256(deck)}, deck, req))
+    if not args.retry:
+        meta["units"] += [p[0] for p in prepared]
+    meta["submits"].append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": args.stage,
+                            "retry": args.retry, "source_sha": gi["sha_full"], "units": [p[0]["name"] for p in prepared]})
+    rp.write_text(json.dumps(meta, indent=2) + "\n")
+
+    def launch(p):
+        u, deck, req = p
+        res = sim_common.submit_prepared(run_dir / u["dir"], deck, req, f"{u['name']} -> batch fleet (launch only)", u["name"], submit_only=True)
+        return {"unit": u["name"], **res}
+
+    results = sim_common.fan_out(launch, prepared, 2)
+    meta["submits"][-1]["results"] = results
+    rp.write_text(json.dumps(meta, indent=2) + "\n")
+    print(f"run id {run_id}: {len(prepared)} unit(s) launched; raw outputs {run_dir}")
+    return 0
+
+
+def cmd_collect(args) -> int:
+    run_dir = BUILD / args.run_id
+    meta = json.loads((run_dir / "run.json").read_text())
+    sim_common.fan_out(lambda u: {"unit": u["name"], **rg.collect_locked(
+        run_dir, run_dir / u["dir"], u["name"], False, noun="unit", reclaimed_note="", no_receipt="no launch receipt")}, meta["units"], args.jobs)
+    return 0
+
+
+def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dict) -> tuple[str, str]:
+    """`(resolved | still unresolved | not run, reason)` of one point, per the committed plan."""
+    if res is None:
+        g = gates.get(p["group"], {})
+        return "not run", f"the pilot of group `{p['group']}` ({g.get('pilot')}) did not land physical: {g.get('outcome')}"
+    if res["info"].get("job_id") is None:
+        return "not run", f"no fleet job answered for it: {str(res['info'].get('outcome'))[:200]}"
+    if row["disposition"] != "SOLVER-ARTIFACT":
+        return "still unresolved", row["basis"]
+    if not control_ok:
+        return "still unresolved", "a physical, passing, agreeing landing, but a negative control did not reproduce: " + row["basis"]
+    return "resolved", row["basis"]
+
+
+def cmd_record(args) -> int:
+    evidence_store.preflight_or_exit()
+    man = sim_common.load_manifest(rs.MANIFEST)
+    run_dir = BUILD / args.run_id
+    rp = run_dir / "run.json"
+    meta = json.loads(rp.read_text())
+    pin = cr.load_pin()
+    pdk = cr.resolve_pdk(pin)
+    gi = rg.source_state()
+    drift = rg.deck_drift(meta["source"]["sha_full"], gi["sha_full"])
+    sim_common.refuse_unrecordable(gi, drift, False, False)
+    head = cr.git("rev-parse", "--verify", "HEAD^{commit}")
+    arch = archives(rg.CLASSES)
+    all_points = points(meta["head"])
+    launched = {(u["tag"], u["id"]): u for u in meta["units"]}
+    now = datetime.now(timezone.utc)
+    ids = {c: f"{now:%Y%m%d}-{now:%H%M%S}-{gi['sha']}-{c}-unresolved-rerun" for c in rg.CLASSES}
+
+    graded, stage_dirs, snap_dirs = {}, {}, {}
+    for cls, rid in ids.items():
+        snap_dirs[cls] = HERE / "netlist-snapshots" / rid
+        stage_dirs[cls] = evidence_store.stage_dir_for(rs.SLUG, rid)
+        sim_common.refuse_existing((HERE / "records" / f"{rid}.md", HERE / "records" / f"{rid}.json", stage_dirs[cls],
+                                    snap_dirs[cls], evidence_store.manifest_path(rs.SLUG, rid)))
+        for p in (p for p in all_points if p["class"] == cls):
+            u = launched.get((p["tag"], p["id"]))
+            if not u:
+                continue
+            if rs.pending(run_dir, u):
+                raise SystemExit(f"unit {u['name']} is not collected yet")
+            if rs.sha256(rs.variant_deck(arch[cls]["netlists"][u["tag"]], VARIANT)) != u["deck_sha256"]:
+                raise SystemExit(f"unit {u['name']}: the archived deck no longer hashes to the launched deck")
+            res = grade(u, man, run_dir, stage_dirs[cls], arch[cls], True)
+            res["info"]["netlist_lines_differing"] = netlist_check(u, run_dir, arch[cls])
+            submitted = json.loads((run_dir / u["dir"] / "request.json").read_text())
+            res["info"]["differences_from_the_45_corner_request"] = rg.changed_keys(submitted, arch[cls]["requests"][u["tag"]])
+            graded[(u["tag"], u["id"])] = res
+            sim_common.snapshot_request_artifacts(run_dir / u["dir"], u["name"], snap_dirs[cls], stage_dirs[cls], run_dir, rs.REPO_ROOT)
+
+    controls = []
+    for p in (p for p in all_points if p["role"] == "control"):
+        res = graded.get((p["tag"], p["id"]))
+        entry = rs.run_entry(res["points"][0] if res else None)
+        diff = rs.disagreements(p["klu"]["values"], entry["values"])
+        controls.append({"class": p["class"], "tag": p["tag"], "id": p["id"], "klu_verdict": p["klu"]["verdict"], "verdict": entry["verdict"],
+                         "differences_from_klu_reading": diff, "reproduces": entry["verdict"] == p["klu"]["verdict"] and not diff,
+                         "klu_values": p["klu"]["values"], "values": entry["values"], "runtime_s": entry.get("runtime_s"), "job_id": entry.get("job_id")})
+    control_ok = all(c["reproduces"] for c in controls)
+
+    for cls, rid in ids.items():
+        src = rs.committed_record(SOURCES[cls], head)
+        old = rs.committed_record(rs.PAIRS[cls]["predecessor"], head)
+        new = rs.committed_record(rs.PAIRS[cls]["successor"], head)
+        rows, pts, units = [], [], []
+        for p in (p for p in all_points if p["class"] == cls):
+            res = graded.get((p["tag"], p["id"]))
+            if res:
+                pts += res["points"]
+                units.append(res["info"])
+            if p["role"] == "control":
+                continue
+            row = rs.build_comparison({p["tag"]: {p["move"]: [p["id"]]}}, old, new, {VARIANT: res["points"] if res else []})[0]
+            status, reason = status_of(p, row, res, control_ok, meta.get("gate", {}))
+            entry = row["runs"][VARIANT]
+            rows.append({**row, "group": p["group"], "role": p["role"], "earlier_disposition": p["earlier_disposition"], "status": status,
+                         "reason": reason, "differences_from_klu_reading": (rs.disagreements(p["klu"]["values"], entry["values"])
+                         if p["klu"]["verdict"] in rs.RESOLVED and entry["verdict"] in rs.RESOLVED else None)})
+        if len(rows) != len(src["comparison"]) - sum(r["disposition"] == "SOLVER-ARTIFACT" for r in src["comparison"]):
+            raise SystemExit(f"{cls}: the record does not list every unresolved point")
+        pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, pts, units)
+        pdk_d.update(sim_common.fleet_pdk_fields((sim_common.answered_runner_pdk(q) for q in units), pin))
+        if snap_dirs[cls].is_dir():
+            shutil.copyfile(rp, snap_dirs[cls] / "run.json")
+        totals = {s: sum(r["status"] == s for r in rows) for s in ("resolved", "still unresolved", "not run")}
+        rec = {"record_id": rid, "kind": "unresolved-rerun", "class": cls, "issue": ISSUE, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+               "author": args.author or cr.default_author(), "supersedes": args.supersedes,
+               "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
+               "variant": {"name": VARIANT, "options_line": rs.VARIANTS[VARIANT][0], "archived_options_line": rs.ARCHIVED_OPTIONS},
+               "source_disposition": SOURCES[cls], "deck_record": arch[cls]["record"], "totals": totals, "comparison": rows, "controls": controls,
+               "gate": meta.get("gate", {}), "points": pts, "units": units, "agreement_bands": {k: list(b) for k, b in rs.AGREE_BANDS.items()},
+               "pdk": pdk_d, "tools": tools_d, "git": gi, "run_source": meta["source"], "deck_drift": drift,
+               "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "head", "capacity_wait_s", "save_mode", "submits")},
+               "follow_on": Path(args.notes_file).read_text().strip() if args.notes_file else "",
+               "links": {"plan": PLAN, "driver": SCRIPT, "checker": "sim/glitch-top/glitch_checker.py",
+                         "source_disposition": f"sim/glitch-top/records/{SOURCES[cls]}.json",
+                         "netlist_snapshots": f"sim/glitch-top/netlist-snapshots/{rid}/" if snap_dirs[cls].is_dir() else None,
+                         "artifact_manifest": None, "artifact_summary": None,
+                         "json": f"sim/glitch-top/records/{rid}.json", "record": f"sim/glitch-top/records/{rid}.md"}}
+        if stage_dirs[cls].is_dir() and any(stage_dirs[cls].rglob("*")):
+            manifest, summary = evidence_store.store_or_exit(rs.SLUG, rid, stage_dirs[cls])
+            rec["links"].update({"artifact_manifest": str(manifest.relative_to(rs.REPO_ROOT)), "artifact_summary": str(summary.relative_to(rs.REPO_ROOT))})
+        (HERE / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=1, sort_keys=True, default=float) + "\n")
+        (HERE / "records" / f"{rid}.md").write_text(render_md(rec))
+        print(f"record {rid}: {totals}; controls reproduce: {control_ok}")
+    return 0
+
+
+def render_md(rec: dict) -> str:
+    v = rec["variant"]
+    L = [f"# Record {rec['record_id']}", ""]
+    L += sim_common.render_record_id_experiment(rec["record_id"], rec["experiment"]["slug"], rec["experiment"]["title"])
+    L += [f"- **Kind**: tightened-tolerance re-run of the unresolved points of `{rec['source_disposition']}` (issue #{rec['issue']}), class "
+          f"`{rec['class']}`, one corner per fleet job. A companion of that record, not a replacement.",
+          f"- **What varies**: the deck's `.options` line (`{v['archived_options_line']}` to `{v['options_line']}`), on the archived netlists of "
+          f"`{rec['deck_record']}` (pre-#455 circuit). Each request is the archived one narrowed from 45 corners to one.",
+          "- **Grading**: the unchanged `sim/glitch-top/glitch_checker.py`. No immunity claim is added.", "",
+          "## Result", "", "| status | points |", "|---|---:|"]
+    L += [f"| {k} | {n} |" for k, n in rec["totals"].items()]
+    L += ["", "## Pilot gate", "", "| group | pilot | outcome | rest of group submitted |", "|---|---|---|---|"]
+    L += [f"| {g} | `{d['pilot']}` | {d['outcome']} | {'yes' if d['proceed'] else 'no'} |" for g, d in rec["gate"].items()]
+    L += ["", "## Negative controls (physical under `klu` in the #698 record; both classes)", "",
+          "| request | corner | `klu` verdict | this run | runtime s | differences beyond the agreement bands | reproduces |", "|---|---|---|---|---:|---|---|"]
+    L += [f"| `{c['tag']}` | {c['id']} | {c['klu_verdict']} | {c['verdict']} | {c['runtime_s']} | {c['differences_from_klu_reading'] or 'none'} | "
+          f"{'yes' if c['reproduces'] else 'NO'} |" for c in rec["controls"]]
+    L += ["", "## Every point", "", "| request | corner | earlier disposition | this run | runtime s | status |", "|---|---|---|---|---:|---|"]
+    for r in rec["comparison"]:
+        q = r["runs"][v["name"]]
+        L.append(f"| `{r['tag']}` | {r['id']} | {r['earlier_disposition']} | {q['verdict']}"
+                 + (f" ({q['error_class']})" if q.get("error_class") else "") + f" | {q.get('runtime_s') or '-'} | **{r['status']}** |")
+    L += ["", "## Reason per point", ""]
+    for r in rec["comparison"]:
+        extra = r["differences_from_klu_reading"]
+        L.append(f"- `{r['tag']}` {r['id']}: **{r['status']}** -- {r['reason']}"
+                 + ("" if extra is None else f" (against the `klu` reading: {extra or 'within bands'})"))
+    L += ["", "## Deck check: submitted netlist against the archived one", "",
+          "| request | corner | job id | lines differing | submitted sha256 = fleet-reported | other request differences |", "|---|---|---|---|---|---|"]
+    for u in rec["units"]:
+        lines = "; ".join(f"`{a}` to `{b}`" for a, b in u["netlist_lines_differing"]) or "none"
+        keys = sorted(k for k in u["differences_from_the_45_corner_request"] if not k.startswith("corners."))
+        same = u.get("netlist_sha256_reported")
+        same = "no report" if same is None else "yes" if same == u.get("netlist_sha256_submitted") else "NO"
+        L.append(f"| `{u['tag']}` | {u['dir'].split('/')[-1]} | {u.get('job_id')} | {lines} | {same} | {', '.join(keys) or 'none'} (plus `corners.*`) |")
+    L += ["", "## Provenance", ""]
+    L += sim_common.render_pdk_tools_repo_state(rec)
+    L.append(f"- **Simulation source commit**: `{rec['run_source']['sha_full']}` (dirty at submit: {rec['run_source']['dirty']})")
+    L.append(f"- **Fleet runner**: klt `{rec['tools']['fleet_runner_klt']}` / `{rec['tools']['fleet_ngspice']}`")
+    L += [""]
+    if rec["follow_on"]:
+        L += ["## Notes", rec["follow_on"], ""]
+    L += sim_common.record_footer_lines(rec, SCRIPT, links=[(k, x) for k, x in rec["links"].items()])
+    return "\n".join(L)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("plan")
+    r = sub.add_parser("run")
+    r.add_argument("--stage", choices=("pilot", "rest"), required=True)
+    r.add_argument("--run-id")
+    r.add_argument("--retry", action="append", default=[], metavar="UNIT")
+    sim_common.add_capacity_wait_arg(r)
+    c = sub.add_parser("collect")
+    c.add_argument("--run-id", required=True)
+    c.add_argument("--jobs", type=int, default=2, help="concurrent attaches")
+    x = sub.add_parser("record")
+    x.add_argument("--run-id", required=True)
+    x.add_argument("--notes-file")
+    sim_common.add_record_args(x)
+    args = ap.parse_args(argv)
+    return {"plan": cmd_plan, "run": cmd_run, "collect": cmd_collect, "record": cmd_record}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
