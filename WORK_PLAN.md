@@ -3,7 +3,7 @@
 The Loom Guide generates this backlog snapshot from GitHub labels. The [project roadmap](docs/ROADMAP.md) describes the engineering milestones.
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-24T12:47:33Z (snapshot; compare against live labels)_
+_Generated: 2026-12-25T03:46:39Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -14,7 +14,7 @@ _None._
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
-- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4 *(held)*
+- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4
 
 ## Important
 
@@ -22,13 +22,19 @@ _None._
 
 - **#137**: Run the two-key ratification ceremony on DR-004 and DR-005 *(held)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456)
-- **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(held)*
+- **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6)
+- **#810**: Resolve the four cold-start endpoints of temp_por_top that DR-013 leaves open
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4
+- **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6)
+- **#770**: Remove the finished ruling-disposition writer in temp-core-startup-solver, and keep the test that checks its two records
+- **#771**: iq-top assemble: refuse an older record combined with its own run, instead of matching their refusals by wording
+- **#810**: Resolve the four cold-start endpoints of temp_por_top that DR-013 leaves open
+- **#811**: Re-run the 53 unresolved glitch-top points at tighter solver tolerance
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -59,15 +65,15 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#4**: Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers) *(curated)* *(held)*
-- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4 *(curated)* *(held)*
+- **#454**: T1 item 7: re-run the temp_por_top post-layout uic ramp grid with reltol=1e-4 *(curated)*
 - **#461**: temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456) *(curated)*
-- **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(curated)* *(held)*
+- **#619**: iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6) *(curated)*
+- **#810**: Resolve the four cold-start endpoints of temp_por_top that DR-013 leaves open *(curated)*
+- **#811**: Re-run the 53 unresolved glitch-top points at tighter solver tolerance *(curated)*
 
 ## Proposed (Architect / Hermit)
 
 - **#137**: Run the two-key ratification ceremony on DR-004 and DR-005 *(architect)* *(held)*
-- **#770**: Remove the finished ruling-disposition writer in temp-core-startup-solver, and keep the test that checks its two records *(hermit)* *(held)*
-- **#771**: iq-top assemble: refuse an older record combined with its own run, instead of matching their refusals by wording *(hermit)* *(held)*
 
 ## Epics
 
@@ -79,13 +85,13 @@ Issues carrying `loom:curated`.
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 3 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| Important | 4 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 6 |
 | In Progress (`loom:building`) | 0 |
-| Held, no other bucket | 9 |
+| Held, no other bucket | 8 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 4 |
-| Architect / Hermit proposals | 3 |
+| Curated | 6 |
+| Architect / Hermit proposals | 1 |
 | Active epics | 1 |
 <!-- guide:plan-body:end -->

@@ -10,8 +10,17 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-25
+
+- **Issue #766** (closed): [title redacted]
+
 ### 2026-12-24
 
+- **PR #809**: sim(thresholds): build the MC record's fleet PDK list with mc_runner_pdks
+- **PR #806**: docs(pex): record the second reltol=1e-4 submit window, refused by the batch fleet's admission ledger
+- **PR #805**: chore(loom): resync installed Loom to v0.20.176
+- **PR #804**: feat(pex): add reltol=1e-4 ramp grid inputs, pre-flight, fleet record
+- **Issue #808** (closed): por-comparator-thresholds: build the MC record's fleet PDK list with mc_runner_pdks, which only its test calls today
 - **Issue #634** (closed): Route the iq-total physical-start run to a broker-enabled batch submit worker
 
 ### 2026-12-23
