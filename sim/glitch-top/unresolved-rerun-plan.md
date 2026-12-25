@@ -34,9 +34,12 @@ One corner per fleet job; the request is otherwise the archived one, with
    submitted if its pilot returns within the job limit (3600 s) and grades
    PASS or FAIL (a physical landing). Otherwise the group's remaining points
    are **not run**. So pilots that disagree split the campaign by group.
-3. Each point is submitted once. One resubmission is allowed for an
-   infrastructure failure (Spot reclaim, capacity refusal, submit error),
-   never for a timeout or a non-physical landing.
+3. Each point runs once. A launch that never started a job (capacity refusal,
+   client stopped before launch) is retried until it launches or the builder
+   session's time runs out, then the point is **not run**. One resubmission is
+   allowed for a job that launched and was lost to the infrastructure (Spot
+   reclaim), never for a timeout or a non-physical landing. (The capacity rule
+   was set after the first launch attempt was refused and before any result.)
 4. No other setting is tried. If points remain, the record names the next
    discriminator (for example a shorter window around the event).
 
