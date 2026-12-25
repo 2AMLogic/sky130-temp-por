@@ -1780,6 +1780,9 @@ def retry_cases(man: dict, capacity_wait_s: float = 0) -> list[dict]:
     base_deck = retry_deck(man)
     variants = retry_variants(man)
     points = {corner_id(*t): {"process": t[0], "temperature_c": t[1], "supply_v": t[2]} for t in endpoint_tuples(man)}
+    unknown = sorted(set(man["endpoint_retry"]["cells"]) - set(points))
+    if unknown:
+        raise SystemExit(f"endpoint_retry.cells names endpoint(s) the endpoint matrix does not declare: {unknown}")
     cases = []
     for point, names in man["endpoint_retry"]["cells"].items():
         for v in names:
@@ -1855,6 +1858,19 @@ def release_comparison(reference: dict, run: dict) -> dict:
             "physical": f.get("physical"), "resolved": f.get("resolved")}
 
 
+def discharged_comparisons(base_points: list[dict], cases: list[dict]) -> dict:
+    """One release comparison per endpoint; a second discharged-start run for an endpoint is refused."""
+    base = {q["id"]: q for q in base_points}
+    out: dict = {}
+    for c in cases:
+        if c["variant"] != "discharged-start":
+            continue
+        if c["point"] in out:
+            raise SystemExit(f"refusing to publish: more than one discharged-start run for {c['point']}; one comparison would hide the other")
+        out[c["point"]] = release_comparison(base[c["point"]], c)
+    return out
+
+
 def _committed_record(record_id: str, kind: str) -> dict:
     rec = json.loads(cr.committed_blob(f"sim/supply-ramp-top/records/{record_id}.json") or b"null")
     if rec is None or rec.get("kind") != kind:
@@ -1923,7 +1939,7 @@ def cmd_endpoint_retry_record(args) -> int:
         v, basis, flags = endpoint_verdict(runs)
         verdicts[point] = {"verdict": v, "basis": basis, "per_case_flags": flags, "sources": {r["id"]: r.get("source", "campaign landing") for r in runs},
                            "role": "reference" if point in spec["reference_endpoints"] else "unresolved"}
-    comparisons = {c["point"]: release_comparison(next(q for q in base_rec["points"] if q["id"] == c["point"]), c) for c in cases if c["variant"] == "discharged-start"}
+    comparisons = discharged_comparisons(base_rec["points"], cases)
     missing_cases = [{"case": c["id"], "reason": _missing_reason(c)} for c in cases if not run_flags(c)["usable"]]
     fleet_pdk = sim_common.fleet_pdk_fields([q.get("runner_pdk") for q in requests], pin)
     pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, [c for c in cases if c.get("check")], requests)

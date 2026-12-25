@@ -60,6 +60,11 @@ class DischargedStartTest(unittest.TestCase):
         man["endpoint_retry"]["deck_sha256"] = "0" * 64
         with self.assertRaises(SystemExit):
             camp.retry_cases(man)
+    def test_an_undeclared_endpoint_in_cells_is_named(self):
+        man = copy.deepcopy(MAN)
+        man["endpoint_retry"]["cells"]["tt_-40c_2.79v"] = ["trtol7"]
+        with self.assertRaisesRegex(SystemExit, r"tt_-40c_2\.79v"):
+            camp.retry_cases(man)
 
 
 def _wave_run(ptat_bad_after_t0: bool) -> dict:
@@ -101,6 +106,12 @@ class MergeTest(unittest.TestCase):
         self.assertTrue(camp.release_comparison(ref(t * 1.01), run)["agrees"])
         self.assertFalse(camp.release_comparison(ref(t * 1.2), run)["agrees"])
         self.assertIsNone(camp.release_comparison(ref(t), {"id": "x", "check": None})["agrees"])
+    def test_a_second_discharged_run_for_an_endpoint_is_refused_not_overwritten(self):
+        run = {**_wave_run(False), "point": "p", "variant": "discharged-start"}
+        base = [{"id": "p", "check": run["check"]}]
+        self.assertEqual(list(camp.discharged_comparisons(base, [run])), ["p"])
+        with self.assertRaises(SystemExit):
+            camp.discharged_comparisons(base, [run, run])
 
 
 if __name__ == "__main__":
