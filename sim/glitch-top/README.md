@@ -292,7 +292,9 @@ reconciliation is left to #683.
 
 **The tightened-tolerance re-run of the 53 unresolved points (#811).** `reltol2e-4-klu` was then submitted on the same
 archived decks, one corner per fleet job, graded with the unchanged checker (plan and stop rule `unresolved-rerun-plan.md`,
-driver `run_glitch_unresolved.py`, records `20261226-093308-d42b89f5-{por_raw_inject,vdd_level}-unresolved-rerun`). The
+driver `run_glitch_unresolved.py`, records `20261226-101225-796750ea-por_raw_inject-unresolved-rerun` and
+`20261226-101227-796750ea-vdd_level-unresolved-rerun`, which supersede the `20261226-093308-d42b89f5` pair with the same
+measurements and corrected metadata). The
 fleet refused most launches (`batch_no_capacity`), so three of the 53 points have a reading and 50 are listed not run with
 the reason for each (44 behind a closed gate, 2 refused at launch, 4 never submitted). Runtime did not limit the five
 measured jobs (other points are unmeasured; one unsubmitted slew point already took 620 s under `klu`): four of the five units ran in 9 to 15 s (`klu` alone: 10 to 18 s), the fifth in 236 s. The setting moves
