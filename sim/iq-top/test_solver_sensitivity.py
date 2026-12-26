@@ -1431,6 +1431,10 @@ class SplitCampaign(unittest.TestCase):
     def prepare_pair(self):
         """Run the pair and its diagnostics against fixtures, then give every corner a graded synthetic waveform."""
         deck = self.use_e12c_head()
+        # every synthetic waveform is on the 10 us grid; 300,000 samples for release-fine's 0.1 us would be test cost only
+        self.coarse = patch.object(rs, "variant_tmax", lambda man, variant: man["measurement"]["tmax_s"])
+        self.coarse.start()
+        self.addCleanup(patch.stopall)
         self.submit.side_effect = self.fake_submit_rated
         self.run_campaign(*self.PAIR_FLAGS, "--split-process", "--wait-for-capacity", "600")
         spec = rs.sens(MAN)["variants"]["physical-start-trtol50"]
@@ -1632,6 +1636,42 @@ class SplitCampaign(unittest.TestCase):
         self.assertIsNone(pair["diagnostic"]["first_departure"])
         self.assertIsNone(pair["diagnostic"]["resetn_release_s"])
         self.assertTrue(any("sampling gap" in e for e in pair["comparison_errors"]), pair["comparison_errors"])
+
+    def test_a_diagnostic_job_shared_with_the_grid_releases_no_maximum(self):
+        self.prepare_pair()
+        a = "physical-start-trtol50"
+        src, dst = (self.rd / v / "split-ff" / rs.STATE / rs.variant_tag(MAN, v) / "report.json" for v in ("ramp-tenth", a))
+        report = json.loads(dst.read_text())
+        report["environment"]["remote"]["job_id"] = json.loads(src.read_text())["environment"]["remote"]["job_id"]
+        dst.write_text(json.dumps(report))
+        summary = self.record()["comparison"]["summary"]
+        self.assertIsNone(summary["fresh_maximum"])
+        self.assertTrue(any(e.startswith(f"{a}/split-ff: fleet job") for e in summary["fresh_input_errors"]), summary["fresh_input_errors"])
+
+    def test_a_coarsely_sampled_fine_step_run_leaves_its_comparison_open(self):
+        self.prepare_pair()
+        self.coarse.stop()
+        record = self.record()
+        pair = record["diagnostics"]["release-fine"]["pairs"]["tt_27c_3.30v"]
+        self.assertIsNone(pair["diagnostic"]["resetn_release_s"])
+        self.assertTrue(any("sampling gap" in e for e in pair["comparison_errors"]), pair["comparison_errors"])
+        self.assertNotIn("the node runaway persists", rs.render_md(record))
+
+    def test_the_fine_step_run_is_held_to_its_own_timestep(self):
+        self.assertEqual((rs.variant_tmax(MAN, "release-fine"), rs.variant_tmax(MAN, "ramp-tenth")), (1e-7, 1e-5))
+        t = [0.0, 1e-7, 1e-5]
+        wave = {"time": t, "v(vdd)": [0.0, 1.0, 1.0], "v(resetn)": [0.0, 0.0, 1.0]}
+        obs = rs.qc.startup_observation(wave, MAN, [], [], 1.0, 1e-7)
+        self.assertEqual((obs["resetn_release_s"], obs["sampling_gap_s"]), (None, [1e-7, 1e-5]))
+        point = {"status": "ok", "initial_sample": obs, "window_uncovered_s": 1e-5}
+        self.assertIn("measurement windows not covered", rs.missing_vectors(point))
+
+    def test_a_gap_that_withholds_no_date_still_leaves_a_departure_unknown(self):
+        t = [0.0, 1e-5, 2e-5, 1e-3]
+        wave = {"time": t, "v(vdd)": [0.0, 1.0, 1.0, 1.0], "v(resetn)": [0.0, 1.0, 1.0, 1.0], "v(ptat)": [0.0] * 4}
+        obs = rs.qc.startup_observation(wave, MAN, [], [], 1.0, 1e-5)
+        self.assertEqual((obs["resetn_release_s"], obs["sampling_gap_s"]), (1e-5, [2e-5, 1e-3]))
+        self.assertIsNone(rs.node_departs(obs, "v(ptat)"))
 
     def test_no_release_edge_conclusion_without_a_release(self):
         self.prepare_pair()

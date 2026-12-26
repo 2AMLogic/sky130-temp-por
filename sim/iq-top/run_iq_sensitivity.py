@@ -132,6 +132,12 @@ def evidence_windows(man: dict, variant: str) -> dict[str, tuple[float, float]]:
     return out
 
 
+def variant_tmax(man: dict, variant: str) -> float:
+    """The maximum timestep of the variant's analysis request: the resolution its samples have to show."""
+    args = variant_spec(man, variant).get("analysis_args")
+    return float(args.split()[3]) if args else man["measurement"]["tmax_s"]
+
+
 def build_variant_netlist(head: str, variant: str, man: dict) -> str:
     return rc.build_netlist(variant_head(head, variant, man), STATE, man, rate=variant_spec(man, variant).get("rate_v_per_s"))
 
@@ -1175,7 +1181,7 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
     windows = evidence_windows(man, n)
     pair = sens(man).get("physical_start_pair") or {}
     # the pair and its diagnostics date events, so they are held to the requested timestep
-    resolution = man["measurement"]["tmax_s"] if n in [*pair.get("grid_variants", []), *pair.get("diagnostics", [])] else None
+    resolution = variant_tmax(man, n) if n in [*pair.get("grid_variants", []), *pair.get("diagnostics", [])] else None
     splits = {pr: run_dir / n / f"split-{pr}" for pr in (forced or man["corners"]["process"]) if (run_dir / n / f"split-{pr}").is_dir()}
     tr = traces.setdefault(n, {})
     if not splits and not subset:
@@ -1931,11 +1937,14 @@ def onset_tracking(old: dict | None, new: dict | None, tol: float = 0.1) -> dict
 
 
 def node_departs(start: dict | None, node: str) -> bool | None:
-    """Whether ``node`` left the bounds in a run's observation; None when the run never observed it."""
+    """Whether ``node`` left the bounds in a run's observation; None when that is unknown.
+
+    Unknown: the run never observed it, or saw no departure but has a sampling gap that could hide one.
+    """
     start = start or {}
     if node in (start.get("first_exits") or {}) or node in (start.get("departed_nodes") or ()):
         return True
-    return False if node in (start.get("checked_nodes") or ()) else None
+    return False if node in (start.get("checked_nodes") or ()) and not start.get("sampling_gap_s") else None
 
 
 def missing_vectors(point: dict, declared: list[str] = ()) -> str | None:
@@ -1950,15 +1959,16 @@ def missing_vectors(point: dict, declared: list[str] = ()) -> str | None:
     needed = {"v(vdd)", "v(resetn)", *declared}
     missing = sorted({*(start.get("missing_nodes") or ()), *(needed - set(start.get("checked_nodes") or ()))})
     why = [f"saved vectors missing from its waveform: {', '.join(missing)}"] if missing else []
+    resolution = start.get("resolution_s") or qc.STARTUP_MAX_S  # the run's own requested maximum timestep
     if point.get("status") in GRADED:
         uncovered = point.get("window_uncovered_s")
         if uncovered is None:
             why.append("sample coverage of its measurement windows is not recorded")
-        elif uncovered > qc.STARTUP_MAX_S * qc.SAMPLING_SLACK:
+        elif uncovered > resolution * qc.SAMPLING_SLACK:
             why.append(f"measurement windows not covered: {uncovered:.4g} s without a sample")
     if gap := start.get("sampling_gap_s"):
-        why.append(f"sampling gap from t = {gap[0]:.4g} to {gap[1]:.4g} s: events after it are not dated")
-    if (first_s := start.get("time_s")) is not None and first_s > qc.STARTUP_MAX_S:
+        why.append(f"sampling gap from t = {gap[0]:.4g} to {gap[1]:.4g} s: events after it are not dated and a departure inside it cannot be excluded")
+    if (first_s := start.get("time_s")) is not None and first_s > resolution:
         why.append(f"startup interval missing: its waveform starts at t = {first_s:.4g} s")
     return "; ".join(why) or None
 
@@ -2027,7 +2037,7 @@ def missing_observations(old: dict | None, new: dict, declared: list[str] = ()) 
         cited = {*((old.get("onset") or {}).get("trailing_out_of_bounds") or ()), *([first["node"]] if first else [])}
         if not declared:
             cited.update((old.get("initial_sample") or {}).get("checked_nodes") or ())
-        unseen = sorted(n for n in cited if node_departs(new["initial_sample"], n) is None)
+        unseen = sorted(n for n in cited if node_departs({**new["initial_sample"], "sampling_gap_s": None}, n) is None)  # a gap is reported above
         if unseen:
             out.append(f"diagnostic: does not observe control node(s) {', '.join(unseen)}")
     return out
@@ -2201,7 +2211,7 @@ def ratio_text(ratio: float | None) -> str:
 def departure_text(tr: dict) -> str:
     gone, at = tr.get("control_node_departs_in_diagnostic"), tr.get("control_node_exit_in_diagnostic")
     if gone is None:
-        return "is not observed in the diagnostic"
+        return "is unknown in the diagnostic (not observed there, or a sampling gap could hide it)"
     if not gone:
         return "never leaves the bounds in the diagnostic"
     return "leaves the bounds in the diagnostic" + (f" at t = {at['time_s']:.4g} s" if at else "")
@@ -2247,8 +2257,16 @@ def _assembly_source_fields(meta: dict, variant: str) -> dict:
             "split_submitted_utc": {k.partition("/split-")[2]: v for k, v in sorted(sub.items()) if k.partition("/split-")[0] == variant}}
 
 
-def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
-    """The E10/E12 full-grid comparisons and their decision criteria."""
+PHYSICAL_START_TRIED = ("every setting here starts from the declared `.ic` card. Why a landing changes with initialization is "
+                        "unresolved, as is what any other initial solution would give.")
+
+
+def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin, campaign=None):
+    """The E10/E12 full-grid comparisons and their decision criteria.
+
+    ``per_fresh`` holds the grid settings; ``campaign`` every run of the record, diagnostics included, across which
+    one fleet job must not stand for two splits.
+    """
     fresh_names = list(per_fresh)
     variant_sources: dict[str, dict] = {}
     variant_options: dict[str, str | None] = {}
@@ -2298,7 +2316,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         prior_classes=prior_classes,
     )
     input_errors = (record_input_errors(run_dir, meta, man, per_fresh) + pair_pdk_errors(man, per_fresh)
-                    + pair_observation_errors(man, per_fresh) + pair_job_errors(man, per_fresh))
+                    + pair_observation_errors(man, per_fresh) + pair_job_errors(man, campaign or per_fresh))
     if input_errors:
         cmp_["summary"]["fresh_maximum"] = None
         cmp_["summary"]["fresh_input_errors"] = input_errors
@@ -2347,7 +2365,8 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         limits.append(
             "The failure-onset split says where a non-physical state is first visible in the saved waveform. A first stored sample "
             "that is already out of bounds is an observation about the transient's starting point, not a demonstrated cause of the "
-            "landing: no other starting point was tried, so whether a physical initial solution would land physically is untested.")
+            "landing: " + (PHYSICAL_START_TRIED if all(variant_ic(man, n) for n in fresh_names) else
+                           "no other starting point was tried, so whether a physical initial solution would land physically is untested."))
     historical = (meta.get("dut_source") or {}).get("kind") == "committed-revision"
     if ctrl_summary and ctrl_summary.get("dut_sha256") != meta["dut_sha256"]:
         limits.append(
@@ -3469,7 +3488,7 @@ def _record(args) -> int:
         fields = physical_start_fields(man, per_fresh[PHYSICAL_START], errors)
     else:
         grid = {n: per_fresh[n] for n in grid_names}
-        fields = full_grid_fields(args, run_dir, meta, man, grid, pdk_d, tools_d, pin)
+        fields = full_grid_fields(args, run_dir, meta, man, grid, pdk_d, tools_d, pin, campaign=per_fresh)
         fields["physical_start_replicate"] = physical_start_replicate(grid, meta, man, sens(man)["comparison_criterion"]["agreement_rel_tol"])
         if len(grid_names) != len(fresh_names):
             fields["diagnostics"] = diagnostic_fields(man, meta, per_fresh, grid_names, run_dir)
