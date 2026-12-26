@@ -396,9 +396,21 @@ does not explain them:
   physical settled landing in any run.
 
 No ceiling follows: this subset cannot supply a grid maximum, and the `.ic`
-has not been run at the 27 IDs E12c already lands `ok`. Two observations
-would resolve the remaining six. For the `ff_-40c` group, whether the
-departure at VDD ≈ 0.8 V is a second DC solution of the core or a ramp-rate
+has not been run at the 24 IDs E12c already lands `ok`. Three further E12c
+non-physical corners, `ss_-40c_{2.97,3.30}v` and `sf_-40c_3.63v`, had a first
+sample inside the bounds, are outside this diagnostic and remain unexplained.
+
+Not all of the detail above can be re-derived from committed evidence. The
+recorder graded the full waveforms, but `physical-start.traces.json.gz` keeps a
+column subset thinned to about 400 samples per corner, and the rawfiles are not
+in the artifact manifest (issue #821). The `v(xdut.xtemp.nz)` / `nd`
+excursions of the eleven corners, and the exact first-departure times (such as
+80.2 µs), rest on the record's values computed from waveform data not retained.
+The trace only brackets the `ff_-40c` departure of `v(ptat)` between 40.2 and
+110.2 µs.
+
+Two observations would resolve the six that start physically. For the
+`ff_-40c` group, whether the departure at VDD ≈ 0.8 V is a second DC solution of the core or a ramp-rate
 artifact: the same deck at a tenth of the ramp rate at `ff_-40c_3.63v` leaves
 at the same VDD in the first case and at the same time in the second. For the
 release-time group, whether the runaway survives a finer step at the RESETn
