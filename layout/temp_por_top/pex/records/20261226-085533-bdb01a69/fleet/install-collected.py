@@ -13,12 +13,13 @@ and its leg reports are not placed: compare_partial.py refuses a leg held by two
 retires the leg reports an earlier one placed for the same request, and a leg-by-leg collection is refused where
 a complete one is already placed. Each leg of a complete collection must report the job its manifest names.
 
-Nothing is replaced until the collection has been validated: it is placed on a copy of the record's reports first,
-compare_partial.py must derive its files from that copy, and every leg the record already holds must still be there,
+Nothing is replaced until the collection has been validated: it is placed on a copy of the record's reports and
+submit table (fleet/submits.tsv) first, compare_partial.py must derive its files from that copy, and every leg the record already holds must still be there,
 with the same job, class, cards and values where it had a value. A retry that read less is refused.
 
 Every job the record or the collection knows of (reported, or named by a manifest, shard map or launch receipt) must
-have a report answering for it afterwards. So a retry fills in the result of the same job, including one that was
+have a report answering for it afterwards, and each request must account for as many jobs as the submit table records,
+so one collection has to restore every launch the record lacks. So a retry fills in the result of the same job, including one that was
 launched without a report or recorded as aborted, and a different job cannot replace it. The record may lack a
 report before the collection is applied: completeness is required of the result.
 
@@ -28,8 +29,10 @@ must not read as a unit that never ran.
 """
 import importlib.util
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -131,12 +134,16 @@ def lost_evidence(old: dict, new: dict) -> list:
 
 
 def validate(plan: list, src: Path, record: Path) -> list:
-    """Why the planned files must not be placed; they are tried on a copy of the record's reports."""
+    """Why the planned files must not be placed; they are tried on a copy of the record's reports and submit table."""
     cp = load_harness()
     with tempfile.TemporaryDirectory() as tmp:
         staged = Path(tmp)
         for path in record.glob("grid-*"):
             (shutil.copytree if path.is_dir() else shutil.copy2)(path, staged / path.name)
+        table = record / "fleet" / "submits.tsv"
+        if table.exists():  # the comparison reads it beside the reports, so the proposed result must satisfy it too
+            (staged / "fleet").mkdir()
+            shutil.copy2(table, staged / "fleet" / "submits.tsv")
         try:
             old = measured_legs(cp, staged, require_complete=False)
             # Every job the record or this collection knows of, reported or not (an aborted one has no value to
@@ -161,7 +168,9 @@ def validate(plan: list, src: Path, record: Path) -> list:
 
 def selftest() -> int:
     """Restore a withheld one-corner report from the same complete collection. Refuse one under other job ids, one
-    with a receipt of a job its report does not answer for, and one that would replace a recorded abort."""
+    with a receipt of a job its report does not answer for (given to the installer, or left in the scratch directory
+    fleet/collect-legs.sh reads), one that would replace a recorded abort, and one that leaves a launch of the submit
+    table unaccounted for."""
     cp = load_harness()
     request = "ramp-3p630-sf125c"
     failures = 0
@@ -171,6 +180,8 @@ def selftest() -> int:
         (src / request).mkdir(parents=True)
         for path in cp.RECORD.glob("grid-*"):
             (shutil.copytree if path.is_dir() else shutil.copy2)(path, record / path.name)
+        (record / "fleet").mkdir()
+        shutil.copy2(cp.RECORD / "fleet" / "submits.tsv", record / "fleet" / "submits.tsv")
         before = measured_legs(cp, record)
         grid = record / "grid-3p630-sf125c"
         report = (grid / "klt-pex.report.json").read_text()
@@ -219,8 +230,59 @@ def selftest() -> int:
         (grid / "klt-pex.report.json").write_text(json.dumps(aborted))
         (grid / "pex-submit.json").write_text(manifest)
         failures += main(src, record) != 0 or measured_legs(cp, record) != before
+        # another request's report is missing too: the submit table records its launches, this collection lacks them
+        other = record / "grid-2p970-sfn40c"
+        other.rename(Path(tmp) / "withheld")
+        (grid / "klt-pex.report.json").unlink()
+        failures += refused()
+        (Path(tmp) / "withheld").rename(other)
+        failures += main(src, record) != 0 or measured_legs(cp, record) != before
+        failures += selftest_collector(Path(tmp), record, request, report, manifest)
     print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
     return 1 if failures else 0
+
+
+def selftest_collector(tmp: Path, record: Path, request: str, report: str, manifest: str) -> int:
+    """Failures of fleet/collect-legs.sh followed by the installer: a receipt of another job beside a complete
+    manifest, and an incomplete manifest with no receipt, must both reach the installer and be refused. The fleet
+    client is a local stand-in that prints the archived report."""
+    scratch, bin_dir = tmp / "scratch" / request, tmp / "bin"
+    scratch.mkdir(parents=True)
+    bin_dir.mkdir()
+    (bin_dir / "uvx").write_text('#!/bin/sh\ncat "$STUB_REPORT"\n')
+    (bin_dir / "uvx").chmod(0o755)
+    (tmp / "stub-report.json").write_text(report)
+    env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", STUB_REPORT=str(tmp / "stub-report.json"))
+    for name in pex_inputs(request):
+        shutil.copy2(record / f"grid-{request.replace('ramp-', '')}" / name, scratch / name)
+
+    def run(dest: str) -> tuple[int, Path]:
+        out = tmp / dest
+        script = Path(__file__).resolve().parent / "collect-legs.sh"
+        return subprocess.run(["bash", str(script), str(scratch.parent), str(out)], env=env).returncode, out
+
+    def snapshot() -> dict:
+        return {p: p.read_bytes() for p in record.rglob("*") if p.is_file()}
+
+    was, failures = snapshot(), 0
+    (scratch / "pex-submit.json").write_text(manifest)
+    leg_dir = scratch / f"00-request-{request}" / "extracted"
+    leg_dir.mkdir(parents=True)
+    (leg_dir / "batch-receipt.json").write_text(json.dumps({"job_id": "klt-sim-fixture-other"}))
+    code, out = run("with-receipt")
+    failures += code != 0 or main(out, record) != 1 or snapshot() != was
+    (leg_dir / "batch-receipt.json").unlink()
+    code, out = run("complete")
+    failures += code != 0 or main(out, record) != 0
+    was = snapshot()
+    other = json.loads(manifest)
+    other["complete"] = False
+    for leg in other["legs"]:
+        leg["attach"] += "-other"
+    (scratch / "pex-submit.json").write_text(json.dumps(other))
+    _, out = run("incomplete")
+    failures += main(out, record) != 1 or snapshot() != was
+    return int(failures)
 
 
 def main(src: Path, record: Path) -> int:

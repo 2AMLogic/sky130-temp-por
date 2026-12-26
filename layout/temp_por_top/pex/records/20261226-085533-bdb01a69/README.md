@@ -407,13 +407,17 @@ collected one by one with `klt sim --attach <shard map> --collect-partial`,
 and what did not run reads `lost_shard`
 ([`fleet/collect-legs.sh`](fleet/collect-legs.sh) does this, then
 [`fleet/install-collected.py`](fleet/install-collected.py) places the files
-as the harness reads them. The collector is the third window's, unchanged. The
-installer differs in two ways. A retry may restore a missing report of a
-launched job, so completeness is required of the record with the collection
+as the harness reads them. The collector differs from the third window's in one
+way: before reading any request it forwards every submit manifest (complete or
+not), shard map and launch receipt, so no job id stays behind in the scratch
+directory. The installer differs in three ways. A retry may restore a missing
+report of a launched job, so completeness is required of the record with the collection
 applied. And every job the record or the collection knows of (a report, a
 manifest, a shard map or a launch receipt) must have a report answering for it
 afterwards, or nothing is placed: a retry may fill in the same job's result,
-but another job cannot replace an earlier attempt, aborted ones included.
+but another job cannot replace an earlier attempt, aborted ones included. And
+the result is validated with [`fleet/submits.tsv`](fleet/submits.tsv) beside it,
+so one collection has to restore every launch the record lacks.
 `python3 -I fleet/install-collected.py --selftest` replays these cases on
 copies of this record. The third window's
 [`fleet/test_collect.py`](../20261226-022900-eb1de212/fleet/test_collect.py)

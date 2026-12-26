@@ -20,13 +20,22 @@ say() { echo "$(date -u +%FT%TZ) $*" >> "$log"; }
 # the collection, naming the job.
 failed=0
 say "collect start mode=$mode"
+# The launch evidence of every request goes with the collection first, whichever branch below reads the request (and
+# if none does): every submit manifest, complete or not, shard map and launch receipt. So no job id is left behind.
+forward() { [ ! -f "$1" ] || cp -p "$1" "$2" || { say "COLLECTION FAILED, launch evidence not copied: $1"; failed=1; }; }
+for name in ramp-2p970 ramp-3p300 ramp-3p630 ramp-2p970-sfn40c ramp-3p300-fsn40c ramp-3p630-sfn40c ramp-3p630-sf125c; do
+  forward "$S/$name/pex-submit.json" "$dest/$name.pex-submit.json"
+  for leg in schematic extracted; do
+    for f in batch-shards.json batch-receipt.json; do
+      forward "$S/$name/00-request-$name/$leg/$f" "$dest/$name.$leg.$f"
+    done
+  done
+done
 for name in ramp-2p970 ramp-3p300 ramp-3p630; do
   for leg in schematic extracted; do
     m="$S/$name/00-request-$name/$leg/batch-shards.json"
     r="$S/$name/00-request-$name.$leg-request.json"
     [ -f "$m" ] || { say "$name $leg: no shard map"; continue; }
-    # the launch evidence goes with the collection before anything can fail, so the job ids are never lost
-    cp -p "$m" "$dest/$name.$leg.batch-shards.json"
     [ -f "$r" ] || { say "$name $leg: COLLECTION FAILED, shard map without its request"; rm -f "$dest/$name-$leg.klt-sim.report.json"; failed=1; continue; }
     out="$dest/$name-$leg.klt-sim.report.json"
     rm -f "$out"
@@ -45,7 +54,6 @@ for name in ramp-2p970-sfn40c ramp-3p300-fsn40c ramp-3p630-sfn40c ramp-3p630-sf1
     rc=$?
     say "$name: klt pex --attach rc=$rc"
     [ -s "$dest/$name.attach.json" ] || { say "$name: COLLECTION FAILED, no report"; failed=1; }
-    cp -p "$S/$name/pex-submit.json" "$dest/$name.pex-submit.json"
     mkdir -p "$dest/$name"
     cp -p "$S/$name/00-request-$name".*-request.json "$S/$name/00-request-$name".*-dut-testbench.spice "$dest/$name/" || failed=1
     continue
@@ -56,8 +64,6 @@ for name in ramp-2p970-sfn40c ramp-3p300-fsn40c ramp-3p630-sfn40c ramp-3p630-sf1
     r="$S/$name/00-request-$name.$leg-request.json"
     [ -f "$rec" ] || { say "$name $leg: no launch receipt"; continue; }
     job=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['job_id'])" "$rec")
-    # the launch evidence goes with the collection before anything can fail, so the job id is never lost
-    cp -p "$rec" "$dest/$name.$leg.batch-receipt.json"
     [ -f "$r" ] || { say "$name $leg: COLLECTION FAILED, job $job without its request"; rm -f "$dest/$name-$leg.klt-sim.report.json"; failed=1; continue; }
     cp -p "$r" "$dest/$name.$leg-request.json"
     cp -p "$S/$name/00-request-$name.$leg-dut-testbench.spice" "$dest/$name.$leg-dut-testbench.spice" 2>/dev/null
