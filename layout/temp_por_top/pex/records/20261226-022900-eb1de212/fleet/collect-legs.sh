@@ -16,6 +16,9 @@ KLT="uvx --from git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b
 log="$dest/collect.log"
 say() { echo "$(date -u +%FT%TZ) $*" >> "$log"; }
 
+# A launched leg that ends without a report makes this script exit 1; install-collected.py then refuses to place
+# the collection, naming the job.
+failed=0
 say "collect start mode=$mode"
 for name in ramp-2p970 ramp-3p300 ramp-3p630; do
   for leg in schematic extracted; do
@@ -23,9 +26,11 @@ for name in ramp-2p970 ramp-3p300 ramp-3p630; do
     r="$S/$name/00-request-$name.$leg-request.json"
     [ -f "$m" ] && [ -f "$r" ] || { say "$name $leg: no shard map"; continue; }
     out="$dest/$name-$leg.klt-sim.report.json"
+    rm -f "$out"
     timeout 600 $KLT sim "$r" --backend batch --hosts 15 --max-units-per-job 1 --attach "$m" --collect-partial --format json --report-out "$out" -o "$dest/.artifacts-$name-$leg" > "$out.stdout" 2> "$out.stderr"
     rc=$?
     say "$name $leg: klt sim --attach --collect-partial rc=$rc -> $(basename "$out")"
+    [ -s "$out" ] || { say "$name $leg: COLLECTION FAILED, no report"; failed=1; }
     cp -p "$r" "$dest/$name.$leg-request.json"
     cp -p "$S/$name/00-request-$name.$leg-dut-testbench.spice" "$dest/$name.$leg-dut-testbench.spice" 2>/dev/null
     cp -p "$m" "$dest/$name.$leg.batch-shards.json"
@@ -35,8 +40,12 @@ for name in ramp-2p970-sfn40c ramp-3p300-fsn40c ramp-3p630-sfn40c ramp-3p630-sf1
   if [ -f "$S/$name/pex-submit.json" ] && python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get('complete') is True else 1)" "$S/$name/pex-submit.json"; then
     say "$name: manifest complete; klt pex --attach"
     timeout 3300 $KLT pex --attach "$S/$name/pex-submit.json" --format json > "$dest/$name.attach.json" 2> "$dest/$name.attach.stderr"
-    say "$name: klt pex --attach rc=$?"
+    rc=$?
+    say "$name: klt pex --attach rc=$rc"
+    [ -s "$dest/$name.attach.json" ] || { say "$name: COLLECTION FAILED, no report"; failed=1; }
     cp -p "$S/$name/pex-submit.json" "$dest/$name.pex-submit.json"
+    mkdir -p "$dest/$name"
+    cp -p "$S/$name/00-request-$name".*-request.json "$S/$name/00-request-$name".*-dut-testbench.spice "$dest/$name/" || failed=1
     continue
   fi
   say "$name: manifest incomplete (pex-submit.json $( [ -f "$S/$name/pex-submit.json" ] && echo present || echo absent )); legs collected one by one"
@@ -45,15 +54,19 @@ for name in ramp-2p970-sfn40c ramp-3p300-fsn40c ramp-3p630-sfn40c ramp-3p630-sf1
     r="$S/$name/00-request-$name.$leg-request.json"
     [ -f "$rec" ] && [ -f "$r" ] || { say "$name $leg: no launch receipt"; continue; }
     job=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['job_id'])" "$rec")
-    status=$(timeout 120 $KLT sim --job-status "$job" --format json 2>/dev/null > "$dest/$name-$leg.job-status.json" && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('state'))" "$dest/$name-$leg.job-status.json")
-    say "$name $leg: job $job state=$status"
-    if [ "$mode" = now ] && [ "$status" != done ] && [ "$status" != failed ]; then say "$name $leg: not terminal, skipped"; continue; fi
-    out="$dest/$name-$leg.klt-sim.report.json"
-    timeout 3300 $KLT sim "$r" --backend batch --max-units-per-job 1 --attach "$job" --format json --report-out "$out" -o "$dest/.artifacts-$name-$leg" > "$out.stdout" 2> "$out.stderr"
-    say "$name $leg: klt sim --attach rc=$? -> $(basename "$out")"
+    # the launch evidence goes with the collection before anything can fail, so the job id is never lost
     cp -p "$r" "$dest/$name.$leg-request.json"
     cp -p "$S/$name/00-request-$name.$leg-dut-testbench.spice" "$dest/$name.$leg-dut-testbench.spice" 2>/dev/null
     cp -p "$rec" "$dest/$name.$leg.batch-receipt.json"
+    status=$(timeout 120 $KLT sim --job-status "$job" --format json 2>/dev/null > "$dest/$name-$leg.job-status.json" && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('state'))" "$dest/$name-$leg.job-status.json")
+    say "$name $leg: job $job state=$status"
+    if [ "$mode" = now ] && [ "$status" != done ] && [ "$status" != failed ]; then say "$name $leg: not terminal, skipped"; failed=1; continue; fi
+    out="$dest/$name-$leg.klt-sim.report.json"
+    rm -f "$out"
+    timeout 3300 $KLT sim "$r" --backend batch --max-units-per-job 1 --attach "$job" --format json --report-out "$out" -o "$dest/.artifacts-$name-$leg" > "$out.stdout" 2> "$out.stderr"
+    say "$name $leg: klt sim --attach rc=$? -> $(basename "$out")"
+    [ -s "$out" ] || { say "$name $leg: COLLECTION FAILED, no report"; failed=1; }
   done
 done
-say "collect end"
+say "collect end failed=$failed"
+exit "$failed"

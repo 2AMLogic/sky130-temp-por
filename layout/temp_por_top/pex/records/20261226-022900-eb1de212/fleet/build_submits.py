@@ -33,10 +33,11 @@ def err_file(name, attempt):
     return new if new.exists() else old if old.exists() else None
 
 
-def launched_before(name, when):
-    """Shards of this request launched at or before `when`: a map entry with `launched_at`, or, for an
-    unsharded leg, the `batch-receipt.json` klt writes after its one launch (second precision)."""
-    n = 0
+def launched_jobs(name, when=None):
+    """The distinct job ids of this request launched by the end of second `when` (all of them when None): a
+    shard map entry with `launched_at`, or, for an unsharded leg, the `batch-receipt.json` klt writes after its
+    launch. Logged times are truncated to the second, so a launch anywhere inside `when` counts."""
+    jobs = set()
     for path in scratch.glob(f"{name}/00-request-{name}/*/batch-shards.json"):
         try:
             doc = json.loads(path.read_text())
@@ -44,12 +45,23 @@ def launched_before(name, when):
             continue
         for shard in doc.get("shards", []):
             at = shard.get("launched_at") or ""
-            if at and at[:19].replace("T", " ") <= when.replace("T", " "):
-                n += 1
+            if at and (when is None or at[:19].replace("T", " ") <= when[:19].replace("T", " ")):
+                jobs.add(shard["job_id"])
     for path in scratch.glob(f"{name}/00-request-{name}/*/batch-receipt.json"):
-        if path.stat().st_mtime <= when_epoch(when):
-            n += 1
-    return n
+        if when is None or path.stat().st_mtime < when_epoch(when) + 1:
+            jobs.add(json.loads(path.read_text())["job_id"])
+    return jobs
+
+
+def manifest_jobs(name):
+    """The job ids of a finished submit: every leg of a complete manifest was launched."""
+    path = scratch / name / "pex-submit.json"
+    if not path.exists():
+        return set()
+    doc = json.loads(path.read_text())
+    if doc.get("complete") is not True:
+        return set()
+    return {leg["attach"] for leg in doc.get("legs", []) if not leg.get("sharded") and leg.get("attach")}
 
 
 def when_epoch(when):
@@ -78,7 +90,8 @@ for name in names:
         path = err_file(name, attempt)
         if path is not None:
             text = path.read_text()
-            launched = launched_before(name, end)
+            jobs = launched_jobs(name, end) | (manifest_jobs(name) if rc == "0" else set())
+            launched = len(jobs)
             brace = text.find("{")
             if brace >= 0:
                 try:
@@ -130,4 +143,6 @@ for name in names:
         f"the refusal named {'/'.join(str(x) for x in sorted(running)) or '-'} vCPU running and {min(flight) if flight else '-'} to {max(flight) if flight else '-'} vCPU in flight |",
         file=sys.stderr,
     )
-print(f"{len(rows)} attempts, {sum(r[7] for r in rows)} shards launched")
+# Cumulative row counts are not additive across retries: the total is the distinct job identities.
+launched = set().union(*(launched_jobs(n) | manifest_jobs(n) for n in names))
+print(f"{len(rows)} attempts, {len(launched)} distinct units launched")

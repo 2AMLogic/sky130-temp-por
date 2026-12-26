@@ -66,7 +66,7 @@ not establish numerical convergence.
 | [`grid-3p630/`](grid-3p630/), [`grid-3p300/`](grid-3p300/) | per leg: the request and the testbench klt generated (`<side>-request.json`, `<side>-dut-testbench.spice`) and the leg's shard map (`<side>.batch-shards.json`) |
 | [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole: checks the inputs, the reports and the pre-flight as [`compare_reltol.py`](comparison/compare_reltol.py) does, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
 | [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the first attempt's harness for the whole grid, unchanged. It has not been run: the three rails have no `klt pex` report. `--selftest` passes; `--exercise-on-control` shows the derive path runs |
-| [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt that ended on its own with its result, and `submit-error-*.json`, the first refusal of each request in full and the `sf/3.630V/-40C` request's last; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute from 02:53 to 04:40 UTC; [`admission-ledger.tsv`](fleet/admission-ledger.tsv), the ledger at 04:40 UTC; the submit, chain, stop and collect scripts, and the two that build the table and place the collected legs. The submit, chain and collect scripts are as run except that they now take the scratch directory as a parameter; `stop-rail.py` is replaced (see below) |
+| [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt that ended on its own with its result (its launch column is cumulative per request, so rows do not add; attempt 5 of `ramp-3p630-sfn40c` was corrected from 1 to 2 from the two job ids in its submit manifest, the scratch directory being gone), and `submit-error-*.json`, the first refusal of each request in full and the `sf/3.630V/-40C` request's last; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute from 02:53 to 04:40 UTC; [`admission-ledger.tsv`](fleet/admission-ledger.tsv), the ledger at 04:40 UTC; the submit, chain, stop and collect scripts, and the two that build the table and place the collected legs. The submit, chain and collect scripts are as run except that they now take the scratch directory as a parameter; `stop-rail.py` is replaced (see below), and the collect, placing and table scripts have since had their failure handling and counting fixed |
 
 ## Inputs: one line changed
 
@@ -108,13 +108,14 @@ Every refusal has the same shape; the `sf/3.630V/-40C` request's last, at
 ([`fleet/submit-error-3p630-sfn40c-attempt4.json`](fleet/submit-error-3p630-sfn40c-attempt4.json)):
 
 ```
-96 vCPU already running + 128 vCPU in flight (launches admitted but not yet
+96 vCPU already running + 96 vCPU in flight (launches admitted but not yet
 in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of
-finished job(s) -- diagnostic only, still counted (2am#10251) + 128 vCPU
-held by 4 other launch(es) with unconfirmed admission, counted here
+finished job(s) -- diagnostic only, still counted (2am#10251) + 320 vCPU
+held by 10 other launch(es) with unconfirmed admission, counted here
 (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and
-only 0 type(s) fit the -128 vCPU left (floor 2) (capacity wait budget of
-600s exhausted after 5 launch attempt(s))
+only 0 type(s) fit the -288 vCPU left (floor 2) -- the spot quota is shared
+with ci-spot (batch-fleet.md §vCPU budget) (capacity wait budget of 600s
+exhausted after 6 launch attempt(s))
 ```
 
 Across the 12 refusals the provisioner named 32 to 128 vCPU already running
@@ -229,15 +230,14 @@ diagnostic. It completed in 807 s, inside the 3000 s unit timeout.
 **Legs that did not complete: none of the seven.** Every unit ended `done`
 with exit 0, `engine_killed_by_signal` null, inside the 3000 s unit timeout,
 and carries no `timestep_too_small`, `singular_matrix`, `nonconvergence` or
-`analysis_aborted` code. The other 83 legs of the grid are `not_run`: 79
-were never uploaded (their leg's submit was not reached) and 4 were uploaded
-and never launched, under 9 job ids (`klt-sim-864f22cf5c72`,
-`klt-sim-98196696e6d8`, `klt-sim-5eb5843580cf` and `klt-sim-83c3f897c41b`,
-the `sf/3.630V/-40C` extracted leg's four refused uploads;
-`klt-sim-9046f546c287`, `klt-sim-5d3ee898ca14` and `klt-sim-65b0a4fea852`,
-the `sf/3.630V/125C` schematic leg's three; `klt-sim-b9f419ee7541` and
-`klt-sim-2bd4f72eab4b`, the 2.970 V rail's first and the 3.300 V rail's
-second schematic shard). They are listed in
+`analysis_aborted` code. The other 83 legs of the grid are `not_run`: 80
+were never uploaded (their leg's submit was not reached) and 3 were uploaded
+and never launched, under 5 job ids (`klt-sim-9046f546c287`,
+`klt-sim-5d3ee898ca14` and `klt-sim-65b0a4fea852`, the `sf/3.630V/125C`
+schematic leg's three; `klt-sim-b9f419ee7541` and `klt-sim-2bd4f72eab4b`,
+the 2.970 V rail's first and the 3.300 V rail's second schematic shard). The
+`sf/3.630V/-40C` extracted leg also had four refused uploads before the one
+that ran; it is a measured leg, not one of the 83. The legs are listed in
 [`comparison/summary.json`](comparison/summary.json) under `not_run_by_leg`
 and in the Reproduce section. A `not_run` leg is not a result and is
 classified nothing.
@@ -409,7 +409,10 @@ A rail whose submit does not finish has no `klt pex` report; its legs are
 collected one by one, and what did not run reads `lost_shard`
 ([`fleet/collect-legs.sh`](fleet/collect-legs.sh) does both, then
 [`fleet/install-collected.py`](fleet/install-collected.py) places the files
-as the harness reads them):
+as the harness reads them). A launched leg left without a usable report makes
+the first exit 1 and the second place nothing and name the job;
+[`fleet/test_collect.py`](fleet/test_collect.py) replays both on the archived
+files with a stand-in for the fleet client:
 
 ```bash
 for leg in schematic extracted; do
@@ -430,6 +433,7 @@ python3 -I ../../release_stability.py --check comparison/release-stability.tsv \
   grid-3p630-sfn40c/klt-pex.report.json \
   schematic=grid-3p300-schematic.klt-sim.report.json schematic=grid-3p630-schematic.klt-sim.report.json
 python3 -I comparison/compare_reltol.py --selftest             # the whole-grid harness, for the re-run
+python3 -I fleet/test_collect.py                               # collection replay, success and failed attach
 python3 -I fleet/build_submits.py <scratch> .                  # fleet/submits.tsv
 ```
 
@@ -438,14 +442,15 @@ rails' `klt pex` reports are collected into `grid-<rail>/klt-pex.report.json`
 and the one-corner reports into `grid-ramp-<rail>-<corner>/`.
 
 Fleet jobs of this record that produced none of the committed reports, all
-uploaded, refused and never launched: `klt-sim-864f22cf5c72`,
-`klt-sim-98196696e6d8`, `klt-sim-5eb5843580cf` and `klt-sim-83c3f897c41b`
-(the `sf/3.630V/-40C` extracted leg's four refused uploads, 03:24 to 04:09
-UTC), `klt-sim-9046f546c287`, `klt-sim-5d3ee898ca14` and
-`klt-sim-65b0a4fea852` (the `sf/3.630V/125C` schematic leg's three, 04:01
-to 04:24), `klt-sim-b9f419ee7541` (the 2.970 V rail's first schematic shard,
+uploaded, refused and never launched, nine in all. Four are earlier uploads of
+the `sf/3.630V/-40C` extracted leg, which ran on its fifth:
+`klt-sim-864f22cf5c72`, `klt-sim-98196696e6d8`, `klt-sim-5eb5843580cf` and
+`klt-sim-83c3f897c41b` (03:24 to 04:09 UTC). Five belong to three legs that did
+not run: `klt-sim-9046f546c287`, `klt-sim-5d3ee898ca14` and
+`klt-sim-65b0a4fea852` (the `sf/3.630V/125C` schematic leg's three, 04:01 to
+04:24), `klt-sim-b9f419ee7541` (the 2.970 V rail's first schematic shard,
 02:54) and `klt-sim-2bd4f72eab4b` (the 3.300 V rail's second schematic shard,
-03:05). The other 79 of the grid's 90 units were never uploaded.
+03:05). The other 80 of the grid's 90 units were never uploaded.
 
 ## Scope
 

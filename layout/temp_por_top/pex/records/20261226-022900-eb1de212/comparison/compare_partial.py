@@ -156,6 +156,12 @@ def check_op_point(diagnostics: list[dict], label: str) -> None:
         check(d.get("code") not in cr.OP_POINT_CODES, f"{label}: carries the operating-point diagnostic {d.get('code')}: the operating point was not skipped")
 
 
+def check_run_inputs(docs: dict) -> None:
+    """Every committed request is checked against its control, whether or not its run produced a report: the
+    one-corner requests that did not run are the ones a re-run submits."""
+    cr.check_inputs(docs["tb"], docs["tb_control"], docs["requests"], docs["control_requests"], docs["supp_requests_all"])
+
+
 def required_statuses(record: dict) -> list[str]:
     """The recorded status of each required measurement card of one corner on one leg."""
     cards = {m.get("name"): m.get("status") for m in record.get("measurements") or []}
@@ -296,7 +302,7 @@ def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
 
 def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
     corners = expect["corners"]
-    cr.check_inputs(docs["tb"], docs["tb_control"], docs["requests"], docs["control_requests"], docs["supp_requests"])
+    check_run_inputs(docs)
     control_all = [r for rail in RAILS for r in classifier.pex_legs(docs["control"][rail], cr.report_name(rail))]
     control_all += classifier.pex_legs(docs["control_supp"], cr.CONTROL_SUPP_REPORT)
     check(classifier.render_tsv(control_all) == docs["control_table"], "control: the classifier table differs from the one committed in the control record")
@@ -485,6 +491,7 @@ def load_docs(paths: dict) -> tuple[dict, dict]:
         "requests": {rail: json.loads(p.read_text()) for rail, p in paths["requests"].items()} | {n.replace("ramp-", ""): json.loads(p.read_text()) for n, p in paths["supp_requests_all"].items()},
         "control_requests": {rail: json.loads(p.read_text()) for rail, p in paths["control_requests"].items()},
         "supp_requests": {n: json.loads(p.read_text()) for n, p in paths["supp_requests"].items()},
+        "supp_requests_all": {n: json.loads(p.read_text()) for n, p in paths["supp_requests_all"].items()},
         "control_table": paths["control_table"].read_text(),
         "control": {rail: json.loads(p.read_text()) for rail, p in paths["control"].items()},
         "control_supp": json.loads(paths["control_supp"].read_text()),
@@ -516,6 +523,7 @@ def exercise_on_control() -> int:
     name = "ramp-3p630-fs125c"
     cr.SUPPLEMENTARY = {name: cr.CONTROL_SUPP_CORNER}
     paths["supp_requests"] = {name: control / "pextb-grid" / f"request-{name}.json"}
+    paths["supp_requests_all"] = dict(paths["supp_requests"])
     paths["supp"] = {name: control / cr.CONTROL_SUPP_REPORT}
     paths["sim"] = {}
     try:
@@ -578,6 +586,14 @@ def selftest() -> int:
     failures += 0 if pex_statuses(delta, "c", "schematic") == ["pass", "error"] else 1
     errored = {"measurements": [{"name": REQUIRED[0], "status": "pass"}, {"name": REQUIRED[1], "status": "error", "value": None}]}
     failures += 0 if required_statuses(errored)[:2] == ["pass", "error"] else 1
+    # A request with no report yet is still checked: a shortened transient on an outstanding corner is refused.
+    base = {"analysis": {"kind": "tran", "args": cr.ANALYSIS_ARGS}, "measurements": [{"name": m} for m in MEASUREMENTS], "corners": {"process": ["tt", "sf"], "temperature_c": [-40, 27]}}
+    name = "ramp-2p970-sfn40c"
+    narrowed = {**base, "corners": {"process": ["sf"], "temperature_c": [-40]}}
+    docs = {"tb": cr.RUN_OPTIONS.encode(), "tb_control": cr.CONTROL_OPTIONS.encode(), "requests": {r: base for r in RAILS}, "control_requests": {r: base for r in RAILS}, "supp_requests": {}, "supp_requests_all": {name: narrowed}}
+    check_run_inputs(docs)
+    docs["supp_requests_all"] = {name: {**narrowed, "analysis": {"kind": "tran", "args": "1u 1m"}}}
+    failures += expect_error(lambda: check_run_inputs(docs), "narrowed to")
     print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
     return 1 if failures else 0
 
