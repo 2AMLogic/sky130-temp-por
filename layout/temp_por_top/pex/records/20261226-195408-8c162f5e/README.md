@@ -12,12 +12,12 @@ nothing else changed. The inputs are the fifth attempt's
 ([`../20261226-172738-cd024157/`](../20261226-172738-cd024157/README.md)),
 byte for byte, all seventeen files. The three rails were submitted first, as
 the issue's method says; the fleet admitted two of the 2.970 V rail's
-schematic shards and refused the other two rails, each refusal counting this
-run's own three launches in flight, so the rails were stopped and the
+schematic shards and refused the other two rails, so the rails were stopped and the
 one-corner requests for the corners whose control class on the extracted leg
 is not `sustained_release` were submitted instead. Three of the thirteen ran
 whole, both legs: `tt/3.630V/-40C`, `tt/3.630V/125C` and `sf/3.630V/27C`.
-**Every other extracted leg, 42 of 45, has no fleet result at this tolerance,
+**This window measured 3 of the 45 extracted legs; across all windows 7 have
+run at this tolerance and 38 have no fleet result,
 and the four always-failing corners did not run in this window, so the fourth
 window's reading of them stands.** Roadmap item 7 stays `unmet`; the manifest
 and the signoff report are not changed.
@@ -37,7 +37,8 @@ What the units show, all from the discharged-node start:
 - **Three extracted corners that fail under `uic` release and hold at
   `reltol=1e-4`.** `tt/3.630V/-40C` and `tt/3.630V/125C`, `reasserted` in the
   control, and `sf/3.630V/27C`, `no_release` in the control, are each
-  `sustained_release`: RESETn rises once and is not taken back to 30 ms, and
+  `sustained_release` (at `sf/3.630V/27C` the worker CPU changed as well as
+  the tolerance, so the cause of that change of class is open): RESETn rises once and is not taken back to 30 ms, and
   ends at 3.18 V to 3.32 V on a 3.63 V rail where the control ends it at
   -2.0 mV, +1.5 mV and -0.8 mV. PTAT at 30 ms moves from ground (+24 mV,
   +1.1 mV, -0.5 mV) to +1.22 V, +2.02 V and +1.13 V. All three are on the
@@ -128,10 +129,11 @@ one unit per job. On the fleet: runner klt `0.10.0`
 (`runner_compatibility: match` on every job), ngspice 47, PDK stamp
 `open_pdks f6eeac7...`, AMI `ami-001472b34c8e75632`.
 
-The fleet's inventory stood at 176 vCPU of headroom when this window opened
-(19:52 UTC), the first window to open with any, and admitted the 2.970 V
-rail's first shard 63 s after its submit. It did not hold: the headroom was
-positive in 17 of the inventory's 72 reads and negative in 37, the provisioner counted 4 to 14
+The fleet admitted the 2.970 V
+rail's first shard 63 s after its submit. The first archived inventory read,
+at 19:54:53 UTC, shows -32 vCPU of headroom and the highest of all 72 reads is
++32; the headroom was
+positive in 17 of the 72 reads and negative in 37, the provisioner counted 4 to 14
 reservations at a time, and the oldest reservation it saw dates from
 2026-12-25 02:06 UTC. Every one of the nine refusals has the shape the
 earlier windows recorded. The `ramp-3p300` rail's, at 20:05:07 UTC
@@ -153,9 +155,10 @@ requests of finished jobs, which 2AMLogic/2am#10251 describes and which has
 been closed since 2026-12-26 05:38 UTC; seven name no other launch, one 32
 vCPU under one other launch and one 256 vCPU under eight. The vCPU left for a
 launch was -256 to 0, never positive, and each refusal came after six launch
-attempts across its 600 s budget. **Most of the in-flight vCPU was this run's
-own**: with three rails waiting at once, 96 of the 160 vCPU in flight were
-their three launches, each holding 32 vCPU against the others. The 2.970 V
+attempts across its 600 s budget. The envelopes give the
+in-flight vCPU and hold counts only in aggregate, with no owner for a
+reservation, so how much of the in-flight figure was this run's own waiting
+launches is not measured. The 2.970 V
 rail's second shard was admitted at 20:04:13 while the two rails beside it
 were still waiting; they were refused a minute later and exited. The
 one-corner chains were admitted at 20:15:29,
@@ -183,8 +186,8 @@ Three chains of one-corner requests started at 20:06:40 to 20:06:48, ordered
 so that the corners the fifth window reached for came first. `klt pex`
 submits a request's schematic leg before its extracted leg, so every
 extracted unit waited for a schematic unit to be admitted first; at 20:17 two
-of the three chains had been refused with the third's 160 vCPU in flight
-counting all three, and the chains were stopped and restarted as two at
+of the three chains had been refused, on refusals counting up to 160 vCPU in
+flight, and, suspecting the chains were holding capacity against each other, the chains were stopped and restarted as two at
 20:29:30 with the twelve remaining requests, the two refused ones resuming
 first. No new attempt was started after 20:55, the last in-flight attempt
 ended at 20:56:28, and the two runners whose submits had completed collected
@@ -195,12 +198,16 @@ written or released on the fleet by this run.
 
 ## Result: three extracted legs recover, five schematic legs unchanged
 
-`uic` start, `reltol=1e-4` beside the control's default. Release is
+`uic` start, `reltol=1e-4` beside the control's default. The two `tt`
+extracted units ran on the CPU model of their control units (Xeon 8488C); the
+`sf/3.630V/27C` extracted unit ran on a Xeon 8375C (`klt-sim-74e1bf51c1bc`,
+`c6i.4xlarge`) against the control's Xeon 8488C (`klt-sim-bd904a329614`,
+`c7i.4xlarge`). Release is
 `t_release_v_ih`; PTAT and CTAT are at 30 ms; the control row is the same
 corner's leg in the `uic` grid at the default tolerance.
 
 **The extracted leg.** Three units ran, all one-corner legs, all on the
-3.630 V rail; the other 42 are `not_run`.
+3.630 V rail; the other 42 are `not_run` in this window.
 
 | Corner | Fleet job | Job wall, s | `uic` class | `reltol=1e-4` class | `uic` release, ms | `reltol=1e-4` release, ms | `uic` RESETn at 30 ms | `reltol=1e-4` RESETn at 30 ms | `uic` PTAT, V | `reltol=1e-4` PTAT, V | `uic` CTAT, V | `reltol=1e-4` CTAT, V |
 |---|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -258,10 +265,12 @@ A `not_run` leg is not a result and is classified nothing.
 
 ## What this establishes
 
-1. **Three more extracted corners that fail from the discharged start depend
-   on the solver's accuracy.** `tt/3.630V/-40C`, `tt/3.630V/125C` and
-   `sf/3.630V/27C` do not release and hold at the default tolerance and do at
-   `reltol=1e-4`, with PTAT at 30 ms inside ground and the rail. With the
+1. **Three more extracted corners that fail from the discharged start were
+   observed to release and hold at `reltol=1e-4`**, with PTAT at 30 ms inside
+   ground and the rail: `tt/3.630V/-40C`, `tt/3.630V/125C` and
+   `sf/3.630V/27C`. For the two `tt` corners the worker CPU model is the
+   control's. For `sf/3.630V/27C` both the CPU and the tolerance changed, so
+   the cause of its `no_release` to `sustained_release` is open. With the
    third and fourth windows, **7 of the 45 extracted corners have a fleet
    result at this tolerance: 5 release and hold and 2 do not release**, and
    all five recoveries are on the 3.630 V rail.
@@ -275,15 +284,14 @@ A `not_run` leg is not a result and is classified nothing.
    answered only where the leg recovers.** At the 5 recovered extracted
    corners it does; at the 2 that do not release the fourth window read it
    below ground at one; at the other 38 it is not measured.
-5. **The fleet admits this grid one unit at a time, and less when this run's
-   own launches wait side by side.** 8 of 90 units between 19:55 and 20:56 UTC, with 176
-   vCPU of headroom at the open and every refusal counting the same durable
-   holds as the five windows before it.
+5. **The fleet did not admit this grid whole.** It admitted 8 of 90 units
+   between 19:55 and 20:56 UTC and refused 9 submit attempts, every refusal
+   counting the same durable holds as the five windows before it.
 
 ## What stays open
 
-- **The other 38 `uic`-failing or unreached extracted legs**, which is to say
-  42 of 45: the ten one-corner requests that never launched (`ff/-40C`,
+- **The 38 extracted legs with no fleet result at this tolerance**: the ten
+  `uic`-failing corners whose one-corner requests never launched (`ff/-40C`,
   `ff/27C`, `ss/-40C` and `tt/125C` at 2.970 V; `ff/-40C`, `ff/27C`,
   `sf/-40C` and `ss/125C` at 3.300 V; `ff/-40C` and `ss/-40C` at 3.630 V) and
   the 28 extracted corners whose control class is `sustained_release`, whose

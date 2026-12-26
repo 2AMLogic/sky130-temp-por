@@ -183,8 +183,8 @@ def complete_one_corner(cp) -> str | None:
     """The first one-corner request of this record, in ``compare_reltol.SUPPLEMENTARY`` order, that is placed as a
     complete ``klt pex`` report with its submit manifest; None when the record holds none."""
     for name in cp.SUPPLEMENTARY:
-        grid = cp.RECORD / cp.grid_name(name)
-        if (grid / "klt-pex.report.json").exists() and (grid / "pex-submit.json").exists():
+        report = cp.RECORD / cp.supp_report_name(name)
+        if report.exists() and (report.parent / "pex-submit.json").exists():
             return name
     return None
 
@@ -217,7 +217,11 @@ def selftest() -> int:
         (record / "fleet").mkdir()
         shutil.copy2(cp.RECORD / "fleet" / "submits.tsv", record / "fleet" / "submits.tsv")
         before = measured_legs(cp, record)
-        if request is None:
+        if request is None and any(cp.RECORD.glob("grid-*/pex-submit.json")):
+            # the record holds a one-corner manifest, so a missing fixture is a lookup or placement defect
+            print("selftest: the record holds a one-corner submit manifest but no fixture was selected")
+            failures += 1
+        elif request is None:
             print("selftest: no complete one-corner report in this record; its restore cases are skipped")
         else:
             failures += selftest_one_corner(tmp, record, src, request, cp, before)
@@ -229,7 +233,7 @@ def selftest() -> int:
 def selftest_one_corner(tmp: Path, record: Path, src: Path, request: str, cp, before: dict) -> int:
     """The restore and refusal cases on the record's complete one-corner report ``request``."""
     failures = 0
-    grid = record / cp.grid_name(request)
+    grid = (record / cp.supp_report_name(request)).parent
     report = (grid / "klt-pex.report.json").read_text()
     manifest = (grid / "pex-submit.json").read_text()
     (src / f"{request}.attach.json").write_text(report)

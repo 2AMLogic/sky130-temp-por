@@ -257,9 +257,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   fleet result at this tolerance.
   A sixth window on 2026-12-26
   (`layout/temp_por_top/pex/records/20261226-195408-8c162f5e/`) submitted the
-  rails first and, once this run's own three launches were refusing each
-  other, the one-corner requests in chains cut from three to two. The fleet
-  opened with 176 vCPU of headroom and admitted 8 of 90 units between 19:55
+  rails first and, after two of them were refused, the one-corner requests in
+  chains cut from three to two. The fleet
+  admitted 8 of 90 units between 19:55
   and 20:56 UTC, its headroom positive in 17 of the inventory's 72 reads.
   **Three extracted corners that fail from the discharged start release and
   hold at `reltol=1e-4`**: `tt/3.630V/-40C` and `tt/3.630V/125C`,
@@ -267,7 +267,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   `tt/3.630V/125C` the control releases at 14.11 ms and takes RESETn back
   4 us later; at the tighter tolerance RESETn releases at 3.096 ms and
   holds. All three end with RESETn 3.18 V to 3.32 V and PTAT +1.13 V to
-  +2.02 V at 30 ms, where the control reads both at ground. With the third
+  +2.02 V at 30 ms, where the control reads both at ground. The
+  `sf/3.630V/27C` run also changed worker CPU (Xeon 8488C to 8375C), so the
+  cause of its change of class is open. With the third
   and fourth windows, **7 of the 45 extracted corners have a fleet result
   at this tolerance: 5 release and hold and 2 do not, and all five
   recoveries are on the 3.630 V rail.** The five schematic units are fleet
@@ -317,15 +319,15 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   holds and launches in flight; it committed thirteen one-corner requests for
   the `uic`-failing corners that had no result at this tolerance, and one of
   them launched a schematic unit. A sixth window (19:54 to 20:56 UTC,
-  `layout/temp_por_top/pex/records/20261226-195408-8c162f5e/`) opened with
-  176 vCPU of headroom and admitted 8 of 90 units; three one-corner requests
+  `layout/temp_por_top/pex/records/20261226-195408-8c162f5e/`) admitted 8 of 90 units; three one-corner requests
   ran whole, and their extracted legs (`tt/3.630V/-40C`, `tt/3.630V/125C`,
-  `sf/3.630V/27C`) release and hold at `reltol=1e-4`. Of the 17 extracted
+  `sf/3.630V/27C`) release and hold at `reltol=1e-4` (the last on a different
+  worker CPU from its control, so its cause is open). Of the 17 extracted
   corners whose `uic` class is not `sustained_release`, 5 now release and
   hold at this tolerance and 2 do not; 10 are unmeasured. Its 9 refusals
   all counted the same 64 vCPU under two durable requests of finished jobs
-  (2AMLogic/2am#10251, closed) and 128 to 160 vCPU in flight, most of it
-  this run's own concurrent launches: admissions came when they were few.
+  (2AMLogic/2am#10251, closed) and 128 to 160 vCPU in flight, an aggregate that does not say which
+  launches were this run's.
   Nothing in this repository is waiting on a decision.
 - **#605, DR-003 rows declared to `klt`**: closed 2026-12-23 (PR #613, 45 of 45
   corners). #615 (the sensor) landed as DR-011 and #616 (the assembled block) as
@@ -356,9 +358,10 @@ fail unseeded and 10 others fail under the fixed seed; 17 fail from a
 discharged-node start, and 4 fail under all three starts. No layout
 work or tool release is outstanding for it. The prepared `reltol=1e-4` grid
 waits on the batch fleet admitting it, not on a decision (the cited ledger
-issues are closed; the latest three windows admitted 7, 7 and 4 of its 90
-units, and all three ran after those issues had closed): 16 distinct units
-of it have run, and two of the four
+issues are closed; the latest four windows admitted 7, 7, 4 and 8 of its 90
+units, and all four ran after those issues had closed): 19 distinct units
+of it have run (12 schematic, 7 extracted, so 38 extracted legs have no
+fleet result), and two of the four
 corners that fail under every
 start tried, `sf/3.630V/-40C` and `sf/3.630V/125C`, release and hold at the
 tighter tolerance while the other two, `sf/2.970V/-40C` and
