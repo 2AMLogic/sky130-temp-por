@@ -539,10 +539,15 @@ class Run(unittest.TestCase):
                                                        "environment": {"remote": {"job_id": "j", **environment}}}))
             return {"exit": 0, "status": "submitted", "job_id": "j"}
 
+        return self.record_one(accepted)
+
+    def record_one(self, submit, then=lambda build: None):
+        """Submit one POR_RAW pilot with `submit`, call `then(build)`, record the class and return the record."""
         with tempfile.TemporaryDirectory() as td:
             build, out = Path(td) / "build", Path(td) / "out"
             (out / "records").mkdir(parents=True)
-            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=accepted)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=submit)
+            then(build)
             with mock.patch.object(ru, "HERE", out), mock.patch.object(ru.rg, "deck_drift", return_value={}), \
                     mock.patch.object(ru.sim_common, "refuse_unrecordable"), \
                     mock.patch.object(ru.evidence_store, "stage_dir_for", lambda slug, rid: out / "stage" / rid), \
@@ -779,6 +784,80 @@ class Run(unittest.TestCase):
                 with mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
                     with self.assertRaisesRegex(SystemExit, "names job b"):
                         self.run_cli(build, cmd="collect")
+
+    def test_a_replacement_that_never_started_keeps_the_reclaimed_job_unknown(self):
+        jobs = iter(("first", "second"))
+
+        def accepted(d, deck, req, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            ru.sim_common._archive_attempt(d)
+            before_launch()
+            job = next(jobs)
+            (d / "netlist.spice").write_text(deck)
+            (d / "request.json").write_text(json.dumps(req))
+            (d / "job.json").write_text(json.dumps({"job_id": job}))
+            c = req["corners"]
+            at = {"process": c["process"][0], "temperature_c": c["temperature_c"][0], "supply_v": {"vset": c["supply_v"]["vset"][0]}}
+            code, state = ("batch_job_interrupted", {"state": "interrupted"}) if job == "first" else ("budget_exceeded", {})
+            (d / "report.json").write_text(json.dumps({"corners": [Run.placeholder(at, code)],
+                                                       "environment": {"remote": {"job_id": job, **state}}}))
+            return {"exit": 0, "status": "submitted", "job_id": job}
+
+        def retry(build):
+            name = json.loads((build / "paced" / "run.json").read_text())["units"][0]["name"]
+            self.run_cli(build, "--stage", "pilot", "--retry", name, submit=accepted)
+
+        rec = self.record_one(accepted, retry)
+        [row] = [r for r in rec["comparison"] if r["role"] == "pilot"]
+        self.assertEqual(row["status"], "still unresolved")
+        [unit] = rec["units"]
+        self.assertEqual([e["job_id"] for e in unit["earlier_jobs"]], ["first"])
+        for text in (row["reason"], unit["outcome"], rec["gate"]["por_raw"]["outcome"]):
+            self.assertIn("earlier fleet job first was reclaimed", text)
+            self.assertIn("whether its corner ran is unknown", text)
+            self.assertIn("replacement job second", text)
+
+    def test_a_foreign_corner_stages_no_derived_evidence(self):
+        staged, analyze = [], ru.rs.analyze_unit
+
+        def spy(u, req, man, run_dir, corners_dir, archived, write, **kw):
+            res = analyze(u, req, man, run_dir, corners_dir, archived, write, **kw)
+            staged.append((write, [pt["id"] for pt in res["points"]] == [u["id"]]))
+            return res
+
+        with mock.patch.object(ru.rs, "analyze_unit", spy):
+            self.record_pilot(lambda at: self.placeholder({**at, "process": "tt", "temperature_c": 27}, "budget_exceeded"))
+            self.assertNotIn(True, [write for write, _ in staged])
+            staged.clear()
+            self.record_pilot(lambda at: self.placeholder(at, "budget_exceeded"))
+            self.assertIn((True, True), staged)
+
+    def test_a_failed_launch_marker_write_leaves_the_unit_retryable(self):
+        run, write, calls = ru.sim_common.subprocess.run, ru.write_meta, []
+
+        def fake_klt(cmd, *a, stderr=None, **kw):
+            if cmd[0] != "klt":
+                return run(cmd, *a, stderr=stderr, **kw) if stderr is not None else run(cmd, *a, **kw)
+            calls.append(cmd)
+            return ru.sim_common.subprocess.CompletedProcess(cmd, 1, json.dumps({"error": {"code": "batch_no_capacity"}}))
+
+        def full(path, meta):
+            if path.name == ru.LAUNCH_MARK:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            write(path, meta)
+
+        real = ru.sim_common.submit_prepared
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(ru.sim_common.subprocess, "run", fake_klt):
+            build = Path(td)
+            with mock.patch.object(ru, "write_meta", full):
+                self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=real)
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            u = meta["units"][0]
+            self.assertEqual(calls, [])
+            self.assertIsNone(ru.unsettled(meta, build / "paced", u))
+            self.run_cli(build, cmd="collect")
+            self.run_cli(build, "--stage", "pilot", "--retry", u["name"], submit=real)
+            self.assertEqual(len(calls), 1)
 
     def test_a_reclaim_survives_an_unsuccessful_replacement(self):
         u = {"name": "u", "dir": "u"}

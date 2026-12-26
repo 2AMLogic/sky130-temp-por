@@ -122,12 +122,21 @@ def archives(classes) -> dict:
     return {c: rg.archived_netlists(rs.PAIRS[c]["successor"], c) for c in classes}
 
 
-def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived: dict, write: bool) -> dict:
+def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived: dict, write: bool,
+          earlier: list[dict] | None = None) -> dict:
+    """Grade the report in `u`'s directory.  `earlier` (`earlier_jobs`) are the jobs accepted before the one it answers: a
+    replacement that never started its corner says nothing about theirs."""
     tag, corner = u["tag"], corner_of(man, u["id"])
     one = {**archived, "requests": {tag: narrowed(archived["requests"][tag], corner)}}
     req = next(r for r in rg.plan_requests(man, u["class"]) if r["tag"] == tag)
-    res = rs.analyze_unit(u, req, man, run_dir, corners_dir, one, write, declared=[corner], subdir=u["id"])
+
+    def analyze(out: Path | None, write: bool) -> dict:
+        return rs.analyze_unit(u, req, man, run_dir, out, one, write, declared=[corner], subdir=u["id"])
+
+    res = analyze(None, False)  # nothing is derived from a report before it is known to answer this corner
     got = [pt["id"] for pt in res["points"]]
+    if got == [u["id"]] and write:
+        res = analyze(corners_dir, True)
     res["no_result"] = None
     if got != [u["id"]]:
         # the report does not answer the one requested corner exactly once (another unit's report, a duplicate): grade nothing
@@ -145,10 +154,27 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
         elif found := no_result(d):
             res["no_result"] = found[0], sim_common.scrub(found[1], run_dir, rs.REPO_ROOT)
         if res["no_result"]:
+            if earlier and res["no_result"][0] == "not run":
+                res["no_result"] = "still unresolved", (f"{said_of(earlier)}; replacement job {res['info'].get('job_id')}: "
+                                                        f"{res['no_result'][1]}")
             res["points"][0]["reason"] = res["info"]["outcome"] = res["no_result"][1]
+    if earlier:
+        res["info"]["earlier_jobs"] = earlier
     for pt in res["points"]:
         pt["job_id"] = res["info"].get("job_id")
     return res
+
+
+def said_of(earlier: list[dict]) -> str:
+    return "; ".join(f"earlier fleet job {e['job_id']} {e['evidence']}, so whether its corner ran is unknown" for e in earlier)
+
+
+def earlier_jobs(meta: dict, run_dir: Path, u: dict) -> list[dict]:
+    """`{job_id, evidence}` of every job accepted for `u` before the one its directory now holds (`launch_state` is `job`)."""
+    current = launch_state(meta, run_dir, u)[1]
+    return [{"job_id": j, "evidence": "was reclaimed (batch_job_interrupted) with no corner result"
+             if reclaim_saved(run_dir / u["dir"], j) else "has no saved result"}
+            for j in sorted(accepted_jobs(meta, run_dir, u) - {current})]
 
 
 def netlist_check(u: dict, run_dir: Path, archived: dict) -> list[list[str]]:
@@ -186,7 +212,7 @@ def gate(meta: dict, man: dict, run_dir: Path, arch: dict) -> dict:
         if launch_state(meta, run_dir, u)[0] != "job":  # whatever report lies beside it answers no launch of this unit
             out[g] = {"proceed": False, "pilot": f"{tag} {cid}", "outcome": unlaunched_reason(meta, run_dir, u)}
             continue
-        res = grade(u, man, run_dir, None, arch[u["class"]], False)
+        res = grade(u, man, run_dir, None, arch[u["class"]], False, earlier_jobs(meta, run_dir, u))
         ok, why = landed_physical(res)
         if res["no_result"]:
             why = res["no_result"][1]
@@ -811,7 +837,7 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             if why:
                 graded[(u["tag"], u["id"])] = grade_refused(u, man, run_dir, corners_dir, arch[cls], snap_dir)
                 continue
-            res = grade(u, man, run_dir, corners_dir, arch[cls], write)
+            res = grade(u, man, run_dir, corners_dir, arch[cls], write, earlier_jobs(meta, run_dir, u))
             if res["no_result"]:
                 unanswered[(u["tag"], u["id"])] = res["no_result"]
             elif (res["points"][0].get("check") or {}).get("error_class") == "corner_attribution":
@@ -854,6 +880,9 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             key = (p["tag"], p["id"])
             status, reason = unlaunched.get(key) or unanswered.get(key) or status_of(p, row, res, control_ok, gates)
             entry = row["runs"][VARIANT]
+            earlier = res["info"].get("earlier_jobs") if res else None
+            if earlier and said_of(earlier) not in reason:
+                reason += "; " + said_of(earlier)
             if res and res.get("replacement"):
                 reason += "; " + res["replacement"]
             rows.append({**row, "group": p["group"], "role": p["role"], "earlier_disposition": p["earlier_disposition"], "status": status,
