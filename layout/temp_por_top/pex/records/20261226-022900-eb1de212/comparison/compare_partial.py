@@ -208,19 +208,15 @@ def collector_pin() -> str:
     return json.loads((REPO / "layout" / "pdk.json").read_text())["klt_commit_pin"]
 
 
-def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testbench: Path, request: Path, base: dict, launch: Path) -> dict[int, str]:
-    """The fail-closed checks on one leg's ``klt sim`` report; returns shard index -> job id. ``launch`` is the
-    leg's shard map (a sharded rail leg) or its launch receipt (an unsharded one-corner leg)."""
-    label = sim_report_name(name, side)
+def check_leg_inputs(label: str, side: str, tb_lines: list[str], testbench: Path, request: Path, base: dict) -> None:
+    """One leg's testbench and request are the committed ones but for the DUT path: the transient arguments, corners
+    and measurements a unit ran are in its request."""
     lines = testbench.read_text().splitlines()
     check(len(lines) == len(tb_lines), f"{label}: testbench has {len(lines)} lines, the committed testbench {len(tb_lines)}")
     differing = [(a, b) for a, b in zip(tb_lines, lines, strict=False) if a != b]
     check([a for a, _ in differing] == [".include ../../../../../../design/netlist/temp_por_top.spice"], f"{label}: testbench differs from the committed testbench beyond the DUT include")
     check(all(b.startswith(".include \"") and b.endswith(".spice\"") for _, b in differing), f"{label}: the rewritten DUT include is {differing}")
     check(lines.count(cr.RUN_OPTIONS) == 1, f"{label}: testbench does not carry exactly one {cr.RUN_OPTIONS!r} line")
-    check((doc.get("environment") or {}).get("netlist_sha256") == cr.sha256_file(testbench), f"{label}: the fleet's netlist_sha256 is not the committed testbench's")
-    check(((doc.get("provenance") or {}).get("input") or {}).get("content_hash") == f"sha256:{cr.sha256_file(testbench)}", f"{label}: the worker's input content hash is not the committed testbench's")
-    check_collector_pin(doc, collector_pin(), label)
     leg_request = json.loads(request.read_text())
     drop = {"netlist", "netlist_source"}
     check({k: v for k, v in leg_request.items() if k not in drop} == {k: v for k, v in base.items() if k not in drop}, f"{label}: request differs from its committed request beyond the DUT netlist path")
@@ -229,6 +225,16 @@ def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testb
         check("netlist_source" in leg_request, f"{label}: extracted request names no netlist_source")
     else:
         check("netlist_source" not in leg_request, f"{label}: schematic request names a netlist_source")
+
+
+def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testbench: Path, request: Path, base: dict, launch: Path) -> dict[int, str]:
+    """The fail-closed checks on one leg's ``klt sim`` report; returns shard index -> job id. ``launch`` is the
+    leg's shard map (a sharded rail leg) or its launch receipt (an unsharded one-corner leg)."""
+    label = sim_report_name(name, side)
+    check_leg_inputs(label, side, tb_lines, testbench, request, base)
+    check((doc.get("environment") or {}).get("netlist_sha256") == cr.sha256_file(testbench), f"{label}: the fleet's netlist_sha256 is not the committed testbench's")
+    check(((doc.get("provenance") or {}).get("input") or {}).get("content_hash") == f"sha256:{cr.sha256_file(testbench)}", f"{label}: the worker's input content hash is not the committed testbench's")
+    check_collector_pin(doc, collector_pin(), label)
     jobs = sim_fleet(doc)
     check(jobs, f"{label}: records no fleet job")
     launch_doc = json.loads(launch.read_text())
@@ -266,8 +272,11 @@ def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
         corner = cr.SUPPLEMENTARY[name]
         tb = cr.only_testbench(doc, name)
         manifest = paths["supp"][name].with_name("pex-submit.json")
-        if paths["supp"][name].parent.parent == RECORD:  # the control stand-in has no manifest
+        if PEX / "records" / CONTROL_RECORD not in paths["supp"][name].parents:  # the control stand-in has neither
             check_manifest_jobs(json.loads(manifest.read_text()), tb, supp_report_name(name))
+            for side in SIDES:
+                stem = paths["supp"][name].parent / f"00-request-{name}.{side}"
+                check_leg_inputs(f"{supp_report_name(name)}: {side}", side, docs["tb"].decode().splitlines(), Path(f"{stem}-dut-testbench.spice"), Path(f"{stem}-request.json"), docs["requests"][grid_name(name)])
         delta = cr.index_rows(doc["delta"], MEASUREMENTS)
         jobs = {side: cr.fleet_jobs(tb, side, name) for side in SIDES}
         legs = classifier.pex_legs(doc, supp_report_name(name))
@@ -467,12 +476,13 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
     }
 
 
-def default_paths() -> dict:
+def default_paths(reports: Path = RECORD) -> dict:
+    """``reports`` holds the collected files (``grid-*``); the committed inputs are always this record's."""
     control = PEX / "records" / CONTROL_RECORD
     rel = RECORD.relative_to(REPO)
     present = [n for n in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{n}.json").exists()]
-    supp = [n for n in present if (RECORD / f"grid-{grid_name(n)}" / "klt-pex.report.json").exists()]
-    sim = [(name, side) for name in [*RAILS, *(grid_name(n) for n in present)] for side in SIDES if (RECORD / sim_report_name(name, side)).exists()]
+    supp = [n for n in present if (reports / f"grid-{grid_name(n)}" / "klt-pex.report.json").exists()]
+    sim = [(name, side) for name in [*RAILS, *(grid_name(n) for n in present)] for side in SIDES if (reports / sim_report_name(name, side)).exists()]
     return {
         "tb": RECORD / "pextb-grid" / "tb-ramp.spice",
         "tb_control": control / "pextb-grid" / "tb-ramp.spice",
@@ -483,11 +493,11 @@ def default_paths() -> dict:
         "control_table": control / "comparison" / "release-stability.tsv",
         "control": {rail: control / f"grid-{rail}" / "klt-pex.report.json" for rail in RAILS},
         "control_supp": control / cr.CONTROL_SUPP_REPORT,
-        "supp": {n: RECORD / f"grid-{grid_name(n)}" / "klt-pex.report.json" for n in supp},
-        "sim": {(name, side): RECORD / sim_report_name(name, side) for name, side in sim},
-        "sim_requests": {(name, side): RECORD / f"grid-{name}" / f"{side}-request.json" for name, side in sim},
-        "sim_testbenches": {(name, side): RECORD / f"grid-{name}" / f"{side}-dut-testbench.spice" for name, side in sim},
-        "sim_launch": {(name, side): next(p for p in (RECORD / f"grid-{name}" / f"{side}.batch-shards.json", RECORD / f"grid-{name}" / f"{side}.batch-receipt.json") if p.exists()) for name, side in sim},
+        "supp": {n: reports / f"grid-{grid_name(n)}" / "klt-pex.report.json" for n in supp},
+        "sim": {(name, side): reports / sim_report_name(name, side) for name, side in sim},
+        "sim_requests": {(name, side): reports / f"grid-{name}" / f"{side}-request.json" for name, side in sim},
+        "sim_testbenches": {(name, side): reports / f"grid-{name}" / f"{side}-dut-testbench.spice" for name, side in sim},
+        "sim_launch": {(name, side): next(p for p in (reports / f"grid-{name}" / f"{side}.batch-shards.json", reports / f"grid-{name}" / f"{side}.batch-receipt.json") if p.exists()) for name, side in sim},
         "extraction": PEX / "records" / cr.EXTRACTION_RECORD / "grid" / "temp_por_top.pex.spice",
         "layout": REPO / "layout" / "temp_por_top" / "temp_por_top.gds",
         "schematic_dut": SCHEMATIC_DUT,

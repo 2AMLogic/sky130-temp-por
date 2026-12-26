@@ -12,14 +12,20 @@ and its leg reports are not placed: compare_partial.py refuses a leg held by two
 retires the leg reports an earlier one placed for the same request, and a leg-by-leg collection is refused where
 a complete one is already placed. Each leg of a complete collection must report the job its manifest names.
 
+Nothing is replaced until the collection has been validated: it is placed on a copy of the record's reports first,
+compare_partial.py must derive its files from that copy, and every leg the record already holds must still be there,
+with the same job, class, cards and values where it had a value. A retry that read less is refused.
+
 A launched leg (a launched shard, a launch receipt, or a complete manifest) must come with a usable report.
 Otherwise every such leg is listed with its job ids, the exit code is 1 and nothing is placed: a failed collection
 must not read as a unit that never ran.
 """
+import importlib.util
 import json
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 SIDES = ("schematic", "extracted")
@@ -74,6 +80,66 @@ def pex_inputs(request: str) -> list:
     return [f"00-request-{request}.{side}-{kind}" for side in SIDES for kind in ("request.json", "dut-testbench.spice")]
 
 
+def load_harness():
+    path = Path(__file__).resolve().parents[1] / "comparison" / "compare_partial.py"
+    spec = importlib.util.spec_from_file_location("compare_partial", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def measured_legs(cp, reports: Path) -> dict:
+    """(corner, leg) -> what the reports under `reports` hold of it."""
+    paths = cp.default_paths(reports)
+    if not paths["supp"] and not paths["sim"]:
+        return {}
+    found, _ = cp.collect(paths, *cp.load_docs(paths))
+    return found
+
+
+def lost_evidence(old: dict, new: dict) -> list:
+    """The legs of `old` that `new` drops, or holds differently although `old` had a value of them."""
+    problems = []
+    for key, was in sorted(old.items()):
+        jobs = ", ".join(str(j.get("job_id")) for j in was["jobs"] if j)
+        now = new.get(key)
+        if now is None:
+            problems.append(f"{' '.join(key)}: already placed, the retry would drop it; job(s) {jobs}")
+            continue
+        if all(v is None for v in was["values"].values()) and was["class"].get("v_resetn_end_v") is None:
+            continue  # a failed collection may be superseded
+        kept = lambda leg: (
+            {k: v for k, v in leg["class"].items() if k not in ("report", "testbench")},  # where it was read from
+            leg["values"],
+            leg["cards"],
+            [j.get("job_id") for j in leg["jobs"] if j],
+        )
+        timed = [j.get("elapsed_seconds") for j in was["jobs"] if j and j.get("elapsed_seconds") is not None]
+        if kept(was) != kept(now) or (timed and timed != [j.get("elapsed_seconds") for j in now["jobs"] if j]):
+            problems.append(f"{' '.join(key)}: already measured, the retry reads it differently; job(s) {jobs}")
+    return problems
+
+
+def validate(plan: list, src: Path, record: Path) -> list:
+    """Why the planned files must not be placed; they are tried on a copy of the record's reports."""
+    cp = load_harness()
+    with tempfile.TemporaryDirectory() as tmp:
+        staged = Path(tmp)
+        for path in record.glob("grid-*"):
+            (shutil.copytree if path.is_dir() else shutil.copy2)(path, staged / path.name)
+        try:
+            old = measured_legs(cp, staged)
+            place(plan, src, staged)
+            paths = cp.default_paths(staged)
+            if not paths["supp"] and not paths["sim"]:
+                return []
+            docs, expect = cp.load_docs(paths)
+            cp.build(paths, docs, expect)
+            return lost_evidence(old, measured_legs(cp, staged))
+        except cp.FAILURES as e:
+            return [f"the harness refuses the record with this collection: {type(e).__name__}: {e}"]
+
+
 def main(src: Path, record: Path) -> int:
     names = sorted({m.group(0) for m in (REQUEST_NAME.match(p.name) for p in src.iterdir()) if m})
     plan, problems = [], []
@@ -102,10 +168,18 @@ def main(src: Path, record: Path) -> int:
         if placed and sides:
             problems.append(f"{request}: a complete klt pex report is already placed; this collection holds only {', '.join(sides)}")
         plan.append((request, sides))
+    problems = problems or validate(plan, src, record)
     if problems:
         print("\n".join(problems), file=sys.stderr)
         print("nothing placed", file=sys.stderr)
         return 1
+    place(plan, src, record)
+    for request, sides in plan:
+        print(f"{request}: {'pex' if sides is None else ', '.join(sides) or 'no unit launched'}")
+    return 0
+
+
+def place(plan: list, src: Path, record: Path) -> None:
     for request, sides in plan:
         name = request.replace("ramp-", "")
         grid = record / f"grid-{name}"
@@ -119,7 +193,6 @@ def main(src: Path, record: Path) -> int:
                 (record / f"grid-{name}-{side}.klt-sim.report.json").unlink(missing_ok=True)
                 for suffix in LEG_SUFFIXES:
                     (grid / f"{side}{suffix}").unlink(missing_ok=True)
-            print(f"{request}: pex")
             continue
         for side in sides:
             grid.mkdir(exist_ok=True)
@@ -128,8 +201,6 @@ def main(src: Path, record: Path) -> int:
                 path = src / f"{request}.{side}{suffix}"
                 if path.exists():
                     shutil.copy2(path, grid / f"{side}{suffix}")
-        print(f"{request}: {', '.join(sides) or 'no unit launched'}")
-    return 0
 
 
 if __name__ == "__main__":

@@ -65,7 +65,7 @@ not establish numerical convergence.
 | [`grid-3p630-schematic.klt-sim.report.json`](grid-3p630-schematic.klt-sim.report.json), [`grid-3p300-schematic.klt-sim.report.json`](grid-3p300-schematic.klt-sim.report.json) | the two rails' schematic legs with `klt sim --attach <shard map> --collect-partial` (4 and 1 units read, the other 11 and 14 `lost_shard`). The rails have no `klt pex` report: neither rail's `--submit-only` finished, so their manifests read `complete: false` |
 | [`grid-3p630/`](grid-3p630/), [`grid-3p300/`](grid-3p300/) | per leg: the request and the testbench klt generated (`<side>-request.json`, `<side>-dut-testbench.spice`) and the leg's shard map (`<side>.batch-shards.json`) |
 | [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole: checks the inputs, the reports and the pre-flight as [`compare_reltol.py`](comparison/compare_reltol.py) does, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
-| [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the first attempt's harness for the whole grid, unchanged. It has not been run: the three rails have no `klt pex` report. `--selftest` passes; `--exercise-on-control` shows the derive path runs |
+| [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the first attempt's harness for the whole grid, changed only in how it finds the one-corner reports (`grid-<rail>-<corner>/`, where the installer places them; a committed request with no report is a planned run). It has not been run: the three rails have no `klt pex` report. `--selftest` passes; `--exercise-on-control` shows the derive path runs |
 | [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt that ended on its own with its result (its launch column is cumulative per request, so rows do not add; attempt 5 of `ramp-3p630-sfn40c` was corrected from 1 to 2 from the two job ids in its submit manifest, the scratch directory being gone), and `submit-error-*.json`, the first refusal of each request in full and the `sf/3.630V/-40C` request's last; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute from 02:53 to 04:40 UTC; [`admission-ledger.tsv`](fleet/admission-ledger.tsv), the ledger at 04:40 UTC; the submit, chain, stop and collect scripts, and the two that build the table and place the collected legs. The submit, chain and collect scripts are as run except that they now take the scratch directory as a parameter; `stop-rail.py` is replaced (see below), and the collect, placing and table scripts have since had their failure handling and counting fixed |
 
 ## Inputs: one line changed
@@ -142,10 +142,11 @@ counted 8 other launches holding 256 vCPU against 112 vCPU running.
 | `ramp-3p300-fsn40c`, `ramp-2p970-sfn40c` | none | not reached: queued behind `ramp-3p630-sf125c` |
 
 **How the window was run, and what was undone.** The three rails were
-first submitted side by side at 02:49 to 02:54. By 03:07 one unit had been
-admitted and each refusal counted the other two clients' deciding launches
-against the first (the second attempt's record saw the same), so the 3.300 V
-and 2.970 V clients were stopped and the 3.630 V rail was left alone. At
+first submitted side by side at 02:49 to 02:54. By 02:53:16 two units had
+been admitted, both of the 3.630 V rail, and each refusal counted the other
+two clients' deciding launches against the first (the second attempt's record
+saw the same), so the 3.300 V and 2.970 V clients were stopped and the 3.630 V
+rail was left alone; the one 3.300 V unit launched at 03:07:22. At
 03:19 the rail client was stopped too and the four one-corner requests were
 started instead, one client at a time, so that the few admissions the fleet
 would give would fall on the corners that fail under every start tried; the
@@ -247,7 +248,7 @@ classified nothing.
   own schematic leg moved by up to 0.55 % between its starts. The recovered
   extracted release moves by +0.39 % and sits 2.59 % after its schematic
   leg's.
-- **PTAT at 30 ms is not a settled value at either tolerance.** The control
+- **PTAT's 30 ms end value is sensitive to the tolerance.** The control
   reads it from -3.3475 V to +15.028 V at 30 ms on the extracted leg,
   outside ground and the rail at 12 of 45 corners, and from -2.097 V to
   +4.705 V on the schematic leg, outside at 3. At the tighter tolerance the
@@ -411,7 +412,10 @@ collected one by one, and what did not run reads `lost_shard`
 ([`fleet/collect-legs.sh`](fleet/collect-legs.sh) does both, then
 [`fleet/install-collected.py`](fleet/install-collected.py) places the files
 as the harness reads them). A launched leg left without a usable report makes
-the first exit 1 and the second place nothing and name the job. A complete
+the first exit 1 and the second place nothing and name the job. The second
+also replaces nothing until the harness accepts the collection on a copy of
+the record's reports, and refuses a retry that drops a leg already there or
+reads a measured one differently. A complete
 collection retires the leg reports placed earlier for its request, and its
 manifest's job ids must match the ones each side of the report ran as;
 [`fleet/test_collect.py`](fleet/test_collect.py) replays both scripts on the
@@ -442,7 +446,8 @@ python3 -I fleet/build_submits.py <scratch> .                  # fleet/submits.t
 
 `compare_reltol.py` derives the whole grid's three files once the three
 rails' `klt pex` reports are collected into `grid-<rail>/klt-pex.report.json`
-and the one-corner reports into `grid-ramp-<rail>-<corner>/`.
+and whichever one-corner reports were collected are in
+`grid-<rail>-<corner>/`, as `fleet/install-collected.py` places them.
 
 Fleet jobs of this record that produced none of the committed reports, all
 uploaded, refused and never launched, nine in all. Four are earlier uploads of

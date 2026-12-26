@@ -4,6 +4,9 @@ fleet client (no fleet access, no SPICE; everything is written under a temporary
 
 usage: python3 -I fleet/test_collect.py
 """
+import copy
+import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -74,6 +77,72 @@ def inventory(root: Path) -> dict:
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.glob("grid-*/**/*") if p.is_file()} | {p.name: p.read_bytes() for p in root.glob("grid-*.json")}
 
 
+def one_leg(src: Path, partial: Path) -> str:
+    """A leg-by-leg collection of the one-corner schematic leg, as a `klt sim` report built from that side of the
+    archived `klt pex` report; returns its job id."""
+    pex = json.loads((src / f"{ONE}.attach.json").read_text())
+    side = pex["testbenches"][0]["sides"]["schematic"]
+    bench = src / ONE / f"00-request-{ONE}.schematic-dut-testbench.spice"
+    digest = hashlib.sha256(bench.read_bytes()).hexdigest()
+    report = json.loads((RECORD / "grid-3p630-schematic.klt-sim.report.json").read_text())
+    remote = side["environment"]["remote"]
+    report["environment"] = {**report["environment"], "netlist_sha256": digest, "remote": remote}
+    report["provenance"]["input"]["content_hash"] = f"sha256:{digest}"
+    # a `klt pex` report keeps the cards on its delta rows
+    report["corners"] = [
+        {**corner, "measurements": [{"name": r["measurement"], "value": r["schematic_value"], "status": r["schematic_status"]} for r in pex["delta"] if r["corner_id"] == corner["corner_id"]]}
+        for corner in side["corners"]
+    ]
+    (partial / f"{ONE}-schematic.klt-sim.report.json").write_text(json.dumps(report))
+    (partial / f"{ONE}.schematic.batch-receipt.json").write_text(json.dumps({"job_id": remote["job_id"]}))
+    shutil.copy(bench, partial / f"{ONE}.schematic-dut-testbench.spice")
+    shutil.copy(src / ONE / f"00-request-{ONE}.schematic-request.json", partial / f"{ONE}.schematic-request.json")
+    return remote["job_id"]
+
+
+def rail_retries(tmp: Path) -> list:
+    """A retry over an already placed rail leg that reads less, or with another collector, replaces nothing."""
+    failures = []
+    name = "ramp-3p630-schematic.klt-sim.report.json"
+    _, _, out = replay(tmp / "full", "")
+    src = tmp / "full" / "collected"
+    good = json.loads((src / name).read_text())
+    before = inventory(out)
+    lost = json.loads((src / name).read_text())
+    victim = next(c for c in lost["corners"] if c["corner_id"] == "tt/3.630V/27C")
+    gone = next(c for c in lost["corners"] if any(d.get("code") == "lost_shard" for d in c.get("diagnostics") or []))
+    victim.update({k: v for k, v in gone.items() if k != "corner_id"})
+    unpinned = copy.deepcopy(good)
+    unpinned["provenance"]["klt_git_commit"] = "0" * 40
+    for label, report, want in (("lost shard", lost, "already measured"), ("unpinned collector", unpinned, "collecting client")):
+        (src / name).write_text(json.dumps(report))
+        refused = install(src, out)
+        if not refused.returncode or want not in refused.stderr or inventory(out) != before:
+            failures.append(f"rail retry, {label}: not refused: {refused.stderr}")
+    _, _, out = replay(tmp / "pex", "")
+    src = tmp / "pex" / "collected"
+    attach = json.loads((src / f"{ONE}.attach.json").read_text())
+    attach["provenance"]["klt_git_commit"] = "0" * 40
+    (src / f"{ONE}.attach.json").write_text(json.dumps(attach))
+    before = inventory(out)
+    refused = install(src, out)
+    if not refused.returncode or "collecting client" not in refused.stderr or inventory(out) != before:
+        failures.append(f"pex retry, unpinned collector: not refused: {refused.stderr}")
+    # the generated inputs of a complete collection are checked too
+    _, _, _ = replay(tmp / "uic", "")
+    src = tmp / "uic" / "collected"
+    request = src / ONE / f"00-request-{ONE}.extracted-request.json"
+    doc = json.loads(request.read_text())
+    doc["analysis"]["args"] = doc["analysis"]["args"].removesuffix(" uic")
+    request.write_text(json.dumps(doc))
+    empty = tmp / "uic-record"
+    empty.mkdir()
+    refused = install(src, empty)
+    if not refused.returncode or "request differs" not in refused.stderr or inventory(empty):
+        failures.append(f"generated request without uic: not refused: {refused.stderr}")
+    return failures
+
+
 def retries(tmp: Path) -> list:
     """Retries into one destination: a schematic leg alone, then the complete collection, then the leg alone again;
     and a manifest whose job ids are swapped against the report."""
@@ -83,10 +152,7 @@ def retries(tmp: Path) -> list:
     partial, out = tmp / "partial", tmp / "record"
     partial.mkdir()
     out.mkdir()
-    job = json.loads((src / f"{ONE}.pex-submit.json").read_text())["legs"][0]["attach"]
-    leg = {"corners": [{}], "environment": {"remote": {"job_id": job}}}
-    (partial / f"{ONE}-schematic.klt-sim.report.json").write_text(json.dumps(leg))
-    (partial / f"{ONE}.schematic.batch-receipt.json").write_text(json.dumps({"job_id": job}))
+    job = one_leg(src, partial)
     stale = out / "grid-3p630-sfn40c-schematic.klt-sim.report.json"
     first = install(partial, out)
     if first.returncode or not stale.exists():
@@ -107,6 +173,24 @@ def retries(tmp: Path) -> list:
     if not refused.returncode or "the manifest says" not in refused.stderr or inventory(swapped):
         failures.append(f"swapped manifest ids: not refused: {refused.stderr}")
     return failures
+
+
+def rerun_discovery(tmp: Path) -> list:
+    """The whole-grid harness on what the documented re-run leaves: three rail reports and the one one-corner
+    report the installer placed. The other three committed requests are planned runs, not missing reports."""
+    spec = importlib.util.spec_from_file_location("compare_reltol", RECORD / "comparison" / "compare_reltol.py")
+    cr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cr)
+    _, installed, out = replay(tmp / "full", "")
+    for rail in cr.RAILS:  # the control's reports, only so that discovery has something to load
+        (out / f"grid-{rail}").mkdir(exist_ok=True)
+        shutil.copy(cr.PEX / "records" / cr.CONTROL_RECORD / cr.report_name(rail), out / cr.report_name(rail))
+    paths = cr.default_paths(out)
+    missing = [str(p) for p in [*paths["run"].values(), *paths["supp"].values()] if not p.exists()]
+    if installed.returncode or missing or list(paths["supp"]) != [ONE]:
+        return [f"re-run discovery: supplementary {list(paths['supp'])}, missing {missing}: {installed.stderr}"]
+    cr.load_docs(paths)
+    return []
 
 
 def table_counts(tmp: Path) -> list:
@@ -156,6 +240,10 @@ def main() -> int:
                 failures.append(f"missing {request} request: files were placed")
     with tempfile.TemporaryDirectory() as tmp:
         failures += retries(Path(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        failures += rail_retries(Path(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        failures += rerun_discovery(Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
         got = table_counts(Path(tmp))
         if got != ["1", "2", "2 attempts, 2 distinct units launched"]:

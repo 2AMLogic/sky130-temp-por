@@ -521,8 +521,13 @@ def load_fleet_index(grid: str) -> list[dict]:
     return json.loads(path.read_text()) if path.exists() else []
 
 
+def grid_dir(request: str) -> str:
+    """A one-corner request's grid directory, as fleet/install-collected.py places it: without ``ramp-``."""
+    return "grid-" + request.removeprefix("ramp-")
+
+
 def supp_report_name(name: str) -> str:
-    return f"grid-{name}/klt-pex.report.json"
+    return f"{grid_dir(name)}/klt-pex.report.json"
 
 
 def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
@@ -533,8 +538,8 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
         check(members, f"no corner on the {RAILS[rail]} rail")
     supp = docs["supp_requests"]
     for name, corner in SUPPLEMENTARY.items():
-        check((name in supp) == (name in docs["supp"]), f"grid-{name}: its request and its report must be committed together")
-        check((name in supp) == (name in expect["supp_request_paths"]), f"grid-{name}: its request file and its request path disagree")
+        check(name not in docs["supp"] or name in supp, f"{grid_dir(name)}: a report without its committed request")
+        check((name in supp) == (name in expect["supp_request_paths"]), f"{grid_dir(name)}: its request file and its request path disagree")
         check(corner in corners, f"{corner} is not a corner of the control")
 
     check_inputs(docs["tb"], docs["tb_control"], docs["requests"], docs["control_requests"], supp)
@@ -559,9 +564,9 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
     # (report name, document, request file, repo-relative request path, the report's corners, its grid directory)
     reports = [(report_name(rail), docs["run"][rail], expect["request_paths"][rail], expect["request_rels"][rail], by_rail[rail], f"grid-{rail}") for rail in RAILS]
     reports += [
-        (supp_report_name(name), docs["supp"][name], expect["supp_request_paths"][name], expect["supp_request_rels"][name], [SUPPLEMENTARY[name]], f"grid-{name}")
+        (supp_report_name(name), docs["supp"][name], expect["supp_request_paths"][name], expect["supp_request_rels"][name], [SUPPLEMENTARY[name]], grid_dir(name))
         for name in SUPPLEMENTARY
-        if name in supp
+        if name in docs["supp"]
     ]
     docs_by_name = {name: doc for name, doc, *_ in reports}
     jobs: dict[str, dict] = {}
@@ -595,7 +600,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
     repeat: dict[tuple[str, str], float | None] = {}
     rail_leg_class: dict[tuple[str, str], str] = {}
     for name in SUPPLEMENTARY:
-        if name not in supp:
+        if name not in docs["supp"]:
             continue
         corner = SUPPLEMENTARY[name]
         check(set(legs_by_report[supp_report_name(name)]) == {(corner, leg) for leg in SIDES}, f"{supp_report_name(name)} does not classify both legs of {corner}")
@@ -765,7 +770,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
                 "repeat_max_relative": {leg: repeat.get((SUPPLEMENTARY[name], leg)) for leg in SIDES},
             }
             for name in SUPPLEMENTARY
-            if name in supp
+            if name in docs["supp"]
         },
         "release_vs_schematic_pct": {
             "reltol_sustained": {"corners": len(pct), "min": pct_min, "max": pct_max},
@@ -826,7 +831,13 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
     }
 
 
-def default_paths() -> dict:
+def collected_supp(record: Path, planned: list[str]) -> dict[str, Path]:
+    """The one-corner reports that exist. A committed request is a planned run, not a collected result."""
+    return {name: record / supp_report_name(name) for name in planned if (record / supp_report_name(name)).exists()}
+
+
+def default_paths(reports: Path = RECORD) -> dict:
+    """``reports`` holds the collected grid reports; the committed inputs are always this record's."""
     control = PEX / "records" / CONTROL_RECORD
     rel = RECORD.relative_to(REPO)
     present = [name for name in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{name}.json").exists()]
@@ -839,8 +850,8 @@ def default_paths() -> dict:
         "control_table": control / "comparison" / "release-stability.tsv",
         "control": {rail: control / f"grid-{rail}" / "klt-pex.report.json" for rail in RAILS},
         "control_supp": control / CONTROL_SUPP_REPORT,
-        "run": {rail: RECORD / f"grid-{rail}" / "klt-pex.report.json" for rail in RAILS},
-        "supp": {name: RECORD / f"grid-{name}" / "klt-pex.report.json" for name in present},
+        "run": {rail: reports / f"grid-{rail}" / "klt-pex.report.json" for rail in RAILS},
+        "supp": collected_supp(reports, present),
         "decks": {side: RECORD / "preflight" / f"{side}.corner.cir" for side in SIDES},
         "testbenches": {side: RECORD / "preflight" / f"{side}.dut-testbench.spice" for side in SIDES},
         "logs": {side: RECORD / "preflight" / f"{side}.ngspice.log.txt" for side in SIDES},
@@ -1092,8 +1103,7 @@ def exercise_on_control() -> int:
     paths = default_paths()
     control = PEX / "records" / CONTROL_RECORD
     paths["run"] = {rail: control / report_name(rail) for rail in RAILS}
-    paths["supp"] = {}
-    paths["supp_requests"] = {}
+    paths["supp"] = {}  # their requests stay: planned one-corner runs with no report must not stop the harness
     try:
         docs, expect = load_docs(paths)
         expect["tb_sha256"] = sha256_bytes(docs["tb_control"])
