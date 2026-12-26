@@ -364,6 +364,18 @@ def missing_inputs(d: Path) -> list[str]:
     return gone
 
 
+def damaged_inputs(d: Path, u: dict) -> list[str]:
+    """The prepared files of `u` that are gone or no longer what was handed to klt: the netlist against the launch digest
+    run.json holds, the request (which has no digest) against being a readable JSON object.  No attach restores either."""
+    nl, rq = d / "netlist.spice", d / "request.json"
+    out = []
+    if (have := sim_common.file_sha256(nl)) != u["deck_sha256"]:
+        out.append(f"{nl} (" + ("missing" if have is None else f"hashes {have[:12]}, launched as {u['deck_sha256'][:12]}") + ")")
+    if not rq.is_file() or not isinstance(sim_common._json_document(rq.read_text()), dict):
+        out.append(f"{rq} (missing or unreadable)")
+    return out
+
+
 def unsettled(meta: dict, run_dir: Path, u: dict) -> str | None:
     """Why `u` cannot be graded or published yet (a job not collected, a launch of unknown outcome, another job's report,
     a run directory and run.json that describe different launches, or one restored without the job's files), or None."""
@@ -381,6 +393,8 @@ def unsettled(meta: dict, run_dir: Path, u: dict) -> str | None:
         return why
     if gone := missing_inputs(d):
         return f"job {what} was collected and these files are missing or unreadable (restore them, or `collect` attaches again): " + ", ".join(gone)
+    if bad := damaged_inputs(d, u):
+        return f"the prepared files of job {what} are not the launched ones (restore them): " + ", ".join(bad)
     return None
 
 
@@ -667,6 +681,10 @@ def cmd_collect(args) -> int:
               for u, r in zip(units, results) if "skipped" not in r and (why := unsettled(meta, run_dir, u))]
     if failed:
         failed = ["attach did not settle every unit:", *failed]
+    # a skipped unit attached nothing, but a damaged prepared file is still the caller's to restore
+    if bad := [f"{u['name']}: {why}" for u, r in zip(units, results) if "skipped" in r and not rs.pending(run_dir, u)
+               and launch_state(meta, run_dir, u)[0] == "job" and (why := unsettled(meta, run_dir, u))]:
+        failed += ["collected units that cannot be graded:", *bad]
     if ambiguous:
         failed += ["launch of unknown outcome, not attached:", *(f"{n}: {why}" for n, why in ambiguous.items())]
     if failed:
@@ -698,6 +716,34 @@ def later_attempts(meta: dict, u: dict) -> int:
     hist = attempts(meta, u["name"])
     took = [i for i, r in enumerate(hist) if r and r.get("job_id")]
     return len(hist) - 1 - (took[-1] if took else 0)
+
+
+def attempt_said(r: dict | None) -> str:
+    """What saved submit result `r` (None: the invocation saved none) says about its attempt."""
+    if r is None:
+        return f"{sim_common.SUBMIT_UNRESOLVED}: no answer was saved for this submit; whether a worker ran is not established"
+    if r.get("job_id"):
+        return f"fleet job {r['job_id']} was accepted and reclaimed with no corner result"
+    if r.get("status") == "CLIENT-TIMEOUT":
+        return f"{sim_common.CLIENT_TIMEOUT}: klt did not return; whether a worker ran is not established"
+    errors = "; ".join(str(e.get("message") or e.get("code")) for e in r.get("error_envelopes") or [])
+    return errors or r.get("error") or f"klt exit {r.get('exit')}, report status {r.get('status')}, no error envelope"
+
+
+def earlier_failures(meta: dict, name: str, job: str | None, run_dir: Path) -> list[str]:
+    """A unit's `failed_earlier_attempts`: one line per submit in run.json other than the one that stands (the submit that
+    was given `job`, else the latest).  Read from the submit ledger, not the `attemptN/` directories: `collect` archives
+    there too, and an attach is not a submit."""
+    tried = attempts(meta, name)
+    took = [i for i, r in enumerate(tried) if job and r and r.get("job_id") == job]
+    stands = took[-1] if took else len(tried) - 1
+    return [sim_common.scrub(attempt_said(r), run_dir, rs.REPO_ROOT)[:400] for i, r in enumerate(tried) if i != stands]
+
+
+def set_history(info: dict, lines: list[str]) -> None:
+    info.pop("failed_earlier_attempts", None)
+    if lines:
+        info["failed_earlier_attempts"] = lines
 
 
 def unlaunched_reason(meta: dict, run_dir: Path, u: dict) -> str | None:
@@ -803,7 +849,7 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             raise SystemExit(f"unit {u['name']}: {why}")
         d = run_dir / u["dir"]
         if unlaunched_reason(meta, run_dir, u) and reached_client(meta, u):
-            if gone := [str(f) for f in (d / "netlist.spice", d / "request.json") if not f.is_file()]:
+            if gone := damaged_inputs(d, u):
                 raise SystemExit(f"unit {u['name']}: restore the prepared files of its refused launch: " + ", ".join(gone))
     if args.supersedes and not args.cls:
         raise SystemExit("--supersedes names one record: give --class too")
@@ -845,7 +891,8 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             if rs.sha256(rs.variant_deck(arch[cls]["netlists"][u["tag"]], VARIANT)) != u["deck_sha256"]:
                 raise SystemExit(f"unit {u['name']}: the archived deck no longer hashes to the launched deck")
             if why:
-                graded[(u["tag"], u["id"])] = grade_refused(u, man, run_dir, corners_dir, arch[cls], snap_dir)
+                res = graded[(u["tag"], u["id"])] = grade_refused(u, man, run_dir, corners_dir, arch[cls], snap_dir)
+                set_history(res["info"], earlier_failures(meta, u["name"], None, run_dir))
                 continue
             res = grade(u, man, run_dir, corners_dir, arch[cls], write, earlier_jobs(meta, run_dir, u))
             if res["no_result"]:
@@ -856,6 +903,7 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             res["info"]["netlist_lines_differing"] = netlist_check(u, run_dir, arch[cls])
             submitted = json.loads((run_dir / u["dir"] / "request.json").read_text())
             res["info"]["differences_from_the_45_corner_request"] = rg.changed_keys(submitted, arch[cls]["requests"][u["tag"]])
+            set_history(res["info"], earlier_failures(meta, u["name"], res["info"].get("job_id"), run_dir))
             graded[(u["tag"], u["id"])] = res
             if later_attempts(meta, u) > 0 and sim_common.report_interrupted(run_dir / u["dir"] / "report.json"):
                 res["replacement"] = (f"{later_attempts(meta, u)} replacement attempt(s) started no job; last: "
@@ -955,6 +1003,10 @@ def _restate_locked(args) -> int:
         if kept and jobs.get(name) not in (None, kept):
             print(f"warning: control {name} keeps job {kept}, to which its measurement is attributed; the run history names {jobs[name]}")
         c["job_id"] = kept or jobs.get(name)
+    run_dir = BUILD / str(old["run_meta"].get("run_id"))
+    for u in rec.get("units", []):
+        if history(old["run_meta"], u["name"]):  # without a ledger entry there is nothing better than what the record says
+            set_history(u, earlier_failures(old["run_meta"], u["name"], u.get("job_id"), run_dir))
     old_snap = f"{HERE.relative_to(rs.REPO_ROOT).as_posix()}/netlist-snapshots/{args.supersedes}"
     names = cr.git("ls-tree", "-r", "--name-only", head, "--", old_snap).splitlines()
     blobs = {Path(n).relative_to(old_snap): cr.committed_blob(n, head) for n in names}
@@ -985,8 +1037,8 @@ def render_md(rec: dict) -> str:
           "- **Grading**: the unchanged `sim/glitch-top/glitch_checker.py`. No immunity claim is added."]
     if rec.get("carried_forward_from"):
         L.append(f"- **Carried forward**: the measurements, traces, artifact manifest and grading provenance are those of "
-                 f"`{rec['carried_forward_from']}`, unchanged and not re-graded. Only the control job ids and any wording "
-                 "of the notes differ.")
+                 f"`{rec['carried_forward_from']}`, unchanged and not re-graded. Only the control job ids, the units' "
+                 "earlier-attempt histories and any wording of the notes differ.")
     L += ["", "## Result", "", "| status | points |", "|---|---:|"]
     L += [f"| {k} | {n} |" for k, n in rec["totals"].items()]
     L += ["", "## Pilot gate", "", "| group | pilot | outcome | rest of group eligible |", "|---|---|---|---|"]

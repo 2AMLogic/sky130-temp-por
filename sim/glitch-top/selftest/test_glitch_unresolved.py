@@ -167,7 +167,7 @@ class Restored(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td) / "u"
             d.mkdir()
-            u = {"name": "u", "dir": "u"}
+            u = {"name": "u", "dir": "u", "deck_sha256": ru.rs.sha256("{}")}
             for name in ("netlist.spice", "request.json"):
                 (d / name).write_text("{}")
             (d / "job.json").write_text(json.dumps({"job_id": "j"}))
@@ -193,6 +193,29 @@ class Restored(unittest.TestCase):
                 (d / "report.json").write_text(json.dumps({"corners": [{"status": status, "artifacts": art}]}))
                 gone = ru.missing_inputs(d)
                 self.assertEqual(len(gone), n, (text, status, gone))
+
+    def test_a_damaged_prepared_file_is_named_and_restoring_it_recovers(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            d.mkdir()
+            u = {"name": "u", "dir": "u", "deck_sha256": ru.rs.sha256("* deck\n")}
+            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+            (d / "report.json").write_text(json.dumps({"corners": [{"status": "error", "artifacts": {}}],
+                                                       "environment": {"remote": {"job_id": "j"}}}))
+            meta = {"units": [u], "submits": [{"units": ["u"], "results": [{"unit": "u", "job_id": "j"}]}]}
+            for damaged, text in (("netlist.spice", "* de"), ("request.json", '{"corn')):
+                (d / "netlist.spice").write_text("* deck\n")
+                (d / "request.json").write_text("{}")
+                self.assertIsNone(ru.unsettled(meta, Path(td), u))
+                (d / damaged).write_text(text)
+                self.assertIn(damaged, ru.unsettled(meta, Path(td), u))
+
+    def test_earlier_attempts_come_from_the_submits_not_the_attaches(self):
+        refused = {"unit": "u", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity", "message": "full"}]}
+        taken = {"unit": "u", "job_id": "j"}
+        for results, lines in (((taken,), []), ((refused, taken), ["full"])):
+            meta = {"submits": [{"units": ["u"], "results": [r]} for r in results]}
+            self.assertEqual(ru.earlier_failures(meta, "u", "j", Path("/nowhere")), lines)
 
     def test_a_successful_corner_must_name_its_waveform(self):
         with tempfile.TemporaryDirectory() as td:
@@ -568,6 +591,27 @@ class Run(unittest.TestCase):
                 self.run_cli(build, "--class", "por_raw_inject", cmd="record")
             [path] = (out / "records").glob("*.json")
             return json.loads(path.read_text())
+
+    def test_an_attach_archive_is_not_recorded_as_a_failed_attempt(self):
+        def accepted(d, deck, req, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            before_launch()
+            (d / "netlist.spice").write_text(deck)
+            (d / "request.json").write_text(json.dumps(req))
+            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+            c = req["corners"]
+            at = {"process": c["process"][0], "temperature_c": c["temperature_c"][0], "supply_v": {"vset": c["supply_v"]["vset"][0]}}
+            (d / "report.json").write_text(json.dumps({"corners": [self.placeholder(at, "budget_exceeded")],
+                                                       "environment": {"remote": {"job_id": "j"}}}))
+            return {"exit": 0, "status": "submitted", "job_id": "j"}
+
+        def attached(build):  # what `attach_submitted` leaves behind: the submit's receipt status, archived
+            [job] = build.glob("paced/*/*/job.json")
+            (job.parent / "attempt1").mkdir()
+            (job.parent / "attempt1" / "submission.json").write_text(json.dumps({"outcome": "returned", "exit": 0}))
+
+        [unit] = self.record_one(accepted, attached)["units"]
+        self.assertNotIn("failed_earlier_attempts", unit)
 
     @staticmethod
     def placeholder(at, code):
