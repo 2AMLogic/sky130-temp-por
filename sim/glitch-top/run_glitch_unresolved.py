@@ -25,6 +25,7 @@ import contextlib
 import copy
 import fcntl
 import json
+import math
 import os
 import shutil
 import sys
@@ -47,6 +48,7 @@ VARIANT = "reltol2e-4-klu"
 ISSUE = 811
 SOURCES = {c: f"20261220-085751-8c67d6ec-{c}-solver-disposition" for c in rg.CLASSES}
 N_POINTS = 53
+JOB_LIMIT_S = 3600  # the plan's stop rule: a pilot opens its group only if it returned within this
 # klt error codes that mean the fleet took nothing (the set `run_release_delay_diagnosis.REFUSAL_CODES` reads the same way)
 REFUSED_BEFORE_LAUNCH = frozenset({"batch_no_capacity", "batch_concurrency_cap", "batch_launch_credentials"})
 
@@ -143,7 +145,14 @@ def landed_physical(res: dict) -> tuple[bool, str]:
     why = pt["outcome"]
     if pt["outcome"] == "ERROR":
         why += f" ({(pt.get('check') or {}).get('error_class')})"
-    return pt["outcome"] in rs.RESOLVED, why
+    if pt["outcome"] not in rs.RESOLVED:
+        return False, why
+    t = pt.get("runtime_s")
+    if not isinstance(t, (int, float)) or isinstance(t, bool) or not math.isfinite(t) or t < 0:
+        return False, f"{why}, but no runtime shows it returned within the {JOB_LIMIT_S} s job limit (runtime_s: {t!r})"
+    if t > JOB_LIMIT_S:
+        return False, f"{why}, but its runtime {t} s is over the {JOB_LIMIT_S} s job limit"
+    return True, why
 
 
 def gate(meta: dict, man: dict, run_dir: Path, arch: dict) -> dict:
@@ -332,6 +341,37 @@ def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
     return None
 
 
+def ledger_conflict(meta: dict, run_dir: Path, u: dict) -> str | None:
+    """Why the files in `u`'s directory show a launch that run.json does not hold (an older copy was restored), or None.
+
+    Checked before every submission: the selection reads run.json, so a launch it lacks would be submitted again."""
+    d = run_dir / u["dir"]
+    tried = [r for r in history(meta, u["name"]) if not never_invoked(r)]
+    listed = any(e["name"] == u["name"] for e in meta["units"])
+    dirs = [d, *sorted(d.glob("attempt*"))]
+    receipts = {a: r["job_id"] for a in dirs if (r := sim_common.launch_receipt(a)) and r["job_id"]}
+    if not tried:  # never handed to klt as far as run.json knows, so klt can have left nothing here
+        held = [f for a in dirs for f in (a / "job.json", a / "report.json", a / "klt.stderr")
+                if f.is_file() and (f.name != "klt.stderr" or f.stat().st_size)]
+        if not listed and d.is_dir():
+            held = [f for f in d.rglob("*") if f.is_file()]
+        if not held:
+            return None
+        jobs = f" (receipt of job {', '.join(sorted(set(receipts.values())))})" if receipts else ""
+        return f"run.json records no launch of it, but {', '.join(str(f.relative_to(run_dir)) for f in sorted(held))} exists{jobs}"
+    saved = {r["job_id"] for r in tried if r and r.get("job_id")}
+    unanswered = sum(r is None or r.get("status") == "CLIENT-TIMEOUT" for r in tried)
+    if len(unsaved := sorted(set(receipts.values()) - saved)) > unanswered:
+        return f"the receipt of job {', '.join(unsaved)} is in its directory, but run.json saved no launch that can have made it"
+    last = tried[-1]
+    f = d / sim_common.SUBMISSION_NAME
+    doc = sim_common._json_document(f.read_text()) if f.is_file() else None
+    if last and ("job_id" in last or "error_envelopes" in last) and last.get("status") != "CLIENT-TIMEOUT" \
+            and isinstance(doc, dict) and doc.get("outcome") in ("submitting", "client_timeout"):
+        return f"{f.relative_to(run_dir)} shows an unanswered launch later than the last one run.json saved"
+    return None
+
+
 def cmd_plan(args) -> int:
     for p in points(cr.git("rev-parse", "--verify", "HEAD^{commit}")):
         print(f"{p['role']:<8} {p['group']:<8} {p['tag']:<40} {p['id']:<16} {p['earlier_disposition']}")
@@ -413,6 +453,9 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
         have = {u["name"]: u for u in meta["units"]}
         todo = [u for u in map(unit_of, sel) if u["name"] not in have or left_queued(meta, run_dir, have[u["name"]])]
     todo = at_most(todo, args.at_most)
+    if stale := [f"{u['name']}: {why}" for u in todo if (why := ledger_conflict(meta, run_dir, u))]:
+        raise SystemExit(f"run {run_id}: nothing was submitted; {rp} does not match the run directory (restore the current "
+                         "run.json):\n  " + "\n  ".join(stale))
     prepared = []
     for u in todo:
         a = arch[u["class"]]
@@ -473,7 +516,12 @@ def cmd_collect(args) -> int:
                 conflicts.append(f"{u['name']}: restore the receipt of job {', '.join(lost)}, which run.json saved as accepted")
         if conflicts:
             raise SystemExit("nothing was attached:\n  " + "\n  ".join(conflicts))
-    sim_common.fan_out(lambda u: {"unit": u["name"], **collect_unit(run_dir, u)}, meta["units"], args.jobs)
+    results = sim_common.fan_out(lambda u: {"unit": u["name"], **collect_unit(run_dir, u)}, meta["units"], args.jobs)
+    # an attach that left its unit ungradeable is the caller's to see: `skipped` rows attached nothing
+    failed = [f"{u['name']}: {why} (attach exit {r.get('exit')}, report status {r.get('status')})"
+              for u, r in zip(meta["units"], results) if "skipped" not in r and (why := unsettled(meta, run_dir, u))]
+    if failed:
+        raise SystemExit("attach did not settle every unit:\n  " + "\n  ".join(failed))
     return 0
 
 
@@ -481,13 +529,8 @@ def collect_unit(run_dir: Path, u: dict) -> dict:
     """Attach to one unit's job; again when the report beside it is another job's or files it names are gone.  The attach
     archives the earlier report, it does not delete it."""
     d = run_dir / u["dir"]
-    rc = sim_common.launch_receipt(d)
-    job = rc["job_id"] if rc else None
-    if job and foreign_report(d, job):  # even one that reads as reclaimed, which `collect_locked` would skip
-        with rg.request_lock(run_dir, u["name"]) as held:
-            return sim_common.attach_submitted(d, job) if held else {"skipped": "held by another collect or retry"}
-    return rg.collect_locked(run_dir, d, u["name"], bool(job and missing_inputs(d)), noun="unit", reclaimed_note="",
-                             no_receipt="no launch receipt")
+    return rg.collect_locked(run_dir, d, u["name"], lambda: bool(missing_inputs(d)), foreign=foreign_report, noun="unit",
+                             reclaimed_note="", no_receipt="no launch receipt")
 
 
 def last_failure(meta: dict, run_dir: Path, u: dict) -> str:
@@ -578,6 +621,10 @@ def cmd_record(args) -> int:
 def _record_locked(args, man: dict, run_dir: Path) -> int:
     rp = run_dir / "run.json"
     meta = json.loads(rp.read_text())
+    listed = {u["name"] for u in meta["units"]}
+    for u in map(unit_of, points(meta["head"]) if "head" in meta else []):  # one an older run.json lacks would read as never run
+        if u["name"] not in listed and (why := ledger_conflict(meta, run_dir, u)):
+            raise SystemExit(f"unit {u['name']}: {why} (restore the current run.json)")
     for u in meta["units"]:  # before anything is graded or written
         if why := unsettled(meta, run_dir, u):
             raise SystemExit(f"unit {u['name']}: {why}")

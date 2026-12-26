@@ -296,6 +296,89 @@ class Run(unittest.TestCase):
             [path] = (out / "records").glob("*.json")
             self.assertEqual([c["job_id"] for c in json.loads(path.read_text())["controls"]], ["kept", "graded"])
 
+    def test_an_older_ledger_submits_nothing_over_a_later_launch(self):
+        never = mock.Mock(side_effect=AssertionError("submitted"))
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            rp = build / "paced" / "run.json"
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1")
+            older = rp.read_text()
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1")
+            rp.write_text(older)
+            with self.assertRaisesRegex(SystemExit, "receipt of job j"):
+                self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=never)
+            self.assertEqual(rp.read_text(), older)
+            with self.assertRaisesRegex(SystemExit, "restore the current"):
+                self.run_cli(build, cmd="record")
+
+    def test_an_older_ledger_does_not_retry_over_a_later_unanswered_launch(self):
+        def refused(d, *a, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "job.json").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            (d / "klt.stderr").write_text("")
+            return {"exit": 1, "status": "NO-JSON", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity"}]}
+
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=refused)
+            u = json.loads((build / "paced" / "run.json").read_text())["units"][0]
+            d = build / "paced" / u["dir"]
+            (d / "attempt1").mkdir()  # what a later, interrupted retry leaves behind
+            (d / "job.json").rename(d / "attempt1" / "job.json")
+            (d / ru.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "submitting"}))
+            with self.assertRaisesRegex(SystemExit, "unanswered launch"):
+                self.run_cli(build, "--stage", "pilot", "--retry", u["name"], submit=mock.Mock(side_effect=AssertionError("submitted")))
+
+    def collectable(self, build):
+        """A collected unit of run `paced` whose report names a waveform that is gone."""
+        d = build / "paced" / "u"
+        d.mkdir(parents=True)
+        for name in ("netlist.spice", "request.json", "deck", "log"):
+            (d / name).write_text("{}")
+        (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+        report = {"corners": [{"status": "pass", "artifacts": {k: str(d / k) for k in ("waveform", "deck", "log")}}],
+                  "environment": {"remote": {"job_id": "j"}}}
+        (d / "report.json").write_text(json.dumps(report))
+        u = {"name": "u", "dir": "u"}
+        (build / "paced" / "run.json").write_text(json.dumps({"units": [u], "submits": []}))
+        return d, u
+
+    def test_a_collector_decides_under_the_unit_lock(self):
+        with tempfile.TemporaryDirectory() as td:
+            d, u = self.collectable(Path(td))
+            lock = ru.rg.request_lock
+
+            @contextlib.contextmanager
+            def after_another_collector(run_dir, name):
+                (d / "waveform").write_text("x")  # published between this collector's start and its lock
+                with lock(run_dir, name) as held:
+                    yield held
+
+            with mock.patch.object(ru.rg, "request_lock", after_another_collector), \
+                    mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
+                self.assertIn("skipped", ru.collect_unit(Path(td) / "paced", u))
+
+    def test_a_failed_attach_fails_collect(self):
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            d, _ = self.collectable(build)
+
+            def failed(d, job):
+                (d / "report.json").write_text(json.dumps({"error": {"code": "batch_attach_failed"}}))
+                return {"job_id": job, "exit": 1, "status": "?"}
+
+            with mock.patch.object(ru.sim_common, "attach_submitted", failed), self.assertRaisesRegex(SystemExit, "did not settle"):
+                self.run_cli(build, cmd="collect")
+
+    def test_a_pilot_opens_its_group_only_within_the_job_limit(self):
+        def landed(**kw):
+            return ru.landed_physical({"points": [{"outcome": "PASS", **kw}]})
+
+        self.assertEqual(landed(runtime_s=3600), (True, "PASS"))
+        self.assertIn("over the 3600 s", landed(runtime_s=3601)[1])
+        for kw in ({"runtime_s": 3601}, {}, {"runtime_s": None}, {"runtime_s": float("nan")}):
+            self.assertFalse(landed(**kw)[0], kw)
+
     def test_a_failure_before_klt_keeps_the_unit_and_stays_retryable(self):
         def broken(d, *a, **kw):
             raise OSError("disk")
