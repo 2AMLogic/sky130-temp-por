@@ -372,6 +372,95 @@ class Run(unittest.TestCase):
             with mock.patch.object(ru.sim_common, "attach_submitted", failed), self.assertRaisesRegex(SystemExit, "did not settle"):
                 self.run_cli(build, cmd="collect")
 
+    def test_an_unanswered_latest_attempt_does_not_borrow_an_earlier_refusal(self):
+        u = {"name": "u", "dir": "u"}
+        row = {"unit": "u", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity"}]}
+        meta = {"units": [u], "submits": [{"id": "a", "units": ["u"], "results": [row]},
+                                          {"id": "b", "units": ["u"], "entered": ["u"]}]}
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            d.mkdir()
+            (d / "job.json").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            (d / "klt.stderr").write_text("")
+            for mark in (None, "a"):  # an older unit directory restored: from a markerless driver, then a marking one
+                if mark:
+                    (d / ru.LAUNCH_MARK).write_text(json.dumps({"submit": mark}))
+                self.assertIn("may have started", ru.launch_state(meta, Path(td), u)[1])
+                self.assertIsNotNone(ru.retry_refusal(meta, Path(td), u))
+                self.assertIsNotNone(ru.unsettled(meta, Path(td), u))
+            (d / ru.LAUNCH_MARK).write_text(json.dumps({"submit": "b"}))  # the refusal is that attempt's own
+            self.assertIsNone(ru.retry_refusal(meta, Path(td), u))
+
+    def test_a_later_in_flight_submission_over_a_preparation_failure_is_a_conflict(self):
+        u = {"name": "u", "dir": "u"}
+        meta = {"units": [u], "submits": [{"id": "a", "units": ["u"], "results": [{"unit": "u", "klt_invoked": False}]}]}
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            d.mkdir()
+            (d / ru.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "submitting"}))
+            (d / "klt.stderr").write_text("")
+            self.assertIn("unanswered launch", ru.ledger_conflict(meta, Path(td), u))
+
+    def test_collect_does_not_call_a_lost_response_a_refusal(self):
+        def lost(d, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            before_launch()
+            error = {"code": "batch_submit_failed", "message": "lost launch response"}
+            (d / "job.json").write_text(json.dumps({"error": error}))
+            (d / "klt.stderr").write_text("")
+            return {"exit": 1, "status": "NO-JSON", "job_id": None, "error_envelopes": [error]}
+
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=lost)
+            name = json.loads((build / "paced" / "run.json").read_text())["units"][0]["name"]
+            with mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
+                with self.assertRaisesRegex(SystemExit, f"unknown outcome.*\n  {name}: "):
+                    self.run_cli(build, cmd="collect")
+
+    def test_a_corner_that_never_started_is_not_run(self):
+        def unrun(code, **corner):
+            return {"corners": [{"status": "error", "runtime_s": 0, "engine_exit_code": None, "artifacts": {},
+                                 "diagnostics": [{"code": code, "message": "before this corner started"}], **corner}]}
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            for code in ("budget_exceeded", "batch_job_failed"):
+                (d / "report.json").write_text(json.dumps(unrun(code)))
+                self.assertIn(f"never ran: {code}", ru.never_started(d))
+            (d / "report.json").write_text(json.dumps(unrun("unknown", runtime_s=4.0, engine_exit_code=1)))
+            self.assertIsNone(ru.never_started(d))
+
+    def test_record_counts_a_never_started_corner_as_not_run(self):
+        def accepted(d, deck, req, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            before_launch()
+            (d / "netlist.spice").write_text(deck)
+            (d / "request.json").write_text(json.dumps(req))
+            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+            c = req["corners"]
+            corner = {"process": c["process"][0], "temperature_c": c["temperature_c"][0], "supply_v": {"vset": c["supply_v"]["vset"][0]},
+                      "status": "error", "runtime_s": 0, "engine_exit_code": None, "artifacts": {},
+                      "diagnostics": [{"code": "budget_exceeded", "message": "budget expired before this corner started"}]}
+            (d / "report.json").write_text(json.dumps({"corners": [corner], "environment": {"remote": {"job_id": "j"}}}))
+            return {"exit": 0, "status": "submitted", "job_id": "j"}
+
+        with tempfile.TemporaryDirectory() as td:
+            build, out = Path(td) / "build", Path(td) / "out"
+            (out / "records").mkdir(parents=True)
+            self.run_cli(build, "--stage", "pilot", submit=accepted)
+            with mock.patch.object(ru, "HERE", out), mock.patch.object(ru.rg, "deck_drift", return_value={}), \
+                    mock.patch.object(ru.sim_common, "refuse_unrecordable"), \
+                    mock.patch.object(ru.evidence_store, "stage_dir_for", lambda slug, rid: out / "stage" / rid), \
+                    mock.patch.object(ru.evidence_store, "store_or_exit", return_value=(ru.rs.REPO_ROOT / "m", ru.rs.REPO_ROOT / "s")):
+                self.run_cli(build, "--class", "por_raw_inject", cmd="record")
+            [path] = (out / "records").glob("*.json")
+            rec = json.loads(path.read_text())
+            [row] = [r for r in rec["comparison"] if r["role"] == "pilot"]
+            self.assertEqual(row["status"], "not run")
+            self.assertIn("never ran: budget_exceeded", row["reason"])
+            self.assertIn("never ran: budget_exceeded", rec["gate"]["por_raw"]["outcome"])
+
     def test_a_pilot_opens_its_group_only_within_the_job_limit(self):
         def landed(**kw):
             return ru.landed_physical({"points": [{"outcome": "PASS", **kw}]})
