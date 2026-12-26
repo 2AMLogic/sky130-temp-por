@@ -12,6 +12,8 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ### 2026-12-25
 
+- **PR #813**: sim(supply-ramp): declare the endpoint retry and discharged-start matrix (#810)
+- **Issue #810** (closed): Resolve the four cold-start endpoints of temp_por_top that DR-013 leaves open
 - **Issue #766** (closed): [title redacted]
 
 ### 2026-12-24
