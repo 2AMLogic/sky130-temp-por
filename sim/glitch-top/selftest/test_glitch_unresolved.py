@@ -39,6 +39,21 @@ def launched_request(tag, cid, wait):
     return json.dumps(ru.rs.variant_request(ru.narrowed(req, ru.corner_of(MAN, cid)), wait, None))
 
 
+def replaced(path: Path, *bodies: str):
+    """A patch under which reading `path` hands out `bodies` one read at a time (the last one on every later read): a report replaced
+    between two reads.  Every other file reads as it is.  ``patch, reads = replaced(p, a, b)``; under ``patch``, ``reads`` lists each
+    read of `path` in order."""
+    read, reads = Path.read_text, []
+
+    def read_text(self, *a, **kw):
+        if self != path:
+            return read(self, *a, **kw)
+        reads.append(self)
+        return bodies[min(len(reads), len(bodies)) - 1]
+
+    return mock.patch.object(Path, "read_text", read_text), reads
+
+
 class Points(unittest.TestCase):
     def test_the_53_points_and_their_groups(self):
         pts = ru.points(HEAD)
@@ -170,6 +185,60 @@ class Retry(unittest.TestCase):
         self.assertIsNone(self.refusal(code="batch_concurrency_cap"))
         self.assertIn("not saved", self.refusal(stderr="batch_no_capacity", submits=self.saved(None)))
 
+    def test_an_archived_reclaim_is_judged_on_one_read_of_each_attempt(self):
+        """Issue #842: the archived check used to parse an attempt's report three times, for usability, interruption and job id.  A report
+        replaced before the third read credited one document's reclaim to the other's job, and the retry of a launch whose receipt is
+        missing went through.  Here the first two reads give an interrupted report of job b and the third a normal report of job a: the
+        first read decides every question, so the normal report is never reached.  With job a's receipt gone and only job b's reclaim
+        archived, the retry of job a is refused."""
+        u = {"name": "u", "dir": "u"}
+        interrupted = json.dumps({"corners": [{}], "environment": {"remote": {"state": "interrupted", "job_id": "b"}}})
+        normal = json.dumps({"corners": [{}], "environment": {"remote": {"job_id": "a"}}})
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            (d / "attempt1").mkdir(parents=True)
+            (d / "attempt1" / "job.json").write_text(json.dumps({"job_id": "a"}))
+            meta = {"submits": self.saved({"unit": "u", "job_id": "a"}, {"unit": "u", "error": "OSError()", "klt_invoked": False})}
+            rp = d / "attempt1" / "report.json"
+            rp.write_text(interrupted)
+            for job in ("a", "b"):
+                patch, reads = replaced(rp, interrupted, interrupted, normal)
+                with patch:
+                    self.assertIs(ru.reclaim_saved(d, job), job == "b", job)
+                self.assertEqual(reads, [rp])
+            patch, reads = replaced(rp, interrupted, interrupted, normal)
+            with patch:
+                self.assertIn("restore it first", ru.retry_refusal(meta, Path(td), u))
+            self.assertEqual(reads, [rp])
+
+    def test_the_current_job_is_judged_on_the_document_that_passed_the_usability_test(self):
+        """Issue #842: retry and preflight used to test one read of the report for usability, then read it again for the job it answers,
+        its interruption and its corners, so a report replaced under those reads lent one document's job id and another's reclaim.  Here
+        the first two reads give job j's normal report, whose waveform is gone, and every later read a reclaim of job other: the retry
+        used to be allowed and the unit to read as settled.  `pending` (the solver's own reads) is held False so the reads counted are
+        this module's."""
+        u = {"name": "u", "dir": "u", "deck_sha256": ru.rs.sha256("{}")}
+        art = {k: f"/nowhere/{k}" for k in ("waveform", "deck", "log")}
+        normal = json.dumps({"corners": [{"status": "pass", "artifacts": art}], "environment": {"remote": {"job_id": "j"}}})
+        other = json.dumps({"corners": [{}], "environment": {"remote": {"state": "interrupted", "job_id": "other"}}})
+        meta = {"units": [u], "submits": [{"units": ["u"], "results": [{"unit": "u", "job_id": "j"}]}]}
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            d.mkdir()
+            for name in ("netlist.spice", "request.json"):
+                (d / name).write_text("{}")
+            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+            rp = d / "report.json"
+            rp.write_text(normal)
+            with mock.patch.object(ru, "request_is_launched", return_value=True), mock.patch.object(ru.rs, "pending", return_value=False):
+                patch, reads = replaced(rp, normal, normal, other)
+                with patch:
+                    refused, unsettled = ru.retry_refusal(meta, Path(td), u), ru.unsettled(meta, Path(td), u)
+            self.assertIn("returned a result or a timeout", refused)
+            self.assertIn("missing", unsettled)
+            self.assertIn(art["waveform"], unsettled)
+            self.assertEqual(reads, [rp, rp])
+
 
 class Restored(unittest.TestCase):
     def test_a_collected_job_missing_its_files_is_not_graded(self):
@@ -205,7 +274,7 @@ class Restored(unittest.TestCase):
             for text, status, n in ((whole, "pass", 0), (whole[:20], "pass", 1), ("", "fail", 1), (whole[:20], "error", 0)):
                 (d / "waveform").write_text(text)
                 (d / "report.json").write_text(json.dumps({"corners": [{"status": status, "artifacts": art}]}))
-                gone = ru.missing_inputs(d)
+                gone = ru.missing_inputs(d, ru.sim_common.usable_report(d / "report.json"))
                 self.assertEqual(len(gone), n, (text, status, gone))
 
     def test_a_damaged_prepared_file_is_named_and_restoring_it_recovers(self):
@@ -251,7 +320,7 @@ class Restored(unittest.TestCase):
                                    (DECK, "", ["(empty)"])):
                 (d / "deck").write_text(deck)
                 (d / "log").write_text(log)
-                gone = ru.missing_inputs(d)
+                gone = ru.missing_inputs(d, ru.sim_common.usable_report(d / "report.json"))
                 self.assertEqual(len(gone), len(why), (deck, log, gone))
                 self.assertTrue(all(w in g for w, g in zip(why, gone)), gone)
 
@@ -264,7 +333,7 @@ class Restored(unittest.TestCase):
             art = {k: str(d / k) for k in ("deck", "log")}
             for status, n in (("pass", 1), ("error", 0)):
                 (d / "report.json").write_text(json.dumps({"corners": [{"status": status, "artifacts": art}]}))
-                gone = ru.missing_inputs(d)
+                gone = ru.missing_inputs(d, ru.sim_common.usable_report(d / "report.json"))
                 self.assertEqual(len(gone), n, gone)
 
 
@@ -507,7 +576,7 @@ class Run(unittest.TestCase):
 
             def read(report):
                 (d / "report.json").write_text(json.dumps(report))
-                return ru.no_result(d)
+                return ru.no_result(ru.sim_common.usable_report(d / "report.json"))
 
             empty = "batch job j finished 'failed' without a usable report [ngspice.log tail: ]"
             status, why = read(unrun("batch_job_failed", empty))

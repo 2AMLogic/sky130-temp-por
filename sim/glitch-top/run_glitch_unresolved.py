@@ -154,10 +154,11 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
     else:
         # only a report that answers this corner can say whether it ran; the gate, point, unit and comparison all read this one status
         d = run_dir / u["dir"]
-        if res["points"][0]["outcome"] == "NOT_COVERED" and sim_common.report_interrupted(d / "report.json"):
+        rep = sim_common.usable_report(d / "report.json")
+        if res["points"][0]["outcome"] == "NOT_COVERED" and rep is not None and sim_common.report_dict_interrupted(rep):
             res["no_result"] = ("still unresolved", f"fleet job {res['info'].get('job_id')} was reclaimed (batch_job_interrupted) and returned "
                                                     "no corner result, so whether its corner ran is unknown")
-        elif found := no_result(d):
+        elif found := no_result(rep):
             res["no_result"] = found[0], sim_common.scrub(found[1], run_dir, rs.REPO_ROOT)
         if res["no_result"]:
             if earlier and res["no_result"][0] == "not run":
@@ -271,9 +272,10 @@ def never_invoked(r: dict | None) -> bool:
 
 
 def reclaim_saved(d: Path, job: str) -> bool:
-    """Whether an archived attempt of `d` holds the report that says the fleet reclaimed `job`."""
-    return any(sim_common.report_usable(a / "report.json") and sim_common.report_interrupted(a / "report.json")
-               and report_job(a) == job for a in d.glob("attempt*"))
+    """Whether an archived attempt of `d` holds the report that says the fleet reclaimed `job`.  Each attempt's report is read once and
+    judged as that one document: a file replaced under a later read takes no part (issue #842)."""
+    return any(sim_common.report_dict_interrupted(rep) and report_job(rep) == job
+               for rep in (sim_common.usable_report(a / "report.json") for a in d.glob("attempt*")) if rep is not None)
 
 
 def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
@@ -331,29 +333,30 @@ def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
     return "unknown", "nothing shows that its launch was refused, so a job may have started"
 
 
-def report_job(d: Path) -> str | None:
-    """The fleet job `d/report.json` says it answers, or None."""
-    env = json.loads((d / "report.json").read_text()).get("environment") or {}
+def report_job(rep: dict) -> str | None:
+    """The fleet job the usable report `rep` says it answers, or None."""
+    env = rep.get("environment") or {}
     return (env.get("remote") or {}).get("job_id")
 
 
-def foreign_report(d: Path, job: str) -> str | None:
-    """Why the report beside accepted job `job` is not that job's, or None (also when there is no report)."""
-    if not sim_common.report_usable(d / "report.json") or (got := report_job(d)) == job:
+def foreign_report(rep: dict | None, job: str) -> str | None:
+    """Why the report beside accepted job `job` is not that job's, or None (also when there is no usable report).  `rep` is that report
+    as `sim_common.usable_report` read it: the job it answers is taken from the document that passed the usability test (issue #842)."""
+    if rep is None or (got := report_job(rep)) == job:
         return None
     return f"the report beside job {job} answers job {got}; job {job} still awaits collection (`collect` attaches again)"
 
 
-def missing_inputs(d: Path) -> list[str]:
-    """What grading this collected job needs and the run directory lacks: the submitted netlist and request, and the waveform,
-    deck and log of each corner that succeeded or names a waveform (a file that is gone, a path the report does not give, an
-    empty deck or log, a deck cut short of its closing `.end`, or the waveform of a successful corner that cannot be read,
-    such as a truncated one)."""
+def missing_inputs(d: Path, rep: dict | None) -> list[str]:
+    """What grading this collected job needs and the run directory lacks, judging `rep`, the report in `d` as `sim_common.usable_report`
+    read it (None: there is none usable): the submitted netlist and request, and the waveform, deck and log of each corner that succeeded
+    or names a waveform (a file that is gone, a path the report does not give, an empty deck or log, a deck cut short of its closing
+    `.end`, or the waveform of a successful corner that cannot be read, such as a truncated one)."""
     rp = d / "report.json"
-    if not sim_common.report_usable(rp) or sim_common.report_interrupted(rp):
+    if rep is None or sim_common.report_dict_interrupted(rep):
         return []
     gone = [str(f) for f in (d / "netlist.spice", d / "request.json") if not f.is_file()]
-    for c in json.loads(rp.read_text()).get("corners") or []:
+    for c in rep.get("corners") or []:
         art = c.get("artifacts") or {}
         if c.get("status") in (None, "error") and not art.get("waveform"):
             continue
@@ -420,9 +423,10 @@ def unsettled(meta: dict, run_dir: Path, u: dict) -> str | None:
         return what
     if state != "job":
         return None
-    if why := foreign_report(d, what):
+    rep = sim_common.usable_report(d / "report.json")
+    if why := foreign_report(rep, what):
         return why
-    if gone := missing_inputs(d):
+    if gone := missing_inputs(d, rep):
         return f"job {what} was collected and these files are missing or unreadable (restore them, or `collect` attaches again): " + ", ".join(gone)
     if bad := damaged_inputs(d, u):
         return f"the prepared files of job {what} are not the launched ones (restore them): " + ", ".join(bad)
@@ -441,9 +445,10 @@ def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
     if state == "unknown":
         return what
     if state == "job":
-        if why := foreign_report(d, what):
+        rep = sim_common.usable_report(d / "report.json")
+        if why := foreign_report(rep, what):
             return why
-        if not sim_common.report_interrupted(d / "report.json"):
+        if rep is None or not sim_common.report_dict_interrupted(rep):
             return f"job {what} returned a result or a timeout"
     if len(accepted_jobs(meta, run_dir, u)) > 1:  # only a reclaim leads to a second accepted job
         return "its one resubmission after a fleet reclaim is already spent"
@@ -767,9 +772,11 @@ def cmd_collect(args) -> int:
 
 def collect_unit(run_dir: Path, u: dict) -> dict:
     """Attach to one unit's job; again when the report beside it is another job's or files it names are gone.  The attach
-    archives the earlier report, it does not delete it."""
+    archives the earlier report, it does not delete it.  Both callbacks read the report when `collect_locked` calls them, under
+    the unit's lock, and each judges the one document it read (issue #842)."""
     d = run_dir / u["dir"]
-    return rg.collect_locked(run_dir, d, u["name"], lambda: bool(missing_inputs(d)), foreign=foreign_report, noun="unit",
+    return rg.collect_locked(run_dir, d, u["name"], lambda: bool(missing_inputs(d, sim_common.usable_report(d / "report.json"))),
+                             foreign=lambda at, job: foreign_report(sim_common.usable_report(at / "report.json"), job), noun="unit",
                              reclaimed_note="", no_receipt="no launch receipt")
 
 
@@ -839,15 +846,15 @@ def quotes_log(message: str) -> bool:
     return bool(found) and not tail.lstrip().startswith("]") and bool(tail.strip())
 
 
-def no_result(d: Path) -> tuple[str, str] | None:
-    """`(status, reason)` when every corner of the report in `d` is klt's placeholder for a unit it has no result of, else None.
+def no_result(rep: dict | None) -> tuple[str, str] | None:
+    """`(status, reason)` when every corner of the usable report `rep` (None: there is none) is klt's placeholder for a unit it has no
+    result of, else None.
 
     klt writes the same placeholder for a unit it never started and for one whose job failed, timed out or was lost, so only
     affirmative evidence makes a point `not run`.  An engine log quoted in the diagnostic shows the simulator ran."""
-    rp = d / "report.json"
-    if not sim_common.report_usable(rp):
+    if rep is None:
         return None
-    corners = json.loads(rp.read_text()).get("corners") or []
+    corners = rep.get("corners") or []
     if not corners or not all(unrun_placeholder(c) for c in corners):
         return None
     diags = [g for c in corners for g in c.get("diagnostics") or []]
