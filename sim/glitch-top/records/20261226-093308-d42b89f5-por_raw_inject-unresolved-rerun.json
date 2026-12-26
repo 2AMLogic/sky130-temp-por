@@ -1,0 +1,1474 @@
+{
+ "agreement_bands": {
+  "POR_RAW dwell < V_MID": [
+   0.01,
+   0.0
+  ],
+  "POR_RAW min": [
+   0.01,
+   0.001
+  ],
+  "VDD dwell < V_MUST": [
+   0.01,
+   0.0
+  ],
+  "VDD min after t0": [
+   0.0,
+   0.001
+  ],
+  "baseline delivered bias": [
+   0.01,
+   1e-05
+  ],
+  "peak injected current": [
+   0.01,
+   0.0
+  ],
+  "recovery delay": [
+   0.01,
+   0.001
+  ],
+  "release after t0": [
+   0.01,
+   0.001
+  ],
+  "release before t0": [
+   0.01,
+   0.0
+  ]
+ },
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "class": "por_raw_inject",
+ "comparison": [
+  {
+   "basis": "physical in reltol2e-4-klu, PASSing and within the agreement bands of the predecessor's PASS reading",
+   "differences_from_klu_reading": null,
+   "disposition": "SOLVER-ARTIFACT",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "por_raw",
+   "id": "fs_27c_3.30v",
+   "move": "PASS->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {
+     "POR_RAW dwell < V_MID": 233.22762726068515,
+     "POR_RAW min": 0.3195808872262694,
+     "baseline delivered bias": 0.7897240689020734,
+     "peak injected current": 319.5810758480722,
+     "recovery delay": 3.3869733147988117,
+     "release after t0": 11.62697331479881,
+     "release before t0": 3.430859732546852
+    },
+    "verdict": "PASS"
+   },
+   "reason": "a physical, passing, agreeing landing, but a negative control did not reproduce: physical in reltol2e-4-klu, PASSing and within the agreement bands of the predecessor's PASS reading",
+   "role": "pilot",
+   "runs": {
+    "reltol2e-4-klu": {
+     "detail": "",
+     "error_class": null,
+     "fail_codes": [],
+     "job_id": "klt-sim-c2d6951526c4",
+     "klt_status": "pass",
+     "physical": {
+      "delivered_bias_sign_ok": true,
+      "isup_baseline_a": 2.2651415697734777e-05,
+      "isup_end_a": 2.2651415706146183e-05,
+      "node_violation_onset_s": null,
+      "node_violation_phase": null,
+      "node_violations": {},
+      "ok": true,
+      "supply_current_reversed_at_baseline": false,
+      "supply_current_reversed_at_end": false
+     },
+     "raw_bytes": 4577137,
+     "runtime_s": 11.132,
+     "solver_announced": "KLU",
+     "unresolved_reasons": [],
+     "values": {
+      "POR_RAW dwell < V_MID": 233.2825388595798,
+      "POR_RAW min": 0.3195809433510249,
+      "baseline delivered bias": 0.7897240682257748,
+      "peak injected current": 319.5810758742439,
+      "recovery delay": 3.386313199671564,
+      "release after t0": 11.626313199671563,
+      "release before t0": 3.4313067079811854
+     },
+     "verdict": "PASS"
+    }
+   },
+   "status": "still unresolved",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.2651415715917443e-05,
+     "isup_end_a": -0.0032088491008921043,
+     "node_violation_onset_s": null,
+     "node_violation_phase": null,
+     "node_violations": {},
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "por_raw_cube_r1000_w0.0002_e2em05"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_COVERED)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "por_raw",
+   "id": "sf_-40c_3.63v",
+   "move": "PASS->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {
+     "POR_RAW dwell < V_MID": 52.58388660916123,
+     "POR_RAW min": 0.3738426077496617,
+     "baseline delivered bias": 0.6144156663721603,
+     "peak injected current": 373.84267667644457,
+     "recovery delay": 1.8837667076810303,
+     "release after t0": 9.943766707681029,
+     "release before t0": 1.9387129101734912
+    },
+    "verdict": "PASS"
+   },
+   "reason": "no fleet job answered for it: LAUNCH REFUSED (batch_no_capacity): batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the in",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "detail": "LAUNCH REFUSED (batch_no_capacity): batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the in",
+     "error_class": null,
+     "fail_codes": [],
+     "job_id": null,
+     "klt_status": null,
+     "physical": null,
+     "raw_bytes": null,
+     "runtime_s": null,
+     "solver_announced": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_COVERED"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.5402896557857114e-05,
+     "isup_end_a": -0.0011382135897889834,
+     "node_violation_onset_s": null,
+     "node_violation_phase": null,
+     "node_violations": {},
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "por_raw_cube_r1000_w2em05_e2em05"
+  }
+ ],
+ "controls": [
+  {
+   "class": "por_raw_inject",
+   "differences_from_klu_reading": "",
+   "id": "sf_-40c_3.30v",
+   "job_id": null,
+   "klu_values": {
+    "POR_RAW dwell < V_MID": 233.31691260830567,
+    "POR_RAW min": 0.3048899475383769,
+    "baseline delivered bias": 0.6035781136395003,
+    "peak injected current": 304.8902791918595,
+    "recovery delay": 1.7024162720823324,
+    "release after t0": 9.942416272082331,
+    "release before t0": 1.7315568115480104
+   },
+   "klu_verdict": "PASS",
+   "reproduces": false,
+   "runtime_s": 11.582,
+   "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+   "values": {
+    "POR_RAW dwell < V_MID": 233.3082727742006,
+    "POR_RAW min": 0.3048641648705168,
+    "baseline delivered bias": 0.6035781136466478,
+    "peak injected current": 304.8934504153392,
+    "recovery delay": 1.7032904914908582,
+    "release after t0": 9.943290491490858,
+    "release before t0": 1.73438725046728
+   },
+   "verdict": "NONPHYSICAL"
+  },
+  {
+   "class": "vdd_level",
+   "differences_from_klu_reading": "",
+   "id": "tt_27c_3.30v",
+   "job_id": null,
+   "klu_values": {
+    "VDD dwell < V_MUST": 0.0,
+    "VDD min after t0": 2.0,
+    "baseline delivered bias": 0.785500932696704,
+    "release before t0": 2.4576017403108525
+   },
+   "klu_verdict": "PASS",
+   "reproduces": true,
+   "runtime_s": 9.329,
+   "tag": "vdd_cube_v2_h2em05_s50000",
+   "values": {
+    "VDD dwell < V_MUST": 0.0,
+    "VDD min after t0": 2.0,
+    "baseline delivered bias": 0.7855009326848986,
+    "release before t0": 2.457410540444413
+   },
+   "verdict": "PASS"
+  }
+ ],
+ "deck_drift": [],
+ "deck_record": "20261220-003725-7dd3d970-por_raw_inject",
+ "experiment": {
+  "claim": "Issue #117 (child of #106; completes the porting-plan Sec3.5 scope next to brownout-top) -- NOT a spec claim: no ratified numeric glitch envelope exists (DR-003 Sec8) and no gf180mcu number is used. Two glitch classes are stimulated, graded and summarised SEPARATELY on the committed design/netlist/temp_por_top.spice (bias_core + temp_core + por_comparator + por_output_chain, real shared IBIAS node, real RESETn -> temp_core.EN feedback, no ideal bias/sensor substitution, PTAT/CTAT open, committed XMN1 L=20 W=0.42, no retired diagnostic edit): (A) por_raw_inject -- a finite-impedance pulse injected into the POR_RAW node through an instrument element spliced into the DUT subckt, so it is INSTRUMENTED-assembly evidence, not as-drawn; the comparator stays connected and no-injection controls are retained; (B) vdd_level -- a symmetric-edge supply glitch on the UNMODIFIED assembly. Each is run across {tt,ss,ff,sf,fs} x {-40,27,125 C} x {2.97,3.30,3.63 V} starting supplies and graded from full-resolution RESETn/POR_RAW/VDD/IBIAS-node waveforms and the explicit delivered bias branch current (sim/glitch-top/glitch_checker.py). A completed simulation is not a behavioural PASS; failed cells are evidence.",
+  "provenance": "schematic",
+  "provenance_source": "sim/glitch-top/testbench/tb_temp_por_glitch.sch (DUT: design/netlist/temp_por_top.spice, the committed export of design/temp_por_top.sch; class por_raw_inject adds two instrument lines, see injection)",
+  "slug": "glitch-top",
+  "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+  "title": "Assembled temp_por_top glitch immunity as two separately reported classes: POR_RAW-domain pulse injection (instrumented) and VDD-level supply glitches (unmodified), over the PVT grid"
+ },
+ "follow_on": "**What this run establishes.**\n\n- Runtime is not what keeps these points unresolved. With KLU, `reltol=2e-4` cost 9 to 15 s on four of the five pilot-stage units (`klu` alone: 10 to 18 s), and 236 s on the disagreeing cube point (`klu`: 15.8 s). The 48x figure quoted in the #698 README was a local probe of `reltol=2e-4` without KLU. A 45-corner job at this setting is a runtime question again, but a single-corner one is not.\n- The tightening moves non-physicality between points instead of removing it. The class A pilot `por_raw_cube_r1000_w0.0002_e2em05` `fs_27c_3.30v`, non-physical in every run of #698, lands physical PASS. The `por_raw` negative control `sf_-40c_3.30v`, physical PASS under `klu`, lands NONPHYSICAL: after the glitch the checker sees `v(xdut.xtemp.na)` and `v(xdut.xtemp.nb)` at -0.46 V and -0.69 V. The `slew` pilot `vdd_slew_v1.2_h0.0002_s200000` `tt_27c_3.30v` stays NONPHYSICAL with `v(xdut.xbias.na)` at -0.61 V after the dip, so its group's 44 points were not run (closed gate).\n- Because one control did not reproduce, the plan's rule marks no point resolved. The disagreeing cube point `vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v` lands physical PASS, and it lands where `klu` lands: within the agreement bands of the `klu` reading, and still apart from the predecessor's PASS reading, which has a release after t0 that this run does not observe. The tightened tolerance repeats the `klu` reading; it does not decide between the two.\n- Each non-physical landing carries a `singular matrix` warning from the DC operating point (the control at `xdut.xbias.nb`, the slew pilot at `xdut.xtemp.ptat_trim`) and recovers through gmin stepping. Whether the physical landings carry the same warnings was not compared here.\n\n**What the fleet allowed.** The fleet refused most launches (`batch_no_capacity`: the shared vCPU budget was oversubscribed by launches in flight and unconfirmed admissions), so each unit needed several 600 s capacity waits. The per-point reasons above say which points were refused and which were never submitted when the session's launch window closed.\n\n**Next discriminator.** A tighter `reltol` is not it. The signature to explain is an internal node driven several hundred mV below ground after the event, on a different set of points for each solver setting. Vary what excites and damps that excursion rather than the tolerance: a shorter window around the event with a bounded maximum step, and the integration controls (`trtol`, method order). In parallel, look at the nodes the DC solve reports singular (`xbias.nb`, `xtemp.ptat_trim`): in both non-physical landings of this run the violating node belongs to the other of those two blocks. The remaining points need a session in which the fleet admits launches; `run --stage rest` and `--retry` resume this run from its `run.json`.",
+ "gate": {
+  "cube": {
+   "outcome": "PASS",
+   "pilot": "vdd_cube_v2_h2em05_s50000 ss_125c_3.30v",
+   "proceed": true
+  },
+  "por_raw": {
+   "outcome": "PASS",
+   "pilot": "por_raw_cube_r1000_w0.0002_e2em05 fs_27c_3.30v",
+   "proceed": true
+  },
+  "slew": {
+   "outcome": "NONPHYSICAL",
+   "pilot": "vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v",
+   "proceed": false
+  }
+ },
+ "git": {
+  "branch": "feature/issue-811",
+  "dirty": false,
+  "pushed_to_remote": false,
+  "remote_branches": [],
+  "sha": "d42b89f5",
+  "sha_full": "d42b89f590d76e62c7a7f5eb2c7033617bf713d4"
+ },
+ "issue": 811,
+ "kind": "unresolved-rerun",
+ "links": {
+  "artifact_manifest": "manifests/artifacts/glitch-top-20261226-093308-d42b89f5-por_raw_inject-unresolved-rerun.manifest.json",
+  "artifact_summary": "manifests/artifacts/glitch-top-20261226-093308-d42b89f5-por_raw_inject-unresolved-rerun.summary.md",
+  "checker": "sim/glitch-top/glitch_checker.py",
+  "driver": "sim/glitch-top/run_glitch_unresolved.py",
+  "json": "sim/glitch-top/records/20261226-093308-d42b89f5-por_raw_inject-unresolved-rerun.json",
+  "netlist_snapshots": "sim/glitch-top/netlist-snapshots/20261226-093308-d42b89f5-por_raw_inject-unresolved-rerun/",
+  "plan": "sim/glitch-top/unresolved-rerun-plan.md",
+  "record": "sim/glitch-top/records/20261226-093308-d42b89f5-por_raw_inject-unresolved-rerun.md",
+  "source_disposition": "sim/glitch-top/records/20261220-085751-8c67d6ec-por_raw_inject-solver-disposition.json"
+ },
+ "pdk": {
+  "fleet_matches_pin": "match",
+  "fleet_pdk": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "fleet_pdk_jobs": 2,
+  "fleet_pdk_reporting": 2,
+  "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "lib_file": "libs.tech/combined/sky130.lib.spice (resolved on the runner as /opt/pdk/sky130A/...)",
+  "matches_pin": true,
+  "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "root": "<host $PDK_ROOT>",
+  "variant": "sky130A"
+ },
+ "points": [
+  {
+   "check": {
+    "baseline": {
+     "delivered_bias_a": 7.897240682257748e-07,
+     "delivered_bias_ripple": 1.3144349150906574e-09,
+     "ibias_node_v": 0.8675442704831625,
+     "issues": [],
+     "n_reassert": 0,
+     "n_release": 1,
+     "ok": true,
+     "t_release_s": 0.0034313067079811852
+    },
+    "class": "por_raw_inject",
+    "control": false,
+    "delivered_bias": {
+     "at_assert_a": 7.861384469184786e-07,
+     "baseline_a": 7.897240682257748e-07,
+     "end_a": 7.897240682238855e-07,
+     "end_over_baseline": 0.9999999999976077,
+     "min_after_t0_a": 7.851425826505197e-07,
+     "sink_ids_end_a": {
+      "i(@m.xdut.xcmp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 1.7717765249755616e-07,
+      "i(@m.xdut.xpor.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 2.236351407058253e-07,
+      "i(@m.xdut.xtemp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 3.889060213054959e-07
+     },
+     "sink_sum_over_delivered_end": 0.9999933474042143
+    },
+    "detected_codes_ungraded": [],
+    "expectation": {
+     "call": "assertion_optional",
+     "d_rej_s": 5e-05,
+     "d_req_s": 0.001,
+     "dwell_raw_below_vmid_s": 0.0002332825388595798
+    },
+    "fail_codes": [],
+    "ibias_node": {
+     "baseline_v": 0.8675442704831625,
+     "end_v": 0.8675442704830261,
+     "min_after_t0_v": 0.852371773115965
+    },
+    "injection": {
+     "drive_error": 1.5543122344752192e-15,
+     "exercised": true,
+     "n_raw_fall": 1,
+     "n_raw_rise": 1,
+     "peak_injected_current_a": 0.0003195810758742439,
+     "pins_node_below_v_il": true,
+     "por_raw_min_v": 0.3195809433510249,
+     "t_raw_fall_s": 0.008003358477507749,
+     "t_raw_rise_s": 0.008236641016367329
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65
+    },
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.2651415697734777e-05,
+     "isup_end_a": 2.2651415706146183e-05,
+     "node_violation_onset_s": null,
+     "node_violation_phase": null,
+     "ok": true,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false,
+     "violations_after_t0": {}
+    },
+    "resetn": {
+     "end_v": 3.036582967896728,
+     "min_after_t0_v": -1.784843747441137e-05,
+     "n_assert": 1,
+     "n_release_after_t0": 1,
+     "recovery_delay_after_pulse_end_s": 0.003386313199671564,
+     "spurious_releases": 0,
+     "t_assert_s": 0.0080333298032692,
+     "t_release_s": 0.011626313199671563
+    },
+    "resolution": {
+     "max_dt_glitch_window_s": 2.0000000000002655e-06,
+     "n_samples": 8534,
+     "required_max_dt_s": 2.5e-06,
+     "required_t_end_s": 0.016239999999999997,
+     "t_end_s": 0.01624,
+     "truncated": false
+    },
+    "stimulus": {
+     "gen": 1,
+     "rinj": 1000.0,
+     "rup": 100000.0,
+     "t0": 0.008,
+     "t_end": 0.008239999999999999,
+     "te": 2e-05,
+     "tw": 0.0002,
+     "vf": 3.3
+    },
+    "unresolved_reasons": [],
+    "vdd": {
+     "stimulus_error_v": 1.1102230246251565e-15
+    },
+    "verdict": "PASS"
+   },
+   "class": "por_raw_inject",
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node xdut.xbias.nz",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "fs_27c_3.30v",
+   "job_id": "klt-sim-c2d6951526c4",
+   "klt_status": "pass",
+   "measurements": {
+    "resetn_end": 3.03658,
+    "resetn_min_after_t0": -1.78484e-05,
+    "vdd_min": 0.0
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "fs",
+   "raw_bytes": 4577137,
+   "runtime_s": 11.132,
+   "solver_announced": "KLU",
+   "stored_trace": {
+    "agrees_with_full_resolution": true,
+    "full_samples": 8534,
+    "n_assert": 1,
+    "n_release": 1,
+    "rows": 203
+   },
+   "supply_v": 3.3,
+   "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+   "temperature_c": 27,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "check": {
+    "baseline": {
+     "delivered_bias_a": 6.035781136466479e-07,
+     "delivered_bias_ripple": 3.130894680113794e-09,
+     "ibias_node_v": 0.8233487866160183,
+     "issues": [],
+     "n_reassert": 0,
+     "n_release": 1,
+     "ok": true,
+     "t_release_s": 0.00173438725046728
+    },
+    "class": "por_raw_inject",
+    "control": false,
+    "delivered_bias": {
+     "at_assert_a": 6.179769129602638e-07,
+     "baseline_a": 6.035781136466479e-07,
+     "end_a": 6.035781136383728e-07,
+     "end_over_baseline": 0.99999999998629,
+     "min_after_t0_a": 5.90363365333234e-07,
+     "sink_ids_end_a": {
+      "i(@m.xdut.xcmp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 1.7101406886439533e-07,
+      "i(@m.xdut.xpor.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 1.140917498864597e-07,
+      "i(@m.xdut.xtemp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 3.184680636813119e-07
+     },
+     "sink_sum_over_delivered_end": 0.9999929897951728
+    },
+    "detected_codes_ungraded": [],
+    "expectation": {
+     "call": "assertion_optional",
+     "d_rej_s": 5e-05,
+     "d_req_s": 0.001,
+     "dwell_raw_below_vmid_s": 0.00023330827277420058
+    },
+    "fail_codes": [],
+    "ibias_node": {
+     "baseline_v": 0.8233487866160183,
+     "end_v": 0.8233487866153804,
+     "min_after_t0_v": 0.7587386301677945
+    },
+    "injection": {
+     "drive_error": 1.5543122344752192e-15,
+     "exercised": true,
+     "n_raw_fall": 1,
+     "n_raw_rise": 1,
+     "peak_injected_current_a": 0.0003048934504153392,
+     "pins_node_below_v_il": true,
+     "por_raw_min_v": 0.3048641648705168,
+     "t_raw_fall_s": 0.008003363678847636,
+     "t_raw_rise_s": 0.008236671951621836
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65
+    },
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.0042541409857696e-05,
+     "isup_end_a": 3.0042541413783812e-05,
+     "node_violation_onset_s": 0.008037037691416574,
+     "node_violation_phase": "post-glitch",
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false,
+     "violations_after_t0": {
+      "v(xdut.xtemp.na)": {
+       "count": 20,
+       "max": -0.3058112852408508,
+       "min": -0.458304808683767,
+       "t_first_s": 0.00803703780836768
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 18,
+       "max": -0.3211087648217926,
+       "min": -0.6861818834068342,
+       "t_first_s": 0.008037037691416574
+      }
+     }
+    },
+    "resetn": {
+     "end_v": 2.937918468494978,
+     "min_after_t0_v": -0.0004563801222687174,
+     "n_assert": 1,
+     "n_release_after_t0": 1,
+     "recovery_delay_after_pulse_end_s": 0.001703290491490858,
+     "spurious_releases": 0,
+     "t_assert_s": 0.008037037115121588,
+     "t_release_s": 0.009943290491490857
+    },
+    "resolution": {
+     "max_dt_glitch_window_s": 2.0000000000002655e-06,
+     "n_samples": 8594,
+     "required_max_dt_s": 2.5e-06,
+     "required_t_end_s": 0.016239999999999997,
+     "t_end_s": 0.01624,
+     "truncated": false
+    },
+    "stimulus": {
+     "gen": 1,
+     "rinj": 1000.0,
+     "rup": 100000.0,
+     "t0": 0.008,
+     "t_end": 0.008239999999999999,
+     "te": 2e-05,
+     "tw": 0.0002,
+     "vf": 3.3
+    },
+    "unresolved_reasons": [],
+    "vdd": {
+     "stimulus_error_v": 8.881784197001252e-16
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "class": "por_raw_inject",
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node xdut.xbias.nb",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "sf_-40c_3.30v",
+   "job_id": "klt-sim-bbd86d5c81e7",
+   "klt_status": "pass",
+   "measurements": {
+    "resetn_end": 2.93792,
+    "resetn_min_after_t0": -0.00045638,
+    "vdd_min": 0.0
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "NONPHYSICAL",
+   "process": "sf",
+   "raw_bytes": 4608612,
+   "runtime_s": 11.582,
+   "solver_announced": "KLU",
+   "stored_trace": {
+    "agrees_with_full_resolution": true,
+    "full_samples": 8594,
+    "n_assert": 1,
+    "n_release": 1,
+    "rows": 258
+   },
+   "supply_v": 3.3,
+   "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+   "temperature_c": -40,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "class": "por_raw_inject",
+   "id": "sf_-40c_3.63v",
+   "job_id": null,
+   "outcome": "NOT_COVERED",
+   "process": "sf",
+   "reason": "LAUNCH REFUSED (batch_no_capacity): batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU",
+   "supply_v": 3.63,
+   "tag": "por_raw_cube_r1000_w2em05_e2em05",
+   "temperature_c": -40,
+   "variant": "reltol2e-4-klu"
+  }
+ ],
+ "record_id": "20261226-093308-d42b89f5-por_raw_inject-unresolved-rerun",
+ "run_meta": {
+  "capacity_wait_s": 600.0,
+  "head": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+  "run_id": "20261226-071620-8f030122",
+  "save_mode": "netlist",
+  "started_utc": "2026-12-26T07:16:20Z",
+  "submits": [
+   {
+    "at_utc": "2026-12-26T07:16:22Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 64 vCPU held by 2 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -80 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 288 vCPU held by 9 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -288 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 256 vCPU held by 8 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -256 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "exit": 0,
+      "job_id": "klt-sim-06246a02b2a2",
+      "status": "submitted",
+      "unit": "vdd_slew_v1.2_h0.0002_s200000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [],
+    "source_sha": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+     "vdd_slew_v1.2_h0.0002_s200000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T07:40:11Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 32 vCPU held by 1 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -32 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "exit": 0,
+      "job_id": "klt-sim-bbd86d5c81e7",
+      "status": "submitted",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 192 vCPU held by 6 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 192 vCPU held by 6 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -192 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:03:42Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -176 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -176 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 416 vCPU held by 13 other launch(es) with unconfirmed admission, counted here (2am#10327) + 480 vCPU held by 15 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -400 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:25:01Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 320 vCPU held by 10 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -336 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:36:07Z",
+    "results": [
+     {
+      "exit": 0,
+      "job_id": "klt-sim-a9690875bb8c",
+      "status": "submitted",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 32 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -128 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:47:17Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 256 vCPU held by 8 other launch(es) with unconfirmed admission, counted here (2am#10327) + 32 vCPU held by 1 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -272 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 224 vCPU held by 7 other launch(es) with unconfirmed admission, counted here (2am#10327) + 32 vCPU held by 1 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -240 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:59:12Z",
+    "results": [
+     {
+      "exit": 0,
+      "job_id": "klt-sim-c2d6951526c4",
+      "status": "submitted",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "exit": 0,
+      "job_id": "klt-sim-e6db1e1042e0",
+      "status": "submitted",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T09:07:11Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h0.0002_s50000__sf_-40c_2.97v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "rest",
+    "units": [
+     "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu",
+     "vdd_cube_v2_h0.0002_s50000__sf_-40c_2.97v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T09:20:42Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+    ],
+    "source_sha": "cb4c9948b8fbf02dda384aeb4a72dc5eb7b1fbb9",
+    "stage": "rest",
+    "units": [
+     "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+    ]
+   }
+  ]
+ },
+ "run_source": {
+  "branch": "feature/issue-811",
+  "dirty": false,
+  "pushed_to_remote": true,
+  "remote_branches": [
+   "origin/feature/issue-811"
+  ],
+  "sha": "8f030122",
+  "sha_full": "8f0301227e4100bbb3111c874cc44296fb4e475a"
+ },
+ "source_disposition": "20261220-085751-8c67d6ec-por_raw_inject-solver-disposition",
+ "supersedes": null,
+ "timestamp": "2026-12-26T09:33:08Z",
+ "tools": {
+  "fleet_ngspice": "ngspice-47",
+  "fleet_note": "client/runner klt skew accepted with batch.runner_version_check=warn; the runner ignores options.ngspice_init so a netlist-carried `set ng_nomodcheck` is used",
+  "fleet_runner_klt": "0.10.0",
+  "klt_client": "klt 0.10.13.dev69+g313afe9c48c3",
+  "ngspice": "ngspice-47 : Circuit level simulation program (host; the grid ran on the fleet)",
+  "platform": "Linux 7.0.0-1018-aws x86_64",
+  "python": "3.12.3",
+  "xschem": "XSCHEM V3.4.7",
+  "xschem_note": "only the testbench is netlisted by xschem here; the DUT is spliced from the committed design/netlist/temp_por_top.spice (host xschem leaves expr() parameters unevaluated)"
+ },
+ "totals": {
+  "not run": 1,
+  "resolved": 0,
+  "still unresolved": 1
+ },
+ "units": [
+  {
+   "archived_netlist_sha256": "02f8d98a600d3e3e5d78cc4e75eba0f6a633d2c93e22453f1b05055bcfcdef70",
+   "archived_record": "20261220-003725-7dd3d970-por_raw_inject",
+   "class": "por_raw_inject",
+   "client_klt_version": "0.10.11.dev1174+gb92839e8efc0",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T07:17:37Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "deck_byte_identical_to_archived": false,
+   "deck_is_archived_with_this_options_line": true,
+   "differences_from_the_45_corner_request": {
+    "batch.capacity_wait_s": [
+     900.0,
+     600.0
+    ],
+    "corners.process.0": [
+     "tt",
+     "fs"
+    ],
+    "corners.process.1": [
+     "ss",
+     null
+    ],
+    "corners.process.2": [
+     "ff",
+     null
+    ],
+    "corners.process.3": [
+     "sf",
+     null
+    ],
+    "corners.process.4": [
+     "fs",
+     null
+    ],
+    "corners.supply_v.vset.0": [
+     2.97,
+     3.3
+    ],
+    "corners.supply_v.vset.1": [
+     3.3,
+     null
+    ],
+    "corners.supply_v.vset.2": [
+     3.63,
+     null
+    ],
+    "corners.temperature_c.0": [
+     -40,
+     27
+    ],
+    "corners.temperature_c.1": [
+     27,
+     null
+    ],
+    "corners.temperature_c.2": [
+     125,
+     null
+    ],
+    "options.save_mode": [
+     null,
+     "netlist"
+    ]
+   },
+   "dir": "por_raw_cube_r1000_w0.0002_e2em05/fs_27c_3.30v",
+   "elapsed_seconds": 23,
+   "failed_earlier_attempts": [
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 64 vCPU held by 2 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of u",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 32 vCPU held by 1 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of u",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of ",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of ",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 256 vCPU held by 8 other launch(es) with unconfirmed admission, counted here (2am#10327) + 32 vCPU held by 1",
+    "SUBMIT UNRESOLVED: klt returned exit 0 but no result was published; whether a worker ran is not established"
+   ],
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-c2d6951526c4",
+   "kind": "cube",
+   "lifecycle": "spot",
+   "name": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+   "netlist_lines_differing": [
+    [
+     ".options method=gear trtol=50",
+     ".options method=gear trtol=50 reltol=2e-4 klu"
+    ]
+   ],
+   "netlist_matches_report": true,
+   "netlist_sha256_reported": "dd5cafdfe662b2c451d5f216d4370b933257ca9b6b45c76d10f28c40a3d8b845",
+   "netlist_sha256_submitted": "dd5cafdfe662b2c451d5f216d4370b933257ca9b6b45c76d10f28c40a3d8b845",
+   "options_line": ".options method=gear trtol=50 reltol=2e-4 klu",
+   "outcome": "pass",
+   "request_differences": {
+    "declared": {
+     "batch.capacity_wait_s": [
+      900.0,
+      600.0
+     ],
+     "options.save_mode": [
+      null,
+      "netlist"
+     ]
+    },
+    "undeclared": []
+   },
+   "request_id": null,
+   "request_sha256": "e96f8d63d4a0acb82aa0c0e25802c1f15f3b0fd58a0619745b0abb6763edc3e4",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "stimulus": {
+    "gen": 1,
+    "rinj": 1000.0,
+    "rup": 100000.0,
+    "t0": 0.008,
+    "te": 2e-05,
+    "tw": 0.0002
+   },
+   "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+   "tmax_s": 2.0000000000000003e-06,
+   "tstop_s": 0.016239999999999997,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "archived_netlist_sha256": "02f8d98a600d3e3e5d78cc4e75eba0f6a633d2c93e22453f1b05055bcfcdef70",
+   "archived_record": "20261220-003725-7dd3d970-por_raw_inject",
+   "class": "por_raw_inject",
+   "client_klt_version": "0.10.11.dev1174+gb92839e8efc0",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T07:17:37Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "deck_byte_identical_to_archived": false,
+   "deck_is_archived_with_this_options_line": true,
+   "differences_from_the_45_corner_request": {
+    "batch.capacity_wait_s": [
+     900.0,
+     600.0
+    ],
+    "corners.process.0": [
+     "tt",
+     "sf"
+    ],
+    "corners.process.1": [
+     "ss",
+     null
+    ],
+    "corners.process.2": [
+     "ff",
+     null
+    ],
+    "corners.process.3": [
+     "sf",
+     null
+    ],
+    "corners.process.4": [
+     "fs",
+     null
+    ],
+    "corners.supply_v.vset.0": [
+     2.97,
+     3.3
+    ],
+    "corners.supply_v.vset.1": [
+     3.3,
+     null
+    ],
+    "corners.supply_v.vset.2": [
+     3.63,
+     null
+    ],
+    "corners.temperature_c.1": [
+     27,
+     null
+    ],
+    "corners.temperature_c.2": [
+     125,
+     null
+    ],
+    "options.save_mode": [
+     null,
+     "netlist"
+    ]
+   },
+   "dir": "por_raw_cube_r1000_w0.0002_e2em05/sf_-40c_3.30v",
+   "elapsed_seconds": 40,
+   "failed_earlier_attempts": [
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of ",
+    "SUBMIT UNRESOLVED: klt returned exit 0 but no result was published; whether a worker ran is not established"
+   ],
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-bbd86d5c81e7",
+   "kind": "cube",
+   "lifecycle": "spot",
+   "name": "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+   "netlist_lines_differing": [
+    [
+     ".options method=gear trtol=50",
+     ".options method=gear trtol=50 reltol=2e-4 klu"
+    ]
+   ],
+   "netlist_matches_report": true,
+   "netlist_sha256_reported": "dd5cafdfe662b2c451d5f216d4370b933257ca9b6b45c76d10f28c40a3d8b845",
+   "netlist_sha256_submitted": "dd5cafdfe662b2c451d5f216d4370b933257ca9b6b45c76d10f28c40a3d8b845",
+   "options_line": ".options method=gear trtol=50 reltol=2e-4 klu",
+   "outcome": "pass",
+   "request_differences": {
+    "declared": {
+     "batch.capacity_wait_s": [
+      900.0,
+      600.0
+     ],
+     "options.save_mode": [
+      null,
+      "netlist"
+     ]
+    },
+    "undeclared": []
+   },
+   "request_id": null,
+   "request_sha256": "85bcea44a6d16b29cd383c5db1cd2e0a2ecdbff2bcd42d3917a004b7995b4147",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "stimulus": {
+    "gen": 1,
+    "rinj": 1000.0,
+    "rup": 100000.0,
+    "t0": 0.008,
+    "te": 2e-05,
+    "tw": 0.0002
+   },
+   "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+   "tmax_s": 2.0000000000000003e-06,
+   "tstop_s": 0.016239999999999997,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "archived_netlist_sha256": "f5256650f574f7807fb259fdbf792091ad3f6019243ff97bc6fcd80b2ec7f947",
+   "archived_record": "20261220-003725-7dd3d970-por_raw_inject",
+   "class": "por_raw_inject",
+   "deck_byte_identical_to_archived": false,
+   "deck_is_archived_with_this_options_line": true,
+   "differences_from_the_45_corner_request": {
+    "batch.capacity_wait_s": [
+     900.0,
+     600.0
+    ],
+    "corners.process.0": [
+     "tt",
+     "sf"
+    ],
+    "corners.process.1": [
+     "ss",
+     null
+    ],
+    "corners.process.2": [
+     "ff",
+     null
+    ],
+    "corners.process.3": [
+     "sf",
+     null
+    ],
+    "corners.process.4": [
+     "fs",
+     null
+    ],
+    "corners.supply_v.vset.0": [
+     2.97,
+     3.63
+    ],
+    "corners.supply_v.vset.1": [
+     3.3,
+     null
+    ],
+    "corners.supply_v.vset.2": [
+     3.63,
+     null
+    ],
+    "corners.temperature_c.1": [
+     27,
+     null
+    ],
+    "corners.temperature_c.2": [
+     125,
+     null
+    ],
+    "options.save_mode": [
+     null,
+     "netlist"
+    ]
+   },
+   "dir": "por_raw_cube_r1000_w2em05_e2em05/sf_-40c_3.63v",
+   "failed_earlier_attempts": [
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of "
+   ],
+   "kind": "cube",
+   "launch_refusal": {
+    "code": "batch_no_capacity",
+    "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU"
+   },
+   "name": "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu",
+   "netlist_lines_differing": [
+    [
+     ".options method=gear trtol=50",
+     ".options method=gear trtol=50 reltol=2e-4 klu"
+    ]
+   ],
+   "options_line": ".options method=gear trtol=50 reltol=2e-4 klu",
+   "outcome": "LAUNCH REFUSED (batch_no_capacity): batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU",
+   "request_differences": {
+    "declared": {
+     "batch.capacity_wait_s": [
+      900.0,
+      600.0
+     ],
+     "options.save_mode": [
+      null,
+      "netlist"
+     ]
+    },
+    "undeclared": []
+   },
+   "request_sha256": "4cf401345d76aae3b9274835f8be20020e01ec82cc7b86b8c6b16dbe6d415295",
+   "stimulus": {
+    "gen": 1,
+    "rinj": 1000.0,
+    "rup": 100000.0,
+    "t0": 0.008,
+    "te": 2e-05,
+    "tw": 2e-05
+   },
+   "tag": "por_raw_cube_r1000_w2em05_e2em05",
+   "tmax_s": 2.0000000000000003e-06,
+   "tstop_s": 0.016059999999999998,
+   "variant": "reltol2e-4-klu"
+  }
+ ],
+ "variant": {
+  "archived_options_line": ".options method=gear trtol=50",
+  "name": "reltol2e-4-klu",
+  "options_line": ".options method=gear trtol=50 reltol=2e-4 klu"
+ }
+}

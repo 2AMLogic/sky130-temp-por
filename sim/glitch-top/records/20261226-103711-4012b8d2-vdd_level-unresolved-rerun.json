@@ -1,0 +1,4449 @@
+{
+ "agreement_bands": {
+  "POR_RAW dwell < V_MID": [
+   0.01,
+   0.0
+  ],
+  "POR_RAW min": [
+   0.01,
+   0.001
+  ],
+  "VDD dwell < V_MUST": [
+   0.01,
+   0.0
+  ],
+  "VDD min after t0": [
+   0.0,
+   0.001
+  ],
+  "baseline delivered bias": [
+   0.01,
+   1e-05
+  ],
+  "peak injected current": [
+   0.01,
+   0.0
+  ],
+  "recovery delay": [
+   0.01,
+   0.001
+  ],
+  "release after t0": [
+   0.01,
+   0.001
+  ],
+  "release before t0": [
+   0.01,
+   0.0
+  ]
+ },
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "carried_forward_from": "20261226-101227-796750ea-vdd_level-unresolved-rerun",
+ "class": "vdd_level",
+ "comparison": [
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_COVERED)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "cube",
+   "id": "sf_-40c_2.97v",
+   "move": "PASS->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {
+     "VDD dwell < V_MUST": 0.0,
+     "VDD min after t0": 2.0,
+     "baseline delivered bias": 0.5925904957996058,
+     "release before t0": 1.5318318395395736
+    },
+    "verdict": "PASS"
+   },
+   "reason": "no fleet job answered for it: LAUNCH REFUSED (batch_no_capacity): batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the in",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "detail": "LAUNCH REFUSED (batch_no_capacity): batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the in",
+     "error_class": null,
+     "fail_codes": [],
+     "job_id": null,
+     "klt_status": null,
+     "physical": null,
+     "raw_bytes": null,
+     "runtime_s": null,
+     "solver_announced": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_COVERED"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.5149903995855345e-05,
+     "isup_end_a": -0.00306154912556827,
+     "node_violation_onset_s": 0.008237512300221697,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(ptat)": {
+       "count": 4965,
+       "max": -1.198632901836013,
+       "min": -2.152870760185173,
+       "t_first_s": 0.008237512300221697
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_cube_v2_h0.0002_s50000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "cube",
+   "id": "ss_125c_3.30v",
+   "move": "PASS->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {
+     "VDD dwell < V_MUST": 0.0,
+     "VDD min after t0": 2.0,
+     "baseline delivered bias": 1.048819497574389,
+     "release after t0": 8.831078628599586,
+     "release before t0": 2.624801500315051
+    },
+    "verdict": "PASS"
+   },
+   "reason": "its pilot landed physical, but the point was never submitted: the builder session's launch window closed first",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.8553604017153134e-05,
+     "isup_end_a": -0.004676359075597985,
+     "node_violation_onset_s": 0.00800674123954856,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xtemp.nb)": {
+       "count": 4987,
+       "max": 4.714445703240352,
+       "min": 3.869811965378692,
+       "t_first_s": 0.00800674123954856
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_cube_v2_h0.0002_s50000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "cube",
+   "id": "tt_27c_2.97v",
+   "move": "PASS->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {
+     "VDD dwell < V_MUST": 0.0,
+     "VDD min after t0": 2.0,
+     "baseline delivered bias": 0.7737886191620378,
+     "release before t0": 2.2038875489832543
+    },
+    "verdict": "PASS"
+   },
+   "reason": "its pilot landed physical, but the point was never submitted: the builder session's launch window closed first",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.9878008257865934e-05,
+     "isup_end_a": -0.0017039211441894548,
+     "node_violation_onset_s": null,
+     "node_violation_phase": null,
+     "node_violations": {},
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_cube_v2_h0.0002_s50000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "cube",
+   "id": "fs_-40c_3.30v",
+   "move": "PASS->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {
+     "VDD dwell < V_MUST": 0.0,
+     "VDD min after t0": 2.0,
+     "baseline delivered bias": 0.6122647758106453,
+     "release after t0": 8.598369356090158,
+     "release before t0": 3.7036414996171745
+    },
+    "verdict": "PASS"
+   },
+   "reason": "its pilot landed physical, but the point was never submitted: the builder session's launch window closed first",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.84212716316728e-05,
+     "isup_end_a": -0.0014314901775470783,
+     "node_violation_onset_s": null,
+     "node_violation_phase": null,
+     "node_violations": {},
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_cube_v2_h2em05_s50000"
+  },
+  {
+   "basis": "reltol2e-4-klu reads differently from the predecessor's PASS reading: release after t0 8.537 -> n/a",
+   "differences_from_klu_reading": "",
+   "disposition": "PHYSICAL-LANDING-DISAGREES",
+   "earlier_disposition": "PHYSICAL-LANDING-DISAGREES",
+   "group": "cube",
+   "id": "ss_125c_3.30v",
+   "move": "PASS->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {
+     "VDD dwell < V_MUST": 0.0,
+     "VDD min after t0": 2.0,
+     "baseline delivered bias": 1.048819497574389,
+     "release after t0": 8.53651483730863,
+     "release before t0": 2.624801500315051
+    },
+    "verdict": "PASS"
+   },
+   "reason": "reltol2e-4-klu reads differently from the predecessor's PASS reading: release after t0 8.537 -> n/a",
+   "role": "pilot",
+   "runs": {
+    "reltol2e-4-klu": {
+     "detail": "",
+     "error_class": null,
+     "fail_codes": [],
+     "job_id": "klt-sim-a9690875bb8c",
+     "klt_status": "pass",
+     "physical": {
+      "delivered_bias_sign_ok": true,
+      "isup_baseline_a": 1.87469958207652e-05,
+      "isup_end_a": 1.8746327443595574e-05,
+      "node_violation_onset_s": null,
+      "node_violation_phase": null,
+      "node_violations": {},
+      "ok": true,
+      "supply_current_reversed_at_baseline": false,
+      "supply_current_reversed_at_end": false
+     },
+     "raw_bytes": 98283679,
+     "runtime_s": 236.097,
+     "solver_announced": "KLU",
+     "unresolved_reasons": [],
+     "values": {
+      "VDD dwell < V_MUST": 0.0,
+      "VDD min after t0": 2.0,
+      "baseline delivered bias": 1.0488204612369452,
+      "release before t0": 2.625314910717455
+     },
+     "verdict": "PASS"
+    }
+   },
+   "status": "still unresolved",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.8553604017153134e-05,
+     "isup_end_a": -0.004676359095531636,
+     "node_violation_onset_s": 0.00800674123954856,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xtemp.nb)": {
+       "count": 4977,
+       "max": 4.711850543336056,
+       "min": 3.872200611555575,
+       "t_first_s": 0.00800674123954856
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_cube_v2_h2em05_s50000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "PHYSICAL-LANDING-DISAGREES",
+   "group": "cube",
+   "id": "sf_125c_3.63v",
+   "move": "PASS->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {
+     "VDD dwell < V_MUST": 261.4999999999996,
+     "VDD min after t0": 1.2,
+     "baseline delivered bias": 1.059989084396764,
+     "release after t0": 10.526110447297528,
+     "release before t0": 2.1764800600848133
+    },
+    "verdict": "PASS"
+   },
+   "reason": "its pilot landed physical, but the point was never submitted: the builder session's launch window closed first",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.2267240763878715e-05,
+     "isup_end_a": 0.004368502009289226,
+     "node_violation_onset_s": 0.008000429462815728,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(ctat)": {
+       "count": 1,
+       "max": -0.3513054706013354,
+       "min": -0.3513054706013354,
+       "t_first_s": 0.008000429462815728
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 1,
+       "max": -0.3736823770874211,
+       "min": -0.3736823770874211,
+       "t_first_s": 0.008000429462815728
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 1158,
+       "max": -2668.743959883891,
+       "min": -3408.033097492811,
+       "t_first_s": 0.008000429462815728
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s20000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_-40c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.5826587206979316e-05,
+     "isup_end_a": 2.582658720561964e-05,
+     "node_violation_onset_s": 0.008008994655373728,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 70,
+       "max": -0.3004147760876867,
+       "min": -0.3691161619590698,
+       "t_first_s": 0.008008994655373728
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_-40c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.091948675476767e-05,
+     "isup_end_a": 3.091948675295233e-05,
+     "node_violation_onset_s": 0.008008848815948402,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 276,
+       "max": -0.3042378953000694,
+       "min": -0.5328309588122547,
+       "t_first_s": 0.008008848815948402
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_-40c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.650437410988331e-05,
+     "isup_end_a": 3.6504374109956645e-05,
+     "node_violation_onset_s": 0.008009061607849725,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 280,
+       "max": -0.3187902483464009,
+       "min": -0.7205172365321321,
+       "t_first_s": 0.008009061607849725
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_125c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.7863399374123204e-05,
+     "isup_end_a": 1.7863399374131288e-05,
+     "node_violation_onset_s": 0.008006623978618208,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 278,
+       "max": -0.3295870050914526,
+       "min": -0.5933920624971999,
+       "t_first_s": 0.008006623978618208
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_125c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.0256167540870812e-05,
+     "isup_end_a": 2.0256167540847922e-05,
+     "node_violation_onset_s": 0.00800686924046552,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 282,
+       "max": -0.3031828315947196,
+       "min": -0.7504894576241913,
+       "t_first_s": 0.00800686924046552
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_125c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.2861230358194105e-05,
+     "isup_end_a": 2.2861230358258856e-05,
+     "node_violation_onset_s": 0.008006734912708752,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 285,
+       "max": -0.3411710231868985,
+       "min": -0.918391747165979,
+       "t_first_s": 0.008006734912708752
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_27c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": -0.006206566474479717,
+     "isup_end_a": -0.006206566474480127,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(ctat)": {
+       "count": 18,
+       "max": 17201.21533454438,
+       "min": -1.027341990416947,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(ptat)": {
+       "count": 21730,
+       "max": 4.645200399366666,
+       "min": 3.508314425620077,
+       "t_first_s": 1.837178842858801e-05
+      },
+      "v(xdut.xbias.na)": {
+       "count": 274,
+       "max": -0.3065213224593447,
+       "min": -0.4504643303264701,
+       "t_first_s": 0.008007637219766457
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 17,
+       "max": -170.7871828614951,
+       "min": -2727.171667001638,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 2802,
+       "max": -0.3247816807485022,
+       "min": -0.8217664053613174,
+       "t_first_s": 8.24803387032572e-06
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": true,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_27c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": -0.006202884933413005,
+     "isup_end_a": -0.0062028849334128935,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(ctat)": {
+       "count": 18,
+       "max": 17201.21533454438,
+       "min": -1.027341990416947,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(ptat)": {
+       "count": 21697,
+       "max": 4.974986082360418,
+       "min": 3.800930047156904,
+       "t_first_s": 2.1323788428588e-05
+      },
+      "v(xdut.xbias.na)": {
+       "count": 278,
+       "max": -0.3029658526380485,
+       "min": -0.6247895366172086,
+       "t_first_s": 0.008007675573345188
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 17,
+       "max": -170.7871828614951,
+       "min": -2727.171667001638,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 3119,
+       "max": -0.4647732922611194,
+       "min": -0.8217664053613174,
+       "t_first_s": 8.24803387032572e-06
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": true,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ff_27c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": -0.006198869221889676,
+     "isup_end_a": -0.0061988692218896005,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(ctat)": {
+       "count": 18,
+       "max": 17201.21533454438,
+       "min": -1.027341990416947,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(ptat)": {
+       "count": 21673,
+       "max": 5.304966156803243,
+       "min": 4.160314567224018,
+       "t_first_s": 2.495353697067634e-05
+      },
+      "v(xdut.xbias.na)": {
+       "count": 281,
+       "max": -0.3523539943121361,
+       "min": -0.7904784815940659,
+       "t_first_s": 0.008008330103363437
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 17,
+       "max": -170.7871828614951,
+       "min": -2727.171667001638,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 3431,
+       "max": -0.450173745293423,
+       "min": -0.8217664053613174,
+       "t_first_s": 8.24803387032572e-06
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": true,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_-40c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.3695112341400277e-05,
+     "isup_end_a": 2.3695109574167806e-05,
+     "node_violation_onset_s": 0.008008918844509924,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 27,
+       "max": -0.3001879695538169,
+       "min": -0.3337527003882995,
+       "t_first_s": 0.008008918844509924
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_-40c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.8421273775459457e-05,
+     "isup_end_a": 2.8421211350742728e-05,
+     "node_violation_onset_s": 0.008009176164091391,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 275,
+       "max": -0.3622772733943808,
+       "min": -0.5195908176976798,
+       "t_first_s": 0.008009176164091391
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_-40c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.361677893442385e-05,
+     "isup_end_a": 3.361645140229388e-05,
+     "node_violation_onset_s": 0.00800856518533791,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 280,
+       "max": -0.3013283763272289,
+       "min": -0.6838162430014108,
+       "t_first_s": 0.00800856518533791
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_125c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.673227450080676e-05,
+     "isup_end_a": 1.6732274500964953e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 278,
+       "max": -0.3026207400452364,
+       "min": -0.5473803531837786,
+       "t_first_s": 0.008006669648977567
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 4063,
+       "max": -8.860401253669437,
+       "min": -3191.035613045437,
+       "t_first_s": 7.380000000000001e-09
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_125c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.894827124234322e-05,
+     "isup_end_a": 1.8948271242402842e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(ctat)": {
+       "count": 1,
+       "max": -0.4339527477834209,
+       "min": -0.4339527477834209,
+       "t_first_s": 0.003286180071729197
+      },
+      "v(xdut.xbias.na)": {
+       "count": 282,
+       "max": -0.3038815060369459,
+       "min": -0.691186181290132,
+       "t_first_s": 0.008006721489161414
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 1,
+       "max": -0.5409469069065713,
+       "min": -0.5409469069065713,
+       "t_first_s": 0.003286180071729197
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 4460,
+       "max": -180.0951887885913,
+       "min": -3191.035613045437,
+       "t_first_s": 7.380000000000001e-09
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_125c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.1366614063113033e-05,
+     "isup_end_a": 2.1366614063147507e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(ctat)": {
+       "count": 1,
+       "max": -0.4441985780844626,
+       "min": -0.4441985780844626,
+       "t_first_s": 0.003573253614356342
+      },
+      "v(xdut.xbias.na)": {
+       "count": 285,
+       "max": -0.3300761481783915,
+       "min": -0.8686681393481077,
+       "t_first_s": 0.008006918925213461
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 1,
+       "max": -0.5825648017320014,
+       "min": -0.5825648017320014,
+       "t_first_s": 0.003573253614356342
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 4849,
+       "max": -180.0531374918156,
+       "min": -3191.035613045437,
+       "t_first_s": 7.380000000000001e-09
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_27c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.9343881167012055e-05,
+     "isup_end_a": 1.9343881165657202e-05,
+     "node_violation_onset_s": 0.008008310088149286,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 273,
+       "max": -0.3590889883086569,
+       "min": -0.412954247354542,
+       "t_first_s": 0.008008310088149286
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_27c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.2651415712716994e-05,
+     "isup_end_a": 2.265141570913031e-05,
+     "node_violation_onset_s": 0.008008341740552889,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 277,
+       "max": -0.3640742291706344,
+       "min": -0.5810040414188957,
+       "t_first_s": 0.008008341740552889
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "fs_27c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.6277008119312164e-05,
+     "isup_end_a": -0.004668249999371895,
+     "node_violation_onset_s": 0.008007966653227706,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 282,
+       "max": -0.3073997349844316,
+       "min": -0.7407492906356389,
+       "t_first_s": 0.008007966653227706
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 7955,
+       "max": 5.184760416376982,
+       "min": 5.162129638373653,
+       "t_first_s": 0.01036786008502745
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_-40c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.514990399456765e-05,
+     "isup_end_a": 2.5149903991343248e-05,
+     "node_violation_onset_s": 0.008008741379752502,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 272,
+       "max": -0.3035682955479591,
+       "min": -0.3808859140192165,
+       "t_first_s": 0.008008741379752502
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_-40c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.0042541393850572e-05,
+     "isup_end_a": 3.0042541393400832e-05,
+     "node_violation_onset_s": 0.00800885821962699,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 276,
+       "max": -0.3392459951208454,
+       "min": -0.567886363943283,
+       "t_first_s": 0.00800885821962699
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_-40c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.540289655563731e-05,
+     "isup_end_a": 3.540289655612958e-05,
+     "node_violation_onset_s": 0.008008990138975722,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 280,
+       "max": -0.3621098275647219,
+       "min": -0.7634354497359861,
+       "t_first_s": 0.008008990138975722
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_125c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.749115497334712e-05,
+     "isup_end_a": 1.7491154973296825e-05,
+     "node_violation_onset_s": 0.00800681715751162,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 278,
+       "max": -0.3210513642551389,
+       "min": -0.634814085567727,
+       "t_first_s": 0.00800681715751162
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_125c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.977950076666672e-05,
+     "isup_end_a": 1.9779500766663177e-05,
+     "node_violation_onset_s": 0.00800685779953213,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 282,
+       "max": -0.329413955197412,
+       "min": -0.7982448226804153,
+       "t_first_s": 0.00800685779953213
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_125c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.2267240766614493e-05,
+     "isup_end_a": 2.2267240766662557e-05,
+     "node_violation_onset_s": 0.008006913586522574,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 286,
+       "max": -0.3482501863295433,
+       "min": -0.9740596646412923,
+       "t_first_s": 0.008006913586522574
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_27c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.0404966760854195e-05,
+     "isup_end_a": 2.040496676103635e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 274,
+       "max": -0.331958515106169,
+       "min": -0.4783407727520517,
+       "t_first_s": 0.008007732006554304
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 39,
+       "max": -182.8865059035167,
+       "min": -3191.164157947456,
+       "t_first_s": 7.380000000000001e-09
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_27c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.382642182520784e-05,
+     "isup_end_a": 2.3826421825379343e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 278,
+       "max": -0.3192296719924351,
+       "min": -0.6510871614891497,
+       "t_first_s": 0.008008179620668694
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 39,
+       "max": -182.8865059035167,
+       "min": -3191.164157947456,
+       "t_first_s": 7.380000000000001e-09
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "sf_27c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.756455148925512e-05,
+     "isup_end_a": 2.7564551489339824e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 282,
+       "max": -0.3215906809706888,
+       "min": -0.8274401291976602,
+       "t_first_s": 0.008008047366058093
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 39,
+       "max": -182.8865059035167,
+       "min": -3191.164157947456,
+       "t_first_s": 7.380000000000001e-09
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_-40c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.309369455621904e-05,
+     "isup_end_a": 2.309369455601801e-05,
+     "node_violation_onset_s": 0.008008943394085342,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 61,
+       "max": -0.3004076581450913,
+       "min": -0.3640030766836365,
+       "t_first_s": 0.008008943394085342
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_-40c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.7637519204256577e-05,
+     "isup_end_a": 2.7637519202528708e-05,
+     "node_violation_onset_s": 0.008008586094712453,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 276,
+       "max": -0.3277781873012666,
+       "min": -0.562798405173263,
+       "t_first_s": 0.008008586094712453
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_-40c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.2628713345067396e-05,
+     "isup_end_a": 3.262871334338447e-05,
+     "node_violation_onset_s": 0.008009077188551286,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 280,
+       "max": -0.3167712288514163,
+       "min": -0.7285053495944076,
+       "t_first_s": 0.008009077188551286
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_125c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.6423551871088618e-05,
+     "isup_end_a": 1.6423551871093788e-05,
+     "node_violation_onset_s": 0.008007032844786087,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 277,
+       "max": -0.3409764497020019,
+       "min": -0.5738366814684042,
+       "t_first_s": 0.008007032844786087
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_125c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.85536040166429e-05,
+     "isup_end_a": 1.8558240086897744e-05,
+     "node_violation_onset_s": 0.008006775210964174,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(ptat)": {
+       "count": 10858,
+       "max": -1.156911981737727,
+       "min": -1.936144381569377,
+       "t_first_s": 0.008218504093435669
+      },
+      "v(xdut.xbias.na)": {
+       "count": 281,
+       "max": -0.3389332736840577,
+       "min": -0.7387847515383951,
+       "t_first_s": 0.008006775210964174
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_125c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.087456287714467e-05,
+     "isup_end_a": 2.087456287711622e-05,
+     "node_violation_onset_s": 0.008006627555755725,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 286,
+       "max": -0.3068372567444967,
+       "min": -0.9046615488330589,
+       "t_first_s": 0.008006627555755725
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_27c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.891271077301227e-05,
+     "isup_end_a": 1.891271077287535e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(ptat)": {
+       "count": 22084,
+       "max": -2.01707956804724,
+       "min": -2.02444168334289,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(xdut.xbias.na)": {
+       "count": 274,
+       "max": -0.3402101438588215,
+       "min": -0.4410344284057336,
+       "t_first_s": 0.008007985238554827
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_27c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.2096592889260544e-05,
+     "isup_end_a": 2.2096592889859407e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(ptat)": {
+       "count": 22045,
+       "max": -2.016277985162438,
+       "min": -2.024440951822883,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(xdut.xbias.na)": {
+       "count": 278,
+       "max": -0.322545292463177,
+       "min": -0.6119996803859551,
+       "t_first_s": 0.008008188436442066
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "ss_27c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.5586265406769355e-05,
+     "isup_end_a": 2.558626540670095e-05,
+     "node_violation_onset_s": 7.380000000000001e-09,
+     "node_violation_phase": "pre-dip",
+     "node_violations": {
+      "v(ptat)": {
+       "count": 22005,
+       "max": -2.01554553972606,
+       "min": -2.024440957684201,
+       "t_first_s": 7.380000000000001e-09
+      },
+      "v(xdut.xbias.na)": {
+       "count": 282,
+       "max": -0.3123413679183341,
+       "min": -0.7755971576459276,
+       "t_first_s": 0.008008121441404076
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_-40c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.4426936455368585e-05,
+     "isup_end_a": 2.4426936457591193e-05,
+     "node_violation_onset_s": 0.008008526393338614,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 86,
+       "max": -0.300149677707276,
+       "min": -0.3776110693791756,
+       "t_first_s": 0.008008526393338614
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_-40c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.9236619159177348e-05,
+     "isup_end_a": 2.9236619156196683e-05,
+     "node_violation_onset_s": 0.008008513705340642,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 276,
+       "max": -0.3218782888911222,
+       "min": -0.5628464650407351,
+       "t_first_s": 0.008008513705340642
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_-40c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 3.4515046011796773e-05,
+     "isup_end_a": -0.00588227827947555,
+     "node_violation_onset_s": 0.008008903939372253,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 280,
+       "max": -0.3209809359540607,
+       "min": -0.70964843976606,
+       "t_first_s": 0.008008903939372253
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 10835,
+       "max": 5.231597271068461,
+       "min": 5.225836897384057,
+       "t_first_s": 0.008230889266256257
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_125c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.7110631600409045e-05,
+     "isup_end_a": 1.7110631600432356e-05,
+     "node_violation_onset_s": 0.008006709214416053,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 278,
+       "max": -0.3019009300528393,
+       "min": -0.5820403586841795,
+       "t_first_s": 0.008006709214416053
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_125c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.936172318473018e-05,
+     "isup_end_a": 1.936172318476084e-05,
+     "node_violation_onset_s": 0.00800693663435662,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 281,
+       "max": -0.3680625684738326,
+       "min": -0.747645774825705,
+       "t_first_s": 0.00800693663435662
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_125c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.18132677759375e-05,
+     "isup_end_a": 2.181326777590959e-05,
+     "node_violation_onset_s": 0.00800678817689009,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 285,
+       "max": -0.3419413876325782,
+       "min": -0.915863489827749,
+       "t_first_s": 0.00800678817689009
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_27c_2.97v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.9878008260832612e-05,
+     "isup_end_a": 1.9878008262494088e-05,
+     "node_violation_onset_s": 0.008007858003167627,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(xdut.xbias.na)": {
+       "count": 274,
+       "max": -0.3316093094842633,
+       "min": -0.4467499692127736,
+       "t_first_s": 0.008007858003167627
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no setting that produced a result landed this point physical (reltol2e-4-klu); non-physical in reltol2e-4-klu: reltol2e-4-klu [non-physical; post-dip: v(xdut.xbias.na) [-0.614, -0.302] V]; the solver-artifact reading is NOT established at this point",
+   "differences_from_klu_reading": null,
+   "disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_27c_3.30v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "no setting that produced a result landed this point physical (reltol2e-4-klu); non-physical in reltol2e-4-klu: reltol2e-4-klu [non-physical; post-dip: v(xdut.xbias.na) [-0.614, -0.302] V]; the solver-artifact reading is NOT established at this point",
+   "role": "pilot",
+   "runs": {
+    "reltol2e-4-klu": {
+     "detail": "",
+     "error_class": null,
+     "fail_codes": [],
+     "job_id": "klt-sim-06246a02b2a2",
+     "klt_status": "pass",
+     "physical": {
+      "delivered_bias_sign_ok": true,
+      "isup_baseline_a": 2.3242636509734414e-05,
+      "isup_end_a": 2.324263650994824e-05,
+      "node_violation_onset_s": 0.008008224636171393,
+      "node_violation_phase": "post-dip",
+      "node_violations": {
+       "v(xdut.xbias.na)": {
+        "count": 290,
+        "max": -0.3019164400619014,
+        "min": -0.6142239014162832,
+        "t_first_s": 0.008008224636171393
+       }
+      },
+      "ok": false,
+      "supply_current_reversed_at_baseline": false,
+      "supply_current_reversed_at_end": false
+     },
+     "raw_bytes": 11563280,
+     "runtime_s": 14.483,
+     "solver_announced": "KLU",
+     "unresolved_reasons": [],
+     "values": {
+      "VDD dwell < V_MUST": 204.49999999999983,
+      "VDD min after t0": 1.2,
+      "baseline delivered bias": 0.7855009325567486,
+      "release after t0": 8.218978954376652,
+      "release before t0": 2.4578020037211044
+     },
+     "verdict": "NONPHYSICAL"
+    }
+   },
+   "status": "still unresolved",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.3242636512729865e-05,
+     "isup_end_a": -0.004671281203969205,
+     "node_violation_onset_s": 0.008008290872308572,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(ctat)": {
+       "count": 7,
+       "max": -0.4150067887477852,
+       "min": -0.52062309070673,
+       "t_first_s": 0.009435698918832046
+      },
+      "v(xdut.xbias.na)": {
+       "count": 278,
+       "max": -0.3060035301430087,
+       "min": -0.6240068241901625,
+       "t_first_s": 0.008008290872308572
+      },
+      "v(xdut.xtemp.na)": {
+       "count": 7,
+       "max": -0.4290188410420637,
+       "min": -0.5347146142734396,
+       "t_first_s": 0.009435698918832046
+      },
+      "v(xdut.xtemp.nb)": {
+       "count": 9220,
+       "max": 4.854233295809188,
+       "min": 4.832237486927573,
+       "t_first_s": 0.009435514418832046
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  },
+  {
+   "basis": "no numerical setting produced a gradeable result at this point today (reltol2e-4-klu: NOT_RUN)",
+   "differences_from_klu_reading": null,
+   "disposition": "UNGRADED",
+   "earlier_disposition": "NONPHYSICAL-IN-EVERY-RUN",
+   "group": "slew",
+   "id": "tt_27c_3.63v",
+   "move": "ERROR->NONPHYSICAL",
+   "predecessor": {
+    "fail_codes": [],
+    "values": {},
+    "verdict": "ERROR"
+   },
+   "reason": "the pilot of group `slew` (vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v) did not land physical: NONPHYSICAL",
+   "role": "rest",
+   "runs": {
+    "reltol2e-4-klu": {
+     "fail_codes": [],
+     "job_id": null,
+     "physical": null,
+     "unresolved_reasons": [],
+     "values": {},
+     "verdict": "NOT_RUN"
+    }
+   },
+   "status": "not run",
+   "successor": {
+    "fail_codes": [],
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.69247984044425e-05,
+     "isup_end_a": -0.0013826954494035844,
+     "node_violation_onset_s": 0.008007945392521925,
+     "node_violation_phase": "post-dip",
+     "node_violations": {
+      "v(ptat)": {
+       "count": 10849,
+       "max": -1.301009452871717,
+       "min": -2.051308146737068,
+       "t_first_s": 0.008220191589857604
+      },
+      "v(xdut.xbias.na)": {
+       "count": 282,
+       "max": -0.3197397392401668,
+       "min": -0.789357507945288,
+       "t_first_s": 0.008007945392521925
+      }
+     },
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": true
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000"
+  }
+ ],
+ "controls": [
+  {
+   "class": "por_raw_inject",
+   "differences_from_klu_reading": "",
+   "id": "sf_-40c_3.30v",
+   "job_id": "klt-sim-bbd86d5c81e7",
+   "klu_values": {
+    "POR_RAW dwell < V_MID": 233.31691260830567,
+    "POR_RAW min": 0.3048899475383769,
+    "baseline delivered bias": 0.6035781136395003,
+    "peak injected current": 304.8902791918595,
+    "recovery delay": 1.7024162720823324,
+    "release after t0": 9.942416272082331,
+    "release before t0": 1.7315568115480104
+   },
+   "klu_verdict": "PASS",
+   "reproduces": false,
+   "runtime_s": 11.582,
+   "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+   "values": {
+    "POR_RAW dwell < V_MID": 233.3082727742006,
+    "POR_RAW min": 0.3048641648705168,
+    "baseline delivered bias": 0.6035781136466478,
+    "peak injected current": 304.8934504153392,
+    "recovery delay": 1.7032904914908582,
+    "release after t0": 9.943290491490858,
+    "release before t0": 1.73438725046728
+   },
+   "verdict": "NONPHYSICAL"
+  },
+  {
+   "class": "vdd_level",
+   "differences_from_klu_reading": "",
+   "id": "tt_27c_3.30v",
+   "job_id": "klt-sim-e6db1e1042e0",
+   "klu_values": {
+    "VDD dwell < V_MUST": 0.0,
+    "VDD min after t0": 2.0,
+    "baseline delivered bias": 0.785500932696704,
+    "release before t0": 2.4576017403108525
+   },
+   "klu_verdict": "PASS",
+   "reproduces": true,
+   "runtime_s": 9.329,
+   "tag": "vdd_cube_v2_h2em05_s50000",
+   "values": {
+    "VDD dwell < V_MUST": 0.0,
+    "VDD min after t0": 2.0,
+    "baseline delivered bias": 0.7855009326848986,
+    "release before t0": 2.457410540444413
+   },
+   "verdict": "PASS"
+  }
+ ],
+ "deck_drift": [],
+ "deck_record": "20261220-010140-be5276e9-vdd_level",
+ "experiment": {
+  "claim": "Issue #117 (child of #106; completes the porting-plan Sec3.5 scope next to brownout-top) -- NOT a spec claim: no ratified numeric glitch envelope exists (DR-003 Sec8) and no gf180mcu number is used. Two glitch classes are stimulated, graded and summarised SEPARATELY on the committed design/netlist/temp_por_top.spice (bias_core + temp_core + por_comparator + por_output_chain, real shared IBIAS node, real RESETn -> temp_core.EN feedback, no ideal bias/sensor substitution, PTAT/CTAT open, committed XMN1 L=20 W=0.42, no retired diagnostic edit): (A) por_raw_inject -- a finite-impedance pulse injected into the POR_RAW node through an instrument element spliced into the DUT subckt, so it is INSTRUMENTED-assembly evidence, not as-drawn; the comparator stays connected and no-injection controls are retained; (B) vdd_level -- a symmetric-edge supply glitch on the UNMODIFIED assembly. Each is run across {tt,ss,ff,sf,fs} x {-40,27,125 C} x {2.97,3.30,3.63 V} starting supplies and graded from full-resolution RESETn/POR_RAW/VDD/IBIAS-node waveforms and the explicit delivered bias branch current (sim/glitch-top/glitch_checker.py). A completed simulation is not a behavioural PASS; failed cells are evidence.",
+  "provenance": "schematic",
+  "provenance_source": "sim/glitch-top/testbench/tb_temp_por_glitch.sch (DUT: design/netlist/temp_por_top.spice, the committed export of design/temp_por_top.sch; class por_raw_inject adds two instrument lines, see injection)",
+  "slug": "glitch-top",
+  "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+  "title": "Assembled temp_por_top glitch immunity as two separately reported classes: POR_RAW-domain pulse injection (instrumented) and VDD-level supply glitches (unmodified), over the PVT grid"
+ },
+ "follow_on": "**What this run establishes.**\n\n- Runtime did not stop any of the five measured jobs (9.3 to 236 s). This says nothing about the runtime of the other points: the unsubmitted slew point `vdd_slew_v1.2_h0.0002_s20000` `sf_125c_3.63v` already took 620 s under `klu`. With KLU, `reltol=2e-4` cost 9 to 15 s on four of the five pilot-stage units (`klu` alone: 10 to 18 s), and 236 s on the disagreeing cube point (`klu`: 15.8 s). The 48x figure quoted in the #698 README was a local probe of `reltol=2e-4` without KLU. The runtime of a 45-corner job, and of any unmeasured point, at this setting is unknown.\n- The tightening moves non-physicality between points instead of removing it. The class A pilot `por_raw_cube_r1000_w0.0002_e2em05` `fs_27c_3.30v`, non-physical in every run of #698, lands physical PASS. The `por_raw` negative control `sf_-40c_3.30v`, physical PASS under `klu`, lands NONPHYSICAL: after the glitch the checker sees `v(xdut.xtemp.na)` and `v(xdut.xtemp.nb)` at -0.46 V and -0.69 V. The `slew` pilot `vdd_slew_v1.2_h0.0002_s200000` `tt_27c_3.30v` stays NONPHYSICAL with `v(xdut.xbias.na)` at -0.61 V after the dip, so its group's 44 points were not run (closed gate).\n- Because one control did not reproduce, the plan's rule marks no point resolved. The disagreeing cube point `vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v` lands physical PASS, and it lands where `klu` lands: within the agreement bands of the `klu` reading, and still apart from the predecessor's PASS reading, which has a release after t0 that this run does not observe. The tightened tolerance repeats the `klu` reading; it does not decide between the two.\n- Each non-physical landing carries a `singular matrix` warning from the DC operating point (the control at `xdut.xbias.nb`, the slew pilot at `xdut.xtemp.ptat_trim`) and recovers through gmin stepping. Whether the physical landings carry the same warnings was not compared here.\n\n**What the fleet allowed.** The fleet refused most launches (`batch_no_capacity`: the shared vCPU budget was oversubscribed by launches in flight and unconfirmed admissions), so each unit needed several 600 s capacity waits. The per-point reasons above say which points were refused and which were never submitted when the session's launch window closed.\n\n**Next discriminator.** A tighter `reltol` is not it. The signature to explain is an internal node driven several hundred mV below ground after the event, on a different set of points for each solver setting. Vary what excites and damps that excursion rather than the tolerance: a shorter window around the event with a bounded maximum step, and the integration controls (`trtol`, method order). In parallel, look at the nodes the DC solve reports singular (`xbias.nb`, `xtemp.ptat_trim`): in both non-physical landings of this run the violating node belongs to the other of those two blocks. The remaining points need a session in which the fleet admits launches; `run --stage rest` and `--retry` resume this run only with its run directory restored (`run.json` with each launched job's receipt and report); otherwise start a fresh `run --stage pilot`.",
+ "gate": {
+  "cube": {
+   "outcome": "PASS",
+   "pilot": "vdd_cube_v2_h2em05_s50000 ss_125c_3.30v",
+   "proceed": true
+  },
+  "por_raw": {
+   "outcome": "PASS",
+   "pilot": "por_raw_cube_r1000_w0.0002_e2em05 fs_27c_3.30v",
+   "proceed": true
+  },
+  "slew": {
+   "outcome": "NONPHYSICAL",
+   "pilot": "vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v",
+   "proceed": false
+  }
+ },
+ "git": {
+  "branch": "feature/issue-811",
+  "dirty": false,
+  "pushed_to_remote": false,
+  "remote_branches": [],
+  "sha": "d42b89f5",
+  "sha_full": "d42b89f590d76e62c7a7f5eb2c7033617bf713d4"
+ },
+ "issue": 811,
+ "kind": "unresolved-rerun",
+ "links": {
+  "artifact_manifest": "manifests/artifacts/glitch-top-20261226-093308-d42b89f5-vdd_level-unresolved-rerun.manifest.json",
+  "artifact_summary": "manifests/artifacts/glitch-top-20261226-093308-d42b89f5-vdd_level-unresolved-rerun.summary.md",
+  "checker": "sim/glitch-top/glitch_checker.py",
+  "driver": "sim/glitch-top/run_glitch_unresolved.py",
+  "json": "sim/glitch-top/records/20261226-103711-4012b8d2-vdd_level-unresolved-rerun.json",
+  "netlist_snapshots": "sim/glitch-top/netlist-snapshots/20261226-103711-4012b8d2-vdd_level-unresolved-rerun/",
+  "plan": "sim/glitch-top/unresolved-rerun-plan.md",
+  "record": "sim/glitch-top/records/20261226-103711-4012b8d2-vdd_level-unresolved-rerun.md",
+  "source_disposition": "sim/glitch-top/records/20261220-085751-8c67d6ec-vdd_level-solver-disposition.json"
+ },
+ "pdk": {
+  "fleet_matches_pin": "match",
+  "fleet_pdk": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "fleet_pdk_jobs": 3,
+  "fleet_pdk_reporting": 3,
+  "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "lib_file": "libs.tech/combined/sky130.lib.spice (resolved on the runner as /opt/pdk/sky130A/...)",
+  "matches_pin": true,
+  "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "root": "<host $PDK_ROOT>",
+  "variant": "sky130A"
+ },
+ "points": [
+  {
+   "class": "vdd_level",
+   "id": "sf_-40c_2.97v",
+   "job_id": null,
+   "outcome": "NOT_COVERED",
+   "process": "sf",
+   "reason": "LAUNCH REFUSED (batch_no_capacity): batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU",
+   "supply_v": 2.97,
+   "tag": "vdd_cube_v2_h0.0002_s50000",
+   "temperature_c": -40,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "check": {
+    "baseline": {
+     "delivered_bias_a": 1.0488204612369452e-06,
+     "delivered_bias_ripple": 2.547026583218401e-05,
+     "ibias_node_v": 0.7303075982952975,
+     "issues": [],
+     "n_reassert": 0,
+     "n_release": 1,
+     "ok": true,
+     "t_release_s": 0.002625314910717455
+    },
+    "class": "vdd_level",
+    "control": false,
+    "delivered_bias": {
+     "at_assert_a": null,
+     "baseline_a": 1.0488204612369452e-06,
+     "end_a": 1.0488204606563103e-06,
+     "end_over_baseline": 0.9999999994463924,
+     "min_after_t0_a": 4.451036358347876e-09,
+     "sink_ids_end_a": {
+      "i(@m.xdut.xcmp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 2.435159347421887e-07,
+      "i(@m.xdut.xpor.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 2.9145040953250964e-07,
+      "i(@m.xdut.xtemp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 5.135137837670203e-07
+     },
+     "sink_sum_over_delivered_end": 0.9996755091768722
+    },
+    "detectability": {
+     "call": "assertion_optional",
+     "dwell_below_vmust_s": 0.0,
+     "required_to_assert": false,
+     "t_req_s": 5e-05
+    },
+    "detected_codes_ungraded": [],
+    "fail_codes": [],
+    "ibias_node": {
+     "at_assert_v": null,
+     "baseline_v": 0.7303075982952975,
+     "end_v": 0.7303075989597239,
+     "min_after_t0_v": -0.01012329282666273
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_MUST": 1.65
+    },
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 1.87469958207652e-05,
+     "isup_end_a": 1.8746327443595574e-05,
+     "node_violation_onset_s": null,
+     "node_violation_phase": null,
+     "ok": true,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false,
+     "violations_after_t0": {}
+    },
+    "por_raw": {
+     "n_fall_after_t0": 3,
+     "n_rise_after_t0": 3
+    },
+    "regime": {
+     "dwell_rejection_visible": true,
+     "rail_collapse": false,
+     "resetn_asserted": false
+    },
+    "resetn": {
+     "assertion_rail_limited": false,
+     "end_v": 3.055208351789967,
+     "min_after_t0_v": 1.82072735157107,
+     "n_assert": 0,
+     "n_release_after_t0": 0,
+     "t_assert_s": null,
+     "t_release_s": null,
+     "vdd_at_assert_v": null
+    },
+    "resolution": {
+     "max_dt_dip_window_s": 1.6200000000007875e-06,
+     "n_samples": 191054,
+     "required_max_dt_s": 2.5999999999999997e-06,
+     "required_t_end_s": 0.016072,
+     "t_end_s": 0.0160852,
+     "truncated": false,
+     "vdd_stimulus_error_v": 1.3322676295501878e-15
+    },
+    "stimulus": {
+     "ex": 1.2999999999999998,
+     "rup": 100000.0,
+     "sf": 50000.0,
+     "sr": 50000.0,
+     "t0": 0.008,
+     "t_fall": 2.5999999999999995e-05,
+     "t_rec": 2.5999999999999995e-05,
+     "t_rec_end": 0.008072,
+     "th": 2e-05,
+     "vf": 3.3,
+     "vlow": 2.0
+    },
+    "unresolved_reasons": [],
+    "vdd": {
+     "min_after_t0_v": 2.0,
+     "t_recovered_s": 0.00807068
+    },
+    "verdict": "PASS"
+   },
+   "class": "vdd_level",
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node q.xdut.xtemp.xq8b.qsky130_fd_pr__pnp_05v5_w3p40l3p40#emitter",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "ss_125c_3.30v",
+   "job_id": "klt-sim-a9690875bb8c",
+   "klt_status": "pass",
+   "measurements": {
+    "resetn_end": 3.05519,
+    "resetn_min_after_t0": 1.82073,
+    "vdd_min": 0.0
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "ss",
+   "raw_bytes": 98283679,
+   "runtime_s": 236.097,
+   "solver_announced": "KLU",
+   "stored_trace": {
+    "agrees_with_full_resolution": true,
+    "full_samples": 191054,
+    "n_assert": 0,
+    "n_release": 0,
+    "rows": 652
+   },
+   "supply_v": 3.3,
+   "tag": "vdd_cube_v2_h2em05_s50000",
+   "temperature_c": 125,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "check": {
+    "baseline": {
+     "delivered_bias_a": 7.855009326848986e-07,
+     "delivered_bias_ripple": 1.4409102443138712e-09,
+     "ibias_node_v": 0.8082680816848472,
+     "issues": [],
+     "n_reassert": 0,
+     "n_release": 1,
+     "ok": true,
+     "t_release_s": 0.002457410540444413
+    },
+    "class": "vdd_level",
+    "control": false,
+    "delivered_bias": {
+     "at_assert_a": null,
+     "baseline_a": 7.855009326848986e-07,
+     "end_a": 7.855009327208302e-07,
+     "end_over_baseline": 1.0000000000457434,
+     "min_after_t0_a": 2.529265051864632e-09,
+     "sink_ids_end_a": {
+      "i(@m.xdut.xcmp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 1.943071818002997e-07,
+      "i(@m.xdut.xpor.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 1.9474168423191034e-07,
+      "i(@m.xdut.xtemp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 3.964455528838231e-07
+     },
+     "sink_sum_over_delivered_end": 0.9999917074512255
+    },
+    "detectability": {
+     "call": "assertion_optional",
+     "dwell_below_vmust_s": 0.0,
+     "required_to_assert": false,
+     "t_req_s": 5e-05
+    },
+    "detected_codes_ungraded": [],
+    "fail_codes": [],
+    "ibias_node": {
+     "at_assert_v": null,
+     "baseline_v": 0.8082680816848472,
+     "end_v": 0.80826808168747,
+     "min_after_t0_v": 0.002703899057274932
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_MUST": 1.65
+    },
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.3242636513441898e-05,
+     "isup_end_a": 2.3242636513009504e-05,
+     "node_violation_onset_s": null,
+     "node_violation_phase": null,
+     "ok": true,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false,
+     "violations_after_t0": {}
+    },
+    "por_raw": {
+     "n_fall_after_t0": 1,
+     "n_rise_after_t0": 1
+    },
+    "regime": {
+     "dwell_rejection_visible": true,
+     "rail_collapse": false,
+     "resetn_asserted": false
+    },
+    "resetn": {
+     "assertion_rail_limited": false,
+     "end_v": 3.013850952327377,
+     "min_after_t0_v": 1.793726415729425,
+     "n_assert": 0,
+     "n_release_after_t0": 0,
+     "t_assert_s": null,
+     "t_release_s": null,
+     "vdd_at_assert_v": null
+    },
+    "resolution": {
+     "max_dt_dip_window_s": 1.6200000000007875e-06,
+     "n_samples": 10301,
+     "required_max_dt_s": 2.5999999999999997e-06,
+     "required_t_end_s": 0.016072,
+     "t_end_s": 0.0160852,
+     "truncated": false,
+     "vdd_stimulus_error_v": 1.3322676295501878e-15
+    },
+    "stimulus": {
+     "ex": 1.2999999999999998,
+     "rup": 100000.0,
+     "sf": 50000.0,
+     "sr": 50000.0,
+     "t0": 0.008,
+     "t_fall": 2.5999999999999995e-05,
+     "t_rec": 2.5999999999999995e-05,
+     "t_rec_end": 0.008072,
+     "th": 2e-05,
+     "vf": 3.3,
+     "vlow": 2.0
+    },
+    "unresolved_reasons": [],
+    "vdd": {
+     "min_after_t0_v": 2.0,
+     "t_recovered_s": 0.00807068
+    },
+    "verdict": "PASS"
+   },
+   "class": "vdd_level",
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node xdut.xtemp.ptat_trim",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "tt_27c_3.30v",
+   "job_id": "klt-sim-e6db1e1042e0",
+   "klt_status": "pass",
+   "measurements": {
+    "resetn_end": 3.01385,
+    "resetn_min_after_t0": 1.79373,
+    "vdd_min": 0.0
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "process": "tt",
+   "raw_bytes": 5284658,
+   "runtime_s": 9.329,
+   "solver_announced": "KLU",
+   "stored_trace": {
+    "agrees_with_full_resolution": true,
+    "full_samples": 10301,
+    "n_assert": 0,
+    "n_release": 0,
+    "rows": 259
+   },
+   "supply_v": 3.3,
+   "tag": "vdd_cube_v2_h2em05_s50000",
+   "temperature_c": 27,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "check": {
+    "baseline": {
+     "delivered_bias_a": 7.855009325567485e-07,
+     "delivered_bias_ripple": 1.1615424229639427e-09,
+     "ibias_node_v": 0.8082680816762245,
+     "issues": [],
+     "n_reassert": 0,
+     "n_release": 1,
+     "ok": true,
+     "t_release_s": 0.0024578020037211044
+    },
+    "class": "vdd_level",
+    "control": false,
+    "delivered_bias": {
+     "at_assert_a": 5.053893969608041e-09,
+     "baseline_a": 7.855009325567485e-07,
+     "end_a": 7.855009325643846e-07,
+     "end_over_baseline": 1.0000000000097213,
+     "min_after_t0_a": 5.096208957282468e-10,
+     "sink_ids_end_a": {
+      "i(@m.xdut.xcmp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 1.9430718176416521e-07,
+      "i(@m.xdut.xpor.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 1.9474168419587171e-07,
+      "i(@m.xdut.xtemp.xmbd.msky130_fd_pr__nfet_g5v0d10v5[id])": 3.9644555280971e-07
+     },
+     "sink_sum_over_delivered_end": 0.9999917074641573
+    },
+    "detectability": {
+     "call": "assertion_required",
+     "dwell_below_vmust_s": 0.00020449999999999982,
+     "required_to_assert": true,
+     "t_req_s": 5e-05
+    },
+    "detected_codes_ungraded": [
+     "reassert_chatter",
+     "reassert_after_recovery"
+    ],
+    "fail_codes": [],
+    "ibias_node": {
+     "at_assert_v": 0.48121055194930207,
+     "baseline_v": 0.8082680816762245,
+     "end_v": 0.8082680816768213,
+     "min_after_t0_v": 0.00309666997987337
+    },
+    "levels_v": {
+     "V_IH": 2.64,
+     "V_IL": 0.66,
+     "V_MID": 1.65,
+     "V_MUST": 1.65
+    },
+    "physical": {
+     "delivered_bias_sign_ok": true,
+     "isup_baseline_a": 2.3242636509734414e-05,
+     "isup_end_a": 2.324263650994824e-05,
+     "node_violation_onset_s": 0.008008224636171393,
+     "node_violation_phase": "post-dip",
+     "ok": false,
+     "supply_current_reversed_at_baseline": false,
+     "supply_current_reversed_at_end": false,
+     "violations_after_t0": {
+      "v(xdut.xbias.na)": {
+       "count": 290,
+       "max": -0.3019164400619014,
+       "min": -0.6142239014162832,
+       "t_first_s": 0.008008224636171393
+      }
+     }
+    },
+    "por_raw": {
+     "n_fall_after_t0": 2,
+     "n_rise_after_t0": 2
+    },
+    "regime": {
+     "dwell_rejection_visible": false,
+     "rail_collapse": false,
+     "resetn_asserted": true
+    },
+    "resetn": {
+     "assertion_rail_limited": false,
+     "end_v": 3.013850952329963,
+     "min_after_t0_v": -1.931878708965276e-06,
+     "n_assert": 2,
+     "n_release_after_t0": 2,
+     "t_assert_s": 0.008010222235915973,
+     "t_release_s": 0.008218978954376652,
+     "vdd_at_assert_v": 1.255552816805355
+    },
+    "resolution": {
+     "max_dt_dip_window_s": 7.380000000001274e-07,
+     "n_samples": 22509,
+     "required_max_dt_s": 1.0499999999999997e-06,
+     "required_t_end_s": 0.016221,
+     "t_end_s": 0.0162243,
+     "truncated": false,
+     "vdd_stimulus_error_v": 6.661338147750939e-15
+    },
+    "stimulus": {
+     "ex": 2.0999999999999996,
+     "rup": 100000.0,
+     "sf": 200000.0,
+     "sr": 200000.0,
+     "t0": 0.008,
+     "t_fall": 1.0499999999999998e-05,
+     "t_rec": 1.0499999999999998e-05,
+     "t_rec_end": 0.008221000000000001,
+     "th": 0.0002,
+     "vf": 3.3,
+     "vlow": 1.2
+    },
+    "unresolved_reasons": [],
+    "vdd": {
+     "min_after_t0_v": 1.2,
+     "t_recovered_s": 0.00822067
+    },
+    "verdict": "NONPHYSICAL"
+   },
+   "class": "vdd_level",
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node xdut.xtemp.ptat_trim",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "id": "tt_27c_3.30v",
+   "job_id": "klt-sim-06246a02b2a2",
+   "klt_status": "pass",
+   "measurements": {
+    "resetn_end": 3.01385,
+    "resetn_min_after_t0": -1.93188e-06,
+    "vdd_min": 0.0
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "NONPHYSICAL",
+   "process": "tt",
+   "raw_bytes": 11563280,
+   "runtime_s": 14.483,
+   "solver_announced": "KLU",
+   "stored_trace": {
+    "agrees_with_full_resolution": true,
+    "full_samples": 22509,
+    "n_assert": 2,
+    "n_release": 2,
+    "rows": 486
+   },
+   "supply_v": 3.3,
+   "tag": "vdd_slew_v1.2_h0.0002_s200000",
+   "temperature_c": 27,
+   "variant": "reltol2e-4-klu"
+  }
+ ],
+ "record_id": "20261226-103711-4012b8d2-vdd_level-unresolved-rerun",
+ "run_meta": {
+  "capacity_wait_s": 600.0,
+  "head": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+  "run_id": "20261226-071620-8f030122",
+  "save_mode": "netlist",
+  "started_utc": "2026-12-26T07:16:20Z",
+  "submits": [
+   {
+    "at_utc": "2026-12-26T07:16:22Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 64 vCPU held by 2 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -80 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 288 vCPU held by 9 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -288 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 256 vCPU held by 8 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -256 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "exit": 0,
+      "job_id": "klt-sim-06246a02b2a2",
+      "status": "submitted",
+      "unit": "vdd_slew_v1.2_h0.0002_s200000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [],
+    "source_sha": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+     "vdd_slew_v1.2_h0.0002_s200000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T07:40:11Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 32 vCPU held by 1 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -32 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "exit": 0,
+      "job_id": "klt-sim-bbd86d5c81e7",
+      "status": "submitted",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 192 vCPU held by 6 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 192 vCPU held by 6 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -192 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:03:42Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -176 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -176 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 416 vCPU held by 13 other launch(es) with unconfirmed admission, counted here (2am#10327) + 480 vCPU held by 15 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -400 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:25:01Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 320 vCPU held by 10 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -336 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:36:07Z",
+    "results": [
+     {
+      "exit": 0,
+      "job_id": "klt-sim-a9690875bb8c",
+      "status": "submitted",
+      "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 32 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -128 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:47:17Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 256 vCPU held by 8 other launch(es) with unconfirmed admission, counted here (2am#10327) + 32 vCPU held by 1 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -272 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 224 vCPU held by 7 other launch(es) with unconfirmed admission, counted here (2am#10327) + 32 vCPU held by 1 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -240 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T08:59:12Z",
+    "results": [
+     {
+      "exit": 0,
+      "job_id": "klt-sim-c2d6951526c4",
+      "status": "submitted",
+      "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+     },
+     {
+      "exit": 0,
+      "job_id": "klt-sim-e6db1e1042e0",
+      "status": "submitted",
+      "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+    ],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "pilot",
+    "units": [
+     "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+     "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T09:07:11Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+     },
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "vdd_cube_v2_h0.0002_s50000__sf_-40c_2.97v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [],
+    "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+    "stage": "rest",
+    "units": [
+     "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu",
+     "vdd_cube_v2_h0.0002_s50000__sf_-40c_2.97v__reltol2e-4-klu"
+    ]
+   },
+   {
+    "at_utc": "2026-12-26T09:20:42Z",
+    "results": [
+     {
+      "error_envelopes": [
+       {
+        "code": "batch_no_capacity",
+        "command": "sim",
+        "image_profile": "sim",
+        "limit": "shared_vcpu_budget",
+        "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+        "pool_error_counts": {}
+       }
+      ],
+      "exit": 1,
+      "job_id": null,
+      "status": "NO-JSON",
+      "unit": "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+     }
+    ],
+    "retry": [
+     "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+    ],
+    "source_sha": "cb4c9948b8fbf02dda384aeb4a72dc5eb7b1fbb9",
+    "stage": "rest",
+    "units": [
+     "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+    ]
+   }
+  ]
+ },
+ "run_source": {
+  "branch": "feature/issue-811",
+  "dirty": false,
+  "pushed_to_remote": true,
+  "remote_branches": [
+   "origin/feature/issue-811"
+  ],
+  "sha": "8f030122",
+  "sha_full": "8f0301227e4100bbb3111c874cc44296fb4e475a"
+ },
+ "source_disposition": "20261220-085751-8c67d6ec-vdd_level-solver-disposition",
+ "supersedes": "20261226-101227-796750ea-vdd_level-unresolved-rerun",
+ "timestamp": "2026-12-26T10:37:11Z",
+ "tools": {
+  "fleet_ngspice": "ngspice-47",
+  "fleet_note": "client/runner klt skew accepted with batch.runner_version_check=warn; the runner ignores options.ngspice_init so a netlist-carried `set ng_nomodcheck` is used",
+  "fleet_runner_klt": "0.10.0",
+  "klt_client": "klt 0.10.13.dev69+g313afe9c48c3",
+  "ngspice": "ngspice-47 : Circuit level simulation program (host; the grid ran on the fleet)",
+  "platform": "Linux 7.0.0-1018-aws x86_64",
+  "python": "3.12.3",
+  "xschem": "XSCHEM V3.4.7",
+  "xschem_note": "only the testbench is netlisted by xschem here; the DUT is spliced from the committed design/netlist/temp_por_top.spice (host xschem leaves expr() parameters unevaluated)"
+ },
+ "totals": {
+  "not run": 49,
+  "resolved": 0,
+  "still unresolved": 2
+ },
+ "units": [
+  {
+   "archived_netlist_sha256": "e03ea88e1194d19ee5c3f28daf1c4c2c416558b7f7dd96f15593f751a03e326e",
+   "archived_record": "20261220-010140-be5276e9-vdd_level",
+   "class": "vdd_level",
+   "deck_byte_identical_to_archived": false,
+   "deck_is_archived_with_this_options_line": true,
+   "differences_from_the_45_corner_request": {
+    "batch.capacity_wait_s": [
+     900.0,
+     600.0
+    ],
+    "corners.process.0": [
+     "tt",
+     "sf"
+    ],
+    "corners.process.1": [
+     "ss",
+     null
+    ],
+    "corners.process.2": [
+     "ff",
+     null
+    ],
+    "corners.process.3": [
+     "sf",
+     null
+    ],
+    "corners.process.4": [
+     "fs",
+     null
+    ],
+    "corners.supply_v.vset.1": [
+     3.3,
+     null
+    ],
+    "corners.supply_v.vset.2": [
+     3.63,
+     null
+    ],
+    "corners.temperature_c.1": [
+     27,
+     null
+    ],
+    "corners.temperature_c.2": [
+     125,
+     null
+    ],
+    "options.save_mode": [
+     null,
+     "netlist"
+    ]
+   },
+   "dir": "vdd_cube_v2_h0.0002_s50000/sf_-40c_2.97v",
+   "kind": "cube",
+   "launch_refusal": {
+    "code": "batch_no_capacity",
+    "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU"
+   },
+   "name": "vdd_cube_v2_h0.0002_s50000__sf_-40c_2.97v__reltol2e-4-klu",
+   "netlist_lines_differing": [
+    [
+     ".options method=gear trtol=50",
+     ".options method=gear trtol=50 reltol=2e-4 klu"
+    ]
+   ],
+   "options_line": ".options method=gear trtol=50 reltol=2e-4 klu",
+   "outcome": "LAUNCH REFUSED (batch_no_capacity): batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU",
+   "request_differences": {
+    "declared": {
+     "batch.capacity_wait_s": [
+      900.0,
+      600.0
+     ],
+     "options.save_mode": [
+      null,
+      "netlist"
+     ]
+    },
+    "undeclared": []
+   },
+   "request_sha256": "9e5e77c04527647cd52d348e97f05f566ba6529e79dc270235f7b09f34d55cb6",
+   "stimulus": {
+    "rup": 100000.0,
+    "sf": 50000.0,
+    "t0": 0.008,
+    "th": 0.0002,
+    "vlow": 2.0
+   },
+   "tag": "vdd_cube_v2_h0.0002_s50000",
+   "tmax_s": 1.616666666666667e-06,
+   "tstop_s": 0.0162652,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "archived_netlist_sha256": "30da339cad8256b65a4736086c51d0835127f5b75c13edfc45f88f05cb6b87c4",
+   "archived_record": "20261220-010140-be5276e9-vdd_level",
+   "class": "vdd_level",
+   "client_klt_version": "0.10.11.dev1174+gb92839e8efc0",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T07:17:37Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "deck_byte_identical_to_archived": false,
+   "deck_is_archived_with_this_options_line": true,
+   "differences_from_the_45_corner_request": {
+    "batch.capacity_wait_s": [
+     900.0,
+     600.0
+    ],
+    "corners.process.0": [
+     "tt",
+     "ss"
+    ],
+    "corners.process.1": [
+     "ss",
+     null
+    ],
+    "corners.process.2": [
+     "ff",
+     null
+    ],
+    "corners.process.3": [
+     "sf",
+     null
+    ],
+    "corners.process.4": [
+     "fs",
+     null
+    ],
+    "corners.supply_v.vset.0": [
+     2.97,
+     3.3
+    ],
+    "corners.supply_v.vset.1": [
+     3.3,
+     null
+    ],
+    "corners.supply_v.vset.2": [
+     3.63,
+     null
+    ],
+    "corners.temperature_c.0": [
+     -40,
+     125
+    ],
+    "corners.temperature_c.1": [
+     27,
+     null
+    ],
+    "corners.temperature_c.2": [
+     125,
+     null
+    ],
+    "options.save_mode": [
+     null,
+     "netlist"
+    ]
+   },
+   "dir": "vdd_cube_v2_h2em05_s50000/ss_125c_3.30v",
+   "elapsed_seconds": 252,
+   "failed_earlier_attempts": [
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 288 vCPU held by 9 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of ",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 192 vCPU held by 6 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU e",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of ",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 320 vCPU held by 10 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of",
+    "SUBMIT UNRESOLVED: klt returned exit 0 but no result was published; whether a worker ran is not established"
+   ],
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-a9690875bb8c",
+   "kind": "cube",
+   "lifecycle": "spot",
+   "name": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+   "netlist_lines_differing": [
+    [
+     ".options method=gear trtol=50",
+     ".options method=gear trtol=50 reltol=2e-4 klu"
+    ]
+   ],
+   "netlist_matches_report": true,
+   "netlist_sha256_reported": "46f52f12b050d404e1d058eda2a4f4d77a9c5ee4adfa4af6bf6ac029fe3582c0",
+   "netlist_sha256_submitted": "46f52f12b050d404e1d058eda2a4f4d77a9c5ee4adfa4af6bf6ac029fe3582c0",
+   "options_line": ".options method=gear trtol=50 reltol=2e-4 klu",
+   "outcome": "pass",
+   "request_differences": {
+    "declared": {
+     "batch.capacity_wait_s": [
+      900.0,
+      600.0
+     ],
+     "options.save_mode": [
+      null,
+      "netlist"
+     ]
+    },
+    "undeclared": []
+   },
+   "request_id": null,
+   "request_sha256": "943a8fe58bcae516fb22e6032e9abb69159495d24c631fe4d67b3d9965d8ddc7",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "stimulus": {
+    "rup": 100000.0,
+    "sf": 50000.0,
+    "t0": 0.008,
+    "th": 2e-05,
+    "vlow": 2.0
+   },
+   "tag": "vdd_cube_v2_h2em05_s50000",
+   "tmax_s": 1.616666666666667e-06,
+   "tstop_s": 0.0160852,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "archived_netlist_sha256": "30da339cad8256b65a4736086c51d0835127f5b75c13edfc45f88f05cb6b87c4",
+   "archived_record": "20261220-010140-be5276e9-vdd_level",
+   "class": "vdd_level",
+   "client_klt_version": "0.10.11.dev1174+gb92839e8efc0",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T07:17:37Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "deck_byte_identical_to_archived": false,
+   "deck_is_archived_with_this_options_line": true,
+   "differences_from_the_45_corner_request": {
+    "batch.capacity_wait_s": [
+     900.0,
+     600.0
+    ],
+    "corners.process.1": [
+     "ss",
+     null
+    ],
+    "corners.process.2": [
+     "ff",
+     null
+    ],
+    "corners.process.3": [
+     "sf",
+     null
+    ],
+    "corners.process.4": [
+     "fs",
+     null
+    ],
+    "corners.supply_v.vset.0": [
+     2.97,
+     3.3
+    ],
+    "corners.supply_v.vset.1": [
+     3.3,
+     null
+    ],
+    "corners.supply_v.vset.2": [
+     3.63,
+     null
+    ],
+    "corners.temperature_c.0": [
+     -40,
+     27
+    ],
+    "corners.temperature_c.1": [
+     27,
+     null
+    ],
+    "corners.temperature_c.2": [
+     125,
+     null
+    ],
+    "options.save_mode": [
+     null,
+     "netlist"
+    ]
+   },
+   "dir": "vdd_cube_v2_h2em05_s50000/tt_27c_3.30v",
+   "elapsed_seconds": 22,
+   "failed_earlier_attempts": [
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 256 vCPU held by 8 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of ",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 192 vCPU held by 6 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of ",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 416 vCPU held by 13 other launch(es) with unconfirmed admission, counted here (2am#10327) + 480 vCPU held by",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 32 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of ",
+    "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 224 vCPU held by 7 other launch(es) with unconfirmed admission, counted here (2am#10327) + 32 vCPU held by 1",
+    "SUBMIT UNRESOLVED: klt returned exit 0 but no result was published; whether a worker ran is not established"
+   ],
+   "instance_type": "c6i.4xlarge",
+   "job_id": "klt-sim-e6db1e1042e0",
+   "kind": "cube",
+   "lifecycle": "spot",
+   "name": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+   "netlist_lines_differing": [
+    [
+     ".options method=gear trtol=50",
+     ".options method=gear trtol=50 reltol=2e-4 klu"
+    ]
+   ],
+   "netlist_matches_report": true,
+   "netlist_sha256_reported": "46f52f12b050d404e1d058eda2a4f4d77a9c5ee4adfa4af6bf6ac029fe3582c0",
+   "netlist_sha256_submitted": "46f52f12b050d404e1d058eda2a4f4d77a9c5ee4adfa4af6bf6ac029fe3582c0",
+   "options_line": ".options method=gear trtol=50 reltol=2e-4 klu",
+   "outcome": "pass",
+   "request_differences": {
+    "declared": {
+     "batch.capacity_wait_s": [
+      900.0,
+      600.0
+     ],
+     "options.save_mode": [
+      null,
+      "netlist"
+     ]
+    },
+    "undeclared": []
+   },
+   "request_id": null,
+   "request_sha256": "563967557463ea379b185b2c136badbc6f1698435384dfa59002a95bd2327967",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "stimulus": {
+    "rup": 100000.0,
+    "sf": 50000.0,
+    "t0": 0.008,
+    "th": 2e-05,
+    "vlow": 2.0
+   },
+   "tag": "vdd_cube_v2_h2em05_s50000",
+   "tmax_s": 1.616666666666667e-06,
+   "tstop_s": 0.0160852,
+   "variant": "reltol2e-4-klu"
+  },
+  {
+   "archived_netlist_sha256": "5adb24991d3b4ec8aa954d751d711dc0eaa9a56b7c0ceb4059b12aabce642428",
+   "archived_record": "20261220-010140-be5276e9-vdd_level",
+   "class": "vdd_level",
+   "client_klt_version": "0.10.13.dev69+g313afe9c48c3",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T07:17:37Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "deck_byte_identical_to_archived": false,
+   "deck_is_archived_with_this_options_line": true,
+   "differences_from_the_45_corner_request": {
+    "batch.capacity_wait_s": [
+     1800.0,
+     600.0
+    ],
+    "corners.process.1": [
+     "ss",
+     null
+    ],
+    "corners.process.2": [
+     "ff",
+     null
+    ],
+    "corners.process.3": [
+     "sf",
+     null
+    ],
+    "corners.process.4": [
+     "fs",
+     null
+    ],
+    "corners.supply_v.vset.0": [
+     2.97,
+     3.3
+    ],
+    "corners.supply_v.vset.1": [
+     3.3,
+     null
+    ],
+    "corners.supply_v.vset.2": [
+     3.63,
+     null
+    ],
+    "corners.temperature_c.0": [
+     -40,
+     27
+    ],
+    "corners.temperature_c.1": [
+     27,
+     null
+    ],
+    "corners.temperature_c.2": [
+     125,
+     null
+    ],
+    "options.save_mode": [
+     null,
+     "netlist"
+    ]
+   },
+   "dir": "vdd_slew_v1.2_h0.0002_s200000/tt_27c_3.30v",
+   "elapsed_seconds": 27,
+   "failed_earlier_attempts": [
+    "SUBMIT UNRESOLVED: klt returned exit 0 but no result was published; whether a worker ran is not established"
+   ],
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-06246a02b2a2",
+   "kind": "slew",
+   "lifecycle": "spot",
+   "name": "vdd_slew_v1.2_h0.0002_s200000__tt_27c_3.30v__reltol2e-4-klu",
+   "netlist_lines_differing": [
+    [
+     ".options method=gear trtol=50",
+     ".options method=gear trtol=50 reltol=2e-4 klu"
+    ]
+   ],
+   "netlist_matches_report": true,
+   "netlist_sha256_reported": "5e2e91d427f6525eef8922473770f162d4394a92efa438a41e3bae3a20a901f5",
+   "netlist_sha256_submitted": "5e2e91d427f6525eef8922473770f162d4394a92efa438a41e3bae3a20a901f5",
+   "options_line": ".options method=gear trtol=50 reltol=2e-4 klu",
+   "outcome": "pass",
+   "request_differences": {
+    "declared": {
+     "batch.capacity_wait_s": [
+      1800.0,
+      600.0
+     ],
+     "options.save_mode": [
+      null,
+      "netlist"
+     ]
+    },
+    "undeclared": []
+   },
+   "request_id": null,
+   "request_sha256": "b7c085ebd08560935d3d28d4d115a85d8a4d8a7f599d32462122919cfb10d152",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "stimulus": {
+    "rup": 100000.0,
+    "sf": 200000.0,
+    "t0": 0.008,
+    "th": 0.0002,
+    "vlow": 1.2
+   },
+   "tag": "vdd_slew_v1.2_h0.0002_s200000",
+   "tmax_s": 7.375000000000001e-07,
+   "tstop_s": 0.016224300000000004,
+   "variant": "reltol2e-4-klu"
+  }
+ ],
+ "variant": {
+  "archived_options_line": ".options method=gear trtol=50",
+  "name": "reltol2e-4-klu",
+  "options_line": ".options method=gear trtol=50 reltol=2e-4 klu"
+ }
+}

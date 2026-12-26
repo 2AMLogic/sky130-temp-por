@@ -50,6 +50,7 @@ import os
 import re
 import shutil
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -314,7 +315,7 @@ def run_submit_mode(run_dir: Path, meta: dict) -> str:
     return "submit-only" if any(run_dir.glob("*/job.json")) else "blocking"
 
 
-def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool, *, noun: str = "request",
+def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool | Callable[[], bool], *, foreign=None, noun: str = "request",
                    reclaimed_note: str = " (Spot interruption, no corner observed)",
                    no_receipt: str = "its launch receipt names no job id (the launch was refused)") -> dict:
     """Collect ONE launched request for either glitch runner: the attachment result, or ``{"skipped": reason}``.
@@ -322,7 +323,8 @@ def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool, *, noun: s
     The receipt is read, the report judged and the attach published under the request's lock and nowhere else
     (``request_lock``), and both runners collect through this one sequence, so a fix to it reaches both.  ``d`` is the
     request directory, ``name`` its lock identity (a solver unit is locked under its unit name), ``reattach`` attaches
-    again over a usable report; ``noun``, ``reclaimed_note`` and ``no_receipt`` (what a receipt that is gone under the lock says) word the diagnostics and nothing else.  A reclaimed
+    again over a usable report.  A decision that reads the directory must be made under the lock, so ``reattach`` may be a
+    callable, and ``foreign(d, job_id)`` (when given and true) attaches even over a report that reads as reclaimed; ``noun``, ``reclaimed_note`` and ``no_receipt`` (what a receipt that is gone under the lock says) word the diagnostics and nothing else.  A reclaimed
     report is skipped even under ``reattach``: ``--retry-failed`` submits that job again.  The caller chooses what to
     collect and adds its own result identity (``tag`` or ``unit``)."""
     with request_lock(run_dir, name) as held:
@@ -335,9 +337,11 @@ def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool, *, noun: s
             say(f"[skip]   {name}: {no_receipt}")
         elif not job_id:
             say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
+        elif foreign and foreign(d, job_id):
+            return sim_common.attach_submitted(d, job_id)
         elif sim_common.report_interrupted(d / "report.json"):
             say(f"[skip]   {name}: the fleet reclaimed this job{reclaimed_note}; `run --retry-failed` submits it again")
-        elif sim_common.report_usable(d / "report.json") and not reattach and not sim_common.report_poll_timeout(d / "report.json"):
+        elif sim_common.report_usable(d / "report.json") and not (reattach() if callable(reattach) else reattach) and not sim_common.report_poll_timeout(d / "report.json"):
             # (a report whose attach ran out of poll budget holds no result: the job is outstanding, so it is attached to again)
             say(f"[skip]   {name}: already collected (--reattach attaches again)")
         else:

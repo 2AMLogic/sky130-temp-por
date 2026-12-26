@@ -59,7 +59,7 @@
         "role": "testbench",
         "path": "sim/bin/sim_common.py",
         "passed": true,
-        "content_hash": "sha256:8e56b341ae5e1995d08ea2b7cd418d7a1edc6d500e5ee94291e0f404ba3b7958"
+        "content_hash": "sha256:2c4d04103ddc62063bd0b0b08df415cccddee0b0dd2ef8e83abe80c20dbac30d"
       },
       {
         "check": "present",
@@ -143,7 +143,7 @@
         "role": "testbench",
         "path": "sim/glitch-top/run_glitch_campaign.py",
         "passed": true,
-        "content_hash": "sha256:8cc65667d30cf20950deab416ad7345bab598ae2c1b7e8f174bdbb318b0b1c55"
+        "content_hash": "sha256:0d6ec68280bd1b7e0c022b8094c6a598544704e66559f03ba97f4374126889ce"
       },
       {
         "check": "present",

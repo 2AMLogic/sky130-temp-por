@@ -137,9 +137,16 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   unresolved points, which #153 does not grade. Of the 76 points whose
   verdict moved under re-qualification, 51 are non-physical under every
   solver setting tried and two land physical but disagree with their
-  predecessors (#698). *Do those points resolve under a tightened-tolerance
-  re-run?* That re-run is named as a follow-up in the experiment README, and
-  no open issue owns it.
+  predecessors (#698). The tightened-tolerance re-run (#811) gave three of
+  the 53 points a reading: the five jobs measured (those points and the
+  controls, one corner each, `reltol2e-4-klu`) simulated their corners in 9 to
+  236 s and took 22 to 252 s as fleet jobs, which does not bound the runtime
+  of the others; the setting lands the class-A pilot physical, but it
+  turns a `klu`-physical control non-physical and leaves the `slew` pilot
+  non-physical, so no point is resolved; the other 50 are recorded not run
+  (the fleet refused most launches). *What excites the post-event node
+  undershoot that makes these landings non-physical, and does bounding it
+  resolve them?* No open issue owns that.
 - **Block-level post-layout verification (item 7).** The nominal pilot
   passes; the 45-corner grid does not, with 51 error rows. The 27 `ss` rows
   (nine corners) abort on the extracted side. The cause is measured at one

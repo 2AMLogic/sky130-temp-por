@@ -540,6 +540,7 @@ CAPACITY_WAIT_RUNNERS = {
     "brownout-top/run_brownout_campaign.py": ["run"],
     "glitch-top/run_glitch_campaign.py": ["run"],
     "glitch-top/run_glitch_solver.py": ["run"],
+    "glitch-top/run_glitch_unresolved.py": ["run", "--stage", "pilot"],
     "iq-top/run_iq_campaign.py": ["run"],
     "iq-top/run_iq_sensitivity.py": ["run"],
     "por-comparator-thresholds/run_thresholds_campaign.py": ["run"],
