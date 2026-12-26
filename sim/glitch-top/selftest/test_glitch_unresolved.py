@@ -30,6 +30,11 @@ P = {"group": "cube"}
 ANSWERED = {"info": {"job_id": "j"}}
 
 
+def launched_request(tag, cid, wait):
+    req = ru.archives([ru.gc.CLASS_A])[ru.gc.CLASS_A]["requests"][tag]
+    return json.dumps(ru.rs.variant_request(ru.narrowed(req, ru.corner_of(MAN, cid)), wait, None))
+
+
 class Points(unittest.TestCase):
     def test_the_53_points_and_their_groups(self):
         pts = ru.points(HEAD)
@@ -174,6 +179,9 @@ class Restored(unittest.TestCase):
             art = {k: str(d / k) for k in ("waveform", "deck", "log")}
             (d / "report.json").write_text(json.dumps({"corners": [{"artifacts": art}], "environment": {"remote": {"job_id": "j"}}}))
             meta = {"units": [u], "submits": [{"units": ["u"], "results": [{"unit": "u", "job_id": "j"}]}]}
+            patch = mock.patch.object(ru, "request_is_launched", return_value=True)  # `u` is no real point
+            patch.start()
+            self.addCleanup(patch.stop)
             why = ru.unsettled(meta, Path(td), u)
             self.assertIn("missing", why)
             self.assertIn(art["waveform"], why)
@@ -196,19 +204,27 @@ class Restored(unittest.TestCase):
 
     def test_a_damaged_prepared_file_is_named_and_restoring_it_recovers(self):
         with tempfile.TemporaryDirectory() as td:
-            d = Path(td) / "u"
-            d.mkdir()
-            u = {"name": "u", "dir": "u", "deck_sha256": ru.rs.sha256("* deck\n")}
+            tag, cid = ru.PILOTS["por_raw"]
+            u = {**ru.unit_of({"tag": tag, "id": cid, "class": ru.gc.CLASS_A}), "deck_sha256": ru.rs.sha256("* deck\n")}
+            d = Path(td) / u["dir"]
+            d.mkdir(parents=True)
             (d / "job.json").write_text(json.dumps({"job_id": "j"}))
             (d / "report.json").write_text(json.dumps({"corners": [{"status": "error", "artifacts": {}}],
                                                        "environment": {"remote": {"job_id": "j"}}}))
-            meta = {"units": [u], "submits": [{"units": ["u"], "results": [{"unit": "u", "job_id": "j"}]}]}
-            for damaged, text in (("netlist.spice", "* de"), ("request.json", '{"corn')):
+            meta = {"units": [u], "submits": [{"units": [u["name"]], "results": [{"unit": u["name"], "job_id": "j"}]}]}
+            whole = launched_request(tag, cid, 600)
+            control = launched_request(*ru.CONTROLS[0], 600)  # the same deck, another corner
+            for damaged, text in (("netlist.spice", "* de"), ("request.json", '{"corn'), ("request.json", "{}"),
+                                  ("request.json", control)):
                 (d / "netlist.spice").write_text("* deck\n")
-                (d / "request.json").write_text("{}")
+                (d / "request.json").write_text(whole)
                 self.assertIsNone(ru.unsettled(meta, Path(td), u))
                 (d / damaged).write_text(text)
                 self.assertIn(damaged, ru.unsettled(meta, Path(td), u))
+                with self.assertRaisesRegex(SystemExit, damaged):
+                    ru.gate(meta, MAN, Path(td), {})
+            (d / "request.json").write_text(launched_request(tag, cid, 900))  # a resumed run's own capacity wait
+            self.assertIsNone(ru.unsettled(meta, Path(td), u))
 
     def test_earlier_attempts_come_from_the_submits_not_the_attaches(self):
         refused = {"unit": "u", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity", "message": "full"}]}
@@ -317,7 +333,7 @@ class Run(unittest.TestCase):
     def test_restating_keeps_an_attributed_control_job_id(self):
         units = [ru.unit_of({"tag": t, "id": i, "class": c}) for c, t, i in
                  ((ru.gc.CLASS_A, *ru.PILOTS["por_raw"]), ("vdd_level", *ru.PILOTS["cube"]))]
-        old = {"class": "vdd_level", "controls": [{**units[0], "job_id": "kept"}, {**units[1], "job_id": None}],
+        old = {"kind": "unresolved-rerun", "class": "vdd_level", "controls": [{**units[0], "job_id": "kept"}, {**units[1], "job_id": None}],
                "units": [{"name": units[1]["name"], "job_id": "graded"}], "run_meta": {"submits": []}, "links": {}}
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "out"
@@ -699,13 +715,13 @@ class Run(unittest.TestCase):
             self.assertIn("job may have started", ru.retry_refusal(meta, build / "paced", second))
 
     def test_a_pilot_opens_its_group_only_within_the_job_limit(self):
-        def landed(**kw):
-            return ru.landed_physical({"points": [{"outcome": "PASS", **kw}]})
+        def landed(**info):
+            return ru.landed_physical({"info": info, "points": [{"outcome": "PASS", "runtime_s": 11.0}]})
 
-        self.assertEqual(landed(runtime_s=3600), (True, "PASS"))
-        self.assertIn("over the 3600 s", landed(runtime_s=3601)[1])
-        for kw in ({"runtime_s": 3601}, {}, {"runtime_s": None}, {"runtime_s": float("nan")}):
-            self.assertFalse(landed(**kw)[0], kw)
+        self.assertEqual(landed(elapsed_seconds=3600), (True, "PASS"))
+        self.assertIn("over the 3600 s", landed(elapsed_seconds=3601)[1])
+        for info in ({"elapsed_seconds": 3601}, {}, {"elapsed_seconds": None}, {"elapsed_seconds": float("nan")}):
+            self.assertFalse(landed(**info)[0], info)
 
     def test_a_failure_before_klt_keeps_the_unit_and_stays_retryable(self):
         def broken(d, *a, **kw):
@@ -1021,13 +1037,20 @@ class Run(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             build = Path(td)
             (build / "paced").mkdir()
-            (build / "paced" / "run.json").write_text(json.dumps({"units": [], "submits": [], "source": {"sha_full": HEAD}}))
+            (build / "paced" / "run.json").write_text(json.dumps({"run_id": "paced", "units": [], "submits": [],
+                                                                 "source": {"sha_full": HEAD}}))
             with self.assertRaisesRegex(SystemExit, "give --class"):
                 self.run_cli(build, "--supersedes", old, cmd="record")
             with mock.patch.object(ru.rg, "deck_drift", return_value={}), mock.patch.object(ru.sim_common, "refuse_unrecordable"), \
                     mock.patch.object(ru.cr, "load_pin"):
                 with self.assertRaisesRegex(SystemExit, "is a record of class"):
                     self.run_cli(build, "--supersedes", old, "--class", "vdd_level", cmd="record")
+                source = ru.SOURCES[ru.gc.CLASS_A]  # same class, but the record this re-run is a companion of
+                for record, why in ((source, "not an unresolved-rerun"), (old, "not run paced")):
+                    with self.assertRaisesRegex(SystemExit, why):
+                        self.run_cli(build, "--supersedes", record, "--class", "por_raw_inject", cmd="record")
+                with self.assertRaisesRegex(SystemExit, "not an unresolved-rerun"):
+                    ru.predecessor(source, HEAD, None, None)
 
     def test_a_report_for_another_corner_does_not_open_a_gate(self):
         tag, cid = ru.PILOTS["por_raw"]

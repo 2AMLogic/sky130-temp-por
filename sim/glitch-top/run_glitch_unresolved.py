@@ -24,6 +24,7 @@ import argparse
 import contextlib
 import copy
 import fcntl
+import functools
 import json
 import math
 import os
@@ -188,17 +189,19 @@ def netlist_check(u: dict, run_dir: Path, archived: dict) -> list[list[str]]:
 
 
 def landed_physical(res: dict) -> tuple[bool, str]:
+    """Whether a pilot opens its group: a PASS/FAIL corner from a fleet job whose whole elapsed time (`elapsed_seconds`, not
+    the corner's `runtime_s`) is within the job limit.  No job time, no opening."""
     pt = res["points"][0]
     why = pt["outcome"]
     if pt["outcome"] == "ERROR":
         why += f" ({(pt.get('check') or {}).get('error_class')})"
     if pt["outcome"] not in rs.RESOLVED:
         return False, why
-    t = pt.get("runtime_s")
+    t = res["info"].get("elapsed_seconds")
     if not isinstance(t, (int, float)) or isinstance(t, bool) or not math.isfinite(t) or t < 0:
-        return False, f"{why}, but no runtime shows it returned within the {JOB_LIMIT_S} s job limit (runtime_s: {t!r})"
+        return False, f"{why}, but no runtime shows it returned within the {JOB_LIMIT_S} s job limit (job elapsed_seconds: {t!r})"
     if t > JOB_LIMIT_S:
-        return False, f"{why}, but its runtime {t} s is over the {JOB_LIMIT_S} s job limit"
+        return False, f"{why}, but its fleet job took {t} s, over the {JOB_LIMIT_S} s job limit"
     return True, why
 
 
@@ -364,15 +367,36 @@ def missing_inputs(d: Path) -> list[str]:
     return gone
 
 
+@functools.lru_cache(maxsize=None)
+def pinned_request_source(cls: str) -> tuple[dict, dict]:
+    return sim_common.load_manifest(rs.MANIFEST), archives([cls])[cls]["requests"]
+
+
+def request_is_launched(u: dict, doc: object) -> bool:
+    """Whether `doc` is the request `u` was launched with: its archived request narrowed to its own corner.  Only the capacity
+    wait may differ (it is set per invocation and reaches no simulator)."""
+    if not isinstance(doc, dict):
+        return False
+    man, requests = pinned_request_source(u["class"])
+    want = rs.variant_request(narrowed(requests[u["tag"]], corner_of(man, u["id"])), 0, None)
+    got = copy.deepcopy(doc)
+    if isinstance(got.get("batch"), dict):
+        got["batch"].pop("capacity_wait_s", None)
+    return got == want
+
+
 def damaged_inputs(d: Path, u: dict) -> list[str]:
     """The prepared files of `u` that are gone or no longer what was handed to klt: the netlist against the launch digest
-    run.json holds, the request (which has no digest) against being a readable JSON object.  No attach restores either."""
+    run.json holds, the request against the one derived from the pinned archive for this unit's corner
+    (`request_is_launched`).  No attach restores either."""
     nl, rq = d / "netlist.spice", d / "request.json"
     out = []
     if (have := sim_common.file_sha256(nl)) != u["deck_sha256"]:
         out.append(f"{nl} (" + ("missing" if have is None else f"hashes {have[:12]}, launched as {u['deck_sha256'][:12]}") + ")")
-    if not rq.is_file() or not isinstance(sim_common._json_document(rq.read_text()), dict):
+    if not rq.is_file() or (doc := sim_common._json_document(rq.read_text())) is None:
         out.append(f"{rq} (missing or unreadable)")
+    elif not request_is_launched(u, doc):
+        out.append(f"{rq} (not the request of corner {u['id']} of `{u['tag']}`)")
     return out
 
 
@@ -829,6 +853,19 @@ def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dic
     return "resolved", row["basis"]
 
 
+def predecessor(record_id: str, head: str, cls: str | None, run_id: str | None) -> dict:
+    """The committed record `record_id`, refused unless it is an earlier record of this re-run: its kind, and (when given)
+    its class and run id.  A source disposition of the same class is not superseded by its re-run."""
+    old = rs.committed_record(record_id, head)
+    if cls is not None and old.get("class") != cls:
+        raise SystemExit(f"--supersedes {record_id} is a record of class {old.get('class')}, not {cls}")
+    if old.get("kind") != "unresolved-rerun":
+        raise SystemExit(f"--supersedes {record_id} is not an unresolved-rerun record; it stays current")
+    if run_id is not None and (got := (old.get("run_meta") or {}).get("run_id")) != run_id:
+        raise SystemExit(f"--supersedes {record_id} records run {got}, not run {run_id}")
+    return old
+
+
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
     man = sim_common.load_manifest(rs.MANIFEST)
@@ -860,9 +897,7 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
     sim_common.refuse_unrecordable(gi, drift, False, False)
     head = cr.git("rev-parse", "--verify", "HEAD^{commit}")
     if args.supersedes:
-        old_cls = rs.committed_record(args.supersedes, head).get("class")
-        if old_cls != args.cls:
-            raise SystemExit(f"--supersedes {args.supersedes} is a record of class {old_cls}, not {args.cls}")
+        predecessor(args.supersedes, head, args.cls, meta["run_id"])
     wanted = [args.cls] if args.cls else list(rg.CLASSES)
     arch = archives(rg.CLASSES)
     all_points = points(meta["head"])
@@ -989,7 +1024,7 @@ def _restate_locked(args) -> int:
     head = cr.git("rev-parse", "--verify", "HEAD^{commit}")
     if not args.supersedes:
         raise SystemExit("restate needs --supersedes <record id>")
-    old = rs.committed_record(args.supersedes, head)
+    old = predecessor(args.supersedes, head, None, None)
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d}-{now:%H%M%S}-{head[:8]}-{old['class']}-unresolved-rerun"
     snap = HERE / "netlist-snapshots" / rid
@@ -1038,20 +1073,25 @@ def render_md(rec: dict) -> str:
     if rec.get("carried_forward_from"):
         L.append(f"- **Carried forward**: the measurements, traces, artifact manifest and grading provenance are those of "
                  f"`{rec['carried_forward_from']}`, unchanged and not re-graded. Only the control job ids, the units' "
-                 "earlier-attempt histories and any wording of the notes differ.")
+                 "earlier-attempt histories and the wording of the notes and table labels differ.")
+    took = {u.get("job_id"): u.get("elapsed_seconds") for u in rec["units"] if u.get("job_id")}
+    L.append("- **Timing**: `corner runtime s` is the corner's simulation time; `job elapsed s` is the whole fleet job, which the "
+             f"{JOB_LIMIT_S} s job limit applies to.")
     L += ["", "## Result", "", "| status | points |", "|---|---:|"]
     L += [f"| {k} | {n} |" for k, n in rec["totals"].items()]
     L += ["", "## Pilot gate", "", "| group | pilot | outcome | rest of group eligible |", "|---|---|---|---|"]
     L += [f"| {g} | `{d['pilot']}` | {d['outcome']} | {'yes' if d['proceed'] else 'no'} |" for g, d in rec["gate"].items()]
     L += ["", "## Negative controls (physical under `klu` in the #698 record; both classes)", "",
-          "| request | corner | `klu` verdict | this run | runtime s | differences beyond the agreement bands | reproduces |", "|---|---|---|---|---:|---|---|"]
-    L += [f"| `{c['tag']}` | {c['id']} | {c['klu_verdict']} | {c['verdict']} | {c['runtime_s']} | {c['differences_from_klu_reading'] or 'none'} | "
+          "| request | corner | `klu` verdict | this run | corner runtime s | job elapsed s | differences beyond the agreement bands | reproduces |",
+          "|---|---|---|---|---:|---:|---|---|"]
+    L += [f"| `{c['tag']}` | {c['id']} | {c['klu_verdict']} | {c['verdict']} | {c['runtime_s']} | {took.get(c.get('job_id')) or '-'} | {c['differences_from_klu_reading'] or 'none'} | "
           f"{'yes' if c['reproduces'] else 'NO'} |" for c in rec["controls"]]
-    L += ["", "## Every point", "", "| request | corner | earlier disposition | this run | runtime s | status |", "|---|---|---|---|---:|---|"]
+    L += ["", "## Every point", "", "| request | corner | earlier disposition | this run | corner runtime s | job elapsed s | status |",
+          "|---|---|---|---|---:|---:|---|"]
     for r in rec["comparison"]:
         q = r["runs"][v["name"]]
         L.append(f"| `{r['tag']}` | {r['id']} | {r['earlier_disposition']} | {q['verdict']}"
-                 + (f" ({q['error_class']})" if q.get("error_class") else "") + f" | {q.get('runtime_s') or '-'} | **{r['status']}** |")
+                 + (f" ({q['error_class']})" if q.get("error_class") else "") + f" | {q.get('runtime_s') or '-'} | {took.get(q.get('job_id')) or '-'} | **{r['status']}** |")
     L += ["", "## Reason per point", ""]
     for r in rec["comparison"]:
         extra = r["differences_from_klu_reading"]
