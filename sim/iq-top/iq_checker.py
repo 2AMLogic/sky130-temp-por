@@ -183,10 +183,15 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
             exit_ = node_exit(wave, name, low, final_vdd + headroom)
             if exit_ is not None:
                 exits[name] = exit_
+    # ``first_exits`` dates only initialized and watched nodes, so a node's absence from it says nothing by itself:
+    # these two lists separate a node that was checked over the waveform and stayed inside from one never observed.
+    departed = sorted(name for name in nodes if node_exit(wave, name, low, final_vdd + headroom) is not None)
     return {
         "first_later_excursion": first,
         "first_later_excursion_vdd_v": rail[wave["time"].index(first["time_s"])] if first and rail else None,
         "first_exits": exits,
+        "checked_nodes": sorted(nodes),
+        "departed_nodes": departed,
         "resetn_release_s": release_time(wave, final_vdd),
         "time_s": wave["time"][0],
         "vdd_v": vdd,
@@ -255,7 +260,8 @@ def citations(wave: dict, point: dict) -> tuple[set[str], set[int]]:
     ``startup_observation`` names one in ``initial_sample.outside_start_rails_v`` and
     ``initial_sample.first_later_excursion`` (and reads ``ramp_setpoint_v`` from ``v(vsetn)``).
     The indices are the samples of the dated exits (``first_exit.t_s``,
-    ``first_later_excursion.time_s``); the first sample (``first_sample_*``) is index 0.  A trace
+    ``first_later_excursion.time_s``) and of the RESETn release (``resetn_release_s``) with the sample
+    before it; the first sample (``first_sample_*``) is index 0.  A trace
     that keeps these columns and samples lets a reader look up every node, time and voltage the
     record cites (issue #821).
     """
@@ -276,6 +282,10 @@ def citations(wave: dict, point: dict) -> tuple[set[str], set[int]]:
     for name, exit_ in (start.get("first_exits") or {}).items():
         nodes.add(name)
         idx.add(sample_index(t, exit_["time_s"]))
+    if start.get("resetn_release_s") is not None:  # the crossing and the sample before it, so the time can be checked
+        k = sample_index(t, start["resetn_release_s"])
+        nodes.add("v(resetn)")
+        idx.update((k - 1, k))
     if start.get("ramp_setpoint_v") is not None:
         nodes.add("v(vsetn)")
     return nodes, idx

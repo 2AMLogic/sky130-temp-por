@@ -1381,7 +1381,8 @@ class SplitCampaign(unittest.TestCase):
         def point(node, t, vdd):
             return {"status": "non-physical-branch", "i_total_a": 1e-5, "initial_sample": {
                 "first_later_excursion": {"node": node, "time_s": t, "v": -1.0}, "first_later_excursion_vdd_v": vdd,
-                "first_exits": {node: {"time_s": t, "v": -1.0, "vdd_v": vdd}}}}
+                "first_exits": {node: {"time_s": t, "v": -1.0, "vdd_v": vdd}},
+                "checked_nodes": ["v(ptat)", "v(xdut.xtemp.nz)"]}}
         control = point("v(ptat)", 8e-5, 0.8)
         self.assertEqual(rs.onset_tracking(control, point("v(ptat)", 8e-4, 0.8))["verdict"], "tracks-supply")
         self.assertEqual(rs.onset_tracking(control, point("v(ptat)", 8.2e-5, 0.08))["verdict"], "tracks-time")
@@ -1390,6 +1391,11 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual((gone["verdict"], gone["control_node_departs_in_diagnostic"]), ("open", False))
         self.assertEqual(rs.onset_tracking(control, {"status": "ok"})["verdict"], "open")
         self.assertEqual(rs.onset_tracking(None, control)["verdict"], "open")
+        unseen = point("v(ctat)", 5e-3, 3.63)
+        unseen["initial_sample"]["checked_nodes"] = ["v(ctat)"]
+        self.assertIsNone(rs.onset_tracking(control, unseen)["control_node_departs_in_diagnostic"])
+        no_vdd = rs.onset_tracking(control, point("v(ptat)", 8e-4, None))
+        self.assertEqual(no_vdd["verdict"], "open")
 
     def test_an_initialized_grid_setting_refuses_a_whole_grid_submit_or_another_wait(self):
         self.use_e12c_head()
@@ -1410,7 +1416,7 @@ class SplitCampaign(unittest.TestCase):
         w["v(vdd)"] = [min(vf, rate * x) for x in w["time"]]
         w["v(vsetn)"] = [vf] * n
         w["v(resetn)"] = [(vf if v >= 2.6 else 0.0) for v in w["v(vdd)"]]
-        for name in [*saved, *nodes]:
+        for name in [*saved, *nodes, *rs.variant_spec(MAN, variant).get("save_vectors", [])]:
             w.setdefault(name, [0.0] * n)
         for name, y in w.items():
             if qc.is_node(name) and name != "v(vsetn)":
@@ -1536,7 +1542,58 @@ class SplitCampaign(unittest.TestCase):
         text = rs.render_md(record)
         self.assertNotIn("**tracks-supply**", text)
         self.assertNotIn("persists under the diagnostic's inputs", text)
-        self.assertIn("an input failed verification, so the question stays open", text)
+        self.assertIn("an input failed verification or an observation is missing, so the question stays open", text)
+
+    def drop_vector(self, variant, proc, cid, name):
+        split = self.rd / variant / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, variant)
+        path = split / f"{cid}.json"
+        wave = json.loads(path.read_text())
+        k = [v["name"] for v in wave["variables"]].index(name)
+        del wave["variables"][k]
+        wave["points"] = [row[:k] + row[k + 1:] for row in wave["points"]]
+        path.write_text(json.dumps(wave))
+
+    def test_a_missing_observation_keeps_the_comparison_open_and_the_grid_results(self):
+        self.prepare_pair()
+        self.drop_vector("release-fine", "tt", "tt_27c_3.30v", "v(xdut.xtemp.nb)")  # the control's failing node
+        self.drop_vector("ramp-tenth", "ff", "ff_-40c_3.63v", "v(vdd)")
+        record = self.record()
+        fine = record["diagnostics"]["release-fine"]["pairs"]["tt_27c_3.30v"]
+        self.assertTrue(any("v(xdut.xtemp.nb)" in e for e in fine["comparison_errors"]), fine["comparison_errors"])
+        ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertTrue(any("v(vdd)" in e for e in ramp["comparison_errors"]), ramp["comparison_errors"])
+        self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
+        text = rs.render_md(record)
+        self.assertNotIn("does not reproduce under", text)
+        self.assertEqual(len(record["points"]["physical-start-trtol50"]), 45)
+
+    def test_the_pair_releases_no_maximum_across_different_executed_pdks(self):
+        def requests(stamp):
+            job = {"runner_pdk": {"stamp_scope": "executed", "models_staged": False, "variant": "sky130A",
+                                  "stamp_scheme": "s", "stamp_sha256": stamp}}
+            return {"requests": {"split_by_process": {"tt": job, "ss": job}}}
+        a, b = "physical-start-trtol50", "physical-start-trtol20"
+        self.assertEqual(rs.pair_pdk_errors(MAN, {a: requests("x"), b: requests("x")}), [])
+        other = requests("x")
+        other["requests"]["split_by_process"]["ss"] = {"runner_pdk": {**other["requests"]["split_by_process"]["ss"]["runner_pdk"],
+                                                                      "stamp_sha256": "y"}}
+        errors = rs.pair_pdk_errors(MAN, {a: requests("x"), b: other})
+        self.assertEqual([e.partition(":")[0] for e in errors], [f"{b}/split-ss"])
+        errors = rs.pair_pdk_errors(MAN, {a: requests("x"), b: {"requests": {"split_by_process": {"ss": {}}}}})
+        self.assertEqual(errors, [f"{b}/split-ss: no executed PDK stamp"])
+
+    def test_the_trace_keeps_the_resetn_release_crossing_outside_the_dense_window(self):
+        self.prepare_pair()
+        record = self.record()
+        staged, = (self.root / "stage" / rc.SLUG).iterdir()
+        for variant, pairs in (("ramp-tenth", record["diagnostics"]["ramp-tenth"]["pairs"]),):
+            release = pairs["ff_-40c_3.63v"]["diagnostic"]["resetn_release_s"]
+            with gzip.open(staged / f"{variant}.traces.json.gz", "rt") as fh:
+                trace = json.load(fh)[rs.STATE]["ff_-40c_3.63v"]
+            k = trace["time_s"].index(release)
+            self.assertAlmostEqual(release - trace["time_s"][k - 1], 1e-5)
+            self.assertLess(trace["v(resetn)"][k - 1], 0.5 * 3.63)
+            self.assertGreaterEqual(trace["v(resetn)"][k], 0.5 * 3.63)
 
     def test_a_run_without_a_waveform_claims_no_source_and_no_kept_window(self):
         self.prepare_pair()
