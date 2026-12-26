@@ -200,7 +200,7 @@ class Run(unittest.TestCase):
         return {"exit": 0, "status": "submitted", "job_id": "j"}
 
     def run_cli(self, build, *argv, submit=None, cmd="run"):
-        gi = {"sha": HEAD[:8], "sha_full": HEAD, "dirty": False}
+        gi = {"sha": HEAD[:8], "sha_full": HEAD, "dirty": False, "branch": "b", "pushed_to_remote": True}
         with mock.patch.object(ru, "BUILD", build), mock.patch.object(ru.sim_common, "submit_prepared", submit or self.accepted), \
                 mock.patch.object(ru.sim_common, "refuse_unsubmittable"), mock.patch.object(ru.sim_common, "klt_version", return_value="x"), \
                 mock.patch.object(ru.rg, "source_state", return_value=gi), mock.patch.object(ru.cr, "resolve_pdk"), \
@@ -319,6 +319,95 @@ class Run(unittest.TestCase):
                 self.run_cli(build, cmd="record")
             with self.assertRaisesRegex(SystemExit, "restore it first"):
                 ru.gate(meta, MAN, build / "paced", {})
+
+    def test_a_receipt_that_contradicts_the_ledger_stops_everything(self):
+        refused = {"unit": "u", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity"}]}
+        for saved in (refused, {"unit": "u", "job_id": "a"}):
+            with tempfile.TemporaryDirectory() as td:
+                build = Path(td)
+                d = build / "paced" / "u"
+                d.mkdir(parents=True)
+                (d / "job.json").write_text(json.dumps({"job_id": "b"}))
+                meta = {"units": [{"name": "u", "dir": "u"}], "submits": [{"units": ["u"], "results": [saved]}]}
+                (build / "paced" / "run.json").write_text(json.dumps(meta))
+                self.assertEqual(ru.launch_state(meta, build / "paced", meta["units"][0])[0], "unknown")
+                with mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
+                    with self.assertRaisesRegex(SystemExit, "names job b"):
+                        self.run_cli(build, cmd="collect")
+
+    def test_a_reclaim_survives_an_unsuccessful_replacement(self):
+        u = {"name": "u", "dir": "u"}
+        first = {"unit": "u", "job_id": "a"}
+        for second in ({"unit": "u", "error": "OSError()", "klt_invoked": False},
+                       {"unit": "u", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity", "message": "full"}]}):
+            with tempfile.TemporaryDirectory() as td:
+                d = Path(td) / "u"
+                (d / "attempt1").mkdir(parents=True)
+                (d / "attempt1" / "job.json").write_text(json.dumps({"job_id": "a"}))
+                meta = {"submits": Retry.saved(first, second)}
+                self.assertIn("restore it first", ru.retry_refusal(meta, Path(td), u))  # no reclaim report yet
+                (d / "attempt1" / "report.json").write_text(
+                    json.dumps({"corners": [{}], "environment": {"remote": {"state": "interrupted", "job_id": "a"}}}))
+                self.assertIsNone(ru.retry_refusal(meta, Path(td), u))
+                why = ru.unlaunched_reason(meta, Path(td), u)
+                self.assertIn("job a was accepted and reclaimed", why)
+                self.assertIn("OSError" if "error" in second else "batch_no_capacity", why)
+
+    def test_a_refused_launch_keeps_its_deck_check(self):
+        tag, cid = ru.PILOTS["por_raw"]
+        arch = ru.archives(ru.rg.CLASSES)[ru.gc.CLASS_A]
+        u = ru.unit_of({"tag": tag, "id": cid, "class": ru.gc.CLASS_A})
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td) / "run"
+            d = run_dir / u["dir"]
+            d.mkdir(parents=True)
+            (d / "netlist.spice").write_text(ru.rs.variant_deck(arch["netlists"][tag], ru.VARIANT))
+            (d / "request.json").write_text(json.dumps(
+                ru.rs.variant_request(ru.narrowed(arch["requests"][tag], ru.corner_of(MAN, cid)), 600, None)))
+            (d / "job.json").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            (d / "report.json").write_text("not this launch's report")
+            res = ru.grade_refused(u, MAN, run_dir, None, arch, None)
+        self.assertIsNone(res["info"].get("job_id"))
+        self.assertTrue(res["info"]["deck_is_archived_with_this_options_line"])
+        self.assertEqual(len(res["info"]["netlist_lines_differing"]), 1)
+
+    def test_record_of_refused_launches_keeps_snapshots_and_deck_rows(self):
+        def refused(d, deck, req, *a, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "netlist.spice").write_text(deck)
+            (d / "request.json").write_text(json.dumps(req))
+            (d / "job.json").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            return {"exit": 1, "status": "NO-JSON", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity"}]}
+
+        with tempfile.TemporaryDirectory() as td:
+            build, out = Path(td) / "build", Path(td) / "out"
+            (out / "records").mkdir(parents=True)
+            self.run_cli(build, "--stage", "pilot", submit=refused)
+            with mock.patch.object(ru, "HERE", out), mock.patch.object(ru.rg, "deck_drift", return_value={}), \
+                    mock.patch.object(ru.sim_common, "refuse_unrecordable"), \
+                    mock.patch.object(ru.evidence_store, "stage_dir_for", lambda slug, rid: out / "stage" / rid):
+                self.run_cli(build, "--class", "por_raw_inject", cmd="record")
+            [path] = (out / "records").glob("*.json")
+            rec = json.loads(path.read_text())
+            self.assertEqual(rec["class"], "por_raw_inject")
+            self.assertEqual({u["deck_is_archived_with_this_options_line"] for u in rec["units"]}, {True})
+            snap = out / "netlist-snapshots" / rec["record_id"]
+            self.assertEqual(len(list(snap.glob("*.netlist.spice"))), len(rec["units"]))
+            self.assertEqual(len(rec["units"]), 2)
+            self.assertIn("batch_no_capacity", path.with_suffix(".md").read_text())
+
+    def test_superseding_takes_one_class_and_checks_it(self):
+        old = "20261226-103711-4012b8d2-por_raw_inject-unresolved-rerun"
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            (build / "paced").mkdir()
+            (build / "paced" / "run.json").write_text(json.dumps({"units": [], "submits": [], "source": {"sha_full": HEAD}}))
+            with self.assertRaisesRegex(SystemExit, "give --class"):
+                self.run_cli(build, "--supersedes", old, cmd="record")
+            with mock.patch.object(ru.rg, "deck_drift", return_value={}), mock.patch.object(ru.sim_common, "refuse_unrecordable"), \
+                    mock.patch.object(ru.cr, "load_pin"):
+                with self.assertRaisesRegex(SystemExit, "is a record of class"):
+                    self.run_cli(build, "--supersedes", old, "--class", "vdd_level", cmd="record")
 
     def test_a_report_for_another_corner_does_not_open_a_gate(self):
         tag, cid = ru.PILOTS["por_raw"]

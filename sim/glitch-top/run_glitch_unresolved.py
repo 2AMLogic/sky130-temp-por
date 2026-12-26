@@ -11,7 +11,7 @@ Grading is the unchanged ``glitch_checker.py``.  The plan and stop rule are in `
            group whose pilot landed physical.  --retry UNIT: resubmit one unit whose launch was
            refused, or (once) whose job the fleet reclaimed.
   collect  attach to every launched job; nothing is launched.
-  record   one append-only record (md + json) per class.
+  record   one append-only record (md + json) per class, or of --class only (required with --supersedes).
   restate  --supersedes ID --notes-file F: a new record superseding a committed one, with corrected metadata and the same
            measurements.
 
@@ -28,6 +28,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -180,23 +181,54 @@ def accepted_jobs(meta: dict, run_dir: Path, u: dict) -> set[str]:
     return {r["job_id"] for r in [*history(meta, u["name"]), *receipts] if r and r.get("job_id")}
 
 
-def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
-    """What is known of `u`'s latest launch, from the run directory and the results saved in run.json together.
+def never_invoked(r: dict | None) -> bool:
+    """Whether saved result `r` proves its attempt never started klt."""
+    return bool(r) and r.get("klt_invoked") is False
 
-    `("job", id)`: a job was accepted.  `("no_job", "")`: affirmative evidence that none was (klt never invoked, or every
-    error klt answered with is a pre-launch refusal).  `("unknown", why)`: anything else -- a job may have started."""
+
+def reclaim_saved(d: Path, job: str) -> bool:
+    """Whether an archived attempt of `d` holds the report that says the fleet reclaimed `job`."""
+    return any(sim_common.report_usable(a / "report.json") and sim_common.report_interrupted(a / "report.json")
+               and report_job(a) == job for a in d.glob("attempt*"))
+
+
+def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
+    """What is known of `u`'s launches, from the run directory and the results saved in run.json together.
+
+    `("job", id)`: the run directory holds the receipt of an accepted job, and run.json does not contradict it.
+    `("no_job", "")`: affirmative evidence that the latest launch started nothing (klt never invoked, or every error klt answered
+    with is a pre-launch refusal), and every job accepted before it has its reclaim report archived.  `("unknown", why)`:
+    anything else -- a job may have started, evidence is missing, or the receipt and run.json disagree."""
     d = run_dir / u["dir"]
     hist = history(meta, u["name"])
-    invoked = [r for r in hist if not (r and r.get("klt_invoked") is False)]
+    invoked = [r for r in hist if not never_invoked(r)]
     last = (invoked[-1] if invoked else None) or {}
     receipt = sim_common.launch_receipt(d)
     job = receipt["job_id"] if receipt else None
-    if last.get("job_id") and last["job_id"] != job:
-        return "unknown", f"job {last['job_id']} was launched and its receipt is missing from the run directory (restore it first)"
     if job:
+        conflict = f"the receipt in the run directory names job {job}, but run.json "
+        if hist and not invoked:
+            return "unknown", conflict + "says klt was never invoked for this unit"
+        if last.get("job_id"):
+            return ("job", job) if last["job_id"] == job else ("unknown", conflict + (
+                f"saved job {last['job_id']} for the latest launch, whose receipt is missing (restore it first)"))
+        if last.get("status") != "CLIENT-TIMEOUT" and ("job_id" in last or "error_envelopes" in last):
+            return "unknown", conflict + "saved an answer with no accepted job for the latest launch"
+        if any(r and r.get("job_id") == job for r in invoked[:-1]):
+            return "unknown", conflict + "gives that job to an earlier launch"
         return "job", job
-    if hist and not invoked:
+
+    def no_job() -> tuple[str, str]:
+        lost = sorted(j for j in accepted_jobs(meta, run_dir, u) if not reclaim_saved(d, j))
+        if lost:
+            return "unknown", (f"job {', '.join(lost)} was launched and its receipt is missing from the run directory, with no "
+                               "archived reclaim report (restore it first)")
         return "no_job", ""
+
+    if hist and (not invoked or (never_invoked(hist[-1]) and last.get("job_id"))):
+        return no_job()  # a replacement that never started klt leaves the reclaimed job's files in attemptN/
+    if last.get("job_id"):
+        return "unknown", f"job {last['job_id']} was launched and its receipt is missing from the run directory (restore it first)"
     if "error_envelopes" not in last and not ((d / "job.json").is_file() and (d / "klt.stderr").is_file()):
         # without the saved answer, both of klt's streams must have survived: either one alone is only part of what klt said
         return "unknown", "klt's response was not saved, so a job may have started"
@@ -206,7 +238,7 @@ def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
         if isinstance(doc, dict) and doc.get("error"):
             errors.append(doc["error"])
     if errors and all(isinstance(e, dict) and e.get("code") in REFUSED_BEFORE_LAUNCH for e in errors):
-        return "no_job", ""
+        return no_job()
     return "unknown", "nothing shows that its launch was refused, so a job may have started"
 
 
@@ -276,8 +308,8 @@ def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
             return why
         if not sim_common.report_interrupted(d / "report.json"):
             return f"job {what} returned a result or a timeout"
-        if len(accepted_jobs(meta, run_dir, u)) > 1:  # only a reclaim leads to a second accepted job
-            return "its one resubmission after a fleet reclaim is already spent"
+    if len(accepted_jobs(meta, run_dir, u)) > 1:  # only a reclaim leads to a second accepted job
+        return "its one resubmission after a fleet reclaim is already spent"
     return None
 
 
@@ -381,7 +413,17 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
 
 def cmd_collect(args) -> int:
     run_dir = BUILD / args.run_id
-    meta = json.loads((run_dir / "run.json").read_text())
+    with run_locked(run_dir, args.run_id):  # a consistent ledger and receipts; the attaches run outside the lock
+        meta = json.loads((run_dir / "run.json").read_text())
+        conflicts = []
+        for u in meta["units"]:
+            rc = sim_common.launch_receipt(run_dir / u["dir"])
+            if rc and rc["job_id"]:
+                state, why = launch_state(meta, run_dir, u)
+                if state != "job":
+                    conflicts.append(f"{u['name']}: {why}")
+        if conflicts:
+            raise SystemExit("nothing was attached:\n  " + "\n  ".join(conflicts))
     sim_common.fan_out(lambda u: {"unit": u["name"], **collect_unit(run_dir, u)}, meta["units"], args.jobs)
     return 0
 
@@ -399,19 +441,56 @@ def collect_unit(run_dir: Path, u: dict) -> dict:
                              no_receipt="no launch receipt")
 
 
-def unlaunched_reason(meta: dict, run_dir: Path, u: dict) -> str | None:
-    """Why `u` was not run when no launch of it was accepted (`launch_state` is `no_job`), from its saved attempts; else None."""
-    if launch_state(meta, run_dir, u)[0] != "no_job":
-        return None
-    hist = history(meta, u["name"])
-    last = next((r for r in reversed(hist) if r), {})
+def last_failure(meta: dict, run_dir: Path, u: dict) -> str:
+    """What the latest saved attempt of `u` says went wrong."""
+    last = next((r for r in reversed(history(meta, u["name"])) if r), {})
     errors = last.get("error_envelopes") or []
     if not (errors or last.get("error")):
         rc = sim_common.launch_receipt(run_dir / u["dir"])
         errors = [rc["refusal"]] if rc and rc["refusal"] else []
     what = last.get("error") or "; ".join(f"{e.get('code')}: {e.get('message') or ''}" for e in errors) or "no saved error"
-    return (f"no fleet job was accepted in {len(hist)} launch attempt(s); last: "
-            + sim_common.scrub(str(what), run_dir, rs.REPO_ROOT)[:200])
+    return sim_common.scrub(str(what), run_dir, rs.REPO_ROOT)[:200]
+
+
+def later_attempts(meta: dict, u: dict) -> int:
+    """How many saved attempts of `u` followed the one that was accepted (all but the first when run.json names no job)."""
+    hist = history(meta, u["name"])
+    took = [i for i, r in enumerate(hist) if r and r.get("job_id")]
+    return len(hist) - 1 - (took[-1] if took else 0)
+
+
+def unlaunched_reason(meta: dict, run_dir: Path, u: dict) -> str | None:
+    """Why `u` was not run when its latest launch started nothing (`launch_state` is `no_job`), from its saved attempts, naming
+    a reclaimed job it was meant to replace; else None."""
+    if launch_state(meta, run_dir, u)[0] != "no_job":
+        return None
+    what = last_failure(meta, run_dir, u)
+    if jobs := sorted(accepted_jobs(meta, run_dir, u)):
+        return (f"fleet job {', '.join(jobs)} was accepted and reclaimed before its corner ran; no replacement was accepted in "
+                f"{later_attempts(meta, u)} later attempt(s); last: {what}")
+    return f"no fleet job was accepted in {len(history(meta, u['name']))} launch attempt(s); last: {what}"
+
+
+def reached_client(meta: dict, u: dict) -> bool:
+    """Whether any attempt of `u` may have invoked klt, so a prepared deck and request were handed to it."""
+    hist = history(meta, u["name"])
+    return not hist or not all(never_invoked(r) for r in hist)
+
+
+def grade_refused(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived: dict, snap_dir: Path | None) -> dict:
+    """The deck check and `not submitted` point of a unit whose launch was refused: the prepared deck, request and receipt,
+    graded and snapshotted without whatever report lies beside them."""
+    d = run_dir / u["dir"]
+    with tempfile.TemporaryDirectory() as td:
+        view = Path(td)
+        shutil.copytree(d, view / u["dir"], ignore=lambda at, names: {"report.json"} & set(names) if Path(at) == d else set())
+        res = grade(u, man, view, corners_dir, archived, corners_dir is not None)
+        res["info"]["netlist_lines_differing"] = netlist_check(u, view, archived)
+        res["info"]["differences_from_the_45_corner_request"] = rg.changed_keys(
+            json.loads((view / u["dir"] / "request.json").read_text()), archived["requests"][u["tag"]])
+        if snap_dir is not None:
+            sim_common.snapshot_request_artifacts(view / u["dir"], u["name"], snap_dir, corners_dir, run_dir, rs.REPO_ROOT)
+    return res
 
 
 def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dict) -> tuple[str, str]:
@@ -451,12 +530,23 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
     for u in meta["units"]:  # before anything is graded or written
         if why := unsettled(meta, run_dir, u):
             raise SystemExit(f"unit {u['name']}: {why}")
+        d = run_dir / u["dir"]
+        if unlaunched_reason(meta, run_dir, u) and reached_client(meta, u):
+            if gone := [str(f) for f in (d / "netlist.spice", d / "request.json") if not f.is_file()]:
+                raise SystemExit(f"unit {u['name']}: restore the prepared files of its refused launch: " + ", ".join(gone))
+    if args.supersedes and not args.cls:
+        raise SystemExit("--supersedes names one record: give --class too")
     pin = cr.load_pin()
     pdk = cr.resolve_pdk(pin)
     gi = rg.source_state()
     drift = rg.deck_drift(meta["source"]["sha_full"], gi["sha_full"])
     sim_common.refuse_unrecordable(gi, drift, False, False)
     head = cr.git("rev-parse", "--verify", "HEAD^{commit}")
+    if args.supersedes:
+        old_cls = rs.committed_record(args.supersedes, head).get("class")
+        if old_cls != args.cls:
+            raise SystemExit(f"--supersedes {args.supersedes} is a record of class {old_cls}, not {args.cls}")
+    wanted = [args.cls] if args.cls else list(rg.CLASSES)
     arch = archives(rg.CLASSES)
     all_points = points(meta["head"])
     launched = {(u["tag"], u["id"]): u for u in meta["units"]}
@@ -467,23 +557,35 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
     for cls, rid in ids.items():
         snap_dirs[cls] = HERE / "netlist-snapshots" / rid
         stage_dirs[cls] = evidence_store.stage_dir_for(rs.SLUG, rid)
-        sim_common.refuse_existing((HERE / "records" / f"{rid}.md", HERE / "records" / f"{rid}.json", stage_dirs[cls],
-                                    snap_dirs[cls], evidence_store.manifest_path(rs.SLUG, rid)))
+        write = cls in wanted  # the other class is still graded: the controls and the gate span both
+        if write:
+            sim_common.refuse_existing((HERE / "records" / f"{rid}.md", HERE / "records" / f"{rid}.json", stage_dirs[cls],
+                                        snap_dirs[cls], evidence_store.manifest_path(rs.SLUG, rid)))
+        corners_dir, snap_dir = (stage_dirs[cls], snap_dirs[cls]) if write else (None, None)
         for p in (p for p in all_points if p["class"] == cls):
             u = launched.get((p["tag"], p["id"]))
             if not u:
                 continue
-            if why := unlaunched_reason(meta, run_dir, u):
+            why = unlaunched_reason(meta, run_dir, u)
+            if why:
                 unlaunched[(u["tag"], u["id"])] = why
-                continue
+                if not reached_client(meta, u):
+                    continue
             if rs.sha256(rs.variant_deck(arch[cls]["netlists"][u["tag"]], VARIANT)) != u["deck_sha256"]:
                 raise SystemExit(f"unit {u['name']}: the archived deck no longer hashes to the launched deck")
-            res = grade(u, man, run_dir, stage_dirs[cls], arch[cls], True)
+            if why:
+                graded[(u["tag"], u["id"])] = grade_refused(u, man, run_dir, corners_dir, arch[cls], snap_dir)
+                continue
+            res = grade(u, man, run_dir, corners_dir, arch[cls], write)
             res["info"]["netlist_lines_differing"] = netlist_check(u, run_dir, arch[cls])
             submitted = json.loads((run_dir / u["dir"] / "request.json").read_text())
             res["info"]["differences_from_the_45_corner_request"] = rg.changed_keys(submitted, arch[cls]["requests"][u["tag"]])
             graded[(u["tag"], u["id"])] = res
-            sim_common.snapshot_request_artifacts(run_dir / u["dir"], u["name"], snap_dirs[cls], stage_dirs[cls], run_dir, rs.REPO_ROOT)
+            if later_attempts(meta, u) > 0 and sim_common.report_interrupted(run_dir / u["dir"] / "report.json"):
+                res["replacement"] = (f"{later_attempts(meta, u)} replacement attempt(s) started no job; last: "
+                                      + last_failure(meta, run_dir, u))
+            if write:
+                sim_common.snapshot_request_artifacts(run_dir / u["dir"], u["name"], snap_dir, corners_dir, run_dir, rs.REPO_ROOT)
 
     gates = gate(meta, man, run_dir, arch)  # from the collected evidence, whether or not `run --stage rest` was called
     controls = []
@@ -496,7 +598,7 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
                          "klu_values": p["klu"]["values"], "values": entry["values"], "runtime_s": entry.get("runtime_s"), "job_id": entry.get("job_id")})
     control_ok = all(c["reproduces"] for c in controls)
 
-    for cls, rid in ids.items():
+    for cls, rid in ((c, ids[c]) for c in wanted):
         src = rs.committed_record(SOURCES[cls], head)
         old = rs.committed_record(rs.PAIRS[cls]["predecessor"], head)
         new = rs.committed_record(rs.PAIRS[cls]["successor"], head)
@@ -512,6 +614,8 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             why = unlaunched.get((p["tag"], p["id"]))
             status, reason = ("not run", why) if why else status_of(p, row, res, control_ok, gates)
             entry = row["runs"][VARIANT]
+            if res and res.get("replacement"):
+                reason += "; " + res["replacement"]
             rows.append({**row, "group": p["group"], "role": p["role"], "earlier_disposition": p["earlier_disposition"], "status": status,
                          "reason": reason, "differences_from_klu_reading": (rs.disagreements(p["klu"]["values"], entry["values"])
                          if p["klu"]["verdict"] in rs.RESOLVED and entry["verdict"] in rs.RESOLVED else None)})
@@ -648,6 +752,7 @@ def main(argv: list[str]) -> int:
     x = sub.add_parser("record")
     x.add_argument("--run-id", required=True)
     x.add_argument("--notes-file")
+    x.add_argument("--class", dest="cls", choices=list(rg.CLASSES), help="write one class's record only (required with --supersedes)")
     sim_common.add_record_args(x)
     y = sub.add_parser("restate")
     y.add_argument("--notes-file", required=True)
