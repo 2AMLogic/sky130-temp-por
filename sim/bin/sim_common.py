@@ -52,7 +52,8 @@ and/or `corner-run.py` itself):
                           a top-level parser or a `run` subparser; eleven
                           runners declared it by hand under two names with
                           two defaults before issue #339
-    say()/rate_tag()/scrub()/report_usable()/submit_request()
+    say()/rate_tag()/scrub()/usable_report()/
+    report_usable()/submit_request()
                           batch-fleet campaign-runner helpers shared by
                           por-comparator-thresholds and supply-ramp-top
     open_run()/fan_out()/refuse_unsubmittable()
@@ -1048,24 +1049,34 @@ def refuse_unrecordable(gi: dict, drift: list[str] | None, allow_dirty: bool, al
         raise SystemExit(f"deck inputs changed between the submit commit and HEAD: {drift} -- the record would mis-attribute the evidence")
 
 
-def report_usable(report_path: Path, *, require_corner_result: bool = False) -> bool:
-    """True when a klt report.json exists, is a JSON object and carries per-corner
-    results. Campaigns can also require at least one non-error corner, since a
-    fleet timeout can return an error entry for every corner in the request."""
+def usable_report(report_path: Path, *, require_corner_result: bool = False) -> dict | None:
+    """The klt report.json at ``report_path`` when a campaign may read it, else None: the file exists, is a JSON object and
+    carries per-corner results. Campaigns can also require at least one non-error corner, since a fleet timeout can return
+    an error entry for every corner in the request.
+
+    The one read behind ``report_usable`` and behind every predicate that classifies a usable report (``report_interrupted``
+    and the brown-out job attribution). A caller that tests the file with ``report_usable`` and then reads it again
+    classifies whatever the second read returns, which need not be the document that passed the test (issue #833)."""
     if not report_path.is_file():
-        return False
+        return None
     try:
         rep = json.loads(report_path.read_text())
-    except json.JSONDecodeError:
-        return False
+    except (OSError, json.JSONDecodeError):
+        return None
     if not isinstance(rep, dict) or "corners" not in rep:
-        return False
-    if not require_corner_result:
-        return True
-    corners = rep["corners"]
-    return isinstance(corners, list) and any(
-        isinstance(corner, dict) and corner.get("status") not in (None, "error") for corner in corners
-    )
+        return None
+    if require_corner_result:
+        corners = rep["corners"]
+        if not isinstance(corners, list) or not any(
+            isinstance(corner, dict) and corner.get("status") not in (None, "error") for corner in corners
+        ):
+            return None
+    return rep
+
+
+def report_usable(report_path: Path, *, require_corner_result: bool = False) -> bool:
+    """True when ``usable_report(report_path, require_corner_result=...)`` returns a report."""
+    return usable_report(report_path, require_corner_result=require_corner_result) is not None
 
 
 def _body_all_corners_carry(rep, code: str) -> bool:
@@ -1100,10 +1111,10 @@ def report_poll_timeout(rp: Path) -> bool:
 def report_interrupted(rp: Path) -> bool:
     """A report that says the fleet reclaimed the job and no corner was observed: ``environment.remote.state`` ``interrupted``,
     or every corner carrying klt's ``batch_job_interrupted`` diagnostic.  Such a report holds no result (the fleet's own
-    wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried."""
-    if not report_usable(rp):
-        return False
-    return report_dict_interrupted(json.loads(rp.read_text()))
+    wording is "re-run it"), so ``--retry-failed`` submits the job again; a whole-job timeout is not retried.
+    Decided on the one document ``usable_report`` read, not on a second read of the file."""
+    rep = usable_report(rp)
+    return rep is not None and report_dict_interrupted(rep)
 
 
 def report_dict_interrupted(rep: dict) -> bool:
