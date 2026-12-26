@@ -4591,6 +4591,7 @@
    "xschem": "XSCHEM V3.4.7"
   }
  },
+ "corrections_at_review": "Corrected at review of PR #827, before merge: the changed-stimulus section first said both evidence windows were kept whole and named a waveform source for the `release-fine` run, which produced no waveform. Coverage is now stated per run, counted from the stored traces. No measured value, grade or verdict changed.",
  "diagnostics": {
   "ramp-tenth": {
    "changed_inputs": {
@@ -4620,6 +4621,15 @@
      "comparison_errors": [],
      "control": {
       "drift_rel": 8.484772189144195e-13,
+      "evidence_window": {
+       "samples_in_window": 422,
+       "samples_kept": 422,
+       "source": "waveform json",
+       "window_s": [
+        0,
+        0.004
+       ]
+      },
       "first_departure": {
        "node": "v(ptat)",
        "time_s": 8.024e-05,
@@ -4677,6 +4687,15 @@
      },
      "diagnostic": {
       "drift_rel": 6.931007767144653e-14,
+      "evidence_window": {
+       "samples_in_window": 411,
+       "samples_kept": 411,
+       "source": "waveform json",
+       "window_s": [
+        0,
+        0.004
+       ]
+      },
       "first_departure": {
        "node": "v(xdut.xtemp.nz)",
        "time_s": 0.005272367250753897,
@@ -4941,6 +4960,15 @@
      "comparison_errors": [],
      "control": {
       "drift_rel": 2.2677110006636016e-06,
+      "evidence_window": {
+       "samples_in_window": 107,
+       "samples_kept": 107,
+       "source": "waveform json",
+       "window_s": [
+        0.0024,
+        0.0034
+       ]
+      },
       "first_departure": {
        "node": "v(ptat)",
        "time_s": 0.002693616929668395,
@@ -5028,9 +5056,18 @@
      },
      "diagnostic": {
       "drift_rel": null,
+      "evidence_window": {
+       "samples_in_window": null,
+       "samples_kept": 0,
+       "source": null,
+       "window_s": [
+        0.0024,
+        0.0034
+       ]
+      },
       "first_departure": null,
       "first_exits": null,
-      "graded_from": "waveform json",
+      "graded_from": null,
       "i_total_a": null,
       "physical_start": null,
       "pk_pk_rel": null,

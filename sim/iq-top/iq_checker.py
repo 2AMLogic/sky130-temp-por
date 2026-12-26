@@ -127,6 +127,39 @@ def release_time(wave: dict, vref: float) -> float | None:
     return next((t[k] for k in range(1, len(t)) if rst[k] >= 0.5 * vref), None)
 
 
+def raw_window(path: Path, lo: float, hi: float, max_rows: int) -> tuple[dict, int]:
+    """The rawfile samples with time in ``[lo, hi]`` and how many the file holds there.
+
+    At most about ``max_rows`` are returned (an even stride beyond that, the last one always kept).  The
+    reduced waveform ``grade_raw`` returns holds no promised window before ``prev_window_s``, so a trace
+    with an evidence window reads it from the file.
+    """
+    names, _ = sim_common.raw_header(path)
+    nv = len(names)
+    rows: list = []
+    stride, seen, last = 1, 0, None
+    for n, vals in sim_common.iter_raw_batches(path):
+        for k in range(n):
+            if not lo <= vals[k * nv] <= hi:
+                continue
+            last = vals[k * nv:(k + 1) * nv]
+            if seen % stride == 0:
+                rows.append(last)
+                if len(rows) > max_rows:
+                    rows, stride = rows[::2], stride * 2
+            seen += 1
+    if last is not None and rows[-1] != last:
+        rows.append(last)
+    return {name: [r[i] for r in rows] for i, name in enumerate(names)}, seen
+
+
+def merge_waves(a: dict, b: dict) -> dict:
+    """The samples of two reductions of one waveform, in time order, each time once."""
+    rows = {t: (w, i) for w in (a, b) for i, t in enumerate(w["time"])}
+    order = [rows[t] for t in sorted(rows)]
+    return {k: [w[k][i] for w, i in order] for k in a if k in b}
+
+
 def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float) -> dict:
     """Check the DUT at the measured VDD. VSETN is the independently powered ramp setpoint.
 

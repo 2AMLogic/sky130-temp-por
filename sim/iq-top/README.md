@@ -490,10 +490,12 @@ record joins E10 (original), E12, E12b and E12c by corner ID; the 18-corner diag
 `20261226-032515-eb1de212-solver-sensitivity` shares setting A's deck and is compared by ID in the
 record's `physical_start_replicate` block.
 
-A diagnostic and its control keep every sample inside the corner's evidence window in
-`<variant>.traces.json.gz` (`dense_window_s`), so a first departure can be re-read at the
-simulator's resolution; the rest of each trace is thinned as before. The record's
-`diagnostics` block carries, for each corner, both landings with first departure (node, time,
+A diagnostic and its control keep the samples inside the corner's evidence window in
+`<variant>.traces.json.gz` (`dense_window_s`, strided beyond 20000 samples; a rawfile-only
+result is re-read for the window), so a first departure can be re-read at the
+simulator's resolution; the rest of each trace is thinned as before. The record states each
+run's actual coverage and source (`evidence_window`): a run with no waveform keeps nothing.
+The record's `diagnostics` block carries, for each corner, both landings with first departure (node, time,
 VDD), RESETn release time, 25–30 ms RESETn mean, grade and current, the onset verdict under the
 rule above, and the input-verification errors. The pair qualifies only if each setting is `ok` at
 45/45 IDs and the currents agree within 1 % at every ID. Otherwise the record publishes the

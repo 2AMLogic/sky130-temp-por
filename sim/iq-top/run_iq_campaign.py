@@ -445,8 +445,11 @@ def cmd_crosscheck(args) -> int:
 # --------------------------------------------------------------------------
 
 
+DENSE_MAX = 20000  # most evidence-window samples a trace keeps
+
+
 def thin_uniform(wave: dict, keep: list[str], n: int = 400, cited: set[int] = frozenset(),
-                 dense: tuple[float, float] | None = None, dense_max: int = 20000) -> dict:
+                 dense: tuple[float, float] | None = None, dense_max: int = DENSE_MAX) -> dict:
     """Uniform-stride thinning to ~n samples (first and last kept) over the columns ``keep`` names, with every cited sample index added; NOT sim_common.decimate, which is change-triggered.
 
     ``dense`` is a time window ``[lo, hi]`` that also keeps every sample inside it (at most ``dense_max``, then an
@@ -458,7 +461,7 @@ def thin_uniform(wave: dict, keep: list[str], n: int = 400, cited: set[int] = fr
     if dense is not None:
         head = [i for i, x in enumerate(t) if dense[0] <= x <= dense[1]]
         if len(head) > dense_max:
-            head = head[-(-len(head) // dense_max):]
+            head = head[::-(-len(head) // dense_max)] + [head[-1]]
         idx.update(head)
     idx = sorted(idx)
     return {"time_s": [t[i] for i in idx], **{k: [wave[k][i] for i in idx] for k in keep if k in wave},
@@ -493,6 +496,9 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
     pts: dict[str, dict] = {}
     for p, t, v in grid(man, state):
         pts[corner_id(p, t, v)] = {"id": corner_id(p, t, v), "process": p, "temperature_c": t, "supply_v": v, "status": "nonconverged", "reason": sim_common.NOT_SUBMITTED}
+    for cid, window in (dense or {}).items():  # until a waveform is read, nothing of a promised window is kept
+        if cid in pts:
+            pts[cid]["evidence_window"] = {"window_s": list(window), "source": None, "samples_in_window": None, "samples_kept": 0}
     attempts = sim_common.attempt_messages(d, run_dir, REPO_ROOT)
     if attempts:
         req["failed_earlier_attempts"] = attempts
@@ -586,9 +592,19 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None
         if not wave or not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
             continue
+        window, in_window = (dense or {}).get(cid), None
+        if window:
+            if pt.get("graded_from") == "rawfile-stream":
+                full, in_window = qc.raw_window(rawp, window[0], window[1], DENSE_MAX)
+                wave = qc.merge_waves(wave, full)
+            else:
+                in_window = sum(window[0] <= x <= window[1] for x in wave["time"])
         nodes, cited = qc.citations(wave, pt)
-        traces.setdefault(state, {})[cid] = thin_uniform(wave, [*TRACE_KEEP, *initial_nodes, *nodes], cited=cited,
-                                                         dense=(dense or {}).get(cid))
+        trace = thin_uniform(wave, [*TRACE_KEEP, *initial_nodes, *nodes], cited=cited, dense=window)
+        traces.setdefault(state, {})[cid] = trace
+        if window:
+            pt["evidence_window"].update(source=pt.get("graded_from", "waveform json"), samples_in_window=in_window,
+                                         samples_kept=sum(window[0] <= x <= window[1] for x in trace["time_s"]))
     return {"requests": req, "points": pts}
 
 

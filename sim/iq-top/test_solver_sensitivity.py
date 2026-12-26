@@ -1497,6 +1497,60 @@ class SplitCampaign(unittest.TestCase):
         self.assertIn("Same-deck replicate", text)
 
 
+    def test_a_campaign_submitted_before_the_pair_has_no_same_deck_replicate(self):
+        archived = rc.HERE / "netlist-snapshots" / "20261204-085238-5366e271-solver-sensitivity" / "experiment.json"
+        man = json.loads(archived.read_text())
+        self.assertNotIn("physical_start_pair", man["solver_sensitivity"])
+        self.assertIsNone(rs.physical_start_replicate({"baseline": {"points": {}}}, {}, man, 0.01))
+
+    def test_diagnostic_jobs_replay_from_the_record_and_from_the_run_at_their_own_rate(self):
+        self.prepare_pair()
+        record = self.record()
+        path = self.root / "records" / f"{record['record_id']}.json"
+        snap = self.root / "netlist-snapshots" / record["record_id"]  # where this temporary campaign put them
+        record["links"].update(netlist_snapshots=str(snap), manifest=str(snap / "experiment.json"))
+        path.write_text(json.dumps(record))
+        attached = []
+        def fake_attach(d, job_id, **_kw):
+            attached.append((d.parts[-3], d.name, job_id))
+            (d / "report.json").write_text(json.dumps({"status": "ok", "corners": []}))
+            return {"job_id": job_id, "exit": 0, "status": "ok"}
+        tag = rs.sim_common.rate_tag(1000)
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=fake_attach):
+            for run_id, source in (("from-record", ["--from-record", str(path)]), ("from-run", ["--from-run", str(self.rd)])):
+                attached.clear()
+                self.assertEqual(rs.main(["assemble", *source, "--variant", "ramp-tenth", "--run-id", run_id]), 0)
+                self.assertEqual(attached, [("split-ff", tag, "ramp-tenth-ff")], run_id)
+                self.assertTrue((self.root / run_id / "ramp-tenth" / "split-ff" / rs.STATE / tag / "request.json").is_file())
+
+    def test_a_diagnostic_conclusion_is_withheld_when_either_input_fails_verification(self):
+        self.prepare_pair()
+        for variant, proc in (("physical-start-trtol50", "ff"), ("physical-start-trtol50", "tt")):
+            deck = self.rd / variant / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, variant) / "netlist.spice"
+            deck.write_text(deck.read_text() + "* changed after submission\n")
+        record = self.record()
+        ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertTrue(any("physical-start-trtol50/split-ff" in e for e in ramp["comparison_errors"]))
+        self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
+        self.assertIsNotNone(ramp["control"]["first_departure"])  # the observation is kept
+        text = rs.render_md(record)
+        self.assertNotIn("**tracks-supply**", text)
+        self.assertNotIn("persists under the diagnostic's inputs", text)
+        self.assertIn("an input failed verification, so the question stays open", text)
+
+    def test_a_run_without_a_waveform_claims_no_source_and_no_kept_window(self):
+        self.prepare_pair()
+        split = self.rd / "release-fine" / "split-tt" / rs.STATE / rs.variant_tag(MAN, "release-fine")
+        (split / "report.json").write_text("")
+        record = self.record()
+        pair = record["diagnostics"]["release-fine"]["pairs"]["tt_27c_3.30v"]
+        self.assertIsNone(pair["diagnostic"]["graded_from"])
+        self.assertEqual((pair["diagnostic"]["evidence_window"]["source"], pair["diagnostic"]["evidence_window"]["samples_kept"]), (None, 0))
+        cov = pair["control"]["evidence_window"]
+        self.assertEqual((cov["source"], cov["samples_kept"]), ("waveform json", cov["samples_in_window"]))
+        self.assertIn("diagnostic window: no waveform was read; nothing is kept.", rs.render_md(record))
+
+
 class RawfileGrading(unittest.TestCase):
     """grade_raw() is grade(load_wave(json)) of the same samples, for a rawfile klt left unconverted."""
 
@@ -1521,6 +1575,25 @@ class RawfileGrading(unittest.TestCase):
         if prov["raw_sha256"] is not None:  # None when the stream stopped at the first invalid sample
             self.assertEqual(prov["raw_sha256"], hashlib.sha256(raw.read_bytes()).hexdigest())
         return want, got
+
+    def test_the_evidence_window_is_read_from_the_rawfile_the_reduction_dropped(self):
+        t = [1e-6 * i for i in range(4001)]
+        wave = {"time": t, "v(vdd)": [x * 100 for x in t]}
+        raw, _ = self.pair(wave)
+        got, n = qc.raw_window(raw, 0.0024, 0.0034, 20000)
+        want = [x for x in t if 0.0024 <= x <= 0.0034]
+        self.assertEqual((n, got["time"]), (len(want), want))
+        self.assertEqual(qc.merge_waves({"time": [0.0, want[0]], "v(vdd)": [0.0, got["v(vdd)"][0]]}, got)["time"], [0.0, *want])
+        few, n = qc.raw_window(raw, 0.0024, 0.0034, 100)
+        self.assertEqual((n, few["time"][0], few["time"][-1]), (len(want), want[0], want[-1]))
+        self.assertLessEqual(len(few["time"]), 101)
+
+    def test_a_capped_window_is_strided_over_its_whole_span(self):
+        t = [float(i) for i in range(1000)]
+        kept = rc.thin_uniform({"time": t}, [], n=2, dense=(100.0, 899.0), dense_max=100)["time_s"]
+        inside = [x for x in kept if 100 <= x <= 899]
+        self.assertLessEqual(len(inside), 103)  # the cap, the window's last sample and the uniform stride's points
+        self.assertEqual((inside[0], inside[-1]), (100.0, 899.0))
 
     def test_every_selftest_case_grades_the_same_from_the_rawfile(self):
         for name, wave, state, vf, want in qc.selftest_cases(MAN):

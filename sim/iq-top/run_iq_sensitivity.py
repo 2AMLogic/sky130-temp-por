@@ -1117,12 +1117,15 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
     unfinished = any("results" not in r for r in meta.get("retries") or [])
     if not unfinished and not asm.get("superseded"):
         return meta  # every retry finished its job-map update and no replacement is pending: nothing to derive
-    tag = sim_common.rate_tag(json.loads(submitted_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
+    man = json.loads(submitted_manifest(run_dir, meta))
+
+    def split_dir(key: str) -> Path:
+        return run_dir / key / STATE / split_tag(man, key.partition("/")[0])
     # An `assemble --add` interrupted before its replacement's receipt was durable leaves the job map naming the
     # replacement while the split still holds the superseded job's receipt.  The map follows the receipt, with that
     # job's own submission time (the pair `superseded` kept), exactly as `_splits_from_run` replays it.
     for key, old in sorted((asm.get("superseded") or {}).items()):
-        d = run_dir / key / STATE / tag
+        d = split_dir(key)
         if not d.is_dir():
             continue
         rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
@@ -1152,8 +1155,8 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
         for key in r.get("keys") or []:
             latest[key] = r
     for key, r in sorted(latest.items()):
-        if "results" not in r and (run_dir / key / STATE / tag).is_dir():
-            _follow_retry_in_job_map(asm, run_dir, run_dir / key / STATE / tag, key, (meta.get("submit_times") or {}).get(key))
+        if "results" not in r and split_dir(key).is_dir():
+            _follow_retry_in_job_map(asm, run_dir, split_dir(key), key, (meta.get("submit_times") or {}).get(key))
     return meta
 
 
@@ -1173,7 +1176,7 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
     splits = {pr: run_dir / n / f"split-{pr}" for pr in (forced or man["corners"]["process"]) if (run_dir / n / f"split-{pr}").is_dir()}
     tr = traces.setdefault(n, {})
     if not splits and not subset:
-        res = rc.analyze_state(STATE, run_dir / n, man, tr, raw_check=raw_check, rate=variant_rate(man, n))
+        res = rc.analyze_state(STATE, run_dir / n, man, tr, raw_check=raw_check, rate=variant_rate(man, n), dense=windows)
         cw = _read_request_capacity_wait(run_dir / n / STATE / rate_tag)
         if cw is not None:
             res["requests"]["capacity_wait_s"] = cw
@@ -1846,7 +1849,10 @@ def landing(p: dict | None) -> dict | None:
         "first_departure": first or None, "first_exits": start.get("first_exits"),
         "physical_start": {k: start.get(k) for k in ("time_s", "vdd_v", "outside_start_rails_v", "missing_nodes")} if start else None,
         "trailing_out_of_bounds": (p.get("onset") or {}).get("trailing_out_of_bounds"),
-        "graded_from": p.get("graded_from", "waveform json"), "runtime_s": p.get("runtime_s"),
+        # no source is named for a run no waveform was read from
+        "graded_from": p.get("graded_from") or (p.get("evidence_window") or {}).get("source")
+        or ("waveform json" if start or p.get("status") in GRADED else None),
+        "evidence_window": p.get("evidence_window"), "runtime_s": p.get("runtime_s"),
     }
 
 
@@ -1886,7 +1892,8 @@ def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[s
     """Each declared changed-stimulus run, beside the same-campaign grid setting it names as its control."""
     out: dict = {}
     names = [n for n in per_fresh if is_diagnostic(man, n)]
-    errors = input_errors_by_request(run_dir, meta, man, {n: per_fresh[n] for n in names})
+    checked = {*names, *(c for n in names if (c := variant_spec(man, n).get("control")) in grid_names)}
+    errors = input_errors_by_request(run_dir, meta, man, {n: per_fresh[n] for n in per_fresh if n in checked})
     for n in names:
         spec, result = variant_spec(man, n), per_fresh[n]
         control = spec.get("control")
@@ -1894,14 +1901,19 @@ def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[s
         pairs = {}
         for cid, new in result["points"].items():
             old = control_points.get(cid)
-            here = [*errors.get(n, []), *errors.get(request_key(n, new["process"]), [])]
+            sides = [n, *([control] if control in grid_names else [])]
+            here = [e for key in ("campaign", *(k for s in sides for k in (s, request_key(s, new["process"])))) for e in errors.get(key, [])]
+            unverified = bool(here)
             if control not in grid_names:
                 here.append(f"control setting {control} is not part of this record")
             elif old is None:
                 here.append("no control landing at this corner")
+            tracking = onset_tracking(old, new) if "rate_v_per_s" in spec else None
+            if tracking and unverified:
+                tracking.update(verdict="open", why="an input failed verification (see comparison errors)")
             pairs[cid] = {
                 "control": landing(old), "diagnostic": landing(new), "comparison_errors": here,
-                "onset_tracking": onset_tracking(old, new) if "rate_v_per_s" in spec else None,
+                "onset_tracking": tracking,
                 "sign_units_check": verify_waveform_sign_units(run_dir, n, man, corner_id=cid),
             }
         out[n] = {
@@ -1910,6 +1922,9 @@ def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[s
             "changed_inputs": {k: spec[k] for k in ("rate_v_per_s", "analysis_args", "save_vectors", "corners") if k in spec},
             "evidence_window_s": spec.get("evidence_window_s"),
             "requests": result["requests"], "points": result["points"], "pairs": pairs,
+            "split_submitted_utc": {k.partition("/split-")[2]: v for k, v in sorted((meta.get("submit_times") or {}).items())
+                                    if k.partition("/split-")[0] == n},
+            **_assembly_source_fields(meta, n),
         }
     return out
 
@@ -1920,7 +1935,8 @@ def physical_start_replicate(per_fresh: dict, meta: dict, man: dict, tol: float)
     The same deck on the same engine should land identically in two campaigns; a landing that moved is
     reported, never averaged.  A split whose saved deck is not the diagnostic record's is named.
     """
-    variant = sens(man)["physical_start_pair"]["grid_variants"][0]
+    pair = sens(man).get("physical_start_pair")  # absent from a campaign submitted before the pair was declared
+    variant = pair["grid_variants"][0] if pair else None
     path = START_RECORD
     if variant not in per_fresh or not path.is_file():
         return None
@@ -1960,17 +1976,27 @@ def replicate_lines(rep: dict) -> list[str]:
             + f"; max rel diff {_rel(rep['max_rel'])}."]
 
 
+def coverage_text(cov: dict | None) -> str:
+    """What a trace holds of its evidence window, and what it was read from."""
+    if not cov:
+        return "coverage not recorded"
+    if not cov.get("source"):
+        return "no waveform was read; nothing is kept"
+    whole = "every sample" if cov["samples_kept"] >= cov["samples_in_window"] else "a strided subset"
+    return f"{whole} ({cov['samples_kept']} of {cov['samples_in_window']}), read from the {cov['source']}"
+
+
 def render_diagnostics(diag: dict) -> list[str]:
     L = ["## Changed-stimulus diagnostics (issue #619)", "",
          "Each diagnostic changes declared inputs of its control setting at one corner and is evidence about a failure "
-         "signature; it is not a grid setting and qualifies nothing. Both traces keep every sample inside the evidence "
-         "window at the simulator's resolution.", ""]
+         "signature; it is not a grid setting and qualifies nothing. How much of the evidence window each run's trace "
+         "holds is stated per run.", ""]
     for n, d in diag.items():
         ctrl = f"`{d['control_variant']}`"
         L += [f"### `{n}`", "", d["description"], "", f"Decision rule: {d['decision']}", ""]
         changed = "; ".join(f"`{k}` = `{json.dumps(v)}`" for k, v in d["changed_inputs"].items())
         L += [f"- Changed inputs against {ctrl}: {changed}.", f"- Control present in this campaign: {d['control_present']}.",
-              f"- Evidence window kept whole (s): `{d['evidence_window_s']}`."]
+              f"- Evidence window (s): `{d['evidence_window_s']}`."]
         for proc, job in (d["requests"].get("split_by_process") or {None: d["requests"]}).items():
             L.append(f"- Job `{job.get('job_id')}` ({proc or 'whole grid'}): outcome {job.get('outcome')}, capacity wait {_si(job.get('capacity_wait_s'))} s.")
         L += ["", "| Corner | Run | First departure: node, t (s), VDD (V) | RESETn release (s) | RESETn 25–30 ms (V) | Grade | Iq (µA) |",
@@ -1985,6 +2011,9 @@ def render_diagnostics(diag: dict) -> list[str]:
                 L.append(f"| {cid} | {label} | {dep} | {_si(run['resetn_release_s'])} | {_si(run['resetn_trail_v'])} | "
                          f"{run['status']} | {f_ua(run['i_total_a'])} |")
         L.append("")
+        for cid, pair in d["pairs"].items():
+            for label in ("control", "diagnostic"):
+                L.append(f"- `{cid}` {label} window: {coverage_text((pair[label] or {}).get('evidence_window'))}.")
         for cid, pair in d["pairs"].items():
             tr = pair.get("onset_tracking")
             if tr:
@@ -2001,7 +2030,7 @@ def render_diagnostics(diag: dict) -> list[str]:
                              f"**{tr['verdict']}**.")
             new, old = pair["diagnostic"], pair["control"]
             if new and old and tr is None:
-                L.append(persistence_verdict(cid, old, new))
+                L.append(persistence_verdict(cid, old, new, pair["comparison_errors"]))
             errs = pair["comparison_errors"]
             if errs:
                 L.append(f"- `{cid}` comparison errors: " + "; ".join(errs) + ".")
@@ -2009,10 +2038,12 @@ def render_diagnostics(diag: dict) -> list[str]:
     return L
 
 
-def persistence_verdict(cid: str, old: dict, new: dict) -> str:
+def persistence_verdict(cid: str, old: dict, new: dict, errors: list[str] = ()) -> str:
     """Whether a control's non-physical landing reproduces under a diagnostic's changed inputs."""
     text = (f"- `{cid}`: control `{old['status']}` ({f_ua(old['i_total_a'])} µA), diagnostic `{new['status']}` "
             f"({f_ua(new['i_total_a'])} µA)")
+    if errors:
+        return text + "; an input failed verification, so the question stays open"
     if len([r for r in (old, new) if r["status"] in GRADED]) != 2:
         return text + "; a run has no graded landing, so the question stays open"
     if new["status"] == "non-physical-branch":
@@ -2495,7 +2526,8 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
     ``selected(variant, process)`` limits which splits are opened.  A record made with ``record --variant`` snapshots only
     the variants it recorded, yet its ``provenance.hashes`` keep every split's expected inputs for validating later imports,
     so an unselected split's snapshot files are never read (they may not exist)."""
-    jobs = rec.get("requests") or {}
+    diags = rec.get("diagnostics") or {}  # a changed-stimulus run keeps its requests beside its comparison
+    jobs = {**(rec.get("requests") or {}), **{n: d.get("requests") for n, d in diags.items()}}
     # a recovery record carries its own assembly provenance (per-job times where known); its variant_sources
     # entries only describe the run the jobs were first submitted from, so they must not date a replayed job
     rec_asm = (rec.get("recovery") or {}).get("assembled")
@@ -2533,7 +2565,7 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
             attempts.append(_interrupted_files(job))
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "record_id": rec["record_id"],
                     "finals": [{"outcome": final, "src": out_id, "code": out_code}] if final else [], "attempts": attempts, "attempt_src": ids + ([out_id] if len(attempts) > len(ids) else []),
-                    "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
+                    "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant) or diags.get(variant), key, process) if job else None,
                     "request": _snapshot_split_request(snap_dir, key, variant, process, hashes),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out
@@ -2690,6 +2722,12 @@ def _record_manifest(rec: dict, prov: dict) -> str:
     return linked.read_text()
 
 
+def split_tag(man: dict, variant: str) -> str:
+    """The rate subdirectory of a variant's split: its own declared ramp rate, else the manifest's (older manifests)."""
+    spec = ((man.get("solver_sensitivity") or {}).get("variants") or {}).get(variant) or {}
+    return sim_common.rate_tag(spec.get("rate_v_per_s", man["measurement"]["rate_v_per_s"]))
+
+
 def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     """Every selected split of a sibling run directory of the same campaign (``run --split-process``), with its own job id.
 
@@ -2698,7 +2736,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     whose preparation failed has no request or deck)."""
     meta = reconcile_unfinished_retries(json.loads((run_dir / "run.json").read_text()), run_dir)
     # the hash-verified manifest: a run that predates the per-run snapshot is recovered from its submission revision
-    tag = sim_common.rate_tag(json.loads(_run_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
+    man = json.loads(_run_manifest(run_dir, meta))
     out = []
     for key, hashes in sorted((meta.get("hashes") or {}).items()):
         split = _split_key(key)
@@ -2707,7 +2745,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         variant, process = split
         if selected is not None and not selected(variant, process):
             continue
-        d = run_dir / key / STATE / tag
+        d = run_dir / key / STATE / split_tag(man, variant)
         rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
         remote = ((rep or {}).get("environment") or {}).get("remote") or {}
         err = d / "klt.stderr"
@@ -2750,7 +2788,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     return out
 
 
-def _refuse_older_record_with_its_run(sources: list[dict], run_dir: Path | None, tag: str, pred: dict | None) -> None:
+def _refuse_older_record_with_its_run(sources: list[dict], run_dir: Path | None, man: dict, pred: dict | None) -> None:
     """Refuse a split that holds refusals named only by a record id together with refusals of the run that record names.
 
     An older record names no occurrences, so the two cannot be told apart and each refusal would count twice.  ``run_dir``
@@ -2759,7 +2797,7 @@ def _refuse_older_record_with_its_run(sources: list[dict], run_dir: Path | None,
     for key in sorted({s["key"] for s in sources}):
         srcs = {str(e["src"]) for s in sources if s["key"] == key for e in s["events"]}
         if run_dir:
-            d = run_dir / key / STATE / tag
+            d = run_dir / key / STATE / split_tag(man, _split_key(key)[0])
             marks = list(d.glob(f"attempt*/{IMPORT_MARK}"))
             if any((d / n).is_file() for n in OUTCOME_FILES):
                 marks.append(d / CURRENT_MARK)
@@ -2829,6 +2867,8 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     # `variants` of a committed record also lists its joined historical control columns, whose whole-grid job ids are not
     # per-process splits: only `fresh_variants` (when the record has it) names variants whose splits this record ran.
     recorded_variants = list(((pred or {}).get("fresh_variants") if "fresh_variants" in (pred or {}) else (pred or {}).get("variants")) or [])
+    if recorded_variants:
+        recorded_variants += list((pred or {}).get("diagnostics") or {})
     def cli_selected(variant: str, process: str) -> bool:  # the selection is applied before a source's split files are opened
         return (not args.variant or variant in args.variant) and (not args.process or process in args.process)
 
@@ -2964,12 +3004,14 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     if sha256(manifest_text) != prov["manifest_sha256"]:
         raise SystemExit("the submitted experiment.json does not reproduce the campaign's recorded manifest hash")
     gi = cr.git_state()
-    rate = json.loads(manifest_text)["measurement"]["rate_v_per_s"]
-    tag = sim_common.rate_tag(rate)
+    submitted = json.loads(manifest_text)
+
+    def split_dir_of(run: Path, key: str) -> Path:
+        return run / key / STATE / split_tag(submitted, _split_key(key)[0])
 
     def collected(s: dict) -> bool:  # a split with a usable report is in the run; a dead attach (killed, empty report) is re-collected
         # the IQ campaign's own retry test: a report whose every corner errored (a reclaimed job) holds no result
-        return sim_common.report_usable(BUILD / args.run_id / s["key"] / STATE / tag / "report.json", require_corner_result=True)
+        return sim_common.report_usable(split_dir_of(BUILD / args.run_id, s["key"]) / "report.json", require_corner_result=True)
 
     def own_splits(run_dir: Path) -> None:
         """Own every split directory this command will change, or refuse without having changed anything.
@@ -2978,7 +3020,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         job map, archive the receipt or write a report under it -- the active collection stays intact."""
         for s in sources:
             try:
-                locks.enter_context(sim_common.submit_lock(run_dir / s["key"] / STATE / tag))
+                locks.enter_context(sim_common.submit_lock(split_dir_of(run_dir, s["key"])))
             except sim_common.SubmitInFlight as err:
                 raise SystemExit(f"{s['key']}: {err}; nothing was changed") from None
 
@@ -2987,7 +3029,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     taken = [s["key"] for s in sources if args.run_id and collected(s)]
     if taken:
         raise SystemExit(f"splits already in {BUILD / args.run_id}: {taken}")
-    _refuse_older_record_with_its_run(sources_all, BUILD / args.run_id if existing else None, tag, pred)
+    _refuse_older_record_with_its_run(sources_all, BUILD / args.run_id if existing else None, submitted, pred)
     # Everything the new run.json needs is read here, before the run ID is reserved: a source missing one of these
     # must not leave a run directory that refuses the same ID on retry.
     absent = [k for k in ("dut_sha256", "testbench_sha256", "manifest_sha256") if not prov.get(k)]
@@ -3059,7 +3101,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
 
     def one(s: dict) -> dict:  # attach_submitted archives a dead attempt's report and stderr as attemptN/ before re-collecting
-        d = run_dir / s["key"] / STATE / tag
+        d = split_dir_of(run_dir, s["key"])
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(s["deck"])
         (d / "request.json").write_text(s["request"])
@@ -3163,7 +3205,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             # job's submission time follow that receipt -- never a replacement job beside the old job's receipt, which a
             # replay would attach under the replacement's time
             k = s["key"]
-            cur = (sim_common.launch_receipt(run_dir / k / STATE / tag) or {}).get("job_id")
+            cur = (sim_common.launch_receipt(split_dir_of(run_dir, k)) or {}).get("job_id")
             if s["job_id"] and cur == s["job_id"]:
                 continue
             job = cur or prior_jobs.get(k)
