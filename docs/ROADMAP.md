@@ -139,8 +139,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   solver setting tried and two land physical but disagree with their
   predecessors (#698). The tightened-tolerance re-run (#811) gave three of
   the 53 points a reading: the five jobs measured (those points and the
-  controls, one corner each, `reltol2e-4-klu`) took 9 to 236 s, which does
-  not bound the runtime of the others; the setting lands the class-A pilot physical, but it
+  controls, one corner each, `reltol2e-4-klu`) simulated their corners in 9 to
+  236 s and took 22 to 252 s as fleet jobs, which does not bound the runtime
+  of the others; the setting lands the class-A pilot physical, but it
   turns a `klu`-physical control non-physical and leaves the `slew` pilot
   non-physical, so no point is resolved; the other 50 are recorded not run
   (the fleet refused most launches). *What excites the post-event node
