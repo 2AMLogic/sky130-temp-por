@@ -55,7 +55,7 @@ JOB_LIMIT_S = 3600  # the plan's stop rule: a pilot opens its group only if it r
 # klt error codes that mean the fleet took nothing (the set `run_release_delay_diagnosis.REFUSAL_CODES` reads the same way)
 REFUSED_BEFORE_LAUNCH = frozenset({"batch_no_capacity", "batch_concurrency_cap", "batch_launch_credentials"})
 # corner diagnostic codes klt sets without having started a simulator (beside `launch_failed`, its own "could not launch")
-NEVER_STARTED_CODES = frozenset({"batch_launch_credentials", "budget_exceeded", "timeout_budget_unreachable"})
+NEVER_STARTED_CODES = frozenset({"batch_launch_credentials", "budget_exceeded", "orphaned", "timeout_budget_unreachable"})
 LOG_TAIL = ".log tail: "  # klt quotes the engine log of a failed or timed-out job in the placeholder's message
 LAUNCH_MARK = "launch-mark.json"  # in a unit directory: the id of the `run.json` invocation that last handed it to klt
 
@@ -128,6 +128,7 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
     req = next(r for r in rg.plan_requests(man, u["class"]) if r["tag"] == tag)
     res = rs.analyze_unit(u, req, man, run_dir, corners_dir, one, write, declared=[corner], subdir=u["id"])
     got = [pt["id"] for pt in res["points"]]
+    res["no_result"] = None
     if got != [u["id"]]:
         # the report does not answer the one requested corner exactly once (another unit's report, a duplicate): grade nothing
         proc, temp, vf = corner
@@ -135,6 +136,16 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
         res["points"] = [{"id": u["id"], "tag": tag, "class": u["class"], "variant": u["variant"], "process": proc, "temperature_c": temp,
                           "supply_v": vf, "outcome": "ERROR", "check": {"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [],
                                                                          "error_class": "corner_attribution", "detail": detail}}]
+    else:
+        # only a report that answers this corner can say whether it ran; the gate, point, unit and comparison all read this one status
+        d = run_dir / u["dir"]
+        if res["points"][0]["outcome"] == "NOT_COVERED" and sim_common.report_interrupted(d / "report.json"):
+            res["no_result"] = ("still unresolved", f"fleet job {res['info'].get('job_id')} was reclaimed (batch_job_interrupted) and returned "
+                                                    "no corner result, so whether its corner ran is unknown")
+        elif found := no_result(d):
+            res["no_result"] = found[0], sim_common.scrub(found[1], run_dir, rs.REPO_ROOT)
+        if res["no_result"]:
+            res["points"][0]["reason"] = res["info"]["outcome"] = res["no_result"][1]
     for pt in res["points"]:
         pt["job_id"] = res["info"].get("job_id")
     return res
@@ -175,15 +186,17 @@ def gate(meta: dict, man: dict, run_dir: Path, arch: dict) -> dict:
         if launch_state(meta, run_dir, u)[0] != "job":  # whatever report lies beside it answers no launch of this unit
             out[g] = {"proceed": False, "pilot": f"{tag} {cid}", "outcome": unlaunched_reason(meta, run_dir, u)}
             continue
-        ok, why = landed_physical(grade(u, man, run_dir, None, arch[u["class"]], False))
-        if found := no_result(run_dir / u["dir"]):
-            why = found[1]
+        res = grade(u, man, run_dir, None, arch[u["class"]], False)
+        ok, why = landed_physical(res)
+        if res["no_result"]:
+            why = res["no_result"][1]
         out[g] = {"proceed": ok, "pilot": f"{tag} {cid}", "outcome": why}
     return out
 
 
 def history(meta: dict, name: str) -> list[dict | None]:
-    """One entry per invocation that listed unit `name`: its saved result, or None when the invocation saved none.  Results are
+    """One entry per invocation that listed unit `name`: its saved result, or None when the invocation saved none for it (it
+    stopped first; results are saved one by one, so a sibling's may be there).  Results are
     read by position, so rows written without a `unit` key are attributed too.  An invocation stopped before saving results
     lists in `entered` the units it handed to klt; a unit absent from that list was still queued and reads as never invoked."""
     out = []
@@ -192,7 +205,7 @@ def history(meta: dict, name: str) -> list[dict | None]:
         for i, n in enumerate(s.get("units", [])):
             if n != name:
                 continue
-            if i < len(results):
+            if i < len(results) and results[i] is not None:
                 out.append(results[i])
             else:
                 out.append({"unit": n, "klt_invoked": False, "queued": True} if entered is not None and n not in entered else None)
@@ -543,6 +556,19 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
     write_meta(rp, meta)
     ledger = threading.Lock()
 
+    saved: list[dict | None] = [None] * len(prepared)
+
+    def keep(u, result):
+        """Save a unit's result when it is known: an invocation stopped while a sibling waits must not lose it."""
+        with ledger:
+            saved[next(i for i, q in enumerate(prepared) if q[0]["name"] == u["name"])] = result
+            meta["submits"][-1]["results"] = list(saved)
+            try:
+                write_meta(rp, meta)
+            except OSError as err:  # the write after the batch tries again
+                sim_common.say(f"[error] saving the result of {u['name']} raised: {err!r}")
+        return result
+
     def launch(p):
         u, deck, req = p
         invoked = []
@@ -564,10 +590,10 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
                                              keep_answer_on_write_error=True)
         except Exception as err:  # noqa: BLE001 -- recorded with the unit and whether klt ran, never swallowed
             sim_common.say(f"[error] submit {u['name']} raised: {err!r}")
-            return {"unit": u["name"], "error": repr(err), "klt_invoked": bool(invoked)}
+            return keep(u, {"unit": u["name"], "error": repr(err), "klt_invoked": bool(invoked)})
         if res.get("write_errors"):
             res["write_errors"] = [sim_common.scrub(e, run_dir, rs.REPO_ROOT) for e in res["write_errors"]]
-        return {"unit": u["name"], **res}
+        return keep(u, {"unit": u["name"], **res})
 
     results = sim_common.fan_out(launch, prepared, 2)
     meta["submits"][-1]["results"] = results
@@ -652,6 +678,12 @@ def unlaunched_reason(meta: dict, run_dir: Path, u: dict) -> str | None:
     return f"no fleet job was accepted in {len(tried)} launch attempt(s); last: {what}"
 
 
+def quotes_log(message: str) -> bool:
+    """Whether a placeholder's message quotes a nonempty engine log (klt writes `[<name>.log tail: <lines>]`)."""
+    _, found, tail = message.partition(LOG_TAIL)
+    return bool(found) and not tail.lstrip().startswith("]") and bool(tail.strip())
+
+
 def no_result(d: Path) -> tuple[str, str] | None:
     """`(status, reason)` when every corner of the report in `d` is klt's placeholder for a unit it has no result of, else None.
 
@@ -667,7 +699,7 @@ def no_result(d: Path) -> tuple[str, str] | None:
     said = "; ".join(dict.fromkeys(f"{g.get('code')}: {g.get('message') or ''}" for g in diags)) or "no diagnostic"
     if all(launch_failed(c) or any(g.get("code") in NEVER_STARTED_CODES for g in c.get("diagnostics") or []) for c in corners):
         return "not run", "its corner never ran: " + said[:300]
-    if any(LOG_TAIL in str(g.get("message") or "") for g in diags):
+    if any(quotes_log(str(g.get("message") or "")) for g in diags):
         return "still unresolved", "its simulator ran and left no result: " + said[:600]
     return "still unresolved", "the fleet returned no result, so whether its corner ran is unknown: " + said[:300]
 
@@ -780,8 +812,11 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
                 graded[(u["tag"], u["id"])] = grade_refused(u, man, run_dir, corners_dir, arch[cls], snap_dir)
                 continue
             res = grade(u, man, run_dir, corners_dir, arch[cls], write)
-            if found := no_result(run_dir / u["dir"]):
-                unanswered[(u["tag"], u["id"])] = found[0], sim_common.scrub(found[1], run_dir, rs.REPO_ROOT)
+            if res["no_result"]:
+                unanswered[(u["tag"], u["id"])] = res["no_result"]
+            elif (res["points"][0].get("check") or {}).get("error_class") == "corner_attribution":
+                unanswered[(u["tag"], u["id"])] = "still unresolved", ("whether its corner ran is unknown: "
+                                                                       + sim_common.scrub(res["points"][0]["check"]["detail"], run_dir, rs.REPO_ROOT))
             res["info"]["netlist_lines_differing"] = netlist_check(u, run_dir, arch[cls])
             submitted = json.loads((run_dir / u["dir"] / "request.json").read_text())
             res["info"]["differences_from_the_45_corner_request"] = rg.changed_keys(submitted, arch[cls]["requests"][u["tag"]])
@@ -873,7 +908,7 @@ def _restate_locked(args) -> int:
     snap = HERE / "netlist-snapshots" / rid
     sim_common.refuse_existing((HERE / "records" / f"{rid}.md", HERE / "records" / f"{rid}.json", snap))
     rec = copy.deepcopy(old)
-    jobs = {r["unit"]: r["job_id"] for s in old["run_meta"]["submits"] for r in s.get("results") or [] if r.get("job_id")}
+    jobs = {r["unit"]: r["job_id"] for s in old["run_meta"]["submits"] for r in s.get("results") or [] if r and r.get("job_id")}
     graded = {u["name"]: u.get("job_id") for u in old.get("units", [])}
     for c in rec["controls"]:
         name = unit_of(c)["name"]

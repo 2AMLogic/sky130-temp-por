@@ -13,6 +13,7 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -432,7 +433,10 @@ class Run(unittest.TestCase):
                 (d / "report.json").write_text(json.dumps(report))
                 return ru.no_result(d)
 
-            for code in ("budget_exceeded", "batch_launch_credentials"):
+            empty = "batch job j finished 'failed' without a usable report [ngspice.log tail: ]"
+            status, why = read(unrun("batch_job_failed", empty))
+            self.assertIn("whether its corner ran is unknown", why)
+            for code in ("budget_exceeded", "batch_launch_credentials", "orphaned"):
                 status, why = read(unrun(code))
                 self.assertEqual(status, "not run", code)
                 self.assertIn(f"never ran: {code}", why)
@@ -520,6 +524,78 @@ class Run(unittest.TestCase):
             self.assertEqual(row["status"], "not run")
             self.assertIn("never ran: budget_exceeded", row["reason"])
             self.assertIn("never ran: budget_exceeded", rec["gate"]["por_raw"]["outcome"])
+
+    def record_pilot(self, corner_report, **environment):
+        """Submit one POR_RAW pilot answered by `corner_report(request corner)`, record it, and return the record."""
+        def accepted(d, deck, req, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            before_launch()
+            (d / "netlist.spice").write_text(deck)
+            (d / "request.json").write_text(json.dumps(req))
+            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+            c = req["corners"]
+            at = {"process": c["process"][0], "temperature_c": c["temperature_c"][0], "supply_v": {"vset": c["supply_v"]["vset"][0]}}
+            (d / "report.json").write_text(json.dumps({"corners": [corner_report(at)],
+                                                       "environment": {"remote": {"job_id": "j", **environment}}}))
+            return {"exit": 0, "status": "submitted", "job_id": "j"}
+
+        with tempfile.TemporaryDirectory() as td:
+            build, out = Path(td) / "build", Path(td) / "out"
+            (out / "records").mkdir(parents=True)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=accepted)
+            with mock.patch.object(ru, "HERE", out), mock.patch.object(ru.rg, "deck_drift", return_value={}), \
+                    mock.patch.object(ru.sim_common, "refuse_unrecordable"), \
+                    mock.patch.object(ru.evidence_store, "stage_dir_for", lambda slug, rid: out / "stage" / rid), \
+                    mock.patch.object(ru.evidence_store, "store_or_exit", return_value=(ru.rs.REPO_ROOT / "m", ru.rs.REPO_ROOT / "s")):
+                self.run_cli(build, "--class", "por_raw_inject", cmd="record")
+            [path] = (out / "records").glob("*.json")
+            return json.loads(path.read_text())
+
+    @staticmethod
+    def placeholder(at, code):
+        return {**at, "status": "error", "runtime_s": 0, "engine_exit_code": None, "artifacts": {},
+                "diagnostics": [{"code": code, "message": "before this corner started"}]}
+
+    def test_another_corners_diagnostic_does_not_decide_this_one(self):
+        rec = self.record_pilot(lambda at: self.placeholder({**at, "process": "tt", "temperature_c": 27}, "budget_exceeded"))
+        [row] = [r for r in rec["comparison"] if r["role"] == "pilot"]
+        self.assertEqual(row["status"], "still unresolved")
+        self.assertIn("corner_attribution", row["reason"])
+        self.assertIn("corner_attribution", rec["gate"]["por_raw"]["outcome"])
+        self.assertNotIn("never ran", rec["gate"]["por_raw"]["outcome"])
+
+    def test_a_reclaim_reads_as_unknown_execution_everywhere(self):
+        rec = self.record_pilot(lambda at: self.placeholder(at, "batch_job_interrupted"), state="interrupted")
+        [row] = [r for r in rec["comparison"] if r["role"] == "pilot"]
+        [point] = [p for p in rec["points"] if p["id"] == row["id"] and p["tag"] == row["tag"]]
+        [unit] = rec["units"]
+        for text in (row["reason"], point["reason"], unit["outcome"], rec["gate"]["por_raw"]["outcome"]):
+            self.assertIn("whether its corner ran is unknown", text)
+            self.assertNotIn("no corner ran", text)
+
+    def test_a_confirmed_non_start_survives_a_batch_stopped_on_a_sibling(self):
+        first_done = threading.Event()
+
+        def stopped(d, deck, req, *a, before_launch, on_not_started, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            before_launch()
+            if not first_done.is_set():
+                first_done.set()
+                on_not_started()
+                raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable", "klt")
+            raise KeyboardInterrupt
+
+        def one_at_a_time(fn, units, jobs):
+            return [fn(u) for u in units]
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(ru.sim_common, "fan_out", one_at_a_time):
+            build = Path(td)
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_cli(build, "--stage", "pilot", "--at-most", "2", submit=stopped)
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            first, second = meta["units"][:2]
+            self.assertIsNone(ru.retry_refusal(meta, build / "paced", first))
+            self.assertIn("job may have started", ru.retry_refusal(meta, build / "paced", second))
 
     def test_a_pilot_opens_its_group_only_within_the_job_limit(self):
         def landed(**kw):
