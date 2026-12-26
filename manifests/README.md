@@ -227,6 +227,14 @@ record → sample set → report is reproducible from the tree.
 - `test_build_por_thresholds_vup_yield.py` — pins the successor's three
   artifacts to each other the same way, and that every measurement carries
   a control verdict. It reads the committed report and does not run `klt`.
+- `_por_thresholds_vup_draws.py` — the one draw traversal both builders walk
+  a corner's draws through (#823), so a replay cannot drift between them:
+  the record's exact `valid` flag separates samples from excluded failures,
+  a valid draw must carry a numeric `vup`, and a draw's `corner_id` loses its
+  `/mc<n>` index to name its origin. Each builder keeps its own accounting
+  and its own rule for which draws name a `source_corners` entry, and each
+  test file pins its builder's rule and runs its documented `python3 -I`
+  `--check` command.
 
 **Only a committed decision record's limit.** A yield report is produced
 for a row only where a committed DR states a limit for that quantity. The DR
