@@ -36,12 +36,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
+
+sys.path.insert(0, str(HERE))
+from _por_thresholds_vup_draws import draws  # noqa: E402
 
 RECORD = "sim/por-comparator-thresholds/records/20261221-225231-999676dc-real-bias-core-mismatch-mc.json"
 PLAN = "sim/por-comparator-thresholds/plans/20261221-issue-749-yield-campaign.md"
@@ -60,8 +62,6 @@ LIMIT_SOURCE = (
     " DR-001 2.97 V low rail"
 )
 
-_MC_SUFFIX = re.compile(r"/mc\d+$")
-
 
 def measurement_name(process: str, temperature_c) -> str:
     t = int(temperature_c)
@@ -70,14 +70,6 @@ def measurement_name(process: str, temperature_c) -> str:
 
 def corner_label(c: dict) -> str:
     return f"{c['process']}/{int(c['temperature_c'])}C"
-
-
-def origin_corner(corner_id: str) -> str:
-    """The operating corner a draw came from: its id minus the `/mc<n>` index.
-
-    `klt yield` reads each `source_corners` entry as a distinct population and warns of
-    pooled worst-case yield; N draws of one corner are one population."""
-    return _MC_SUFFIX.sub("", corner_id)
 
 
 def is_failed_release(sample: dict) -> bool:
@@ -89,32 +81,25 @@ def is_failed_release(sample: dict) -> bool:
 def population(corner: dict, where: str) -> dict:
     """One corner's draws as `klt yield` sees them: valid values, and the failures split by kind.
 
-    A valid draw must carry a numeric `vup`; one that does not is refused, because a
-    sample set must never carry a `null` or invented value.  An excluded draw is a
-    failure (`failed_unmeasurable`); it is also counted here as `failed_release` (reset
-    never released: see `is_failed_release`) or `excluded_other` (any other exclusion), the same
-    split the record's draw accounting states, so the two can be checked against each
-    other."""
+    The draws are walked by `_por_thresholds_vup_draws.draws`, and every returned draw names
+    its origin, an excluded one included.  An excluded draw is a failure (`failed_unmeasurable`);
+    it is also counted here as `failed_release` (reset never released: see `is_failed_release`)
+    or `excluded_other` (any other exclusion), the same split the record's draw accounting
+    states, so the two can be checked against each other."""
     values: list[float] = []
     failed = failed_release = excluded_other = 0
     ids: list[str] = []
-    for s in corner["samples"]:
-        if s.get("valid") is True:
-            vup = s.get("vup")
-            if not isinstance(vup, (int, float)) or isinstance(vup, bool):
-                raise ValueError(
-                    f"{where}: sample {s.get('sample')} is valid but carries no "
-                    f"numeric vup ({vup!r}); refusing to build a sample set from it")
-            values.append(float(vup))
+    for d in draws(corner, where):
+        if d.origin not in ids:
+            ids.append(d.origin)
+        if d.vup is not None:
+            values.append(d.vup)
+            continue
+        failed += 1
+        if is_failed_release(d.sample):
+            failed_release += 1
         else:
-            failed += 1
-            if is_failed_release(s):
-                failed_release += 1
-            else:
-                excluded_other += 1
-        origin = origin_corner(str(s.get("corner_id")))
-        if origin not in ids:
-            ids.append(origin)
+            excluded_other += 1
     return {"samples": values, "failed": failed, "failed_release": failed_release,
             "excluded_other": excluded_other, "source_corners": ids}
 

@@ -8,6 +8,8 @@ tests pin the properties that keep the derived document honest:
   * only valid draws become samples, in record order, carried exactly as the record stores
     them; an excluded draw is `failed_unmeasurable` (a failure in the denominator), never
     dropped and never parked in `errored`;
+  * every returned draw names its `source_corners` origin, first seen first, an excluded one
+    included;
   * the known-bad control is read from the record's own `control.corners`, as its own sample
     list and failure count, never pooled into the nominal samples; a corner whose control
     returned nothing declares no control and is named;
@@ -20,13 +22,16 @@ tests pin the properties that keep the derived document honest:
 A second class pins the three committed artifacts to each other: the committed `samples.json`
 rebuilds byte-for-byte from the committed record, and the committed `report.json` (written by
 the pinned `klt yield`, which these tests do not run) agrees with the record on every count and
-declares a control verdict for every measurement.  Stdlib only.
+declares a control verdict for every measurement.  It also runs the builder's documented
+`python3 -I ... --check` command, which imports the shared draw traversal without the script
+directory on `sys.path`.  Stdlib only.
 
 Run: python3 -I manifests/yield/test_build_por_thresholds_vup_yield.py
 """
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -36,6 +41,8 @@ sys.path.insert(0, str(HERE))
 import build_por_thresholds_vup_yield as b  # noqa: E402
 
 REPORT = b.OUT_DIR / "report.json"
+CHECK_COMMAND = [sys.executable, "-I",
+                 "manifests/yield/build_por_thresholds_vup_yield.py", "--check"]
 
 
 def sample(i, vup, valid=True, reason=None, proc="tt", temp=27):
@@ -109,6 +116,32 @@ class SampleSet(unittest.TestCase):
         self.assertEqual(m["errored"], 0)
         self.assertEqual(m["source_corners"], ["tt_mm/3.630V/27C"])
         self.assertEqual(m["name"], "vup_tt_27C")
+
+    def test_an_excluded_draw_names_its_origin_and_is_counted_as_its_kind_of_failure(self):
+        stray = {**sample(1, None, valid=False, reason="no_transition (up: POR_RAW stayed low)"),
+                 "corner_id": "ss_mm/3.630V/27C/mc0"}
+        other = {**sample(2, 2.8), "corner_id": "ff_mm/3.630V/27C/mc0"}
+        doc = b.build(record([corner("tt", 27, [sample(0, 2.6), stray, other])]))
+        m = doc["measurements"][0]
+        self.assertEqual(m["samples"], [2.6, 2.8])
+        self.assertEqual(m["failed_unmeasurable"], 1)
+        self.assertEqual(m["source_corners"], ["tt_mm/3.630V/27C", "ss_mm/3.630V/27C",
+                                               "ff_mm/3.630V/27C"])
+        acc = doc["provenance"]["draw_accounting"]["nominal"]["tt/27C"]
+        self.assertEqual((acc["measured"], acc["failed_release"], acc["excluded_other"]), (2, 1, 0))
+
+    def test_only_the_records_exact_valid_flag_makes_a_sample(self):
+        cs = [corner("tt", 27, [sample(0, 2.6), sample(1, 2.7), {**sample(2, 2.8), "valid": 1}])]
+        rec = record(cs)
+        rec["draw_accounting"]["nominal"][0].update(measured=2, excluded_other=1)
+        m = b.build(rec)["measurements"][0]
+        self.assertEqual(m["samples"], [2.6, 2.7])
+        self.assertEqual(m["failed_unmeasurable"], 1)
+
+    def test_a_valid_draw_whose_vup_is_a_boolean_or_a_string_is_refused(self):
+        for vup in (True, False, "2.7"):
+            with self.subTest(vup=vup), self.assertRaises(ValueError):
+                b.build(record([corner("tt", 27, [sample(0, 2.6), sample(1, vup)])]))
 
     def test_no_control_in_the_record_means_no_control_in_the_document(self):
         m = b.build(record(Nominal().corners()))["measurements"][0]
@@ -212,6 +245,10 @@ class CommittedEvidence(unittest.TestCase):
 
     def test_the_committed_sample_set_rebuilds_byte_for_byte(self):
         self.assertEqual(b.OUT.read_text(), b.render(self.doc))
+
+    def test_the_documented_isolated_check_command_passes(self):
+        run = subprocess.run(CHECK_COMMAND, cwd=b.REPO, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_one_measurement_per_corner_in_record_order(self):
         ms = self.report["measurements"]
