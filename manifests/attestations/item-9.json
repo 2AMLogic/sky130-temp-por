@@ -164,7 +164,7 @@
         "role": "testbench",
         "path": "sim/iq-top/run_iq_campaign.py",
         "passed": true,
-        "content_hash": "sha256:c3776a0bcc7eedc1fe9938170b47e0cf452d35f266b87b8dcee0cdfdeeb7eeba"
+        "content_hash": "sha256:af4243317435dce6ff336b2e3061f43f8a280397d13eaac4d2bbd1cde2e1f62a"
       },
       {
         "check": "present",
