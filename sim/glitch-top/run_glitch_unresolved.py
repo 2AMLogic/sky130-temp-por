@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE))
 
 import run_glitch_solver as rs  # noqa: E402
 sys.path.append(str(HERE.parent / "supply-ramp-top"))
-from run_release_delay_diagnosis import unrun_placeholder  # noqa: E402
+from run_release_delay_diagnosis import launch_failed, unrun_placeholder  # noqa: E402
 
 rg, sim_common, gc, cr, cmp, evidence_store = rs.rg, rs.sim_common, rs.gc, rs.cr, rs.cmp, rs.evidence_store
 
@@ -54,6 +54,9 @@ N_POINTS = 53
 JOB_LIMIT_S = 3600  # the plan's stop rule: a pilot opens its group only if it returned within this
 # klt error codes that mean the fleet took nothing (the set `run_release_delay_diagnosis.REFUSAL_CODES` reads the same way)
 REFUSED_BEFORE_LAUNCH = frozenset({"batch_no_capacity", "batch_concurrency_cap", "batch_launch_credentials"})
+# corner diagnostic codes klt sets without having started a simulator (beside `launch_failed`, its own "could not launch")
+NEVER_STARTED_CODES = frozenset({"batch_launch_credentials", "budget_exceeded", "timeout_budget_unreachable"})
+LOG_TAIL = ".log tail: "  # klt quotes the engine log of a failed or timed-out job in the placeholder's message
 LAUNCH_MARK = "launch-mark.json"  # in a unit directory: the id of the `run.json` invocation that last handed it to klt
 
 SLEW = "vdd_slew_v1.2_h0.0002_s200000"
@@ -173,7 +176,8 @@ def gate(meta: dict, man: dict, run_dir: Path, arch: dict) -> dict:
             out[g] = {"proceed": False, "pilot": f"{tag} {cid}", "outcome": unlaunched_reason(meta, run_dir, u)}
             continue
         ok, why = landed_physical(grade(u, man, run_dir, None, arch[u["class"]], False))
-        why = never_started(run_dir / u["dir"]) or why
+        if found := no_result(run_dir / u["dir"]):
+            why = found[1]
         out[g] = {"proceed": ok, "pilot": f"{tag} {cid}", "outcome": why}
     return out
 
@@ -433,6 +437,13 @@ def ledger_conflict(meta: dict, run_dir: Path, u: dict) -> str | None:
     return None
 
 
+def unlisted_conflicts(meta: dict, run_dir: Path) -> list[str]:
+    """`ledger_conflict` of every point run.json does not list: a restored older ledger lacks units that were launched since."""
+    listed = {u["name"] for u in meta["units"]}
+    return [f"{u['name']}: {why}" for u in map(unit_of, points(meta["head"]) if "head" in meta else [])
+            if u["name"] not in listed and (why := ledger_conflict(meta, run_dir, u))]
+
+
 def cmd_plan(args) -> int:
     for p in points(cr.git("rev-parse", "--verify", "HEAD^{commit}")):
         print(f"{p['role']:<8} {p['group']:<8} {p['tag']:<40} {p['id']:<16} {p['earlier_disposition']}")
@@ -536,6 +547,10 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
         u, deck, req = p
         invoked = []
 
+        def not_started():  # the OS started no klt process: withdraw the `submitting` receipt of this attempt
+            invoked.clear()
+            write_meta(run_dir / u["dir"] / sim_common.SUBMISSION_NAME, {"outcome": "not_started"})
+
         def entering():  # on disk before klt runs: an interrupted invocation then tells queued units from unanswered ones
             with ledger:
                 meta["submits"][-1]["entered"].append(u["name"])
@@ -545,7 +560,7 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
 
         try:
             res = sim_common.submit_prepared(run_dir / u["dir"], deck, req, f"{u['name']} -> batch fleet (launch only)", u["name"],
-                                             submit_only=True, before_launch=entering, on_not_started=invoked.clear,
+                                             submit_only=True, before_launch=entering, on_not_started=not_started,
                                              keep_answer_on_write_error=True)
         except Exception as err:  # noqa: BLE001 -- recorded with the unit and whether klt ran, never swallowed
             sim_common.say(f"[error] submit {u['name']} raised: {err!r}")
@@ -565,7 +580,7 @@ def cmd_collect(args) -> int:
     run_dir = BUILD / args.run_id
     with run_locked(run_dir, args.run_id):  # a consistent ledger and receipts; the attaches run outside the lock
         meta = json.loads((run_dir / "run.json").read_text())
-        conflicts, ambiguous = [], {}
+        conflicts, ambiguous = unlisted_conflicts(meta, run_dir), {}
         for u in meta["units"]:
             d = run_dir / u["dir"]
             receipts = [sim_common.launch_receipt(a) for a in (d, *d.glob("attempt*"))]
@@ -630,24 +645,31 @@ def unlaunched_reason(meta: dict, run_dir: Path, u: dict) -> str | None:
         return None
     what = last_failure(meta, run_dir, u)
     if jobs := sorted(accepted_jobs(meta, run_dir, u)):
-        return (f"fleet job {', '.join(jobs)} was accepted and reclaimed before its corner ran; no replacement was accepted in "
+        return (f"fleet job {', '.join(jobs)} was accepted and reclaimed, so whether its corner ran is unknown; no replacement was accepted in "
                 f"{later_attempts(meta, u)} later attempt(s); last: {what}")
     if not (tried := attempts(meta, u["name"])):
         return "it was queued and never handed to klt"
     return f"no fleet job was accepted in {len(tried)} launch attempt(s); last: {what}"
 
 
-def never_started(d: Path) -> str | None:
-    """The fleet's diagnostic when every corner of the report in `d` is klt's placeholder for a unit whose simulator never
-    started, else None.  A solver that ran and failed is not one."""
+def no_result(d: Path) -> tuple[str, str] | None:
+    """`(status, reason)` when every corner of the report in `d` is klt's placeholder for a unit it has no result of, else None.
+
+    klt writes the same placeholder for a unit it never started and for one whose job failed, timed out or was lost, so only
+    affirmative evidence makes a point `not run`.  An engine log quoted in the diagnostic shows the simulator ran."""
     rp = d / "report.json"
     if not sim_common.report_usable(rp):
         return None
     corners = json.loads(rp.read_text()).get("corners") or []
     if not corners or not all(unrun_placeholder(c) for c in corners):
         return None
-    said = [f"{g.get('code')}: {g.get('message') or ''}" for c in corners for g in c.get("diagnostics") or []]
-    return "its corner never ran: " + ("; ".join(dict.fromkeys(said)) or "no diagnostic")[:300]
+    diags = [g for c in corners for g in c.get("diagnostics") or []]
+    said = "; ".join(dict.fromkeys(f"{g.get('code')}: {g.get('message') or ''}" for g in diags)) or "no diagnostic"
+    if all(launch_failed(c) or any(g.get("code") in NEVER_STARTED_CODES for g in c.get("diagnostics") or []) for c in corners):
+        return "not run", "its corner never ran: " + said[:300]
+    if any(LOG_TAIL in str(g.get("message") or "") for g in diags):
+        return "still unresolved", "its simulator ran and left no result: " + said[:600]
+    return "still unresolved", "the fleet returned no result, so whether its corner ran is unknown: " + said[:300]
 
 
 def reached_client(meta: dict, u: dict) -> bool:
@@ -684,8 +706,8 @@ def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dic
     if res["info"].get("job_id") is None:
         return "not run", f"no fleet job answered for it: {str(res['info'].get('outcome'))[:200]}"
     pts = res.get("points") or []
-    if pts and all(pt["outcome"] == "NOT_COVERED" for pt in pts):  # a job was accepted and its corner never ran (reclaimed)
-        return "not run", f"its corner never ran: {pts[0].get('reason')}"
+    if pts and all(pt["outcome"] == "NOT_COVERED" for pt in pts):  # a job was accepted and returned no corner result (reclaimed)
+        return "still unresolved", f"no corner result, so whether its corner ran is unknown: {pts[0].get('reason')}"
     if row["disposition"] != "SOLVER-ARTIFACT":
         return "still unresolved", row["basis"]
     if not control_ok:
@@ -706,10 +728,8 @@ def cmd_record(args) -> int:
 def _record_locked(args, man: dict, run_dir: Path) -> int:
     rp = run_dir / "run.json"
     meta = json.loads(rp.read_text())
-    listed = {u["name"] for u in meta["units"]}
-    for u in map(unit_of, points(meta["head"]) if "head" in meta else []):  # one an older run.json lacks would read as never run
-        if u["name"] not in listed and (why := ledger_conflict(meta, run_dir, u)):
-            raise SystemExit(f"unit {u['name']}: {why} (restore the current run.json)")
+    if stale := unlisted_conflicts(meta, run_dir):  # one an older run.json lacks would read as never run
+        raise SystemExit("\n  ".join(["restore the current run.json:", *(f"unit {c}" for c in stale)]))
     for u in meta["units"]:  # before anything is graded or written
         if why := unsettled(meta, run_dir, u):
             raise SystemExit(f"unit {u['name']}: {why}")
@@ -736,7 +756,7 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
     now = datetime.now(timezone.utc)
     ids = {c: f"{now:%Y%m%d}-{now:%H%M%S}-{gi['sha']}-{c}-unresolved-rerun" for c in rg.CLASSES}
 
-    graded, stage_dirs, snap_dirs, unlaunched = {}, {}, {}, {}
+    graded, stage_dirs, snap_dirs, unlaunched, unanswered = {}, {}, {}, {}, {}
     for cls, rid in ids.items():
         snap_dirs[cls] = HERE / "netlist-snapshots" / rid
         stage_dirs[cls] = evidence_store.stage_dir_for(rs.SLUG, rid)
@@ -750,8 +770,8 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             if not u:
                 continue
             why = unlaunched_reason(meta, run_dir, u)
-            if why:
-                unlaunched[(u["tag"], u["id"])] = why
+            if why:  # a reclaimed job whose replacement never launched may have run
+                unlaunched[(u["tag"], u["id"])] = ("still unresolved" if accepted_jobs(meta, run_dir, u) else "not run", why)
                 if not reached_client(meta, u):
                     continue
             if rs.sha256(rs.variant_deck(arch[cls]["netlists"][u["tag"]], VARIANT)) != u["deck_sha256"]:
@@ -760,8 +780,8 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
                 graded[(u["tag"], u["id"])] = grade_refused(u, man, run_dir, corners_dir, arch[cls], snap_dir)
                 continue
             res = grade(u, man, run_dir, corners_dir, arch[cls], write)
-            if unrun := never_started(run_dir / u["dir"]):
-                unlaunched[(u["tag"], u["id"])] = sim_common.scrub(unrun, run_dir, rs.REPO_ROOT)
+            if found := no_result(run_dir / u["dir"]):
+                unanswered[(u["tag"], u["id"])] = found[0], sim_common.scrub(found[1], run_dir, rs.REPO_ROOT)
             res["info"]["netlist_lines_differing"] = netlist_check(u, run_dir, arch[cls])
             submitted = json.loads((run_dir / u["dir"] / "request.json").read_text())
             res["info"]["differences_from_the_45_corner_request"] = rg.changed_keys(submitted, arch[cls]["requests"][u["tag"]])
@@ -796,8 +816,8 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             if p["role"] == "control":
                 continue
             row = rs.build_comparison({p["tag"]: {p["move"]: [p["id"]]}}, old, new, {VARIANT: res["points"] if res else []})[0]
-            why = unlaunched.get((p["tag"], p["id"]))
-            status, reason = ("not run", why) if why else status_of(p, row, res, control_ok, gates)
+            key = (p["tag"], p["id"])
+            status, reason = unlaunched.get(key) or unanswered.get(key) or status_of(p, row, res, control_ok, gates)
             entry = row["runs"][VARIANT]
             if res and res.get("replacement"):
                 reason += "; " + res["replacement"]

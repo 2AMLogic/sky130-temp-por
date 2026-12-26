@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
 import io
 import json
@@ -66,9 +67,9 @@ class Status(unittest.TestCase):
         self.assertEqual(self.status("UNGRADED", res=None), "not run")
         self.assertEqual(self.status("UNGRADED", res={"info": {"job_id": None}}), "not run")
 
-    def test_a_job_whose_corner_never_ran_is_not_run(self):
+    def test_a_job_without_a_corner_result_is_not_claimed_as_not_run(self):
         res = {"info": {"job_id": "j"}, "points": [{"outcome": "NOT_COVERED", "reason": "reclaimed"}]}
-        self.assertEqual(self.status("UNGRADED", res=res), "not run")
+        self.assertEqual(self.status("UNGRADED", res=res), "still unresolved")
 
     def test_the_reason_separates_a_closed_gate_from_a_closed_session(self):
         row = {"disposition": "UNGRADED", "basis": "b"}
@@ -418,18 +419,77 @@ class Run(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, f"unknown outcome.*\n  {name}: "):
                     self.run_cli(build, cmd="collect")
 
-    def test_a_corner_that_never_started_is_not_run(self):
-        def unrun(code, **corner):
+    def test_only_affirmative_evidence_makes_a_placeholder_not_run(self):
+        def unrun(code, message="before this corner started", **corner):
             return {"corners": [{"status": "error", "runtime_s": 0, "engine_exit_code": None, "artifacts": {},
-                                 "diagnostics": [{"code": code, "message": "before this corner started"}], **corner}]}
+                                 "diagnostics": [{"code": code, "message": message}], **corner}]}
 
+        aborted = "batch job j finished 'failed' without a usable report [ngspice.log tail: Timestep too small; time = 0.0126404]"
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
-            for code in ("budget_exceeded", "batch_job_failed"):
-                (d / "report.json").write_text(json.dumps(unrun(code)))
-                self.assertIn(f"never ran: {code}", ru.never_started(d))
-            (d / "report.json").write_text(json.dumps(unrun("unknown", runtime_s=4.0, engine_exit_code=1)))
-            self.assertIsNone(ru.never_started(d))
+
+            def read(report):
+                (d / "report.json").write_text(json.dumps(report))
+                return ru.no_result(d)
+
+            for code in ("budget_exceeded", "batch_launch_credentials"):
+                status, why = read(unrun(code))
+                self.assertEqual(status, "not run", code)
+                self.assertIn(f"never ran: {code}", why)
+            for code in ("batch_job_failed", "batch_job_timeout"):
+                status, why = read(unrun(code, aborted))
+                self.assertEqual(status, "still unresolved", code)
+                self.assertIn("simulator ran", why)
+                self.assertIn("Timestep too small", why)
+            for code in ("batch_job_failed", "batch_job_timeout", "batch_job_interrupted", "lost_shard"):
+                status, why = read(unrun(code))
+                self.assertEqual(status, "still unresolved", code)
+                self.assertIn("whether its corner ran is unknown", why)
+            self.assertIsNone(read(unrun("unknown", runtime_s=4.0, engine_exit_code=1)))
+
+    def test_a_client_that_never_started_can_be_retried_and_recorded(self):
+        run = ru.sim_common.subprocess.run
+
+        def no_klt(cmd, *a, **kw):
+            if cmd[0] != "klt":
+                return run(cmd, *a, **kw)
+            raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable", "klt")
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(ru.sim_common.subprocess, "run", no_klt):
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=ru.sim_common.submit_prepared)
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            u = meta["units"][0]
+            self.assertIs(meta["submits"][0]["results"][0]["klt_invoked"], False)
+            self.assertIsNone(ru.unsettled(meta, build / "paced", u))
+            self.assertIsNone(ru.retry_refusal(meta, build / "paced", u))
+            self.run_cli(build, cmd="collect")
+            self.run_cli(build, "--stage", "pilot", "--retry", u["name"])
+
+    def test_collect_refuses_a_ledger_that_omits_an_accepted_job(self):
+        def accepted(d, deck, req, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            before_launch()
+            return self.accepted(d, deck, req)
+
+        def refused(d, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            before_launch()
+            (d / "job.json").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            (d / "klt.stderr").write_text("")
+            return {"exit": 1, "status": "NO-JSON", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity"}]}
+
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            rp = build / "paced" / "run.json"
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=refused)
+            older = rp.read_text()
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=accepted)
+            omitted = json.loads(rp.read_text())["units"][-1]["name"]
+            rp.write_text(older)
+            with mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
+                with self.assertRaisesRegex(SystemExit, f"nothing was attached:\n  {omitted}: .*run.json does not record"):
+                    self.run_cli(build, cmd="collect")
 
     def test_record_counts_a_never_started_corner_as_not_run(self):
         def accepted(d, deck, req, *a, before_launch, **kw):
