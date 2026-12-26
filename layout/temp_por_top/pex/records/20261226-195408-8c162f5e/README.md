@@ -328,8 +328,11 @@ A `not_run` leg is not a result and is classified nothing.
    corners across the windows; at `ff/2.970V/-40C` it reads +11.04 V on a
    2.97 V rail at `reltol=1e-4` (the control reads -3.35 V), at
    `ff/3.630V/-40C` -3.33 V, and at the two other legs that do not hold it
-   is within 9 mV of ground. At the other 33 extracted corners it is not
-   measured.
+   is within 9 mV of ground. At the other 33 extracted corners there is no
+   fleet result. One of those 33, `tt/3.300V/27C`, has a local pre-flight
+   measurement at this tolerance, 1.61444 V at 30 ms
+   ([`preflight/extracted.ngspice.log.txt`](preflight/extracted.ngspice.log.txt)),
+   inside ground and the rail; the other 32 are not measured.
 5. **On the schematic leg the release class and time do not depend on
    `reltol`**, here at 10 of 10 within 0.34 %, and PTAT's and CTAT's end
    values at 30 ms do not depend on the worker CPU at the five repeated
