@@ -171,12 +171,13 @@ class Restored(unittest.TestCase):
             (d / "job.json").write_text(json.dumps({"job_id": "j"}))
             art = {k: str(d / k) for k in ("waveform", "deck", "log")}
             (d / "report.json").write_text(json.dumps({"corners": [{"artifacts": art}], "environment": {"remote": {"job_id": "j"}}}))
-            why = ru.unsettled({"submits": []}, Path(td), u)
+            meta = {"units": [u], "submits": [{"units": ["u"], "results": [{"unit": "u", "job_id": "j"}]}]}
+            why = ru.unsettled(meta, Path(td), u)
             self.assertIn("missing", why)
             self.assertIn(art["waveform"], why)
             for f in art.values():
                 Path(f).write_text("x")
-            self.assertIsNone(ru.unsettled({"submits": []}, Path(td), u))
+            self.assertIsNone(ru.unsettled(meta, Path(td), u))
 
     def test_a_successful_corner_must_name_its_waveform(self):
         with tempfile.TemporaryDirectory() as td:
@@ -236,6 +237,7 @@ class Run(unittest.TestCase):
             pass
 
         def stopped(d, deck, req, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)  # as preparation does, ahead of `before_launch`
             before_launch()
             raise Stop
 
@@ -340,7 +342,7 @@ class Run(unittest.TestCase):
                   "environment": {"remote": {"job_id": "j"}}}
         (d / "report.json").write_text(json.dumps(report))
         u = {"name": "u", "dir": "u"}
-        (build / "paced" / "run.json").write_text(json.dumps({"units": [u], "submits": []}))
+        (build / "paced" / "run.json").write_text(json.dumps({"units": [u], "submits": [{"units": ["u"], "results": [{"unit": "u", "job_id": "j"}]}]}))
         return d, u
 
     def test_a_collector_decides_under_the_unit_lock(self):
@@ -392,6 +394,45 @@ class Run(unittest.TestCase):
             self.run_cli(build, "--stage", "pilot", "--retry", name)
             self.assertEqual(json.loads((build / "paced" / "run.json").read_text())["submits"][-1]["results"][0]["job_id"], "j")
 
+    def interrupted_retry_over(self, build, first):
+        """Run `first`, save run.json, interrupt a retry inside the klt client, restore the saved ledger; returns (unit, class)."""
+        def interrupted(d, *a, before_launch, **kw):
+            before_launch()
+            (d / ru.sim_common.SUBMISSION_NAME).write_text(json.dumps({"outcome": "submitting"}))
+            (d / "klt.stderr").write_text("")
+            raise KeyboardInterrupt
+
+        rp = build / "paced" / "run.json"
+        self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=first)
+        saved = rp.read_text()
+        u = json.loads(saved)["units"][0]
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_cli(build, "--stage", "pilot", "--retry", u["name"], submit=interrupted)
+        rp.write_text(saved)
+        return u
+
+    def test_an_interrupted_retry_over_a_restored_ledger_is_neither_retried_nor_recorded(self):
+        def broken(d, *a, **kw):  # preparation failed: klt never invoked
+            d.mkdir(parents=True, exist_ok=True)
+            raise OSError("disk")
+
+        def refused(d, *a, before_launch, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            before_launch()
+            (d / "job.json").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            (d / "klt.stderr").write_text("")
+            return {"exit": 1, "status": "NO-JSON", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity"}]}
+
+        never = mock.Mock(side_effect=AssertionError("submitted"))
+        for first in (broken, refused):
+            with self.subTest(first=first.__name__), tempfile.TemporaryDirectory() as td:
+                build = Path(td)
+                u = self.interrupted_retry_over(build, first)
+                with self.assertRaisesRegex(SystemExit, "run.json does not record"):
+                    self.run_cli(build, "--stage", "pilot", "--retry", u["name"], submit=never)
+                with self.assertRaisesRegex(SystemExit, "run.json does not record"):
+                    self.run_cli(build, "--class", u["class"], cmd="record")
+
     def test_a_full_disk_keeps_the_whole_answer_and_the_launch_outstanding(self):
         calls = []
 
@@ -420,6 +461,29 @@ class Run(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "may have started"):
                 self.run_cli(build, "--stage", "pilot", "--retry", name, submit=real)
             self.assertEqual(len(calls), 1)
+
+    def test_a_proven_refusal_stays_retryable_after_its_receipt_write_fails(self):
+        calls, run, write = [], ru.sim_common.subprocess.run, ru.sim_common._write_atomic
+
+        def fake_klt(cmd, *a, stderr=None, **kw):
+            if cmd[0] != "klt":
+                return run(cmd, *a, stderr=stderr, **kw) if stderr is not None else run(cmd, *a, **kw)
+            calls.append(cmd)
+            return ru.sim_common.subprocess.CompletedProcess(cmd, 1, json.dumps({"error": {"code": "batch_no_capacity"}}))
+
+        def full(path, text):
+            if path.name == "job.json":
+                raise OSError("ENOSPC")
+            write(path, text)
+
+        real = ru.sim_common.submit_prepared
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(ru.sim_common.subprocess, "run", fake_klt), \
+                mock.patch.object(ru.sim_common, "_write_atomic", full):
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=real)
+            name = json.loads((build / "paced" / "run.json").read_text())["units"][0]["name"]
+            self.run_cli(build, "--stage", "pilot", "--retry", name, submit=real)
+            self.assertEqual(len(calls), 2)
 
     def test_a_unit_that_never_reached_klt_has_a_not_run_reason(self):
         def broken(d, *a, **kw):

@@ -31,6 +31,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -51,6 +52,7 @@ N_POINTS = 53
 JOB_LIMIT_S = 3600  # the plan's stop rule: a pilot opens its group only if it returned within this
 # klt error codes that mean the fleet took nothing (the set `run_release_delay_diagnosis.REFUSAL_CODES` reads the same way)
 REFUSED_BEFORE_LAUNCH = frozenset({"batch_no_capacity", "batch_concurrency_cap", "batch_launch_credentials"})
+LAUNCH_MARK = "launch-mark.json"  # in a unit directory: the id of the `run.json` invocation that last handed it to klt
 
 SLEW = "vdd_slew_v1.2_h0.0002_s200000"
 # group -> the pilot whose landing decides whether the rest of the group is submitted
@@ -304,9 +306,11 @@ def missing_inputs(d: Path) -> list[str]:
 
 def unsettled(meta: dict, run_dir: Path, u: dict) -> str | None:
     """Why `u` cannot be graded or published yet (a job not collected, a launch of unknown outcome, another job's report,
-    or a run directory restored without the job's files), or None."""
+    a run directory and run.json that describe different launches, or one restored without the job's files), or None."""
     if rs.pending(run_dir, u):
         return "it is not collected yet"
+    if why := ledger_conflict(meta, run_dir, u):
+        return f"{why} (restore the current run.json and run directory)"
     d = run_dir / u["dir"]
     state, what = launch_state(meta, run_dir, u)
     if state == "unknown":
@@ -341,13 +345,37 @@ def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
     return None
 
 
-def ledger_conflict(meta: dict, run_dir: Path, u: dict) -> str | None:
-    """Why the files in `u`'s directory show a launch that run.json does not hold (an older copy was restored), or None.
+def marker_conflict(meta: dict, run_dir: Path, u: dict) -> str | None:
+    """Why the attempt `u`'s directory was last launched by (`LAUNCH_MARK`) is not the latest one run.json knows of, or None
+    (also without a marker: a directory launched before markers were written)."""
+    f = run_dir / u["dir"] / LAUNCH_MARK
+    if not f.is_file():
+        return None
+    doc = sim_common._json_document(f.read_text())
+    mark = doc.get("submit") if isinstance(doc, dict) else None
+    ids = [s.get("id") for s in meta["submits"] for n in s.get("units", []) if n == u["name"]]  # parallel to `history`
+    hist = history(meta, u["name"])
+    where = f"{f.relative_to(run_dir)} shows "
+    if mark is None or mark not in ids:
+        return where + "a launch that run.json does not record"
+    i = ids.index(mark)
+    if hist[i] and hist[i].get("queued"):
+        return where + "a launch of it that run.json still lists as queued"
+    if any(not never_invoked(r) for r in hist[i + 1:]):
+        return where + "an earlier launch than the latest one run.json records (the directory is older than the ledger)"
+    return None
 
-    Checked before every submission: the selection reads run.json, so a launch it lacks would be submitted again."""
+
+def ledger_conflict(meta: dict, run_dir: Path, u: dict) -> str | None:
+    """Why the files in `u`'s directory and run.json describe different launches (an older copy of either was restored), or None.
+
+    Checked before every submission and every disposition: the selection reads run.json, so a launch it lacks would be
+    submitted again, or recorded as though it had never been made."""
     d = run_dir / u["dir"]
+    if why := marker_conflict(meta, run_dir, u):
+        return why
     tried = [r for r in history(meta, u["name"]) if not never_invoked(r)]
-    listed = any(e["name"] == u["name"] for e in meta["units"])
+    listed = any(e["name"] == u["name"] for e in meta.get("units", []))
     dirs = [d, *sorted(d.glob("attempt*"))]
     receipts = {a: r["job_id"] for a in dirs if (r := sim_common.launch_receipt(a)) and r["job_id"]}
     if not tried:  # never handed to klt as far as run.json knows, so klt can have left nothing here
@@ -366,7 +394,8 @@ def ledger_conflict(meta: dict, run_dir: Path, u: dict) -> str | None:
     last = tried[-1]
     f = d / sim_common.SUBMISSION_NAME
     doc = sim_common._json_document(f.read_text()) if f.is_file() else None
-    if last and ("job_id" in last or "error_envelopes" in last) and last.get("status") != "CLIENT-TIMEOUT" \
+    if not (d / LAUNCH_MARK).is_file() and last and ("job_id" in last or "error_envelopes" in last) \
+            and last.get("status") != "CLIENT-TIMEOUT" \
             and isinstance(doc, dict) and doc.get("outcome") in ("submitting", "client_timeout"):
         return f"{f.relative_to(run_dir)} shows an unanswered launch later than the last one run.json saved"
     return None
@@ -466,7 +495,7 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
     if moved := [p[0]["name"] for p in prepared if launched.get(p[0]["name"], p[0])["deck_sha256"] != p[0]["deck_sha256"]]:
         raise SystemExit("a unit no longer hashes to the deck it was first listed with: " + ", ".join(moved))
     meta["units"] += [p[0] for p in prepared if p[0]["name"] not in launched]
-    meta["submits"].append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": args.stage,
+    meta["submits"].append({"id": uuid.uuid4().hex, "at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": args.stage,
                             "retry": args.retry, "source_sha": gi["sha_full"], "units": [p[0]["name"] for p in prepared], "entered": []})
     write_meta(rp, meta)
     ledger = threading.Lock()
@@ -479,6 +508,7 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
             with ledger:
                 meta["submits"][-1]["entered"].append(u["name"])
                 write_meta(rp, meta)
+                write_meta(run_dir / u["dir"] / LAUNCH_MARK, {"submit": meta["submits"][-1]["id"]})
             invoked.append(True)
 
         try:
