@@ -1,0 +1,91 @@
+rail	corner	leg	uic_class	reltol_class	reltol_group	change_vs_uic	uic_t_release_s	reltol_t_release_s	uic_v_resetn_end_v	reltol_v_resetn_end_v	uic_v_ptat_at_30ms_v	reltol_v_ptat_at_30ms_v	uic_v_ctat_at_30ms_v	reltol_v_ctat_at_30ms_v	reltol_t_first_fall_s	reltol_t_last_fall_s	reltol_t_last_rise_s	reltol_job_id	reltol_job_state	reltol_job_exit_code	reltol_job_elapsed_s	reltol_first_failing_diagnostic	reltol_source	uic_codes	reltol_codes
+2p970	tt/2.970V/-40C	schematic	sustained_release	sustained_release	sustained_release	unchanged	0.00248917	0.00248522	2.67169	2.67169	1.09931	1.29918e-05	0.782468	0.521705			0.00248522	klt-sim-fcb31c2340b9	done	0	245		grid-2p970-schematic.klt-sim.report.json	measurement_absent+measurement_absent	measurement_absent+measurement_absent
+2p970	tt/2.970V/-40C	extracted	sustained_release	not_run	not_run	not_run	0.0025695		2.61126		1.09424		0.782761											measurement_absent+measurement_absent	
+2p970	tt/2.970V/27C	schematic	sustained_release	sustained_release	sustained_release	unchanged	0.00246228	0.00245394	2.71005	2.71005	1.41393	1.40966e-05	0.65826	0.33199			0.00245394	klt-sim-9b974ef00b34	done	0	461		grid-2p970-schematic.klt-sim.report.json	measurement_absent+measurement_absent	measurement_absent+measurement_absent
+2p970	tt/2.970V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00253753		2.66776		1.40739		0.658634											measurement_absent+measurement_absent	
+2p970	tt/2.970V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00250688		2.74765		1.87613		0.466127											measurement_absent+measurement_absent	
+2p970	tt/2.970V/125C	extracted	reasserted	not_run	not_run	not_run	0.0135298		0.000978206		0.000838395		0.00214347												
+2p970	ss/2.970V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00264813		2.66745		1.09953		0.782884											measurement_absent+measurement_absent	
+2p970	ss/2.970V/-40C	extracted	no_release	not_run	not_run	not_run			-0.00644944		11.6503		-0.009162											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+2p970	ss/2.970V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00259764		2.70652		1.41414		0.658611											measurement_absent+measurement_absent	
+2p970	ss/2.970V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00269587		2.6667		1.40761		0.658985											measurement_absent+measurement_absent	
+2p970	ss/2.970V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00262445		2.74499		1.87649		0.466413											measurement_absent+measurement_absent	
+2p970	ss/2.970V/125C	extracted	sustained_release	not_run	not_run	not_run	0.00272654		2.71798		1.86772		0.466904											measurement_absent+measurement_absent	
+2p970	ff/2.970V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00232244		2.67564		2.95816		0.854043											measurement_absent+measurement_absent	
+2p970	ff/2.970V/-40C	extracted	no_release	not_run	not_run	not_run			-0.000825051		-3.3475		-0.00106884											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+2p970	ff/2.970V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00232757		2.71339		1.40937e-05		0.330969											measurement_absent+measurement_absent	
+2p970	ff/2.970V/27C	extracted	no_release	not_run	not_run	not_run			-0.0119198		-3.27219		0.022609											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+2p970	ff/2.970V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00238367		2.75015		0.388082		0.411054											measurement_absent+measurement_absent	
+2p970	ff/2.970V/125C	extracted	sustained_release	not_run	not_run	not_run	0.00248117		2.71968		1.86683		0.466312											measurement_absent+measurement_absent	
+2p970	sf/2.970V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00180215		2.63828		1.09815		0.780208											measurement_absent+measurement_absent	
+2p970	sf/2.970V/-40C	extracted	no_release	not_run	not_run	not_run			-0.0150321		-0.00770827		-0.0197967											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+2p970	sf/2.970V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00187122		2.68351		1.41291		0.656315											measurement_absent+measurement_absent	
+2p970	sf/2.970V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00190883		2.63892		1.40642		0.656692											measurement_absent+measurement_absent	
+2p970	sf/2.970V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00199781		2.72743		1.87445		0.464513											measurement_absent+measurement_absent	
+2p970	sf/2.970V/125C	extracted	sustained_release	not_run	not_run	not_run	0.00206727		2.6974		1.86566		0.465006											measurement_absent+measurement_absent	
+2p970	fs/2.970V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00359153		2.70032		4.70545		0.754231											measurement_absent+measurement_absent	
+2p970	fs/2.970V/-40C	extracted	sustained_release	not_run	not_run	not_run	0.00375301		2.64331		1.09474		0.783632											measurement_absent+measurement_absent	
+2p970	fs/2.970V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00335382		2.73327		1.41436		0.658992											measurement_absent+measurement_absent	
+2p970	fs/2.970V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00349099		2.69307		1.40782		0.659365											measurement_absent+measurement_absent	
+2p970	fs/2.970V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00322575		2.76565		1.87678		0.466721											measurement_absent+measurement_absent	
+2p970	fs/2.970V/125C	extracted	sustained_release	not_run	not_run	not_run	0.00336064		2.73816		1.86799		0.467212											measurement_absent+measurement_absent	
+3p300	tt/3.300V/-40C	schematic	sustained_release	sustained_release	sustained_release	unchanged	0.00275482	0.00275527	2.96978	2.96979	1.09937	0.988131	0.782469	0.723092			0.00275527	klt-sim-8668e51f5f05	done	0	747		grid-3p300-schematic.klt-sim.report.json	measurement_absent+measurement_absent	measurement_absent+measurement_absent
+3p300	tt/3.300V/-40C	extracted	sustained_release	not_run	not_run	not_run	0.00283837		2.89622		1.09424		0.78276											measurement_absent+measurement_absent	
+3p300	tt/3.300V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00270439		3.01385		1.41402		0.658261											measurement_absent+measurement_absent	
+3p300	tt/3.300V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00279848		2.9625		1.4074		0.658634											measurement_absent+measurement_absent	
+3p300	tt/3.300V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00274875		3.05754		0.46185		0.417397											measurement_absent+measurement_absent	
+3p300	tt/3.300V/125C	extracted	sustained_release	not_run	not_run	not_run	0.010166		3.02289		15.0277		0.466618											measurement_absent+measurement_absent	
+3p300	ss/3.300V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.0029249		2.96645		1.09959		0.782885											measurement_absent+measurement_absent	
+3p300	ss/3.300V/-40C	extracted	sustained_release	not_run	not_run	not_run	0.00303836		2.89705		1.09448		0.783177											measurement_absent+measurement_absent	
+3p300	ss/3.300V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00285825		3.01087		1.41423		0.658612											measurement_absent+measurement_absent	
+3p300	ss/3.300V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00295314		2.96249		1.40763		0.658984											measurement_absent+measurement_absent	
+3p300	ss/3.300V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00286797		3.05518		1.87668		0.466414											measurement_absent+measurement_absent	
+3p300	ss/3.300V/125C	extracted	reasserted	not_run	not_run	not_run	0.00297999		3.0228		0.250754		0.397628												
+3p300	ff/3.300V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.002577		2.97291		-2.09747		0.525874											measurement_absent+measurement_absent	
+3p300	ff/3.300V/-40C	extracted	no_release	not_run	not_run	not_run			0.000856353		11.1946		0.00102654											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+3p300	ff/3.300V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00256012		3.01669		1.41381		0.657892											measurement_absent+measurement_absent	
+3p300	ff/3.300V/27C	extracted	reasserted	not_run	not_run	not_run	0.0118946		-0.00212132		0.0359512		0.0239498												
+3p300	ff/3.300V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00261233		3.05977		1.87587		0.465822											measurement_absent+measurement_absent	
+3p300	ff/3.300V/125C	extracted	sustained_release	not_run	not_run	not_run	0.0027174		3.02304		1.86695		0.466312											measurement_absent+measurement_absent	
+3p300	sf/3.300V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00200044		2.93792		1.09822		0.780209											measurement_absent+measurement_absent	
+3p300	sf/3.300V/-40C	extracted	no_release	not_run	not_run	not_run			-0.00761596		-0.00360574		-0.00927633											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+3p300	sf/3.300V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00205975		2.98835		1.413		0.656316											measurement_absent+measurement_absent	
+3p300	sf/3.300V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00211455		2.93462		1.40643		0.656692											measurement_absent+measurement_absent	
+3p300	sf/3.300V/125C	schematic	sustained_release	not_run	not_run	not_run	0.0021959		3.03809		1.87465		0.464514											measurement_absent+measurement_absent	
+3p300	sf/3.300V/125C	extracted	sustained_release	not_run	not_run	not_run	0.00227678		3.00206		1.86578		0.465007											measurement_absent+measurement_absent	
+3p300	fs/3.300V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00396277		2.99773		1.09987		0.783342											measurement_absent+measurement_absent	
+3p300	fs/3.300V/-40C	extracted	no_release	not_run	not_run	not_run			0.00132467		0.000662758		0.00170421											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+3p300	fs/3.300V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00367475		3.03658		1.41445		0.658993											measurement_absent+measurement_absent	
+3p300	fs/3.300V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00383036		2.98744		1.40784		0.659365											measurement_absent+measurement_absent	
+3p300	fs/3.300V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00352492		3.07511		1.87698		0.466723											measurement_absent+measurement_absent	
+3p300	fs/3.300V/125C	extracted	sustained_release	not_run	not_run	not_run	0.020016		3.04197		0.241851		0.396907											measurement_absent+measurement_absent	
+3p630	tt/3.630V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00300501		3.26389		1.09943		0.78247											measurement_absent+measurement_absent	
+3p630	tt/3.630V/-40C	extracted	reasserted	not_run	not_run	not_run	0.00310463		-0.00204204		0.0241882		0.0208219												
+3p630	tt/3.630V/27C	schematic	sustained_release	not_run	not_run	not_run	0.0029482		3.31497		1.4141		0.658263											measurement_absent+measurement_absent	
+3p630	tt/3.630V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00304552		3.25366		1.40741		0.658634											measurement_absent+measurement_absent	
+3p630	tt/3.630V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00297905		3.36603		1.87649		0.46613											measurement_absent+measurement_absent	
+3p630	tt/3.630V/125C	extracted	reasserted	not_run	not_run	not_run	0.0141123		0.00149583		0.00110811		0.00284892												
+3p630	ss/3.630V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00317794		3.26137		1.09965		0.782886											measurement_absent+measurement_absent	
+3p630	ss/3.630V/-40C	extracted	no_release	not_run	not_run	not_run			-0.0436872		-3.3037		0.00360392											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+3p630	ss/3.630V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00309358		3.3125		1.4143		0.658613											measurement_absent+measurement_absent	
+3p630	ss/3.630V/27C	extracted	sustained_release	not_run	not_run	not_run	0.0031989		3.25469		1.40764		0.658984											measurement_absent+measurement_absent	
+3p630	ss/3.630V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00308943		3.36397		1.87683		0.466416											measurement_absent+measurement_absent	
+3p630	ss/3.630V/125C	extracted	sustained_release	not_run	not_run	not_run	0.0032113		3.32521		1.8679		0.466905											measurement_absent+measurement_absent	
+3p630	ff/3.630V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00280802		3.2663		1.0992		0.782033											measurement_absent+measurement_absent	
+3p630	ff/3.630V/-40C	extracted	no_release	not_run	not_run	not_run			-0.00556615		8.97226		0.0200256											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+3p630	ff/3.630V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00278366		3.31734		1.41389		0.657893											measurement_absent+measurement_absent	
+3p630	ff/3.630V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00286819		3.25249		-3.34159		0.658264											measurement_absent+measurement_absent	
+3p630	ff/3.630V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00283127		3.36799		1.87603		0.465824											measurement_absent+measurement_absent	
+3p630	ff/3.630V/125C	extracted	sustained_release	not_run	not_run	not_run	0.00294355		3.32443		1.86702		0.466312											measurement_absent+measurement_absent	
+3p630	sf/3.630V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00219139		3.23267		1.09828		0.78021											measurement_absent+measurement_absent	
+3p630	sf/3.630V/-40C	extracted	reasserted	not_run	not_run	not_run	0.00224129		0.00214206		-3.33263		0.00245024												
+3p630	sf/3.630V/27C	schematic	sustained_release	sustained_release	sustained_release	unchanged	0.00224875	0.00225547	3.28996	3.28996	1.41308	-2.02422	0.656317	0.331192			0.00225547	klt-sim-d781b3d43e6d	done	0	1069		grid-3p630-sf27c-schematic.klt-sim.report.json	measurement_absent+measurement_absent	measurement_absent+measurement_absent
+3p630	sf/3.630V/27C	extracted	no_release	not_run	not_run	not_run			-0.000830119		-0.000457779		-0.0011751											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+3p630	sf/3.630V/125C	schematic	sustained_release	not_run	not_run	not_run	0.00238744		3.34705		-1.91034		0.464516											measurement_absent+measurement_absent	
+3p630	sf/3.630V/125C	extracted	no_release	not_run	not_run	not_run			0.00235145		0.00169493		0.00434043											measurement+measurement+measurement_absent+measurement_absent+measurement_absent	
+3p630	fs/3.630V/-40C	schematic	sustained_release	not_run	not_run	not_run	0.00430457		3.29176		1.09993		0.783343											measurement_absent+measurement_absent	
+3p630	fs/3.630V/-40C	extracted	sustained_release	not_run	not_run	not_run	0.00448475		3.20747		1.09473		0.783632											measurement_absent+measurement_absent	
+3p630	fs/3.630V/27C	schematic	sustained_release	not_run	not_run	not_run	0.00398588		3.33758		1.41453		0.658994											measurement_absent+measurement_absent	
+3p630	fs/3.630V/27C	extracted	sustained_release	not_run	not_run	not_run	0.00415146		3.27862		1.40785		0.659365											measurement_absent+measurement_absent	
+3p630	fs/3.630V/125C	schematic	sustained_release	not_run	not_run	not_run	0.0038054		3.38337		1.87713		0.466724											measurement_absent+measurement_absent	
+3p630	fs/3.630V/125C	extracted	sustained_release	not_run	not_run	not_run	0.00397619		3.34363		1.86817		0.467212											measurement_absent+measurement_absent	

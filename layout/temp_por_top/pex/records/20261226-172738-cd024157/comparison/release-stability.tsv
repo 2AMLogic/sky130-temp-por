@@ -1,0 +1,32 @@
+report	testbench	corner_id	leg	class	complete	end_state	t_release_s	t_first_fall_s	t_last_fall_s	t_last_rise_s	v_resetn_end_v	t_first_reassert_s	n_reassert_min	rereleased	v_ih_v	v_il_v	diagnostics
+grid-2p970-schematic.klt-sim.report.json		tt/2.970V/-40C	schematic	sustained_release	true	high	0.00248522			0.00248522	2.67169		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970-schematic.klt-sim.report.json		tt/2.970V/27C	schematic	sustained_release	true	high	0.00245394			0.00245394	2.71005		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970-schematic.klt-sim.report.json		tt/2.970V/125C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		ss/2.970V/-40C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		ss/2.970V/27C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		ss/2.970V/125C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		ff/2.970V/-40C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		ff/2.970V/27C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		ff/2.970V/125C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		sf/2.970V/-40C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		sf/2.970V/27C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		sf/2.970V/125C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		fs/2.970V/-40C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		fs/2.970V/27C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-2p970-schematic.klt-sim.report.json		fs/2.970V/125C	schematic	incomplete	false	unknown							0	false	2.376	0.594	lost_shard
+grid-3p300-schematic.klt-sim.report.json		tt/3.300V/-40C	schematic	sustained_release	true	high	0.00275527			0.00275527	2.96979		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300-schematic.klt-sim.report.json		tt/3.300V/27C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		tt/3.300V/125C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		ss/3.300V/-40C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		ss/3.300V/27C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		ss/3.300V/125C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		ff/3.300V/-40C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		ff/3.300V/27C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		ff/3.300V/125C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		sf/3.300V/-40C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		sf/3.300V/27C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		sf/3.300V/125C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		fs/3.300V/-40C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		fs/3.300V/27C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p300-schematic.klt-sim.report.json		fs/3.300V/125C	schematic	incomplete	false	unknown							0	false	2.64	0.66	lost_shard
+grid-3p630-sf27c-schematic.klt-sim.report.json		sf/3.630V/27C	schematic	sustained_release	true	high	0.00225547			0.00225547	3.28996		0	false	2.904	0.726	measurement_absent;measurement_absent
