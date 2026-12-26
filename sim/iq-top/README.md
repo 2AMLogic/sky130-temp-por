@@ -76,6 +76,18 @@ python3 sim/iq-top/run_iq_campaign.py record --run-id ID
 The grid is never run locally. A fleet refusal is recorded verbatim in the
 record and the issue stays open.
 
+Both recorders' `<state>.traces.json.gz` / `<variant>.traces.json.gz` (the
+artifact-store object the record's manifest names) hold, per graded corner,
+the fixed columns `run_iq_campaign.TRACE_KEEP` and the `.ic` nodes at a
+uniform stride of about 400 samples, plus every node the corner's record
+names (`nonphysical_reasons`, `onset`, `initial_sample`) and the exact sample
+of each dated `onset.first_exit` / `initial_sample.first_later_excursion`, so
+every node, time and voltage a record cites can be looked up in its trace
+(issue #821). `time_s` keeps the first sample, is strictly increasing, and is
+every column's length. This holds from a klt waveform JSON and from a rawfile
+graded by `iq_checker.grade_raw`; records from before the change stay as they
+are.
+
 ## Re-qualifying a record under a new PDK pin (`--dut-revision`, issue #679)
 
 A successor that must answer "did the PDK re-pin move this result?" has to hold
@@ -243,10 +255,12 @@ klt skips the JSON conversion of a `waveform.raw` over
 (`waveform_too_large`). Such a corner has no `waveform.raw.json`, so `record`
 used to fall back to its `nonconverged` unknown while the runner had passed.
 `iq_checker.grade_raw` now streams that rawfile once with bounded memory and
-hands `grade` the first points, the settling windows and the last point, so
-every status-bearing number comes from the samples the JSON would have carried
-(`onset` is read from the whole timeline in a second pass over the
-trailing-out-of-bounds nodes). A point graded this way carries
+hands `grade` the first points, the settling windows, the last point and the
+point at which each saved node voltage that ends out of bounds last left them,
+so every status-bearing number comes from the samples the JSON would have
+carried (`onset` is tracked while the same pass streams: per saved node
+voltage, whether it was ever inside the bounds and the row where it last left
+them). A point graded this way carries
 `graded_from: rawfile-stream` with the rawfile's sha256, size and point count;
 the rawfiles themselves are not stored. On an assembled run the recorder also
 grades every corner klt did convert from its rawfile and records whether the

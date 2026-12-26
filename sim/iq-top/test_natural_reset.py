@@ -23,6 +23,7 @@ Run: python3 -I sim/iq-top/test_natural_reset.py
 from __future__ import annotations
 
 import copy
+import gzip
 import json
 import shutil
 import sys
@@ -36,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import iq_checker as qc  # noqa: E402
 import run_iq_campaign as rc  # noqa: E402
+from test_campaign_isolation import NZ, assert_cited_trace, cited_times, citing_wave  # noqa: E402
 
 MAN = rc.sim_common.load_manifest(rc.MANIFEST)
 NAT, TOP = rc.NATURAL, MAN["natural_reset"]["supply_v"][-1]
@@ -349,6 +351,31 @@ class NaturalRecord(unittest.TestCase):
                 self.record()
                 staged, = (self.root / "stage" / rc.SLUG).iterdir()
                 self.assertEqual({p.name: p.read_bytes() for p in staged.iterdir() if not p.name.endswith(".traces.json.gz")}, expected)
+
+    def test_the_stored_trace_keeps_the_nodes_and_samples_the_record_cites(self):
+        """Issue #821: the trace `record` stages holds every node and the exact exit sample each of its points cites, from a waveform JSON and from a rawfile klt left unconverted."""
+        self.assertEqual(rc.main(["run", "--run-id", "nat", "--state", NAT, "--allow-dirty", "--jobs", "1"]), 0)
+        d = self.rd / NAT / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        json_cid, raw_cid = rc.corner_id("tt", 27, TOP), rc.corner_id("ss", -40, TOP)
+        wave = citing_wave(NAT, TOP)
+        wp, rawp = self.root / "cited.json", self.root / "cited.raw"
+        wp.write_text(json.dumps(wave_doc(wave)))
+        rc.sim_common.write_raw_fixture(rawp, wave)
+        for c in rep["corners"]:
+            cid = rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+            if cid in (json_cid, raw_cid):
+                c["artifacts"] = {"waveform": str(wp)} if cid == json_cid else {"raw": str(rawp)}
+        (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        staged, = (self.root / "stage" / rc.SLUG).iterdir()
+        traces = json.loads(gzip.decompress((staged / f"{NAT}.traces.json.gz").read_bytes()))
+        for cid in (json_cid, raw_cid):
+            with self.subTest(cid):
+                assert_cited_trace(self, traces[cid], rec["points"][NAT][cid])
+                self.assertEqual(traces[cid]["time_s"][-1], wave["time"][-1])
+        self.assertEqual([rec["points"][NAT][c].get("graded_from") for c in (json_cid, raw_cid)], [None, "rawfile-stream"])
+        self.assertEqual([cited_times(rec["points"][NAT][c]) for c in (json_cid, raw_cid)], [[(NZ, wave["time"][300], 5.0)]] * 2)
 
 
 if __name__ == "__main__":

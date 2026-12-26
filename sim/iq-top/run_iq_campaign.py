@@ -12,7 +12,7 @@ Stages (each a subcommand):
   run         build the two generated decks + requests and submit them to the fleet.
   crosscheck  one single-corner (tt / 27 C / 3.30 V) LOCAL probe per state (``--backend local``).
   record      grade every retrieved waveform with iq_checker.py and write the append-only
-              evidence (snapshots, scrubbed klt reports, uniform-stride thinned traces, md + json twins).
+              evidence (snapshots, scrubbed klt reports, thinned traces that keep every node and exit sample the record cites, md + json twins).
   selftest    run the settling/physicality checker on synthetic settled / drifting currents.
 
 States: por-iq (RESETn forced low by a testbench source), iq-total (natural released
@@ -443,13 +443,11 @@ def cmd_crosscheck(args) -> int:
 # --------------------------------------------------------------------------
 
 
-def thin_uniform(wave: dict, keep: list[str], n: int = 400) -> dict:
-    """Uniform-stride thinning to ~n samples (last point kept); NOT sim_common.decimate, which is change-triggered."""
+def thin_uniform(wave: dict, keep: list[str], n: int = 400, cited: set[int] = frozenset()) -> dict:
+    """Uniform-stride thinning to ~n samples (first and last kept) over the columns ``keep`` names, with every cited sample index added; NOT sim_common.decimate, which is change-triggered."""
     t = wave["time"]
     step = max(1, len(t) // n)
-    idx = list(range(0, len(t), step))
-    if idx[-1] != len(t) - 1:
-        idx.append(len(t) - 1)
+    idx = sorted(set(range(0, len(t), step)) | set(cited) | {len(t) - 1})
     return {"time_s": [t[i] for i in idx], **{k: [wave[k][i] for i in idx] for k in keep if k in wave}}
 
 
@@ -468,6 +466,7 @@ def saved_voltage_nodes(deck: Path) -> set[str] | None:
 
 
 RAW_PROV = ("graded_from", "raw_points", "raw_variables", "raw_bytes", "raw_sha256")  # what grade_raw adds to grade()
+TRACE_KEEP = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)", qc.POR_RAW_VEC, "v(xdut.bias_ok)"]
 
 
 def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=(), raw_check=None) -> dict:
@@ -570,8 +569,8 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None
         if not wave or not wave.get("time") or g.get("invalid_input"):  # Empty/NaN/inf/ragged samples: no trace, so no NaN/Infinity tokens reach the trace JSON
             continue
-        keep = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)", "v(ptat)", "v(ctat)", qc.POR_RAW_VEC, "v(xdut.bias_ok)"]
-        traces.setdefault(state, {})[cid] = thin_uniform(wave, [*keep, *initial_nodes])
+        nodes, cited = qc.citations(wave, pt)
+        traces.setdefault(state, {})[cid] = thin_uniform(wave, [*TRACE_KEEP, *initial_nodes, *nodes], cited=cited)
     return {"requests": req, "points": pts}
 
 
