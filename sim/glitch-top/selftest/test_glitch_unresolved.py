@@ -6,10 +6,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import io
+import json
 import sys
+import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -67,6 +73,74 @@ class Status(unittest.TestCase):
         self.assertIn("did not land physical: NONPHYSICAL", gated)
         self.assertIn("never submitted", unattempted)
         self.assertNotIn("did not land physical", unattempted)
+
+
+class Retry(unittest.TestCase):
+    U = {"name": "u", "dir": "u"}
+
+    def refusal(self, job_id=None, state=None, code=None, archived_reclaim=False, submits=()):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            d.mkdir()
+            reclaimed = {"corners": [{}], "environment": {"remote": {"state": "interrupted"}}}
+            if job_id or code:
+                (d / "job.json").write_text(json.dumps({"job_id": job_id} if job_id else {"error": {"code": code}}))
+            if state:
+                (d / "report.json").write_text(json.dumps(reclaimed if state == "interrupted" else {"corners": [{}]}))
+            if archived_reclaim:
+                (d / "attempt1").mkdir()
+                (d / "attempt1" / "report.json").write_text(json.dumps(reclaimed))
+            return ru.retry_refusal({"submits": list(submits)}, Path(td), self.U)
+
+    def test_a_refused_launch_and_one_reclaim_are_retried(self):
+        self.assertIsNone(self.refusal())
+        self.assertIsNone(self.refusal(code="batch_no_capacity"))
+        self.assertIsNone(self.refusal(job_id="j", state="interrupted"))
+
+    def test_results_outstanding_jobs_and_a_second_reclaim_are_kept(self):
+        self.assertIn("result", self.refusal(job_id="j", state="done"))
+        self.assertIn("outstanding", self.refusal(job_id="j"))
+        self.assertIn("spent", self.refusal(job_id="j", state="interrupted", archived_reclaim=True))
+        launched = [{"results": [{"unit": "u", "job_id": "j"}]}]
+        self.assertIn("missing", self.refusal(submits=launched))
+
+
+class Run(unittest.TestCase):
+    """`run` against a fake submitter: nothing reaches the fleet."""
+
+    def run_cli(self, build, *argv):
+        def submit(d, deck, req, *a, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+            return {"exit": 0, "status": "submitted", "job_id": "j"}
+
+        gi = {"sha": HEAD[:8], "sha_full": HEAD, "dirty": False}
+        with mock.patch.object(ru, "BUILD", build), mock.patch.object(ru.sim_common, "submit_prepared", submit), \
+                mock.patch.object(ru.sim_common, "refuse_unsubmittable"), mock.patch.object(ru.sim_common, "klt_version", return_value="x"), \
+                mock.patch.object(ru.rg, "source_state", return_value=gi), mock.patch.object(ru.cr, "resolve_pdk"), \
+                mock.patch.object(ru.evidence_store, "preflight_or_exit"), contextlib.redirect_stdout(io.StringIO()):
+            return ru.main(["run", *argv, "--run-id", "paced"])
+
+    def test_a_paced_pilot_stage_resumes_and_locks_the_run(self):
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1")
+            rp = build / "paced" / "run.json"
+            first = json.loads(rp.read_text())["units"]
+            self.assertEqual(len(first), 1)
+            with open(build / "paced" / ".submit.lock", "w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                with self.assertRaisesRegex(SystemExit, "in progress"):
+                    self.run_cli(build, "--stage", "pilot")
+            self.run_cli(build, "--stage", "pilot")
+            units = json.loads(rp.read_text())["units"]
+            self.assertEqual(units[:1], first)
+            self.assertEqual(len({u["name"] for u in units}), len(ru.PILOTS) + len(ru.CONTROLS))
+
+    def test_an_unsubmitted_pilot_keeps_its_group_closed(self):
+        got = ru.gate({"units": []}, MAN, Path("unused"), {})
+        self.assertEqual({g["proceed"] for g in got.values()}, {False})
+        self.assertIn("never submitted", got["cube"]["outcome"])
 
 
 if __name__ == "__main__":

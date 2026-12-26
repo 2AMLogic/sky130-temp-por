@@ -294,8 +294,8 @@ reconciliation is left to #683.
 archived decks, one corner per fleet job, graded with the unchanged checker (plan and stop rule `unresolved-rerun-plan.md`,
 driver `run_glitch_unresolved.py`, records `20261226-093308-d42b89f5-{por_raw_inject,vdd_level}-unresolved-rerun`). The
 fleet refused most launches (`batch_no_capacity`), so three of the 53 points have a reading and 50 are listed not run with
-the reason for each (44 behind a closed gate, 2 refused at launch, 4 never submitted). Runtime is not the limit at one
-corner per job: four of the five units ran in 9 to 15 s (`klu` alone: 10 to 18 s), the fifth in 236 s. The setting moves
+the reason for each (44 behind a closed gate, 2 refused at launch, 4 never submitted). Runtime did not limit the five
+measured jobs (other points are unmeasured; one unsubmitted slew point already took 620 s under `klu`): four of the five units ran in 9 to 15 s (`klu` alone: 10 to 18 s), the fifth in 236 s. The setting moves
 non-physicality instead of removing it: the class-A pilot `por_raw_cube_r1000_w0.0002_e2em05` `fs_27c_3.30v` lands physical
 PASS where all three settings above landed it non-physical; the `por_raw` negative control `sf_-40c_3.30v`, PASS under `klu`,
 lands NONPHYSICAL with `xtemp.na`/`xtemp.nb` at -0.46/-0.69 V; the `slew` pilot `tt_27c_3.30v` stays NONPHYSICAL; and

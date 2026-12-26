@@ -138,8 +138,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   verdict moved under re-qualification, 51 are non-physical under every
   solver setting tried and two land physical but disagree with their
   predecessors (#698). The tightened-tolerance re-run (#811) gave three of
-  the 53 points a reading: at one corner per job the tighter `reltol` with
-  KLU is not a runtime limit, it lands the class-A pilot physical, but it
+  the 53 points a reading: the five jobs measured (those points and the
+  controls, one corner each, `reltol2e-4-klu`) took 9 to 236 s, which does
+  not bound the runtime of the others; the setting lands the class-A pilot physical, but it
   turns a `klu`-physical control non-physical and leaves the `slew` pilot
   non-physical, so no point is resolved; the other 50 are recorded not run
   (the fleet refused most launches). *What excites the post-event node

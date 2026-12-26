@@ -7,8 +7,9 @@ Each job is the archived deck with its one ``.options`` line replaced by the alr
 Grading is the unchanged ``glitch_checker.py``.  The plan and stop rule are in ``unresolved-rerun-plan.md``.
 
   plan     the points, pilots and controls.  No simulation.
-  run      --stage pilot: the pilots and controls.  --stage rest --run-id R: the remaining points of every
-           group whose pilot landed physical.  --retry UNIT: resubmit one unit that failed for infrastructure.
+  run      --stage pilot: the pilots and controls (with --run-id of a paced run, those not yet submitted).  --stage rest --run-id R: the remaining points of every
+           group whose pilot landed physical.  --retry UNIT: resubmit one unit whose launch was
+           refused, or (once) whose job the fleet reclaimed.
   collect  attach to every launched job; nothing is launched.
   record   one append-only record (md + json) per class.
 
@@ -19,7 +20,9 @@ from __future__ import annotations
 
 import argparse
 import copy
+import fcntl
 import json
+import os
 import shutil
 import sys
 from datetime import datetime, timezone
@@ -129,15 +132,43 @@ def landed_physical(res: dict) -> tuple[bool, str]:
 
 
 def gate(meta: dict, man: dict, run_dir: Path, arch: dict) -> dict:
-    """`{group: {proceed, pilot, outcome}}` from the collected pilot reports."""
+    """`{group: {proceed, pilot, outcome}}` from the collected pilot reports; a pilot not submitted yet keeps its group closed."""
     out = {}
     for g, (tag, cid) in PILOTS.items():
-        u = next(u for u in meta["units"] if (u["tag"], u["id"]) == (tag, cid))
+        u = next((u for u in meta["units"] if (u["tag"], u["id"]) == (tag, cid)), None)
+        if u is None:
+            out[g] = {"proceed": False, "pilot": f"{tag} {cid}", "outcome": "the pilot was never submitted"}
+            continue
         if rs.pending(run_dir, u):
             raise SystemExit(f"pilot {u['name']} is not collected yet")
         ok, why = landed_physical(grade(u, man, run_dir, None, arch[u["class"]], False))
         out[g] = {"proceed": ok, "pilot": f"{tag} {cid}", "outcome": why}
     return out
+
+
+def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
+    """Why the plan's stop rule forbids submitting `u` again, or None when it allows it.
+
+    Allowed: a launch that provably started no job (klt answered with a refusal, or klt was never invoked), and one
+    resubmission of a job the fleet reclaimed.  A result, a timeout, an outstanding job or an attempt of unknown outcome is kept."""
+    d = run_dir / u["dir"]
+    if rs.pending(run_dir, u):
+        return "its job is still outstanding (collect it)"
+    receipt = sim_common.launch_receipt(d)
+    if receipt and receipt["job_id"]:
+        if not sim_common.report_interrupted(d / "report.json"):
+            return f"job {receipt['job_id']} returned a result or a timeout"
+        if any(sim_common.report_interrupted(a / "report.json") for a in d.glob("attempt*")):
+            return "its one resubmission after a fleet reclaim is already spent"
+        return None
+    if receipt:
+        return None if receipt["refusal"]["code"] else "klt gave no refusal code, so a job may have started"
+    if (d / sim_common.SUBMISSION_NAME).is_file() or (d / "report.json").is_file():
+        return "klt was invoked and left no receipt, so a job may have started"
+    earlier = [r for s in meta["submits"] for r in s.get("results", []) if r["unit"] == u["name"]]
+    if earlier and earlier[-1].get("job_id"):
+        return f"job {earlier[-1]['job_id']} was launched and its run directory is missing (restore it first)"
+    return None
 
 
 def cmd_plan(args) -> int:
@@ -151,11 +182,30 @@ def cmd_run(args) -> int:
     cr.resolve_pdk(cr.load_pin())
     gi = rg.source_state()
     sim_common.refuse_unsubmittable(gi, False, require_pushed=True)
-    first = args.stage == "pilot" and not args.retry
-    run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse=None if first else "require")
+    reuse = "require" if args.retry or args.stage == "rest" else "allow" if args.run_id else None
+    run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse=reuse)
+    # one `run` per run id at a time: the selection and both writes of run.json happen under this lock
+    with open(run_dir / ".submit.lock", "w") as submit_lock:
+        try:
+            fcntl.flock(submit_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(f"run {run_id}: another submit or retry of this run is in progress") from None
+        return _launch_locked(args, run_id, run_dir, now, gi)
+
+
+def write_meta(path: Path, meta: dict) -> None:
+    """Replace `path` atomically (the caller holds the run's submit lock)."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(meta, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) -> int:
     man = sim_common.load_manifest(rs.MANIFEST)
     rp = run_dir / "run.json"
-    if first:
+    if not rp.is_file():
+        if args.retry or args.stage == "rest":
+            raise SystemExit(f"{rp} does not exist")
         meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "head": gi["sha_full"],
                 "klt_client": sim_common.klt_version(), "script": SCRIPT, "issue": ISSUE, "submit_mode": "submit-only",
                 "capacity_wait_s": args.wait_for_capacity, "save_mode": rs.SAVE_MODE, "units": [], "submits": []}
@@ -167,8 +217,9 @@ def cmd_run(args) -> int:
         todo = [u for u in meta["units"] if u["name"] in args.retry]
         if len(todo) != len(args.retry):
             raise SystemExit("--retry names a unit this run never launched")
-        if any(rs.pending(run_dir, u) for u in todo):
-            raise SystemExit("--retry names a unit that is still outstanding")
+        refused = [f"{u['name']}: {why}" for u in todo if (why := retry_refusal(meta, run_dir, u))]
+        if refused:
+            raise SystemExit("--retry is not allowed by the stop rule:\n  " + "\n  ".join(refused))
     else:
         if args.stage == "pilot":
             sel = [p for p in all_points if p["role"] in ("pilot", "control")]
@@ -189,7 +240,7 @@ def cmd_run(args) -> int:
         meta["units"] += [p[0] for p in prepared]
     meta["submits"].append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": args.stage,
                             "retry": args.retry, "source_sha": gi["sha_full"], "units": [p[0]["name"] for p in prepared]})
-    rp.write_text(json.dumps(meta, indent=2) + "\n")
+    write_meta(rp, meta)
 
     def launch(p):
         u, deck, req = p
@@ -198,7 +249,7 @@ def cmd_run(args) -> int:
 
     results = sim_common.fan_out(launch, prepared, 2)
     meta["submits"][-1]["results"] = results
-    rp.write_text(json.dumps(meta, indent=2) + "\n")
+    write_meta(rp, meta)
     print(f"run id {run_id}: {len(prepared)} unit(s) launched; raw outputs {run_dir}")
     return 0
 
@@ -215,6 +266,8 @@ def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dic
     """`(resolved | still unresolved | not run, reason)` of one point, per the committed plan."""
     if res is None:
         g = gates.get(p["group"], {})
+        if p.get("role") == "pilot":
+            return "not run", "this pilot was never submitted"
         if g.get("proceed"):
             return "not run", "its pilot landed physical, but the point was never submitted: the builder session's launch window closed first"
         return "not run", f"the pilot of group `{p['group']}` ({g.get('pilot')}) did not land physical: {g.get('outcome')}"
@@ -266,10 +319,11 @@ def cmd_record(args) -> int:
             graded[(u["tag"], u["id"])] = res
             sim_common.snapshot_request_artifacts(run_dir / u["dir"], u["name"], snap_dirs[cls], stage_dirs[cls], run_dir, rs.REPO_ROOT)
 
+    gates = gate(meta, man, run_dir, arch)  # from the collected evidence, whether or not `run --stage rest` was called
     controls = []
     for p in (p for p in all_points if p["role"] == "control"):
         res = graded.get((p["tag"], p["id"]))
-        entry = rs.run_entry(res["points"][0] if res else None)
+        entry = rs.run_entry(res["points"][0] if res else None, res["info"].get("job_id") if res else None)
         diff = rs.disagreements(p["klu"]["values"], entry["values"])
         controls.append({"class": p["class"], "tag": p["tag"], "id": p["id"], "klu_verdict": p["klu"]["verdict"], "verdict": entry["verdict"],
                          "differences_from_klu_reading": diff, "reproduces": entry["verdict"] == p["klu"]["verdict"] and not diff,
@@ -289,7 +343,7 @@ def cmd_record(args) -> int:
             if p["role"] == "control":
                 continue
             row = rs.build_comparison({p["tag"]: {p["move"]: [p["id"]]}}, old, new, {VARIANT: res["points"] if res else []})[0]
-            status, reason = status_of(p, row, res, control_ok, meta.get("gate", {}))
+            status, reason = status_of(p, row, res, control_ok, gates)
             entry = row["runs"][VARIANT]
             rows.append({**row, "group": p["group"], "role": p["role"], "earlier_disposition": p["earlier_disposition"], "status": status,
                          "reason": reason, "differences_from_klu_reading": (rs.disagreements(p["klu"]["values"], entry["values"])
@@ -306,7 +360,7 @@ def cmd_record(args) -> int:
                "experiment": {k: man[k] for k in ("slug", "title", "claim", "provenance", "provenance_source", "statistical_convention")},
                "variant": {"name": VARIANT, "options_line": rs.VARIANTS[VARIANT][0], "archived_options_line": rs.ARCHIVED_OPTIONS},
                "source_disposition": SOURCES[cls], "deck_record": arch[cls]["record"], "totals": totals, "comparison": rows, "controls": controls,
-               "gate": meta.get("gate", {}), "points": pts, "units": units, "agreement_bands": {k: list(b) for k, b in rs.AGREE_BANDS.items()},
+               "gate": gates, "points": pts, "units": units, "agreement_bands": {k: list(b) for k, b in rs.AGREE_BANDS.items()},
                "pdk": pdk_d, "tools": tools_d, "git": gi, "run_source": meta["source"], "deck_drift": drift,
                "run_meta": {k: meta.get(k) for k in ("run_id", "started_utc", "head", "capacity_wait_s", "save_mode", "submits")},
                "follow_on": Path(args.notes_file).read_text().strip() if args.notes_file else "",
@@ -335,7 +389,7 @@ def render_md(rec: dict) -> str:
           "- **Grading**: the unchanged `sim/glitch-top/glitch_checker.py`. No immunity claim is added.", "",
           "## Result", "", "| status | points |", "|---|---:|"]
     L += [f"| {k} | {n} |" for k, n in rec["totals"].items()]
-    L += ["", "## Pilot gate", "", "| group | pilot | outcome | rest of group submitted |", "|---|---|---|---|"]
+    L += ["", "## Pilot gate", "", "| group | pilot | outcome | rest of group eligible |", "|---|---|---|---|"]
     L += [f"| {g} | `{d['pilot']}` | {d['outcome']} | {'yes' if d['proceed'] else 'no'} |" for g, d in rec["gate"].items()]
     L += ["", "## Negative controls (physical under `klu` in the #698 record; both classes)", "",
           "| request | corner | `klu` verdict | this run | runtime s | differences beyond the agreement bands | reproduces |", "|---|---|---|---|---:|---|---|"]

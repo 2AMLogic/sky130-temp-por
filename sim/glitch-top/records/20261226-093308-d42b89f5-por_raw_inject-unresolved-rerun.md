@@ -16,7 +16,7 @@
 
 ## Pilot gate
 
-| group | pilot | outcome | rest of group submitted |
+| group | pilot | outcome | rest of group eligible |
 |---|---|---|---|
 | por_raw | `por_raw_cube_r1000_w0.0002_e2em05 fs_27c_3.30v` | PASS | yes |
 | slew | `vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v` | NONPHYSICAL | no |
@@ -60,7 +60,7 @@
 ## Notes
 **What this run establishes.**
 
-- Runtime is not what keeps these points unresolved. With KLU, `reltol=2e-4` cost 9 to 15 s on four of the five pilot-stage units (`klu` alone: 10 to 18 s), and 236 s on the disagreeing cube point (`klu`: 15.8 s). The 48x figure quoted in the #698 README was a local probe of `reltol=2e-4` without KLU. A 45-corner job at this setting is a runtime question again, but a single-corner one is not.
+- Runtime did not stop any of the five measured jobs (9.3 to 236 s). This says nothing about the runtime of the other points: the unsubmitted slew point `vdd_slew_v1.2_h0.0002_s20000` `sf_125c_3.63v` already took 620 s under `klu`. With KLU, `reltol=2e-4` cost 9 to 15 s on four of the five pilot-stage units (`klu` alone: 10 to 18 s), and 236 s on the disagreeing cube point (`klu`: 15.8 s). The 48x figure quoted in the #698 README was a local probe of `reltol=2e-4` without KLU. The runtime of a 45-corner job, and of any unmeasured point, at this setting is unknown.
 - The tightening moves non-physicality between points instead of removing it. The class A pilot `por_raw_cube_r1000_w0.0002_e2em05` `fs_27c_3.30v`, non-physical in every run of #698, lands physical PASS. The `por_raw` negative control `sf_-40c_3.30v`, physical PASS under `klu`, lands NONPHYSICAL: after the glitch the checker sees `v(xdut.xtemp.na)` and `v(xdut.xtemp.nb)` at -0.46 V and -0.69 V. The `slew` pilot `vdd_slew_v1.2_h0.0002_s200000` `tt_27c_3.30v` stays NONPHYSICAL with `v(xdut.xbias.na)` at -0.61 V after the dip, so its group's 44 points were not run (closed gate).
 - Because one control did not reproduce, the plan's rule marks no point resolved. The disagreeing cube point `vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v` lands physical PASS, and it lands where `klu` lands: within the agreement bands of the `klu` reading, and still apart from the predecessor's PASS reading, which has a release after t0 that this run does not observe. The tightened tolerance repeats the `klu` reading; it does not decide between the two.
 - Each non-physical landing carries a `singular matrix` warning from the DC operating point (the control at `xdut.xbias.nb`, the slew pilot at `xdut.xtemp.ptat_trim`) and recovers through gmin stepping. Whether the physical landings carry the same warnings was not compared here.
