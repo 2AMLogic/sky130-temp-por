@@ -1,0 +1,19 @@
+* klt sim -- generated corner deck, do not edit
+.lib /home/ubuntu/.ciel/sky130A/libs.tech/combined/sky130.lib.spice tt
+.include /tmp/issue-454-reltol/preflight/out/00-request-preflight-tt-3p300-27c.extracted-dut-testbench.spice
+.temp 27
+.meas tran t_release_v_ih WHEN v(resetn)=2.64 RISE=1
+.meas tran vdd_at_release FIND v(vdd) WHEN v(resetn)=2.64 RISE=1
+.meas tran t_first_fall_v_il WHEN v(resetn)=0.66 FALL=1
+.meas tran t_last_fall_v_il WHEN v(resetn)=0.66 FALL=LAST
+.meas tran t_last_rise_v_ih WHEN v(resetn)=2.64 RISE=LAST
+.meas tran v_resetn_at_30ms FIND v(resetn) AT=0.03
+.meas tran v_resetn_max MAX v(resetn) FROM=0.001 TO=0.03
+.meas tran v_ptat_at_30ms FIND v(ptat) AT=0.03
+.meas tran v_ctat_at_30ms FIND v(ctat) AT=0.03
+.control
+tran 1u 1u 0 1e-05 uic
+options
+quit
+.endc
+.end
