@@ -295,8 +295,9 @@ fail unseeded and 10 others fail under the fixed seed; 17 fail from a
 discharged-node start, and 4 fail under all three starts. No layout
 work or tool release is outstanding for it. The prepared `reltol=1e-4` grid
 waits on the batch fleet admitting it, not on a decision (the cited ledger
-issues are closed, and two windows since each admitted 7 of its 90 units,
-one unit in common): 13 distinct units of it have run, and two of the four
+issues are closed; the latest two windows each admitted 7 of its 90 units,
+one unit in common, and only the second of them ran after all those issues
+had closed): 13 distinct units of it have run, and two of the four
 corners that fail under every
 start tried, `sf/3.630V/-40C` and `sf/3.630V/125C`, release and hold at the
 tighter tolerance while the other two, `sf/2.970V/-40C` and

@@ -204,6 +204,26 @@ def sim_fleet(doc: dict) -> dict[int, dict]:
     return {i: job for i, job in enumerate(fleet) if job is not None and job.get("job_id")}
 
 
+def slot_ids(doc: dict) -> dict[int, set[str]]:
+    """Slot -> the job ids a sharded report itself names for it: the job it ran as and, for an unfinished slot, the
+    ``environment.remote.unfinished_shards`` entry of that index. A shard map says nothing about what a report read."""
+    ids = {i: {str(job["job_id"])} for i, job in sim_fleet(doc).items()}
+    for entry in ((doc.get("environment") or {}).get("remote") or {}).get("unfinished_shards") or []:
+        ids.setdefault(entry["index"], set()).add(str(entry.get("job_id")))
+    return ids
+
+
+def check_slots(doc: dict, shards: list[dict], label: str) -> None:
+    """The report and the shard map speak of the same job in every slot, and the report is not older than a launch."""
+    ids = slot_ids(doc)
+    check(set(ids) <= set(range(len(shards))), f"{label}: the report names a slot the shard map does not have")
+    for index, shard in enumerate(shards):
+        got = sorted(ids.get(index, ()))
+        check(got == [str(shard.get("job_id"))], f"{label}: shard {index} is {', '.join(got) or 'not named'} in the report, the shard map says {shard.get('job_id')}")
+    for entry in ((doc.get("environment") or {}).get("remote") or {}).get("unfinished_shards") or []:
+        check(entry.get("state") != "unlaunched" or never_launched(shards[entry["index"]], None), f"{label}: shard {entry['index']} ({entry.get('job_id')}) is unlaunched in the report and launched in the shard map: the report is older than the launch")
+
+
 def sim_corner(doc: dict, corner: str) -> dict:
     """The ``klt sim`` report's own record of one corner: its cards and its raw diagnostics."""
     for record in doc.get("corners") or []:
@@ -251,9 +271,8 @@ def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testb
         shards = launch_doc["shards"]
         check(len(shards) == launch_doc.get("hosts"), f"{label}: shard map does not hold one shard per host")
         check(len(shards) == len(((doc.get("environment") or {}).get("remote") or {}).get("fleet") or []), f"{label}: the report's fleet list and the shard map differ in length")
+        check_slots(doc, shards, label)
         for index, shard in enumerate(shards):
-            job = jobs.get(index)
-            check(job is None or job.get("job_id") == shard["job_id"], f"{label}: shard {index} ran as {job and job.get('job_id')}, the shard map says {shard['job_id']}")
             units = {c["corner_id"] for c in doc.get("corners") or []}
             check(set(shard["units"]) <= units, f"{label}: shard {index}'s units {shard['units']} are not corners of the report")
         return {i: sh["units"][0] for i, sh in enumerate(shards)}
@@ -491,8 +510,13 @@ def launched_legs(grid: Path) -> dict[str, list[str]]:
     manifest = grid / "pex-submit.json"
     if manifest.exists():
         for leg in json.loads(manifest.read_text())["legs"]:
-            if leg.get("attach"):
+            if not leg.get("attach"):
+                continue
+            if not leg.get("sharded"):
                 launched.setdefault(leg["side"], set()).add(str(leg["attach"]))
+            elif not (grid / f"{leg['side']}.batch-shards.json").exists():
+                # a sharded leg's ``attach`` is the path of its shard map, not a job: without the map its jobs are unknown
+                launched.setdefault(leg["side"], set()).add(f"of the uncollected shard map {leg['attach']}")
     for side in SIDES:
         shards = grid / f"{side}.batch-shards.json"
         if shards.exists():
@@ -521,7 +545,8 @@ def report_keys(reports: Path) -> tuple[list[str], list[str], list[tuple[str, st
 
 def accounted_jobs(reports: Path) -> dict[tuple[str, str], set[str]]:
     """(grid name, side) -> the job ids that leg's report answers for: the jobs it ran as and, for a sharded leg,
-    every launched shard of its map (one whose collection failed has no fleet entry but is a row of the report)."""
+    every launched shard of its map that the report names in the same slot (one whose collection failed has no fleet
+    entry but is an unfinished shard of the report)."""
     _, supp, sim = report_keys(reports)
     out: dict[tuple[str, str], set[str]] = {}
     for n in supp:
@@ -530,10 +555,12 @@ def accounted_jobs(reports: Path) -> dict[tuple[str, str], set[str]]:
             out.setdefault((grid_name(n), side), set()).update(str(j["job_id"]) for j in sim_fleet(tb["sides"][side]).values())
     for name, side in sim:
         jobs = out.setdefault((name, side), set())
-        jobs.update(str(j["job_id"]) for j in sim_fleet(json.loads((reports / sim_report_name(name, side)).read_text())).values())
+        doc = json.loads((reports / sim_report_name(name, side)).read_text())
+        jobs.update(str(j["job_id"]) for j in sim_fleet(doc).values())
+        ids = slot_ids(doc)
         shards = reports / f"grid-{name}" / f"{side}.batch-shards.json"
         if shards.exists():
-            jobs.update(str(s.get("job_id")) for s in json.loads(shards.read_text())["shards"] if not never_launched(s, None))
+            jobs.update(str(s.get("job_id")) for i, s in enumerate(json.loads(shards.read_text())["shards"]) if not never_launched(s, None) and str(s.get("job_id")) in ids.get(i, ()))
     return out
 
 
@@ -761,6 +788,15 @@ def selftest() -> int:
         failures += refused("records 3 launched job(s)")
         table.write_text("request\tshards_launched_by_request_after_attempt\nramp-3p630-sf125c\t2\n")
         failures += refused("request ramp-3p630-sf125c")
+    # Each slot of a sharded report is matched against the map, finished or not.
+    launched = {"state": "launched", "launched_at": "t", "job_id": "job-b"}
+    waiting = {"state": "submitted", "launched_at": None, "job_id": "job-b"}
+    shards = [{"state": "launched", "launched_at": "t", "job_id": "job-a"}, waiting]
+    partial = lambda job, state: {"environment": {"remote": {"fleet": [{"job_id": "job-a"}, None], "unfinished_shards": [{"index": 1, "job_id": job, "state": state}]}}}
+    check_slots(partial("job-b", "unlaunched"), shards, "leg")
+    check_slots(partial("job-b", "unknown"), [shards[0], launched], "leg")
+    failures += expect_error(lambda: check_slots(partial("job-old", "unlaunched"), [shards[0], launched], "leg"), "the shard map says job-b")
+    failures += expect_error(lambda: check_slots(partial("job-b", "unlaunched"), [shards[0], launched], "leg"), "older than the launch")
     # The validator both harnesses share accepts this record's and the input-origin record's request paths only.
     own = f"records/{RECORD.name}/pextb-grid/request-x.json"
     failures += 0 if cr.allowed_request_rels(own) == (own, f"records/{cr.INPUT_ORIGIN_RECORD}/pextb-grid/request-x.json") else 1

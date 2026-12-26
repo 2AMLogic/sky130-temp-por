@@ -7,9 +7,13 @@ usage: install-collected.py <collected-dir> <record>
                    <request>.<side>.batch-shards.json or .batch-receipt.json, <request>-<side>.klt-sim.report.json
                    and, for a completed one-corner request (collected with klt pex --attach), <request>.pex-submit.json,
                    <request>.attach.json and the generated requests and testbenches under <request>/.
+A rail (``ramp-<rail>``) is always placed leg by leg from its ``klt sim`` reports, whether or not its submit manifest
+is complete: its legs are sharded, the manifest names each one's shard map by path, and the collected map names the
+jobs. Only a one-corner request is placed from a ``klt pex`` report.
 For each request the files go to grid-<name>/ and grid-<name>-<side>.klt-sim.report.json (name = request without
 `ramp-`). A request with a complete `pex-submit.json` is placed as grid-<name>/klt-pex.report.json with both legs,
-and its leg reports are not placed: compare_partial.py refuses a leg held by two reports. So a complete collection
+and its leg reports are not placed: compare_partial.py refuses a leg held by two reports. A leg report of the same job
+is thereby redundant; one that ran as a job no placed report answers for refuses the collection. So a complete collection
 retires the leg reports an earlier one placed for the same request, and a leg-by-leg collection is refused where
 a complete one is already placed. Each leg of a complete collection must report the job its manifest names.
 
@@ -41,7 +45,7 @@ SIDES = ("schematic", "extracted")
 #: Shard states of a unit that was never launched (as compare_partial.py reads them).
 UNLAUNCHED_STATES = ("pending", "submitted")
 LEG_SUFFIXES = ("-request.json", "-dut-testbench.spice", ".batch-shards.json", ".batch-receipt.json")
-REQUEST_NAME = re.compile(r"ramp-\dp\d{3}(-[fst]{2}n?\d+c)?(?=[.-])")
+REQUEST_NAME = re.compile(r"ramp-\dp\d{3}(-[fst]{2}n?\d+c)?(?=[.-]|$)")
 
 
 def load(path: Path) -> dict:
@@ -75,10 +79,19 @@ def pex_job_problems(manifest: dict, report: dict) -> list:
     return problems
 
 
+def ran_as(remote: dict) -> set:
+    """The job ids an ``environment.remote`` block says ran (unfinished slots are the shard map's to show)."""
+    fleet = remote.get("fleet") if remote.get("fleet") is not None else [remote]
+    return {job.get("job_id") for job in fleet if job}
+
+
 def launched_jobs(src: Path, request: str, side: str) -> list:
-    """The job ids this leg's manifest, shard map and launch receipt show as launched: all three, whichever of them
-    is placed, so none of them can hide a job from another."""
-    jobs = {leg.get("attach") for leg in load(src / f"{request}.pex-submit.json").get("legs", []) if leg.get("side") == side}
+    """The job ids this leg's manifest, shard map, launch receipt and incoming reports show as launched: all of them,
+    whichever is placed, so none can hide a job from another."""
+    jobs = {leg.get("attach") for leg in load(src / f"{request}.pex-submit.json").get("legs", []) if leg.get("side") == side and not leg.get("sharded")}
+    jobs |= ran_as((load(src / f"{request}-{side}.klt-sim.report.json").get("environment") or {}).get("remote") or {})
+    for bench in load(src / f"{request}.attach.json").get("testbenches") or []:
+        jobs |= ran_as((((bench.get("sides") or {}).get(side) or {}).get("environment") or {}).get("remote") or {})
     path = src / f"{request}.{side}.batch-shards.json"
     if path.exists():
         shards = json.loads(path.read_text())["shards"]
@@ -214,6 +227,14 @@ def selftest() -> int:
         receipt.write_text(json.dumps({"job_id": "klt-sim-fixture-other"}))
         failures += refused()
         receipt.unlink()
+        # nor a standalone report of another job; one of the same job is redundant and is retired
+        leg = json.loads(manifest)["legs"][0]
+        standalone = src / f"{request}-{leg['side']}.klt-sim.report.json"
+        standalone.write_text(json.dumps({"corners": [{}], "environment": {"remote": {"job_id": "klt-sim-fixture-other"}}}))
+        failures += refused()
+        standalone.write_text(json.dumps({"corners": [{}], "environment": {"remote": {"job_id": leg["attach"]}}}))
+        failures += main(src, record) != 0 or measured_legs(cp, record) != before
+        standalone.unlink()
         # an aborted leg on record, no values: its own job may fill them in, another job may not replace it
         aborted = json.loads(report)
         leg = next(leg for leg in json.loads(manifest)["legs"] if leg["side"] == "extracted")
@@ -238,6 +259,7 @@ def selftest() -> int:
         (Path(tmp) / "withheld").rename(other)
         failures += main(src, record) != 0 or measured_legs(cp, record) != before
         failures += selftest_collector(Path(tmp), record, request, report, manifest)
+        failures += selftest_rail(Path(tmp), cp)
     print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
     return 1 if failures else 0
 
@@ -285,12 +307,46 @@ def selftest_collector(tmp: Path, record: Path, request: str, report: str, manif
     return int(failures)
 
 
+def selftest_rail(tmp: Path, cp) -> int:
+    """Failures on a rail collection made of this record's 3.630 V schematic leg: a sharded manifest, incomplete or
+    complete, installs beside the collected map and is refused without it; and a report that names an older job in a
+    slot the map shows as launched under another is refused."""
+    request, side, rail = "ramp-3p630", "schematic", "3p630"
+    failures = 0
+    for number, complete in enumerate((False, True)):
+        src, record = tmp / f"rail-{number}", tmp / f"rail-record-{number}"
+        src.mkdir()
+        record.mkdir()
+        grid = cp.RECORD / f"grid-{rail}"
+        shutil.copy2(cp.RECORD / cp.sim_report_name(rail, side), src / f"{request}-{side}.klt-sim.report.json")
+        for suffix in LEG_SUFFIXES:
+            if (grid / f"{side}{suffix}").exists():
+                shutil.copy2(grid / f"{side}{suffix}", src / f"{request}.{side}{suffix}")
+        shard_map = src / f"{request}.{side}.batch-shards.json"
+        legs = [{"side": side, "sharded": True, "attach": f"/scratch/{side}/batch-shards.json"}]
+        (src / f"{request}.pex-submit.json").write_text(json.dumps({"complete": complete, "legs": legs}))
+        original = shard_map.read_text()
+        newer = json.loads(original)
+        newer["shards"][1].update(job_id="klt-sim-fixture-newer", state="launched", launched_at="2026-12-26T10:00:00+00:00")
+        shard_map.write_text(json.dumps(newer))
+        failures += main(src, record) != 1 or any(record.iterdir())
+        shard_map.unlink()
+        failures += main(src, record) != 1 or any(record.iterdir())
+        shard_map.write_text(original)
+        failures += main(src, record) != 0 or not measured_legs(cp, record)
+    return int(failures)
+
+
 def main(src: Path, record: Path) -> int:
     names = sorted({m.group(0) for m in (REQUEST_NAME.match(p.name) for p in src.iterdir()) if m})
+    cp = load_harness()
     plan, problems = [], []
     for request in names:
         manifest = load(src / f"{request}.pex-submit.json")
-        if manifest.get("complete") is True:
+        for leg in manifest.get("legs", []):
+            if leg.get("sharded") and not (src / f"{request}.{leg.get('side')}.batch-shards.json").exists():
+                problems.append(f"{request} {leg.get('side')}: collection failed, the manifest's shard map {leg.get('attach')} was not collected")
+        if manifest.get("complete") is True and cp.grid_name(request) not in cp.RAILS:
             jobs = ", ".join(str(leg.get("attach")) for leg in manifest.get("legs", []))
             report = load(src / f"{request}.attach.json")
             if not report.get("delta"):
