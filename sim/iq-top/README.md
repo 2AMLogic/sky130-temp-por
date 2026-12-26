@@ -371,29 +371,38 @@ had 5 or 7 nodes outside the bounds. Every pair is assessable: matching
 executed PDK stamps, `ngspice-47` on both sides and no comparison error.
 
 Twelve corners then landed `ok` at 18.896-28.340 µA: `tt_27c_{2.97,3.63}v`,
-`ss_27c_2.97v` and all three supplies of `ff`, `sf` and `fs` at 27 °C. Eleven
-of them first leave the rails at RESETn release (`v(xdut.xtemp.nz)` or
-`v(xdut.xtemp.nd)` to −0.30 ... −0.63 V at 1.9-4.0 ms) and return;
-`tt_27c_3.63v` never leaves. At `ss_27c_2.97v` the recovered 18.896 µA agrees
-with the E12c current (18.899 µA, non-physical there) within 0.02 %. For these
-twelve the engine's VDD = 0 V operating point was the cause: deck, solver,
-stimulus and checker are unchanged and only the start differs.
+`ss_27c_2.97v` and all three supplies of `ff`, `sf` and `fs` at 27 °C. The
+checker's node bounds are fixed per corner, from −0.30 V to the final VDD plus
+0.50 V. Eleven of the twelve first cross the lower bound at RESETn release
+(`v(xdut.xtemp.nz)` or `v(xdut.xtemp.nd)` to −0.30 ... −0.63 V at 1.9-4.0 ms)
+and return. At `tt_27c_3.63v` every evaluated sample stays within −0.30 to
++4.13 V; this does not say that no node went above the instantaneous supply
+during the ramp. At `ss_27c_2.97v` the recovered 18.896 µA agrees with the
+E12c current (18.899 µA, non-physical there) within 0.02 %. For these twelve
+the engine's VDD = 0 V operating point was the cause: deck, solver, stimulus
+and checker are unchanged and only the start differs.
 
-Six corners start inside the rails and leave them later, so initialization
-does not explain them:
+Six corners start inside the bounds and leave them later, so a bad starting
+point alone does not explain their departures:
 
 - `ff_-40c_{2.97,3.30,3.63}v`: `v(ptat)` leaves the bounds at t = 80.2 µs, as
   the ramp reaches 0.80 V. `v(xdut.bias_ok)`, which had followed the ramp
   (0.29 V at VDD = 0.40 V), falls to zero in the same interval and returns at
   ≈250 µs; RESETn releases at 2.3-2.8 ms. `v(ptat)` settles at −2.097 V with
-  `ptat_trim`, `xr2.*` and `xr2trim.t1` at −2.44 V and −7.12 kV. The 3.30 V
-  and 3.63 V landings equal the E12c ones to every recorded digit (30.894 and
-  36.482 µA), so the start did not alter this trajectory.
+  `ptat_trim`, `xr2.*` and `xr2trim.t1` at −2.44 V and −7.12 kV. All three
+  share this early departure, but the startup paths differ from E12c, where
+  those nodes were never inside the bounds. The settled total current is a
+  separate outcome: at 3.30 V and 3.63 V it matches E12c to the displayed
+  precision (30.894 and 36.482 µA), while at 2.97 V it changes from +25.801 µA
+  to −1.532 mA.
 - `tt_27c_3.30v`, `ss_27c_{3.30,3.63}v`: at RESETn release (2.69-3.10 ms) the
   temperature core runs away (`nb` and `xr1.t1` to 4.8-5.4 V, `nc` and
   `xr1.t2` to −5.9e8 V) and settles at −4.67 ... −6.24 mA, all of it
-  `temp_core`. Nominal `tt_27c_3.30v` is in this group and still has no
-  physical settled landing in any run.
+  `temp_core`. The E12c currents at these IDs were +23.236 µA, −5.327 mA and
+  +25.573 µA in that order. Nominal `tt_27c_3.30v` is in this group and no run
+  on the current DUT has a physical settled landing there. (The E12
+  requalification, record `20261220-051920-5ef33d12-solver-sensitivity`, did
+  land `ok` at 23.243 µA under `trtol7` on the earlier `df855239` DUT.)
 
 No ceiling follows: this subset cannot supply a grid maximum, and the `.ic`
 has not been run at the 24 IDs E12c already lands `ok`. Three further E12c
