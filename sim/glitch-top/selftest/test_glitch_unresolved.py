@@ -78,7 +78,7 @@ class Status(unittest.TestCase):
 class Retry(unittest.TestCase):
     U = {"name": "u", "dir": "u"}
 
-    def refusal(self, job_id=None, state=None, code=None, archived_reclaim=False, submits=()):
+    def refusal(self, job_id=None, state=None, code=None, archived_reclaim=False, submits=(), stderr=None):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td) / "u"
             d.mkdir()
@@ -90,10 +90,27 @@ class Retry(unittest.TestCase):
             if archived_reclaim:
                 (d / "attempt1").mkdir()
                 (d / "attempt1" / "report.json").write_text(json.dumps(reclaimed))
+            if stderr:
+                (d / "klt.stderr").write_text(json.dumps({"error": {"code": stderr}}))
             return ru.retry_refusal({"submits": list(submits)}, Path(td), self.U)
 
+    @staticmethod
+    def saved(*results):
+        return [{"units": ["u"], "results": [r] if r else []} for r in results]
+
+    def test_only_affirmative_evidence_of_no_job_allows_a_retry(self):
+        lost = {"unit": "u", "job_id": None, "error_envelopes": [{"code": "batch_submit_failed", "message": "lost the launch response"}]}
+        refused = {"unit": "u", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity"}]}
+        unstarted = {"unit": "u", "error": "OSError()", "klt_invoked": False}
+        for results in ((lost,), (None,), (lost, unstarted), ({"unit": "u", "error": "x", "klt_invoked": True},), ({"error": "x"},)):
+            self.assertIn("may have started", self.refusal(submits=self.saved(*results)), results)
+        for results in ((refused,), (unstarted,), (refused, unstarted)):
+            self.assertIsNone(self.refusal(submits=self.saved(*results)), results)
+        self.assertIn("may have started", self.refusal(code="batch_submit_failed"))
+        self.assertIn("may have started", self.refusal(code="batch_no_capacity", stderr="batch_submit_failed"))
+        self.assertIn("may have started", self.refusal())
+
     def test_a_refused_launch_and_one_reclaim_are_retried(self):
-        self.assertIsNone(self.refusal())
         self.assertIsNone(self.refusal(code="batch_no_capacity"))
         self.assertIsNone(self.refusal(job_id="j", state="interrupted"))
 
@@ -101,25 +118,26 @@ class Retry(unittest.TestCase):
         self.assertIn("result", self.refusal(job_id="j", state="done"))
         self.assertIn("outstanding", self.refusal(job_id="j"))
         self.assertIn("spent", self.refusal(job_id="j", state="interrupted", archived_reclaim=True))
-        launched = [{"results": [{"unit": "u", "job_id": "j"}]}]
+        launched = self.saved({"unit": "u", "job_id": "j"})
         self.assertIn("missing", self.refusal(submits=launched))
 
 
 class Run(unittest.TestCase):
     """`run` against a fake submitter: nothing reaches the fleet."""
 
-    def run_cli(self, build, *argv):
-        def submit(d, deck, req, *a, **kw):
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
-            return {"exit": 0, "status": "submitted", "job_id": "j"}
+    @staticmethod
+    def accepted(d, deck, req, *a, **kw):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+        return {"exit": 0, "status": "submitted", "job_id": "j"}
 
+    def run_cli(self, build, *argv, submit=None, cmd="run"):
         gi = {"sha": HEAD[:8], "sha_full": HEAD, "dirty": False}
-        with mock.patch.object(ru, "BUILD", build), mock.patch.object(ru.sim_common, "submit_prepared", submit), \
+        with mock.patch.object(ru, "BUILD", build), mock.patch.object(ru.sim_common, "submit_prepared", submit or self.accepted), \
                 mock.patch.object(ru.sim_common, "refuse_unsubmittable"), mock.patch.object(ru.sim_common, "klt_version", return_value="x"), \
                 mock.patch.object(ru.rg, "source_state", return_value=gi), mock.patch.object(ru.cr, "resolve_pdk"), \
                 mock.patch.object(ru.evidence_store, "preflight_or_exit"), contextlib.redirect_stdout(io.StringIO()):
-            return ru.main(["run", *argv, "--run-id", "paced"])
+            return ru.main([cmd, *argv, "--run-id", "paced"])
 
     def test_a_paced_pilot_stage_resumes_and_locks_the_run(self):
         with tempfile.TemporaryDirectory() as td:
@@ -136,6 +154,51 @@ class Run(unittest.TestCase):
             units = json.loads(rp.read_text())["units"]
             self.assertEqual(units[:1], first)
             self.assertEqual(len({u["name"] for u in units}), len(ru.PILOTS) + len(ru.CONTROLS))
+
+    def test_a_failure_before_klt_keeps_the_unit_and_stays_retryable(self):
+        def broken(d, *a, **kw):
+            raise OSError("disk")
+
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=broken)
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            name = meta["units"][0]["name"]
+            self.assertEqual(meta["submits"][0]["results"], [{"unit": name, "error": "OSError('disk')", "klt_invoked": False}])
+            self.run_cli(build, "--stage", "pilot", "--retry", name)
+            self.assertEqual(json.loads((build / "paced" / "run.json").read_text())["submits"][-1]["results"][0]["job_id"], "j")
+
+    def test_record_refuses_an_active_or_unrestored_launch(self):
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            seen = []
+
+            def record_while_launching(d, *a, **kw):
+                with self.assertRaisesRegex(SystemExit, "in progress"):
+                    self.run_cli(build, cmd="record")
+                seen.append(True)
+                return self.accepted(d, *a, **kw)
+
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=record_while_launching)
+            self.assertEqual(seen, [True])
+            with self.assertRaisesRegex(SystemExit, "not collected"):
+                self.run_cli(build, cmd="record")
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            (build / "paced" / meta["units"][0]["dir"] / "job.json").unlink()
+            with self.assertRaisesRegex(SystemExit, "restore it first"):
+                self.run_cli(build, cmd="record")
+            with self.assertRaisesRegex(SystemExit, "restore it first"):
+                ru.gate(meta, MAN, build / "paced", {})
+
+    def test_a_report_for_another_corner_does_not_open_a_gate(self):
+        tag, cid = ru.PILOTS["por_raw"]
+        u = ru.unit_of({"tag": tag, "id": cid, "class": ru.gc.CLASS_A})
+        for ids in (["tt_27c_3.30v", cid], [cid, cid], ["tt_27c_3.30v"]):
+            res = {"info": {"job_id": "j"}, "points": [{"id": i, "outcome": "PASS"} for i in ids]}
+            with mock.patch.object(ru.rs, "analyze_unit", return_value=res), mock.patch.object(ru.rg, "plan_requests", return_value=[{"tag": tag}]):
+                got = ru.grade(u, MAN, Path("unused"), None, {"requests": {tag: {}}}, False)
+            self.assertEqual([p["id"] for p in got["points"]], [cid])
+            self.assertEqual(ru.landed_physical(got), (False, "ERROR (corner_attribution)"))
 
     def test_an_unsubmitted_pilot_keeps_its_group_closed(self):
         got = ru.gate({"units": []}, MAN, Path("unused"), {})
