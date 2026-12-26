@@ -49,6 +49,7 @@ SCRIPT = "sim/glitch-top/run_glitch_unresolved.py"
 PLAN = "sim/glitch-top/unresolved-rerun-plan.md"
 BUILD = rs.REPO_ROOT / "sim" / "build" / "glitch-top-unresolved"
 VARIANT = "reltol2e-4-klu"
+SOLVER = "KLU"  # what the engine log of a job run as `VARIANT` must announce
 ISSUE = 811
 SOURCES = {c: f"20261220-085751-8c67d6ec-{c}-solver-disposition" for c in rg.CLASSES}
 N_POINTS = 53
@@ -141,6 +142,9 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
     if answers and write:
         res = analyze(corners_dir, True)
     res["no_result"] = None
+    if answers:
+        for pt in res["points"]:
+            attribute_solver(pt)
     if not answers:
         # the report does not answer the one requested corner exactly once (another unit's report, a duplicate): grade nothing
         proc, temp, vf = corner
@@ -167,6 +171,18 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
     for pt in res["points"]:
         pt["job_id"] = res["info"].get("job_id")
     return res
+
+
+def attribute_solver(pt: dict) -> None:
+    """A measurement belongs to `VARIANT` only if its engine log announces `SOLVER`: the runner can drop a solver setting, and
+    the deck and its digest would not show it.  Without that, the point is ERROR before the gate, controls or status read it."""
+    said = pt.get("solver_announced")
+    if pt["outcome"] in ("ERROR", "NOT_COVERED") or said == SOLVER:
+        return
+    detail = f"solver_attribution: `{VARIANT}` needs {SOLVER}, the engine log announces {said or 'no solver'}"
+    pt["outcome"] = "ERROR"
+    pt["check"] = {"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [], "error_class": "solver_attribution", "detail": detail}
+    pt.pop("stored_trace", None)
 
 
 def said_of(earlier: list[dict]) -> str:
@@ -344,8 +360,9 @@ def foreign_report(d: Path, job: str) -> str | None:
 
 def missing_inputs(d: Path) -> list[str]:
     """What grading this collected job needs and the run directory lacks: the submitted netlist and request, and the waveform,
-    deck and log of each corner that succeeded or names a waveform (a file that is gone, a path the report does not give, or the
-    waveform of a successful corner that cannot be read, such as a truncated one)."""
+    deck and log of each corner that succeeded or names a waveform (a file that is gone, a path the report does not give, an
+    empty deck or log, a deck cut short of its closing `.end`, or the waveform of a successful corner that cannot be read,
+    such as a truncated one)."""
     rp = d / "report.json"
     if not sim_common.report_usable(rp) or sim_common.report_interrupted(rp):
         return []
@@ -359,6 +376,10 @@ def missing_inputs(d: Path) -> list[str]:
                 gone.append(f"the {k} path of a corner with status {c.get('status')} in {rp}")
             elif not Path(art[k]).is_file():
                 gone.append(art[k])
+            elif k != "waveform" and not Path(art[k]).stat().st_size:
+                gone.append(f"{art[k]} (empty)")
+            elif k == "deck" and not Path(art[k]).read_bytes().rstrip().endswith(b"\n.end"):
+                gone.append(f"{art[k]} (truncated: no closing .end)")
             elif k == "waveform" and c.get("status") not in (None, "error"):
                 try:
                     sim_common.load_wave(Path(art[k]))
@@ -531,6 +552,25 @@ def unlisted_conflicts(meta: dict, run_dir: Path) -> list[str]:
             if u["name"] not in listed and (why := ledger_conflict(meta, run_dir, u))]
 
 
+def history_conflict(run_id: str, meta: dict | None) -> str | None:
+    """Why `meta` (None: there is no run.json) does not continue the submission history a record of run `run_id` published, or
+    None (also for a run no record names).  Unit files can be gone or as old as the ledger, so only the records show this."""
+    published = []
+    for f in (HERE / "records").glob("*-unresolved-rerun.json"):
+        was = json.loads(f.read_text()).get("run_meta") or {}
+        if was.get("run_id") == run_id:
+            published.append((len(was.get("submits") or []), f.stem, was))
+    snap = HERE / "netlist-snapshots"
+    for n, rid, was in sorted(published, key=lambda p: p[:2], reverse=True):
+        if meta is None or any(meta.get(k) != was.get(k) for k in ("started_utc", "head")) or meta["submits"][:n] != was.get("submits"):
+            kept = [r for m, r, _ in sorted(published, key=lambda p: p[:2], reverse=True) if (snap / r / "run.json").is_file()]
+            where = f"restore {snap / kept[0] / 'run.json'}" if kept else f"restore the run.json behind record {rid}"
+            state = "is missing" if meta is None else "does not continue it"
+            return (f"run {run_id}: record {rid} published its submission history and the local run.json {state}; {where} "
+                    "(or use an unused run id to start a new experiment)")
+    return None
+
+
 def cmd_plan(args) -> int:
     for p in points(cr.git("rev-parse", "--verify", "HEAD^{commit}")):
         print(f"{p['role']:<8} {p['group']:<8} {p['tag']:<40} {p['id']:<16} {p['earlier_disposition']}")
@@ -582,7 +622,10 @@ def write_meta(path: Path, meta: dict) -> None:
 def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) -> int:
     man = sim_common.load_manifest(rs.MANIFEST)
     rp = run_dir / "run.json"
-    if not rp.is_file():
+    meta = json.loads(rp.read_text()) if rp.is_file() else None
+    if why := history_conflict(run_id, meta):
+        raise SystemExit(why)
+    if meta is None:
         if args.retry or args.stage == "rest":
             raise SystemExit(f"{rp} does not exist")
         if held := sorted(f.name for f in run_dir.iterdir() if f.name not in (".submit.lock", rp.name + ".tmp")):
@@ -591,8 +634,6 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
         meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "head": gi["sha_full"],
                 "klt_client": sim_common.klt_version(), "script": SCRIPT, "issue": ISSUE, "submit_mode": "submit-only",
                 "capacity_wait_s": args.wait_for_capacity, "save_mode": rs.SAVE_MODE, "units": [], "submits": []}
-    else:
-        meta = json.loads(rp.read_text())
     arch = archives(rg.CLASSES)
     all_points = points(meta["head"])
     if args.retry:
@@ -840,7 +881,7 @@ def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dic
             return "not run", "this pilot was never submitted"
         if g.get("proceed"):
             return "not run", "its pilot landed physical, but the point was never submitted: the builder session's launch window closed first"
-        return "not run", f"the pilot of group `{p['group']}` ({g.get('pilot')}) did not land physical: {g.get('outcome')}"
+        return "not run", f"the pilot of group `{p['group']}` ({g.get('pilot')}) kept it closed: {g.get('outcome')}"
     if res["info"].get("job_id") is None:
         return "not run", f"no fleet job answered for it: {str(res['info'].get('outcome'))[:200]}"
     pts = res.get("points") or []
@@ -879,6 +920,8 @@ def cmd_record(args) -> int:
 def _record_locked(args, man: dict, run_dir: Path) -> int:
     rp = run_dir / "run.json"
     meta = json.loads(rp.read_text())
+    if why := history_conflict(args.run_id, meta):
+        raise SystemExit(why)
     if stale := unlisted_conflicts(meta, run_dir):  # one an older run.json lacks would read as never run
         raise SystemExit("\n  ".join(["restore the current run.json:", *(f"unit {c}" for c in stale)]))
     for u in meta["units"]:  # before anything is graded or written

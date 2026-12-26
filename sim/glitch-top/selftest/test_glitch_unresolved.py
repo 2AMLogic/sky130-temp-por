@@ -30,6 +30,9 @@ P = {"group": "cube"}
 ANSWERED = {"info": {"job_id": "j"}}
 
 
+DECK = "* corner deck\n.end\n"
+
+
 def launched_request(tag, cid, wait):
     req = ru.archives([ru.gc.CLASS_A])[ru.gc.CLASS_A]["requests"][tag]
     return json.dumps(ru.rs.variant_request(ru.narrowed(req, ru.corner_of(MAN, cid)), wait, None))
@@ -81,9 +84,9 @@ class Status(unittest.TestCase):
         row = {"disposition": "UNGRADED", "basis": "b"}
         gated = ru.status_of(P, row, None, True, {"cube": {"proceed": False, "pilot": "p", "outcome": "NONPHYSICAL"}})[1]
         unattempted = ru.status_of(P, row, None, True, {"cube": {"proceed": True, "pilot": "p", "outcome": "PASS"}})[1]
-        self.assertIn("did not land physical: NONPHYSICAL", gated)
+        self.assertIn("kept it closed: NONPHYSICAL", gated)
         self.assertIn("never submitted", unattempted)
-        self.assertNotIn("did not land physical", unattempted)
+        self.assertNotIn("kept it closed", unattempted)
 
 
 class Retry(unittest.TestCase):
@@ -187,6 +190,7 @@ class Restored(unittest.TestCase):
             self.assertIn(art["waveform"], why)
             for f in art.values():
                 Path(f).write_text(json.dumps({"variables": [{"name": "time"}], "points": [[0.0]]}))
+            Path(art["deck"]).write_text(DECK)
             self.assertIsNone(ru.unsettled(meta, Path(td), u))
 
     def test_an_unreadable_waveform_of_a_successful_corner_is_incomplete_collection(self):
@@ -194,6 +198,7 @@ class Restored(unittest.TestCase):
             d = Path(td)
             for name in ("netlist.spice", "request.json", "deck", "log"):
                 (d / name).write_text("{}")
+            (d / "deck").write_text(DECK)
             art = {k: str(d / k) for k in ("waveform", "deck", "log")}
             whole = json.dumps({"variables": [{"name": "time"}], "points": [[0.0], [1.0]]})
             for text, status, n in ((whole, "pass", 0), (whole[:20], "pass", 1), ("", "fail", 1), (whole[:20], "error", 0)):
@@ -233,11 +238,28 @@ class Restored(unittest.TestCase):
             meta = {"submits": [{"units": ["u"], "results": [r]} for r in results]}
             self.assertEqual(ru.earlier_failures(meta, "u", "j", Path("/nowhere")), lines)
 
+    def test_an_empty_or_cut_off_corner_deck_or_log_is_incomplete_collection(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            for name in ("netlist.spice", "request.json"):
+                (d / name).write_text("{}")
+            art = {k: str(d / k) for k in ("waveform", "deck", "log")}
+            (d / "waveform").write_text('{"variables": [{"name": "time"}], "points": [[0.0]]}')
+            (d / "report.json").write_text(json.dumps({"corners": [{"status": "pass", "artifacts": art}]}))
+            for deck, log, why in ((DECK, "log", []), ("", "log", ["(empty)"]), (DECK[:-3], "log", ["(truncated"]),
+                                   (DECK, "", ["(empty)"])):
+                (d / "deck").write_text(deck)
+                (d / "log").write_text(log)
+                gone = ru.missing_inputs(d)
+                self.assertEqual(len(gone), len(why), (deck, log, gone))
+                self.assertTrue(all(w in g for w, g in zip(why, gone)), gone)
+
     def test_a_successful_corner_must_name_its_waveform(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             for name in ("netlist.spice", "request.json", "deck", "log"):
                 (d / name).write_text("{}")
+            (d / "deck").write_text(DECK)
             art = {k: str(d / k) for k in ("deck", "log")}
             for status, n in (("pass", 1), ("error", 0)):
                 (d / "report.json").write_text(json.dumps({"corners": [{"status": status, "artifacts": art}]}))
@@ -391,6 +413,7 @@ class Run(unittest.TestCase):
         d.mkdir(parents=True)
         for name in ("netlist.spice", "request.json", "deck", "log"):
             (d / name).write_text("{}")
+        (d / "deck").write_text(DECK)
         (d / "job.json").write_text(json.dumps({"job_id": "j"}))
         report = {"corners": [{"status": "pass", "artifacts": {k: str(d / k) for k in ("waveform", "deck", "log")}}],
                   "environment": {"remote": {"job_id": "j"}}}
@@ -1051,6 +1074,46 @@ class Run(unittest.TestCase):
                         self.run_cli(build, "--supersedes", record, "--class", "por_raw_inject", cmd="record")
                 with self.assertRaisesRegex(SystemExit, "not an unresolved-rerun"):
                     ru.predecessor(source, HEAD, None, None)
+
+    def test_only_a_log_that_announces_klu_attributes_a_measurement(self):
+        tag, cid = ru.PILOTS["por_raw"]
+        u = ru.unit_of({"tag": tag, "id": cid, "class": ru.gc.CLASS_A})
+        at = dict(zip(("process", "temperature_c", "supply_v"), ru.corner_of(MAN, cid)))
+        for said, outcome, opens in (("KLU", "PASS", True), ("SPARSE 1.3", "PASS", False), (None, "FAIL", False),
+                                     (None, "NONPHYSICAL", False)):
+            res = {"info": {"job_id": "j", "elapsed_seconds": 9},
+                   "points": [{"id": cid, "outcome": outcome, "solver_announced": said, "check": {"verdict": outcome}, **at}]}
+            with mock.patch.object(ru.rs, "analyze_unit", return_value=res), mock.patch.object(ru.rg, "plan_requests", return_value=[{"tag": tag}]):
+                got = ru.grade(u, MAN, Path("unused"), None, {"requests": {tag: {}}}, False)
+            self.assertEqual(ru.landed_physical(got)[0], opens, said)
+            if said != "KLU":
+                self.assertEqual(got["points"][0]["check"]["error_class"], "solver_attribution")
+                self.assertIsNone(ru.rs.run_entry(got["points"][0], "j")["values"].get("n_assert"))
+
+    def test_a_published_run_is_not_resumed_or_superseded_over_a_history_that_does_not_continue_it(self):
+        never = mock.Mock(side_effect=AssertionError("submitted"))
+        past = [{"id": "a", "units": [], "results": []}, {"id": "b", "units": [], "results": []}]
+        was = {"run_id": "paced", "started_utc": "t", "head": HEAD, "submits": past}
+        with tempfile.TemporaryDirectory() as td:
+            build, out = Path(td) / "build", Path(td) / "out"
+            (out / "records").mkdir(parents=True)
+            (out / "records" / "r-unresolved-rerun.json").write_text(json.dumps({"run_meta": was}))
+            snap = out / "netlist-snapshots" / "r-unresolved-rerun" / "run.json"
+            snap.parent.mkdir(parents=True)
+            meta = {"run_id": "paced", "started_utc": "t", "head": HEAD, "units": [], "submits": past, "source": {"sha_full": HEAD}}
+            snap.write_text(json.dumps(meta))
+            with mock.patch.object(ru, "HERE", out):
+                with self.assertRaisesRegex(SystemExit, "is missing; restore .*r-unresolved-rerun/run.json"):
+                    self.run_cli(build, "--stage", "pilot", submit=never)
+                rp = build / "paced" / "run.json"
+                for stale in ({**meta, "submits": past[:1]}, {**meta, "started_utc": "later"}):
+                    rp.write_text(json.dumps(stale))
+                    for argv, cmd in ((("--stage", "pilot"), "run"), ((), "record")):
+                        with self.assertRaisesRegex(SystemExit, "does not continue it"):
+                            self.run_cli(build, *argv, submit=never, cmd=cmd)
+                    self.assertEqual(json.loads(rp.read_text()), stale)
+                self.assertIsNone(ru.history_conflict("paced", {**meta, "submits": [*past, {"id": "c", "units": []}]}))
+                self.assertIsNone(ru.history_conflict("unused", None))
 
     def test_a_report_for_another_corner_does_not_open_a_gate(self):
         tag, cid = ru.PILOTS["por_raw"]
