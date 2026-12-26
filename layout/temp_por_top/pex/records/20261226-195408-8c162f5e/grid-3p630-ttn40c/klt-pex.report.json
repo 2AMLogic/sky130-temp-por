@@ -3636,8 +3636,8 @@
               "elapsed_seconds": 43,
               "client_submitted_at": null,
               "client_launched_at": null,
-              "client_status_terminal_at": "2026-12-26T21:09:23.374470Z",
-              "client_collected_at": "2026-12-26T21:09:24.388407Z",
+              "client_status_terminal_at": "2026-12-26T21:51:09.663119Z",
+              "client_collected_at": "2026-12-26T21:51:10.506411Z",
               "runner_netlist_closure": [
                 {
                   "sha256": "b88720f1b9776485bbfc403b11d0a5ac5b775a3ee4d71273f198f2e865806279"
@@ -3745,8 +3745,8 @@
               "elapsed_seconds": 634,
               "client_submitted_at": null,
               "client_launched_at": null,
-              "client_status_terminal_at": "2026-12-26T21:09:28.146036Z",
-              "client_collected_at": "2026-12-26T21:09:29.091907Z",
+              "client_status_terminal_at": "2026-12-26T21:51:13.571912Z",
+              "client_collected_at": "2026-12-26T21:51:14.393687Z",
               "runner_netlist_closure": [
                 {
                   "sha256": "c7b94ae05d53d3d177d007cfee6e71ea83da428bea1246ffe45d92af4aa131e8"
@@ -3882,8 +3882,8 @@
           "elapsed_seconds": 43,
           "client_submitted_at": null,
           "client_launched_at": null,
-          "client_status_terminal_at": "2026-12-26T21:09:23.374470Z",
-          "client_collected_at": "2026-12-26T21:09:24.388407Z",
+          "client_status_terminal_at": "2026-12-26T21:51:09.663119Z",
+          "client_collected_at": "2026-12-26T21:51:10.506411Z",
           "runner_netlist_closure": [
             {
               "sha256": "b88720f1b9776485bbfc403b11d0a5ac5b775a3ee4d71273f198f2e865806279"
@@ -3981,8 +3981,8 @@
           "elapsed_seconds": 43,
           "client_submitted_at": null,
           "client_launched_at": null,
-          "client_status_terminal_at": "2026-12-26T21:09:23.374470Z",
-          "client_collected_at": "2026-12-26T21:09:24.388407Z",
+          "client_status_terminal_at": "2026-12-26T21:51:09.663119Z",
+          "client_collected_at": "2026-12-26T21:51:10.506411Z",
           "runner_netlist_closure": [
             {
               "sha256": "b88720f1b9776485bbfc403b11d0a5ac5b775a3ee4d71273f198f2e865806279"

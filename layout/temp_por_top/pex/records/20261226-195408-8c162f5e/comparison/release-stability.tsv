@@ -1,4 +1,14 @@
 report	testbench	corner_id	leg	class	complete	end_state	t_release_s	t_first_fall_s	t_last_fall_s	t_last_rise_s	v_resetn_end_v	t_first_reassert_s	n_reassert_min	rereleased	v_ih_v	v_il_v	diagnostics
+grid-2p970-ffn40c/klt-pex.report.json	request-ramp-2p970-ffn40c	ff/2.970V/-40C	schematic	sustained_release	true	high	0.00232299			0.00232299	2.67564		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970-ffn40c/klt-pex.report.json	request-ramp-2p970-ffn40c	ff/2.970V/-40C	extracted	no_release	true	low					-0.00926992		0	false	2.376	0.594	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-2p970-ssn40c/klt-pex.report.json	request-ramp-2p970-ssn40c	ss/2.970V/-40C	schematic	sustained_release	true	high	0.00265182			0.00265182	2.66745		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970-ssn40c/klt-pex.report.json	request-ramp-2p970-ssn40c	ss/2.970V/-40C	extracted	reasserted	true	low	0.00275029	0.0266022	0.0266022	0.00275029	-0.0154554	0.0266022	1	false	2.376	0.594	
+grid-3p300-ff27c/klt-pex.report.json	request-ramp-3p300-ff27c	ff/3.300V/27C	schematic	sustained_release	true	high	0.00256383			0.00256383	3.01669		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300-ff27c/klt-pex.report.json	request-ramp-3p300-ff27c	ff/3.300V/27C	extracted	sustained_release	true	high	0.0026498			0.0026498	2.96235		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300-sfn40c/klt-pex.report.json	request-ramp-3p300-sfn40c	sf/3.300V/-40C	schematic	sustained_release	true	high	0.00200456			0.00200456	2.93792		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300-sfn40c/klt-pex.report.json	request-ramp-3p300-sfn40c	sf/3.300V/-40C	extracted	no_release	true	low					-0.0127438		0	false	2.64	0.66	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-3p630-ffn40c/klt-pex.report.json	request-ramp-3p630-ffn40c	ff/3.630V/-40C	schematic	sustained_release	true	high	0.00280269			0.00280269	3.2663		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630-ffn40c/klt-pex.report.json	request-ramp-3p630-ffn40c	ff/3.630V/-40C	extracted	reasserted	true	low	0.0028928	0.018389	0.018389	0.0028928	-0.00204228	0.018389	1	false	2.904	0.726	
 grid-3p630-sf27c/klt-pex.report.json	request-ramp-3p630-sf27c	sf/3.630V/27C	schematic	sustained_release	true	high	0.00225547			0.00225547	3.28996		0	false	2.904	0.726	measurement_absent;measurement_absent
 grid-3p630-sf27c/klt-pex.report.json	request-ramp-3p630-sf27c	sf/3.630V/27C	extracted	sustained_release	true	high	0.0023232			0.0023232	3.22609		0	false	2.904	0.726	measurement_absent;measurement_absent
 grid-3p630-ttn40c/klt-pex.report.json	request-ramp-3p630-ttn40c	tt/3.630V/-40C	schematic	sustained_release	true	high	0.00300508			0.00300508	3.26389		0	false	2.904	0.726	measurement_absent;measurement_absent

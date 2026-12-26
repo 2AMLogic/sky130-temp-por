@@ -3636,8 +3636,8 @@
               "elapsed_seconds": 1058,
               "client_submitted_at": null,
               "client_launched_at": null,
-              "client_status_terminal_at": "2026-12-26T21:09:11.384663Z",
-              "client_collected_at": "2026-12-26T21:09:12.446538Z",
+              "client_status_terminal_at": "2026-12-26T21:51:00.358666Z",
+              "client_collected_at": "2026-12-26T21:51:01.141025Z",
               "runner_netlist_closure": [
                 {
                   "sha256": "b88720f1b9776485bbfc403b11d0a5ac5b775a3ee4d71273f198f2e865806279"
@@ -3745,8 +3745,8 @@
               "elapsed_seconds": 842,
               "client_submitted_at": null,
               "client_launched_at": null,
-              "client_status_terminal_at": "2026-12-26T21:09:15.972515Z",
-              "client_collected_at": "2026-12-26T21:09:16.878973Z",
+              "client_status_terminal_at": "2026-12-26T21:51:04.097332Z",
+              "client_collected_at": "2026-12-26T21:51:04.923910Z",
               "runner_netlist_closure": [
                 {
                   "sha256": "78e438abb410dfa0592d4eb78d5fed92a483e1438ed062e3eb46a192a9324167"

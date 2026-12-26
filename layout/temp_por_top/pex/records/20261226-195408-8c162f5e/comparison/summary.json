@@ -86,13 +86,39 @@
   },
   "change_counts": {
     "extracted": {
-      "recovered": 3
+      "recovered": 4,
+      "still_failing": 2,
+      "unchanged": 2
     },
     "schematic": {
-      "unchanged": 5
+      "unchanged": 10
     }
   },
   "class_changes": [
+    {
+      "change_vs_uic": "still_failing:no_release->reasserted",
+      "corner": "ss/2.970V/-40C",
+      "leg": "extracted",
+      "rail": "2p970",
+      "reltol_class": "reasserted",
+      "reltol_group": "reasserted",
+      "reltol_t_release_s": 0.00275029,
+      "reltol_v_ctat_at_30ms_v": -0.0219964,
+      "reltol_v_ptat_at_30ms_v": -0.00857661,
+      "uic_class": "no_release"
+    },
+    {
+      "change_vs_uic": "recovered",
+      "corner": "ff/3.300V/27C",
+      "leg": "extracted",
+      "rail": "3p300",
+      "reltol_class": "sustained_release",
+      "reltol_group": "sustained_release",
+      "reltol_t_release_s": 0.0026498,
+      "reltol_v_ctat_at_30ms_v": 0.589029,
+      "reltol_v_ptat_at_30ms_v": 1.365,
+      "uic_class": "reasserted"
+    },
     {
       "change_vs_uic": "recovered",
       "corner": "tt/3.630V/-40C",
@@ -118,6 +144,18 @@
       "uic_class": "reasserted"
     },
     {
+      "change_vs_uic": "still_failing:no_release->reasserted",
+      "corner": "ff/3.630V/-40C",
+      "leg": "extracted",
+      "rail": "3p630",
+      "reltol_class": "reasserted",
+      "reltol_group": "reasserted",
+      "reltol_t_release_s": 0.0028928,
+      "reltol_v_ctat_at_30ms_v": -0.00230021,
+      "reltol_v_ptat_at_30ms_v": -3.33113,
+      "uic_class": "no_release"
+    },
+    {
       "change_vs_uic": "recovered",
       "corner": "sf/3.630V/27C",
       "leg": "extracted",
@@ -132,30 +170,209 @@
   ],
   "class_counts_control_at_run_legs": {
     "extracted": {
-      "no_release": 1,
-      "reasserted": 2
+      "no_release": 5,
+      "reasserted": 3
     },
     "schematic": {
-      "sustained_release": 5
+      "sustained_release": 10
     }
   },
   "class_counts_run": {
     "extracted": {
-      "sustained_release": 3
+      "no_release": 2,
+      "reasserted": 2,
+      "sustained_release": 4
     },
     "schematic": {
-      "sustained_release": 5
+      "sustained_release": 10
     }
   },
-  "completed_without_release": [],
+  "completed_without_release": [
+    {
+      "change_vs_uic": "unchanged",
+      "corner": "ff/2.970V/-40C",
+      "diagnostic": "measurement: no t_release_v_ih value on a completed 30 ms transient (V_IH never crossed)",
+      "leg": "extracted",
+      "rail": "2p970",
+      "reltol_class": "no_release",
+      "reltol_group": "no_release",
+      "reltol_t_release_s": null,
+      "reltol_v_ctat_at_30ms_v": 0.0218603,
+      "reltol_v_ptat_at_30ms_v": 11.04,
+      "uic_class": "no_release"
+    },
+    {
+      "change_vs_uic": "unchanged",
+      "corner": "sf/3.300V/-40C",
+      "diagnostic": "measurement: no t_release_v_ih value on a completed 30 ms transient (V_IH never crossed)",
+      "leg": "extracted",
+      "rail": "3p300",
+      "reltol_class": "no_release",
+      "reltol_group": "no_release",
+      "reltol_t_release_s": null,
+      "reltol_v_ctat_at_30ms_v": -0.0155367,
+      "reltol_v_ptat_at_30ms_v": -0.00603982,
+      "uic_class": "no_release"
+    }
+  ],
   "control": "20261223-203840-fcec3c14",
   "corners": 45,
   "extracted_release_vs_schematic_pct": {
-    "corners": 3,
+    "corners": 4,
     "max": 3.6288176721613294,
     "min": 3.0029217857032116
   },
   "fleet": {
+    "grid-2p970-ffn40c/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 26,
+          "exit_code": "4",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-932a71fcac09",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "failed"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 31,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-9024f6ffdd05",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    },
+    "grid-2p970-ssn40c/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 670,
+          "exit_code": "0",
+          "instance_type": "c6i.4xlarge",
+          "job_id": "klt-sim-234a7d2f3d32",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 110,
+          "exit_code": "0",
+          "instance_type": "c6i.4xlarge",
+          "job_id": "klt-sim-c8309542d658",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    },
+    "grid-3p300-ff27c/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 816,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-0ba19191e76b",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 73,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-a2d4666aa1c2",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    },
+    "grid-3p300-sfn40c/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 480,
+          "exit_code": "4",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-f5280338a6dd",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "failed"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 65,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-04706a135244",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    },
+    "grid-3p630-ffn40c/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 367,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-c7d937a0fff5",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 16,
+          "exit_code": "0",
+          "instance_type": "c6i.4xlarge",
+          "job_id": "klt-sim-e1aee66e23d0",
+          "ngspice": "ngspice-47",
+          "pdk_stamp": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    },
     "grid-3p630-sf27c/klt-pex.report.json": {
       "extracted": [
         {
@@ -284,6 +501,16 @@
         842
       ],
       [
+        "ff/3.300V/27C",
+        "extracted",
+        816
+      ],
+      [
+        "ss/2.970V/-40C",
+        "extracted",
+        670
+      ],
+      [
         "tt/3.630V/125C",
         "extracted",
         647
@@ -299,9 +526,19 @@
         536
       ],
       [
+        "sf/3.300V/-40C",
+        "extracted",
+        480
+      ],
+      [
         "tt/2.970V/27C",
         "schematic",
         471
+      ],
+      [
+        "ff/3.630V/-40C",
+        "extracted",
+        367
       ],
       [
         "tt/2.970V/-40C",
@@ -309,12 +546,42 @@
         211
       ],
       [
+        "ss/2.970V/-40C",
+        "schematic",
+        110
+      ],
+      [
+        "ff/3.300V/27C",
+        "schematic",
+        73
+      ],
+      [
+        "sf/3.300V/-40C",
+        "schematic",
+        65
+      ],
+      [
         "tt/3.630V/-40C",
         "schematic",
         43
+      ],
+      [
+        "ff/2.970V/-40C",
+        "schematic",
+        31
+      ],
+      [
+        "ff/2.970V/-40C",
+        "extracted",
+        26
+      ],
+      [
+        "ff/3.630V/-40C",
+        "schematic",
+        16
       ]
     ],
-    "legs_timed": 8,
+    "legs_timed": 18,
     "over_600s": [
       [
         "sf/3.630V/27C",
@@ -325,6 +592,16 @@
         "sf/3.630V/27C",
         "extracted",
         842
+      ],
+      [
+        "ff/3.300V/27C",
+        "extracted",
+        816
+      ],
+      [
+        "ss/2.970V/-40C",
+        "extracted",
+        670
       ],
       [
         "tt/3.630V/125C",
@@ -344,18 +621,15 @@
     },
     "unit_timeout_s": 3000
   },
-  "legs_not_run": 82,
-  "legs_run": 8,
+  "legs_not_run": 72,
+  "legs_run": 18,
   "not_completed": [],
   "not_run_by_leg": {
     "extracted": [
-      "ff/2.970V/-40C",
       "ff/2.970V/125C",
       "ff/2.970V/27C",
       "ff/3.300V/-40C",
       "ff/3.300V/125C",
-      "ff/3.300V/27C",
-      "ff/3.630V/-40C",
       "ff/3.630V/125C",
       "ff/3.630V/27C",
       "fs/2.970V/-40C",
@@ -370,12 +644,10 @@
       "sf/2.970V/-40C",
       "sf/2.970V/125C",
       "sf/2.970V/27C",
-      "sf/3.300V/-40C",
       "sf/3.300V/125C",
       "sf/3.300V/27C",
       "sf/3.630V/-40C",
       "sf/3.630V/125C",
-      "ss/2.970V/-40C",
       "ss/2.970V/125C",
       "ss/2.970V/27C",
       "ss/3.300V/-40C",
@@ -393,13 +665,10 @@
       "tt/3.630V/27C"
     ],
     "schematic": [
-      "ff/2.970V/-40C",
       "ff/2.970V/125C",
       "ff/2.970V/27C",
       "ff/3.300V/-40C",
       "ff/3.300V/125C",
-      "ff/3.300V/27C",
-      "ff/3.630V/-40C",
       "ff/3.630V/125C",
       "ff/3.630V/27C",
       "fs/2.970V/-40C",
@@ -414,12 +683,10 @@
       "sf/2.970V/-40C",
       "sf/2.970V/125C",
       "sf/2.970V/27C",
-      "sf/3.300V/-40C",
       "sf/3.300V/125C",
       "sf/3.300V/27C",
       "sf/3.630V/-40C",
       "sf/3.630V/125C",
-      "ss/2.970V/-40C",
       "ss/2.970V/125C",
       "ss/2.970V/27C",
       "ss/3.300V/-40C",
@@ -442,14 +709,21 @@
   "ptat_at_30ms": {
     "reltol": {
       "extracted_range": [
-        1.13493,
-        2.0167
+        -3.33113,
+        11.04
       ],
       "extracted_state": {
-        "above_rail": [],
-        "below_ground": [],
+        "above_rail": [
+          "ff/2.970V/-40C"
+        ],
+        "below_ground": [
+          "ff/3.630V/-40C",
+          "sf/3.300V/-40C",
+          "ss/2.970V/-40C"
+        ],
         "no_value": [],
         "within_rails": [
+          "ff/3.300V/27C",
           "sf/3.630V/27C",
           "tt/3.630V/-40C",
           "tt/3.630V/125C"
@@ -457,7 +731,7 @@
       },
       "schematic_range": [
         -2.09758,
-        3.65749e-05
+        1.41381
       ],
       "schematic_state": {
         "above_rail": [],
@@ -467,6 +741,11 @@
         ],
         "no_value": [],
         "within_rails": [
+          "ff/2.970V/-40C",
+          "ff/3.300V/27C",
+          "ff/3.630V/-40C",
+          "sf/3.300V/-40C",
+          "ss/2.970V/-40C",
           "tt/2.970V/-40C",
           "tt/2.970V/27C",
           "tt/3.630V/125C"
@@ -595,17 +874,49 @@
   "record": "20261226-195408-8c162f5e",
   "reltol_groups": {
     "extracted": {
-      "sustained_release": 3
+      "no_release": 2,
+      "reasserted": 2,
+      "sustained_release": 4
     },
     "schematic": {
-      "sustained_release": 5
+      "sustained_release": 10
     }
   },
   "reports": {
+    "grid-2p970-ffn40c/klt-pex.report.json": {
+      "errored": 3,
+      "failed": 0,
+      "passed": 6,
+      "status": "error"
+    },
     "grid-2p970-schematic.klt-sim.report.json": {
       "errored": 13,
       "failed": 0,
       "passed": 2,
+      "status": "error"
+    },
+    "grid-2p970-ssn40c/klt-pex.report.json": {
+      "errored": 2,
+      "failed": 0,
+      "passed": 7,
+      "status": "error"
+    },
+    "grid-3p300-ff27c/klt-pex.report.json": {
+      "errored": 0,
+      "failed": 0,
+      "passed": 9,
+      "status": "pass"
+    },
+    "grid-3p300-sfn40c/klt-pex.report.json": {
+      "errored": 3,
+      "failed": 0,
+      "passed": 6,
+      "status": "error"
+    },
+    "grid-3p630-ffn40c/klt-pex.report.json": {
+      "errored": 2,
+      "failed": 0,
+      "passed": 7,
       "status": "error"
     },
     "grid-3p630-sf27c/klt-pex.report.json": {
@@ -629,24 +940,30 @@
   },
   "required_cards": {
     "reltol_run_legs": {
-      "pass": 16
+      "error": 4,
+      "pass": 32
     },
     "uic_all_legs": {
       "error": 22,
       "pass": 158
     },
     "uic_at_run_legs": {
-      "error": 2,
-      "pass": 14
+      "error": 10,
+      "pass": 26
     },
     "unit": "one required measurement card (t_release_v_ih, vdd_at_release) of one corner on one leg, by its recorded status"
   },
   "sources": {
-    "classifier_command": "python3 -I ../../release_stability.py grid-3p630-sf27c/klt-pex.report.json grid-3p630-tt125c/klt-pex.report.json grid-3p630-ttn40c/klt-pex.report.json schematic=grid-2p970-schematic.klt-sim.report.json",
+    "classifier_command": "python3 -I ../../release_stability.py grid-2p970-ffn40c/klt-pex.report.json grid-2p970-ssn40c/klt-pex.report.json grid-3p300-ff27c/klt-pex.report.json grid-3p300-sfn40c/klt-pex.report.json grid-3p630-ffn40c/klt-pex.report.json grid-3p630-sf27c/klt-pex.report.json grid-3p630-tt125c/klt-pex.report.json grid-3p630-ttn40c/klt-pex.report.json schematic=grid-2p970-schematic.klt-sim.report.json",
     "leg_reports": [
       "grid-2p970-schematic.klt-sim.report.json"
     ],
     "one_corner_reports": [
+      "ramp-2p970-ffn40c",
+      "ramp-2p970-ssn40c",
+      "ramp-3p300-ff27c",
+      "ramp-3p300-sfn40c",
+      "ramp-3p630-ffn40c",
       "ramp-3p630-sf27c",
       "ramp-3p630-tt125c",
       "ramp-3p630-ttn40c"
@@ -658,6 +975,7 @@
       "max": 0.7806048624249767
     },
     "over_1pct": [
+      "ff/3.300V/27C",
       "tt/3.630V/125C"
     ],
     "schematic": {
@@ -667,6 +985,11 @@
   },
   "timed_out_legs": [],
   "unfinished_pex": {
+    "grid-2p970-ffn40c/klt-pex.report.json": [],
+    "grid-2p970-ssn40c/klt-pex.report.json": [],
+    "grid-3p300-ff27c/klt-pex.report.json": [],
+    "grid-3p300-sfn40c/klt-pex.report.json": [],
+    "grid-3p630-ffn40c/klt-pex.report.json": [],
     "grid-3p630-sf27c/klt-pex.report.json": [],
     "grid-3p630-tt125c/klt-pex.report.json": [],
     "grid-3p630-ttn40c/klt-pex.report.json": []
