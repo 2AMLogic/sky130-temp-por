@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Collect every unit of the reltol=1e-4 run that has a result (read-only on the fleet; nothing is re-launched):
+#   - one-corner requests: an unsharded leg's job through `klt sim --attach <job id>` (waits for the job);
+#   - rails: each leg's shard map through `klt sim --attach <map> --collect-partial` (reads each shard once;
+#     units that never ran or are still running read lost_shard).
+# usage: collect-legs.sh <scratch> <dest-dir> [wait|now]
+#   wait: one-corner legs attach with the request's poll timeout; now: rail legs are read once (collect-partial)
+#         and a one-corner leg whose job is not terminal is skipped (its status is written instead).
+set -u
+export OMP_THREAD_LIMIT=1 OMP_NUM_THREADS=1 AWS_METADATA_SERVICE_TIMEOUT=10 AWS_METADATA_SERVICE_NUM_ATTEMPTS=8
+S=/tmp/issue-454-reltol-grid-1226
+dest="$2"
+mode="${3:-now}"
+mkdir -p "$dest"
+KLT="uvx --from git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7 klt"
+log="$dest/collect.log"
+say() { echo "$(date -u +%FT%TZ) $*" >> "$log"; }
+
+say "collect start mode=$mode"
+for name in ramp-2p970 ramp-3p300 ramp-3p630; do
+  for leg in schematic extracted; do
+    m="$S/$name/00-request-$name/$leg/batch-shards.json"
+    r="$S/$name/00-request-$name.$leg-request.json"
+    [ -f "$m" ] && [ -f "$r" ] || { say "$name $leg: no shard map"; continue; }
+    out="$dest/$name-$leg.klt-sim.report.json"
+    timeout 600 $KLT sim "$r" --backend batch --hosts 15 --max-units-per-job 1 --attach "$m" --collect-partial --format json --report-out "$out" -o "$dest/.artifacts-$name-$leg" > "$out.stdout" 2> "$out.stderr"
+    rc=$?
+    say "$name $leg: klt sim --attach --collect-partial rc=$rc -> $(basename "$out")"
+    cp -p "$r" "$dest/$name.$leg-request.json"
+    cp -p "$S/$name/00-request-$name.$leg-dut-testbench.spice" "$dest/$name.$leg-dut-testbench.spice" 2>/dev/null
+    cp -p "$m" "$dest/$name.$leg.batch-shards.json"
+  done
+done
+for name in ramp-2p970-sfn40c ramp-3p300-fsn40c ramp-3p630-sfn40c ramp-3p630-sf125c; do
+  if [ -f "$S/$name/pex-submit.json" ] && python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get('complete') is True else 1)" "$S/$name/pex-submit.json"; then
+    say "$name: manifest complete; klt pex --attach"
+    timeout 3300 $KLT pex --attach "$S/$name/pex-submit.json" --format json > "$dest/$name.attach.json" 2> "$dest/$name.attach.stderr"
+    say "$name: klt pex --attach rc=$?"
+    cp -p "$S/$name/pex-submit.json" "$dest/$name.pex-submit.json"
+    continue
+  fi
+  say "$name: manifest incomplete (pex-submit.json $( [ -f "$S/$name/pex-submit.json" ] && echo present || echo absent )); legs collected one by one"
+  for leg in schematic extracted; do
+    rec="$S/$name/00-request-$name/$leg/batch-receipt.json"
+    r="$S/$name/00-request-$name.$leg-request.json"
+    [ -f "$rec" ] && [ -f "$r" ] || { say "$name $leg: no launch receipt"; continue; }
+    job=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['job_id'])" "$rec")
+    status=$(timeout 120 $KLT sim --job-status "$job" --format json 2>/dev/null > "$dest/$name-$leg.job-status.json" && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('state'))" "$dest/$name-$leg.job-status.json")
+    say "$name $leg: job $job state=$status"
+    if [ "$mode" = now ] && [ "$status" != done ] && [ "$status" != failed ]; then say "$name $leg: not terminal, skipped"; continue; fi
+    out="$dest/$name-$leg.klt-sim.report.json"
+    timeout 3300 $KLT sim "$r" --backend batch --max-units-per-job 1 --attach "$job" --format json --report-out "$out" -o "$dest/.artifacts-$name-$leg" > "$out.stdout" 2> "$out.stderr"
+    say "$name $leg: klt sim --attach rc=$? -> $(basename "$out")"
+    cp -p "$r" "$dest/$name.$leg-request.json"
+    cp -p "$S/$name/00-request-$name.$leg-dut-testbench.spice" "$dest/$name.$leg-dut-testbench.spice" 2>/dev/null
+    cp -p "$rec" "$dest/$name.$leg.batch-receipt.json"
+  done
+done
+say "collect end"

@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""Compare the ``reltol=1e-4`` units that ran on the fleet (issue #454) with their control rows.
+
+The companion of ``compare_reltol.py`` for a grid the fleet did not admit whole.  That
+harness needs all three per-rail reports; this one reads what exists under this record
+and lists every other leg as not run, so a partial run can be recorded without
+pretending to be the grid:
+
+* ``grid-<name>/klt-pex.report.json`` with ``pextb-grid/request-<name>.json`` for a
+  name in ``compare_reltol.SUPPLEMENTARY``: a one-corner ``klt pex`` report, both legs
+  of one of the four corners that fail under every start tried so far.
+* ``grid-<rail>-<side>.klt-sim.report.json`` with ``grid-<rail>/<side>-request.json``,
+  ``grid-<rail>/<side>-dut-testbench.spice`` and ``grid-<rail>/<side>.batch-shards.json``:
+  one leg of a rail, collected with ``klt sim --attach <shard map> --collect-partial``;
+  its units that never ran read ``lost_shard`` and are not results.
+
+Every leg with a value is classified with ``release_stability.py`` (unchanged) and set
+beside the discharged-node control's class, release time, RESETn end value and PTAT and
+CTAT at 30 ms (record ``20261223-203840-fcec3c14``, the ``uic`` start at the default
+``reltol``).  Three files are written beside this script:
+
+* ``release-stability.tsv`` -- the classifier over every report read.
+* ``partial-comparison.tsv`` -- one row per (corner, leg) of the control: the control
+  class, the ``reltol=1e-4`` class or ``not_run``, the change, both release times,
+  RESETn at 30 ms, PTAT and CTAT at 30 ms, the fleet job and its wall time, the first
+  failing diagnostic and the source report.
+* ``summary.json`` -- the counts the README quotes.
+
+Fail closed, as ``compare_reltol.py`` does: the testbench must be the control's with
+``reltol=1e-4`` on its ``.options`` line; the rail requests must be the control's; a
+one-corner request must be its rail's narrowed to that corner; the control table must
+reproduce; a report with a backend failure, a request or testbench hash that differs
+from its committed file, a leg that carries an operating-point diagnostic, an extraction
+that is not the control's netlist or a layout hash that is not the committed stream is
+refused.  A leg that ran and did not complete 30 ms is an outcome, classified
+``incomplete`` and listed with its first diagnostic; a unit that never ran is ``not_run``.
+
+Usage:
+  compare_partial.py             derive the three files beside this script
+  compare_partial.py --check     re-derive and byte-compare with the committed files
+  compare_partial.py --selftest  synthetic inputs; nothing is read or written
+  compare_partial.py --exercise-on-control
+                                 run the derive path with the control's own one-corner
+                                 report (``fs/3.630V/125C``) standing in for one of
+                                 this record's; not evidence
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RECORD = HERE.parent
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cr = _load("compare_reltol", HERE / "compare_reltol.py")
+CheckError = cr.CheckError
+
+
+def check(condition: object, message: str) -> None:
+    cr.check(condition, message)
+
+SIDES, RAILS, SUPPLEMENTARY, ALWAYS_FAILING = cr.SIDES, cr.RAILS, cr.SUPPLEMENTARY, cr.ALWAYS_FAILING
+MEASUREMENTS, REQUIRED, WINDOW_END, RELEASE = cr.MEASUREMENTS, cr.REQUIRED, cr.WINDOW_END, cr.RELEASE
+classifier = cr.load_classifier()
+PEX, REPO, CONTROL_RECORD = cr.PEX, cr.REPO, cr.CONTROL_RECORD
+FAILURES = (CheckError, KeyError, IndexError, ValueError, TypeError, OSError, ZeroDivisionError, AttributeError)
+
+OUTPUTS = ("partial-comparison.tsv", "release-stability.tsv", "summary.json")
+NOT_RUN = "not_run"
+COLUMNS = (
+    "rail",
+    "corner",
+    "leg",
+    "uic_class",
+    "reltol_class",
+    "reltol_group",
+    "change_vs_uic",
+    "uic_t_release_s",
+    "reltol_t_release_s",
+    "uic_v_resetn_end_v",
+    "reltol_v_resetn_end_v",
+    "uic_v_ptat_at_30ms_v",
+    "reltol_v_ptat_at_30ms_v",
+    "uic_v_ctat_at_30ms_v",
+    "reltol_v_ctat_at_30ms_v",
+    "reltol_t_first_fall_s",
+    "reltol_t_last_fall_s",
+    "reltol_t_last_rise_s",
+    "reltol_job_id",
+    "reltol_job_state",
+    "reltol_job_exit_code",
+    "reltol_job_elapsed_s",
+    "reltol_first_failing_diagnostic",
+    "reltol_source",
+    "uic_codes",
+    "reltol_codes",
+)
+BRIEF = ("rail", "corner", "leg", "uic_class", "reltol_class", "reltol_group", "change_vs_uic", "reltol_t_release_s", "reltol_v_ptat_at_30ms_v", "reltol_v_ctat_at_30ms_v")
+
+
+def sim_report_name(name: str, side: str) -> str:
+    return f"grid-{name}-{side}.klt-sim.report.json"
+
+
+def grid_name(request: str) -> str:
+    """A request's grid directory: ``ramp-3p630-sfn40c`` is kept as ``grid-3p630-sfn40c``."""
+    return request.replace("ramp-", "")
+
+
+def supp_report_name(name: str) -> str:
+    return f"grid-{grid_name(name)}/klt-pex.report.json"
+
+
+def sim_fleet(doc: dict) -> dict[int, dict]:
+    """Fleet jobs of a ``klt sim`` report by slot: a sharded leg lists them in ``remote.fleet`` (a lost slot is
+    None); an unsharded leg carries its one job in ``remote`` itself."""
+    remote = (doc.get("environment") or {}).get("remote") or {}
+    fleet = remote.get("fleet")
+    fleet = [remote] if fleet is None else fleet
+    return {i: job for i, job in enumerate(fleet) if job is not None and job.get("job_id")}
+
+
+def sim_corner(doc: dict, corner: str) -> dict:
+    """The ``klt sim`` report's own record of one corner: its cards and its raw diagnostics."""
+    for record in doc.get("corners") or []:
+        if record.get("corner_id") == corner:
+            return record
+    check(False, "the klt sim report has no record of " + corner)
+    return {}
+
+
+def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testbench: Path, request: Path, base: dict, launch: Path) -> dict[int, str]:
+    """The fail-closed checks on one leg's ``klt sim`` report; returns shard index -> job id. ``launch`` is the
+    leg's shard map (a sharded rail leg) or its launch receipt (an unsharded one-corner leg)."""
+    label = sim_report_name(name, side)
+    lines = testbench.read_text().splitlines()
+    check(len(lines) == len(tb_lines), f"{label}: testbench has {len(lines)} lines, the committed testbench {len(tb_lines)}")
+    differing = [(a, b) for a, b in zip(tb_lines, lines, strict=False) if a != b]
+    check([a for a, _ in differing] == [".include ../../../../../../design/netlist/temp_por_top.spice"], f"{label}: testbench differs from the committed testbench beyond the DUT include")
+    check(all(b.startswith(".include \"") and b.endswith(".spice\"") for _, b in differing), f"{label}: the rewritten DUT include is {differing}")
+    check(lines.count(cr.RUN_OPTIONS) == 1, f"{label}: testbench does not carry exactly one {cr.RUN_OPTIONS!r} line")
+    check((doc.get("environment") or {}).get("netlist_sha256") == cr.sha256_file(testbench), f"{label}: the fleet's netlist_sha256 is not the committed testbench's")
+    check(((doc.get("provenance") or {}).get("input") or {}).get("content_hash") == f"sha256:{cr.sha256_file(testbench)}", f"{label}: the worker's input content hash is not the committed testbench's")
+    pin = json.loads((REPO / "layout" / "pdk.json").read_text())["klt_commit_pin"]
+    check(str((doc.get("provenance") or {}).get("klt_git_commit") or "").startswith(pin), f"{label}: the collecting client is not the layout/pdk.json pin {pin}")
+    leg_request = json.loads(request.read_text())
+    drop = {"netlist", "netlist_source"}
+    check({k: v for k, v in leg_request.items() if k not in drop} == {k: v for k, v in base.items() if k not in drop}, f"{label}: request differs from its committed request beyond the DUT netlist path")
+    check(str(leg_request.get("netlist", "")).endswith(f"{side}-dut-testbench.spice"), f"{label}: request's netlist is {leg_request.get('netlist')!r}")
+    if side == "extracted":
+        check("netlist_source" in leg_request, f"{label}: extracted request names no netlist_source")
+    else:
+        check("netlist_source" not in leg_request, f"{label}: schematic request names a netlist_source")
+    jobs = sim_fleet(doc)
+    check(jobs, f"{label}: records no fleet job")
+    launch_doc = json.loads(launch.read_text())
+    if launch.name.endswith("batch-shards.json"):
+        shards = launch_doc["shards"]
+        check(len(shards) == launch_doc.get("hosts"), f"{label}: shard map does not hold one shard per host")
+        check(len(shards) == len(((doc.get("environment") or {}).get("remote") or {}).get("fleet") or []), f"{label}: the report's fleet list and the shard map differ in length")
+        for index, shard in enumerate(shards):
+            job = jobs.get(index)
+            check(job is None or job.get("job_id") == shard["job_id"], f"{label}: shard {index} ran as {job and job.get('job_id')}, the shard map says {shard['job_id']}")
+            units = {c["corner_id"] for c in doc.get("corners") or []}
+            check(set(shard["units"]) <= units, f"{label}: shard {index}'s units {shard['units']} are not corners of the report")
+        return {i: sh["units"][0] for i, sh in enumerate(shards)}
+    check(launch_doc.get("job_id") == jobs[0].get("job_id"), f"{label}: the receipt's job {launch_doc.get('job_id')} is not the report's {jobs[0].get('job_id')}")
+    check(len(doc.get("corners") or []) == 1, f"{label}: an unsharded leg with {len(doc.get('corners') or [])} corners")
+    return {0: doc["corners"][0]["corner_id"]}
+
+
+def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
+    """Every (corner, leg) that has a reltol result: -> {class row, values, job, source, diagnostics}; and every
+    classifier row of every report read, in the order the classifier's own command line lists them (the
+    one-corner ``klt pex`` reports by name, then each rail leg's ``klt sim`` report, schematic first), so
+    ``release-stability.tsv`` is the same bytes as that command's output."""
+    found: dict[tuple[str, str], dict] = {}
+    rows: list[dict] = []
+    for name, doc in docs["supp"].items():
+        corner = cr.SUPPLEMENTARY[name]
+        tb = cr.only_testbench(doc, name)
+        delta = cr.index_rows(doc["delta"], MEASUREMENTS)
+        jobs = {side: cr.fleet_jobs(tb, side, name) for side in SIDES}
+        legs = classifier.pex_legs(doc, supp_report_name(name))
+        rows += legs
+        for leg in legs:
+            key = (leg["corner_id"], leg["leg"])
+            check(key == (corner, leg["leg"]), f"{supp_report_name(name)}: classifies {key}")
+            check(key not in found, f"{key}: a second one-corner report")
+            diags = cr.corner_records(tb, leg["leg"])[corner].get("diagnostics") or []
+            found[key] = {"class": leg, "values": {m: delta[(corner, m)].get(f"{leg['leg']}_value") for m in MEASUREMENTS}, "jobs": jobs[leg["leg"]], "source": supp_report_name(name), "diagnostics": diags, "codes": "+".join(d.get("code", "") for d in diags)}
+    for (name, side), doc in docs["sim"].items():
+        label = sim_report_name(name, side)
+        corner_of = check_sim_report(doc, name, side, docs["tb"].decode().splitlines(), paths["sim_testbenches"][(name, side)], paths["sim_requests"][(name, side)], docs["requests"][name], paths["sim_launch"][(name, side)])
+        jobs = sim_fleet(doc)
+        legs = classifier.sim_legs(doc, label, side)
+        rows += legs
+        by_corner = {leg["corner_id"]: leg for leg in legs}
+        for index, job in sorted(jobs.items()):
+            corner = corner_of[index]
+            leg = by_corner[corner]
+            record = sim_corner(doc, corner)
+            diags = record.get("diagnostics") or []
+            values = {m["name"]: classifier._num(m.get("value")) for m in record.get("measurements") or []}
+            if leg["v_resetn_end_v"] is None and not any(v is not None for v in values.values()) and any(d.get("code") == cr.LOST_CODE for d in diags):
+                continue
+            key = (corner, side)
+            check(key not in found, f"{key}: held by two reports")
+            found[key] = {"class": leg, "values": values, "jobs": [job], "source": label, "diagnostics": diags, "codes": "+".join(d.get("code", "") for d in diags)}
+    return found, rows
+
+
+def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
+    corners = expect["corners"]
+    cr.check_inputs(docs["tb"], docs["tb_control"], docs["requests"], docs["control_requests"], docs["supp_requests"])
+    control_all = [r for rail in RAILS for r in classifier.pex_legs(docs["control"][rail], cr.report_name(rail))]
+    control_all += classifier.pex_legs(docs["control_supp"], cr.CONTROL_SUPP_REPORT)
+    check(classifier.render_tsv(control_all) == docs["control_table"], "control: the classifier table differs from the one committed in the control record")
+    control_main = {(r["corner_id"], r["leg"]): r for r in control_all if r["report"] != cr.CONTROL_SUPP_REPORT}
+    control_supp = {(r["corner_id"], r["leg"]): r for r in control_all if r["report"] == cr.CONTROL_SUPP_REPORT}
+    control = {key: control_supp.get(key, control_main[key]) for key in control_main}
+    check(len(control) == 2 * len(corners), "the control does not classify every (corner, leg)")
+    control_delta = {rail: cr.index_rows(docs["control"][rail]["delta"], MEASUREMENTS) for rail in RAILS}
+    control_supp_delta = cr.index_rows(docs["control_supp"]["delta"], MEASUREMENTS)
+    control_codes = {cr.report_name(rail): cr.side_codes(cr.only_testbench(docs["control"][rail], "")) for rail in RAILS}
+    control_codes[cr.CONTROL_SUPP_REPORT] = cr.side_codes(cr.only_testbench(docs["control_supp"], ""))
+
+    jobs: dict[str, dict] = {}
+    for name, doc in docs["supp"].items():
+        report = supp_report_name(name)
+        jobs[report] = cr.check_report(doc, report, expect["supp_request_paths"][name], expect["supp_request_rels"][name], expect["tb_sha256"], [cr.SUPPLEMENTARY[name]])
+        check(doc["extraction"]["netlist_sha256"] == expect["extraction_sha256"], f"{report}: extraction is not the control's committed netlist")
+        check(doc["provenance"]["input"]["content_hash"] == f"sha256:{expect['layout_sha256']}", f"{report}: layout hash differs from the committed stream")
+    check(not docs["supp"] or all(c in corners for c in ALWAYS_FAILING), "the control corners do not include the issue's four always-failing corners")
+    for c in ALWAYS_FAILING:
+        check(control_main[(c, "extracted")]["class"] != "sustained_release", f"control: {c} releases and holds, so it is not one of the four always-failing corners")
+
+    found, classified = collect(paths, docs, expect)
+    table: list[dict] = []
+    for corner in sorted(corners, key=lambda c: (cr.order_key(c), c)):
+        rail = cr.rail_of(corner)
+        for leg in SIDES:
+            before = control[(corner, leg)]
+            hit = found.get((corner, leg))
+            after = hit["class"] if hit else None
+            complete = bool(after and after["complete"])
+            c_delta = control_supp_delta if corner == cr.CONTROL_SUPP_CORNER else control_delta[rail]
+            r_values = hit["values"] if hit else {}
+            job = (hit["jobs"][0] if hit and hit["jobs"] else None)
+            row = {
+                "rail": rail,
+                "corner": corner,
+                "leg": leg,
+                "uic_class": before["class"],
+                "reltol_class": after["class"] if after else NOT_RUN,
+                "reltol_group": cr.group_of(after["class"], after["complete"]) if after else NOT_RUN,
+                "change_vs_uic": cr.change_of(before["class"], after["class"], after["complete"]) if after else NOT_RUN,
+                "uic_t_release_s": before["t_release_s"],
+                "reltol_t_release_s": after["t_release_s"] if after else None,
+                "uic_v_resetn_end_v": before["v_resetn_end_v"],
+                "reltol_v_resetn_end_v": after["v_resetn_end_v"] if after else None,
+                "uic_v_ptat_at_30ms_v": c_delta[(corner, "v_ptat_at_30ms")].get(f"{leg}_value"),
+                "reltol_v_ptat_at_30ms_v": r_values.get("v_ptat_at_30ms"),
+                "uic_v_ctat_at_30ms_v": c_delta[(corner, "v_ctat_at_30ms")].get(f"{leg}_value"),
+                "reltol_v_ctat_at_30ms_v": r_values.get("v_ctat_at_30ms"),
+                "reltol_t_first_fall_s": after["t_first_fall_s"] if after else None,
+                "reltol_t_last_fall_s": after["t_last_fall_s"] if after else None,
+                "reltol_t_last_rise_s": after["t_last_rise_s"] if after else None,
+                "reltol_job_id": job["job_id"] if job else None,
+                "reltol_job_state": job.get("state") if job else None,
+                "reltol_job_exit_code": job.get("exit_code") if job else None,
+                "reltol_job_elapsed_s": job.get("elapsed_seconds") if job else None,
+                "reltol_first_failing_diagnostic": cr.first_failing(hit["diagnostics"], after) if after else "",
+                "reltol_source": hit["source"] if hit else "",
+                "uic_codes": control_codes[cr.CONTROL_SUPP_REPORT if corner == cr.CONTROL_SUPP_CORNER else cr.report_name(rail)].get((corner, leg), ""),
+                "reltol_codes": hit["codes"] if hit else "",
+            }
+            table.append(row)
+
+    def leg_row(corner: str, leg: str) -> dict:
+        return next(r for r in table if r["corner"] == corner and r["leg"] == leg)
+
+    def brief(r: dict) -> dict:
+        return {k: r[k] for k in BRIEF}
+
+    def ptat_state(r: dict, run_name: str) -> str:
+        v = r[f"{run_name}_v_ptat_at_30ms_v"]
+        if v is None:
+            return "no_value"
+        return "within_rails" if 0.0 <= v <= float(cr.split_corner(r["corner"])[1][:-1]) else ("below_ground" if v < 0 else "above_rail")
+
+    ran = [r for r in table if r["reltol_class"] != NOT_RUN]
+    ext = [leg_row(c, "extracted") for c in corners]
+    sch = [leg_row(c, "schematic") for c in corners]
+    vf = {c: float(cr.split_corner(c)[1][:-1]) for c in corners}
+    elapsed = [(r["corner"], r["leg"], r["reltol_job_elapsed_s"]) for r in table if r["reltol_job_elapsed_s"] is not None]
+    sch_drift = [(r["corner"], abs((r["reltol_t_release_s"] - r["uic_t_release_s"]) / r["uic_t_release_s"])) for r in sch if r["uic_t_release_s"] and r["reltol_t_release_s"]]
+    ext_drift = [(r["corner"], abs((r["reltol_t_release_s"] - r["uic_t_release_s"]) / r["uic_t_release_s"])) for r in ext if r["uic_t_release_s"] and r["reltol_t_release_s"]]
+    vs_sch = [(r["corner"], cr.relative(leg_row(r["corner"], "schematic")["reltol_t_release_s"], r["reltol_t_release_s"])) for r in ext if r["reltol_group"] == "sustained_release" and leg_row(r["corner"], "schematic")["reltol_t_release_s"]]
+    run_legs = [r for r in table if r["reltol_class"] != NOT_RUN]
+    run_classes = {(r["corner"], r["leg"]): {"class": r["reltol_class"], "complete": r["reltol_group"] != "aborted_or_incomplete"} for r in run_legs}
+    by_class = {leg: cr.count(r["reltol_class"] for r in run_legs if r["leg"] == leg) for leg in SIDES}
+    summary = {
+        "record": RECORD.name,
+        "control": CONTROL_RECORD,
+        "change": {"control_options": cr.CONTROL_OPTIONS, "run_options": cr.RUN_OPTIONS, "analysis_args": cr.ANALYSIS_ARGS, "requests": "byte-identical to the control's; the one-corner requests are the rails' narrowed"},
+        "corners": len(corners),
+        "sources": {
+            "one_corner_reports": sorted(docs["supp"]),
+            "leg_reports": [sim_report_name(n, s) for n, s in docs["sim"]],
+            "classifier_command": "python3 -I ../../release_stability.py "
+            + " ".join([supp_report_name(n) for n in sorted(docs["supp"])] + [f"{leg}={sim_report_name(r, s)}" for r, s in docs["sim"] for leg in [s]]),
+        },
+        "legs_run": len(run_legs),
+        "legs_not_run": 2 * len(corners) - len(run_legs),
+        "not_run_by_leg": {leg: sorted(r["corner"] for r in table if r["leg"] == leg and r["reltol_class"] == NOT_RUN) for leg in SIDES},
+        "reports": {supp_report_name(n): cr.report_counts(d) for n, d in docs["supp"].items()} | {sim_report_name(r, s): cr.report_counts(d) for (r, s), d in docs["sim"].items()},
+        "fleet": jobs,
+        "fleet_sim": {sim_report_name(r, s): {str(i): {k: j.get(k) for k in ("job_id", "state", "exit_code", "instance_type", "elapsed_seconds", "ami_id", "runner_klt_version", "runner_compatibility")} for i, j in sim_fleet(d).items()} for (r, s), d in docs["sim"].items()},
+        "unfinished_sim": {sim_report_name(r, s): ((d.get("environment") or {}).get("remote") or {}).get("unfinished_shards") or [] for (r, s), d in docs["sim"].items()},
+        "unfinished_pex": {supp_report_name(n): d.get("unfinished") or [] for n, d in docs["supp"].items()},
+        "required_rows": {"uic": cr.count((control_supp_delta if c == cr.CONTROL_SUPP_CORNER else control_delta[cr.rail_of(c)])[(c, m)]["status"] for c in corners for m in REQUIRED), "reltol": cr.count(("error" if r["reltol_t_release_s"] is None else "pass") for r in run_legs for m in REQUIRED)},
+        "class_counts_run": by_class,
+        "class_counts_control_at_run_legs": {leg: cr.count(r["uic_class"] for r in run_legs if r["leg"] == leg) for leg in SIDES},
+        "reltol_groups": {leg: cr.count(r["reltol_group"] for r in run_legs if r["leg"] == leg) for leg in SIDES},
+        "change_counts": {leg: cr.count(r["change_vs_uic"].split(":")[0] for r in run_legs if r["leg"] == leg) for leg in SIDES},
+        "class_changes": [brief(r) for r in run_legs if r["change_vs_uic"] != "unchanged"],
+        "not_completed": [brief(r) | {"diagnostic": r["reltol_first_failing_diagnostic"], "job_elapsed_s": r["reltol_job_elapsed_s"]} for r in table if r["reltol_group"] == "aborted_or_incomplete"],
+        "timed_out_legs": [brief(r) | {"job_elapsed_s": r["reltol_job_elapsed_s"]} for r in table if r["reltol_group"] == "aborted_or_incomplete" and (r["reltol_job_elapsed_s"] or 0) >= cr.UNIT_TIMEOUT_S],
+        "completed_without_release": [brief(r) | {"diagnostic": r["reltol_first_failing_diagnostic"]} for r in ext if r["reltol_class"] in ("no_release", "released_unsettled", "inconsistent")],
+        "always_failing_four": {c: {leg: {"uic": leg_row(c, leg)["uic_class"], "reltol": leg_row(c, leg)["reltol_class"], "reltol_t_release_s": leg_row(c, leg)["reltol_t_release_s"], "reltol_v_ptat_at_30ms_v": leg_row(c, leg)["reltol_v_ptat_at_30ms_v"], "reltol_job_elapsed_s": leg_row(c, leg)["reltol_job_elapsed_s"], "diagnostic": leg_row(c, leg)["reltol_first_failing_diagnostic"]} for leg in SIDES} for c in ALWAYS_FAILING},
+        "ptat_at_30ms": {
+            label: {
+                "extracted_state": {state: sorted(r["corner"] for r in ext if ptat_state(r, label) == state and (label == "uic" or r["reltol_class"] != NOT_RUN)) for state in ("within_rails", "below_ground", "above_rail", "no_value")},
+                "extracted_range": cr.value_range(r[f"{label}_v_ptat_at_30ms_v"] for r in ext if label == "uic" or r["reltol_class"] != NOT_RUN),
+                "schematic_state": {state: sorted(r["corner"] for r in sch if ptat_state(r, label) == state and (label == "uic" or r["reltol_class"] != NOT_RUN)) for state in ("within_rails", "below_ground", "above_rail", "no_value")},
+                "schematic_range": cr.value_range(r[f"{label}_v_ptat_at_30ms_v"] for r in sch if label == "uic" or r["reltol_class"] != NOT_RUN),
+            }
+            for label in ("uic", "reltol")
+        },
+        "t_release_drift_vs_uic": {"schematic": cr.worst(sch_drift), "extracted": cr.worst(ext_drift), "over_1pct": sorted(c for c, d in sch_drift + ext_drift if d > 0.01)},
+        "extracted_release_vs_schematic_pct": {"corners": len(vs_sch), **({"min": cr.value_range(p for _, p in vs_sch)[0], "max": cr.value_range(p for _, p in vs_sch)[1]} if vs_sch else {})},
+        "job_elapsed_seconds": {"legs_timed": len(elapsed), "slowest": dict(zip(("corner", "leg", "seconds"), max(elapsed, key=lambda x: x[2]), strict=True)) if elapsed else None, "unit_timeout_s": cr.UNIT_TIMEOUT_S, "over_600s": sorted([list(x) for x in elapsed if x[2] is not None and x[2] > 600], key=lambda x: -x[2]), "all": sorted([list(x) for x in elapsed], key=lambda x: -x[2])},
+        "operating_point_diagnostics": {"uic_all_legs": cr.op_point_counts(control_codes, list(control_codes)), "reltol_run_legs": cr.count(code for r in run_legs for code in str(r["reltol_codes"]).split("+") if code in cr.OP_POINT_CODES)},
+    }
+    for c in ALWAYS_FAILING:
+        summary["always_failing_four"][c]["extracted"]["ptat_state"] = ptat_state(leg_row(c, "extracted"), "reltol") if leg_row(c, "extracted")["reltol_class"] != NOT_RUN else "not_run"
+    abort = [r for r in table if any(code in cr.ABORT_CODES for code in str(r["reltol_codes"]).split("+"))]
+    summary["abort_diagnostic_legs"] = [brief(r) for r in abort]
+    stability = classifier.render_tsv(classified)
+    return {
+        "partial-comparison.tsv": cr.render_tsv(COLUMNS, table),
+        "release-stability.tsv": stability,
+        "summary.json": json.dumps(summary, indent=2, sort_keys=True) + "\n",
+    }
+
+
+def default_paths() -> dict:
+    control = PEX / "records" / CONTROL_RECORD
+    rel = RECORD.relative_to(REPO)
+    present = [n for n in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{n}.json").exists()]
+    supp = [n for n in present if (RECORD / f"grid-{grid_name(n)}" / "klt-pex.report.json").exists()]
+    sim = [(name, side) for name in [*RAILS, *(grid_name(n) for n in present)] for side in SIDES if (RECORD / sim_report_name(name, side)).exists()]
+    return {
+        "tb": RECORD / "pextb-grid" / "tb-ramp.spice",
+        "tb_control": control / "pextb-grid" / "tb-ramp.spice",
+        "requests": {rail: RECORD / "pextb-grid" / f"request-ramp-{rail}.json" for rail in RAILS},
+        "control_requests": {rail: control / "pextb-grid" / f"request-ramp-{rail}.json" for rail in RAILS},
+        "supp_requests": {n: RECORD / "pextb-grid" / f"request-{n}.json" for n in supp},
+        "supp_requests_all": {n: RECORD / "pextb-grid" / f"request-{n}.json" for n in present},
+        "control_table": control / "comparison" / "release-stability.tsv",
+        "control": {rail: control / f"grid-{rail}" / "klt-pex.report.json" for rail in RAILS},
+        "control_supp": control / cr.CONTROL_SUPP_REPORT,
+        "supp": {n: RECORD / f"grid-{grid_name(n)}" / "klt-pex.report.json" for n in supp},
+        "sim": {(name, side): RECORD / sim_report_name(name, side) for name, side in sim},
+        "sim_requests": {(name, side): RECORD / f"grid-{name}" / f"{side}-request.json" for name, side in sim},
+        "sim_testbenches": {(name, side): RECORD / f"grid-{name}" / f"{side}-dut-testbench.spice" for name, side in sim},
+        "sim_launch": {(name, side): next(p for p in (RECORD / f"grid-{name}" / f"{side}.batch-shards.json", RECORD / f"grid-{name}" / f"{side}.batch-receipt.json") if p.exists()) for name, side in sim},
+        "extraction": PEX / "records" / cr.EXTRACTION_RECORD / "grid" / "temp_por_top.pex.spice",
+        "layout": REPO / "layout" / "temp_por_top" / "temp_por_top.gds",
+        "rel": rel,
+    }
+
+
+def load_docs(paths: dict) -> tuple[dict, dict]:
+    docs = {
+        "tb": paths["tb"].read_bytes(),
+        "tb_control": paths["tb_control"].read_bytes(),
+        "requests": {rail: json.loads(p.read_text()) for rail, p in paths["requests"].items()} | {n.replace("ramp-", ""): json.loads(p.read_text()) for n, p in paths["supp_requests_all"].items()},
+        "control_requests": {rail: json.loads(p.read_text()) for rail, p in paths["control_requests"].items()},
+        "supp_requests": {n: json.loads(p.read_text()) for n, p in paths["supp_requests"].items()},
+        "control_table": paths["control_table"].read_text(),
+        "control": {rail: json.loads(p.read_text()) for rail, p in paths["control"].items()},
+        "control_supp": json.loads(paths["control_supp"].read_text()),
+        "supp": {n: json.loads(p.read_text()) for n, p in paths["supp"].items()},
+        "sim": {k: json.loads(p.read_text()) for k, p in paths["sim"].items()},
+    }
+    seen = {c for rail in RAILS for c, _ in cr.index_rows(docs["control"][rail]["delta"], MEASUREMENTS)}
+    rel = paths["rel"]
+    expect = {
+        "corners": sorted(seen, key=lambda c: (cr.order_key(c), c)),
+        "supp_request_paths": paths["supp_requests"],
+        "supp_request_rels": {n: (rel / "pextb-grid" / f"request-{n}.json").as_posix() for n in paths["supp_requests"]},
+        "tb_sha256": cr.sha256_bytes(docs["tb"]),
+        "extraction_sha256": cr.sha256_file(paths["extraction"]),
+        "layout_sha256": cr.sha256_file(paths["layout"]),
+    }
+    return docs, expect
+
+
+def exercise_on_control() -> int:
+    """The derive path with the control's own one-corner report (``fs/3.630V/125C``) standing in for one of
+    this record's. Not evidence; nothing is written. The checks that name the run's own identity (its
+    testbench hash and request path) are answered for the stand-in; every other check runs as it will on
+    the real report."""
+    paths = default_paths()
+    control = PEX / "records" / CONTROL_RECORD
+    name = "ramp-3p630-fs125c"
+    cr.SUPPLEMENTARY = {name: cr.CONTROL_SUPP_CORNER}
+    paths["supp_requests"] = {name: control / "pextb-grid" / f"request-{name}.json"}
+    paths["supp"] = {name: control / cr.CONTROL_SUPP_REPORT}
+    paths["sim"] = {}
+    try:
+        docs, expect = load_docs(paths)
+        expect["tb_sha256"] = cr.sha256_bytes(docs["tb_control"])
+        expect["supp_request_rels"] = {name: (control.relative_to(REPO) / "pextb-grid" / f"request-{name}.json").as_posix()}
+        outputs = build(paths, docs, expect)
+    except FAILURES as e:
+        print(f"FAIL {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    legs = outputs["partial-comparison.tsv"].count("\n") - 1
+    ran = sum(1 for line in outputs["partial-comparison.tsv"].splitlines()[1:] if line.split("\t")[4] != NOT_RUN)
+    print(f"exercise on the control's one-corner report: ok ({legs} legs, {ran} with a stand-in value; not evidence, nothing written)")
+    return 0
+
+
+def selftest() -> int:
+    failures = 0
+
+    def expect_error(fn, want: str) -> int:
+        try:
+            fn()
+        except FAILURES as e:
+            return 0 if want in str(e) else 1
+        return 1
+
+    sim = {"environment": {"remote": {"fleet": [None, {"job_id": "klt-sim-000000000002"}, {"job_id": "klt-sim-000000000003"}]}}, "corners": []}
+    jobs = sim_fleet(sim)
+    if sorted(jobs) != [1, 2] or jobs[1]["job_id"] != "klt-sim-000000000002":
+        failures += 1
+    if failures == 0 and sim_fleet({"environment": {"remote": {"job_id": "klt-sim-000000000001"}}}) != {0: {"job_id": "klt-sim-000000000001"}}:
+        failures += 1
+    rows = [{"corner": "tt/2.970V/-40C", "leg": "schematic", "reltol_class": NOT_RUN, "reltol_group": NOT_RUN, "change_vs_uic": NOT_RUN, "reltol_t_release_s": None, "reltol_v_ptat_at_30ms_v": None, "reltol_v_ctat_at_30ms_v": None}]
+    rendered = cr.render_tsv(COLUMNS, [{**{c: None for c in COLUMNS}, **rows[0], "rail": "2p970", "uic_class": "sustained_release"}])
+    if rendered.count("\n") != 2 or rendered.splitlines()[1].split("\t")[4] != NOT_RUN:
+        failures += 1
+    if cr.change_of("sustained_release", "sustained_release", True) != "unchanged" or cr.change_of("no_release", "incomplete", False) != "incomplete":
+        failures += 1
+    print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
+    return 1 if failures else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="re-derive and byte-compare with the committed files; exit 1 on drift")
+    mode.add_argument("--selftest", action="store_true", help="synthetic inputs; no repo files are read or written")
+    mode.add_argument("--exercise-on-control", action="store_true", help="run the derive path on the control's one-corner report standing in; not evidence")
+    args = parser.parse_args()
+    if args.selftest:
+        return selftest()
+    if args.exercise_on_control:
+        return exercise_on_control()
+    try:
+        paths = default_paths()
+        if not paths["supp"] and not paths["sim"]:
+            raise CheckError("no report to read: no one-corner klt-pex report and no rail leg klt-sim report is committed")
+        docs, expect = load_docs(paths)
+        outputs = build(paths, docs, expect)
+    except FAILURES as e:
+        print(f"FAIL {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    if args.check:
+        drift = [name for name in OUTPUTS if not (HERE / name).exists() or (HERE / name).read_text() != outputs[name]]
+        for name in drift:
+            print(f"DRIFT {name}")
+        print("check: FAIL" if drift else "check: ok")
+        return 1 if drift else 0
+    for name in OUTPUTS:
+        (HERE / name).write_text(outputs[name])
+    print("wrote " + ", ".join(OUTPUTS))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

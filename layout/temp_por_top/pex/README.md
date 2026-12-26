@@ -85,6 +85,21 @@ relaxed; nothing here edits existing records.
 > (2AMLogic/2am#10172, 2AMLogic/2am#10101); #454 is parked on those two. No
 > class table exists for this tolerance, and item 7 stays `unmet`.
 
+> **Third submit window (#454, 2026-12-26).** The same inputs, the three
+> rails and the four one-corner requests, were submitted again from
+> **`records/20261226-022900-eb1de212/`**: the fleet admitted 7 of 90 units
+> between 02:50 and 04:19 UTC, every refusal counting two durable holds of
+> finished jobs and 1 to 10 other launches with unconfirmed admission
+> (2AMLogic/2am#10251, 2AMLogic/2am#10327); the earlier blockers are closed.
+> Six are schematic legs that release and hold within 0.3 % of the `uic`
+> control while PTAT at 30 ms moves by volts at four of them; a unit takes
+> 41 s to 1209 s at this tolerance. **The seventh is the extracted leg of
+> `sf/3.630V/-40C`, which re-asserts from the discharged start at the
+> default tolerance and releases and holds at `reltol=1e-4`**, with PTAT at
+> 30 ms inside ground and the rail. One of the four corners that fail under
+> every start tried depends on the solver's accuracy; the other 44 extracted
+> legs are unmeasured at this tolerance, and item 7 stays `unmet`.
+
 ## What is here
 
 | file | what |
@@ -93,7 +108,7 @@ relaxed; nothing here edits existing records.
 | `klt-pex.report.json` | the `klt pex` report -- **status `error`**: both schematic legs `pass`, both extracted legs `error` (`ngspice_fatal`, `analysis_started: false`), 3/3 delta rows `error` |
 | `pextb/` | the two `klt sim` testbench requests + netlists (the spec suite, below) |
 | `release_stability.py` | classifies every leg of a `klt pex` or `klt sim` ramp report as `sustained_release`, `reasserted`, `no_release`, `incomplete`, `released_unsettled` or `inconsistent` from the ramp request's rows (#748); `--selftest` runs synthetic reports, `--check` byte-compares a committed table |
-| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds; `records/20261221-193604-4565da46/` is the release-stability companion rows' own check (#748: archived cold control, nominal pilot, synthetic traces); `records/20261223-132003-c70cdfd1/` is the grid on the `hvi`-marked top with the companion rows (#454: por-Iq 45 of 45, ramp 72 of 90, no `ss` abort); `records/20261223-155806-3f830e76/` is the same three ramp requests with a fixed `.nodeset` on the fleet (#454: 9 of the 14 failing extracted legs recover, 10 others regress, schematic leg unchanged); `records/20261223-203840-fcec3c14/` is the same three with `uic`, every node discharged (#454: all 90 legs complete, 28 extracted corners release and hold, 6 re-assert, 11 never release); `records/20261224-011435-61569929/` is the same three with `reltol=1e-4` on the `.options` line (#454: inputs and one-corner pre-flight only; the fleet refused the grid with `batch_no_capacity` and one unit of 90 ran); `records/20261224-072800-b2f711a8/` is the same three and four one-corner requests, second submit window (#454: the fleet again refused every launch and none of 90 ran, 40 of 49 refusals counting 0 vCPU already running; the admission ledger is the blocker, 2AMLogic/2am#10172) |
+| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds; `records/20261221-193604-4565da46/` is the release-stability companion rows' own check (#748: archived cold control, nominal pilot, synthetic traces); `records/20261223-132003-c70cdfd1/` is the grid on the `hvi`-marked top with the companion rows (#454: por-Iq 45 of 45, ramp 72 of 90, no `ss` abort); `records/20261223-155806-3f830e76/` is the same three ramp requests with a fixed `.nodeset` on the fleet (#454: 9 of the 14 failing extracted legs recover, 10 others regress, schematic leg unchanged); `records/20261223-203840-fcec3c14/` is the same three with `uic`, every node discharged (#454: all 90 legs complete, 28 extracted corners release and hold, 6 re-assert, 11 never release); `records/20261224-011435-61569929/` is the same three with `reltol=1e-4` on the `.options` line (#454: inputs and one-corner pre-flight only; the fleet refused the grid with `batch_no_capacity` and one unit of 90 ran); `records/20261224-072800-b2f711a8/` is the same three and four one-corner requests, second submit window (#454: the fleet again refused every launch and none of 90 ran, 40 of 49 refusals counting 0 vCPU already running; the admission ledger is the blocker, 2AMLogic/2am#10172); `records/20261226-022900-eb1de212/` is the same inputs, third submit window (#454: the fleet admitted 7 of 90 units; six schematic legs release and hold within 0.3 % of the `uic` control while PTAT at 30 ms moves by volts at four, and the extracted leg of `sf/3.630V/-40C` goes from `reasserted` to `sustained_release` with PTAT inside ground and the rail; the other 44 extracted legs are unmeasured; the blockers are 2AMLogic/2am#10251 and 2AMLogic/2am#10327) |
 
 ### Correcting a record
 
