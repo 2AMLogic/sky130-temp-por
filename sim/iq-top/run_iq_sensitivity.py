@@ -1973,31 +1973,58 @@ def missing_vectors(point: dict, declared: list[str] = ()) -> str | None:
     return "; ".join(why) or None
 
 
-def job_errors(per_fresh: dict) -> dict[str, str]:
-    """Splits with graded points whose fleet job does not identify them, by request key.
+def split_job_claims(run_dir: Path, meta: dict, man: dict) -> dict[str, set[str]]:
+    """The fleet job IDs each split of the campaign claims, by request key, whatever the record selects or grades.
 
-    Every split differs from every other in its options or corners, so one job cannot stand for two of them.
+    Read from every split's reports and receipts (its current ones and its archived attempts) and from an assembled
+    run's job map, so neither an ungradeable waveform nor ``--variant`` can hide who else claims a job.
     """
-    jobs, out = {}, {}
+    claims: dict[str, set[str]] = {}
+    for key, job_id in ((meta.get("assembled") or {}).get("jobs") or {}).items():
+        if job_id:
+            claims.setdefault(key, set()).add(job_id)
+    for n in variant_names(man):
+        splits = {d.name.removeprefix("split-"): d for d in sorted((run_dir / n).glob("split-*"))}
+        for proc, split in (splits or {None: run_dir / n}).items():
+            d = split / STATE / variant_tag(man, n)
+            for attempt in (d, *sorted(d.glob("attempt*"))):
+                f = attempt / "report.json"
+                rep = sim_common._json_document(f.read_text()) if f.is_file() else None
+                remote = ((rep.get("environment") or {}).get("remote") or {}) if isinstance(rep, dict) else {}
+                for job_id in (remote.get("job_id"), (sim_common.launch_receipt(attempt) or {}).get("job_id")):
+                    if job_id:
+                        claims.setdefault(request_key(n, proc), set()).add(job_id)
+    return claims
+
+
+def job_errors(per_fresh: dict, claims: dict[str, set[str]]) -> dict[str, str]:
+    """Splits whose fleet job does not identify them, by request key.
+
+    Every split differs from every other in its options or corners, so one job cannot stand for two of them:
+    ``claims`` (``split_job_claims``) names every split of the campaign that claims a job.  A split of
+    ``per_fresh`` with graded points must also name a job at all.
+    """
+    out: dict[str, list[str]] = {}
     for n, result in per_fresh.items():
         req = result.get("requests") or {}
         for proc, job in (req.get("split_by_process") or {None: req}).items():
-            if not any(p.get("status") in GRADED and proc in (None, p.get("process")) for p in (result.get("points") or {}).values()):
-                continue
-            key = request_key(n, proc)
-            if job.get("job_id"):
-                jobs.setdefault(job["job_id"], []).append(key)
-            else:
-                out[key] = f"{key}: no fleet job ID"
-    for job_id, keys in jobs.items():
+            if not job.get("job_id") and any(p.get("status") in GRADED and proc in (None, p.get("process"))
+                                             for p in (result.get("points") or {}).values()):
+                out[request_key(n, proc)] = ["no fleet job ID"]
+    claimants: dict[str, list[str]] = {}
+    for key, job_ids in sorted(claims.items()):
+        for job_id in sorted(job_ids):
+            claimants.setdefault(job_id, []).append(key)
+    for job_id, keys in claimants.items():
         if len(keys) > 1:
-            out.update({key: f"{key}: fleet job {job_id} is also reported by {', '.join(o for o in keys if o != key)}" for key in keys})
-    return out
+            for key in keys:
+                out.setdefault(key, []).append(f"fleet job {job_id} is also reported by {', '.join(o for o in keys if o != key)}")
+    return {key: f"{key}: {'; '.join(why)}" for key, why in out.items()}
 
 
-def pair_job_errors(man: dict, per_fresh: dict) -> list[str]:
+def pair_job_errors(man: dict, per_fresh: dict, claims: dict[str, set[str]]) -> list[str]:
     grid = (sens(man).get("physical_start_pair") or {}).get("grid_variants", [])
-    return [why for key, why in job_errors(per_fresh).items() if key.partition("/")[0] in grid]
+    return [why for key, why in job_errors(per_fresh, claims).items() if key.partition("/")[0] in grid]
 
 
 def pair_observation_errors(man: dict, per_fresh: dict) -> list[str]:
@@ -2043,10 +2070,11 @@ def missing_observations(old: dict | None, new: dict, declared: list[str] = ()) 
     return out
 
 
-def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[str], run_dir: Path) -> dict:
+def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[str], run_dir: Path,
+                      claims: dict[str, set[str]]) -> dict:
     """Each declared changed-stimulus run, beside the same-campaign grid setting it names as its control."""
     out: dict = {}
-    jobs = job_errors(per_fresh)
+    jobs = job_errors(per_fresh, claims)
     names = [n for n in per_fresh if is_diagnostic(man, n)]
     checked = {*names, *(c for n in names if (c := variant_spec(man, n).get("control")) in grid_names)}
     errors = input_errors_by_request(run_dir, meta, man, {n: per_fresh[n] for n in per_fresh if n in checked})
@@ -2261,11 +2289,11 @@ PHYSICAL_START_TRIED = ("every setting here starts from the declared `.ic` card.
                         "unresolved, as is what any other initial solution would give.")
 
 
-def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin, campaign=None):
+def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin, claims=None):
     """The E10/E12 full-grid comparisons and their decision criteria.
 
-    ``per_fresh`` holds the grid settings; ``campaign`` every run of the record, diagnostics included, across which
-    one fleet job must not stand for two splits.
+    ``per_fresh`` holds the grid settings; ``claims`` the job IDs of every split of the campaign
+    (``split_job_claims``), across which one fleet job must not stand for two splits.
     """
     fresh_names = list(per_fresh)
     variant_sources: dict[str, dict] = {}
@@ -2316,7 +2344,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin, c
         prior_classes=prior_classes,
     )
     input_errors = (record_input_errors(run_dir, meta, man, per_fresh) + pair_pdk_errors(man, per_fresh)
-                    + pair_observation_errors(man, per_fresh) + pair_job_errors(man, campaign or per_fresh))
+                    + pair_observation_errors(man, per_fresh) + pair_job_errors(man, per_fresh, claims or {}))
     if input_errors:
         cmp_["summary"]["fresh_maximum"] = None
         cmp_["summary"]["fresh_input_errors"] = input_errors
@@ -3473,6 +3501,7 @@ def _record(args) -> int:
     grid_names = [n for n in fresh_names if not is_diagnostic(man, n)]
     if not grid_names:
         raise SystemExit("record a changed-stimulus run together with the grid setting it is declared against")
+    claims = split_job_claims(run_dir, meta, man)  # the whole campaign's, before anything is graded or selected
     traces: dict = {}
     raw_check = [] if meta.get("assembled") else None  # an assembled run also proves grade_raw against its converted corners
     per_fresh = {n: analyze_variant(n, run_dir, man, traces, raw_check=raw_check) for n in fresh_names}
@@ -3488,10 +3517,10 @@ def _record(args) -> int:
         fields = physical_start_fields(man, per_fresh[PHYSICAL_START], errors)
     else:
         grid = {n: per_fresh[n] for n in grid_names}
-        fields = full_grid_fields(args, run_dir, meta, man, grid, pdk_d, tools_d, pin, campaign=per_fresh)
+        fields = full_grid_fields(args, run_dir, meta, man, grid, pdk_d, tools_d, pin, claims=claims)
         fields["physical_start_replicate"] = physical_start_replicate(grid, meta, man, sens(man)["comparison_criterion"]["agreement_rel_tol"])
         if len(grid_names) != len(fresh_names):
-            fields["diagnostics"] = diagnostic_fields(man, meta, per_fresh, grid_names, run_dir)
+            fields["diagnostics"] = diagnostic_fields(man, meta, per_fresh, grid_names, run_dir, claims)
             fields["title"] += " with changed-stimulus diagnostics"
             fields["claim"] += (f" The changed-stimulus runs {', '.join(n for n in fresh_names if n not in grid_names)} are "
                                 "recorded beside setting A at one corner each; they are diagnostic evidence and qualify nothing.")

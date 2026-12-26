@@ -1621,6 +1621,54 @@ class SplitCampaign(unittest.TestCase):
         ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
         self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
 
+    def share_the_ramp_job_with_the_grid(self) -> Path:
+        """Both grids agree at all 45 IDs, but setting A's ff split claims ramp-tenth's ff job; returns the ramp report."""
+        self.prepare_pair()
+        a, b = "physical-start-trtol50", "physical-start-trtol20"
+        for proc, cid in (("tt", "tt_27c_3.30v"), ("ff", "ff_-40c_3.63v")):  # setting A's two runaways, replaced by B's waves
+            src, dst = (self.rd / v / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, v) / f"{cid}.json" for v in (b, a))
+            dst.write_text(src.read_text())
+        ramp, grid = (self.rd / v / "split-ff" / rs.STATE / rs.variant_tag(MAN, v) / "report.json" for v in ("ramp-tenth", a))
+        report = json.loads(grid.read_text())
+        report["environment"]["remote"]["job_id"] = json.loads(ramp.read_text())["environment"]["remote"]["job_id"]
+        grid.write_text(json.dumps(report))
+        return ramp
+
+    def assert_shared_job_withholds_the_maximum(self, record):
+        summary = record["comparison"]["summary"]
+        self.assertEqual(summary["fresh_corners_agree"], 45)
+        self.assertIsNone(summary["fresh_maximum"])
+        self.assertEqual(summary["fresh_input_errors"], [
+            "physical-start-trtol50/split-ff: fleet job ramp-tenth-ff is also reported by ramp-tenth/split-ff"])
+
+    def test_a_job_shared_with_a_diagnostic_that_has_no_waveform_releases_no_maximum(self):
+        ramp = self.share_the_ramp_job_with_the_grid()
+        report = json.loads(ramp.read_text())
+        for corner in report["corners"]:
+            del corner["artifacts"]["waveform"]
+        ramp.write_text(json.dumps(report))
+        self.assert_shared_job_withholds_the_maximum(self.record())
+
+    def test_a_job_shared_with_an_unselected_diagnostic_releases_no_maximum(self):
+        self.share_the_ramp_job_with_the_grid()
+        self.assert_shared_job_withholds_the_maximum(
+            self.record("--variant", "physical-start-trtol50", "--variant", "physical-start-trtol20"))
+
+    def test_a_diagnostic_without_a_waveform_under_its_own_job_leaves_the_grid_maximum(self):
+        ramp = self.share_the_ramp_job_with_the_grid()
+        a = "physical-start-trtol50"
+        grid = self.rd / a / "split-ff" / rs.STATE / rs.variant_tag(MAN, a) / "report.json"
+        report = json.loads(grid.read_text())
+        report["environment"]["remote"]["job_id"] = f"{a}-ff"
+        grid.write_text(json.dumps(report))
+        report = json.loads(ramp.read_text())
+        for corner in report["corners"]:
+            del corner["artifacts"]["waveform"]
+        ramp.write_text(json.dumps(report))
+        summary = self.record()["comparison"]["summary"]
+        self.assertIsNotNone(summary["fresh_maximum"])
+        self.assertNotIn("fresh_input_errors", summary)
+
     def test_a_hole_in_a_measurement_window_releases_no_maximum(self):
         self.prepare_pair()
         a = "physical-start-trtol50"
