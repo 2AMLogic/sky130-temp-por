@@ -1377,6 +1377,20 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(len(meta["hashes"]), 12)
         self.assertTrue((self.rd / "ramp-tenth" / "split-ff" / rs.STATE / "r1000" / "report.json").is_file())
 
+    def test_onset_tracking_reads_supply_time_and_an_absent_departure(self):
+        def point(node, t, vdd):
+            return {"status": "non-physical-branch", "i_total_a": 1e-5, "initial_sample": {
+                "first_later_excursion": {"node": node, "time_s": t, "v": -1.0}, "first_later_excursion_vdd_v": vdd,
+                "first_exits": {node: {"time_s": t, "v": -1.0, "vdd_v": vdd}}}}
+        control = point("v(ptat)", 8e-5, 0.8)
+        self.assertEqual(rs.onset_tracking(control, point("v(ptat)", 8e-4, 0.8))["verdict"], "tracks-supply")
+        self.assertEqual(rs.onset_tracking(control, point("v(ptat)", 8.2e-5, 0.08))["verdict"], "tracks-time")
+        self.assertEqual(rs.onset_tracking(control, point("v(ptat)", 3e-4, 0.3))["verdict"], "mixed")
+        gone = rs.onset_tracking(control, point("v(xdut.xtemp.nz)", 5e-3, 3.63))
+        self.assertEqual((gone["verdict"], gone["control_node_departs_in_diagnostic"]), ("open", False))
+        self.assertEqual(rs.onset_tracking(control, {"status": "ok"})["verdict"], "open")
+        self.assertEqual(rs.onset_tracking(None, control)["verdict"], "open")
+
     def test_an_initialized_grid_setting_refuses_a_whole_grid_submit_or_another_wait(self):
         self.use_e12c_head()
         for n, (flags, message) in enumerate([(["--split-process", "--wait-for-capacity", "599"], "requires --wait-for-capacity 600"),

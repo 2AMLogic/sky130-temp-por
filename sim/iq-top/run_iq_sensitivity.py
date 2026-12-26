@@ -1868,6 +1868,8 @@ def onset_tracking(old: dict | None, new: dict | None, tol: float = 0.1) -> dict
         time_ratio=b["time_s"] / a["time_s"],
         vdd_ratio=(b["vdd_v"] / a["vdd_v"]) if a.get("vdd_v") else None,
         control_node_exit_in_diagnostic=((new or {}).get("initial_sample") or {}).get("first_exits", {}).get(a["node"]),
+        control_node_departs_in_diagnostic=a["node"] in ((new or {}).get("initial_sample") or {}).get("first_exits", {})
+        if (new or {}).get("initial_sample") else None,
     )
     if a["node"] != b["node"]:
         return {**out, "verdict": "open", "why": "the two runs first depart at different nodes"}
@@ -1987,7 +1989,11 @@ def render_diagnostics(diag: dict) -> list[str]:
             tr = pair.get("onset_tracking")
             if tr:
                 if tr["verdict"] == "open":
-                    L.append(f"- `{cid}` onset: **open** ({tr['why']}).")
+                    gone = tr.get("control_node_departs_in_diagnostic")
+                    L.append(f"- `{cid}` onset: **open** ({tr['why']})"
+                             + (f"; the control's departing node `{tr['control']['node']}` "
+                                f"{'leaves the bounds in the diagnostic at t = ' + format(tr['control_node_exit_in_diagnostic']['time_s'], '.4g') + ' s' if gone else 'never leaves the bounds in the diagnostic'}"
+                                if gone is not None else "") + ".")
                 else:
                     L.append(f"- `{cid}` onset: control t = {tr['control']['time_s']:.4g} s at VDD = {tr['control']['vdd_v']:.4g} V; "
                              f"diagnostic t = {tr['diagnostic']['time_s']:.4g} s at VDD = {tr['diagnostic']['vdd_v']:.4g} V; "
