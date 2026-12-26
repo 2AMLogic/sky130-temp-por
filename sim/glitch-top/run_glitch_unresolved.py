@@ -154,9 +154,30 @@ def gate(meta: dict, man: dict, run_dir: Path, arch: dict) -> dict:
             continue
         if why := unsettled(meta, run_dir, u):
             raise SystemExit(f"pilot {u['name']}: {why}")
+        if launch_state(meta, run_dir, u)[0] != "job":  # whatever report lies beside it answers no launch of this unit
+            out[g] = {"proceed": False, "pilot": f"{tag} {cid}", "outcome": unlaunched_reason(meta, run_dir, u)}
+            continue
         ok, why = landed_physical(grade(u, man, run_dir, None, arch[u["class"]], False))
         out[g] = {"proceed": ok, "pilot": f"{tag} {cid}", "outcome": why}
     return out
+
+
+def history(meta: dict, name: str) -> list[dict | None]:
+    """One entry per invocation that listed unit `name`: its saved result, or None when the invocation saved none.  Results are
+    read by position, so rows written without a `unit` key are attributed too."""
+    out = []
+    for s in meta["submits"]:
+        results = s.get("results") or []
+        out += [results[i] if i < len(results) else None for i, n in enumerate(s.get("units", [])) if n == name]
+    return out
+
+
+def accepted_jobs(meta: dict, run_dir: Path, u: dict) -> set[str]:
+    """Every distinct fleet job accepted for `u`, from the saved results and the current and archived launch receipts.  A report
+    alone does not count: it may be another job's."""
+    d = run_dir / u["dir"]
+    receipts = [sim_common.launch_receipt(a) for a in (d, *d.glob("attempt*"))]
+    return {r["job_id"] for r in [*history(meta, u["name"]), *receipts] if r and r.get("job_id")}
 
 
 def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
@@ -165,10 +186,7 @@ def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
     `("job", id)`: a job was accepted.  `("no_job", "")`: affirmative evidence that none was (klt never invoked, or every
     error klt answered with is a pre-launch refusal).  `("unknown", why)`: anything else -- a job may have started."""
     d = run_dir / u["dir"]
-    hist = []  # one entry per invocation that listed the unit: its result, or None when the invocation saved none
-    for s in meta["submits"]:
-        results = s.get("results") or []
-        hist += [results[i] if i < len(results) else None for i, name in enumerate(s.get("units", [])) if name == u["name"]]
+    hist = history(meta, u["name"])
     invoked = [r for r in hist if not (r and r.get("klt_invoked") is False)]
     last = (invoked[-1] if invoked else None) or {}
     receipt = sim_common.launch_receipt(d)
@@ -179,8 +197,8 @@ def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
         return "job", job
     if hist and not invoked:
         return "no_job", ""
-    if "error_envelopes" not in last and not (d / "job.json").is_file():
-        # neither the saved answer nor klt's stdout survived: stderr alone is only part of what klt said
+    if "error_envelopes" not in last and not ((d / "job.json").is_file() and (d / "klt.stderr").is_file()):
+        # without the saved answer, both of klt's streams must have survived: either one alone is only part of what klt said
         return "unknown", "klt's response was not saved, so a job may have started"
     errors = list(last.get("error_envelopes") or [])
     for f in (d / "job.json", d / "klt.stderr"):
@@ -206,17 +224,22 @@ def foreign_report(d: Path, job: str) -> str | None:
 
 
 def missing_inputs(d: Path) -> list[str]:
-    """The files grading this collected job needs and the run directory lacks: the submitted netlist and request, and every
-    artifact of each corner whose report names a waveform."""
+    """What grading this collected job needs and the run directory lacks: the submitted netlist and request, and the waveform,
+    deck and log of each corner that succeeded or names a waveform (a file that is gone, or a path the report does not give)."""
     rp = d / "report.json"
     if not sim_common.report_usable(rp) or sim_common.report_interrupted(rp):
         return []
-    need = [d / "netlist.spice", d / "request.json"]
+    gone = [str(f) for f in (d / "netlist.spice", d / "request.json") if not f.is_file()]
     for c in json.loads(rp.read_text()).get("corners") or []:
         art = c.get("artifacts") or {}
-        if art.get("waveform"):
-            need += [Path(art[k]) for k in ("waveform", "deck", "log") if art.get(k)]
-    return [str(f) for f in need if not f.is_file()]
+        if c.get("status") in (None, "error") and not art.get("waveform"):
+            continue
+        for k in ("waveform", "deck", "log"):
+            if not art.get(k):
+                gone.append(f"the {k} path of a corner with status {c.get('status')} in {rp}")
+            elif not Path(art[k]).is_file():
+                gone.append(art[k])
+    return gone
 
 
 def unsettled(meta: dict, run_dir: Path, u: dict) -> str | None:
@@ -253,9 +276,7 @@ def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
             return why
         if not sim_common.report_interrupted(d / "report.json"):
             return f"job {what} returned a result or a timeout"
-        # an archived reclaim counts unless it sits beside another job's receipt (a mismatched report `collect` set aside)
-        if any(sim_common.report_interrupted(a / "report.json")
-               and ((rc := sim_common.launch_receipt(a)) is None or report_job(a) in (None, rc["job_id"])) for a in d.glob("attempt*")):
+        if len(accepted_jobs(meta, run_dir, u)) > 1:  # only a reclaim leads to a second accepted job
             return "its one resubmission after a fleet reclaim is already spent"
     return None
 
@@ -379,11 +400,18 @@ def collect_unit(run_dir: Path, u: dict) -> dict:
 
 
 def unlaunched_reason(meta: dict, run_dir: Path, u: dict) -> str | None:
-    """Why a unit with no prepared request on disk was not run: no launch of it got as far as klt."""
-    if (run_dir / u["dir"] / "request.json").is_file() or launch_state(meta, run_dir, u)[0] != "no_job":
+    """Why `u` was not run when no launch of it was accepted (`launch_state` is `no_job`), from its saved attempts; else None."""
+    if launch_state(meta, run_dir, u)[0] != "no_job":
         return None
-    errors = [r.get("error") or r.get("error_envelopes") for s in meta["submits"] for r in s.get("results") or [] if r["unit"] == u["name"]]
-    return f"no launch started a fleet job: {sim_common.scrub(str(errors[-1] if errors else None), run_dir, rs.REPO_ROOT)[:200]}"
+    hist = history(meta, u["name"])
+    last = next((r for r in reversed(hist) if r), {})
+    errors = last.get("error_envelopes") or []
+    if not (errors or last.get("error")):
+        rc = sim_common.launch_receipt(run_dir / u["dir"])
+        errors = [rc["refusal"]] if rc and rc["refusal"] else []
+    what = last.get("error") or "; ".join(f"{e.get('code')}: {e.get('message') or ''}" for e in errors) or "no saved error"
+    return (f"no fleet job was accepted in {len(hist)} launch attempt(s); last: "
+            + sim_common.scrub(str(what), run_dir, rs.REPO_ROOT)[:200])
 
 
 def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dict) -> tuple[str, str]:
@@ -397,6 +425,9 @@ def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dic
         return "not run", f"the pilot of group `{p['group']}` ({g.get('pilot')}) did not land physical: {g.get('outcome')}"
     if res["info"].get("job_id") is None:
         return "not run", f"no fleet job answered for it: {str(res['info'].get('outcome'))[:200]}"
+    pts = res.get("points") or []
+    if pts and all(pt["outcome"] == "NOT_COVERED" for pt in pts):  # a job was accepted and its corner never ran (reclaimed)
+        return "not run", f"its corner never ran: {pts[0].get('reason')}"
     if row["disposition"] != "SOLVER-ARTIFACT":
         return "still unresolved", row["basis"]
     if not control_ok:
@@ -488,7 +519,8 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             raise SystemExit(f"{cls}: the record does not list every unresolved point")
         pdk_d, tools_d = sim_common.record_pdk_tools(pdk, pin, meta, pts, units)
         pdk_d.update(sim_common.fleet_pdk_fields((sim_common.answered_runner_pdk(q) for q in units), pin))
-        if snap_dirs[cls].is_dir():
+        if any(u["class"] == cls for u in meta["units"]):  # the ledger is kept even when no launch of the class was accepted
+            snap_dirs[cls].mkdir(parents=True, exist_ok=True)
             shutil.copyfile(rp, snap_dirs[cls] / "run.json")
         totals = {s: sum(r["status"] == s for r in rows) for s in ("resolved", "still unresolved", "not run")}
         rec = {"record_id": rid, "kind": "unresolved-rerun", "class": cls, "issue": ISSUE, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),

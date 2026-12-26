@@ -66,6 +66,10 @@ class Status(unittest.TestCase):
         self.assertEqual(self.status("UNGRADED", res=None), "not run")
         self.assertEqual(self.status("UNGRADED", res={"info": {"job_id": None}}), "not run")
 
+    def test_a_job_whose_corner_never_ran_is_not_run(self):
+        res = {"info": {"job_id": "j"}, "points": [{"outcome": "NOT_COVERED", "reason": "reclaimed"}]}
+        self.assertEqual(self.status("UNGRADED", res=res), "not run")
+
     def test_the_reason_separates_a_closed_gate_from_a_closed_session(self):
         row = {"disposition": "UNGRADED", "basis": "b"}
         gated = ru.status_of(P, row, None, True, {"cube": {"proceed": False, "pilot": "p", "outcome": "NONPHYSICAL"}})[1]
@@ -84,6 +88,8 @@ class Retry(unittest.TestCase):
             d.mkdir()
             reclaimed = {"corners": [{}], "environment": {"remote": {"state": "interrupted", "job_id": report_job}}}
             done = {"corners": [{}], "environment": {"remote": {"job_id": report_job}}}
+            if code:  # a real launch always leaves klt's stderr beside its stdout
+                (d / "klt.stderr").write_text("")
             if job_id or code:
                 (d / "job.json").write_text(json.dumps({"job_id": job_id} if job_id else {"error": {"code": code}}))
             if state:
@@ -91,6 +97,7 @@ class Retry(unittest.TestCase):
             if archived_reclaim:
                 (d / "attempt1").mkdir()
                 (d / "attempt1" / "report.json").write_text(json.dumps(reclaimed))
+                (d / "attempt1" / "job.json").write_text(json.dumps({"job_id": "i"}))
             if stderr:
                 (d / "klt.stderr").write_text(json.dumps({"error": {"code": stderr}}))
             return ru.retry_refusal({"submits": list(submits)}, Path(td), self.U)
@@ -121,7 +128,28 @@ class Retry(unittest.TestCase):
         self.assertIn("spent", self.refusal(job_id="j", state="interrupted", archived_reclaim=True))
         launched = self.saved({"unit": "u", "job_id": "j"})
         self.assertIn("missing", self.refusal(submits=launched))
+        both = self.saved({"unit": "u", "job_id": "i"}, {"unit": "u", "job_id": "j"})
+        self.assertIn("spent", self.refusal(job_id="j", state="interrupted", submits=both))  # archive not restored
 
+    def test_an_archived_report_without_a_receipt_spends_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            (d / "attempt1").mkdir(parents=True)
+            report = {"corners": [{}], "environment": {"remote": {"state": "interrupted", "job_id": "j"}}}
+            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+            (d / "report.json").write_text(json.dumps(report))
+            (d / "attempt1" / "report.json").write_text(json.dumps(report))
+            self.assertIsNone(ru.retry_refusal({"submits": []}, Path(td), self.U))
+
+    def test_a_stdout_receipt_without_stderr_is_only_part_of_the_answer(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            d.mkdir()
+            (d / "job.json").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            meta = {"submits": self.saved(None)}
+            self.assertIn("may have started", ru.retry_refusal(meta, Path(td), self.U))
+            (d / "klt.stderr").write_text("")
+            self.assertIsNone(ru.retry_refusal(meta, Path(td), self.U))
 
     def test_another_jobs_report_neither_spends_nor_grants_a_retry(self):
         for state in ("done", "interrupted"):
@@ -149,6 +177,17 @@ class Restored(unittest.TestCase):
             for f in art.values():
                 Path(f).write_text("x")
             self.assertIsNone(ru.unsettled({"submits": []}, Path(td), u))
+
+    def test_a_successful_corner_must_name_its_waveform(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            for name in ("netlist.spice", "request.json", "deck", "log"):
+                (d / name).write_text("{}")
+            art = {k: str(d / k) for k in ("deck", "log")}
+            for status, n in (("pass", 1), ("error", 0)):
+                (d / "report.json").write_text(json.dumps({"corners": [{"status": status, "artifacts": art}]}))
+                gone = ru.missing_inputs(d)
+                self.assertEqual(len(gone), n, gone)
 
 
 class Run(unittest.TestCase):
@@ -238,6 +277,26 @@ class Run(unittest.TestCase):
             self.assertIn("disk", ru.unlaunched_reason(meta, build / "paced", u))
             arch = ru.archives(ru.rg.CLASSES)
             self.assertFalse(any(g["proceed"] for g in ru.gate(meta, MAN, build / "paced", arch).values()))
+
+    def test_a_refused_pilot_ignores_a_report_and_keeps_its_reason(self):
+        def refused(d, *a, **kw):
+            d.mkdir(parents=True, exist_ok=True)
+            return {"exit": 1, "status": "NO-JSON", "job_id": None, "error_envelopes": [{"code": "batch_no_capacity"}]}
+
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", submit=refused)
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            for u in meta["units"]:  # another run's report, restored beside a refused launch
+                (build / "paced" / u["dir"] / "report.json").write_text(json.dumps({"corners": [{}]}))
+            with mock.patch.object(ru, "grade", side_effect=AssertionError("graded")):
+                gates = ru.gate(meta, MAN, build / "paced", {})
+            self.assertFalse(any(g["proceed"] for g in gates.values()))
+            self.assertIn("batch_no_capacity", gates["cube"]["outcome"])
+            for s in meta["submits"]:  # rows written before results carried their unit
+                for r in s["results"]:
+                    r.pop("unit", None)
+            self.assertIn("batch_no_capacity", ru.unlaunched_reason(meta, build / "paced", meta["units"][0]))
 
     def test_record_refuses_an_active_or_unrestored_launch(self):
         with tempfile.TemporaryDirectory() as td:
