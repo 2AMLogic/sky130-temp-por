@@ -13,10 +13,16 @@ Issue #530 adds the documents that parse as JSON but are not an object (``[]``,
 after saving the diagnostic it was about to lose, and the retry predicate accepted
 ``"corners"`` and ``["corners"]``.
 
+Issue #828: the retry/replay classifier and the grading walk share one corner-diagnostic
+check, so a report whose corners carry ``batch_poll_timeout`` stays outstanding even under
+a remote ``interrupted``, and a corner with a missing or null diagnostic list reads as
+empty on both paths.
+
 Run: python3 -I sim/bin/test_sim_common_report_triage.py
 """
 from __future__ import annotations
 
+import itertools
 import json
 import subprocess
 import sys
@@ -267,6 +273,69 @@ class NonObjectReportTest(unittest.TestCase):
             (d / "report.json").unlink()
             self.assertEqual(sc.load_request_report(d, run_dir, Path(td)), (None, sc.NOT_SUBMITTED))
             self.assertFalse(sc.report_usable(d / "report.json"))
+
+
+def _corner(*codes: str) -> dict:
+    """An error corner carrying one diagnostic per ``codes``."""
+    return {"status": "error", "diagnostics": [{"severity": "error", "code": code, "message": code} for code in codes]}
+
+
+class InterruptedPredicateTest(unittest.TestCase):
+    """Retry and replay (``report_dict_interrupted``) and grading (``body_corners_interrupted``) read one corner-diagnostic check
+    (issue #828).  They used to walk the corners separately, and only grading read a missing or null diagnostic list as empty:
+    the retry fallback raised ``TypeError`` on the same report."""
+
+    STATES = (None, "running", "interrupted", "SUCCEEDED")
+    SILENT = ({"status": "error"}, {"status": "error", "diagnostics": None}, {"status": "error", "diagnostics": []},
+              {"status": "error", "diagnostics": [None, "batch_job_interrupted"]})
+
+    @staticmethod
+    def _report(corners: list, state: str | None = None) -> dict:
+        rep = {"status": "error", "corners": corners}
+        if state is not None:
+            rep["environment"] = {"remote": {"job_id": "klt-sim-1", "state": state}}
+        return rep
+
+    def test_a_poll_timeout_on_every_corner_outranks_a_remote_interruption(self):
+        """An exhausted poll budget is not klt's word that the grace elapsed: the job is outstanding, so it is not submitted again."""
+        for corners in ([_corner("batch_poll_timeout")],
+                        [_corner("batch_poll_timeout", "batch_job_interrupted")] * 2,
+                        [_corner("batch_poll_timeout"), _corner("batch_job_interrupted", "batch_poll_timeout")]):
+            rep = self._report(corners, "interrupted")
+            with self.subTest(corners=corners):
+                self.assertTrue(sc.body_poll_timeout(rep))
+                self.assertFalse(sc.report_dict_interrupted(rep))
+                self.assertFalse(sc.body_corners_interrupted(rep) and not sc.body_poll_timeout(rep))  # the grading walk's reclaimed branch
+
+    def test_the_remote_state_rule_then_the_corner_only_rule_apply(self):
+        """Without the veto, a remote ``interrupted`` or every corner interrupted is retry-eligible; anything else is not."""
+        for rep, want in ((self._report([], "interrupted"), True),
+                          (self._report([_corner("batch_job_interrupted")]), True),
+                          (self._report([_corner("batch_job_interrupted")], "running"), True),
+                          (self._report([]), False),
+                          (self._report([_corner("batch_job_timeout")]), False),
+                          (self._report([_corner("batch_job_interrupted"), _corner("batch_job_timeout")]), False)):
+            with self.subTest(rep=rep):
+                self.assertEqual(sc.report_dict_interrupted(rep), want)
+        kinds = (_corner("batch_job_timeout"), _corner("batch_job_interrupted"), _corner("batch_poll_timeout"),
+                 _corner("batch_job_interrupted", "batch_poll_timeout")) + self.SILENT
+        for n in (0, 1, 2):
+            for corners in itertools.product(kinds, repeat=n):
+                for state in self.STATES:
+                    rep = self._report(list(corners), state)
+                    ruled = state == "interrupted" or sc.body_corners_interrupted(rep)
+                    with self.subTest(corners=corners, state=state):
+                        self.assertEqual(sc.report_dict_interrupted(rep), False if sc.body_poll_timeout(rep) else ruled)
+
+    def test_a_missing_or_null_diagnostic_list_is_empty_for_retry_and_grading_alike(self):
+        """Such a corner carries no interruption evidence and cannot itself make the job retry-eligible."""
+        for corner in self.SILENT:
+            for corners in ([corner], [_corner("batch_job_interrupted"), corner]):
+                rep = self._report(corners)
+                with self.subTest(corner=corner, corners=corners):
+                    self.assertFalse(sc.body_corners_interrupted(rep))
+                    self.assertEqual(sc.report_dict_interrupted(rep), sc.body_corners_interrupted(rep))
+            self.assertTrue(sc.report_dict_interrupted(self._report([corner], "interrupted")), corner)  # the remote-state rule needs no corner
 
 
 class FleetJobFieldsTest(unittest.TestCase):

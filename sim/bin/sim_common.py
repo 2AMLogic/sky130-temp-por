@@ -1068,21 +1068,25 @@ def report_usable(report_path: Path, *, require_corner_result: bool = False) -> 
     )
 
 
+def _body_all_corners_carry(rep, code: str) -> bool:
+    """``rep`` holds a nonempty list of corners and every one carries a ``code`` diagnostic.  A corner's diagnostic list that is missing
+    or null reads as empty, so such a corner carries nothing: it cannot make the report qualify on its own."""
+    corners = rep.get("corners") if isinstance(rep, dict) else None
+    return bool(corners) and isinstance(corners, list) and all(
+        isinstance(c, dict) and any(dg.get("code") == code for dg in c.get("diagnostics") or [] if isinstance(dg, dict)) for c in corners)
+
+
 def body_poll_timeout(rep) -> bool:
     """A report body whose every corner carries klt's ``batch_poll_timeout``: the attach ran out of its own poll budget.  It records the
     fleet job's last observed state (``environment.remote.state``, possibly ``running`` or ``interrupted`` inside klt's grace), not an
     outcome: the fleet job is still outstanding and holds no result."""
-    corners = rep.get("corners") if isinstance(rep, dict) else None
-    return bool(corners) and isinstance(corners, list) and all(
-        isinstance(c, dict) and any(dg.get("code") == "batch_poll_timeout" for dg in c.get("diagnostics") or [] if isinstance(dg, dict)) for c in corners)
+    return _body_all_corners_carry(rep, "batch_poll_timeout")
 
 
 def body_corners_interrupted(rep) -> bool:
     """A report body whose every corner carries klt's ``batch_job_interrupted`` diagnostic: the fleet reclaimed the job and no corner ran.
     klt writes one such entry per declared corner (``_unrun_corner_report``); they are not measurements and not a runner's answer."""
-    corners = rep.get("corners") if isinstance(rep, dict) else None
-    return bool(corners) and isinstance(corners, list) and all(
-        isinstance(c, dict) and any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics") or [] if isinstance(dg, dict)) for c in corners)
+    return _body_all_corners_carry(rep, "batch_job_interrupted")
 
 
 def report_poll_timeout(rp: Path) -> bool:
@@ -1108,8 +1112,7 @@ def report_dict_interrupted(rep: dict) -> bool:
         return False  # an exhausted poll budget is not klt's word that the grace elapsed: the job is still outstanding
     if ((rep.get("environment") or {}).get("remote") or {}).get("state") == "interrupted":
         return True
-    corners = rep.get("corners") or []
-    return bool(corners) and all(any(dg.get("code") == "batch_job_interrupted" for dg in c.get("diagnostics", [])) for c in corners)
+    return body_corners_interrupted(rep)
 
 
 def launch_receipt(d: Path) -> dict | None:
