@@ -36,8 +36,8 @@ What the seven units show, all from the discharged-node start:
   and the committed flattened schematic DUT or extraction. The copied
   pre-flight shows ngspice-47 reading `reltol = 0.0001` off the same deck.
 - **A second always-failing corner recovers.** Extracted `sf/3.630V/125C` is
-  `no_release` under `uic` at the default tolerance (RESETn at most 2.4 mV,
-  2.4 mV at 30 ms) and `sustained_release` here: release 2.47427 ms, no V_IL
+  `no_release` under `uic` at the default tolerance (RESETn at most 2.4 mV over
+  1 ms to 30 ms, 2.4 mV at 30 ms) and `sustained_release` here: release 2.47427 ms, no V_IL
   fall at all, RESETn 3.3045 V at 30 ms, PTAT +2.071 V, CTAT 0.459817 V. Its
   release is 3.30 % after its schematic leg's, and it completed in 893 s.
 - **Two do not.** Extracted `sf/2.970V/-40C` is `no_release` under both
@@ -184,8 +184,9 @@ third window did not reach.
 | `fs/3.300V/-40C` | `klt-sim-753370b1a9b5` | 17 | `no_release` | **`no_release`** | unchanged | - | - | - / - | - / - | +0.00132 | -0.03557 | +0.00066 | -3.31573 | +0.00170 | +0.00835 |
 | `sf/3.630V/125C` | `klt-sim-9611260c1d91` | 893 | `no_release` | **`sustained_release`** | `recovered` | - | 2.47427 | - / - | - / - | +0.00235 | +3.30450 | +0.00169 | +2.07100 | +0.00434 | +0.45982 |
 
-Under `uic` at the default tolerance `sf/3.630V/125C`'s RESETn never rises
-above 2.4 mV and ends at 2.4 mV with PTAT at 1.7 mV. At `reltol=1e-4` it
+Under `uic` at the default tolerance `sf/3.630V/125C`'s RESETn peaks at
+2.4 mV over 1 ms to 30 ms (`v_resetn_max`; the first 1 ms is not in that
+window) and ends at 2.4 mV with PTAT at 1.7 mV. At `reltol=1e-4` it
 rises through V_IH at 2.47427 ms, never falls, and ends at 3.3045 V with PTAT
 at +2.071 V and CTAT at 0.459817 V. The leg carries only the two optional
 rows' `measurement_absent` (no V_IL fall to time), and the report's 9 delta
@@ -277,13 +278,15 @@ in the third window and were not re-submitted. They are listed in
    four. CTAT moves by 0 to 0.257 V in magnitude.
 5. **The grid's question is still open.** Three extracted legs of 45 ran in
    this window (four with the third window's); which classes change across
-   the 41 unmeasured corners, and whether extracted PTAT stays inside ground
-   and the rail across the grid, are unmeasured.
+   the 41 corners with no fleet result, and whether extracted PTAT stays inside ground
+   and the rail across the grid, are unmeasured. (One of the 41,
+   `tt/3.300V/27C`, has a local pre-flight measurement at this tolerance, release at 2.80445 ms.)
 
 ## What stays open
 
 - **The other 41 extracted legs.** The inputs are unchanged and ready; the
-  fleet admitted 7 of 90 in this window as 7 of 90 in the last.
+  fleet admitted 7 of 90 in this window as 7 of 90 in the last. None of the 41
+  has a fleet result at this tolerance; one, `tt/3.300V/27C`, has a local pre-flight measurement at this tolerance, release at 2.80445 ms.
 - **Why `sf/2.970V/-40C` and `fs/3.300V/-40C` do not release.** Both fail at
   the default tolerance and at `reltol=1e-4`, from the discharged start, and
   both failed under the default start and the fixed seed as well. The issue
@@ -405,10 +408,14 @@ and what did not run reads `lost_shard`
 ([`fleet/collect-legs.sh`](fleet/collect-legs.sh) does this, then
 [`fleet/install-collected.py`](fleet/install-collected.py) places the files
 as the harness reads them. The collector is the third window's, unchanged. The
-installer differs in one way: a retry may restore a missing report of a
+installer differs in two ways. A retry may restore a missing report of a
 launched job, so completeness is required of the record with the collection
-applied, under the same job ids. `python3 -I fleet/install-collected.py
---selftest` replays that on copies of this record. The third window's
+applied. And every job the record or the collection knows of (a report, a
+manifest, a shard map or a launch receipt) must have a report answering for it
+afterwards, or nothing is placed: a retry may fill in the same job's result,
+but another job cannot replace an earlier attempt, aborted ones included.
+`python3 -I fleet/install-collected.py --selftest` replays these cases on
+copies of this record. The third window's
 [`fleet/test_collect.py`](../20261226-022900-eb1de212/fleet/test_collect.py)
 replays that record's own two scripts on its archived files):
 
@@ -424,7 +431,7 @@ The harness needs no fleet access and no SPICE:
 cd layout/temp_por_top/pex/records/20261226-085533-bdb01a69
 python3 -I comparison/compare_partial.py --check              # re-derive and byte-compare
 python3 -I comparison/compare_partial.py --selftest
-python3 -I fleet/install-collected.py --selftest              # retry restores a report
+python3 -I fleet/install-collected.py --selftest              # retry and job accounting
 python3 -I ../../release_stability.py --check comparison/release-stability.tsv \
   grid-2p970-sfn40c/klt-pex.report.json grid-3p300-fsn40c/klt-pex.report.json \
   grid-3p630-sf125c/klt-pex.report.json schematic=grid-3p630-schematic.klt-sim.report.json

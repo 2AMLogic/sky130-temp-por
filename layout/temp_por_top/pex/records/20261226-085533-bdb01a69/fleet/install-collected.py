@@ -17,8 +17,10 @@ Nothing is replaced until the collection has been validated: it is placed on a c
 compare_partial.py must derive its files from that copy, and every leg the record already holds must still be there,
 with the same job, class, cards and values where it had a value. A retry that read less is refused.
 
-The record may lack a report of a job it shows as launched: a retry is what restores it, so completeness is
-required of the record with the collection applied, and the retry must report that same job.
+Every job the record or the collection knows of (reported, or named by a manifest, shard map or launch receipt) must
+have a report answering for it afterwards. So a retry fills in the result of the same job, including one that was
+launched without a report or recorded as aborted, and a different job cannot replace it. The record may lack a
+report before the collection is applied: completeness is required of the result.
 
 A launched leg (a launched shard, a launch receipt, or a complete manifest) must come with a usable report.
 Otherwise every such leg is listed with its job ids, the exit code is 1 and nothing is placed: a failed collection
@@ -71,13 +73,17 @@ def pex_job_problems(manifest: dict, report: dict) -> list:
 
 
 def launched_jobs(src: Path, request: str, side: str) -> list:
-    """The job ids this leg's shard map or launch receipt shows as launched."""
+    """The job ids this leg's manifest, shard map and launch receipt show as launched: all three, whichever of them
+    is placed, so none of them can hide a job from another."""
+    jobs = {leg.get("attach") for leg in load(src / f"{request}.pex-submit.json").get("legs", []) if leg.get("side") == side}
     path = src / f"{request}.{side}.batch-shards.json"
     if path.exists():
         shards = json.loads(path.read_text())["shards"]
-        return [s["job_id"] for s in shards if s.get("launched_at") or s.get("state") not in UNLAUNCHED_STATES]
+        jobs |= {str(s.get("job_id")) for s in shards if s.get("launched_at") or s.get("state") not in UNLAUNCHED_STATES}
     path = src / f"{request}.{side}.batch-receipt.json"
-    return [json.loads(path.read_text())["job_id"]] if path.exists() else []
+    if path.exists():
+        jobs.add(str(json.loads(path.read_text()).get("job_id")))
+    return sorted(str(job) for job in jobs if job)
 
 
 def pex_inputs(request: str) -> list:
@@ -111,7 +117,7 @@ def lost_evidence(old: dict, new: dict) -> list:
             problems.append(f"{' '.join(key)}: already placed, the retry would drop it; job(s) {jobs}")
             continue
         if all(v is None for v in was["values"].values()) and was["class"].get("v_resetn_end_v") is None:
-            continue  # a failed collection may be superseded
+            continue  # the same job may fill in its result; validate() refuses a different job
         kept = lambda leg: (
             {k: v for k, v in leg["class"].items() if k not in ("report", "testbench")},  # where it was read from
             leg["values"],
@@ -133,11 +139,14 @@ def validate(plan: list, src: Path, record: Path) -> list:
             (shutil.copytree if path.is_dir() else shutil.copy2)(path, staged / path.name)
         try:
             old = measured_legs(cp, staged, require_complete=False)
-            unreported = cp.unreported_launches(staged)
+            # Every job the record or this collection knows of, reported or not (an aborted one has no value to
+            # compare), must still be answered for afterwards: placing replaces reports, manifests and launch files.
+            known = {(name, side, job) for (name, side), jobs in cp.accounted_jobs(staged).items() for job in jobs}
+            known |= set(cp.unreported_launches(staged))
+            known |= {(cp.grid_name(request), side, job) for request, _ in plan for side in SIDES for job in launched_jobs(src, request, side)}
             place(plan, src, staged)
-            # placing a manifest replaces the old one, so a retry under other job ids must not erase these
             accounted = cp.accounted_jobs(staged)
-            dropped = [f"{name} {side}: the record shows job {job} as launched without a report, and this collection does not report it" for name, side, job in unreported if job not in accounted.get((name, side), set())]
+            dropped = [f"{name} {side}: job {job} is on record or in this collection, and no report would answer for it" for name, side, job in sorted(known) if job not in accounted.get((name, side), set())]
             if dropped:
                 return dropped
             paths = cp.default_paths(staged)
@@ -151,7 +160,8 @@ def validate(plan: list, src: Path, record: Path) -> list:
 
 
 def selftest() -> int:
-    """Restore a withheld one-corner report from the same complete collection; refuse one under other job ids."""
+    """Restore a withheld one-corner report from the same complete collection. Refuse one under other job ids, one
+    with a receipt of a job its report does not answer for, and one that would replace a recorded abort."""
     cp = load_harness()
     request = "ramp-3p630-sf125c"
     failures = 0
@@ -180,6 +190,34 @@ def selftest() -> int:
         failures += main(src, record) != 1 or (grid / "klt-pex.report.json").exists() or (grid / "pex-submit.json").read_text() != manifest
         (src / f"{request}.attach.json").write_text(report)
         (src / f"{request}.pex-submit.json").write_text(manifest)
+        failures += main(src, record) != 0 or measured_legs(cp, record) != before
+
+        def refused() -> int:
+            """1 unless the collection is refused and every file of the record is left as it was."""
+            was = {p: p.read_bytes() for p in record.rglob("*") if p.is_file()}
+            code = main(src, record)
+            return int(code != 1 or was != {p: p.read_bytes() for p in record.rglob("*") if p.is_file()})
+
+        # a complete manifest and report must not hide an incoming receipt of another job
+        receipt = src / f"{request}.extracted.batch-receipt.json"
+        receipt.write_text(json.dumps({"job_id": "klt-sim-fixture-other"}))
+        failures += refused()
+        receipt.unlink()
+        # an aborted leg on record, no values: its own job may fill them in, another job may not replace it
+        aborted = json.loads(report)
+        leg = next(leg for leg in json.loads(manifest)["legs"] if leg["side"] == "extracted")
+        for row in aborted["delta"]:
+            row["extracted_value"] = None
+        tb = aborted["testbenches"][0]["sides"]["extracted"]
+        for corner in tb["corners"]:
+            corner["diagnostics"] = [{"code": "analysis_aborted", "message": "fixture"}]
+            for measurement in corner.get("measurements") or []:
+                measurement["value"] = None
+        for name, text in (("klt-pex.report.json", json.dumps(aborted)), ("pex-submit.json", manifest)):
+            (grid / name).write_text(text.replace(leg["attach"], leg["attach"] + "-aborted"))
+        failures += refused()
+        (grid / "klt-pex.report.json").write_text(json.dumps(aborted))
+        (grid / "pex-submit.json").write_text(manifest)
         failures += main(src, record) != 0 or measured_legs(cp, record) != before
     print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
     return 1 if failures else 0
