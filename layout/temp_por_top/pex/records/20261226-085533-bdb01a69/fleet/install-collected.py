@@ -2,6 +2,7 @@
 """Place the collected leg reports of the reltol=1e-4 run into this record's layout, as compare_partial.py reads it.
 
 usage: install-collected.py <collected-dir> <record>
+       install-collected.py --selftest    (copies of this record in a temporary directory only)
   <collected-dir>  what fleet/collect-legs.sh wrote: <request>.<side>-request.json, <request>.<side>-dut-testbench.spice,
                    <request>.<side>.batch-shards.json or .batch-receipt.json, <request>-<side>.klt-sim.report.json
                    and, for a completed one-corner request (collected with klt pex --attach), <request>.pex-submit.json,
@@ -15,6 +16,9 @@ a complete one is already placed. Each leg of a complete collection must report 
 Nothing is replaced until the collection has been validated: it is placed on a copy of the record's reports first,
 compare_partial.py must derive its files from that copy, and every leg the record already holds must still be there,
 with the same job, class, cards and values where it had a value. A retry that read less is refused.
+
+The record may lack a report of a job it shows as launched: a retry is what restores it, so completeness is
+required of the record with the collection applied, and the retry must report that same job.
 
 A launched leg (a launched shard, a launch receipt, or a complete manifest) must come with a usable report.
 Otherwise every such leg is listed with its job ids, the exit code is 1 and nothing is placed: a failed collection
@@ -88,9 +92,9 @@ def load_harness():
     return module
 
 
-def measured_legs(cp, reports: Path) -> dict:
+def measured_legs(cp, reports: Path, require_complete: bool = True) -> dict:
     """(corner, leg) -> what the reports under `reports` hold of it."""
-    paths = cp.default_paths(reports)
+    paths = cp.default_paths(reports, require_complete)
     if not paths["supp"] and not paths["sim"]:
         return {}
     found, _ = cp.collect(paths, *cp.load_docs(paths))
@@ -128,8 +132,14 @@ def validate(plan: list, src: Path, record: Path) -> list:
         for path in record.glob("grid-*"):
             (shutil.copytree if path.is_dir() else shutil.copy2)(path, staged / path.name)
         try:
-            old = measured_legs(cp, staged)
+            old = measured_legs(cp, staged, require_complete=False)
+            unreported = cp.unreported_launches(staged)
             place(plan, src, staged)
+            # placing a manifest replaces the old one, so a retry under other job ids must not erase these
+            accounted = cp.accounted_jobs(staged)
+            dropped = [f"{name} {side}: the record shows job {job} as launched without a report, and this collection does not report it" for name, side, job in unreported if job not in accounted.get((name, side), set())]
+            if dropped:
+                return dropped
             paths = cp.default_paths(staged)
             if not paths["supp"] and not paths["sim"]:
                 return []
@@ -138,6 +148,41 @@ def validate(plan: list, src: Path, record: Path) -> list:
             return lost_evidence(old, measured_legs(cp, staged))
         except cp.FAILURES as e:
             return [f"the harness refuses the record with this collection: {type(e).__name__}: {e}"]
+
+
+def selftest() -> int:
+    """Restore a withheld one-corner report from the same complete collection; refuse one under other job ids."""
+    cp = load_harness()
+    request = "ramp-3p630-sf125c"
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        record, src = Path(tmp) / "record", Path(tmp) / "collected"
+        record.mkdir()
+        (src / request).mkdir(parents=True)
+        for path in cp.RECORD.glob("grid-*"):
+            (shutil.copytree if path.is_dir() else shutil.copy2)(path, record / path.name)
+        before = measured_legs(cp, record)
+        grid = record / "grid-3p630-sf125c"
+        report = (grid / "klt-pex.report.json").read_text()
+        manifest = (grid / "pex-submit.json").read_text()
+        (src / f"{request}.attach.json").write_text(report)
+        (src / f"{request}.pex-submit.json").write_text(manifest)
+        for name in pex_inputs(request):
+            shutil.copy2(grid / name, src / request / name)
+        (grid / "klt-pex.report.json").unlink()
+        # other job ids, consistent with each other, must not replace the unreported ones
+        other_report, other_manifest = report, manifest
+        for leg in json.loads(manifest)["legs"]:
+            other_report = other_report.replace(leg["attach"], leg["attach"] + "-other")
+            other_manifest = other_manifest.replace(leg["attach"], leg["attach"] + "-other")
+        (src / f"{request}.attach.json").write_text(other_report)
+        (src / f"{request}.pex-submit.json").write_text(other_manifest)
+        failures += main(src, record) != 1 or (grid / "klt-pex.report.json").exists() or (grid / "pex-submit.json").read_text() != manifest
+        (src / f"{request}.attach.json").write_text(report)
+        (src / f"{request}.pex-submit.json").write_text(manifest)
+        failures += main(src, record) != 0 or measured_legs(cp, record) != before
+    print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
+    return 1 if failures else 0
 
 
 def main(src: Path, record: Path) -> int:
@@ -204,4 +249,6 @@ def place(plan: list, src: Path, record: Path) -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        raise SystemExit(selftest())
     raise SystemExit(main(Path(sys.argv[1]), Path(sys.argv[2])))

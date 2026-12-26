@@ -243,10 +243,11 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   and #599 (citing the sensor-output pad-load evidence).
 - **#454, block-level pex grid (item 7)**: waits on the batch fleet admitting
   the rest of the grid. Status as of 2026-12-26 10:19 UTC: the blockers its
-  refusals cite, 2AMLogic/2am#10251 and 2AMLogic/2am#10327, are closed, as
-  are 2AMLogic/2am#10334, #10172, #10101 and #10289, and admission has been
-  tested twice since: a third window and a fourth each admitted 7 of 90
-  units. The `hvi` marker re-render (#467) is delivered and
+  refusals cite, 2AMLogic/2am#10251 and 2AMLogic/2am#10327, are closed, and
+  both the third and fourth windows below (7 of 90 units each) ran after
+  that. 2AMLogic/2am#10334 closed at 05:23:58 UTC, so only the fourth has
+  tested admission since; #10172, #10101 and #10289 are closed too.
+  The `hvi` marker re-render (#467) is delivered and
   the grid has been re-run on it. The item is unmet on its own evidence:
   the ramp grid reports `error` with or without the fixed `.nodeset` and
   from a discharged-node start (`uic`): 14 failing extracted corners

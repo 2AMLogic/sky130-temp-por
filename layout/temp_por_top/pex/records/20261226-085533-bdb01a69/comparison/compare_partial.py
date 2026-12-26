@@ -36,8 +36,9 @@ that is not the control's netlist or a layout hash that is not the committed str
 refused.  A leg that ran and did not complete 30 ms is an outcome, classified
 ``incomplete`` and listed with its first diagnostic, as is a launched unit whose
 collection failed or is indeterminate; only a unit that was never launched is ``not_run``.
-A leg that a submit manifest, shard map or launch receipt shows as launched and that has no
-report is refused, naming its jobs.
+A job that a submit manifest, shard map or launch receipt shows as launched and that no report
+answers for is refused, naming it; so is a request with fewer reported jobs than
+``fleet/submits.tsv`` records.
 
 This record's inputs are byte-identical copies of the third submit window's
 (``20261226-022900-eb1de212``) and its submits read them from that record, so a
@@ -504,26 +505,91 @@ def launched_legs(grid: Path) -> dict[str, list[str]]:
     return {side: sorted(jobs) for side, jobs in launched.items()}
 
 
-def check_launches_reported(reports: Path, names: list[str], supp: list[str], sim: list[tuple[str, str]]) -> None:
-    """A launched leg with no report is a collection error, never ``not_run``."""
-    covered = set(sim) | {(grid_name(n), side) for n in supp for side in SIDES}
-    missing = [
-        f"grid-{name} {side} leg: job(s) {', '.join(jobs)}"
-        for name in names
+def present_requests() -> list[str]:
+    """The one-corner requests this record commits."""
+    return [n for n in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{n}.json").exists()]
+
+
+def report_keys(reports: Path) -> tuple[list[str], list[str], list[tuple[str, str]]]:
+    """(grid names, one-corner requests with a ``klt pex`` report, rail or one-corner legs with a ``klt sim`` report)."""
+    present = present_requests()
+    names = [*RAILS, *(grid_name(n) for n in present)]
+    supp = [n for n in present if (reports / supp_report_name(n)).exists()]
+    sim = [(name, side) for name in names for side in SIDES if (reports / sim_report_name(name, side)).exists()]
+    return names, supp, sim
+
+
+def accounted_jobs(reports: Path) -> dict[tuple[str, str], set[str]]:
+    """(grid name, side) -> the job ids that leg's report answers for: the jobs it ran as and, for a sharded leg,
+    every launched shard of its map (one whose collection failed has no fleet entry but is a row of the report)."""
+    _, supp, sim = report_keys(reports)
+    out: dict[tuple[str, str], set[str]] = {}
+    for n in supp:
+        tb = cr.only_testbench(json.loads((reports / supp_report_name(n)).read_text()), n)
+        for side in SIDES:
+            out.setdefault((grid_name(n), side), set()).update(str(j["job_id"]) for j in sim_fleet(tb["sides"][side]).values())
+    for name, side in sim:
+        jobs = out.setdefault((name, side), set())
+        jobs.update(str(j["job_id"]) for j in sim_fleet(json.loads((reports / sim_report_name(name, side)).read_text())).values())
+        shards = reports / f"grid-{name}" / f"{side}.batch-shards.json"
+        if shards.exists():
+            jobs.update(str(s.get("job_id")) for s in json.loads(shards.read_text())["shards"] if not never_launched(s, None))
+    return out
+
+
+def unreported_launches(reports: Path) -> list[tuple[str, str, str]]:
+    """(grid name, side, job id) of every job the launch evidence names that no report of that leg answers for."""
+    accounted = accounted_jobs(reports)
+    return [
+        (name, side, job)
+        for name in report_keys(reports)[0]
         for side, jobs in sorted(launched_legs(reports / f"grid-{name}").items())
-        if (name, side) not in covered
+        for job in jobs
+        if job not in accounted.get((name, side), set())
     ]
-    check(not missing, "launched but no report collected: " + "; ".join(missing))
 
 
-def default_paths(reports: Path = RECORD) -> dict:
-    """``reports`` holds the collected files (``grid-*``); the committed inputs are always this record's."""
+def submit_totals(table: Path) -> dict[str, int]:
+    """grid name -> the distinct jobs the submit table records as launched by that request (its cumulative count)."""
+    lines = table.read_text().splitlines()
+    header = lines[0].split("\t")
+    totals: dict[str, int] = {}
+    for line in lines[1:]:
+        row = dict(zip(header, line.split("\t"), strict=False))
+        name = grid_name(row["request"])
+        totals[name] = max(totals.get(name, 0), int(row["shards_launched_by_request_after_attempt"]))
+    return totals
+
+
+def check_launches_reported(reports: Path) -> None:
+    """A launched job that no report answers for is a collection error, never ``not_run``. Jobs are matched one by
+    one, so a report of one job does not hide a second launch on the same leg. Where ``reports`` holds the submit
+    table (``fleet/submits.tsv``), each request must also account for as many jobs as the table records, which
+    catches a request whose launch files are gone altogether."""
+    missing: dict[tuple[str, str], list[str]] = {}
+    for name, side, job in unreported_launches(reports):
+        missing.setdefault((name, side), []).append(job)
+    problems = [f"grid-{name} {side} leg: job(s) {', '.join(jobs)}" for (name, side), jobs in missing.items()]
+    table = reports / "fleet" / "submits.tsv"
+    if table.exists():
+        accounted = accounted_jobs(reports)
+        for name, total in sorted(submit_totals(table).items()):
+            jobs = sorted(set().union(*(accounted.get((name, side), set()) for side in SIDES)))
+            if len(jobs) < total:
+                problems.append(f"request ramp-{name}: fleet/submits.tsv records {total} launched job(s), the reports answer for {len(jobs)} ({', '.join(jobs) or 'none'})")
+    check(not problems, "launched but no report collected: " + "; ".join(problems))
+
+
+def default_paths(reports: Path = RECORD, require_complete: bool = True) -> dict:
+    """``reports`` holds the collected files (``grid-*``); the committed inputs are always this record's.
+    ``require_complete=False`` reads what is there without the launch accounting: the installer's view of the record
+    before it places a retry."""
     control = PEX / "records" / CONTROL_RECORD
     rel = RECORD.relative_to(REPO)
-    present = [n for n in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{n}.json").exists()]
-    supp = [n for n in present if (reports / f"grid-{grid_name(n)}" / "klt-pex.report.json").exists()]
-    sim = [(name, side) for name in [*RAILS, *(grid_name(n) for n in present)] for side in SIDES if (reports / sim_report_name(name, side)).exists()]
-    check_launches_reported(reports, [*RAILS, *(grid_name(n) for n in present)], supp, sim)
+    present = present_requests()
+    _, supp, sim = report_keys(reports)
+    if require_complete:
+        check_launches_reported(reports)
     return {
         "tb": RECORD / "pextb-grid" / "tb-ramp.spice",
         "tb_control": control / "pextb-grid" / "tb-ramp.spice",
@@ -660,24 +726,41 @@ def selftest() -> int:
     check_manifest_jobs({"legs": [{"side": s, "attach": f"job-{s}"} for s in SIDES]}, ran, "pex")
     swapped = {"legs": [{"side": s, "attach": f"job-{o}"} for s, o in zip(SIDES, reversed(SIDES))]}
     failures += expect_error(lambda: check_manifest_jobs(swapped, ran, "pex"), "submit manifest")
-    # A launched leg without a report is refused and its job named, whichever file records the launch; a leg
-    # that was never launched is not.
+    # A launched job no report answers for is refused and named, whichever file records the launch and even beside
+    # a report of another job of the same leg; a leg that was never launched is not.
     with tempfile.TemporaryDirectory() as tmp:
-        grid = Path(tmp) / "grid-x"
+        reports = Path(tmp)
+        grid = reports / "grid-3p630"
         grid.mkdir()
-        refused = lambda job: expect_error(lambda: check_launches_reported(Path(tmp), ["x"], [], []), job)
+        refused = lambda want: expect_error(lambda: check_launches_reported(reports), want)
+        report = lambda side, job: (reports / sim_report_name("3p630", side)).write_text(json.dumps({"environment": {"remote": {"job_id": job}}}))
         (grid / "schematic.batch-shards.json").write_text(json.dumps({"shards": [pending]}))
-        check_launches_reported(Path(tmp), ["x"], [], [])
+        check_launches_reported(reports)
         (grid / "schematic.batch-shards.json").write_text(json.dumps({"shards": [{"state": "launched", "launched_at": "t", "job_id": "job-shard"}]}))
         failures += refused("job-shard")
-        check_launches_reported(Path(tmp), ["x"], [], [("x", "schematic")])
-        (grid / "schematic.batch-shards.json").unlink()
+        report("schematic", "job-shard")
+        check_launches_reported(reports)
+        (grid / "schematic.batch-receipt.json").write_text(json.dumps({"job_id": "job-second"}))
+        failures += refused("job-second")
+        (grid / "schematic.batch-receipt.json").unlink()
         (grid / "extracted.batch-receipt.json").write_text(json.dumps({"job_id": "job-receipt"}))
         failures += refused("job-receipt")
-        (grid / "extracted.batch-receipt.json").unlink()
+        report("extracted", "job-other")
+        failures += refused("job-receipt")
+        report("extracted", "job-receipt")
+        check_launches_reported(reports)
         (grid / "pex-submit.json").write_text(json.dumps({"legs": [{"side": s, "attach": f"job-{s}"} for s in SIDES]}))
         failures += refused("job-schematic") + refused("job-extracted")
-        check_launches_reported(Path(tmp), ["x"], [], [("x", s) for s in SIDES])
+        (grid / "pex-submit.json").unlink()
+        # The submit table: a request whose launch files and reports are all gone is still accounted for.
+        (reports / "fleet").mkdir()
+        table = reports / "fleet" / "submits.tsv"
+        table.write_text("request\tshards_launched_by_request_after_attempt\nramp-3p630\t1\nramp-3p630\t2\n")
+        check_launches_reported(reports)
+        table.write_text("request\tshards_launched_by_request_after_attempt\nramp-3p630\t3\n")
+        failures += refused("records 3 launched job(s)")
+        table.write_text("request\tshards_launched_by_request_after_attempt\nramp-3p630-sf125c\t2\n")
+        failures += refused("request ramp-3p630-sf125c")
     # The validator both harnesses share accepts this record's and the input-origin record's request paths only.
     own = f"records/{RECORD.name}/pextb-grid/request-x.json"
     failures += 0 if cr.allowed_request_rels(own) == (own, f"records/{cr.INPUT_ORIGIN_RECORD}/pextb-grid/request-x.json") else 1

@@ -73,7 +73,7 @@ not establish numerical convergence.
 | [`preflight/`](preflight/) | the first attempt's one-corner local pre-flight at `tt/3.300V/27C`, **copied, not re-run**: same pinned build, same inputs, same corner, so the same deck |
 | [`grid-2p970-sfn40c/`](grid-2p970-sfn40c/), [`grid-3p300-fsn40c/`](grid-3p300-fsn40c/), [`grid-3p630-sf125c/`](grid-3p630-sf125c/) | the three one-corner requests, both legs each, as `klt pex --attach` wrote them: `klt-pex.report.json`, the submit manifest `pex-submit.json` (`complete: true`) and, per leg, the request and testbench klt generated |
 | [`grid-3p630/`](grid-3p630/), [`grid-3p630-schematic.klt-sim.report.json`](grid-3p630-schematic.klt-sim.report.json) | the 3.630 V rail's schematic leg as `klt sim --attach <shard map> --collect-partial` read it (1 unit read, the other 14 `lost_shard`), with the leg's request, generated testbench and shard map. The rail has no `klt pex` report: its submit did not finish, so no manifest was written. The 2.970 V and 3.300 V rails launched no unit and have no report |
-| [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole, the third window's, changed in two places: a report's `request.path` may name this record's `pextb-grid/` or the third window's, since this record's inputs are byte-identical to that record's and its submits read them from there (the request's content is still checked against this record's committed file by sha256); and a leg that a submit manifest, shard map or launch receipt shows as launched but that has no report is refused, naming its jobs, instead of being listed `not_run`. Checks the inputs, the reports and the pre-flight, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
+| [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole, the third window's, changed in two places: a report's `request.path` may name this record's `pextb-grid/` or the third window's, since this record's inputs are byte-identical to that record's and its submits read them from there (the request's content is still checked against this record's committed file by sha256); and a job that a submit manifest, shard map or launch receipt shows as launched but that no report answers for is refused by name, as is a request with fewer reported jobs than [`fleet/submits.tsv`](fleet/submits.tsv) records, instead of its legs being listed `not_run`. Checks the inputs, the reports and the pre-flight, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
 | [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the first attempt's whole-grid harness, changed in one place from the third window's: its report validator, which both harnesses use, accepts a request path under this record's `pextb-grid/` or the third window's. It has not been run on a whole grid: the three rails have no `klt pex` report. `--selftest` passes |
 | [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt that ended on its own with its result; `submit-error-*.json`, the first refusal of each request in full and the `sf/3.630V/125C` request's last; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute from 08:53 to 10:18 UTC; and the submit, stop, collect and placing scripts. [`fleet/merge_receipts.py`](fleet/merge_receipts.py) copies the one-corner requests' launch receipts into the directory `build_submits.py` reads; [`fleet/status.py`](fleet/status.py) prints one line per unit of a scratch directory |
 
@@ -404,9 +404,13 @@ collected one by one with `klt sim --attach <shard map> --collect-partial`,
 and what did not run reads `lost_shard`
 ([`fleet/collect-legs.sh`](fleet/collect-legs.sh) does this, then
 [`fleet/install-collected.py`](fleet/install-collected.py) places the files
-as the harness reads them; both are the third window's, unchanged, and its
+as the harness reads them. The collector is the third window's, unchanged. The
+installer differs in one way: a retry may restore a missing report of a
+launched job, so completeness is required of the record with the collection
+applied, under the same job ids. `python3 -I fleet/install-collected.py
+--selftest` replays that on copies of this record. The third window's
 [`fleet/test_collect.py`](../20261226-022900-eb1de212/fleet/test_collect.py)
-replays them on that record's archived files):
+replays that record's own two scripts on its archived files):
 
 ```bash
 klt sim "$scratch/ramp-3p630/00-request-ramp-3p630.schematic-request.json" --backend batch \
@@ -420,6 +424,7 @@ The harness needs no fleet access and no SPICE:
 cd layout/temp_por_top/pex/records/20261226-085533-bdb01a69
 python3 -I comparison/compare_partial.py --check              # re-derive and byte-compare
 python3 -I comparison/compare_partial.py --selftest
+python3 -I fleet/install-collected.py --selftest              # retry restores a report
 python3 -I ../../release_stability.py --check comparison/release-stability.tsv \
   grid-2p970-sfn40c/klt-pex.report.json grid-3p300-fsn40c/klt-pex.report.json \
   grid-3p630-sf125c/klt-pex.report.json schematic=grid-3p630-schematic.klt-sim.report.json
