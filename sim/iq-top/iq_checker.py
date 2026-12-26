@@ -204,6 +204,48 @@ def onset(wave: dict, vf: float, cfg: dict, trailing_bad: list[str]) -> dict:
     }
 
 
+def sample_index(t: list[float], when: float) -> int:
+    try:
+        return t.index(when)
+    except ValueError:
+        raise ValueError(f"cited time {when!r} is not a sample of the waveform") from None
+
+
+def citations(wave: dict, point: dict) -> tuple[set[str], set[int]]:
+    """The nodes and sample indices of ``wave`` that a graded ``point`` cites by name, time and voltage.
+
+    ``onset`` names a node in ``first_sample_out_of_bounds``, ``first_sample_worst``,
+    ``trailing_out_of_bounds``, ``never_inside_bounds`` and ``first_exit``; every
+    ``nonphysical_reasons`` entry that reports a node is one of ``trailing_out_of_bounds``; and
+    ``startup_observation`` names one in ``initial_sample.outside_start_rails_v`` and
+    ``initial_sample.first_later_excursion`` (and reads ``ramp_setpoint_v`` from ``v(vsetn)``).
+    The indices are the samples of the dated exits (``first_exit.t_s``,
+    ``first_later_excursion.time_s``); the first sample (``first_sample_*``) is index 0.  A trace
+    that keeps these columns and samples lets a reader look up every node, time and voltage the
+    record cites (issue #821).
+    """
+    t = wave["time"]
+    nodes: set[str] = set()
+    idx: set[int] = set()
+    onset = point.get("onset") or {}
+    for key in ("first_sample_out_of_bounds", "trailing_out_of_bounds", "never_inside_bounds"):
+        nodes.update(onset.get(key) or ())
+    nodes.update(onset[key]["node"] for key in ("first_sample_worst", "first_exit") if onset.get(key))
+    if onset.get("first_exit"):
+        idx.add(sample_index(t, onset["first_exit"]["t_s"]))
+    start = point.get("initial_sample") or {}
+    nodes.update((start.get("outside_start_rails_v") or {}).keys())
+    if start.get("first_later_excursion"):
+        nodes.add(start["first_later_excursion"]["node"])
+        idx.add(sample_index(t, start["first_later_excursion"]["time_s"]))
+    for name, exit_ in (start.get("first_exits") or {}).items():
+        nodes.add(name)
+        idx.add(sample_index(t, exit_["time_s"]))
+    if start.get("ramp_setpoint_v") is not None:
+        nodes.add("v(vsetn)")
+    return nodes, idx
+
+
 class WStat:
     """Streaming twin of ``wstats``: the same values, bit for bit, from samples fed in time order in O(1) memory."""
 
@@ -354,9 +396,11 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
     saved vector) accumulated while streaming, bit-identical to ``wstats`` over all the window
     samples; so every status-bearing number is the one the JSON would have given in memory bounded
     by ``RAW_TRACE_ROWS`` whatever the sample distribution.  The reduced trace holds the head, at
-    most ``RAW_TRACE_ROWS`` evenly strided points from ``prev_window_s[0]`` on, and the last point
-    (every window point when there are fewer).  ``onset`` reads the whole timeline, so it
-    is tracked while streaming (a second pass over the trailing-out-of-bounds nodes only).
+    most ``RAW_TRACE_ROWS`` evenly strided points from ``prev_window_s[0]`` on, the last point
+    (every window point when there are fewer) and the point at which each saved node voltage that
+    ends outside the bounds last left them, whole row included, so the sample ``onset.first_exit``
+    dates is in it.  ``onset`` reads the whole timeline, so it is tracked while streaming: per
+    saved node voltage, whether it was ever inside the bounds and the row where it last left them.
     The result is ``grade``'s, plus ``graded_from``, ``raw_points``, ``raw_variables``,
     ``raw_bytes`` and ``raw_sha256``; ``reduced``, when a dict is given, receives the reduced
     waveform ``grade`` saw.
@@ -390,6 +434,9 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
     prev_t = None
     npts = 0
     bad = None
+    node_cols = [i for i, name in enumerate(names) if is_node(name)]
+    was_inside = {i: False for i in node_cols}
+    exit_row: dict[int, list[float] | None] = {i: None for i in node_cols}
     try:
         for n, vals in sim_common.iter_raw_batches(path, hasher=hasher):
             for k in range(n):
@@ -403,6 +450,12 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
                 last = row
                 if first is None:
                     first = row
+                for i in node_cols:
+                    if lo <= row[i] <= hi:
+                        was_inside[i] = True
+                        exit_row[i] = None
+                    elif was_inside[i] and exit_row[i] is None:
+                        exit_row[i] = row
                 if tw[0] <= t <= tw[1]:
                     for i in range(1, nv):
                         acc_tw[names[i]].add(t, row[i])
@@ -430,12 +483,13 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
             "raw_sha256": None if bad else hasher.hexdigest()}
     if bad:
         return {"status": "nonconverged", "invalid_input": True, "reason": bad, **prov}
+    rows = {r[0]: r for r in head + window + [r for r in exit_row.values() if r is not None]}
     # The last point is always kept: `grade` reads the end of the timeline from it ("simulation ended at ..."),
     # and the JSON path would have carried it.
-    rows = head + window
-    if last is not None and (not rows or rows[-1] is not last):
-        rows.append(last)
-    wave = {name: [r[i] for r in rows] for i, name in enumerate(names)}
+    if last is not None:
+        rows[last[0]] = last
+    ordered = [rows[t] for t in sorted(rows)]
+    wave = {name: [r[i] for r in ordered] for i, name in enumerate(names)}
     if reduced is not None:  # the caller may thin this into the record's trace evidence
         reduced.update(wave)
     g = grade(wave, state, vf, cfg, stats=lambda key, which: (acc_tw if which == "tw" else acc_pw)[key].result())
@@ -453,23 +507,9 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
     out_of_bounds = [name for name in nodes if not inside(first_nodes[name])]
     worst = max(out_of_bounds, key=lambda name: abs(first_nodes[name])) if out_of_bounds else None
     trailing = list(g["onset"]["trailing_out_of_bounds"])
-    last_in = {name: None for name in trailing}
-    after = {name: None for name in trailing}
-    if trailing:
-        sel = [(name, names.index(name)) for name in trailing]  # `onset` iterates `trailing_bad` in this order
-        idx = [i for _, i in sel]
-        for n, vals in sim_common.iter_raw_batches(path, columns=idx, batch_points=4096):
-            for k in range(n):
-                base = k * (len(idx) + 1)
-                t = vals[base]
-                for ci, (name, _) in enumerate(sel, 1):
-                    v = vals[base + ci]
-                    if inside(v):
-                        last_in[name] = (t, v)
-                        after[name] = None
-                    elif last_in[name] is not None and after[name] is None:
-                        after[name] = (t, v)
-    exits = [{"node": name, "t_s": after[name][0], "v": after[name][1]} for name in trailing if after[name] is not None]
+    col = {name: names.index(name) for name in trailing}
+    exits = [{"node": name, "t_s": exit_row[col[name]][0], "v": exit_row[col[name]][col[name]]}
+             for name in trailing if exit_row[col[name]] is not None]
     g["onset"] = {
         "first_sample_s": first[0],
         "first_sample_out_of_bounds": out_of_bounds,
@@ -477,7 +517,7 @@ def grade_raw(path: Path, state: str, vf: float, cfg: dict, *, reduced: dict | N
         "first_sample_supply_current_a": -first[names.index(TOTAL_VEC)],
         "first_sample_sha256": hashlib.sha256(json.dumps([[nm, first_nodes[nm]] for nm in nodes], separators=(",", ":")).encode()).hexdigest(),
         "trailing_out_of_bounds": trailing,
-        "never_inside_bounds": [name for name in trailing if last_in[name] is None],
+        "never_inside_bounds": [name for name in trailing if not was_inside[col[name]]],
         "first_exit": min(exits, key=lambda e: e["t_s"]) if exits else None,
     }
     return g

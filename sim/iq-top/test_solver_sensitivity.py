@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import argparse
 import errno
+import gzip
 import shutil
 import subprocess
 import hashlib
@@ -32,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import iq_checker as qc  # noqa: E402
 import run_iq_campaign as rc  # noqa: E402
 import run_iq_sensitivity as rs  # noqa: E402
+from test_campaign_isolation import NZ, assert_cited_trace, cited_times, citing_wave  # noqa: E402
 
 MAN = rc.sim_common.load_manifest(rc.MANIFEST)
 SNAP = next((rc.HERE / "netlist-snapshots").glob("20261009-191705-df85523")) / "iq-total.netlist.spice"
@@ -272,6 +274,30 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(check["source"], "rawfile")
         self.assertAlmostEqual(check["independent_neg_ibvdd_mean_a"], 20.1e-6, places=12)
         self.assertEqual(check["rendered_ua"], "20.100")
+
+    def test_the_stored_trace_keeps_the_nodes_and_samples_the_record_cites(self):
+        """Issue #821: the trace `record` stages holds every node and the exact exit sample each of its points cites, from a waveform JSON and from a rawfile klt left unconverted."""
+        self.start_pair()
+        d = self.rd / "baseline/split-tt" / rs.STATE / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        json_cid, raw_cid = "tt_27c_3.30v", "tt_27c_2.97v"
+        waves = {json_cid: citing_wave(rs.STATE, 3.3), raw_cid: citing_wave(rs.STATE, 2.97)}
+        wp, rawp = self.root / "cited.json", self.root / "cited.raw"
+        wp.write_text(json.dumps({"variables": [{"name": k} for k in waves[json_cid]], "points": list(zip(*waves[json_cid].values()))}))
+        rc.sim_common.write_raw_fixture(rawp, waves[raw_cid])
+        for c in rep["corners"]:
+            cid = rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+            if cid in waves:
+                c["artifacts"] = {"waveform": str(wp)} if cid == json_cid else {"raw": str(rawp)}
+        (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        traces = json.loads(gzip.decompress((self.root / "stage" / rc.SLUG / rec["record_id"] / "baseline.traces.json.gz").read_bytes()))[rs.STATE]
+        for cid, wave in waves.items():
+            with self.subTest(cid):
+                assert_cited_trace(self, traces[cid], rec["points"]["baseline"][cid])
+                self.assertEqual(traces[cid]["time_s"][-1], wave["time"][-1])
+                self.assertEqual(cited_times(rec["points"]["baseline"][cid]), [(NZ, wave["time"][300], 5.0)])
+        self.assertEqual(rec["points"]["baseline"][raw_cid]["graded_from"], "rawfile-stream")
 
     def test_each_split_is_dated_by_its_own_submit_not_the_campaign_start(self):
         ticks = iter(range(100))
@@ -1204,6 +1230,25 @@ class SplitCampaign(unittest.TestCase):
         self.assertIn("Re-covered evidence (issue #679)", text)
         self.assertIn("no live equivalence check", text)
 
+    def test_physical_start_traces_keep_what_every_pair_cites(self):
+        """Issue #821 with `.ic` nodes: each pair's staged trace holds the nodes and samples its `onset` / `initial_sample` cite.
+        The rawfile corner's node leaves the bounds at 10 ms, in neither the head nor the settling windows of the reduced waveform."""
+        leaving = [0.5] * 20 + [5.0] * 41
+        control_traces = self.prepare_physical_start(raw_cid="tt_27c_3.30v", raw_wave=lambda w: {**w, NZ: leaving})
+        with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
+            record = self.record()
+        traces = json.loads(gzip.decompress((self.root / "stage" / rc.SLUG / record["record_id"] / f"{rs.PHYSICAL_START}.traces.json.gz").read_bytes()))[rs.STATE]
+        self.assertEqual(sorted(set(record["pairs"]) - traces.keys()), ["fs_27c_3.30v"])  # only the corner without a waveform has none
+        for cid, pair in record["pairs"].items():
+            if cid in traces:
+                with self.subTest(cid):
+                    assert_cited_trace(self, traces[cid], pair["fresh"])
+        raw = record["pairs"]["tt_27c_3.30v"]["fresh"]
+        when = qc.synth(rs.STATE, 3.3, n=61)["time"][20]
+        self.assertEqual((raw["graded_from"], cited_times(raw)), ("rawfile-stream", [(NZ, when, 5.0)]))
+        self.assertEqual(traces["tt_27c_3.30v"][NZ][traces["tt_27c_3.30v"]["time_s"].index(when)], 5.0)
+        self.assertNotIn("initial_sample", raw)
+
     def test_raw_equivalence_statement_follows_the_measured_match_count(self):
         none = rs.raw_equivalence_statement({"raw_equivalence": None})
         self.assertIn("no live equivalence check", none)
@@ -1363,6 +1408,32 @@ class RawfileGrading(unittest.TestCase):
         self.assertEqual(t[-1], wave["time"][-1])
         self.assertEqual(t[0], 0.0)
         self.assertEqual(t, wave["time"][:qc.RAW_HEAD] + [x for x in wave["time"] if x >= pw[0]])
+
+    def test_reduced_waveform_holds_the_whole_row_at_each_dated_exit_and_no_other(self):
+        """Issue #821: the row `onset.first_exit` dates is in the reduced waveform, whole (before the settling windows it used to be thinned away); a node that never entered the bounds adds none."""
+        trim = "v(xdut.xtemp.ptat_trim)"
+        t = qc.synth(rs.STATE, 3.3)["time"]
+        k = next(i for i, x in enumerate(t) if x >= 0.0029)
+        k2 = len(t) // 2
+        departed = qc.synth(rs.STATE, 3.3)
+        departed[trim] = [0.5 if i < k else 5.0 for i in range(len(t))]
+        returns = qc.synth(rs.STATE, 3.3)
+        returns[trim] = [(-1.0 if i == 0 else 0.5) if i < k2 else 4.4 for i in range(len(t))]
+        born = qc.synth(rs.STATE, 3.3)
+        born[trim] = [-7119.7] * len(t)
+        pw = MAN["measurement"]["prev_window_s"]
+        for name, w, k_exit in (("departs before the windows", departed, k), ("returns inside, departs again", returns, k2)):
+            raw, _ = self.pair(w)
+            reduced = {}
+            g = qc.grade_raw(raw, rs.STATE, 3.3, MAN, reduced=reduced)
+            self.assertEqual(reduced["time"], t[:qc.RAW_HEAD] + [t[k_exit]] + [x for x in t if x >= pw[0]], name)
+            self.assertEqual({c: reduced[c][qc.RAW_HEAD] for c in reduced}, {c: w[c][k_exit] for c in w}, name)
+            self.assertEqual(g["onset"]["first_exit"], {"node": trim, "t_s": t[k_exit], "v": w[trim][k_exit]}, name)
+        raw, _ = self.pair(born)
+        reduced = {}
+        g = qc.grade_raw(raw, rs.STATE, 3.3, MAN, reduced=reduced)
+        self.assertEqual(reduced["time"], t[:qc.RAW_HEAD] + [x for x in t if x >= pw[0]])
+        self.assertEqual((g["onset"]["first_exit"], g["onset"]["never_inside_bounds"]), (None, [trim]))
 
     def test_samples_clustered_in_the_settling_windows_keep_bounded_rows_and_the_same_grade(self):
         pw = MAN["measurement"]["prev_window_s"]
