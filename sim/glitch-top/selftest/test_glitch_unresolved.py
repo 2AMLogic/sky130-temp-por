@@ -178,8 +178,21 @@ class Restored(unittest.TestCase):
             self.assertIn("missing", why)
             self.assertIn(art["waveform"], why)
             for f in art.values():
-                Path(f).write_text("x")
+                Path(f).write_text(json.dumps({"variables": [{"name": "time"}], "points": [[0.0]]}))
             self.assertIsNone(ru.unsettled(meta, Path(td), u))
+
+    def test_an_unreadable_waveform_of_a_successful_corner_is_incomplete_collection(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            for name in ("netlist.spice", "request.json", "deck", "log"):
+                (d / name).write_text("{}")
+            art = {k: str(d / k) for k in ("waveform", "deck", "log")}
+            whole = json.dumps({"variables": [{"name": "time"}], "points": [[0.0], [1.0]]})
+            for text, status, n in ((whole, "pass", 0), (whole[:20], "pass", 1), ("", "fail", 1), (whole[:20], "error", 0)):
+                (d / "waveform").write_text(text)
+                (d / "report.json").write_text(json.dumps({"corners": [{"status": status, "artifacts": art}]}))
+                gone = ru.missing_inputs(d)
+                self.assertEqual(len(gone), n, (text, status, gone))
 
     def test_a_successful_corner_must_name_its_waveform(self):
         with tempfile.TemporaryDirectory() as td:
@@ -354,7 +367,7 @@ class Run(unittest.TestCase):
 
             @contextlib.contextmanager
             def after_another_collector(run_dir, name):
-                (d / "waveform").write_text("x")  # published between this collector's start and its lock
+                (d / "waveform").write_text('{"variables": [{"name": "time"}], "points": [[0.0]]}')  # published between this collector's start and its lock
                 with lock(run_dir, name) as held:
                     yield held
 
@@ -568,6 +581,45 @@ class Run(unittest.TestCase):
         self.assertIn("corner_attribution", row["reason"])
         self.assertIn("corner_attribution", rec["gate"]["por_raw"]["outcome"])
         self.assertNotIn("never ran", rec["gate"]["por_raw"]["outcome"])
+
+    def test_a_supply_that_only_shares_the_display_id_is_not_the_requested_corner(self):
+        def nearby(at):
+            return self.placeholder({**at, "supply_v": {"vset": at["supply_v"]["vset"] + 0.004}}, "budget_exceeded")
+
+        rec = self.record_pilot(nearby)
+        [row] = [r for r in rec["comparison"] if r["role"] == "pilot"]
+        self.assertEqual(row["status"], "still unresolved")
+        self.assertIn("corner_attribution", row["reason"])
+        self.assertFalse(rec["gate"]["por_raw"]["proceed"])
+        self.assertIn("corner_attribution", rec["gate"]["por_raw"]["outcome"])
+
+    def test_a_client_timeout_holds_submissions_until_its_receipt_is_restored(self):
+        calls, run = [], ru.sim_common.subprocess.run
+
+        def slow_klt(cmd, *a, stderr=None, **kw):
+            if cmd[0] != "klt":
+                return run(cmd, *a, stderr=stderr, **kw) if stderr is not None else run(cmd, *a, **kw)
+            calls.append(cmd)
+            raise ru.sim_common.subprocess.TimeoutExpired(cmd, 1)
+
+        real = ru.sim_common.submit_prepared
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(ru.sim_common.subprocess, "run", slow_klt):
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=real)
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            [u], [result] = meta["units"], meta["submits"][0]["results"]
+            self.assertEqual(result["status"], "CLIENT-TIMEOUT")
+            with self.assertRaisesRegex(SystemExit, "may have started"):
+                self.run_cli(build, "--stage", "pilot", "--retry", u["name"], submit=real)
+            (build / "paced" / u["dir"] / "job.json").write_text(json.dumps({"job_id": "j"}))
+            self.assertIsNone(ru.ledger_conflict(meta, build / "paced", u))
+            self.assertEqual(ru.launch_state(meta, build / "paced", u), ("job", "j"))
+            attached = []
+            with mock.patch.object(ru.sim_common, "attach_submitted", lambda d, job: attached.append(job) or {}), \
+                    mock.patch.object(ru, "BUILD", build), contextlib.suppress(SystemExit):  # the fake attach settles nothing
+                ru.main(["collect", "--run-id", "paced"])
+            self.assertEqual(attached, ["j"])
+            self.assertEqual(len(calls), 1)
 
     def test_a_reclaim_reads_as_unknown_execution_everywhere(self):
         rec = self.record_pilot(lambda at: self.placeholder(at, "batch_job_interrupted"), state="interrupted")
@@ -937,7 +989,8 @@ class Run(unittest.TestCase):
         tag, cid = ru.PILOTS["por_raw"]
         u = ru.unit_of({"tag": tag, "id": cid, "class": ru.gc.CLASS_A})
         for ids in (["tt_27c_3.30v", cid], [cid, cid], ["tt_27c_3.30v"]):
-            res = {"info": {"job_id": "j"}, "points": [{"id": i, "outcome": "PASS"} for i in ids]}
+            at = dict(zip(("process", "temperature_c", "supply_v"), ru.corner_of(MAN, cid)))
+            res = {"info": {"job_id": "j"}, "points": [{"id": i, "outcome": "PASS", **at} for i in ids]}
             with mock.patch.object(ru.rs, "analyze_unit", return_value=res), mock.patch.object(ru.rg, "plan_requests", return_value=[{"tag": tag}]):
                 got = ru.grade(u, MAN, Path("unused"), None, {"requests": {tag: {}}}, False)
             self.assertEqual([p["id"] for p in got["points"]], [cid])

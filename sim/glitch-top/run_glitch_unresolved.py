@@ -134,14 +134,17 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
         return rs.analyze_unit(u, req, man, run_dir, out, one, write, declared=[corner], subdir=u["id"])
 
     res = analyze(None, False)  # nothing is derived from a report before it is known to answer this corner
-    got = [pt["id"] for pt in res["points"]]
-    if got == [u["id"]] and write:
+    # the id rounds the supply to 10 mV, so the numbers themselves are compared too
+    got = [(pt["id"], pt["process"], pt["temperature_c"], pt["supply_v"]) for pt in res["points"]]
+    answers = got == [(u["id"], *corner)]
+    if answers and write:
         res = analyze(corners_dir, True)
     res["no_result"] = None
-    if got != [u["id"]]:
+    if not answers:
         # the report does not answer the one requested corner exactly once (another unit's report, a duplicate): grade nothing
         proc, temp, vf = corner
-        detail = f"corner_attribution: requested {u['id']}, the report gives points {got}"
+        given = ", ".join(f"{i} (process {p}, {t} C, {v} V)" for i, p, t, v in got)
+        detail = f"corner_attribution: requested {u['id']} (process {proc}, {temp} C, {vf} V), the report gives [{given}]"
         res["points"] = [{"id": u["id"], "tag": tag, "class": u["class"], "variant": u["variant"], "process": proc, "temperature_c": temp,
                           "supply_v": vf, "outcome": "ERROR", "check": {"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [],
                                                                          "error_class": "corner_attribution", "detail": detail}}]
@@ -338,7 +341,8 @@ def foreign_report(d: Path, job: str) -> str | None:
 
 def missing_inputs(d: Path) -> list[str]:
     """What grading this collected job needs and the run directory lacks: the submitted netlist and request, and the waveform,
-    deck and log of each corner that succeeded or names a waveform (a file that is gone, or a path the report does not give)."""
+    deck and log of each corner that succeeded or names a waveform (a file that is gone, a path the report does not give, or the
+    waveform of a successful corner that cannot be read, such as a truncated one)."""
     rp = d / "report.json"
     if not sim_common.report_usable(rp) or sim_common.report_interrupted(rp):
         return []
@@ -352,6 +356,11 @@ def missing_inputs(d: Path) -> list[str]:
                 gone.append(f"the {k} path of a corner with status {c.get('status')} in {rp}")
             elif not Path(art[k]).is_file():
                 gone.append(art[k])
+            elif k == "waveform" and c.get("status") not in (None, "error"):
+                try:
+                    sim_common.load_wave(Path(art[k]))
+                except Exception as err:  # noqa: BLE001 -- any unreadable waveform is an incomplete collection, named to the caller
+                    gone.append(f"{art[k]} (unreadable: {err!r})")
     return gone
 
 
@@ -371,7 +380,7 @@ def unsettled(meta: dict, run_dir: Path, u: dict) -> str | None:
     if why := foreign_report(d, what):
         return why
     if gone := missing_inputs(d):
-        return f"job {what} was collected and these files are missing (restore them, or `collect` attaches again): " + ", ".join(gone)
+        return f"job {what} was collected and these files are missing or unreadable (restore them, or `collect` attaches again): " + ", ".join(gone)
     return None
 
 
@@ -464,7 +473,8 @@ def ledger_conflict(meta: dict, run_dir: Path, u: dict) -> str | None:
         jobs = f" (receipt of job {', '.join(sorted(set(receipts.values())))})" if receipts else ""
         return f"run.json records no launch of it, but {', '.join(str(f.relative_to(run_dir)) for f in sorted(held))} exists{jobs}"
     saved = {r["job_id"] for r in tried if r and r.get("job_id")}
-    unanswered = sum(r is None or r.get("status") == "CLIENT-TIMEOUT" for r in tried)
+    # no answer was read: the invocation stopped, the client timed out, or the call raised after klt had started
+    unanswered = sum(r is None or r.get("status") == "CLIENT-TIMEOUT" or bool(r.get("error") and r.get("klt_invoked")) for r in tried)
     if len(unsaved := sorted(set(receipts.values()) - saved)) > unanswered:
         return f"the receipt of job {', '.join(unsaved)} is in its directory, but run.json saved no launch that can have made it"
     last = tried[-1]
@@ -613,7 +623,7 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
         try:
             res = sim_common.submit_prepared(run_dir / u["dir"], deck, req, f"{u['name']} -> batch fleet (launch only)", u["name"],
                                              submit_only=True, before_launch=entering, on_not_started=not_started,
-                                             keep_answer_on_write_error=True)
+                                             keep_answer_on_write_error=True, return_client_timeout=True)
         except Exception as err:  # noqa: BLE001 -- recorded with the unit and whether klt ran, never swallowed
             sim_common.say(f"[error] submit {u['name']} raised: {err!r}")
             return keep(u, {"unit": u["name"], "error": repr(err), "klt_invoked": bool(invoked)})
