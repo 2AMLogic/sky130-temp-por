@@ -12,7 +12,7 @@ Grading is the unchanged ``glitch_checker.py``.  The plan and stop rule are in `
            refused, or (once) whose job the fleet reclaimed.
   collect  attach to every launched job; nothing is launched.
   record   one append-only record (md + json) per class.
-  restate  --record ID --notes-file F: a new record superseding a committed one, with corrected metadata and the same
+  restate  --supersedes ID --notes-file F: a new record superseding a committed one, with corrected metadata and the same
            measurements.
 
     python3 -I sim/glitch-top/run_glitch_unresolved.py plan
@@ -446,7 +446,9 @@ def cmd_restate(args) -> int:
     """Append-only correction: a new record superseding a committed one.  Nothing is re-graded; every measurement, and the
     provenance of its grading, is carried forward; control job ids are read from the old record's own units."""
     head = cr.git("rev-parse", "--verify", "HEAD^{commit}")
-    old = rs.committed_record(args.record, head)
+    if not args.supersedes:
+        raise SystemExit("restate needs --supersedes <record id>")
+    old = rs.committed_record(args.supersedes, head)
     now = datetime.now(timezone.utc)
     rid = f"{now:%Y%m%d}-{now:%H%M%S}-{head[:8]}-{old['class']}-unresolved-rerun"
     snap = HERE / "netlist-snapshots" / rid
@@ -456,14 +458,14 @@ def cmd_restate(args) -> int:
     for c in rec["controls"]:
         c["job_id"] = jobs.get((c["tag"], c["id"]))
     rec.update({"record_id": rid, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),
-                "supersedes": args.record, "carried_forward_from": args.record,
+                "supersedes": args.supersedes, "carried_forward_from": args.supersedes,
                 "follow_on": Path(args.notes_file).read_text().strip()})
-    shutil.copytree(HERE / "netlist-snapshots" / args.record, snap)
+    shutil.copytree(HERE / "netlist-snapshots" / args.supersedes, snap)
     rec["links"].update({"netlist_snapshots": f"sim/glitch-top/netlist-snapshots/{rid}/",
                          "json": f"sim/glitch-top/records/{rid}.json", "record": f"sim/glitch-top/records/{rid}.md"})
     (HERE / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=1, sort_keys=True, default=float) + "\n")
     (HERE / "records" / f"{rid}.md").write_text(render_md(rec))
-    print(f"record {rid} supersedes {args.record}")
+    print(f"record {rid} supersedes {args.supersedes}")
     return 0
 
 
@@ -536,9 +538,8 @@ def main(argv: list[str]) -> int:
     x.add_argument("--notes-file")
     sim_common.add_record_args(x)
     y = sub.add_parser("restate")
-    y.add_argument("--record", required=True)
     y.add_argument("--notes-file", required=True)
-    y.add_argument("--author")
+    sim_common.add_record_args(y)  # here --supersedes names the record being restated, and is required
     args = ap.parse_args(argv)
     return {"plan": cmd_plan, "run": cmd_run, "collect": cmd_collect, "record": cmd_record, "restate": cmd_restate}[args.cmd](args)
 
