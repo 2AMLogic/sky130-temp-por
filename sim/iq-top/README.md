@@ -493,7 +493,7 @@ record's `physical_start_replicate` block.
 A diagnostic and its control keep the samples inside the corner's evidence window in
 `<variant>.traces.json.gz` (`dense_window_s`, strided beyond 20000 samples; a rawfile-only
 result is re-read for the window), so a first departure can be re-read at the
-simulator's resolution; the rest of each trace is thinned as before. The record states each
+simulator's resolution; the rest of each trace is thinned as before. Records written by the current driver state each
 run's actual coverage and source (`evidence_window`): a run with no waveform keeps nothing.
 The record's `diagnostics` block carries, for each corner, both landings with first departure (node, time,
 VDD), RESETn release time, 25–30 ms RESETn mean, grade and current, the onset verdict under the
@@ -503,13 +503,15 @@ failing IDs with their reasons and TBD-6 stays open.
 
 ### What the campaign showed (run `iq-total-619-pair-20261226-0956`)
 
-Record `20261226-112351-d7766033-solver-sensitivity` (2026-12-26T11:23:51Z; `d7766033` at
-submit). Eleven fleet jobs ran, ten grid splits and `ramp-tenth`, each with a 600 s capacity
-wait. Setting A's `ff` split and four of setting B's splits were refused `batch_no_capacity`
-once or twice under the same run ID and ran on a retry. `release-fine` was refused on both of
-its later submits (six launch attempts each) and did not run; its first submit was
-interrupted on the submitting host while it was still waiting for capacity. Every executed
-runner reports the pinned open_pdks commit and `ngspice-47`.
+Record `20261226-114142-d7766033-solver-sensitivity` (2026-12-26T11:41:42Z; `d7766033` at
+submit), which supersedes `20261226-112351-d7766033-solver-sensitivity`, written before
+`release-fine` ran. Twelve fleet jobs ran, the ten grid splits, `ramp-tenth` and
+`release-fine`, each with a 600 s capacity wait. Setting A's `ff` split and four of setting
+B's splits were refused `batch_no_capacity` once or twice under the same run ID and ran on a
+retry; `release-fine` was refused on its second and third submit (six launch attempts each)
+and ran on its fourth. Its first submit was interrupted on the submitting host while it was
+still waiting for capacity. Every executed runner reports the pinned open_pdks commit and
+`ngspice-47`.
 
 - Setting A (`gear trtol=50` + `.ic`): 36/45 `ok`, 16.721-35.388 uA. Setting B
   (`gear trtol=20` + `.ic`): 34/45 `ok`, 16.414-36.467 uA. `ok` in both: 26, agreeing within
@@ -544,7 +546,15 @@ runner reports the pinned open_pdks commit and `ngspice-47`.
   One corner and one other rate were tested; the other two `ff_-40c` supplies and
   intermediate rates are untested, and a changed ramp is not the normal VDD stimulus, so
   this is diagnostic evidence only.
-- `release-fine` at `tt_27c_3.30v`: no result. Whether the release-time runaway under
-  setting A survives a 0.1 us step is untested. To run it:
-  `run --run-id iq-total-619-pair-20261226-0956 --retry-failed --variant release-fine --wait-for-capacity 600`,
-  then record with `--supersedes 20261226-112351-d7766033-solver-sensitivity`.
+- `release-fine` at `tt_27c_3.30v` (job `klt-sim-7b6f65ce8608`, 252 s): the release-time
+  runaway does not survive the finer step. Under the 10 us control every `temp_core` node
+  runs away at 2.694 ms, 14 us before RESETn releases, and the run settles at -6.240 mA. At
+  a 0.1 us step no saved node leaves the bounds after the start; the only excursion is the
+  `v(xdut.xtemp.nz)` undershoot to -0.594 V at the 2.717 ms release, which returns. The
+  25-30 ms mean of `-i(BVDD)` is 23.051 uA over 50,001 samples, independently integrated.
+  The run grades `unsettled`, not `ok`: its trailing pk-pk is 17 %, above the unchanged 2 %
+  check (the control's is 2e-6 on its flat non-physical branch), so the finer step exposes
+  a trailing ripple at this corner that a coarse-step mean would hide. Whether that ripple
+  is physical or numerical is not established. The run's node-bounds check covers its saved
+  vector set (the testbench's own and every `temp_core` node E12c or E12b reported outside
+  the bounds), not the control's `save all` set.
