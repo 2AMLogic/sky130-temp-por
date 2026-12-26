@@ -60,6 +60,7 @@ import run_accuracy_mc as ram  # noqa: E402
 import run_brownout_campaign as rb  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
 import run_glitch_solver as rgs  # noqa: E402
+import run_glitch_unresolved as rgu  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
 import run_pad_load as rpl  # noqa: E402
@@ -165,6 +166,23 @@ def _glitch_solver(run_dir: Path, pin: dict, **kw) -> dict:
     return sim_common.fleet_pdk_fields([res["info"].get("runner_pdk")], pin)
 
 
+def _glitch_unresolved(run_dir: Path, pin: dict, **kw) -> dict:
+    """One point = one campaign request narrowed to one corner, under the re-run's one setting."""
+    man = one_point_manifest(rg, supply_v=[SUPPLY])
+    r = rg.plan_requests(man, rg.CLASSES[0])[0]
+    corner, = rg.corners_of(man)
+    u = rgu.unit_of({"class": rg.CLASSES[0], "tag": r["tag"], "id": rg.corner_id(*corner)})
+    archived = {"record": "r", "netlists": {r["tag"]: rg.build_netlist(f"* head\n{rgs.ARCHIVED_OPTIONS}\n", r)}, "sha256": {r["tag"]: "0" * 64},
+                "requests": {r["tag"]: rg.build_request(r, man, "batch")}}
+    d = run_dir / u["dir"]
+    d.mkdir(parents=True)
+    (d / "netlist.spice").write_text(archived["netlists"][r["tag"]])
+    (d / "request.json").write_text(json.dumps(rgs.variant_request(rgu.narrowed(archived["requests"][r["tag"]], corner), 0, None)))
+    write_report(d, **kw)
+    res = rgu.grade(u, man, run_dir, run_dir / "corners", archived, False)
+    return sim_common.fleet_pdk_fields([res["info"].get("runner_pdk")], pin)
+
+
 def _ramp(run_dir: Path, pin: dict, **kw) -> dict:
     man = one_point_manifest(rr, supply_v=[SUPPLY])
     variant = next(iter(man["variants"]))
@@ -251,6 +269,7 @@ RUNNERS = {
     "brownout-top/run_brownout_campaign.py": _brownout,
     "glitch-top/run_glitch_campaign.py": _glitch,
     "glitch-top/run_glitch_solver.py": _glitch_solver,
+    "glitch-top/run_glitch_unresolved.py": _glitch_unresolved,
     "supply-ramp-top/run_ramp_campaign.py": _ramp,
     "supply-ramp-top/run_reassert_diagnosis.py": _reassert_diagnosis,
     "supply-ramp-top/run_release_delay_diagnosis.py": _release_delay_diagnosis,

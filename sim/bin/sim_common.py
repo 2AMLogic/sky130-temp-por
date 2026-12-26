@@ -1847,7 +1847,7 @@ def submit_prepared(d: Path, netlist: str | None, request: dict, submit_msg: str
 
     `before_launch`, when given, is called once everything is on disk and immediately before klt runs: a caller that must record
     "the fleet may now hold a job" does so there, so a local failure while preparing (full disk, bad input) proves nothing reached
-    the fleet.  An exception from it stops the submit before klt is invoked.
+    the fleet.  An exception from it stops the submit before klt is invoked and withdraws the `submitting` receipt.
 
     `on_not_started`, when given, is called when the operating system could not start the klt client at all (`subprocess.run` raised
     `OSError`: no process, so nothing reached the fleet), just before that error propagates: a caller that recorded "the fleet may now
@@ -1919,7 +1919,11 @@ def _submit_prepared_locked(d: Path, netlist: str | None, request: dict, submit_
             cmd.append("--submit-only")
         say(f"[submit] {submit_msg}")
         if before_launch is not None:
-            before_launch()
+            try:
+                before_launch()
+            except BaseException:
+                (d / SUBMISSION_NAME).unlink(missing_ok=True)  # as above: klt was not invoked, so nothing is in flight
+                raise
         try:
             p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=err, text=True, timeout=SUBMIT_TIMEOUT_S)
         except subprocess.TimeoutExpired:
