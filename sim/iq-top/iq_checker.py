@@ -165,7 +165,8 @@ def merge_waves(a: dict, b: dict) -> dict:
 SAMPLING_SLACK = 1.01  # ngspice never steps past tmax; this absorbs only the rounding of the stored times
 
 
-def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float) -> dict:
+def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float,
+                        resolution_s: float | None = None) -> dict:
     """Check the DUT at the measured VDD. VSETN is the independently powered ramp setpoint.
 
     Besides the first excursion of any saved node (``first_later_excursion``) and the VDD sample beside it
@@ -175,7 +176,8 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
 
     A departure or release is dated only when it was witnessed: nothing is dated from a waveform that starts
     after ``STARTUP_MAX_S``, and a node already outside the bounds at the first sample (``undated_nodes``)
-    has no dated departure.  Nor is anything dated past the first interval wider than ``STARTUP_MAX_S``: an
+    has no dated departure.  With ``resolution_s`` (the requested maximum timestep) nothing is dated past the
+    first interval wider than it either: an
     event there, or an earlier one hidden inside it, has no resolved time (``sampling_gap_s`` names the
     interval when it withheld a date).  When several nodes are outside at that sample,
     ``first_later_excursion["nodes"]`` lists them all, so nodes that depart together are not told apart by column order.
@@ -192,7 +194,7 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
     undated = sorted(name for name in nodes if not low <= wave[name][0] <= final_vdd + headroom)
     datable = [name for name in nodes if covered and name not in undated]
     t = wave["time"]
-    gap = next(([t[k - 1], t[k]] for k in range(1, len(t)) if t[k] - t[k - 1] > STARTUP_MAX_S * SAMPLING_SLACK), None)
+    gap = next(([t[k - 1], t[k]] for k in range(1, len(t)) if t[k] - t[k - 1] > resolution_s * SAMPLING_SLACK), None) if resolution_s else None
     resolved = lambda when: gap is None or when < gap[1]
     first = first_later_excursion(wave, datable, low, final_vdd + headroom)
     withheld = False

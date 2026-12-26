@@ -487,7 +487,8 @@ TRACE_KEEP = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)"
 
 
 def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=(), raw_check=None,
-                  dense: dict[str, tuple[float, float]] | None = None, rate: float | None = None) -> dict:
+                  dense: dict[str, tuple[float, float]] | None = None, rate: float | None = None,
+                  resolution_s: float | None = None) -> dict:
     """Grade one request directory.  ``dense`` maps a corner ID to the time window whose samples its trace keeps whole;
     ``rate`` is the ramp rate of the deck in it (the manifest's unless a declared variant states its own)."""
     rate = man["measurement"]["rate_v_per_s"] if rate is None else rate
@@ -586,7 +587,7 @@ def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial
         pt.pop("reason", None)
         pt.update(g)
         if saved_nodes is not None and wave and wave.get("time") and not g.get("invalid_input") and pt.get("graded_from") != "rawfile-stream":
-            pt["initial_sample"] = qc.startup_observation(wave, man, initial_nodes, saved_nodes, pt["supply_v"])
+            pt["initial_sample"] = qc.startup_observation(wave, man, initial_nodes, saved_nodes, pt["supply_v"], resolution_s)
         if g["status"] != "nonconverged":
             iq_meas = pt["meas"].get("iq_trail_neg")
             pt["meas_agree_rel"] = (abs((-iq_meas) - g["i_total_a"]) / abs(g["i_total_a"])) if iq_meas is not None and g.get("i_total_a") else None

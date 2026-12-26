@@ -1173,6 +1173,9 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
     subset = forced is not None or n == PHYSICAL_START
     initial_nodes = ic_nodes(man, n)
     windows = evidence_windows(man, n)
+    pair = sens(man).get("physical_start_pair") or {}
+    # the pair and its diagnostics date events, so they are held to the requested timestep
+    resolution = man["measurement"]["tmax_s"] if n in [*pair.get("grid_variants", []), *pair.get("diagnostics", [])] else None
     splits = {pr: run_dir / n / f"split-{pr}" for pr in (forced or man["corners"]["process"]) if (run_dir / n / f"split-{pr}").is_dir()}
     tr = traces.setdefault(n, {})
     if not splits and not subset:
@@ -1198,7 +1201,7 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
             sub["corners"]["supply_v"] = variant_spec(man, n)["corners"]["supply_v"]
         split_dir = run_dir / n / f"split-{pr}"
         res = rc.analyze_state(STATE, split_dir, sub, tr, initial_nodes=initial_nodes, raw_check=raw_check, dense=windows,
-                               rate=variant_rate(man, n))
+                               rate=variant_rate(man, n), resolution_s=resolution)
         cw = _read_request_capacity_wait(split_dir / STATE / rate_tag)
         if cw is not None:
             res["requests"]["capacity_wait_s"] = cw
