@@ -1482,7 +1482,7 @@ class SplitCampaign(unittest.TestCase):
         text = rs.render_md(record)
         self.assertIn("## Changed-stimulus diagnostics (issue #619)", text)
         self.assertIn("**tracks-supply**", text)
-        self.assertIn("the non-physical landing persists under the diagnostic's inputs", text)
+        self.assertIn("the node runaway persists under the diagnostic's inputs", text)
         self.assertIn("| physical-start-trtol50 |", text)
         staged, = (self.root / "stage" / rc.SLUG).iterdir()
         self.assertTrue({"physical-start-trtol50.traces.json.gz", "ramp-tenth.traces.json.gz", "release-fine.traces.json.gz"} <= {p.name for p in staged.iterdir()})
@@ -1566,6 +1566,62 @@ class SplitCampaign(unittest.TestCase):
         text = rs.render_md(record)
         self.assertNotIn("does not reproduce under", text)
         self.assertEqual(len(record["points"]["physical-start-trtol50"]), 45)
+
+    def test_a_grid_point_missing_a_saved_vector_releases_no_maximum(self):
+        self.prepare_pair()
+        a = "physical-start-trtol50"
+        self.drop_vector(a, "ff", "ff_-40c_3.63v", "v(ptat)")  # the two failing nodes of the fixture
+        self.drop_vector(a, "tt", "tt_27c_3.30v", "v(xdut.xtemp.nb)")
+        record = self.record()
+        summary = record["comparison"]["summary"]
+        self.assertEqual(summary["fresh_reconciliation"]["per_setting"][a]["ok"], 45)  # the measurements are kept
+        self.assertIsNone(summary["fresh_maximum"])
+        errors = summary["fresh_input_errors"]
+        self.assertEqual([e.partition(":")[0] for e in errors], [f"{a}/tt_27c_3.30v", f"{a}/ff_-40c_3.63v"])
+        self.assertIn("v(xdut.xtemp.nb)", errors[0])
+        self.assertIn("v(ptat)", errors[1])
+
+    def test_a_diagnostic_on_another_executed_pdk_than_its_control_stays_open(self):
+        self.prepare_pair()
+        for variant, proc in (("ramp-tenth", "ff"), ("release-fine", "tt")):
+            path = self.rd / variant / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, variant) / "report.json"
+            report = json.loads(path.read_text())
+            pdk = report["environment"]["remote"]["worker_environment"]["pdk"]
+            report["environment"]["remote"]["worker_environment"]["pdk"] = {**pdk, "stamp_sha256": "0" * 64}
+            path.write_text(json.dumps(report))
+        record = self.record()
+        ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        fine = record["diagnostics"]["release-fine"]["pairs"]["tt_27c_3.30v"]
+        self.assertTrue(any(e.startswith("ramp-tenth/split-ff: executed PDK stamp") for e in ramp["comparison_errors"]))
+        self.assertTrue(any(e.startswith("release-fine/split-tt: executed PDK stamp") for e in fine["comparison_errors"]))
+        self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
+        self.assertNotIn("persists under", rs.render_md(record))
+
+    def test_persistence_follows_the_node_bounds_and_not_the_current(self):
+        control = {"status": "non-physical-branch", "i_total_a": -6e-3, "trailing_out_of_bounds": ["v(xdut.xtemp.nb)"]}
+        current = "settled total supply current -2e-05 A <= 0"
+        fine = {"status": "non-physical-branch", "i_total_a": -2e-5, "trailing_out_of_bounds": [],
+                "nonphysical_reasons": [current]}
+        text = rs.persistence_verdict("tt_27c_3.30v", control, fine)
+        self.assertIn("node runaway does not reproduce", text)
+        self.assertIn(f"fails on current: {current}", text)
+
+    def test_departures_at_zero_supply_are_recorded_with_an_undefined_ratio(self):
+        self.prepare_pair()
+        for variant in ("physical-start-trtol50", "ramp-tenth"):
+            path = self.rd / variant / "split-ff" / rs.STATE / rs.variant_tag(MAN, variant) / "ff_-40c_3.63v.json"
+            wave = json.loads(path.read_text())
+            names = [v["name"] for v in wave["variables"]]
+            t, vdd, ptat = (names.index(n) for n in ("time", "v(vdd)", "v(ptat)"))
+            for row in wave["points"]:
+                if row[t] <= 1e-4:
+                    row[vdd] = 0.0
+                row[ptat] = -1.0 if row[t] >= 7.9e-5 else 0.0
+            path.write_text(json.dumps(wave))
+        record = self.record()
+        tracking = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]["onset_tracking"]
+        self.assertEqual((tracking["vdd_ratio"], tracking["control"]["vdd_v"], tracking["diagnostic"]["vdd_v"]), (None, 0.0, 0.0))
+        self.assertIn("VDD ratio undefined", rs.render_md(record))
 
     def test_the_pair_releases_no_maximum_across_different_executed_pdks(self):
         def requests(stamp):

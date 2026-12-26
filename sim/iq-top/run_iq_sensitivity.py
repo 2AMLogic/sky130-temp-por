@@ -1753,6 +1753,22 @@ def pair_pdk_errors(man: dict, per_fresh: dict) -> list[str]:
             for split, stamp in stamps.items() if stamp is None or stamp != common]
 
 
+def split_stamp(result: dict, process: str) -> tuple[str, str, str] | None:
+    """The executed PDK stamp of the job that ran ``process`` in one variant's result."""
+    req = result.get("requests") or {}
+    splits = req.get("split_by_process")
+    return executed_pdk_stamp((splits.get(process) or {}) if splits else req)
+
+
+def control_pdk_errors(name: str, result: dict, control: str, control_result: dict, process: str) -> list[str]:
+    """Why a diagnostic and its control are not shown to share one executed PDK; each entry names the split."""
+    mine, theirs = split_stamp(result, process), split_stamp(control_result, process)
+    out = [f"{n}/split-{process}: no executed PDK stamp" for n, stamp in ((name, mine), (control, theirs)) if stamp is None]
+    if mine and theirs and mine != theirs:
+        out.append(f"{name}/split-{process}: executed PDK stamp {mine[2]} differs from {control}/split-{process}'s {theirs[2]}")
+    return out
+
+
 def physical_start_fields(man: dict, fresh: dict, input_errors: dict[str, list[str]]) -> dict:
     spec = sens(man)["variants"][PHYSICAL_START]
     control = physical_start_control(man)
@@ -1866,6 +1882,7 @@ def landing(p: dict | None) -> dict | None:
         "first_departure": first or None, "first_exits": start.get("first_exits"),
         "physical_start": {k: start.get(k) for k in ("time_s", "vdd_v", "outside_start_rails_v", "missing_nodes")} if start else None,
         "trailing_out_of_bounds": (p.get("onset") or {}).get("trailing_out_of_bounds"),
+        "nonphysical_reasons": p.get("nonphysical_reasons"),
         # no source is named for a run no waveform was read from
         "graded_from": p.get("graded_from") or (p.get("evidence_window") or {}).get("source")
         or ("waveform json" if start or p.get("status") in GRADED else None),
@@ -1914,26 +1931,38 @@ def node_departs(start: dict | None, node: str) -> bool | None:
     return False if node in (start.get("checked_nodes") or ()) else None
 
 
+def missing_vectors(point: dict, declared: list[str] = ()) -> str | None:
+    """Why one point's waveform does not show every node it has to (None: it does).
+
+    A graded run needs a node observation.  Any observation needs VDD, RESETn and every saved vector present
+    (``declared`` are the vectors a diagnostic's request adds to its deck).
+    """
+    start = point.get("initial_sample")
+    if not start:  # an ungraded run without one is already reported as having no graded landing
+        return "no node observation was read from its waveform" if point.get("status") in GRADED else None
+    needed = {"v(vdd)", "v(resetn)", *declared}
+    missing = sorted({*(start.get("missing_nodes") or ()), *(needed - set(start.get("checked_nodes") or ()))})
+    return f"saved vectors missing from its waveform: {', '.join(missing)}" if missing else None
+
+
+def pair_observation_errors(man: dict, per_fresh: dict) -> list[str]:
+    """The pair's grid points whose node evidence is incomplete: their grade did not check every saved node."""
+    pair = sens(man).get("physical_start_pair") or {}
+    return [f"{n}/{cid}: {why}" for n in pair.get("grid_variants", [])
+            for cid, point in ((per_fresh.get(n) or {}).get("points") or {}).items()
+            if (why := missing_vectors(point))]
+
+
 def missing_observations(old: dict | None, new: dict, declared: list[str] = ()) -> list[str]:
     """What a control/diagnostic comparison needs and the waveforms did not give.  Any entry leaves it open.
 
-    A graded run needs a node observation.  Any observation needs VDD, RESETn and every saved vector present (``declared`` are
-    the vectors the diagnostic's request adds to its deck), and the diagnostic has to observe every node the
-    control was found outside the bounds at.
+    Each side needs what ``missing_vectors`` requires (``declared`` for the diagnostic), and the diagnostic has
+    to observe every node the control was found outside the bounds at.
     """
     out = []
     for side, point in (("control", old), ("diagnostic", new)):
-        if not point:
-            continue
-        start = point.get("initial_sample")
-        if not start:  # an ungraded run without one is already reported as having no graded landing
-            if point.get("status") in GRADED:
-                out.append(f"{side}: no node observation was read from its waveform")
-            continue
-        needed = {"v(vdd)", "v(resetn)", *(declared if side == "diagnostic" else ())}
-        missing = sorted({*(start.get("missing_nodes") or ()), *(needed - set(start.get("checked_nodes") or ()))})
-        if missing:
-            out.append(f"{side}: saved vectors missing from its waveform: {', '.join(missing)}")
+        if point and (why := missing_vectors(point, declared if side == "diagnostic" else ())):
+            out.append(f"{side}: {why}")
     if old and new.get("initial_sample"):
         first = (old.get("initial_sample") or {}).get("first_later_excursion") or {}
         cited = {*((old.get("onset") or {}).get("trailing_out_of_bounds") or ()), *([first["node"]] if first else [])}
@@ -1959,6 +1988,8 @@ def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[s
             sides = [n, *([control] if control in grid_names else [])]
             here = [e for key in ("campaign", *(k for s in sides for k in (s, request_key(s, new["process"])))) for e in errors.get(key, [])]
             here += missing_observations(old, new, spec.get("save_vectors") or ())
+            if control in grid_names:
+                here += control_pdk_errors(n, result, control, per_fresh[control], new["process"])
             unverified = bool(here)
             if control not in grid_names:
                 here.append(f"control setting {control} is not part of this record")
@@ -2081,7 +2112,7 @@ def render_diagnostics(diag: dict) -> list[str]:
                 else:
                     L.append(f"- `{cid}` onset: control t = {tr['control']['time_s']:.4g} s at VDD = {tr['control']['vdd_v']:.4g} V; "
                              f"diagnostic t = {tr['diagnostic']['time_s']:.4g} s at VDD = {tr['diagnostic']['vdd_v']:.4g} V; "
-                             f"time ratio {tr['time_ratio']:.3g}, VDD ratio {tr['vdd_ratio']:.3g} (tolerance {tr['tolerance_rel']:.0%}): "
+                             f"time ratio {tr['time_ratio']:.3g}, VDD ratio {ratio_text(tr['vdd_ratio'])} (tolerance {tr['tolerance_rel']:.0%}): "
                              f"**{tr['verdict']}**.")
             new, old = pair["diagnostic"], pair["control"]
             if new and old and tr is None:
@@ -2091,6 +2122,10 @@ def render_diagnostics(diag: dict) -> list[str]:
                 L.append(f"- `{cid}` comparison errors: " + "; ".join(errs) + ".")
         L.append("")
     return L
+
+
+def ratio_text(ratio: float | None) -> str:
+    return "undefined (the control departs at VDD = 0 V)" if ratio is None else f"{ratio:.3g}"
 
 
 def departure_text(tr: dict) -> str:
@@ -2103,16 +2138,27 @@ def departure_text(tr: dict) -> str:
 
 
 def persistence_verdict(cid: str, old: dict, new: dict, errors: list[str] = ()) -> str:
-    """Whether a control's non-physical landing reproduces under a diagnostic's changed inputs."""
+    """Whether a control's node runaway reproduces under a diagnostic's changed inputs.
+
+    The declared rule is about where each run's node voltages land, so it reads both runs' trailing-window
+    node-bound evidence and not the aggregate grade, which the supply current alone can fail.  A current
+    failure of the diagnostic is reported beside the conclusion.
+    """
     text = (f"- `{cid}`: control `{old['status']}` ({f_ua(old['i_total_a'])} µA), diagnostic `{new['status']}` "
             f"({f_ua(new['i_total_a'])} µA)")
     if errors:
         return text + "; an input failed verification or an observation is missing, so the question stays open"
-    if len([r for r in (old, new) if r["status"] in GRADED]) != 2:
+    before, after = old.get("trailing_out_of_bounds"), new.get("trailing_out_of_bounds")
+    if len([r for r in (old, new) if r["status"] in GRADED]) != 2 or before is None or after is None:
         return text + "; a run has no graded landing, so the question stays open"
-    if new["status"] == "non-physical-branch":
-        return text + "; the non-physical landing persists under the diagnostic's inputs"
-    return text + "; the control's non-physical landing does not reproduce under the diagnostic's inputs"
+    if not before:
+        text += "; the control lands with no node outside the bounds, so there is no node runaway to reproduce"
+    elif after:
+        text += f"; the node runaway persists under the diagnostic's inputs ({', '.join(f'`{n}`' for n in after)})"
+    else:
+        text += "; the control's node runaway does not reproduce under the diagnostic's inputs"
+    other = [r for r in new.get("nonphysical_reasons") or () if not r.startswith("v(")]  # node reasons name their vector
+    return text + (f"; separately, the diagnostic fails on current: {'; '.join(other)}" if other else "")
 
 
 def _assembly_source_fields(meta: dict, variant: str) -> dict:
@@ -2176,7 +2222,8 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         fresh_names=fresh_names,
         prior_classes=prior_classes,
     )
-    input_errors = record_input_errors(run_dir, meta, man, per_fresh) + pair_pdk_errors(man, per_fresh)
+    input_errors = (record_input_errors(run_dir, meta, man, per_fresh) + pair_pdk_errors(man, per_fresh)
+                    + pair_observation_errors(man, per_fresh))
     if input_errors:
         cmp_["summary"]["fresh_maximum"] = None
         cmp_["summary"]["fresh_input_errors"] = input_errors
