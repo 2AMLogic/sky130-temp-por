@@ -844,11 +844,6 @@ def requested_window(man: dict) -> tuple[float | None, float | None, float]:
     return tstep, tstop, tstart
 
 
-def requested_tstop(man: dict) -> float | None:
-    """The stop time the archived request asked for; None when it cannot be read."""
-    return requested_window(man)[1]
-
-
 def coverage_problems(w: dict, tstop: float | None, tstart: float = 0.0, tstep: float | None = None) -> list[str]:
     """What the saved waveform lacks for physicality, single-release and full-waveform grading.
 
@@ -916,38 +911,31 @@ def ramp_slope_evidenced(w: dict, vf: float, rate: float) -> bool:
     return any(0 < x <= tramp and lo <= rate * x <= hi and lo <= v <= hi for x, v in zip(t, vdd))
 
 
-def crop_to_window(w: dict, tstop: float | None) -> tuple[dict, float | None]:
-    """The trace limited to the requested analysis window, and the original end time when samples were dropped (else None).
+def crop_to_window(w: dict, tstop: float | None) -> tuple[dict, float | None, float | None]:
+    """The trace limited to the requested analysis window, the original end time when samples were dropped (else None), and the
+    width of the ORIGINAL sample interval interpolated across to reach ``tstop`` when it exceeds the checker's resolution limit
+    (None otherwise, or when nothing is interpolated).
 
     A trace that runs past the archived stop is graded only up to that stop: samples are kept only at ``t <= tstop`` (no endpoint
     tolerance, so a release a few ns past the stop cannot count), and the cut end is interpolated onto ``tstop`` so a trace that spans
-    the window is not reported short.  A trace that starts after the stop has no samples in the window: the returned trace has empty
-    vectors, which the caller treats as ungradeable."""
+    the window is not reported short.  That endpoint is synthetic, so the checker's own largest-gap figure understates the interval
+    that actually supports it: the over-limit width is returned here, where the interpolation happens, so the grading rule and the
+    endpoint come from one bracket lookup.  A trace that starts after the stop has no samples in the window: the returned trace has
+    empty vectors, which the caller treats as ungradeable."""
     t = w.get("time") or []
     if tstop is None or not t or t[-1] <= tstop:
-        return w, None
+        return w, None, None
     n = bisect.bisect_right(t, tstop)
     out = {k: list(v[:n]) for k, v in w.items()}
+    stop_gap = None
     if n > 0 and out["time"][-1] < tstop:
         out["time"].append(tstop)
         for k, v in w.items():
             if k != "time":
                 out[k].append(_interp_at(t, v, tstop))
-    return out, t[-1]
-
-
-def stop_bracket_gap(w: dict, tstop: float | None) -> float | None:
-    """The width of the ORIGINAL sample interval that crop_to_window interpolates across to reach ``tstop`` when it exceeds the
-    checker's resolution limit (None otherwise, or when nothing is interpolated).  The cropped trace's endpoint is synthetic, so the
-    checker's own largest-gap figure understates the interval that actually supports it; a release resting on that endpoint is not resolved."""
-    t = w.get("time") or []
-    if tstop is None or not t or t[-1] <= tstop:
-        return None
-    n = bisect.bisect_right(t, tstop)
-    if n == 0 or t[n - 1] >= tstop:
-        return None
-    gap = t[n] - t[n - 1]
-    return gap if gap > rc.MAX_DT else None
+        gap = t[n] - t[n - 1]
+        stop_gap = gap if gap > rc.MAX_DT else None
+    return out, t[-1], stop_gap
 
 
 def stop_endpoint_release_unknown(w: dict, res: dict, stop_gap: float | None) -> str | None:
@@ -1223,8 +1211,7 @@ def load_case(case: dict, run_dir: Path, man: dict, stage_dir: Path, write: bool
         rec["diagnostics"].append({"severity": "error", "code": "waveform_unreadable", "message": s(f"waveform unreadable: {err!r}"[:300])})
         return rec
     tstep, tstop, tstart = requested_window(man)
-    stop_gap = stop_bracket_gap(w, tstop)
-    w, rec["trace_end_before_crop_s"] = crop_to_window(w, tstop)  # None = nothing dropped; else the raw trace ran past the requested stop
+    w, rec["trace_end_before_crop_s"], stop_gap = crop_to_window(w, tstop)  # end: None = nothing dropped, else the raw trace ran past the requested stop; stop_gap: the over-limit interval behind an interpolated stop endpoint
     if not w.get("time"):  # the whole trace lies past the requested stop: nothing to grade, and the sibling cases must still be recorded
         end = rec["trace_end_before_crop_s"]
         if end is None:  # nothing was cropped: the waveform carries no timestamps at all (empty or missing time vector), so no end time exists to quote
