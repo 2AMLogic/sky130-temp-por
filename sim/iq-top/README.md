@@ -327,8 +327,8 @@ fail only the trailing pk-pk check (2.4-9.5 %). The `ok` sets differ at all 24
 the 18 corners non-physical under both settings (all 15 points at 27 C and
 `ff_-40c`), the first stored sample, the engine's initial solution at VDD = 0 V,
 is already outside the node bounds and is identical under both settings. That is
-an observation about the starting point, not a demonstrated cause: a run from a
-physical initial state under the otherwise unchanged deck has not been made.
+an observation about the starting point, not a demonstrated cause; the E12c
+physical-start diagnostic below is its controlled test.
 
 ## E12c physical-start diagnostic (issue #619)
 
@@ -360,3 +360,68 @@ identify matching executed PDK stamps and confirm use of the unstaged models.
 Missing evidence or an image-only stamp leaves the pair unassessable. Even
 18 recoveries would leave the two complete agreeing grids required for a
 TBD-6 ceiling outstanding.
+
+Run `iq-total-619-physical-start-20261226-030150` (record
+`20261226-032515-eb1de212-solver-sensitivity`; five fleet jobs, each with a
+600 s wait; the first `fs` launch was refused `batch_no_capacity` after six
+attempts and its retry under the same run ID ran) established a physical start
+at all 18 IDs: at t = 0 with VDD = 0 V every initialized node reads 0 V and no
+saved DUT voltage is outside the unpowered rails, where the E12c first sample
+had 5 or 7 nodes outside the bounds. Every pair is assessable: matching
+executed PDK stamps, `ngspice-47` on both sides and no comparison error.
+
+Twelve corners then landed `ok` at 18.896-28.340 µA: `tt_27c_{2.97,3.63}v`,
+`ss_27c_2.97v` and all three supplies of `ff`, `sf` and `fs` at 27 °C. The
+checker's node bounds are fixed per corner, from −0.30 V to the final VDD plus
+0.50 V. Eleven of the twelve first cross the lower bound at RESETn release
+(`v(xdut.xtemp.nz)` or `v(xdut.xtemp.nd)` to −0.30 ... −0.63 V at 1.9-4.0 ms)
+and return. At `tt_27c_3.63v` every evaluated sample stays within −0.30 to
++4.13 V; this does not say that no node went above the instantaneous supply
+during the ramp. At `ss_27c_2.97v` the recovered 18.896 µA agrees with the
+E12c current (18.899 µA, non-physical there) within 0.02 %. For these twelve
+the engine's VDD = 0 V operating point was the cause: deck, solver, stimulus
+and checker are unchanged and only the start differs.
+
+Six corners start inside the bounds and leave them later, so a bad starting
+point alone does not explain their departures:
+
+- `ff_-40c_{2.97,3.30,3.63}v`: `v(ptat)` leaves the bounds at t = 80.2 µs, as
+  the ramp reaches 0.80 V. `v(xdut.bias_ok)`, which had followed the ramp
+  (0.29 V at VDD = 0.40 V), falls to zero in the same interval and returns at
+  ≈250 µs; RESETn releases at 2.3-2.8 ms. `v(ptat)` settles at −2.097 V with
+  `ptat_trim`, `xr2.*` and `xr2trim.t1` at −2.44 V and −7.12 kV. All three
+  share this early departure, but the startup paths differ from E12c, where
+  those nodes were never inside the bounds. The settled total current is a
+  separate outcome: at 3.30 V and 3.63 V it matches E12c to the displayed
+  precision (30.894 and 36.482 µA), while at 2.97 V it changes from +25.801 µA
+  to −1.532 mA.
+- `tt_27c_3.30v`, `ss_27c_{3.30,3.63}v`: at RESETn release (2.69-3.10 ms) the
+  temperature core runs away (`nb` and `xr1.t1` to 4.8-5.4 V, `nc` and
+  `xr1.t2` to −5.9e8 V) and settles at −4.67 ... −6.24 mA, all of it
+  `temp_core`. The E12c currents at these IDs were +23.236 µA, −5.327 mA and
+  +25.573 µA in that order. Nominal `tt_27c_3.30v` is in this group and no run
+  on the current DUT has a physical settled landing there. (The E12
+  requalification, record `20261220-051920-5ef33d12-solver-sensitivity`, did
+  land `ok` at 23.243 µA under `trtol7` on the earlier `df855239` DUT.)
+
+No ceiling follows: this subset cannot supply a grid maximum, and the `.ic`
+has not been run at the 24 IDs E12c already lands `ok`. Three further E12c
+non-physical corners, `ss_-40c_{2.97,3.30}v` and `sf_-40c_3.63v`, had a first
+sample inside the bounds, are outside this diagnostic and remain unexplained.
+
+Not all of the detail above can be re-derived from committed evidence. The
+recorder graded the full waveforms, but `physical-start.traces.json.gz` keeps a
+column subset thinned to about 400 samples per corner, and the rawfiles are not
+in the artifact manifest (issue #821). The `v(xdut.xtemp.nz)` / `nd`
+excursions of the eleven corners, and the exact first-departure times (such as
+80.2 µs), rest on the record's values computed from waveform data not retained.
+The trace only brackets the `ff_-40c` departure of `v(ptat)` between 40.2 and
+110.2 µs.
+
+Two observations would resolve the six that start physically. For the
+`ff_-40c` group, whether the departure at VDD ≈ 0.8 V is a second DC solution of the core or a ramp-rate
+artifact: the same deck at a tenth of the ramp rate at `ff_-40c_3.63v` leaves
+at the same VDD in the first case and at the same time in the second. For the
+release-time group, whether the runaway survives a finer step at the RESETn
+edge: a run with `tmax` at 0.1 µs across 2.4-3.4 ms at `tt_27c_3.30v` (E12's
+whole-run `trtol7` timed out there, so the tightening has to be windowed).
