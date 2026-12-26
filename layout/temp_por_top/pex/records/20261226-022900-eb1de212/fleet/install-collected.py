@@ -8,8 +8,9 @@ usage: install-collected.py <collected-dir> <record>
                    <request>.attach.json and the generated requests and testbenches under <request>/.
 For each request the files go to grid-<name>/ and grid-<name>-<side>.klt-sim.report.json (name = request without
 `ramp-`). A request with a complete `pex-submit.json` is placed as grid-<name>/klt-pex.report.json with both legs,
-and its leg reports are not placed: compare_partial.py refuses a leg held by two reports. A directory that already
-holds a report is replaced whole, so a later collection supersedes an earlier one.
+and its leg reports are not placed: compare_partial.py refuses a leg held by two reports. So a complete collection
+retires the leg reports an earlier one placed for the same request, and a leg-by-leg collection is refused where
+a complete one is already placed. Each leg of a complete collection must report the job its manifest names.
 
 A launched leg (a launched shard, a launch receipt, or a complete manifest) must come with a usable report.
 Otherwise every such leg is listed with its job ids, the exit code is 1 and nothing is placed: a failed collection
@@ -24,6 +25,7 @@ from pathlib import Path
 SIDES = ("schematic", "extracted")
 #: Shard states of a unit that was never launched (as compare_partial.py reads them).
 UNLAUNCHED_STATES = ("pending", "submitted")
+LEG_SUFFIXES = ("-request.json", "-dut-testbench.spice", ".batch-shards.json", ".batch-receipt.json")
 REQUEST_NAME = re.compile(r"ramp-\dp\d{3}(-[fst]{2}n?\d+c)?(?=[.-])")
 
 
@@ -43,6 +45,19 @@ def reported_jobs(report: dict) -> list:
     remote = (report.get("environment") or {}).get("remote") or {}
     fleet = remote.get("fleet") if remote.get("fleet") is not None else [remote]
     return [job["job_id"] for job in fleet if job and job.get("job_id")]
+
+
+def pex_job_problems(manifest: dict, report: dict) -> list:
+    """Where the manifest's job of a side is not the job that side of the `klt pex` report says it ran as."""
+    attach = {leg.get("side"): leg.get("attach") for leg in manifest.get("legs", [])}
+    benches = report.get("testbenches") or [{}]
+    problems = []
+    for side in SIDES:
+        env = ((benches[0].get("sides") or {}).get(side) or {}).get("environment") or {}
+        ran = (env.get("remote") or {}).get("job_id")
+        if not ran or ran != attach.get(side):
+            problems.append(f"{side} report ran as {ran}, the manifest says {attach.get(side)}")
+    return problems
 
 
 def launched_jobs(src: Path, request: str, side: str) -> list:
@@ -66,24 +81,30 @@ def main(src: Path, record: Path) -> int:
         manifest = load(src / f"{request}.pex-submit.json")
         if manifest.get("complete") is True:
             jobs = ", ".join(str(leg.get("attach")) for leg in manifest.get("legs", []))
-            if not load(src / f"{request}.attach.json").get("delta"):
+            report = load(src / f"{request}.attach.json")
+            if not report.get("delta"):
                 problems.append(f"{request}: collection failed, no usable klt pex report; launched job(s) {jobs}")
+            else:
+                problems += [f"{request}: {p}; launched job(s) {jobs}" for p in pex_job_problems(manifest, report)]
             missing = [n for n in pex_inputs(request) if not (src / request / n).exists()]
             if missing:
                 problems.append(f"{request}: collection lacks {', '.join(missing)}; launched job(s) {jobs}")
             plan.append((request, None))
             continue
         sides = []
+        placed = (record / f"grid-{request.replace('ramp-', '')}" / "klt-pex.report.json").exists()
         for side in SIDES:
             launched = launched_jobs(src, request, side)
             if reported_jobs(load(src / f"{request}-{side}.klt-sim.report.json")):
                 sides.append(side)
             elif launched:
                 problems.append(f"{request} {side}: collection failed, no usable report; launched job(s) {', '.join(launched)}")
+        if placed and sides:
+            problems.append(f"{request}: a complete klt pex report is already placed; this collection holds only {', '.join(sides)}")
         plan.append((request, sides))
     if problems:
         print("\n".join(problems), file=sys.stderr)
-        print("nothing placed: collect these again", file=sys.stderr)
+        print("nothing placed", file=sys.stderr)
         return 1
     for request, sides in plan:
         name = request.replace("ramp-", "")
@@ -94,12 +115,16 @@ def main(src: Path, record: Path) -> int:
             shutil.copy2(src / f"{request}.pex-submit.json", grid / "pex-submit.json")
             for filename in pex_inputs(request):
                 shutil.copy2(src / request / filename, grid / filename)
+            for side in SIDES:
+                (record / f"grid-{name}-{side}.klt-sim.report.json").unlink(missing_ok=True)
+                for suffix in LEG_SUFFIXES:
+                    (grid / f"{side}{suffix}").unlink(missing_ok=True)
             print(f"{request}: pex")
             continue
         for side in sides:
             grid.mkdir(exist_ok=True)
             shutil.copy2(src / f"{request}-{side}.klt-sim.report.json", record / f"grid-{name}-{side}.klt-sim.report.json")
-            for suffix in ("-request.json", "-dut-testbench.spice", ".batch-shards.json", ".batch-receipt.json"):
+            for suffix in LEG_SUFFIXES:
                 path = src / f"{request}.{side}{suffix}"
                 if path.exists():
                     shutil.copy2(path, grid / f"{side}{suffix}")

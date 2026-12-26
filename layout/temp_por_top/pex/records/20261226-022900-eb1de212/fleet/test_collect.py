@@ -47,21 +47,66 @@ def scratch_from_record(scratch: Path) -> None:
             shutil.copy(path, scratch / ONE / path.name)
 
 
-def replay(tmp: Path, fail: str) -> tuple:
+def install(src: Path, record: Path):
+    return subprocess.run([sys.executable, "-I", str(FLEET / "install-collected.py"), str(src), str(record)], capture_output=True, text=True)
+
+
+def replay(tmp: Path, fail: str, drop: str = "", receipt: tuple = None) -> tuple:
     bin_dir, scratch, dest, out = tmp / "bin", tmp / "scratch", tmp / "collected", tmp / "record"
     for d in (bin_dir, scratch, out):
         d.mkdir(parents=True)
     (bin_dir / "uvx").write_text(FAKE)
     (bin_dir / "uvx").chmod(0o755)
     scratch_from_record(scratch)
+    if receipt:  # an unfinished one-corner submit: no manifest, one launch receipt
+        manifest, path, job = receipt
+        (scratch / manifest).unlink()
+        (scratch / path).parent.mkdir(parents=True)
+        (scratch / path).write_text(json.dumps({"job_id": job}))
+    if drop:
+        (scratch / drop).unlink()
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "RECORD": str(RECORD), "FAIL_ATTACH": fail}
     collected = subprocess.run(["bash", str(FLEET / "collect-legs.sh"), str(scratch), str(dest)], env=env, capture_output=True, text=True)
-    installed = subprocess.run([sys.executable, "-I", str(FLEET / "install-collected.py"), str(dest), str(out)], capture_output=True, text=True)
-    return collected, installed, out
+    return collected, install(dest, out), out
 
 
 def inventory(root: Path) -> dict:
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.glob("grid-*/**/*") if p.is_file()} | {p.name: p.read_bytes() for p in root.glob("grid-*.json")}
+
+
+def retries(tmp: Path) -> list:
+    """Retries into one destination: a schematic leg alone, then the complete collection, then the leg alone again;
+    and a manifest whose job ids are swapped against the report."""
+    failures = []
+    _, installed, full = replay(tmp / "full", "")
+    src = tmp / "full" / "collected"
+    partial, out = tmp / "partial", tmp / "record"
+    partial.mkdir()
+    out.mkdir()
+    job = json.loads((src / f"{ONE}.pex-submit.json").read_text())["legs"][0]["attach"]
+    leg = {"corners": [{}], "environment": {"remote": {"job_id": job}}}
+    (partial / f"{ONE}-schematic.klt-sim.report.json").write_text(json.dumps(leg))
+    (partial / f"{ONE}.schematic.batch-receipt.json").write_text(json.dumps({"job_id": job}))
+    stale = out / "grid-3p630-sfn40c-schematic.klt-sim.report.json"
+    first = install(partial, out)
+    if first.returncode or not stale.exists():
+        failures.append(f"partial install: {first.stderr}")
+    second = install(src, out)
+    if second.returncode or stale.exists() or (out / "grid-3p630-sfn40c" / "schematic.batch-receipt.json").exists():
+        failures.append(f"complete over partial: exit {second.returncode}, earlier leg left behind: {second.stderr}")
+    third = install(partial, out)
+    if not third.returncode or stale.exists():
+        failures.append(f"partial over complete: not refused: {third.stderr}")
+    manifest = json.loads((src / f"{ONE}.pex-submit.json").read_text())
+    a, b = manifest["legs"]
+    a["attach"], b["attach"] = b["attach"], a["attach"]
+    (src / f"{ONE}.pex-submit.json").write_text(json.dumps(manifest))
+    swapped = tmp / "swapped"
+    swapped.mkdir()
+    refused = install(src, swapped)
+    if not refused.returncode or "the manifest says" not in refused.stderr or inventory(swapped):
+        failures.append(f"swapped manifest ids: not refused: {refused.stderr}")
+    return failures
 
 
 def table_counts(tmp: Path) -> list:
@@ -102,6 +147,15 @@ def main() -> int:
                 failures.append(f"failed {request} attach: exit {collected.returncode}/{installed.returncode}: {installed.stderr}")
             if inventory(out):
                 failures.append(f"failed {request} attach: files were placed")
+        unfinished = (f"{ONE}/pex-submit.json", f"{ONE}/00-request-{ONE}/schematic/batch-receipt.json", jobs[ONE])
+        for request, drop in (("ramp-3p300", "ramp-3p300/00-request-ramp-3p300.schematic-request.json"), (ONE, f"{ONE}/00-request-{ONE}.schematic-request.json")):
+            collected, installed, out = replay(Path(tmp) / f"missing-{request}", "", drop, unfinished if request == ONE else None)
+            if not collected.returncode or not installed.returncode or jobs[request] not in installed.stderr:
+                failures.append(f"missing {request} request: exit {collected.returncode}/{installed.returncode}: {installed.stderr}")
+            if inventory(out):
+                failures.append(f"missing {request} request: files were placed")
+    with tempfile.TemporaryDirectory() as tmp:
+        failures += retries(Path(tmp))
     with tempfile.TemporaryDirectory() as tmp:
         got = table_counts(Path(tmp))
         if got != ["1", "2", "2 attempts, 2 distinct units launched"]:

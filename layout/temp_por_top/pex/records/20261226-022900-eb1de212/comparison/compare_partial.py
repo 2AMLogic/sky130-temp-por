@@ -247,6 +247,14 @@ def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testb
     return {0: doc["corners"][0]["corner_id"]}
 
 
+def check_manifest_jobs(manifest: dict, tb: dict, label: str) -> None:
+    """Each side of a one-corner report ran as the job its submit manifest names for that side."""
+    attach = {leg.get("side"): leg.get("attach") for leg in manifest.get("legs", [])}
+    for side in SIDES:
+        ran = ((tb["sides"][side].get("environment") or {}).get("remote") or {}).get("job_id")
+        check(ran and ran == attach.get(side), f"{label}: the {side} leg ran as {ran}, its submit manifest says {attach.get(side)}")
+
+
 def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
     """Every (corner, leg) that has a reltol result: -> {class row, values, job, source, diagnostics}; and every
     classifier row of every report read, in the order the classifier's own command line lists them (the
@@ -257,6 +265,9 @@ def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
     for name, doc in docs["supp"].items():
         corner = cr.SUPPLEMENTARY[name]
         tb = cr.only_testbench(doc, name)
+        manifest = paths["supp"][name].with_name("pex-submit.json")
+        if paths["supp"][name].parent.parent == RECORD:  # the control stand-in has no manifest
+            check_manifest_jobs(json.loads(manifest.read_text()), tb, supp_report_name(name))
         delta = cr.index_rows(doc["delta"], MEASUREMENTS)
         jobs = {side: cr.fleet_jobs(tb, side, name) for side in SIDES}
         legs = classifier.pex_legs(doc, supp_report_name(name))
@@ -594,6 +605,10 @@ def selftest() -> int:
     check_run_inputs(docs)
     docs["supp_requests_all"] = {name: {**narrowed, "analysis": {"kind": "tran", "args": "1u 1m"}}}
     failures += expect_error(lambda: check_run_inputs(docs), "narrowed to")
+    ran = {"sides": {s: {"environment": {"remote": {"job_id": f"job-{s}"}}} for s in SIDES}}
+    check_manifest_jobs({"legs": [{"side": s, "attach": f"job-{s}"} for s in SIDES]}, ran, "pex")
+    swapped = {"legs": [{"side": s, "attach": f"job-{o}"} for s, o in zip(SIDES, reversed(SIDES))]}
+    failures += expect_error(lambda: check_manifest_jobs(swapped, ran, "pex"), "submit manifest")
     print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
     return 1 if failures else 0
 

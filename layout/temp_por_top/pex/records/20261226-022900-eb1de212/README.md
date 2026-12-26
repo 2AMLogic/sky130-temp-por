@@ -270,9 +270,10 @@ classified nothing.
 
 1. **The fleet admits this grid one unit at a time, when it admits it.** 7
    of 90 units in 89 minutes, against 30 in 24 minutes for the control on
-   2026-12-23 at 21:10 UTC. Two durable holds of finished jobs (64 vCPU) and
-   other submitters' deciding launches (up to 320 vCPU) are counted against
-   every admission; the refusals are the fleet's, not the grid's.
+   2026-12-23 at 21:10 UTC. Two durable holds of finished jobs (64 vCPU)
+   are counted in all 12 refusals; other submitters' deciding launches (up to
+   320 vCPU) are also counted in the 7 that name them. The refusals are the
+   fleet's, not the grid's.
 2. **One of the four corners that fail under every start tried releases and
    holds at `reltol=1e-4`.** Extracted `sf/3.630V/-40C` goes from
    `reasserted` to `sustained_release`, with PTAT at 30 ms inside ground and
@@ -410,9 +411,11 @@ collected one by one, and what did not run reads `lost_shard`
 ([`fleet/collect-legs.sh`](fleet/collect-legs.sh) does both, then
 [`fleet/install-collected.py`](fleet/install-collected.py) places the files
 as the harness reads them). A launched leg left without a usable report makes
-the first exit 1 and the second place nothing and name the job;
-[`fleet/test_collect.py`](fleet/test_collect.py) replays both on the archived
-files with a stand-in for the fleet client:
+the first exit 1 and the second place nothing and name the job. A complete
+collection retires the leg reports placed earlier for its request, and its
+manifest's job ids must match the ones each side of the report ran as;
+[`fleet/test_collect.py`](fleet/test_collect.py) replays both scripts on the
+archived files with a stand-in for the fleet client:
 
 ```bash
 for leg in schematic extracted; do

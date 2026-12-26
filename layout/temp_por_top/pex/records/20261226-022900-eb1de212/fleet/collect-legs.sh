@@ -24,7 +24,10 @@ for name in ramp-2p970 ramp-3p300 ramp-3p630; do
   for leg in schematic extracted; do
     m="$S/$name/00-request-$name/$leg/batch-shards.json"
     r="$S/$name/00-request-$name.$leg-request.json"
-    [ -f "$m" ] && [ -f "$r" ] || { say "$name $leg: no shard map"; continue; }
+    [ -f "$m" ] || { say "$name $leg: no shard map"; continue; }
+    # the launch evidence goes with the collection before anything can fail, so the job ids are never lost
+    cp -p "$m" "$dest/$name.$leg.batch-shards.json"
+    [ -f "$r" ] || { say "$name $leg: COLLECTION FAILED, shard map without its request"; rm -f "$dest/$name-$leg.klt-sim.report.json"; failed=1; continue; }
     out="$dest/$name-$leg.klt-sim.report.json"
     rm -f "$out"
     timeout 600 $KLT sim "$r" --backend batch --hosts 15 --max-units-per-job 1 --attach "$m" --collect-partial --format json --report-out "$out" -o "$dest/.artifacts-$name-$leg" > "$out.stdout" 2> "$out.stderr"
@@ -33,7 +36,6 @@ for name in ramp-2p970 ramp-3p300 ramp-3p630; do
     [ -s "$out" ] || { say "$name $leg: COLLECTION FAILED, no report"; failed=1; }
     cp -p "$r" "$dest/$name.$leg-request.json"
     cp -p "$S/$name/00-request-$name.$leg-dut-testbench.spice" "$dest/$name.$leg-dut-testbench.spice" 2>/dev/null
-    cp -p "$m" "$dest/$name.$leg.batch-shards.json"
   done
 done
 for name in ramp-2p970-sfn40c ramp-3p300-fsn40c ramp-3p630-sfn40c ramp-3p630-sf125c; do
@@ -52,12 +54,13 @@ for name in ramp-2p970-sfn40c ramp-3p300-fsn40c ramp-3p630-sfn40c ramp-3p630-sf1
   for leg in schematic extracted; do
     rec="$S/$name/00-request-$name/$leg/batch-receipt.json"
     r="$S/$name/00-request-$name.$leg-request.json"
-    [ -f "$rec" ] && [ -f "$r" ] || { say "$name $leg: no launch receipt"; continue; }
+    [ -f "$rec" ] || { say "$name $leg: no launch receipt"; continue; }
     job=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['job_id'])" "$rec")
     # the launch evidence goes with the collection before anything can fail, so the job id is never lost
+    cp -p "$rec" "$dest/$name.$leg.batch-receipt.json"
+    [ -f "$r" ] || { say "$name $leg: COLLECTION FAILED, job $job without its request"; rm -f "$dest/$name-$leg.klt-sim.report.json"; failed=1; continue; }
     cp -p "$r" "$dest/$name.$leg-request.json"
     cp -p "$S/$name/00-request-$name.$leg-dut-testbench.spice" "$dest/$name.$leg-dut-testbench.spice" 2>/dev/null
-    cp -p "$rec" "$dest/$name.$leg.batch-receipt.json"
     status=$(timeout 120 $KLT sim --job-status "$job" --format json 2>/dev/null > "$dest/$name-$leg.job-status.json" && python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d.get('state'))" "$dest/$name-$leg.job-status.json")
     say "$name $leg: job $job state=$status"
     if [ "$mode" = now ] && [ "$status" != done ] && [ "$status" != failed ]; then say "$name $leg: not terminal, skipped"; failed=1; continue; fi
