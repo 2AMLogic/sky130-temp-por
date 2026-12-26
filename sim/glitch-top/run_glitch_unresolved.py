@@ -45,7 +45,8 @@ VARIANT = "reltol2e-4-klu"
 ISSUE = 811
 SOURCES = {c: f"20261220-085751-8c67d6ec-{c}-solver-disposition" for c in rg.CLASSES}
 N_POINTS = 53
-REFUSED_BEFORE_LAUNCH = frozenset({"batch_no_capacity"})  # klt error codes that mean the fleet took nothing
+# klt error codes that mean the fleet took nothing (the set `run_release_delay_diagnosis.REFUSAL_CODES` reads the same way)
+REFUSED_BEFORE_LAUNCH = frozenset({"batch_no_capacity", "batch_concurrency_cap", "batch_launch_credentials"})
 
 SLEW = "vdd_slew_v1.2_h0.0002_s200000"
 # group -> the pilot whose landing decides whether the rest of the group is submitted
@@ -178,6 +179,9 @@ def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
         return "job", job
     if hist and not invoked:
         return "no_job", ""
+    if "error_envelopes" not in last and not (d / "job.json").is_file():
+        # neither the saved answer nor klt's stdout survived: stderr alone is only part of what klt said
+        return "unknown", "klt's response was not saved, so a job may have started"
     errors = list(last.get("error_envelopes") or [])
     for f in (d / "job.json", d / "klt.stderr"):
         doc = sim_common._json_document(f.read_text()) if f.is_file() else None
@@ -188,12 +192,49 @@ def launch_state(meta: dict, run_dir: Path, u: dict) -> tuple[str, str]:
     return "unknown", "nothing shows that its launch was refused, so a job may have started"
 
 
+def report_job(d: Path) -> str | None:
+    """The fleet job `d/report.json` says it answers, or None."""
+    env = json.loads((d / "report.json").read_text()).get("environment") or {}
+    return (env.get("remote") or {}).get("job_id")
+
+
+def foreign_report(d: Path, job: str) -> str | None:
+    """Why the report beside accepted job `job` is not that job's, or None (also when there is no report)."""
+    if not sim_common.report_usable(d / "report.json") or (got := report_job(d)) == job:
+        return None
+    return f"the report beside job {job} answers job {got}; job {job} still awaits collection (`collect` attaches again)"
+
+
+def missing_inputs(d: Path) -> list[str]:
+    """The files grading this collected job needs and the run directory lacks: the submitted netlist and request, and every
+    artifact of each corner whose report names a waveform."""
+    rp = d / "report.json"
+    if not sim_common.report_usable(rp) or sim_common.report_interrupted(rp):
+        return []
+    need = [d / "netlist.spice", d / "request.json"]
+    for c in json.loads(rp.read_text()).get("corners") or []:
+        art = c.get("artifacts") or {}
+        if art.get("waveform"):
+            need += [Path(art[k]) for k in ("waveform", "deck", "log") if art.get(k)]
+    return [str(f) for f in need if not f.is_file()]
+
+
 def unsettled(meta: dict, run_dir: Path, u: dict) -> str | None:
-    """Why `u` cannot be graded or published yet (a job not collected, or a launch of unknown outcome), or None."""
+    """Why `u` cannot be graded or published yet (a job not collected, a launch of unknown outcome, another job's report,
+    or a run directory restored without the job's files), or None."""
     if rs.pending(run_dir, u):
         return "it is not collected yet"
-    state, why = launch_state(meta, run_dir, u)
-    return why if state == "unknown" else None
+    d = run_dir / u["dir"]
+    state, what = launch_state(meta, run_dir, u)
+    if state == "unknown":
+        return what
+    if state != "job":
+        return None
+    if why := foreign_report(d, what):
+        return why
+    if gone := missing_inputs(d):
+        return f"job {what} was collected and these files are missing (restore them, or `collect` attaches again): " + ", ".join(gone)
+    return None
 
 
 def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
@@ -208,9 +249,13 @@ def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
     if state == "unknown":
         return what
     if state == "job":
+        if why := foreign_report(d, what):
+            return why
         if not sim_common.report_interrupted(d / "report.json"):
             return f"job {what} returned a result or a timeout"
-        if any(sim_common.report_interrupted(a / "report.json") for a in d.glob("attempt*")):
+        # an archived reclaim counts unless it sits beside another job's receipt (a mismatched report `collect` set aside)
+        if any(sim_common.report_interrupted(a / "report.json")
+               and ((rc := sim_common.launch_receipt(a)) is None or report_job(a) in (None, rc["job_id"])) for a in d.glob("attempt*")):
             return "its one resubmission after a fleet reclaim is already spent"
     return None
 
@@ -297,10 +342,13 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
         invoked = []
         try:
             res = sim_common.submit_prepared(run_dir / u["dir"], deck, req, f"{u['name']} -> batch fleet (launch only)", u["name"],
-                                             submit_only=True, before_launch=lambda: invoked.append(True), on_not_started=invoked.clear)
+                                             submit_only=True, before_launch=lambda: invoked.append(True), on_not_started=invoked.clear,
+                                             keep_answer_on_write_error=True)
         except Exception as err:  # noqa: BLE001 -- recorded with the unit and whether klt ran, never swallowed
             sim_common.say(f"[error] submit {u['name']} raised: {err!r}")
             return {"unit": u["name"], "error": repr(err), "klt_invoked": bool(invoked)}
+        if res.get("write_errors"):
+            res["write_errors"] = [sim_common.scrub(e, run_dir, rs.REPO_ROOT) for e in res["write_errors"]]
         return {"unit": u["name"], **res}
 
     results = sim_common.fan_out(launch, prepared, 2)
@@ -313,9 +361,29 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
 def cmd_collect(args) -> int:
     run_dir = BUILD / args.run_id
     meta = json.loads((run_dir / "run.json").read_text())
-    sim_common.fan_out(lambda u: {"unit": u["name"], **rg.collect_locked(
-        run_dir, run_dir / u["dir"], u["name"], False, noun="unit", reclaimed_note="", no_receipt="no launch receipt")}, meta["units"], args.jobs)
+    sim_common.fan_out(lambda u: {"unit": u["name"], **collect_unit(run_dir, u)}, meta["units"], args.jobs)
     return 0
+
+
+def collect_unit(run_dir: Path, u: dict) -> dict:
+    """Attach to one unit's job; again when the report beside it is another job's or files it names are gone.  The attach
+    archives the earlier report, it does not delete it."""
+    d = run_dir / u["dir"]
+    rc = sim_common.launch_receipt(d)
+    job = rc["job_id"] if rc else None
+    if job and foreign_report(d, job):  # even one that reads as reclaimed, which `collect_locked` would skip
+        with rg.request_lock(run_dir, u["name"]) as held:
+            return sim_common.attach_submitted(d, job) if held else {"skipped": "held by another collect or retry"}
+    return rg.collect_locked(run_dir, d, u["name"], bool(job and missing_inputs(d)), noun="unit", reclaimed_note="",
+                             no_receipt="no launch receipt")
+
+
+def unlaunched_reason(meta: dict, run_dir: Path, u: dict) -> str | None:
+    """Why a unit with no prepared request on disk was not run: no launch of it got as far as klt."""
+    if (run_dir / u["dir"] / "request.json").is_file() or launch_state(meta, run_dir, u)[0] != "no_job":
+        return None
+    errors = [r.get("error") or r.get("error_envelopes") for s in meta["submits"] for r in s.get("results") or [] if r["unit"] == u["name"]]
+    return f"no launch started a fleet job: {sim_common.scrub(str(errors[-1] if errors else None), run_dir, rs.REPO_ROOT)[:200]}"
 
 
 def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dict) -> tuple[str, str]:
@@ -364,7 +432,7 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
     now = datetime.now(timezone.utc)
     ids = {c: f"{now:%Y%m%d}-{now:%H%M%S}-{gi['sha']}-{c}-unresolved-rerun" for c in rg.CLASSES}
 
-    graded, stage_dirs, snap_dirs = {}, {}, {}
+    graded, stage_dirs, snap_dirs, unlaunched = {}, {}, {}, {}
     for cls, rid in ids.items():
         snap_dirs[cls] = HERE / "netlist-snapshots" / rid
         stage_dirs[cls] = evidence_store.stage_dir_for(rs.SLUG, rid)
@@ -373,6 +441,9 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
         for p in (p for p in all_points if p["class"] == cls):
             u = launched.get((p["tag"], p["id"]))
             if not u:
+                continue
+            if why := unlaunched_reason(meta, run_dir, u):
+                unlaunched[(u["tag"], u["id"])] = why
                 continue
             if rs.sha256(rs.variant_deck(arch[cls]["netlists"][u["tag"]], VARIANT)) != u["deck_sha256"]:
                 raise SystemExit(f"unit {u['name']}: the archived deck no longer hashes to the launched deck")
@@ -407,7 +478,8 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
             if p["role"] == "control":
                 continue
             row = rs.build_comparison({p["tag"]: {p["move"]: [p["id"]]}}, old, new, {VARIANT: res["points"] if res else []})[0]
-            status, reason = status_of(p, row, res, control_ok, gates)
+            why = unlaunched.get((p["tag"], p["id"]))
+            status, reason = ("not run", why) if why else status_of(p, row, res, control_ok, gates)
             entry = row["runs"][VARIANT]
             rows.append({**row, "group": p["group"], "role": p["role"], "earlier_disposition": p["earlier_disposition"], "status": status,
                          "reason": reason, "differences_from_klu_reading": (rs.disagreements(p["klu"]["values"], entry["values"])
@@ -444,7 +516,8 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
 
 def cmd_restate(args) -> int:
     """Append-only correction: a new record superseding a committed one.  Nothing is re-graded; every measurement, and the
-    provenance of its grading, is carried forward; control job ids are read from the old record's own units."""
+    provenance of its grading, is carried forward.  Control job ids (both classes) are read from the old record's run
+    history, and the netlist snapshots from the commit that holds the old record, never the working copy."""
     head = cr.git("rev-parse", "--verify", "HEAD^{commit}")
     if not args.supersedes:
         raise SystemExit("restate needs --supersedes <record id>")
@@ -454,13 +527,20 @@ def cmd_restate(args) -> int:
     snap = HERE / "netlist-snapshots" / rid
     sim_common.refuse_existing((HERE / "records" / f"{rid}.md", HERE / "records" / f"{rid}.json", snap))
     rec = copy.deepcopy(old)
-    jobs = {(u["tag"], u["dir"].split("/")[-1]): u.get("job_id") for u in old["units"]}
+    jobs = {r["unit"]: r["job_id"] for s in old["run_meta"]["submits"] for r in s.get("results") or [] if r.get("job_id")}
     for c in rec["controls"]:
-        c["job_id"] = jobs.get((c["tag"], c["id"]))
+        c["job_id"] = jobs.get(unit_of(c)["name"])
+    old_snap = f"{HERE.relative_to(rs.REPO_ROOT).as_posix()}/netlist-snapshots/{args.supersedes}"
+    names = cr.git("ls-tree", "-r", "--name-only", head, "--", old_snap).splitlines()
+    blobs = {Path(n).relative_to(old_snap): cr.committed_blob(n, head) for n in names}
+    if not blobs or None in blobs.values():
+        raise SystemExit(f"the netlist snapshots of {args.supersedes} are not readable at {head[:12]}")
     rec.update({"record_id": rid, "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "author": args.author or cr.default_author(),
                 "supersedes": args.supersedes, "carried_forward_from": args.supersedes,
                 "follow_on": Path(args.notes_file).read_text().strip()})
-    shutil.copytree(HERE / "netlist-snapshots" / args.supersedes, snap)
+    snap.mkdir(parents=True)
+    for name, data in blobs.items():
+        (snap / name).write_bytes(data)
     rec["links"].update({"netlist_snapshots": f"sim/glitch-top/netlist-snapshots/{rid}/",
                          "json": f"sim/glitch-top/records/{rid}.json", "record": f"sim/glitch-top/records/{rid}.md"})
     (HERE / "records" / f"{rid}.json").write_text(json.dumps(rec, indent=1, sort_keys=True, default=float) + "\n")
@@ -480,8 +560,8 @@ def render_md(rec: dict) -> str:
           "- **Grading**: the unchanged `sim/glitch-top/glitch_checker.py`. No immunity claim is added."]
     if rec.get("carried_forward_from"):
         L.append(f"- **Carried forward**: the measurements, traces, artifact manifest and grading provenance are those of "
-                 f"`{rec['carried_forward_from']}`, unchanged and not re-graded. Only the wording of the notes (runtime scope, resume instructions), "
-                 "the control job ids and the gate column header differ.")
+                 f"`{rec['carried_forward_from']}`, unchanged and not re-graded. Only the control job ids and any wording "
+                 "of the notes differ.")
     L += ["", "## Result", "", "| status | points |", "|---|---:|"]
     L += [f"| {k} | {n} |" for k, n in rec["totals"].items()]
     L += ["", "## Pilot gate", "", "| group | pilot | outcome | rest of group eligible |", "|---|---|---|---|"]

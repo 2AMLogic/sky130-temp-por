@@ -78,15 +78,16 @@ class Status(unittest.TestCase):
 class Retry(unittest.TestCase):
     U = {"name": "u", "dir": "u"}
 
-    def refusal(self, job_id=None, state=None, code=None, archived_reclaim=False, submits=(), stderr=None):
+    def refusal(self, job_id=None, state=None, code=None, archived_reclaim=False, submits=(), stderr=None, report_job="j"):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td) / "u"
             d.mkdir()
-            reclaimed = {"corners": [{}], "environment": {"remote": {"state": "interrupted"}}}
+            reclaimed = {"corners": [{}], "environment": {"remote": {"state": "interrupted", "job_id": report_job}}}
+            done = {"corners": [{}], "environment": {"remote": {"job_id": report_job}}}
             if job_id or code:
                 (d / "job.json").write_text(json.dumps({"job_id": job_id} if job_id else {"error": {"code": code}}))
             if state:
-                (d / "report.json").write_text(json.dumps(reclaimed if state == "interrupted" else {"corners": [{}]}))
+                (d / "report.json").write_text(json.dumps(reclaimed if state == "interrupted" else done))
             if archived_reclaim:
                 (d / "attempt1").mkdir()
                 (d / "attempt1" / "report.json").write_text(json.dumps(reclaimed))
@@ -120,6 +121,34 @@ class Retry(unittest.TestCase):
         self.assertIn("spent", self.refusal(job_id="j", state="interrupted", archived_reclaim=True))
         launched = self.saved({"unit": "u", "job_id": "j"})
         self.assertIn("missing", self.refusal(submits=launched))
+
+
+    def test_another_jobs_report_neither_spends_nor_grants_a_retry(self):
+        for state in ("done", "interrupted"):
+            self.assertIn("answers job other", self.refusal(job_id="j", state=state, report_job="other"))
+
+    def test_the_concurrency_cap_is_a_refusal_and_a_partial_answer_is_not(self):
+        self.assertIsNone(self.refusal(code="batch_concurrency_cap"))
+        self.assertIn("not saved", self.refusal(stderr="batch_no_capacity", submits=self.saved(None)))
+
+
+class Restored(unittest.TestCase):
+    def test_a_collected_job_missing_its_files_is_not_graded(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "u"
+            d.mkdir()
+            u = {"name": "u", "dir": "u"}
+            for name in ("netlist.spice", "request.json"):
+                (d / name).write_text("{}")
+            (d / "job.json").write_text(json.dumps({"job_id": "j"}))
+            art = {k: str(d / k) for k in ("waveform", "deck", "log")}
+            (d / "report.json").write_text(json.dumps({"corners": [{"artifacts": art}], "environment": {"remote": {"job_id": "j"}}}))
+            why = ru.unsettled({"submits": []}, Path(td), u)
+            self.assertIn("missing", why)
+            self.assertIn(art["waveform"], why)
+            for f in art.values():
+                Path(f).write_text("x")
+            self.assertIsNone(ru.unsettled({"submits": []}, Path(td), u))
 
 
 class Run(unittest.TestCase):
@@ -167,6 +196,48 @@ class Run(unittest.TestCase):
             self.assertEqual(meta["submits"][0]["results"], [{"unit": name, "error": "OSError('disk')", "klt_invoked": False}])
             self.run_cli(build, "--stage", "pilot", "--retry", name)
             self.assertEqual(json.loads((build / "paced" / "run.json").read_text())["submits"][-1]["results"][0]["job_id"], "j")
+
+    def test_a_full_disk_keeps_the_whole_answer_and_the_launch_outstanding(self):
+        calls = []
+
+        run = ru.sim_common.subprocess.run
+
+        def fake_klt(cmd, *a, stderr=None, **kw):
+            if cmd[0] != "klt":  # `subprocess.run` is shared with the git calls
+                return run(cmd, *a, stderr=stderr, **kw) if stderr is not None else run(cmd, *a, **kw)
+            calls.append(cmd)
+            stderr.write(json.dumps({"error": {"code": "batch_no_capacity"}}).encode())
+            return ru.sim_common.subprocess.CompletedProcess(cmd, 1, json.dumps({"error": {"code": "batch_submit_failed"}}))
+
+        write = ru.sim_common._write_atomic
+
+        def full(path, text):
+            if path.name == "job.json":
+                raise OSError("ENOSPC")
+            write(path, text)
+
+        real = ru.sim_common.submit_prepared
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(ru.sim_common.subprocess, "run", fake_klt), \
+                mock.patch.object(ru.sim_common, "_write_atomic", full):
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=real)
+            name = json.loads((build / "paced" / "run.json").read_text())["units"][0]["name"]
+            with self.assertRaisesRegex(SystemExit, "may have started"):
+                self.run_cli(build, "--stage", "pilot", "--retry", name, submit=real)
+            self.assertEqual(len(calls), 1)
+
+    def test_a_unit_that_never_reached_klt_has_a_not_run_reason(self):
+        def broken(d, *a, **kw):
+            raise OSError("disk")
+
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1", submit=broken)
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            u = meta["units"][0]
+            self.assertIn("disk", ru.unlaunched_reason(meta, build / "paced", u))
+            arch = ru.archives(ru.rg.CLASSES)
+            self.assertFalse(any(g["proceed"] for g in ru.gate(meta, MAN, build / "paced", arch).values()))
 
     def test_record_refuses_an_active_or_unrestored_launch(self):
         with tempfile.TemporaryDirectory() as td:
