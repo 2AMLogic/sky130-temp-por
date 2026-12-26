@@ -497,15 +497,22 @@ simulator's resolution; the rest of each trace is thinned as before. Records wri
 run's actual coverage and source (`evidence_window`): a run with no waveform keeps nothing.
 The record's `diagnostics` block carries, for each corner, both landings with first departure (node, time,
 VDD), RESETn release time, 25–30 ms RESETn mean, grade and current, the onset verdict under the
-rule above, and the input-verification errors. The pair qualifies only if each setting is `ok` at
+rule above, and the input-verification errors. Each trace also keeps the RESETn release sample and
+the one before it, whether or not they fall in the window. A comparison stays open when an input
+fails verification or a needed observation is missing (VDD, RESETn, a saved vector, or a control
+node the diagnostic did not check). The pair releases no maximum unless every grid split reports the
+same executed PDK stamp. The pair qualifies only if each setting is `ok` at
 45/45 IDs and the currents agree within 1 % at every ID. Otherwise the record publishes the
 failing IDs with their reasons and TBD-6 stays open.
 
 ### What the campaign showed (run `iq-total-619-pair-20261226-0956`)
 
-Record `20261226-114142-d7766033-solver-sensitivity` (2026-12-26T11:41:42Z; `d7766033` at
-submit), which supersedes `20261226-112351-d7766033-solver-sensitivity`, written before
-`release-fine` ran. Twelve fleet jobs ran, the ten grid splits, `ramp-tenth` and
+Record `20261226-121452-d7766033-solver-sensitivity` (`d7766033` at submit), re-recorded from
+the same run directory with no new jobs. It supersedes
+`20261226-114142-d7766033-solver-sensitivity`, whose traces did not keep the slow ramp's RESETn
+release sample and whose driver did not check the comparisons for missing observations; grid
+statuses and currents are unchanged. `114142` in turn supersedes
+`20261226-112351-d7766033-solver-sensitivity`, written before `release-fine` ran. Twelve fleet jobs ran, the ten grid splits, `ramp-tenth` and
 `release-fine`, each with a 600 s capacity wait. Setting A's `ff` split and four of setting
 B's splits were refused `batch_no_capacity` once or twice under the same run ID and ran on a
 retry; `release-fine` was refused on its second and third submit (six launch attempts each)
@@ -539,18 +546,22 @@ still waiting for capacity. Every executed runner reports the pinned open_pdks c
   t = 80.24 us, VDD = 0.802 V and the run lands non-physical at 36.482 uA. At 1 kV/s
   `v(ptat)` never leaves the bounds, RESETn releases at 5.272 ms and the run is `ok` at
   36.467 uA, the current setting B lands at the same corner. By the declared rule the
-  onset verdict is open, because the two runs first depart at different nodes; the control's
-  departing node does not reproduce. The departure near 0.8 V is therefore not a fixed
-  supply level: it depends on the ramp rate and on `trtol`, which makes it a stimulus or
-  integration artifact rather than a second DC solution that a slower ramp also reaches.
-  One corner and one other rate were tested; the other two `ff_-40c` supplies and
-  intermediate rates are untested, and a changed ramp is not the normal VDD stimulus, so
-  this is diagnostic evidence only.
+  onset verdict is open, because the two runs first depart at different nodes (the slow run's
+  first departure is the `v(xdut.xtemp.nz)` undershoot at its release); the control's
+  departing node does not reproduce. These runs do not say why. The departure may belong to
+  the integration (step or `trtol`), to the faster stimulus, or to a second solution that the
+  slower ramp happens not to reach. Repeating `ff_-40c_3.63v` at the control's 10 kV/s with a
+  finer maximum step would separate the first from the other two: if the departure vanishes,
+  it depends on the integration. If it stays, a sweep of intermediate ramp rates at that finer
+  step would show whether it follows the stimulus. One corner and one other rate were tested;
+  the other two `ff_-40c` supplies and intermediate rates are untested, and a changed ramp is
+  not the normal VDD stimulus, so this is diagnostic evidence only.
 - `release-fine` at `tt_27c_3.30v` (job `klt-sim-7b6f65ce8608`, 252 s): the release-time
   runaway does not survive the finer step. Under the 10 us control every `temp_core` node
   runs away at 2.694 ms, 14 us before RESETn releases, and the run settles at -6.240 mA. At
-  a 0.1 us step no saved node leaves the bounds after the start; the only excursion is the
-  `v(xdut.xtemp.nz)` undershoot to -0.594 V at the 2.717 ms release, which returns. The
+  a 0.1 us step the sustained runaway does not occur. Two saved nodes still leave the bounds
+  briefly at the 2.717 ms release and return: `v(xdut.xtemp.nz)` and `v(xdut.xtemp.xrz.t1)`
+  both undershoot to about -0.605 V (bound -0.30 V), from 2.7173 to 2.7176 ms. The
   25-30 ms mean of `-i(BVDD)` is 23.051 uA over 50,001 samples, independently integrated.
   The run grades `unsettled`, not `ok`: its trailing pk-pk is 17 %, above the unchanged 2 %
   check (the control's is 2e-6 on its flat non-physical branch), so the finer step exposes
