@@ -98,7 +98,7 @@ def first_later_excursion(wave, nodes, low, high):
         for name in nodes:
             voltage = wave[name][k]
             if not low <= voltage <= high:
-                return {"node": name, "time_s": wave["time"][k], "v": voltage, "index": k}
+                return {"node": name, "time_s": wave["time"][k], "v": voltage}
     return None
 
 
@@ -106,11 +106,12 @@ WATCHED = ("v(ptat)", "v(ctat)", "v(resetn)", "v(xdut.bias_ok)", "v(xdut.ibias)"
 
 
 def node_exit(wave, name: str, low: float, high: float) -> dict | None:
-    """The first sample after the start at which ``name`` lies outside ``[low, high]``; None when it never does."""
+    """The first sample after the start at which ``name`` lies outside ``[low, high]``, with VDD at that sample."""
     t, y = wave["time"], wave[name]
+    rail = wave.get("v(vdd)")
     for k in range(1, len(t)):
         if not low <= y[k] <= high:
-            return {"time_s": t[k], "v": y[k], "index": k}
+            return {"time_s": t[k], "v": y[k], "vdd_v": rail[k] if rail else None}
     return None
 
 
@@ -125,9 +126,10 @@ def release_time(wave: dict) -> float | None:
 def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float) -> dict:
     """Check the DUT at the measured VDD. VSETN is the independently powered ramp setpoint.
 
-    Besides the first excursion of any saved node, each initialized or watched node reports its own first
-    exit with the VDD sample beside it, and RESETn its release time, so an onset can be compared between two
-    runs by supply as well as by time.
+    Besides the first excursion of any saved node (``first_later_excursion``) and the VDD sample beside it
+    (``first_later_excursion_vdd_v``), each initialized or watched node reports its own first exit with its
+    VDD sample (``first_exits``), and RESETn its release time, so an onset can be compared between two runs by
+    supply as well as by time.
     """
     vdd = wave["v(vdd)"][0] if "v(vdd)" in wave else None
     low, headroom = cfg["measurement"]["non_physical_branch"]["range_v"]
@@ -138,19 +140,15 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
         start_violations = {name: wave[name][0] for name in nodes if not low <= wave[name][0] <= vdd + headroom}
     # Check later excursions against the same final-supply bounds used by grade().
     first = first_later_excursion(wave, nodes, low, final_vdd + headroom)
-    if first is not None and rail is not None:
-        first["vdd_v"] = rail[first["index"]]
     exits = {}
     for name in dict.fromkeys([*initial_nodes, *WATCHED]):
-        if name not in wave:
-            continue
-        exit_ = node_exit(wave, name, low, final_vdd + headroom)
-        if exit_ is not None:
-            if rail is not None:
-                exit_["vdd_v"] = rail[exit_["index"]]
-            exits[name] = exit_
+        if name in wave:
+            exit_ = node_exit(wave, name, low, final_vdd + headroom)
+            if exit_ is not None:
+                exits[name] = exit_
     return {
         "first_later_excursion": first,
+        "first_later_excursion_vdd_v": rail[wave["time"].index(first["time_s"])] if first and rail else None,
         "first_exits": exits,
         "resetn_release_s": release_time(wave),
         "time_s": wave["time"][0],

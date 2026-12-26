@@ -1832,11 +1832,14 @@ def landing(p: dict | None) -> dict | None:
     if not p:
         return None
     start = p.get("initial_sample") or {}
+    first = dict(start.get("first_later_excursion") or {})
+    if first and start.get("first_later_excursion_vdd_v") is not None:
+        first["vdd_v"] = start["first_later_excursion_vdd_v"]
     return {
         "status": p.get("status"), "i_total_a": p.get("i_total_a"), "reason": p.get("reason"),
         "resetn_trail_v": p.get("resetn_trail_v"), "resetn_release_s": start.get("resetn_release_s"),
         "drift_rel": p.get("drift_rel"), "pk_pk_rel": p.get("pk_pk_rel"),
-        "first_departure": start.get("first_later_excursion"), "first_exits": start.get("first_exits"),
+        "first_departure": first or None, "first_exits": start.get("first_exits"),
         "physical_start": {k: start.get(k) for k in ("time_s", "vdd_v", "outside_start_rails_v", "missing_nodes")} if start else None,
         "trailing_out_of_bounds": (p.get("onset") or {}).get("trailing_out_of_bounds"),
         "graded_from": p.get("graded_from", "waveform json"), "runtime_s": p.get("runtime_s"),

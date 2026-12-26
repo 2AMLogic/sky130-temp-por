@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import argparse
+import difflib
 import errno
 import gzip
 import shutil
@@ -1316,6 +1317,75 @@ class SplitCampaign(unittest.TestCase):
         self.submit.assert_called_once()
         request = self.submit.call_args.args[4]
         self.assertEqual((request["corners"]["temperature_c"], request["batch"]["capacity_wait_s"]), ([27], 600))
+
+
+    def fake_submit_rated(self, name, rate, run_dir, deck, req, label, points, on_locked=None):
+        if on_locked is not None:
+            on_locked()
+        d = run_dir / name / rc.sim_common.rate_tag(rate)  # a variant with its own rate files under that rate
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(deck)
+        (d / "request.json").write_text(json.dumps(req))
+        corners = [{"process": p, "temperature_c": t, "supply_v": {"vset": v}, "status": "ok",
+                    "artifacts": {"waveform": str(self.root / f"wave-{v}.json")}}
+                   for p in req["corners"]["process"] for t in req["corners"]["temperature_c"]
+                   for v in req["corners"]["supply_v"]["vset"]]
+        (d / "report.json").write_text(json.dumps({"status": "ok", "corners": corners}))
+        return {"status": "ok"}
+
+    PAIR_FLAGS = ("--variant", "physical-start-trtol50", "--variant", "physical-start-trtol20",
+                  "--variant", "ramp-tenth", "--variant", "release-fine")
+
+    def use_e12c_head(self):
+        control = rs.physical_start_control(MAN)
+        deck = (rc.REPO_ROOT / control["links"]["netlist_snapshots"] / "baseline.netlist.spice").read_text()
+        self.head.return_value = deck[deck.index("** klt-netlist-inputs"):deck.index("\n* temp_por_top -- generated")]
+        return deck
+
+    def test_the_pair_and_its_diagnostics_verify_against_e12c_before_any_submit(self):
+        self.use_e12c_head()
+        self.submit.side_effect = self.fake_submit_rated
+        self.run_campaign(*self.PAIR_FLAGS, "--split-process", "--wait-for-capacity", "600")
+        self.assertEqual(self.submit.call_count, 12)
+        calls = {c.args[0]: c for c in self.submit.call_args_list}
+        snapshot = rc.REPO_ROOT / rs.physical_start_control(MAN)["links"]["netlist_snapshots"]
+        started = json.loads((RECORDS / "20261226-032515-eb1de212-solver-sensitivity.json").read_text())
+        gear = calls[f"physical-start-trtol50/split-tt/{rs.STATE}"].args[3]
+        # setting A is the 18-corner diagnostic's deck byte for byte, now over all three temperatures
+        self.assertEqual(rs.sha256(gear), started["provenance"]["hashes"]["physical-start/split-tt"]["deck_sha256"])
+        for pr in MAN["corners"]["process"]:
+            a = calls[f"physical-start-trtol50/split-{pr}/{rs.STATE}"]
+            b = calls[f"physical-start-trtol20/split-{pr}/{rs.STATE}"]
+            self.assertEqual(a.args[3], gear)
+            self.assertEqual([ln for ln in difflib.unified_diff(gear.splitlines(), b.args[3].splitlines(), lineterm="", n=0)
+                              if ln[:1] in "+-" and not ln.startswith(("+++", "---"))],
+                             ["-.options method=gear trtol=50", "+.options method=gear trtol=20"])
+            original = json.loads((snapshot / f"baseline.split-{pr}.request.json").read_text())
+            self.assertEqual((a.args[4], b.args[4]), (original, original))  # the normal stimulus, analysis and corners
+        ramp = calls[f"ramp-tenth/split-ff/{rs.STATE}"]
+        fine = calls[f"release-fine/split-tt/{rs.STATE}"]
+        self.assertEqual(ramp.args[3].replace(".param rate=1000\n", ".param rate=10000\n"), gear)
+        self.assertEqual(fine.args[3], gear)
+        self.assertEqual(ramp.args[4]["corners"], {"process": ["ff"], "temperature_c": [-40], "supply_v": {"vset": [3.63]}})
+        self.assertEqual(fine.args[4]["corners"], {"process": ["tt"], "temperature_c": [27], "supply_v": {"vset": [3.3]}})
+        self.assertEqual((ramp.args[4]["analysis"]["args"], fine.args[4]["analysis"]["args"]), ("1u 0.03 0 1e-05", "1u 0.03 0 1e-07"))
+        self.assertIn("save_vectors", fine.args[4]["options"])
+        self.assertEqual((ramp.args[1], fine.args[1]), (1000, 10000))
+        meta = json.loads(self.meta_path.read_text())
+        self.assertEqual(meta["variant_rates"], {"physical-start-trtol50": 10000, "physical-start-trtol20": 10000,
+                                                 "ramp-tenth": 1000, "release-fine": 10000})
+        self.assertEqual(len(meta["hashes"]), 12)
+        self.assertTrue((self.rd / "ramp-tenth" / "split-ff" / rs.STATE / "r1000" / "report.json").is_file())
+
+    def test_an_initialized_grid_setting_refuses_a_whole_grid_submit_or_another_wait(self):
+        self.use_e12c_head()
+        for n, (flags, message) in enumerate([(["--split-process", "--wait-for-capacity", "599"], "requires --wait-for-capacity 600"),
+                                              (["--wait-for-capacity", "600"], "pass --split-process")]):
+            with self.subTest(flags=flags):
+                self.submit.reset_mock()
+                with self.assertRaisesRegex(SystemExit, message):
+                    rs.main(["run", "--run-id", f"refused-{n}", "--allow-dirty", "--jobs", "1", "--variant", "physical-start-trtol50", *flags])
+                self.submit.assert_not_called()
 
 
 class RawfileGrading(unittest.TestCase):
