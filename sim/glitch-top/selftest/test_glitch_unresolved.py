@@ -38,6 +38,13 @@ class Points(unittest.TestCase):
         self.assertEqual(one["analysis"], 1)
         self.assertEqual(archived["corners"]["process"], ["tt", "ss"])
 
+    def test_at_most_keeps_the_first_units_in_order_and_leaves_the_list(self):
+        todo = [{"name": "a"}, {"name": "b"}, {"name": "c"}]
+        self.assertIs(ru.at_most(todo, 0), todo)
+        self.assertEqual(ru.at_most(todo, 2), [{"name": "a"}, {"name": "b"}])
+        self.assertEqual(ru.at_most(todo, 9), todo)
+        self.assertEqual(todo, [{"name": "a"}, {"name": "b"}, {"name": "c"}])
+
 
 class Status(unittest.TestCase):
     def status(self, disposition, res=ANSWERED, control_ok=True):

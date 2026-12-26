@@ -79,6 +79,14 @@ def unit_of(p: dict) -> dict:
             "variant": VARIANT, "class": p["class"]}
 
 
+def at_most(todo: list[dict], n: int) -> list[dict]:
+    """The first `n` units to submit this invocation (all of them when `n` is 0); the ones left out are submitted by a later call.
+
+    A pacing bound only: while the fleet refuses most launches, one invocation that waited out every unit's capacity wait
+    would run for hours, so a builder submits a few, collects, and resubmits the refused ones with `--retry`."""
+    return todo[:n] if n else todo
+
+
 def corner_of(man: dict, cid: str) -> tuple:
     return next(c for c in rg.corners_of(man) if rg.corner_id(*c) == cid)
 
@@ -170,6 +178,7 @@ def cmd_run(args) -> int:
             print(json.dumps(meta["gate"], indent=1))
         have = {u["name"] for u in meta["units"]}
         todo = [u for u in map(unit_of, sel) if u["name"] not in have]
+    todo = at_most(todo, args.at_most)
     prepared = []
     for u in todo:
         a = arch[u["class"]]
@@ -367,6 +376,8 @@ def main(argv: list[str]) -> int:
     r.add_argument("--stage", choices=("pilot", "rest"), required=True)
     r.add_argument("--run-id")
     r.add_argument("--retry", action="append", default=[], metavar="UNIT")
+    r.add_argument("--at-most", type=int, default=0, metavar="N",
+                   help="submit at most N units this invocation, in the order given; submit the rest from a later call")
     sim_common.add_capacity_wait_arg(r)
     c = sub.add_parser("collect")
     c.add_argument("--run-id", required=True)
