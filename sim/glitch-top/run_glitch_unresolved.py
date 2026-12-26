@@ -29,6 +29,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -165,12 +166,30 @@ def gate(meta: dict, man: dict, run_dir: Path, arch: dict) -> dict:
 
 def history(meta: dict, name: str) -> list[dict | None]:
     """One entry per invocation that listed unit `name`: its saved result, or None when the invocation saved none.  Results are
-    read by position, so rows written without a `unit` key are attributed too."""
+    read by position, so rows written without a `unit` key are attributed too.  An invocation stopped before saving results
+    lists in `entered` the units it handed to klt; a unit absent from that list was still queued and reads as never invoked."""
     out = []
     for s in meta["submits"]:
-        results = s.get("results") or []
-        out += [results[i] if i < len(results) else None for i, n in enumerate(s.get("units", [])) if n == name]
+        results, entered = s.get("results") or [], s.get("entered")
+        for i, n in enumerate(s.get("units", [])):
+            if n != name:
+                continue
+            if i < len(results):
+                out.append(results[i])
+            else:
+                out.append({"unit": n, "klt_invoked": False, "queued": True} if entered is not None and n not in entered else None)
     return out
+
+
+def attempts(meta: dict, name: str) -> list[dict | None]:
+    """`history` without the invocations that stopped while the unit was still queued: those attempted nothing."""
+    return [r for r in history(meta, name) if not (r and r.get("queued"))]
+
+
+def left_queued(meta: dict, run_dir: Path, u: dict) -> bool:
+    """Whether the latest invocation listing `u` stopped before handing it to klt, and nothing else forbids launching it."""
+    hist = history(meta, u["name"])
+    return bool(hist and hist[-1] and hist[-1].get("queued")) and launch_state(meta, run_dir, u)[0] == "no_job"
 
 
 def accepted_jobs(meta: dict, run_dir: Path, u: dict) -> set[str]:
@@ -341,6 +360,19 @@ def run_locked(run_dir: Path, run_id: str):
         yield
 
 
+@contextlib.contextmanager
+def publishing():
+    """One `record` or `restate` at a time across all runs: record ids have one-second resolution and name no run, so the
+    existence check and the writes it guards must not interleave."""
+    BUILD.mkdir(parents=True, exist_ok=True)
+    with open(BUILD / ".record.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("another record or restate is publishing; run this again when it has finished") from None
+        yield
+
+
 def write_meta(path: Path, meta: dict) -> None:
     """Replace `path` atomically (the caller holds the run's submit lock)."""
     tmp = path.with_name(path.name + ".tmp")
@@ -354,6 +386,9 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
     if not rp.is_file():
         if args.retry or args.stage == "rest":
             raise SystemExit(f"{rp} does not exist")
+        if held := sorted(f.name for f in run_dir.iterdir() if f.name not in (".submit.lock", rp.name + ".tmp")):
+            raise SystemExit(f"run {run_id}: {rp} is missing but the run directory holds {', '.join(held)}; restore run.json "
+                             "(a fresh ledger would submit those units again)")
         meta = {"run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": gi, "head": gi["sha_full"],
                 "klt_client": sim_common.klt_version(), "script": SCRIPT, "issue": ISSUE, "submit_mode": "submit-only",
                 "capacity_wait_s": args.wait_for_capacity, "save_mode": rs.SAVE_MODE, "units": [], "submits": []}
@@ -375,8 +410,8 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
             meta["gate"] = gate(meta, man, run_dir, arch)
             sel = [p for p in all_points if p["role"] == "rest" and meta["gate"][p["group"]]["proceed"]]
             print(json.dumps(meta["gate"], indent=1))
-        have = {u["name"] for u in meta["units"]}
-        todo = [u for u in map(unit_of, sel) if u["name"] not in have]
+        have = {u["name"]: u for u in meta["units"]}
+        todo = [u for u in map(unit_of, sel) if u["name"] not in have or left_queued(meta, run_dir, have[u["name"]])]
     todo = at_most(todo, args.at_most)
     prepared = []
     for u in todo:
@@ -384,18 +419,28 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
         deck = rs.variant_deck(a["netlists"][u["tag"]], VARIANT)
         req = rs.variant_request(narrowed(a["requests"][u["tag"]], corner_of(man, u["id"])), args.wait_for_capacity, None)
         prepared.append(({**u, "archived_sha256": a["sha256"][u["tag"]], "deck_sha256": rs.sha256(deck)}, deck, req))
-    if not args.retry:
-        meta["units"] += [p[0] for p in prepared]
+    launched = {u["name"]: u for u in meta["units"]}
+    if moved := [p[0]["name"] for p in prepared if launched.get(p[0]["name"], p[0])["deck_sha256"] != p[0]["deck_sha256"]]:
+        raise SystemExit("a unit no longer hashes to the deck it was first listed with: " + ", ".join(moved))
+    meta["units"] += [p[0] for p in prepared if p[0]["name"] not in launched]
     meta["submits"].append({"at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": args.stage,
-                            "retry": args.retry, "source_sha": gi["sha_full"], "units": [p[0]["name"] for p in prepared]})
+                            "retry": args.retry, "source_sha": gi["sha_full"], "units": [p[0]["name"] for p in prepared], "entered": []})
     write_meta(rp, meta)
+    ledger = threading.Lock()
 
     def launch(p):
         u, deck, req = p
         invoked = []
+
+        def entering():  # on disk before klt runs: an interrupted invocation then tells queued units from unanswered ones
+            with ledger:
+                meta["submits"][-1]["entered"].append(u["name"])
+                write_meta(rp, meta)
+            invoked.append(True)
+
         try:
             res = sim_common.submit_prepared(run_dir / u["dir"], deck, req, f"{u['name']} -> batch fleet (launch only)", u["name"],
-                                             submit_only=True, before_launch=lambda: invoked.append(True), on_not_started=invoked.clear,
+                                             submit_only=True, before_launch=entering, on_not_started=invoked.clear,
                                              keep_answer_on_write_error=True)
         except Exception as err:  # noqa: BLE001 -- recorded with the unit and whether klt ran, never swallowed
             sim_common.say(f"[error] submit {u['name']} raised: {err!r}")
@@ -417,11 +462,15 @@ def cmd_collect(args) -> int:
         meta = json.loads((run_dir / "run.json").read_text())
         conflicts = []
         for u in meta["units"]:
-            rc = sim_common.launch_receipt(run_dir / u["dir"])
-            if rc and rc["job_id"]:
-                state, why = launch_state(meta, run_dir, u)
-                if state != "job":
-                    conflicts.append(f"{u['name']}: {why}")
+            d = run_dir / u["dir"]
+            receipts = [sim_common.launch_receipt(a) for a in (d, *d.glob("attempt*"))]
+            held = {r["job_id"] for r in receipts if r and r.get("job_id")}
+            lost = sorted({r["job_id"] for r in history(meta, u["name"]) if r and r.get("job_id")} - held)
+            state, why = launch_state(meta, run_dir, u) if receipts[0] and receipts[0]["job_id"] else ("job", "")
+            if state != "job":
+                conflicts.append(f"{u['name']}: {why}")
+            elif lost:
+                conflicts.append(f"{u['name']}: restore the receipt of job {', '.join(lost)}, which run.json saved as accepted")
         if conflicts:
             raise SystemExit("nothing was attached:\n  " + "\n  ".join(conflicts))
     sim_common.fan_out(lambda u: {"unit": u["name"], **collect_unit(run_dir, u)}, meta["units"], args.jobs)
@@ -443,7 +492,7 @@ def collect_unit(run_dir: Path, u: dict) -> dict:
 
 def last_failure(meta: dict, run_dir: Path, u: dict) -> str:
     """What the latest saved attempt of `u` says went wrong."""
-    last = next((r for r in reversed(history(meta, u["name"])) if r), {})
+    last = next((r for r in reversed(attempts(meta, u["name"])) if r), {})
     errors = last.get("error_envelopes") or []
     if not (errors or last.get("error")):
         rc = sim_common.launch_receipt(run_dir / u["dir"])
@@ -454,7 +503,7 @@ def last_failure(meta: dict, run_dir: Path, u: dict) -> str:
 
 def later_attempts(meta: dict, u: dict) -> int:
     """How many saved attempts of `u` followed the one that was accepted (all but the first when run.json names no job)."""
-    hist = history(meta, u["name"])
+    hist = attempts(meta, u["name"])
     took = [i for i, r in enumerate(hist) if r and r.get("job_id")]
     return len(hist) - 1 - (took[-1] if took else 0)
 
@@ -468,7 +517,9 @@ def unlaunched_reason(meta: dict, run_dir: Path, u: dict) -> str | None:
     if jobs := sorted(accepted_jobs(meta, run_dir, u)):
         return (f"fleet job {', '.join(jobs)} was accepted and reclaimed before its corner ran; no replacement was accepted in "
                 f"{later_attempts(meta, u)} later attempt(s); last: {what}")
-    return f"no fleet job was accepted in {len(history(meta, u['name']))} launch attempt(s); last: {what}"
+    if not (tried := attempts(meta, u["name"])):
+        return "it was queued and never handed to klt"
+    return f"no fleet job was accepted in {len(tried)} launch attempt(s); last: {what}"
 
 
 def reached_client(meta: dict, u: dict) -> bool:
@@ -520,7 +571,7 @@ def cmd_record(args) -> int:
     run_dir = BUILD / args.run_id
     if not (run_dir / "run.json").is_file():
         raise SystemExit(f"{run_dir / 'run.json'} does not exist")
-    with run_locked(run_dir, args.run_id):
+    with run_locked(run_dir, args.run_id), publishing():
         return _record_locked(args, man, run_dir)
 
 
@@ -651,9 +702,14 @@ def _record_locked(args, man: dict, run_dir: Path) -> int:
 
 
 def cmd_restate(args) -> int:
+    with publishing():
+        return _restate_locked(args)
+
+
+def _restate_locked(args) -> int:
     """Append-only correction: a new record superseding a committed one.  Nothing is re-graded; every measurement, and the
-    provenance of its grading, is carried forward.  Control job ids (both classes) are read from the old record's run
-    history, and the netlist snapshots from the commit that holds the old record, never the working copy."""
+    provenance of its grading, is carried forward.  A control job id the old record already attributes is kept; a
+    missing one (both classes) is read from the old record's run history, and the netlist snapshots from the commit that holds the old record, never the working copy."""
     head = cr.git("rev-parse", "--verify", "HEAD^{commit}")
     if not args.supersedes:
         raise SystemExit("restate needs --supersedes <record id>")
@@ -664,8 +720,13 @@ def cmd_restate(args) -> int:
     sim_common.refuse_existing((HERE / "records" / f"{rid}.md", HERE / "records" / f"{rid}.json", snap))
     rec = copy.deepcopy(old)
     jobs = {r["unit"]: r["job_id"] for s in old["run_meta"]["submits"] for r in s.get("results") or [] if r.get("job_id")}
+    graded = {u["name"]: u.get("job_id") for u in old.get("units", [])}
     for c in rec["controls"]:
-        c["job_id"] = jobs.get(unit_of(c)["name"])
+        name = unit_of(c)["name"]
+        kept = c.get("job_id") or graded.get(name)
+        if kept and jobs.get(name) not in (None, kept):
+            print(f"warning: control {name} keeps job {kept}, to which its measurement is attributed; the run history names {jobs[name]}")
+        c["job_id"] = kept or jobs.get(name)
     old_snap = f"{HERE.relative_to(rs.REPO_ROOT).as_posix()}/netlist-snapshots/{args.supersedes}"
     names = cr.git("ls-tree", "-r", "--name-only", head, "--", old_snap).splitlines()
     blobs = {Path(n).relative_to(old_snap): cr.committed_blob(n, head) for n in names}

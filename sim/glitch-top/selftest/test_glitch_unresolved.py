@@ -205,7 +205,7 @@ class Run(unittest.TestCase):
                 mock.patch.object(ru.sim_common, "refuse_unsubmittable"), mock.patch.object(ru.sim_common, "klt_version", return_value="x"), \
                 mock.patch.object(ru.rg, "source_state", return_value=gi), mock.patch.object(ru.cr, "resolve_pdk"), \
                 mock.patch.object(ru.evidence_store, "preflight_or_exit"), contextlib.redirect_stdout(io.StringIO()):
-            return ru.main([cmd, *argv, "--run-id", "paced"])
+            return ru.main([cmd, *argv, *([] if cmd == "restate" else ["--run-id", "paced"])])
 
     def test_a_paced_pilot_stage_resumes_and_locks_the_run(self):
         with tempfile.TemporaryDirectory() as td:
@@ -222,6 +222,79 @@ class Run(unittest.TestCase):
             units = json.loads(rp.read_text())["units"]
             self.assertEqual(units[:1], first)
             self.assertEqual(len({u["name"] for u in units}), len(ru.PILOTS) + len(ru.CONTROLS))
+
+    def test_a_missing_ledger_is_not_recreated_over_launch_evidence(self):
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1")
+            (build / "paced" / "run.json").unlink()
+            with self.assertRaisesRegex(SystemExit, "restore run.json"):
+                self.run_cli(build, "--stage", "pilot", submit=mock.Mock(side_effect=AssertionError("submitted")))
+
+    def test_an_interrupted_batch_resumes_only_the_queued_units(self):
+        class Stop(BaseException):
+            pass
+
+        def stopped(d, deck, req, *a, before_launch, **kw):
+            before_launch()
+            raise Stop
+
+        def one_at_a_time(fn, units, jobs):
+            return [fn(u) for u in units]
+
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            with mock.patch.object(ru.sim_common, "fan_out", one_at_a_time), self.assertRaises(Stop):
+                self.run_cli(build, "--stage", "pilot", submit=stopped)
+            rp = build / "paced" / "run.json"
+            meta = json.loads(rp.read_text())
+            first, *queued = [u["name"] for u in meta["units"]]
+            self.assertEqual(meta["submits"][0]["entered"], [first])
+            self.assertEqual(ru.unlaunched_reason(meta, build / "paced", meta["units"][1]), "it was queued and never handed to klt")
+            with self.assertRaisesRegex(SystemExit, "may have started"):
+                self.run_cli(build, "--stage", "pilot", "--retry", first)
+            self.run_cli(build, "--stage", "pilot")
+            after = json.loads(rp.read_text())
+            self.assertEqual(after["submits"][-1]["units"], queued)
+            self.assertEqual(after["units"], meta["units"])
+
+    def test_collect_needs_the_receipt_of_every_job_the_ledger_accepted(self):
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            self.run_cli(build, "--stage", "pilot", "--at-most", "1")
+            meta = json.loads((build / "paced" / "run.json").read_text())
+            (build / "paced" / meta["units"][0]["dir"] / "job.json").write_text(json.dumps({"error": {"code": "batch_no_capacity"}}))
+            with mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
+                with self.assertRaisesRegex(SystemExit, "restore the receipt of job j"):
+                    self.run_cli(build, cmd="collect")
+
+    def test_one_recorder_publishes_at_a_time(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(ru, "BUILD", Path(td)):
+            with ru.publishing(), self.assertRaisesRegex(SystemExit, "is publishing"):
+                with ru.publishing():
+                    pass
+
+    def test_restating_keeps_an_attributed_control_job_id(self):
+        units = [ru.unit_of({"tag": t, "id": i, "class": c}) for c, t, i in
+                 ((ru.gc.CLASS_A, *ru.PILOTS["por_raw"]), ("vdd_level", *ru.PILOTS["cube"]))]
+        old = {"class": "vdd_level", "controls": [{**units[0], "job_id": "kept"}, {**units[1], "job_id": None}],
+               "units": [{"name": units[1]["name"], "job_id": "graded"}], "run_meta": {"submits": []}, "links": {}}
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "out"
+            (out / "records").mkdir(parents=True)
+            notes = Path(td) / "notes"
+            notes.write_text("n")
+            git = ru.cr.git
+
+            def ls(*a):
+                return f"{out.name}/netlist-snapshots/old/run.json" if a[0] == "ls-tree" else git(*a)
+
+            with mock.patch.object(ru, "HERE", out), mock.patch.object(ru.rs, "REPO_ROOT", Path(td)), \
+                    mock.patch.object(ru.rs, "committed_record", return_value=old), mock.patch.object(ru.cr, "git", ls), \
+                    mock.patch.object(ru.cr, "committed_blob", return_value=b"{}"), mock.patch.object(ru, "render_md", return_value=""):
+                self.run_cli(Path(td) / "build", "--supersedes", "old", "--notes-file", str(notes), cmd="restate")
+            [path] = (out / "records").glob("*.json")
+            self.assertEqual([c["job_id"] for c in json.loads(path.read_text())["controls"]], ["kept", "graded"])
 
     def test_a_failure_before_klt_keeps_the_unit_and_stays_retryable(self):
         def broken(d, *a, **kw):
