@@ -498,3 +498,51 @@ VDD), RESETn release time, 25–30 ms RESETn mean, grade and current, the onset 
 rule above, and the input-verification errors. The pair qualifies only if each setting is `ok` at
 45/45 IDs and the currents agree within 1 % at every ID. Otherwise the record publishes the
 failing IDs with their reasons and TBD-6 stays open.
+
+### What the campaign showed (run `iq-total-619-pair-20261226-0956`)
+
+Record `20261226-112351-d7766033-solver-sensitivity` (2026-12-26T11:23:51Z; `d7766033` at
+submit). Eleven fleet jobs ran, ten grid splits and `ramp-tenth`, each with a 600 s capacity
+wait. Setting A's `ff` split and four of setting B's splits were refused `batch_no_capacity`
+once or twice under the same run ID and ran on a retry. `release-fine` was refused on both of
+its later submits (six launch attempts each) and did not run; its first submit was
+interrupted on the submitting host while it was still waiting for capacity. Every executed
+runner reports the pinned open_pdks commit and `ngspice-47`.
+
+- Setting A (`gear trtol=50` + `.ic`): 36/45 `ok`, 16.721-35.388 uA. Setting B
+  (`gear trtol=20` + `.ic`): 34/45 `ok`, 16.414-36.467 uA. `ok` in both: 26, agreeing within
+  1.3e-11 relative at every common ID. `ok` in A alone (10): `tt_-40c_2.97v`,
+  `tt_27c_2.97v`, `tt_27c_3.63v`, `ss_-40c_3.30v`, `ss_27c_2.97v`, `ss_125c_3.30v`,
+  `ss_125c_3.63v`, `sf_-40c_2.97v`, `fs_27c_2.97v`, `fs_27c_3.63v`; in B alone (8):
+  `tt_27c_3.30v`, `ss_27c_3.30v`, `ss_27c_3.63v`, `ss_125c_2.97v`, `ff_-40c_{2.97,3.30,3.63}v`,
+  `fs_-40c_3.63v`. The `ok` set moves between the two settings, so the pair does not qualify
+  and TBD-6 stays open without a numeric ceiling.
+- One ID, `fs_-40c_2.97v`, lands non-physical under both settings (-14.009 mA in each).
+- Setting A reproduces the 18-corner diagnostic of record
+  `20261226-032515-eb1de212-solver-sensitivity` exactly: the same saved decks, the same 12
+  `ok` IDs and equal currents.
+- The zero-volt start is not a neutral repair. Against the E12c Gear control (no `.ic`, same
+  DUT and PDK) setting A recovers 15 IDs and loses 3 that E12c landed `ok`:
+  `ss_125c_2.97v` (-1.875 mA; first departure `v(xdut.xtemp.n2)` at 2.628 ms, the release
+  edge), `fs_-40c_2.97v` and `fs_-40c_3.63v` (-5.932 mA under A, `ok` at 33.600 uA under B).
+  Setting B recovers 15 and loses 5: `tt_-40c_2.97v`, `ss_125c_3.30v`, `ss_125c_3.63v`,
+  `sf_-40c_2.97v`, `fs_-40c_2.97v`.
+- Nominal `tt_27c_3.30v` has its first physical settled landing on this DUT under setting B,
+  23.230 uA (independently checked against the 25-30 ms mean of `-i(BVDD)`), and is
+  non-physical under A (-6.240 mA), where `v(ptat)` leaves the bounds at 2.694 ms, 14 us
+  before RESETn releases. `tt_27c_{2.97,3.63}v` are the reverse.
+- `ramp-tenth` at `ff_-40c_3.63v`: under the 10 kV/s control `v(ptat)` leaves the bounds at
+  t = 80.24 us, VDD = 0.802 V and the run lands non-physical at 36.482 uA. At 1 kV/s
+  `v(ptat)` never leaves the bounds, RESETn releases at 5.272 ms and the run is `ok` at
+  36.467 uA, the current setting B lands at the same corner. By the declared rule the
+  onset verdict is open, because the two runs first depart at different nodes; the control's
+  departing node does not reproduce. The departure near 0.8 V is therefore not a fixed
+  supply level: it depends on the ramp rate and on `trtol`, which makes it a stimulus or
+  integration artifact rather than a second DC solution that a slower ramp also reaches.
+  One corner and one other rate were tested; the other two `ff_-40c` supplies and
+  intermediate rates are untested, and a changed ramp is not the normal VDD stimulus, so
+  this is diagnostic evidence only.
+- `release-fine` at `tt_27c_3.30v`: no result. Whether the release-time runaway under
+  setting A survives a 0.1 us step is untested. To run it:
+  `run --run-id iq-total-619-pair-20261226-0956 --retry-failed --variant release-fine --wait-for-capacity 600`,
+  then record with `--supersedes 20261226-112351-d7766033-solver-sensitivity`.
