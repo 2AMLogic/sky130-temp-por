@@ -1917,17 +1917,18 @@ def node_departs(start: dict | None, node: str) -> bool | None:
 def missing_observations(old: dict | None, new: dict, declared: list[str] = ()) -> list[str]:
     """What a control/diagnostic comparison needs and the waveforms did not give.  Any entry leaves it open.
 
-    A graded run needs its node observation with VDD, RESETn and every saved vector present (``declared`` are
+    A graded run needs a node observation.  Any observation needs VDD, RESETn and every saved vector present (``declared`` are
     the vectors the diagnostic's request adds to its deck), and the diagnostic has to observe every node the
     control was found outside the bounds at.
     """
     out = []
     for side, point in (("control", old), ("diagnostic", new)):
-        if not point or point.get("status") not in GRADED:
+        if not point:
             continue
         start = point.get("initial_sample")
-        if not start:
-            out.append(f"{side}: no node observation was read from its waveform")
+        if not start:  # an ungraded run without one is already reported as having no graded landing
+            if point.get("status") in GRADED:
+                out.append(f"{side}: no node observation was read from its waveform")
             continue
         needed = {"v(vdd)", "v(resetn)", *(declared if side == "diagnostic" else ())}
         missing = sorted({*(start.get("missing_nodes") or ()), *(needed - set(start.get("checked_nodes") or ()))})
