@@ -46,6 +46,7 @@ STATE = "iq-total"
 PHYSICAL_START = "physical-start"
 ORIGINAL_RECORD = HERE / "records" / "20261009-191705-df85523.json"
 E12_CONTROL_RECORD = HERE / "records" / "20261011-073715-9d8605a-solver-sensitivity.json"
+START_RECORD = HERE / "records" / "20261226-032515-eb1de212-solver-sensitivity.json"  # the 18-corner physical-start diagnostic
 NOMINAL_CID = "tt_27c_3.30v"
 SLUG_SUFFIX = "solver-sensitivity"
 BUILD = rc.BUILD / "sensitivity"
@@ -84,22 +85,89 @@ def variant_head(head: str, variant: str, man: dict) -> str:
     return head.replace(find, block)
 
 
+def variant_spec(man: dict, variant: str) -> dict:
+    return sens(man)["variants"][variant]
+
+
+def variant_ic(man: dict, variant: str) -> str | None:
+    """The `.ic` card a variant declares, or None for a deck without initialization."""
+    return variant_spec(man, variant).get("initial_conditions") or None
+
+
+def ic_nodes(man: dict, variant: str) -> list[str]:
+    ic = variant_ic(man, variant)
+    return [term.split("=")[0] for term in ic.split()[1:]] if ic else []
+
+
+def is_diagnostic(man: dict, variant: str) -> bool:
+    """A declared changed-stimulus run: recorded beside its control, never a grid setting."""
+    return variant_spec(man, variant).get("role") == "diagnostic"
+
+
+def forced_processes(man: dict, variant: str) -> list[str] | None:
+    """The processes a variant's own corner selection names; None when the campaign chooses them."""
+    sel = variant_spec(man, variant).get("corners")
+    return list(sel["process"]) if sel else None
+
+
+def variant_rate(man: dict, variant: str) -> float:
+    return variant_spec(man, variant).get("rate_v_per_s", man["measurement"]["rate_v_per_s"])
+
+
+def variant_tag(man: dict, variant: str) -> str:
+    return sim_common.rate_tag(variant_rate(man, variant))
+
+
+def evidence_windows(man: dict, variant: str) -> dict[str, tuple[float, float]]:
+    """Corner ID -> the time window a trace keeps at full resolution: a diagnostic's own and its control's."""
+    out: dict[str, tuple[float, float]] = {}
+    for name, spec in sens(man)["variants"].items():
+        window, sel = spec.get("evidence_window_s"), spec.get("corners")
+        if not window or not sel or variant not in (name, spec.get("control")):
+            continue
+        for pr in sel["process"]:
+            for t in sel["temperature_c"]:
+                for v in sel["supply_v"]:
+                    out[rc.corner_id(pr, t, v)] = (window[0], window[1])
+    return out
+
+
+def variant_tmax(man: dict, variant: str) -> float:
+    """The maximum timestep of the variant's analysis request: the resolution its samples have to show."""
+    args = variant_spec(man, variant).get("analysis_args")
+    return float(args.split()[3]) if args else man["measurement"]["tmax_s"]
+
+
 def build_variant_netlist(head: str, variant: str, man: dict) -> str:
-    return rc.build_netlist(variant_head(head, variant, man), STATE, man)
+    return rc.build_netlist(variant_head(head, variant, man), STATE, man, rate=variant_spec(man, variant).get("rate_v_per_s"))
 
 
 def build_variant_request(man: dict, capacity_wait_s: float = 0, process: str | None = None,
                           variant: str = "baseline") -> dict:
-    """Build the shared batch request with the selected process and diagnostic temperatures."""
+    """Build the shared batch request with the selected process and the variant's declared corners."""
+    spec = variant_spec(man, variant)
     req = rc.build_request("netlist.spice", man, "batch", capacity_wait_s)
     if process is not None:
         if process not in req["corners"]["process"]:
             raise SystemExit(f"unknown process corner {process!r}")
         req["corners"]["process"] = [process]
-    if variant == PHYSICAL_START:
-        if process is None or capacity_wait_s != 600:
-            raise SystemExit("physical-start requires process splits and a 600 s capacity wait")
-        req["corners"]["temperature_c"] = sens(man)["variants"][variant]["temperature_c_by_process"][process]
+    if variant_ic(man, variant):
+        if capacity_wait_s != 600:
+            raise SystemExit(f"{variant} requires --wait-for-capacity 600 on every submit")
+        if variant == PHYSICAL_START:
+            if process is None:
+                raise SystemExit("physical-start requires process splits and a 600 s capacity wait")
+            req["corners"]["temperature_c"] = spec["temperature_c_by_process"][process]
+    sel = spec.get("corners")
+    if sel:
+        if process is not None and [process] != sel["process"]:
+            raise SystemExit(f"{variant} is declared for process {sel['process']} alone")
+        req["corners"].update(process=list(sel["process"]), temperature_c=list(sel["temperature_c"]),
+                              supply_v={"vset": list(sel["supply_v"])})
+    if spec.get("analysis_args"):
+        req["analysis"]["args"] = spec["analysis_args"]
+    if spec.get("save_vectors"):
+        req["options"]["save_vectors"] = list(spec["save_vectors"])
     return req
 
 
@@ -563,9 +631,9 @@ def verify_waveform_sign_units(run_dir: Path, variant: str, man: dict, *, corner
     and the klt envelope's ``iq_trail_neg`` (which averages ``i(bvdd)`` with the opposite sign).
     Prefers an ``ok`` waveform (and ``tt_27c_3.30v`` when available).
     """
-    rate_tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+    rate_tag = variant_tag(man, variant)
     tw = man["measurement"]["trail_window_s"]
-    split_dirs = [run_dir / variant / f"split-{pr}" for pr in man["corners"]["process"]]
+    split_dirs = [run_dir / variant / f"split-{pr}" for pr in (forced_processes(man, variant) or man["corners"]["process"])]
     # Use the same attempt as analyze_variant when a whole-grid run was retried in splits.
     rep_dirs = [d / STATE / rate_tag for d in split_dirs if d.is_dir()] or [run_dir / variant / STATE / rate_tag]
     candidates: list[tuple[int, str, float, Path, float | None]] = []
@@ -740,20 +808,42 @@ def physical_start_control(man: dict) -> dict:
     return control
 
 
-def verify_physical_start_inputs(deck: str, request: dict, process: str, man: dict, control: dict) -> None:
-    """Compare submitted bytes and request fields directly with the archived Gear split."""
+def verify_physical_start_inputs(deck: str, request: dict, process: str, man: dict, control: dict,
+                                variant: str = PHYSICAL_START) -> None:
+    """Compare submitted bytes and request fields directly with the archived Gear split of the same process.
+
+    With the variant's declared changes undone (its options line restored to the testbench's, its ramp rate
+    to the manifest's) and its `.ic` card removed, the deck must be the archived E12c Gear split byte for byte.
+    A grid setting's request is that split's own request; a diagnostic's is the one its declaration builds.
+    """
+    spec = variant_spec(man, variant)
     hashes = control["provenance"]["hashes"][request_key("baseline", process)]
-    ic = sens(man)["variants"][PHYSICAL_START]["initial_conditions"]
+    ic = spec["initial_conditions"]
     anchor = sens(man)["options_line_in_testbench"] + "\n"
-    block = anchor + ic + "\n"
-    if deck.count(block) != 1 or sha256(deck.replace(block, anchor, 1)) != hashes["deck_sha256"]:
-        raise ValueError("deck must match E12c Gear apart from its declared .ic card")
+    opts = spec["options"]
+    rate = spec.get("rate_v_per_s")
+    declared = "its declared .ic card" + (", options line" if opts else "") + (" and ramp rate" if rate else "")
+    block = (f".options {opts}\n" if opts else anchor) + ic + "\n"
+    if deck.count(block) != 1:
+        raise ValueError(f"deck must carry {declared} once, in that order")
+    undone = deck.replace(block, anchor, 1)
+    if rate is not None:
+        changed = f".param rate={rate:g}\n"
+        if undone.count(changed) != 1:
+            raise ValueError("deck must carry its declared ramp rate once")
+        undone = undone.replace(changed, f".param rate={man['measurement']['rate_v_per_s']:g}\n", 1)
+    if sha256(undone) != hashes["deck_sha256"]:
+        raise ValueError(f"deck must match E12c Gear apart from {declared}")
     folder = rc.REPO_ROOT / control["links"]["netlist_snapshots"]
     baseline = json.loads((folder / f"baseline.split-{process}.request.json").read_text())
     if request_hash(baseline) != hashes["request_sha256"]:
         raise ValueError("E12c split request hash mismatch")
-    baseline["corners"]["temperature_c"] = sens(man)["variants"][PHYSICAL_START]["temperature_c_by_process"][process]
-    if request != baseline:
+    if variant == PHYSICAL_START:
+        baseline["corners"]["temperature_c"] = spec["temperature_c_by_process"][process]
+    if is_diagnostic(man, variant):
+        if request != build_variant_request(man, 600, process, variant):
+            raise ValueError("request must match the diagnostic's declared corners, analysis, saved vectors and 600 s capacity wait")
+    elif request != baseline:
         raise ValueError("request must match the E12c Gear split apart from the selected temperatures")
 
 
@@ -762,14 +852,15 @@ def input_errors_by_request(run_dir: Path, meta: dict, man: dict, per_fresh: dic
     errors = {}
     common_decks = set()
     baseline_option = sens(man)["options_line_in_testbench"]
-    control = physical_start_control(man) if PHYSICAL_START in per_fresh else None
-    tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+    control = physical_start_control(man) if any(variant_ic(man, n) for n in per_fresh) else None
     for n, result in per_fresh.items():
         saved = variant_hashes(meta, n)
         if len({h["deck_sha256"] for h in saved.values()}) > 1:
             errors.setdefault(n, []).append(f"{n} has multiple recorded deck hashes")
         opts = sens(man)["variants"][n]["options"]
         option_line = "\n" + (f".options {opts}" if opts else baseline_option) + "\n"
+        tag = variant_tag(man, n)
+        forced = forced_processes(man, n)
         requests = result["requests"]
         for proc, report in requests.get("split_by_process", {None: requests}).items():
             key = request_key(n, proc)
@@ -784,13 +875,15 @@ def input_errors_by_request(run_dir: Path, meta: dict, man: dict, per_fresh: dic
                 continue
             if saved.get(key) != {"deck_sha256": sha256(deck), "request_sha256": request_hash(request)}:
                 errors.setdefault(key, []).append(f"{key} inputs differ from the recorded hashes")
-            if n == PHYSICAL_START:
+            if control is not None and variant_ic(man, n):
                 try:
-                    verify_physical_start_inputs(deck, request, proc, man, control)
+                    verify_physical_start_inputs(deck, request, proc, man, control, n)
                 except ValueError as exc:
                     errors.setdefault(key, []).append(f"{key}: {exc}")
+                if not is_diagnostic(man, n) and deck.count(option_line) == 1:
+                    common_decks.add(sha256(deck.replace(option_line, f"\n{baseline_option}\n", 1)))
                 continue
-            if request != build_variant_request(man, report.get("capacity_wait_s", 0), proc):
+            if request != build_variant_request(man, report.get("capacity_wait_s", 0), proc, n):
                 errors.setdefault(key, []).append(f"{key} request differs from the declared simulation inputs")
             if deck.count(option_line) != 1:
                 errors.setdefault(key, []).append(f"{key} lacks the declared solver option")
@@ -856,8 +949,6 @@ def _run(args, locks: contextlib.ExitStack) -> int:
     for n in names:
         if n not in sens(man)["variants"]:
             raise SystemExit(f"unknown solver variant {n!r}")
-    rate = man["measurement"]["rate_v_per_s"]
-    tag = sim_common.rate_tag(rate)
     work: dict[tuple[str, str | None], dict] = {}
     for n in names:
         if args.retry_failed \
@@ -882,9 +973,18 @@ def _run(args, locks: contextlib.ExitStack) -> int:
             raise SystemExit("--process requires a process-split campaign or --split-process")
         else:
             processes = [None]
+        forced = forced_processes(man, n)
+        if forced is not None:
+            processes = [p for p in forced if not args.process or p in args.process]
+        elif variant_ic(man, n):
+            if processes == [None]:
+                raise SystemExit(f"{n} is checked against the archived E12c Gear process splits: pass --split-process")
+            if args.wait_for_capacity != 600:
+                raise SystemExit(f"{n} requires --wait-for-capacity 600 on every submit")
+        vtag = variant_tag(man, n)
         for pr in processes:
             key = request_key(n, pr)
-            if args.retry_failed and sim_common.report_usable(run_dir / key / STATE / tag / "report.json",
+            if args.retry_failed and sim_common.report_usable(run_dir / key / STATE / vtag / "report.json",
                                                               require_corner_result=True):
                 continue
             work[n, pr] = build_variant_request(man, args.wait_for_capacity, pr, n)
@@ -895,17 +995,22 @@ def _run(args, locks: contextlib.ExitStack) -> int:
     head = head_for_run(run_dir / "retry" if args.retry_failed else run_dir, pdk)
     work_variants = {n for n, _ in work}
     decks = {n: build_variant_netlist(head, n, man) for n in work_variants}
-    if PHYSICAL_START in decks:
-        control = physical_start_control(man)
-        for (_, pr), request in work.items():
-            verify_physical_start_inputs(decks[PHYSICAL_START], request, pr, man, control)
+    control = None
+    for n in sorted(work_variants):
+        if variant_ic(man, n):
+            control = control or physical_start_control(man)
+            for (vn, pr), request in work.items():
+                if vn == n:
+                    verify_physical_start_inputs(decks[n], request, pr, man, control, n)
     if args.retry_failed:
         check_retry_inputs(previous, decks, man, args.wait_for_capacity, {request_key(n, pr) for n, pr in work})
     meta = previous if args.retry_failed else {
         "run_id": run_id, "started_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "variants": names, "capacity_wait_s": args.wait_for_capacity,
         "split_process": args.split_process, "klt_client": sim_common.klt_version(),
         "klt_sim_backend_env": os.environ.get("KLT_SIM_BACKEND"), "git": gi, "dut_sha256": sha256(rc.dut_source_text()), "dut_source": dut_source,
-        "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(manifest)}
+        "testbench_sha256": sha256((rc.HERE / "testbench" / "tb_temp_por_iq_total.sch").read_text()), "manifest_sha256": sha256(manifest),
+        "variant_rates": {n: variant_rate(man, n) for n in names}}
+    meta.setdefault("variant_rates", {}).update({n: variant_rate(man, n) for n in names})
     if not args.retry_failed:
         (run_dir / "experiment.json").write_text(manifest)
     # A request is recorded as submitted only once its split's submit lock is held (`on_locked`): a retry that cannot get
@@ -962,7 +1067,7 @@ def _run(args, locks: contextlib.ExitStack) -> int:
         req = work[item]
         corners = req["corners"]
         npts = len(corners["process"]) * len(corners["temperature_c"]) * len(corners["supply_v"]["vset"])
-        return sim_common.submit_request(f"{key}/{STATE}", rate, run_dir, decks[n], req, f" [{key}]", npts,
+        return sim_common.submit_request(f"{key}/{STATE}", variant_rate(man, n), run_dir, decks[n], req, f" [{key}]", npts,
                                          on_locked=lambda: record_submit(n, pr, key, req))
 
     results = sim_common.fan_out(one, work, args.jobs, label=lambda item: request_key(*item), tag="variant")
@@ -981,7 +1086,7 @@ def _run(args, locks: contextlib.ExitStack) -> int:
             for (n, pr) in work:
                 if request_key(n, pr) not in retry["keys"]:
                     continue  # its submit lock was refused: nothing in that split changed, the job map stays as it was
-                _follow_retry_in_job_map(asm, run_dir, run_dir / request_key(n, pr) / STATE / sim_common.rate_tag(rate),
+                _follow_retry_in_job_map(asm, run_dir, run_dir / request_key(n, pr) / STATE / variant_tag(man, n),
                                          request_key(n, pr), (meta.get("submit_times") or {}).get(request_key(n, pr)))
     else:
         meta["submit_results"] = results
@@ -1018,12 +1123,15 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
     unfinished = any("results" not in r for r in meta.get("retries") or [])
     if not unfinished and not asm.get("superseded"):
         return meta  # every retry finished its job-map update and no replacement is pending: nothing to derive
-    tag = sim_common.rate_tag(json.loads(submitted_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
+    man = json.loads(submitted_manifest(run_dir, meta))
+
+    def split_dir(key: str) -> Path:
+        return run_dir / key / STATE / split_tag(man, key.partition("/")[0])
     # An `assemble --add` interrupted before its replacement's receipt was durable leaves the job map naming the
     # replacement while the split still holds the superseded job's receipt.  The map follows the receipt, with that
     # job's own submission time (the pair `superseded` kept), exactly as `_splits_from_run` replays it.
     for key, old in sorted((asm.get("superseded") or {}).items()):
-        d = run_dir / key / STATE / tag
+        d = split_dir(key)
         if not d.is_dir():
             continue
         rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
@@ -1053,8 +1161,8 @@ def reconcile_unfinished_retries(meta: dict, run_dir: Path) -> dict:
         for key in r.get("keys") or []:
             latest[key] = r
     for key, r in sorted(latest.items()):
-        if "results" not in r and (run_dir / key / STATE / tag).is_dir():
-            _follow_retry_in_job_map(asm, run_dir, run_dir / key / STATE / tag, key, (meta.get("submit_times") or {}).get(key))
+        if "results" not in r and split_dir(key).is_dir():
+            _follow_retry_in_job_map(asm, run_dir, split_dir(key), key, (meta.get("submit_times") or {}).get(key))
     return meta
 
 
@@ -1063,13 +1171,21 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
 
     If the variant was resubmitted split by MOS corner (``<variant>/split-<proc>/``), each split is
     graded with the same code and the points are merged back into the full 45-point grid; the earlier
-    whole-grid attempt (if any) is kept in the request's ``failed_earlier_attempts``.
+    whole-grid attempt (if any) is kept in the request's ``failed_earlier_attempts``.  A variant with
+    its own corner selection (the 18-ID diagnostic, a changed-stimulus run) returns those corners alone.
     """
-    rate_tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
-    splits = {pr: run_dir / n / f"split-{pr}" for pr in man["corners"]["process"] if (run_dir / n / f"split-{pr}").is_dir()}
+    rate_tag = variant_tag(man, n)
+    forced = forced_processes(man, n)
+    subset = forced is not None or n == PHYSICAL_START
+    initial_nodes = ic_nodes(man, n)
+    windows = evidence_windows(man, n)
+    pair = sens(man).get("physical_start_pair") or {}
+    # the pair and its diagnostics date events, so they are held to the requested timestep
+    resolution = variant_tmax(man, n) if n in [*pair.get("grid_variants", []), *pair.get("diagnostics", [])] else None
+    splits = {pr: run_dir / n / f"split-{pr}" for pr in (forced or man["corners"]["process"]) if (run_dir / n / f"split-{pr}").is_dir()}
     tr = traces.setdefault(n, {})
-    if not splits and n != PHYSICAL_START:
-        res = rc.analyze_state(STATE, run_dir / n, man, tr, raw_check=raw_check)
+    if not splits and not subset:
+        res = rc.analyze_state(STATE, run_dir / n, man, tr, raw_check=raw_check, rate=variant_rate(man, n), dense=windows)
         cw = _read_request_capacity_wait(run_dir / n / STATE / rate_tag)
         if cw is not None:
             res["requests"]["capacity_wait_s"] = cw
@@ -1079,18 +1195,19 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
     if wcw is not None:
         whole["requests"]["capacity_wait_s"] = wcw
     pts, reqs = {}, {}
-    for pr in man["corners"]["process"]:
-        if pr not in splits and n != PHYSICAL_START:
+    for pr in (forced or man["corners"]["process"]):
+        if pr not in splits and not subset:
             continue
         sub = copy.deepcopy(man)
         sub["corners"]["process"] = [pr]
-        initial_nodes = []
         if n == PHYSICAL_START:
-            spec = sens(man)["variants"][n]
-            sub["corners"]["temperature_c"] = spec["temperature_c_by_process"][pr]
-            initial_nodes = [term.split("=")[0] for term in spec["initial_conditions"].split()[1:]]
+            sub["corners"]["temperature_c"] = variant_spec(man, n)["temperature_c_by_process"][pr]
+        elif forced is not None:
+            sub["corners"]["temperature_c"] = variant_spec(man, n)["corners"]["temperature_c"]
+            sub["corners"]["supply_v"] = variant_spec(man, n)["corners"]["supply_v"]
         split_dir = run_dir / n / f"split-{pr}"
-        res = rc.analyze_state(STATE, split_dir, sub, tr, initial_nodes=initial_nodes, raw_check=raw_check)
+        res = rc.analyze_state(STATE, split_dir, sub, tr, initial_nodes=initial_nodes, raw_check=raw_check, dense=windows,
+                               rate=variant_rate(man, n), resolution_s=resolution)
         cw = _read_request_capacity_wait(split_dir / STATE / rate_tag)
         if cw is not None:
             res["requests"]["capacity_wait_s"] = cw
@@ -1115,7 +1232,7 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
            "instance_type": sorted({r.get("instance_type") for r in reqs.values() if r.get("instance_type")}),
            "runner_klt_version": next((r.get("runner_klt_version") for r in reqs.values() if r.get("runner_klt_version")), None),
            "first_whole_grid_attempt": whole["requests"]}
-    return {"requests": req, "points": pts if n == PHYSICAL_START else full}
+    return {"requests": req, "points": pts if subset else full}
 
 
 def runner_pdks(req: dict) -> list:
@@ -1411,6 +1528,8 @@ def render_md(rec: dict) -> str:
                 f"only fresh: {', '.join(rp['ok_only_in_fresh']) or 'none'}; only control: {', '.join(rp['ok_only_in_control']) or 'none'}); "
                 f"{rp['agree_within_tol']} of {rp['common_ok']} common `ok` corners agree within {tol:.0%} (max rel diff {_rel(rp['max_rel'])}); "
                 f"status differs at {len(rp['status_differs_at'])} corner(s).")
+        if rec.get("physical_start_replicate"):
+            L += replicate_lines(rec["physical_start_replicate"])
         onset = S.get("fresh_onset")
         if onset:
             L += ["", "## Failure onset (where each fresh non-physical landing is first visible)", "",
@@ -1497,6 +1616,8 @@ def render_md(rec: dict) -> str:
         L.append("")
     if rec.get("inspection"):
         L += _render_inspection(rec)
+    if rec.get("diagnostics"):
+        L += render_diagnostics(rec["diagnostics"])
     L += ["## Classification of the original iq-total exclusions", f"Counts: {S['classes'] or 'none (no original exclusions found)'}"]
     if "fresh_classes" in S:
         L.append(f"Same-campaign fresh-runs counts: {S['fresh_classes']}")
@@ -1559,7 +1680,7 @@ def citation_lineage_lines(rec: dict) -> list[str]:
 
 
 def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir: Path, traces: dict) -> None:
-    rate_tag = sim_common.rate_tag(man["measurement"]["rate_v_per_s"])
+    rate_tag = variant_tag(man, n)
     d = run_dir / n / STATE / rate_tag
     wrote_deck = False
     for name in ("netlist.spice", "request.json"):
@@ -1568,7 +1689,7 @@ def _snapshot_variant_outputs(n: str, run_dir: Path, man: dict, sdir: Path, cdir
             if name == "netlist.spice":
                 wrote_deck = True
     rc.stage_klt_outputs(d, run_dir, cdir, n)
-    for pr in man["corners"]["process"]:
+    for pr in (forced_processes(man, n) or man["corners"]["process"]):
         sd = run_dir / n / f"split-{pr}" / STATE / rate_tag
         if not sd.is_dir():
             continue
@@ -1622,6 +1743,39 @@ def executed_pdk_stamp(job: dict) -> tuple[str, str, str] | None:
         return None
     stamp = (pdk.get("variant"), pdk.get("stamp_scheme"), pdk.get("stamp_sha256"))
     return stamp if all(stamp) else None
+
+
+def pair_pdk_errors(man: dict, per_fresh: dict) -> list[str]:
+    """Why the pair's splits are not shown to share one executed PDK; each entry names the split (none = they do)."""
+    pair = sens(man).get("physical_start_pair") or {}
+    stamps = {}
+    for n in pair.get("grid_variants", []):
+        req = (per_fresh.get(n) or {}).get("requests")
+        if req is None:
+            continue
+        for proc, job in (req.get("split_by_process") or {None: req}).items():
+            stamps[f"{n}/split-{proc}" if proc else n] = executed_pdk_stamp(job)
+    seen = [s for s in stamps.values() if s]
+    common = max(seen, key=seen.count) if seen else None
+    return [f"{split}: " + ("no executed PDK stamp" if stamp is None else
+                            f"executed PDK stamp {stamp[2]} differs from the other splits' {common[2]}")
+            for split, stamp in stamps.items() if stamp is None or stamp != common]
+
+
+def split_stamp(result: dict, process: str) -> tuple[str, str, str] | None:
+    """The executed PDK stamp of the job that ran ``process`` in one variant's result."""
+    req = result.get("requests") or {}
+    splits = req.get("split_by_process")
+    return executed_pdk_stamp((splits.get(process) or {}) if splits else req)
+
+
+def control_pdk_errors(name: str, result: dict, control: str, control_result: dict, process: str) -> list[str]:
+    """Why a diagnostic and its control are not shown to share one executed PDK; each entry names the split."""
+    mine, theirs = split_stamp(result, process), split_stamp(control_result, process)
+    out = [f"{n}/split-{process}: no executed PDK stamp" for n, stamp in ((name, mine), (control, theirs)) if stamp is None]
+    if mine and theirs and mine != theirs:
+        out.append(f"{name}/split-{process}: executed PDK stamp {mine[2]} differs from {control}/split-{process}'s {theirs[2]}")
+    return out
 
 
 def physical_start_fields(man: dict, fresh: dict, input_errors: dict[str, list[str]]) -> dict:
@@ -1722,6 +1876,404 @@ def render_physical_start(rec: dict) -> str:
     return "\n".join(lines)
 
 
+def landing(p: dict | None) -> dict | None:
+    """What a diagnostic comparison reads from one graded point: its landing, its start and its first departure."""
+    if not p:
+        return None
+    start = p.get("initial_sample") or {}
+    first = dict(start.get("first_later_excursion") or {})
+    if first and start.get("first_later_excursion_vdd_v") is not None:
+        first["vdd_v"] = start["first_later_excursion_vdd_v"]
+    return {
+        "status": p.get("status"), "i_total_a": p.get("i_total_a"), "reason": p.get("reason"),
+        "resetn_trail_v": p.get("resetn_trail_v"), "resetn_release_s": start.get("resetn_release_s"),
+        "drift_rel": p.get("drift_rel"), "pk_pk_rel": p.get("pk_pk_rel"),
+        "first_departure": first or None, "first_exits": start.get("first_exits"),
+        "physical_start": {k: start.get(k) for k in ("time_s", "vdd_v", "outside_start_rails_v", "missing_nodes")} if start else None,
+        "trailing_out_of_bounds": (p.get("onset") or {}).get("trailing_out_of_bounds"),
+        "nonphysical_reasons": p.get("nonphysical_reasons"),
+        # no source is named for a run no waveform was read from
+        "graded_from": p.get("graded_from") or (p.get("evidence_window") or {}).get("source")
+        or ("waveform json" if start or p.get("status") in GRADED else None),
+        "evidence_window": p.get("evidence_window"), "runtime_s": p.get("runtime_s"),
+    }
+
+
+def onset_tracking(old: dict | None, new: dict | None, tol: float = 0.1) -> dict:
+    """Whether a corner's first departure moved with supply or with time between two runs (rule: experiment.json).
+
+    The onset tracks supply when the changed run departs at a VDD within ``tol`` of the control's, and tracks
+    time when it departs within ``tol`` of the control's time.  A departure at another node, a run without a
+    departure or a missing control leaves the question open.
+    """
+    a = ((landing(old) or {}).get("first_departure")) if old else None
+    b = ((landing(new) or {}).get("first_departure")) if new else None
+    out: dict = {"tolerance_rel": tol}
+    if not a or not b or not a.get("time_s") or not b.get("time_s"):
+        return {**out, "verdict": "open", "why": "both runs need a first departure read from their waveforms"}
+    undated = sorted({n for p in (old, new) for n in (p.get("initial_sample") or {}).get("undated_nodes") or ()})
+    if undated:
+        return {**out, "verdict": "open", "why": f"already outside the bounds at a first sample, so undated: {', '.join(undated)}"}
+    if a.get("vdd_v") is None or b.get("vdd_v") is None:
+        return {**out, "verdict": "open", "why": "both departures need the VDD sample beside them"}
+    out.update(
+        control={k: a.get(k) for k in ("node", "time_s", "vdd_v")},
+        diagnostic={k: b.get(k) for k in ("node", "time_s", "vdd_v")},
+        time_ratio=b["time_s"] / a["time_s"],
+        vdd_ratio=(b["vdd_v"] / a["vdd_v"]) if a["vdd_v"] else None,
+        control_node_exit_in_diagnostic=((new or {}).get("initial_sample") or {}).get("first_exits", {}).get(a["node"]),
+        control_node_departs_in_diagnostic=node_departs((new or {}).get("initial_sample"), a["node"]),
+    )
+    # nodes departing on one sample are compared as a set, never by which column the waveform lists first
+    if set(a.get("nodes") or [a["node"]]) != set(b.get("nodes") or [b["node"]]):
+        return {**out, "verdict": "open", "why": "the two runs first depart at different nodes"}
+    if out["vdd_ratio"] is not None and abs(out["vdd_ratio"] - 1) <= tol:
+        out["verdict"] = "tracks-supply"
+    elif abs(out["time_ratio"] - 1) <= tol:
+        out["verdict"] = "tracks-time"
+    else:
+        out["verdict"] = "mixed"
+    return out
+
+
+def node_departs(start: dict | None, node: str) -> bool | None:
+    """Whether ``node`` left the bounds in a run's observation; None when that is unknown.
+
+    Unknown: the run never observed it, or saw no departure but has a sampling gap that could hide one.
+    """
+    start = start or {}
+    if node in (start.get("first_exits") or {}) or node in (start.get("departed_nodes") or ()):
+        return True
+    return False if node in (start.get("checked_nodes") or ()) and not start.get("sampling_gap_s") else None
+
+
+def missing_vectors(point: dict, declared: list[str] = ()) -> str | None:
+    """Why one point's waveform does not show every node it has to (None: it does).
+
+    A graded run needs a node observation.  Any observation needs VDD, RESETn and every saved vector present
+    (``declared`` are the vectors a diagnostic's request adds to its deck).
+    """
+    start = point.get("initial_sample")
+    if not start:  # an ungraded run without one is already reported as having no graded landing
+        return "no node observation was read from its waveform" if point.get("status") in GRADED else None
+    needed = {"v(vdd)", "v(resetn)", *declared}
+    missing = sorted({*(start.get("missing_nodes") or ()), *(needed - set(start.get("checked_nodes") or ()))})
+    why = [f"saved vectors missing from its waveform: {', '.join(missing)}"] if missing else []
+    resolution = start.get("resolution_s") or qc.STARTUP_MAX_S  # the run's own requested maximum timestep
+    if point.get("status") in GRADED:
+        uncovered = point.get("window_uncovered_s")
+        if uncovered is None:
+            why.append("sample coverage of its measurement windows is not recorded")
+        elif uncovered > resolution * qc.SAMPLING_SLACK:
+            why.append(f"measurement windows not covered: {uncovered:.4g} s without a sample")
+    if gap := start.get("sampling_gap_s"):
+        why.append(f"sampling gap from t = {gap[0]:.4g} to {gap[1]:.4g} s: events after it are not dated and a departure inside it cannot be excluded")
+    if (first_s := start.get("time_s")) is not None and first_s > resolution:
+        why.append(f"startup interval missing: its waveform starts at t = {first_s:.4g} s")
+    return "; ".join(why) or None
+
+
+def split_job_claims(run_dir: Path, meta: dict, man: dict) -> dict[str, set[str]]:
+    """The fleet job IDs each split of the campaign claims, by request key, whatever the record selects or grades.
+
+    Read from every split's reports and receipts (its current ones and its archived attempts) and from an assembled
+    run's job map, so neither an ungradeable waveform nor ``--variant`` can hide who else claims a job.
+    """
+    claims: dict[str, set[str]] = {}
+    for key, job_id in ((meta.get("assembled") or {}).get("jobs") or {}).items():
+        if job_id:
+            claims.setdefault(key, set()).add(job_id)
+    for n in variant_names(man):
+        splits = {d.name.removeprefix("split-"): d for d in sorted((run_dir / n).glob("split-*"))}
+        for proc, split in (splits or {None: run_dir / n}).items():
+            d = split / STATE / variant_tag(man, n)
+            for attempt in (d, *sorted(d.glob("attempt*"))):
+                f = attempt / "report.json"
+                rep = sim_common._json_document(f.read_text()) if f.is_file() else None
+                remote = ((rep.get("environment") or {}).get("remote") or {}) if isinstance(rep, dict) else {}
+                for job_id in (remote.get("job_id"), (sim_common.launch_receipt(attempt) or {}).get("job_id")):
+                    if job_id:
+                        claims.setdefault(request_key(n, proc), set()).add(job_id)
+    return claims
+
+
+def job_errors(per_fresh: dict, claims: dict[str, set[str]]) -> dict[str, str]:
+    """Splits whose fleet job does not identify them, by request key.
+
+    Every split differs from every other in its options or corners, so one job cannot stand for two of them:
+    ``claims`` (``split_job_claims``) names every split of the campaign that claims a job.  A split of
+    ``per_fresh`` with graded points must also name a job at all.
+    """
+    out: dict[str, list[str]] = {}
+    for n, result in per_fresh.items():
+        req = result.get("requests") or {}
+        for proc, job in (req.get("split_by_process") or {None: req}).items():
+            if not job.get("job_id") and any(p.get("status") in GRADED and proc in (None, p.get("process"))
+                                             for p in (result.get("points") or {}).values()):
+                out[request_key(n, proc)] = ["no fleet job ID"]
+    claimants: dict[str, list[str]] = {}
+    for key, job_ids in sorted(claims.items()):
+        for job_id in sorted(job_ids):
+            claimants.setdefault(job_id, []).append(key)
+    for job_id, keys in claimants.items():
+        if len(keys) > 1:
+            for key in keys:
+                out.setdefault(key, []).append(f"fleet job {job_id} is also reported by {', '.join(o for o in keys if o != key)}")
+    return {key: f"{key}: {'; '.join(why)}" for key, why in out.items()}
+
+
+def pair_job_errors(man: dict, per_fresh: dict, claims: dict[str, set[str]]) -> list[str]:
+    grid = (sens(man).get("physical_start_pair") or {}).get("grid_variants", [])
+    return [why for key, why in job_errors(per_fresh, claims).items() if key.partition("/")[0] in grid]
+
+
+def pair_observation_errors(man: dict, per_fresh: dict) -> list[str]:
+    """The pair's grid points whose node evidence is incomplete: their grade did not check every saved node.
+
+    The decks ``save all``, so the channels a point has to show are not only the ones named explicitly: every
+    node voltage any grid point of the pair observed is required at each of them.
+    """
+    pair = sens(man).get("physical_start_pair") or {}
+    points = [(n, cid, point) for n in pair.get("grid_variants", [])
+              for cid, point in ((per_fresh.get(n) or {}).get("points") or {}).items()]
+    expected = {name for _, _, p in points for name in (p.get("initial_sample") or {}).get("checked_nodes") or ()}
+    out = []
+    for n, cid, point in points:
+        why = [w] if (w := missing_vectors(point)) else []
+        start = point.get("initial_sample")
+        if start and (gone := sorted(expected - set(start.get("checked_nodes") or ()) - set(start.get("missing_nodes") or ()))):
+            why.append(f"node voltages observed elsewhere in the pair but not here: {', '.join(gone)}")
+        if why:
+            out.append(f"{n}/{cid}: {'; '.join(why)}")
+    return out
+
+
+def missing_observations(old: dict | None, new: dict, declared: list[str] = ()) -> list[str]:
+    """What a control/diagnostic comparison needs and the waveforms did not give.  Any entry leaves it open.
+
+    Each side needs what ``missing_vectors`` requires (``declared`` for the diagnostic), and the diagnostic has
+    to observe every node the control was found outside the bounds at; one that declares no ``save_vectors``
+    saves all, so it has to observe every node the control checked.
+    """
+    out = []
+    for side, point in (("control", old), ("diagnostic", new)):
+        if point and (why := missing_vectors(point, declared if side == "diagnostic" else ())):
+            out.append(f"{side}: {why}")
+    if old and new.get("initial_sample"):
+        first = (old.get("initial_sample") or {}).get("first_later_excursion") or {}
+        cited = {*((old.get("onset") or {}).get("trailing_out_of_bounds") or ()), *([first["node"]] if first else [])}
+        if not declared:
+            cited.update((old.get("initial_sample") or {}).get("checked_nodes") or ())
+        unseen = sorted(n for n in cited if node_departs({**new["initial_sample"], "sampling_gap_s": None}, n) is None)  # a gap is reported above
+        if unseen:
+            out.append(f"diagnostic: does not observe control node(s) {', '.join(unseen)}")
+    return out
+
+
+def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[str], run_dir: Path,
+                      claims: dict[str, set[str]]) -> dict:
+    """Each declared changed-stimulus run, beside the same-campaign grid setting it names as its control."""
+    out: dict = {}
+    jobs = job_errors(per_fresh, claims)
+    names = [n for n in per_fresh if is_diagnostic(man, n)]
+    checked = {*names, *(c for n in names if (c := variant_spec(man, n).get("control")) in grid_names)}
+    errors = input_errors_by_request(run_dir, meta, man, {n: per_fresh[n] for n in per_fresh if n in checked})
+    grid_gaps = pair_observation_errors(man, per_fresh)  # a control short of a channel the other setting observed
+    for n in names:
+        spec, result = variant_spec(man, n), per_fresh[n]
+        control = spec.get("control")
+        control_points = per_fresh[control]["points"] if control in grid_names else {}
+        pairs = {}
+        for cid, new in result["points"].items():
+            old = control_points.get(cid)
+            sides = [n, *([control] if control in grid_names else [])]
+            here = [e for key in ("campaign", *(k for s in sides for k in (s, request_key(s, new["process"])))) for e in errors.get(key, [])]
+            here += [jobs[k] for s in sides for k in (s, request_key(s, new["process"])) if k in jobs]
+            here += missing_observations(old, new, spec.get("save_vectors") or ())
+            here += [e for e in grid_gaps if e.startswith(f"{control}/{cid}: ")]
+            if control in grid_names:
+                here += control_pdk_errors(n, result, control, per_fresh[control], new["process"])
+            unverified = bool(here)
+            if control not in grid_names:
+                here.append(f"control setting {control} is not part of this record")
+            elif old is None:
+                here.append("no control landing at this corner")
+            tracking = onset_tracking(old, new) if "rate_v_per_s" in spec else None
+            if tracking and unverified:
+                tracking.update(verdict="open", why="an input failed verification or an observation is missing (see comparison errors)")
+            pairs[cid] = {
+                "control": landing(old), "diagnostic": landing(new), "comparison_errors": here,
+                "onset_tracking": tracking,
+                "sign_units_check": verify_waveform_sign_units(run_dir, n, man, corner_id=cid),
+            }
+        out[n] = {
+            "description": spec["description"], "decision": spec["decision"],
+            "control_variant": control, "control_present": control in grid_names,
+            "changed_inputs": {k: spec[k] for k in ("rate_v_per_s", "analysis_args", "save_vectors", "corners") if k in spec},
+            "evidence_window_s": spec.get("evidence_window_s"),
+            "requests": result["requests"], "points": result["points"], "pairs": pairs,
+            "split_submitted_utc": {k.partition("/split-")[2]: v for k, v in sorted((meta.get("submit_times") or {}).items())
+                                    if k.partition("/split-")[0] == n},
+            **_assembly_source_fields(meta, n),
+        }
+    return out
+
+
+def physical_start_replicate(per_fresh: dict, meta: dict, man: dict, tol: float) -> dict | None:
+    """The setting that shares the 18-corner diagnostic's deck, against that record, joined by corner ID.
+
+    The same deck on the same engine should land identically in two campaigns; a landing that moved is
+    reported, never averaged.  A split whose saved deck is not the diagnostic record's is named.
+    """
+    pair = sens(man).get("physical_start_pair")  # absent from a campaign submitted before the pair was declared
+    variant = pair["grid_variants"][0] if pair else None
+    path = START_RECORD
+    if variant not in per_fresh or not path.is_file():
+        return None
+    prior = json.loads(path.read_text())
+    mine = meta.get("hashes") or {}
+    same_deck = {key.partition("/")[2]: bool((h2 := mine.get(f"{variant}/{key.partition('/')[2]}")) and h2["deck_sha256"] == h["deck_sha256"])
+                 for key, h in (prior.get("provenance") or {}).get("hashes", {}).items()}
+    out: dict = {"record": prior["record_id"], "variant": variant, "same_deck": same_deck, "tolerance_rel": tol,
+                 "prior_ok": [], "now_ok": [], "verdict_changes": [], "beyond_tolerance": [], "max_rel": None}
+    rel = []
+    for cid, pair in prior["pairs"].items():
+        old, new = pair.get("fresh") or {}, per_fresh[variant]["points"].get(cid) or {}
+        if usable(old):
+            out["prior_ok"].append(cid)
+        if usable(new):
+            out["now_ok"].append(cid)
+        if old.get("status") != new.get("status"):
+            out["verdict_changes"].append({"id": cid, "from": old.get("status"), "to": new.get("status")})
+        if usable(old) and usable(new):
+            r = rel_diff(old["i_total_a"], new["i_total_a"])
+            rel.append(r)
+            if r > tol:
+                out["beyond_tolerance"].append({"id": cid, "rel": r})
+    out["max_rel"] = max(rel) if rel else None
+    out["ok_sets_identical"] = set(out["prior_ok"]) == set(out["now_ok"])
+    return out
+
+
+def replicate_lines(rep: dict) -> list[str]:
+    changes = "; ".join(f"`{x['id']}` {x['from']} -> {x['to']}" for x in rep["verdict_changes"])
+    beyond = "; ".join(f"`{x['id']}` {x['rel']:.2e}" for x in rep["beyond_tolerance"])
+    return [f"- Same-deck replicate: `{rep['variant']}` against the 18-corner diagnostic record `{rep['record']}` by corner ID "
+            f"(same saved deck in {sum(rep['same_deck'].values())} of {len(rep['same_deck'])} splits): `ok` there "
+            f"{len(rep['prior_ok'])}, here {len(rep['now_ok'])}, identical `ok` sets: {rep['ok_sets_identical']}; status changes "
+            f"{len(rep['verdict_changes'])}" + (f" ({changes})" if changes else "") + f"; common `ok` currents beyond "
+            f"{rep['tolerance_rel']:.0%}: {len(rep['beyond_tolerance'])}" + (f" ({beyond})" if beyond else "")
+            + f"; max rel diff {_rel(rep['max_rel'])}."]
+
+
+def coverage_text(cov: dict | None) -> str:
+    """What a trace holds of its evidence window, and what it was read from."""
+    if not cov:
+        return "coverage not recorded"
+    if not cov.get("source"):
+        return "no waveform was read; nothing is kept"
+    whole = "every sample" if cov["samples_kept"] >= cov["samples_in_window"] else "a strided subset"
+    return f"{whole} ({cov['samples_kept']} of {cov['samples_in_window']}), read from the {cov['source']}"
+
+
+def render_diagnostics(diag: dict) -> list[str]:
+    L = ["## Changed-stimulus diagnostics (issue #619)", "",
+         "Each diagnostic changes declared inputs of its control setting at one corner and is evidence about a failure "
+         "signature; it is not a grid setting and qualifies nothing. How much of the evidence window each run's trace "
+         "holds is stated per run.", ""]
+    for n, d in diag.items():
+        ctrl = f"`{d['control_variant']}`"
+        L += [f"### `{n}`", "", d["description"], "", f"Decision rule: {d['decision']}", ""]
+        changed = "; ".join(f"`{k}` = `{json.dumps(v)}`" for k, v in d["changed_inputs"].items())
+        L += [f"- Changed inputs against {ctrl}: {changed}.", f"- Control present in this campaign: {d['control_present']}.",
+              f"- Evidence window (s): `{d['evidence_window_s']}`."]
+        for proc, job in (d["requests"].get("split_by_process") or {None: d["requests"]}).items():
+            L.append(f"- Job `{job.get('job_id')}` ({proc or 'whole grid'}): outcome {job.get('outcome')}, capacity wait {_si(job.get('capacity_wait_s'))} s.")
+        L += ["", "| Corner | Run | First departure: node, t (s), VDD (V) | RESETn release (s) | RESETn 25–30 ms (V) | Grade | Iq (µA) |",
+              "|---|---|---|---|---|---|---|"]
+        for cid, pair in d["pairs"].items():
+            for label, run in (("control", pair["control"]), ("diagnostic", pair["diagnostic"])):
+                if run is None:
+                    L.append(f"| {cid} | {label} | - | - | - | - | - |")
+                    continue
+                f = run["first_departure"]
+                if f:
+                    tied = [x for x in f.get("nodes") or () if x != f["node"]]
+                    also = f" (with {', '.join(f'`{x}`' for x in tied)} at the same sample)" if tied else ""
+                    dep = f"`{f['node']}`{also}, {f['time_s']:.4g}, {_si(f.get('vdd_v'))}"
+                else:
+                    dep = "none"
+                L.append(f"| {cid} | {label} | {dep} | {_si(run['resetn_release_s'])} | {_si(run['resetn_trail_v'])} | "
+                         f"{run['status']} | {f_ua(run['i_total_a'])} |")
+        L.append("")
+        for cid, pair in d["pairs"].items():
+            for label in ("control", "diagnostic"):
+                L.append(f"- `{cid}` {label} window: {coverage_text((pair[label] or {}).get('evidence_window'))}.")
+        for cid, pair in d["pairs"].items():
+            tr = pair.get("onset_tracking")
+            if tr:
+                if tr["verdict"] == "open":
+                    gone = tr.get("control_node_departs_in_diagnostic")
+                    L.append(f"- `{cid}` onset: **open** ({tr['why']})"
+                             + (f"; the control's departing node `{tr['control']['node']}` {departure_text(tr)}"
+                                if "control" in tr else "") + ".")
+                else:
+                    L.append(f"- `{cid}` onset: control t = {tr['control']['time_s']:.4g} s at VDD = {tr['control']['vdd_v']:.4g} V; "
+                             f"diagnostic t = {tr['diagnostic']['time_s']:.4g} s at VDD = {tr['diagnostic']['vdd_v']:.4g} V; "
+                             f"time ratio {tr['time_ratio']:.3g}, VDD ratio {ratio_text(tr['vdd_ratio'])} (tolerance {tr['tolerance_rel']:.0%}): "
+                             f"**{tr['verdict']}**.")
+            new, old = pair["diagnostic"], pair["control"]
+            if new and old and tr is None:
+                L.append(persistence_verdict(cid, old, new, pair["comparison_errors"]))
+            errs = pair["comparison_errors"]
+            if errs:
+                L.append(f"- `{cid}` comparison errors: " + "; ".join(errs) + ".")
+        L.append("")
+    return L
+
+
+def ratio_text(ratio: float | None) -> str:
+    return "undefined (the control departs at VDD = 0 V)" if ratio is None else f"{ratio:.3g}"
+
+
+def departure_text(tr: dict) -> str:
+    gone, at = tr.get("control_node_departs_in_diagnostic"), tr.get("control_node_exit_in_diagnostic")
+    if gone is None:
+        return "is unknown in the diagnostic (not observed there, or a sampling gap could hide it)"
+    if not gone:
+        return "never leaves the bounds in the diagnostic"
+    return "leaves the bounds in the diagnostic" + (f" at t = {at['time_s']:.4g} s" if at else "")
+
+
+def persistence_verdict(cid: str, old: dict, new: dict, errors: list[str] = ()) -> str:
+    """Whether a control's node runaway reproduces under a diagnostic's changed inputs.
+
+    The declared rule is about where each run's node voltages land, so it reads both runs' trailing-window
+    node-bound evidence and not the aggregate grade, which the supply current alone can fail.  A current
+    failure of the diagnostic is reported beside the conclusion.
+    """
+    text = (f"- `{cid}`: control `{old['status']}` ({f_ua(old['i_total_a'])} µA), diagnostic `{new['status']}` "
+            f"({f_ua(new['i_total_a'])} µA)")
+    if errors:
+        return text + "; an input failed verification or an observation is missing, so the question stays open"
+    before, after = old.get("trailing_out_of_bounds"), new.get("trailing_out_of_bounds")
+    if len([r for r in (old, new) if r["status"] in GRADED]) != 2 or before is None or after is None:
+        return text + "; a run has no graded landing, so the question stays open"
+    unreleased = [side for side, run in (("control", old), ("diagnostic", new)) if run.get("resetn_release_s") is None]
+    if unreleased:
+        seen = ", ".join(f"`{n}`" for n in after) or "no node"
+        return (text + f"; no RESETn release was witnessed in the {' or the '.join(unreleased)}, so the release-edge question stays open "
+                f"(the diagnostic lands with {seen} outside the bounds)")
+    if not before:
+        text += "; the control lands with no node outside the bounds, so there is no node runaway to reproduce"
+    elif after:
+        text += f"; the node runaway persists under the diagnostic's inputs ({', '.join(f'`{n}`' for n in after)})"
+    else:
+        text += "; the control's node runaway does not reproduce under the diagnostic's inputs"
+    other = [r for r in new.get("nonphysical_reasons") or () if not r.startswith("v(")]  # node reasons name their vector
+    return text + (f"; separately, the diagnostic fails on current: {'; '.join(other)}" if other else "")
+
+
 def _assembly_source_fields(meta: dict, variant: str) -> dict:
     """An assembled run submitted nothing: its source entry dates the assembly and each split's own submission (null =
     the source does not say), instead of a start time borrowed from the record it was assembled from."""
@@ -1733,8 +2285,16 @@ def _assembly_source_fields(meta: dict, variant: str) -> dict:
             "split_submitted_utc": {k.partition("/split-")[2]: v for k, v in sorted(sub.items()) if k.partition("/split-")[0] == variant}}
 
 
-def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
-    """The E10/E12 full-grid comparisons and their decision criteria."""
+PHYSICAL_START_TRIED = ("every setting here starts from the declared `.ic` card. Why a landing changes with initialization is "
+                        "unresolved, as is what any other initial solution would give.")
+
+
+def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin, claims=None):
+    """The E10/E12 full-grid comparisons and their decision criteria.
+
+    ``per_fresh`` holds the grid settings; ``claims`` the job IDs of every split of the campaign
+    (``split_job_claims``), across which one fleet job must not stand for two splits.
+    """
     fresh_names = list(per_fresh)
     variant_sources: dict[str, dict] = {}
     variant_options: dict[str, str | None] = {}
@@ -1783,7 +2343,8 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         fresh_names=fresh_names,
         prior_classes=prior_classes,
     )
-    input_errors = record_input_errors(run_dir, meta, man, per_fresh)
+    input_errors = (record_input_errors(run_dir, meta, man, per_fresh) + pair_pdk_errors(man, per_fresh)
+                    + pair_observation_errors(man, per_fresh) + pair_job_errors(man, per_fresh, claims or {}))
     if input_errors:
         cmp_["summary"]["fresh_maximum"] = None
         cmp_["summary"]["fresh_input_errors"] = input_errors
@@ -1832,7 +2393,8 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         limits.append(
             "The failure-onset split says where a non-physical state is first visible in the saved waveform. A first stored sample "
             "that is already out of bounds is an observation about the transient's starting point, not a demonstrated cause of the "
-            "landing: no other starting point was tried, so whether a physical initial solution would land physically is untested.")
+            "landing: " + (PHYSICAL_START_TRIED if all(variant_ic(man, n) for n in fresh_names) else
+                           "no other starting point was tried, so whether a physical initial solution would land physically is untested."))
     historical = (meta.get("dut_source") or {}).get("kind") == "committed-revision"
     if ctrl_summary and ctrl_summary.get("dut_sha256") != meta["dut_sha256"]:
         limits.append(
@@ -2197,7 +2759,8 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
     ``selected(variant, process)`` limits which splits are opened.  A record made with ``record --variant`` snapshots only
     the variants it recorded, yet its ``provenance.hashes`` keep every split's expected inputs for validating later imports,
     so an unselected split's snapshot files are never read (they may not exist)."""
-    jobs = rec.get("requests") or {}
+    diags = rec.get("diagnostics") or {}  # a changed-stimulus run keeps its requests beside its comparison
+    jobs = {**(rec.get("requests") or {}), **{n: d.get("requests") for n, d in diags.items()}}
     # a recovery record carries its own assembly provenance (per-job times where known); its variant_sources
     # entries only describe the run the jobs were first submitted from, so they must not date a replayed job
     rec_asm = (rec.get("recovery") or {}).get("assembled")
@@ -2235,7 +2798,7 @@ def _splits_from_record(rec: dict, snap_dir: Path, selected=None) -> list[dict]:
             attempts.append(_interrupted_files(job))
         out.append({"key": key, "variant": variant, "process": process, "job_id": job, "hashes": hashes, "record_id": rec["record_id"],
                     "finals": [{"outcome": final, "src": out_id, "code": out_code}] if final else [], "attempts": attempts, "attempt_src": ids + ([out_id] if len(attempts) > len(ids) else []),
-                    "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant), key, process) if job else None,
+                    "submitted_utc": _split_submitted_utc({"assembled": rec_asm} if rec_asm else (rec.get("variant_sources") or {}).get(variant) or diags.get(variant), key, process) if job else None,
                     "request": _snapshot_split_request(snap_dir, key, variant, process, hashes),
                     "deck": (snap_dir / f"{variant}.netlist.spice").read_text()})
     return out
@@ -2392,6 +2955,12 @@ def _record_manifest(rec: dict, prov: dict) -> str:
     return linked.read_text()
 
 
+def split_tag(man: dict, variant: str) -> str:
+    """The rate subdirectory of a variant's split: its own declared ramp rate, else the manifest's (older manifests)."""
+    spec = ((man.get("solver_sensitivity") or {}).get("variants") or {}).get(variant) or {}
+    return sim_common.rate_tag(spec.get("rate_v_per_s", man["measurement"]["rate_v_per_s"]))
+
+
 def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     """Every selected split of a sibling run directory of the same campaign (``run --split-process``), with its own job id.
 
@@ -2400,7 +2969,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     whose preparation failed has no request or deck)."""
     meta = reconcile_unfinished_retries(json.loads((run_dir / "run.json").read_text()), run_dir)
     # the hash-verified manifest: a run that predates the per-run snapshot is recovered from its submission revision
-    tag = sim_common.rate_tag(json.loads(_run_manifest(run_dir, meta))["measurement"]["rate_v_per_s"])
+    man = json.loads(_run_manifest(run_dir, meta))
     out = []
     for key, hashes in sorted((meta.get("hashes") or {}).items()):
         split = _split_key(key)
@@ -2409,7 +2978,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
         variant, process = split
         if selected is not None and not selected(variant, process):
             continue
-        d = run_dir / key / STATE / tag
+        d = run_dir / key / STATE / split_tag(man, variant)
         rep, _ = sim_common.load_request_report(d, run_dir, rc.REPO_ROOT)
         remote = ((rep or {}).get("environment") or {}).get("remote") or {}
         err = d / "klt.stderr"
@@ -2452,7 +3021,7 @@ def _splits_from_run(run_dir: Path, selected=None) -> list[dict]:
     return out
 
 
-def _refuse_older_record_with_its_run(sources: list[dict], run_dir: Path | None, tag: str, pred: dict | None) -> None:
+def _refuse_older_record_with_its_run(sources: list[dict], run_dir: Path | None, man: dict, pred: dict | None) -> None:
     """Refuse a split that holds refusals named only by a record id together with refusals of the run that record names.
 
     An older record names no occurrences, so the two cannot be told apart and each refusal would count twice.  ``run_dir``
@@ -2461,7 +3030,7 @@ def _refuse_older_record_with_its_run(sources: list[dict], run_dir: Path | None,
     for key in sorted({s["key"] for s in sources}):
         srcs = {str(e["src"]) for s in sources if s["key"] == key for e in s["events"]}
         if run_dir:
-            d = run_dir / key / STATE / tag
+            d = run_dir / key / STATE / split_tag(man, _split_key(key)[0])
             marks = list(d.glob(f"attempt*/{IMPORT_MARK}"))
             if any((d / n).is_file() for n in OUTCOME_FILES):
                 marks.append(d / CURRENT_MARK)
@@ -2531,6 +3100,8 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     # `variants` of a committed record also lists its joined historical control columns, whose whole-grid job ids are not
     # per-process splits: only `fresh_variants` (when the record has it) names variants whose splits this record ran.
     recorded_variants = list(((pred or {}).get("fresh_variants") if "fresh_variants" in (pred or {}) else (pred or {}).get("variants")) or [])
+    if recorded_variants:
+        recorded_variants += list((pred or {}).get("diagnostics") or {})
     def cli_selected(variant: str, process: str) -> bool:  # the selection is applied before a source's split files are opened
         return (not args.variant or variant in args.variant) and (not args.process or process in args.process)
 
@@ -2666,12 +3237,14 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     if sha256(manifest_text) != prov["manifest_sha256"]:
         raise SystemExit("the submitted experiment.json does not reproduce the campaign's recorded manifest hash")
     gi = cr.git_state()
-    rate = json.loads(manifest_text)["measurement"]["rate_v_per_s"]
-    tag = sim_common.rate_tag(rate)
+    submitted = json.loads(manifest_text)
+
+    def split_dir_of(run: Path, key: str) -> Path:
+        return run / key / STATE / split_tag(submitted, _split_key(key)[0])
 
     def collected(s: dict) -> bool:  # a split with a usable report is in the run; a dead attach (killed, empty report) is re-collected
         # the IQ campaign's own retry test: a report whose every corner errored (a reclaimed job) holds no result
-        return sim_common.report_usable(BUILD / args.run_id / s["key"] / STATE / tag / "report.json", require_corner_result=True)
+        return sim_common.report_usable(split_dir_of(BUILD / args.run_id, s["key"]) / "report.json", require_corner_result=True)
 
     def own_splits(run_dir: Path) -> None:
         """Own every split directory this command will change, or refuse without having changed anything.
@@ -2680,7 +3253,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
         job map, archive the receipt or write a report under it -- the active collection stays intact."""
         for s in sources:
             try:
-                locks.enter_context(sim_common.submit_lock(run_dir / s["key"] / STATE / tag))
+                locks.enter_context(sim_common.submit_lock(split_dir_of(run_dir, s["key"])))
             except sim_common.SubmitInFlight as err:
                 raise SystemExit(f"{s['key']}: {err}; nothing was changed") from None
 
@@ -2689,7 +3262,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     taken = [s["key"] for s in sources if args.run_id and collected(s)]
     if taken:
         raise SystemExit(f"splits already in {BUILD / args.run_id}: {taken}")
-    _refuse_older_record_with_its_run(sources_all, BUILD / args.run_id if existing else None, tag, pred)
+    _refuse_older_record_with_its_run(sources_all, BUILD / args.run_id if existing else None, submitted, pred)
     # Everything the new run.json needs is read here, before the run ID is reserved: a source missing one of these
     # must not leave a run directory that refuses the same ID on retry.
     absent = [k for k in ("dut_sha256", "testbench_sha256", "manifest_sha256") if not prov.get(k)]
@@ -2761,7 +3334,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
     sim_common._write_atomic(run_dir / "run.json", json.dumps(meta, indent=2) + "\n")
 
     def one(s: dict) -> dict:  # attach_submitted archives a dead attempt's report and stderr as attemptN/ before re-collecting
-        d = run_dir / s["key"] / STATE / tag
+        d = split_dir_of(run_dir, s["key"])
         d.mkdir(parents=True, exist_ok=True)
         (d / "netlist.spice").write_text(s["deck"])
         (d / "request.json").write_text(s["request"])
@@ -2865,7 +3438,7 @@ def _assemble(args, locks: contextlib.ExitStack) -> int:
             # job's submission time follow that receipt -- never a replacement job beside the old job's receipt, which a
             # replay would attach under the replacement's time
             k = s["key"]
-            cur = (sim_common.launch_receipt(run_dir / k / STATE / tag) or {}).get("job_id")
+            cur = (sim_common.launch_receipt(split_dir_of(run_dir, k)) or {}).get("job_id")
             if s["job_id"] and cur == s["job_id"]:
                 continue
             job = cur or prior_jobs.get(k)
@@ -2925,6 +3498,10 @@ def _record(args) -> int:
             raise SystemExit("record the physical-start diagnostic on its own")
         if args.control_record or args.control_variant or args.control_prefix:
             raise SystemExit("physical-start uses its predeclared E12c Gear control")
+    grid_names = [n for n in fresh_names if not is_diagnostic(man, n)]
+    if not grid_names:
+        raise SystemExit("record a changed-stimulus run together with the grid setting it is declared against")
+    claims = split_job_claims(run_dir, meta, man)  # the whole campaign's, before anything is graded or selected
     traces: dict = {}
     raw_check = [] if meta.get("assembled") else None  # an assembled run also proves grade_raw against its converted corners
     per_fresh = {n: analyze_variant(n, run_dir, man, traces, raw_check=raw_check) for n in fresh_names}
@@ -2939,7 +3516,17 @@ def _record(args) -> int:
         errors = input_errors_by_request(run_dir, meta, man, per_fresh)
         fields = physical_start_fields(man, per_fresh[PHYSICAL_START], errors)
     else:
-        fields = full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin)
+        grid = {n: per_fresh[n] for n in grid_names}
+        fields = full_grid_fields(args, run_dir, meta, man, grid, pdk_d, tools_d, pin, claims=claims)
+        fields["physical_start_replicate"] = physical_start_replicate(grid, meta, man, sens(man)["comparison_criterion"]["agreement_rel_tol"])
+        if len(grid_names) != len(fresh_names):
+            fields["diagnostics"] = diagnostic_fields(man, meta, per_fresh, grid_names, run_dir, claims)
+            fields["title"] += " with changed-stimulus diagnostics"
+            fields["claim"] += (f" The changed-stimulus runs {', '.join(n for n in fresh_names if n not in grid_names)} are "
+                                "recorded beside setting A at one corner each; they are diagnostic evidence and qualify nothing.")
+            fields["limitations"].append(
+                "A changed-stimulus diagnostic alters one declared input at one corner. Its landing is compared with its "
+                "control's by the same grading code, but it is not a grid setting and no maximum or agreement uses it.")
     cdir.mkdir(parents=True)
     sdir.mkdir(parents=True)
     (sdir / "experiment.json").write_text(manifest)
@@ -2948,7 +3535,7 @@ def _record(args) -> int:
     fresh_decks = {f"{n}.netlist.spice": (sdir / f"{n}.netlist.spice").read_text()
                    for n in fresh_names if (sdir / f"{n}.netlist.spice").is_file()}
     deck_cmp = rc.predecessor_deck_comparison(args.supersedes, fresh_decks) if fresh_decks else None
-    fresh_jobs = {n: per_fresh[n]["requests"].get("job_id") for n in fresh_names}
+    fresh_jobs = {n: per_fresh[n]["requests"].get("job_id") for n in grid_names}
     source_rev_note = (
         f"`{meta['git']['sha']}` on `{meta['git']['branch']}` (working tree dirty at submit time: {meta['git']['dirty']}); "
         f"record written at `{gi['sha']}` (dirty: {gi['dirty']}); `capacity_wait_s={meta.get('capacity_wait_s')}` on initial submit"
