@@ -276,6 +276,7 @@ def citations(wave: dict, point: dict) -> tuple[set[str], set[int]]:
         idx.add(sample_index(t, onset["first_exit"]["t_s"]))
     start = point.get("initial_sample") or {}
     nodes.update((start.get("outside_start_rails_v") or {}).keys())
+    nodes.update(start.get("departed_nodes") or ())
     if start.get("first_later_excursion"):
         nodes.add(start["first_later_excursion"]["node"])
         idx.add(sample_index(t, start["first_later_excursion"]["time_s"]))
