@@ -1597,11 +1597,82 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
         self.assertNotIn("persists under", rs.render_md(record))
 
+    def edit_wave(self, variant, proc, cid, edit):
+        path = self.rd / variant / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, variant) / f"{cid}.json"
+        wave = json.loads(path.read_text())
+        names = [v["name"] for v in wave["variables"]]
+        names, rows = edit(names, wave["points"])
+        path.write_text(json.dumps({"variables": [{"name": k} for k in names], "points": rows}))
+
+    def test_one_fleet_job_cannot_stand_for_two_splits(self):
+        self.prepare_pair()
+        a, b = "physical-start-trtol50", "physical-start-trtol20"
+        src, dst = (self.rd / v / "split-ff" / rs.STATE / rs.variant_tag(MAN, v) / "report.json" for v in (b, a))
+        report = json.loads(dst.read_text())
+        report["environment"]["remote"]["job_id"] = json.loads(src.read_text())["environment"]["remote"]["job_id"]
+        dst.write_text(json.dumps(report))
+        record = self.record()
+        errors = record["comparison"]["summary"]["fresh_input_errors"]
+        self.assertTrue(any(e.startswith(f"{a}/split-ff: fleet job") for e in errors), errors)
+        ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
+
+    def test_a_hole_in_a_measurement_window_releases_no_maximum(self):
+        self.prepare_pair()
+        a = "physical-start-trtol50"
+        self.edit_wave(a, "ss", "ss_125c_2.97v", lambda names, rows: (names, [r for r in rows if not 0.025 <= r[names.index("time")] < 0.02997]))
+        errors = self.record()["comparison"]["summary"]["fresh_input_errors"]
+        self.assertTrue(any(e.startswith(f"{a}/ss_125c_2.97v: measurement windows not covered") for e in errors), errors)
+
+    def test_events_after_a_sampling_gap_are_not_dated(self):
+        self.prepare_pair()
+        self.edit_wave("ramp-tenth", "ff", "ff_-40c_3.63v", lambda names, rows: (names, [r for r in rows if not 0 < r[names.index("time")] < 0.004]))
+        pair = self.record()["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertEqual(pair["onset_tracking"]["verdict"], "open")
+        self.assertIsNone(pair["diagnostic"]["first_departure"])
+        self.assertIsNone(pair["diagnostic"]["resetn_release_s"])
+        self.assertTrue(any("sampling gap" in e for e in pair["comparison_errors"]), pair["comparison_errors"])
+
+    def test_no_release_edge_conclusion_without_a_release(self):
+        self.prepare_pair()
+
+        def held(names, rows):
+            rst, nb = names.index("v(resetn)"), names.index("v(xdut.xtemp.nb)")
+            for row in rows:
+                row[rst] = row[nb] = 0.0
+            return names, rows
+
+        self.edit_wave("release-fine", "tt", "tt_27c_3.30v", held)
+        text = rs.render_md(self.record())
+        self.assertIn("no RESETn release was witnessed in the diagnostic, so the release-edge question stays open", text)
+        self.assertNotIn("does not reproduce under the diagnostic's inputs", text)
+
+    def test_nodes_departing_together_are_compared_as_a_set(self):
+        self.prepare_pair()
+
+        def together(swap):
+            def edit(names, rows):
+                p, nb = names.index("v(ptat)"), names.index("v(xdut.xtemp.nb)")
+                for row in rows:
+                    row[nb] = row[p]
+                if swap:
+                    names[p], names[nb] = names[nb], names[p]
+                    for row in rows:
+                        row[p], row[nb] = row[nb], row[p]
+                return names, rows
+            return edit
+
+        self.edit_wave("physical-start-trtol50", "ff", "ff_-40c_3.63v", together(False))
+        self.edit_wave("ramp-tenth", "ff", "ff_-40c_3.63v", together(True))
+        tracking = self.record()["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]["onset_tracking"]
+        self.assertEqual(tracking["verdict"], "tracks-supply")
+
     def test_persistence_follows_the_node_bounds_and_not_the_current(self):
-        control = {"status": "non-physical-branch", "i_total_a": -6e-3, "trailing_out_of_bounds": ["v(xdut.xtemp.nb)"]}
+        control = {"status": "non-physical-branch", "i_total_a": -6e-3, "trailing_out_of_bounds": ["v(xdut.xtemp.nb)"],
+                   "resetn_release_s": 2.7e-3}
         current = "settled total supply current -2e-05 A <= 0"
         fine = {"status": "non-physical-branch", "i_total_a": -2e-5, "trailing_out_of_bounds": [],
-                "nonphysical_reasons": [current]}
+                "nonphysical_reasons": [current], "resetn_release_s": 2.7e-3}
         text = rs.persistence_verdict("tt_27c_3.30v", control, fine)
         self.assertIn("node runaway does not reproduce", text)
         self.assertIn(f"fails on current: {current}", text)

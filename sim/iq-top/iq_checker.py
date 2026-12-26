@@ -87,7 +87,7 @@ def wstats(t, y, w):
     tt, yy = window(t, y, w[0], w[1])
     if len(tt) < 3:
         return None
-    return {"mean": tmean(tt, yy), "min": min(yy), "max": max(yy), "n": len(tt), "max_gap_s": max(tt[i + 1] - tt[i] for i in range(len(tt) - 1))}
+    return {"mean": tmean(tt, yy), "min": min(yy), "max": max(yy), "n": len(tt), "first_s": tt[0], "last_s": tt[-1], "max_gap_s": max(tt[i + 1] - tt[i] for i in range(len(tt) - 1))}
 
 
 def is_node(name: str) -> bool:
@@ -162,6 +162,9 @@ def merge_waves(a: dict, b: dict) -> dict:
     return {k: [w[k][i] for w, i in order] for k in a if k in b}
 
 
+SAMPLING_SLACK = 1.01  # ngspice never steps past tmax; this absorbs only the rounding of the stored times
+
+
 def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float) -> dict:
     """Check the DUT at the measured VDD. VSETN is the independently powered ramp setpoint.
 
@@ -172,7 +175,10 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
 
     A departure or release is dated only when it was witnessed: nothing is dated from a waveform that starts
     after ``STARTUP_MAX_S``, and a node already outside the bounds at the first sample (``undated_nodes``)
-    has no dated departure.
+    has no dated departure.  Nor is anything dated past the first interval wider than ``STARTUP_MAX_S``: an
+    event there, or an earlier one hidden inside it, has no resolved time (``sampling_gap_s`` names the
+    interval when it withheld a date).  When several nodes are outside at that sample,
+    ``first_later_excursion["nodes"]`` lists them all, so nodes that depart together are not told apart by column order.
     """
     vdd = wave["v(vdd)"][0] if "v(vdd)" in wave else None
     low, headroom = cfg["measurement"]["non_physical_branch"]["range_v"]
@@ -185,13 +191,31 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
     covered = wave["time"][0] <= STARTUP_MAX_S
     undated = sorted(name for name in nodes if not low <= wave[name][0] <= final_vdd + headroom)
     datable = [name for name in nodes if covered and name not in undated]
+    t = wave["time"]
+    gap = next(([t[k - 1], t[k]] for k in range(1, len(t)) if t[k] - t[k - 1] > STARTUP_MAX_S * SAMPLING_SLACK), None)
+    resolved = lambda when: gap is None or when < gap[1]
     first = first_later_excursion(wave, datable, low, final_vdd + headroom)
+    withheld = False
+    if first and not resolved(first["time_s"]):
+        first, withheld = None, True
+    if first:
+        k = t.index(first["time_s"])
+        tied = sorted(n for n in datable if not low <= wave[n][k] <= final_vdd + headroom)
+        if len(tied) > 1:
+            first["nodes"] = tied
+    release = release_time(wave, final_vdd) if covered else None
+    if release is not None and not resolved(release):
+        release, withheld = None, True
     exits = {}
     for name in dict.fromkeys([*initial_nodes, *WATCHED]):
         if name in datable:
             exit_ = node_exit(wave, name, low, final_vdd + headroom)
-            if exit_ is not None:
+            if exit_ is None:
+                continue
+            if resolved(exit_["time_s"]):
                 exits[name] = exit_
+            else:
+                withheld = True
     # ``first_exits`` dates only initialized and watched nodes, so a node's absence from it says nothing by itself:
     # these two lists separate a node that was checked over the waveform and stayed inside from one never observed.
     departed = sorted(name for name in nodes if node_exit(wave, name, low, final_vdd + headroom) is not None)
@@ -202,7 +226,8 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
         "checked_nodes": sorted(nodes),
         "departed_nodes": departed,
         "undated_nodes": undated,
-        "resetn_release_s": release_time(wave, final_vdd) if covered else None,
+        "resetn_release_s": release,
+        "sampling_gap_s": gap if withheld else None,
         "time_s": wave["time"][0],
         "vdd_v": vdd,
         "ramp_setpoint_v": wave["v(vsetn)"][0] if "v(vsetn)" in wave else None,
@@ -337,7 +362,7 @@ class WStat:
         if self.n < 3:
             return None
         area = self.area + self.comp if (sys.version_info >= (3, 12) and self.comp and math.isfinite(self.comp)) else self.area
-        return {"mean": area / (self.tp - self.t0), "min": self.mn, "max": self.mx, "n": self.n, "max_gap_s": self.gap}
+        return {"mean": area / (self.tp - self.t0), "min": self.mn, "max": self.mx, "n": self.n, "first_s": self.t0, "last_s": self.tp, "max_gap_s": self.gap}
 
 
 def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict, *, stats=None) -> dict:
@@ -378,6 +403,8 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict, *, sta
     out["pk_pk_rel"] = (s_t["max"] - s_t["min"]) / abs(mean_t) if mean_t else float("inf")
     out["trail_samples"] = s_t["n"]
     out["trail_max_gap_s"] = s_t["max_gap_s"]
+    # the widest stretch of either settling window with no sample: at its start, at its end or between two samples
+    out["window_uncovered_s"] = max(max(s["first_s"] - w[0], w[1] - s["last_s"], s["max_gap_s"]) for s, w in ((s_t, tw), (s_p, pw)))
     attrib = {}
     for k, (vec, y) in sub.items():
         st = ws(vec, y, "tw")

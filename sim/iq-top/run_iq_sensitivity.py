@@ -1915,7 +1915,8 @@ def onset_tracking(old: dict | None, new: dict | None, tol: float = 0.1) -> dict
         control_node_exit_in_diagnostic=((new or {}).get("initial_sample") or {}).get("first_exits", {}).get(a["node"]),
         control_node_departs_in_diagnostic=node_departs((new or {}).get("initial_sample"), a["node"]),
     )
-    if a["node"] != b["node"]:
+    # nodes departing on one sample are compared as a set, never by which column the waveform lists first
+    if set(a.get("nodes") or [a["node"]]) != set(b.get("nodes") or [b["node"]]):
         return {**out, "verdict": "open", "why": "the two runs first depart at different nodes"}
     if out["vdd_ratio"] is not None and abs(out["vdd_ratio"] - 1) <= tol:
         out["verdict"] = "tracks-supply"
@@ -1946,9 +1947,44 @@ def missing_vectors(point: dict, declared: list[str] = ()) -> str | None:
     needed = {"v(vdd)", "v(resetn)", *declared}
     missing = sorted({*(start.get("missing_nodes") or ()), *(needed - set(start.get("checked_nodes") or ()))})
     why = [f"saved vectors missing from its waveform: {', '.join(missing)}"] if missing else []
+    if point.get("status") in GRADED:
+        uncovered = point.get("window_uncovered_s")
+        if uncovered is None:
+            why.append("sample coverage of its measurement windows is not recorded")
+        elif uncovered > qc.STARTUP_MAX_S * qc.SAMPLING_SLACK:
+            why.append(f"measurement windows not covered: {uncovered:.4g} s without a sample")
+    if gap := start.get("sampling_gap_s"):
+        why.append(f"sampling gap from t = {gap[0]:.4g} to {gap[1]:.4g} s: events after it are not dated")
     if (first_s := start.get("time_s")) is not None and first_s > qc.STARTUP_MAX_S:
         why.append(f"startup interval missing: its waveform starts at t = {first_s:.4g} s")
     return "; ".join(why) or None
+
+
+def job_errors(per_fresh: dict) -> dict[str, str]:
+    """Splits with graded points whose fleet job does not identify them, by request key.
+
+    Every split differs from every other in its options or corners, so one job cannot stand for two of them.
+    """
+    jobs, out = {}, {}
+    for n, result in per_fresh.items():
+        req = result.get("requests") or {}
+        for proc, job in (req.get("split_by_process") or {None: req}).items():
+            if not any(p.get("status") in GRADED and proc in (None, p.get("process")) for p in (result.get("points") or {}).values()):
+                continue
+            key = request_key(n, proc)
+            if job.get("job_id"):
+                jobs.setdefault(job["job_id"], []).append(key)
+            else:
+                out[key] = f"{key}: no fleet job ID"
+    for job_id, keys in jobs.items():
+        if len(keys) > 1:
+            out.update({key: f"{key}: fleet job {job_id} is also reported by {', '.join(o for o in keys if o != key)}" for key in keys})
+    return out
+
+
+def pair_job_errors(man: dict, per_fresh: dict) -> list[str]:
+    grid = (sens(man).get("physical_start_pair") or {}).get("grid_variants", [])
+    return [why for key, why in job_errors(per_fresh).items() if key.partition("/")[0] in grid]
 
 
 def pair_observation_errors(man: dict, per_fresh: dict) -> list[str]:
@@ -1997,6 +2033,7 @@ def missing_observations(old: dict | None, new: dict, declared: list[str] = ()) 
 def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[str], run_dir: Path) -> dict:
     """Each declared changed-stimulus run, beside the same-campaign grid setting it names as its control."""
     out: dict = {}
+    jobs = job_errors(per_fresh)
     names = [n for n in per_fresh if is_diagnostic(man, n)]
     checked = {*names, *(c for n in names if (c := variant_spec(man, n).get("control")) in grid_names)}
     errors = input_errors_by_request(run_dir, meta, man, {n: per_fresh[n] for n in per_fresh if n in checked})
@@ -2010,6 +2047,7 @@ def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[s
             old = control_points.get(cid)
             sides = [n, *([control] if control in grid_names else [])]
             here = [e for key in ("campaign", *(k for s in sides for k in (s, request_key(s, new["process"])))) for e in errors.get(key, [])]
+            here += [jobs[k] for s in sides for k in (s, request_key(s, new["process"])) if k in jobs]
             here += missing_observations(old, new, spec.get("save_vectors") or ())
             here += [e for e in grid_gaps if e.startswith(f"{control}/{cid}: ")]
             if control in grid_names:
@@ -2118,7 +2156,12 @@ def render_diagnostics(diag: dict) -> list[str]:
                     L.append(f"| {cid} | {label} | - | - | - | - | - |")
                     continue
                 f = run["first_departure"]
-                dep = f"`{f['node']}`, {f['time_s']:.4g}, {_si(f.get('vdd_v'))}" if f else "none"
+                if f:
+                    tied = [x for x in f.get("nodes") or () if x != f["node"]]
+                    also = f" (with {', '.join(f'`{x}`' for x in tied)} at the same sample)" if tied else ""
+                    dep = f"`{f['node']}`{also}, {f['time_s']:.4g}, {_si(f.get('vdd_v'))}"
+                else:
+                    dep = "none"
                 L.append(f"| {cid} | {label} | {dep} | {_si(run['resetn_release_s'])} | {_si(run['resetn_trail_v'])} | "
                          f"{run['status']} | {f_ua(run['i_total_a'])} |")
         L.append("")
@@ -2175,6 +2218,11 @@ def persistence_verdict(cid: str, old: dict, new: dict, errors: list[str] = ()) 
     before, after = old.get("trailing_out_of_bounds"), new.get("trailing_out_of_bounds")
     if len([r for r in (old, new) if r["status"] in GRADED]) != 2 or before is None or after is None:
         return text + "; a run has no graded landing, so the question stays open"
+    unreleased = [side for side, run in (("control", old), ("diagnostic", new)) if run.get("resetn_release_s") is None]
+    if unreleased:
+        seen = ", ".join(f"`{n}`" for n in after) or "no node"
+        return (text + f"; no RESETn release was witnessed in the {' or the '.join(unreleased)}, so the release-edge question stays open "
+                f"(the diagnostic lands with {seen} outside the bounds)")
     if not before:
         text += "; the control lands with no node outside the bounds, so there is no node runaway to reproduce"
     elif after:
@@ -2247,7 +2295,7 @@ def full_grid_fields(args, run_dir, meta, man, per_fresh, pdk_d, tools_d, pin):
         prior_classes=prior_classes,
     )
     input_errors = (record_input_errors(run_dir, meta, man, per_fresh) + pair_pdk_errors(man, per_fresh)
-                    + pair_observation_errors(man, per_fresh))
+                    + pair_observation_errors(man, per_fresh) + pair_job_errors(man, per_fresh))
     if input_errors:
         cmp_["summary"]["fresh_maximum"] = None
         cmp_["summary"]["fresh_input_errors"] = input_errors
