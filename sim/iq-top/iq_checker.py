@@ -49,6 +49,7 @@ NATURAL = "por-iq-natural"     # natural reset: no force source in the deck
 RELEASED = "iq-total"
 RESET_LOW_STATES = (FORCED, NATURAL)
 RESET_LOW_MAX_V = 0.05  # RESETn is asserted while its trailing-window maximum is below this
+STARTUP_MAX_S = 1e-5  # a waveform whose first sample is later than this (the grid's tmax) holds no startup to date from
 
 
 def validate_wave(wave: dict) -> str | None:
@@ -86,7 +87,7 @@ def wstats(t, y, w):
     tt, yy = window(t, y, w[0], w[1])
     if len(tt) < 3:
         return None
-    return {"mean": tmean(tt, yy), "min": min(yy), "max": max(yy), "n": len(tt), "max_gap_s": max(tt[i + 1] - tt[i] for i in range(len(tt) - 1))}
+    return {"mean": tmean(tt, yy), "min": min(yy), "max": max(yy), "n": len(tt), "first_s": tt[0], "last_s": tt[-1], "max_gap_s": max(tt[i + 1] - tt[i] for i in range(len(tt) - 1))}
 
 
 def is_node(name: str) -> bool:
@@ -102,17 +103,129 @@ def first_later_excursion(wave, nodes, low, high):
     return None
 
 
-def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float) -> dict:
-    """Check the DUT at the measured VDD. VSETN is the independently powered ramp setpoint."""
+WATCHED = ("v(ptat)", "v(ctat)", "v(resetn)", "v(xdut.bias_ok)", "v(xdut.ibias)", "v(xdut.vref)", POR_RAW_VEC)
+
+
+def node_exit(wave, name: str, low: float, high: float) -> dict | None:
+    """The first sample after the start at which ``name`` lies outside ``[low, high]``, with VDD at that sample."""
+    t, y = wave["time"], wave[name]
+    rail = wave.get("v(vdd)")
+    for k in range(1, len(t)):
+        if not low <= y[k] <= high:
+            return {"time_s": t[k], "v": y[k], "vdd_v": rail[k] if rail else None}
+    return None
+
+
+def release_time(wave: dict, vref: float) -> float | None:
+    """The first sample at which RESETn reaches half of the final supply ``vref``; None when that never happens.
+
+    The level is taken against the final supply, not the instantaneous one: early in the ramp RESETn can sit at
+    the rising rail while the block is still in reset.  Only an observed low-to-high transition is dated: a
+    waveform that already starts at or above the level did not witness the release.
+    """
+    rst, t = wave.get("v(resetn)"), wave.get("time", [])
+    if not rst or rst[0] >= 0.5 * vref:
+        return None
+    return next((t[k] for k in range(1, len(t)) if rst[k] >= 0.5 * vref), None)
+
+
+def raw_window(path: Path, lo: float, hi: float, max_rows: int) -> tuple[dict, int]:
+    """The rawfile samples with time in ``[lo, hi]`` and how many the file holds there.
+
+    At most about ``max_rows`` are returned (an even stride beyond that, the last one always kept).  The
+    reduced waveform ``grade_raw`` returns holds no promised window before ``prev_window_s``, so a trace
+    with an evidence window reads it from the file.
+    """
+    names, _ = sim_common.raw_header(path)
+    nv = len(names)
+    rows: list = []
+    stride, seen, last = 1, 0, None
+    for n, vals in sim_common.iter_raw_batches(path):
+        for k in range(n):
+            if not lo <= vals[k * nv] <= hi:
+                continue
+            last = vals[k * nv:(k + 1) * nv]
+            if seen % stride == 0:
+                rows.append(last)
+                if len(rows) > max_rows:
+                    rows, stride = rows[::2], stride * 2
+            seen += 1
+    if last is not None and rows[-1] != last:
+        rows.append(last)
+    return {name: [r[i] for r in rows] for i, name in enumerate(names)}, seen
+
+
+def merge_waves(a: dict, b: dict) -> dict:
+    """The samples of two reductions of one waveform, in time order, each time once."""
+    rows = {t: (w, i) for w in (a, b) for i, t in enumerate(w["time"])}
+    order = [rows[t] for t in sorted(rows)]
+    return {k: [w[k][i] for w, i in order] for k in a if k in b}
+
+
+SAMPLING_SLACK = 1.01  # ngspice never steps past tmax; this absorbs only the rounding of the stored times
+
+
+def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float,
+                        resolution_s: float | None = None) -> dict:
+    """Check the DUT at the measured VDD. VSETN is the independently powered ramp setpoint.
+
+    Besides the first excursion of any saved node (``first_later_excursion``) and the VDD sample beside it
+    (``first_later_excursion_vdd_v``), each initialized or watched node reports its own first exit with its
+    VDD sample (``first_exits``), and RESETn its release time, so an onset can be compared between two runs by
+    supply as well as by time.
+
+    A departure or release is dated only when it was witnessed: nothing is dated from a waveform that starts
+    after ``STARTUP_MAX_S``, and a node already outside the bounds at the first sample (``undated_nodes``)
+    has no dated departure.  With ``resolution_s`` (the requested maximum timestep) nothing is dated past the
+    first interval wider than it either: an
+    event there, or an earlier one hidden inside it, has no resolved time.  ``sampling_gap_s`` names the first
+    such interval whether or not it withheld a date, since a departure can hide inside it.  When several nodes are outside at that sample,
+    ``first_later_excursion["nodes"]`` lists them all, so nodes that depart together are not told apart by column order.
+    """
     vdd = wave["v(vdd)"][0] if "v(vdd)" in wave else None
     low, headroom = cfg["measurement"]["non_physical_branch"]["range_v"]
     nodes = [name for name in wave if is_node(name) and name != "v(vsetn)"]
+    rail = wave.get("v(vdd)")
     start_violations = None
     if vdd is not None:
         start_violations = {name: wave[name][0] for name in nodes if not low <= wave[name][0] <= vdd + headroom}
     # Check later excursions against the same final-supply bounds used by grade().
+    covered = wave["time"][0] <= (resolution_s or STARTUP_MAX_S)
+    undated = sorted(name for name in nodes if not low <= wave[name][0] <= final_vdd + headroom)
+    datable = [name for name in nodes if covered and name not in undated]
+    t = wave["time"]
+    gap = next(([t[k - 1], t[k]] for k in range(1, len(t)) if t[k] - t[k - 1] > resolution_s * SAMPLING_SLACK), None) if resolution_s else None
+    resolved = lambda when: gap is None or when < gap[1]
+    first = first_later_excursion(wave, datable, low, final_vdd + headroom)
+    if first and not resolved(first["time_s"]):
+        first = None
+    if first:
+        k = t.index(first["time_s"])
+        tied = sorted(n for n in datable if not low <= wave[n][k] <= final_vdd + headroom)
+        if len(tied) > 1:
+            first["nodes"] = tied
+    release = release_time(wave, final_vdd) if covered else None
+    if release is not None and not resolved(release):
+        release = None
+    exits = {}
+    for name in dict.fromkeys([*initial_nodes, *WATCHED]):
+        if name in datable:
+            exit_ = node_exit(wave, name, low, final_vdd + headroom)
+            if exit_ is not None and resolved(exit_["time_s"]):
+                exits[name] = exit_
+    # ``first_exits`` dates only initialized and watched nodes, so a node's absence from it says nothing by itself:
+    # these two lists separate a node that was checked over the waveform and stayed inside from one never observed.
+    departed = sorted(name for name in nodes if node_exit(wave, name, low, final_vdd + headroom) is not None)
     return {
-        "first_later_excursion": first_later_excursion(wave, nodes, low, final_vdd + headroom),
+        "first_later_excursion": first,
+        "first_later_excursion_vdd_v": rail[wave["time"].index(first["time_s"])] if first and rail else None,
+        "first_exits": exits,
+        "checked_nodes": sorted(nodes),
+        "departed_nodes": departed,
+        "undated_nodes": undated,
+        "resetn_release_s": release,
+        "sampling_gap_s": gap,
+        "resolution_s": resolution_s,
         "time_s": wave["time"][0],
         "vdd_v": vdd,
         "ramp_setpoint_v": wave["v(vsetn)"][0] if "v(vsetn)" in wave else None,
@@ -180,7 +293,8 @@ def citations(wave: dict, point: dict) -> tuple[set[str], set[int]]:
     ``startup_observation`` names one in ``initial_sample.outside_start_rails_v`` and
     ``initial_sample.first_later_excursion`` (and reads ``ramp_setpoint_v`` from ``v(vsetn)``).
     The indices are the samples of the dated exits (``first_exit.t_s``,
-    ``first_later_excursion.time_s``); the first sample (``first_sample_*``) is index 0.  A trace
+    ``first_later_excursion.time_s``) and of the RESETn release (``resetn_release_s``) with the sample
+    before it; the first sample (``first_sample_*``) is index 0.  A trace
     that keeps these columns and samples lets a reader look up every node, time and voltage the
     record cites (issue #821).
     """
@@ -195,9 +309,17 @@ def citations(wave: dict, point: dict) -> tuple[set[str], set[int]]:
         idx.add(sample_index(t, onset["first_exit"]["t_s"]))
     start = point.get("initial_sample") or {}
     nodes.update((start.get("outside_start_rails_v") or {}).keys())
+    nodes.update(start.get("departed_nodes") or ())
     if start.get("first_later_excursion"):
         nodes.add(start["first_later_excursion"]["node"])
         idx.add(sample_index(t, start["first_later_excursion"]["time_s"]))
+    for name, exit_ in (start.get("first_exits") or {}).items():
+        nodes.add(name)
+        idx.add(sample_index(t, exit_["time_s"]))
+    if start.get("resetn_release_s") is not None:  # the crossing and the sample before it, so the time can be checked
+        k = sample_index(t, start["resetn_release_s"])
+        nodes.add("v(resetn)")
+        idx.update((k - 1, k))
     if start.get("ramp_setpoint_v") is not None:
         nodes.add("v(vsetn)")
     return nodes, idx
@@ -238,7 +360,7 @@ class WStat:
         if self.n < 3:
             return None
         area = self.area + self.comp if (sys.version_info >= (3, 12) and self.comp and math.isfinite(self.comp)) else self.area
-        return {"mean": area / (self.tp - self.t0), "min": self.mn, "max": self.mx, "n": self.n, "max_gap_s": self.gap}
+        return {"mean": area / (self.tp - self.t0), "min": self.mn, "max": self.mx, "n": self.n, "first_s": self.t0, "last_s": self.tp, "max_gap_s": self.gap}
 
 
 def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict, *, stats=None) -> dict:
@@ -279,6 +401,8 @@ def grade(wave: dict[str, list[float]], state: str, vf: float, cfg: dict, *, sta
     out["pk_pk_rel"] = (s_t["max"] - s_t["min"]) / abs(mean_t) if mean_t else float("inf")
     out["trail_samples"] = s_t["n"]
     out["trail_max_gap_s"] = s_t["max_gap_s"]
+    # the widest stretch of either settling window with no sample: at its start, at its end or between two samples
+    out["window_uncovered_s"] = max(max(s["first_s"] - w[0], w[1] - s["last_s"], s["max_gap_s"]) for s, w in ((s_t, tw), (s_p, pw)))
     attrib = {}
     for k, (vec, y) in sub.items():
         st = ws(vec, y, "tw")

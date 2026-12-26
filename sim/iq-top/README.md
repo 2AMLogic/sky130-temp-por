@@ -439,3 +439,135 @@ at the same VDD in the first case and at the same time in the second. For the
 release-time group, whether the runaway survives a finer step at the RESETn
 edge: a run with `tmax` at 0.1 µs across 2.4-3.4 ms at `tt_27c_3.30v` (E12's
 whole-run `trtol7` timed out there, so the tightening has to be windowed).
+
+## Physical-start pair over all 45 corners (issue #619)
+
+The two settings are declared in `experiment.json` `solver_sensitivity.physical_start_pair`
+and were fixed before this campaign was submitted.
+
+| | setting A `physical-start-trtol50` | setting B `physical-start-trtol20` |
+|---|---|---|
+| `.options` | `method=gear trtol=50` (the E12c testbench line) | `method=gear trtol=20` |
+| `.ic` card | the nine-node zero-volt card of the diagnostic above | the same card |
+| corners | all 45, five nine-point process requests | all 45, five nine-point process requests |
+
+Everything else is shared: the as-drawn DUT, the PDK pin, the 10 kV/s ramp, the `.tran 1u 0.03 0 1e-05`
+card, the 25–30 ms window, the settling and physicality checks and the grading code. Each saved deck
+must equal the archived E12c Gear split of its process once its options line is restored and the `.ic`
+card removed, and each request must equal that split's request. `trtol` 20 is the second setting
+because it and `trtol` 50 are the two settings that returned settled physical currents on this DUT
+(E12b: 24 `ok` each, currents equal to 1.2e-11 relative at the 21 common `ok` IDs); the trapezoidal
+setting of the earlier pair landed 0/45 `ok` in E12c, and `trtol7` and `reltol2e-4` timed out in E12.
+
+Two changed-stimulus diagnostics run in the same campaign and are recorded beside setting A, never
+as grid settings:
+
+- `ramp-tenth`: setting A's deck at `ff_-40c_3.63v` with `.param rate=1000`. The first departure
+  from the checker's node bounds tracks supply if its VDD is within 10 % of the control's, and time
+  if its time is within 10 % of the control's; anything else, a departure at another node or a missing
+  run leaves the question open.
+- `release-fine`: setting A's deck at `tt_27c_3.30v` with `.tran 1u 0.03 0 1e-07`. klt writes one
+  analysis card, so the finer step covers the whole run. The runaway persists if this run also lands
+  outside the bounds. The request saves the testbench's vectors plus every `temp_core` node an E12c or
+  E12b run reported outside the bounds (`save_vectors`), because a whole run at 0.1 µs is about
+  300,000 samples; this run's node-bounds check therefore covers that set and not the control's
+  `save all` set.
+
+```sh
+run_id="iq-total-619-pair-$(date -u +%Y%m%d-%H%M%S)"
+python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" \
+  --variant release-fine --variant ramp-tenth \
+  --variant physical-start-trtol50 --variant physical-start-trtol20 \
+  --split-process --wait-for-capacity 600
+# python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" --retry-failed --wait-for-capacity 600
+python3 sim/iq-top/run_iq_sensitivity.py record --run-id "$run_id" --issue 619 \
+  --control-record sim/iq-top/records/20261204-085238-5366e271-solver-sensitivity.json \
+  --control-prefix prior_
+```
+
+E12c is the control record because it already carries the E12 and E12b columns beside its own, so the
+record joins E10 (original), E12, E12b and E12c by corner ID; the 18-corner diagnostic of record
+`20261226-032515-eb1de212-solver-sensitivity` shares setting A's deck and is compared by ID in the
+record's `physical_start_replicate` block.
+
+A diagnostic and its control keep the samples inside the corner's evidence window in
+`<variant>.traces.json.gz` (`dense_window_s`, strided beyond 20000 samples; a rawfile-only
+result is re-read for the window), so a first departure can be re-read at the
+simulator's resolution; the rest of each trace is thinned as before. Records written by the current driver state each
+run's actual coverage and source (`evidence_window`): a run with no waveform keeps nothing.
+The record's `diagnostics` block carries, for each corner, both landings with first departure (node, time,
+VDD), RESETn release time, 25–30 ms RESETn mean, grade and current, the onset verdict under the
+rule above, and the input-verification errors. Each trace also keeps the RESETn release sample and
+the one before it, whether or not they fall in the window. A comparison stays open when an input
+fails verification or a needed observation is missing (VDD, RESETn, a saved vector, or a control
+node the diagnostic did not check). The pair releases no maximum unless every grid split reports the
+same executed PDK stamp. The pair qualifies only if each setting is `ok` at
+45/45 IDs and the currents agree within 1 % at every ID. Otherwise the record publishes the
+failing IDs with their reasons and TBD-6 stays open.
+
+### What the campaign showed (run `iq-total-619-pair-20261226-0956`)
+
+Record `20261226-121452-d7766033-solver-sensitivity` (`d7766033` at submit), re-recorded from
+the same run directory with no new jobs. It supersedes
+`20261226-114142-d7766033-solver-sensitivity`, whose traces did not keep the slow ramp's RESETn
+release sample and whose driver did not check the comparisons for missing observations; grid
+statuses and currents are unchanged. `114142` in turn supersedes
+`20261226-112351-d7766033-solver-sensitivity`, written before `release-fine` ran. Twelve fleet jobs ran, the ten grid splits, `ramp-tenth` and
+`release-fine`, each with a 600 s capacity wait. Setting A's `ff` split and four of setting
+B's splits were refused `batch_no_capacity` once or twice under the same run ID and ran on a
+retry; `release-fine` was refused on its second and third submit (six launch attempts each)
+and ran on its fourth. Its first submit was interrupted on the submitting host while it was
+still waiting for capacity. Every executed runner reports the pinned open_pdks commit and
+`ngspice-47`.
+
+- Setting A (`gear trtol=50` + `.ic`): 36/45 `ok`, 16.721-35.388 uA. Setting B
+  (`gear trtol=20` + `.ic`): 34/45 `ok`, 16.414-36.467 uA. `ok` in both: 26, agreeing within
+  1.3e-11 relative at every common ID. `ok` in A alone (10): `tt_-40c_2.97v`,
+  `tt_27c_2.97v`, `tt_27c_3.63v`, `ss_-40c_3.30v`, `ss_27c_2.97v`, `ss_125c_3.30v`,
+  `ss_125c_3.63v`, `sf_-40c_2.97v`, `fs_27c_2.97v`, `fs_27c_3.63v`; in B alone (8):
+  `tt_27c_3.30v`, `ss_27c_3.30v`, `ss_27c_3.63v`, `ss_125c_2.97v`, `ff_-40c_{2.97,3.30,3.63}v`,
+  `fs_-40c_3.63v`. The `ok` set moves between the two settings, so the pair does not qualify
+  and TBD-6 stays open without a numeric ceiling.
+- One ID, `fs_-40c_2.97v`, lands non-physical under both settings (-14.009 mA in each).
+- Setting A reproduces the 18-corner diagnostic of record
+  `20261226-032515-eb1de212-solver-sensitivity` exactly: the same saved decks, the same 12
+  `ok` IDs and equal currents.
+- The zero-volt start is not a neutral repair. Against the E12c Gear control (no `.ic`, same
+  DUT and PDK) setting A recovers 15 IDs and loses 3 that E12c landed `ok`:
+  `ss_125c_2.97v` (-1.875 mA; first departure `v(xdut.xtemp.n2)` at 2.628 ms, the release
+  edge), `fs_-40c_2.97v` and `fs_-40c_3.63v` (-5.932 mA under A, `ok` at 33.600 uA under B).
+  Setting B recovers 15 and loses 5: `tt_-40c_2.97v`, `ss_125c_3.30v`, `ss_125c_3.63v`,
+  `sf_-40c_2.97v`, `fs_-40c_2.97v`.
+- Nominal `tt_27c_3.30v` has its first physical settled landing on this DUT under setting B,
+  23.230 uA (independently checked against the 25-30 ms mean of `-i(BVDD)`), and is
+  non-physical under A (-6.240 mA), where `v(ptat)` leaves the bounds at 2.694 ms, 14 us
+  before RESETn releases. `tt_27c_{2.97,3.63}v` are the reverse.
+- `ramp-tenth` at `ff_-40c_3.63v`: under the 10 kV/s control `v(ptat)` leaves the bounds at
+  t = 80.24 us, VDD = 0.802 V and the run lands non-physical at 36.482 uA. At 1 kV/s
+  `v(ptat)` never leaves the bounds, RESETn releases at 5.272 ms and the run is `ok` at
+  36.467 uA, the current setting B lands at the same corner. By the declared rule the
+  onset verdict is open, because the two runs first depart at different nodes (the slow run's
+  first departure is the `v(xdut.xtemp.nz)` undershoot at its release); the control's
+  departing node does not reproduce. These runs do not say why. The departure may belong to
+  the integration (step or `trtol`), to the faster stimulus, or to a second solution that the
+  slower ramp happens not to reach. Repeating `ff_-40c_3.63v` at the control's 10 kV/s with a
+  finer maximum step would separate the first from the other two: if the departure vanishes,
+  it depends on the integration. If it stays, a sweep of intermediate ramp rates at that finer
+  step would show whether it follows the stimulus. One corner and one other rate were tested;
+  the other two `ff_-40c` supplies and intermediate rates are untested, and a changed ramp is
+  not the normal VDD stimulus, so this is diagnostic evidence only.
+- `release-fine` at `tt_27c_3.30v` (job `klt-sim-7b6f65ce8608`, 252 s): the release-time
+  runaway does not survive the finer step. Under the 10 us control 14 of the 28 checked
+  `v(xdut.xtemp.*)` nodes leave the bounds (`v(xdut.xtemp.na)` is among those that stay
+  inside), the first `v(ptat)` departure is at 2.694 ms, 14 us before RESETn releases, and the
+  run settles at -6.240 mA. At
+  a 0.1 us step the sustained runaway does not occur. Two saved nodes still leave the bounds
+  briefly at the 2.717 ms release and return: `v(xdut.xtemp.nz)` and `v(xdut.xtemp.xrz.t1)`
+  both undershoot to about -0.605 V (bound -0.30 V), from 2.7173 to 2.7176 ms. The
+  25-30 ms mean of `-i(BVDD)` is 23.051 uA over 50,001 samples, independently integrated.
+  The run grades `unsettled`, not `ok`: its trailing pk-pk is 17 %, above the unchanged 2 %
+  check (the control's is 2e-6 on its flat non-physical branch), so the finer step exposes
+  a trailing ripple at this corner that a coarse-step mean would hide. Whether that ripple
+  is physical or numerical is not established. The run's node-bounds check covers its saved
+  vector set (the testbench's own and every `temp_core` node E12c or E12b reported outside
+  the bounds), not the control's `save all` set.
