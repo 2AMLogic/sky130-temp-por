@@ -1514,17 +1514,23 @@ def pending_launches(run_id: str, run_dir: Path) -> list[str]:
                                   if s["uncertain"] or (s["pending"] and not report_of_job(run_dir / k / "report.json", s["fleet_job_id"]))})
 
 
+def _report_job_id(rep: dict) -> str | None:
+    """The fleet job a report says produced it (``environment.remote.job_id``)."""
+    return ((rep.get("environment") or {}).get("remote") or {}).get("job_id")
+
+
 def report_of_job(rp: Path, fleet_job_id: str | None) -> bool:
-    """A usable report that names ``fleet_job_id`` as the fleet job that produced it (``environment.remote.job_id``)."""
-    if not fleet_job_id or not sim_common.report_usable(rp):
+    """A usable report that names ``fleet_job_id`` as the fleet job that produced it (``environment.remote.job_id``).  Decided on the
+    one document ``sim_common.usable_report`` read and found usable (issue #833): a file replaced under a second read is never
+    what this matched."""
+    if not fleet_job_id:
         return False
-    try:
-        rep = json.loads(rp.read_text())
-    except (OSError, json.JSONDecodeError):
+    rep = sim_common.usable_report(rp)
+    if rep is None:
         return False
     if sim_common.body_poll_timeout(rep):
         return False  # the attach ran out of poll budget: the fleet job has not answered, so it is neither collected nor held by this report
-    return (((rep.get("environment") or {}).get("remote") or {}).get("job_id")) == fleet_job_id
+    return _report_job_id(rep) == fleet_job_id
 
 
 def report_of_earlier_attempt(rp: Path, fleet_job_id: str | None) -> bool:
@@ -1545,13 +1551,14 @@ def report_of_earlier_attempt(rp: Path, fleet_job_id: str | None) -> bool:
 
 def report_of_other_job(rp: Path, fleet_job_id: str | None) -> bool:
     """A usable report that names a fleet job other than ``fleet_job_id``, the ledger's current launch: an earlier attempt's report,
-    which says nothing about the current launch (another host may have retried and collected it since)."""
-    if not fleet_job_id or not sim_common.report_usable(rp):
+    which says nothing about the current launch (another host may have retried and collected it since).  Decided on the one document
+    ``sim_common.usable_report`` read and found usable, like ``report_of_job``."""
+    if not fleet_job_id:
         return False
-    try:
-        held = (((json.loads(rp.read_text()).get("environment") or {}).get("remote") or {}).get("job_id"))
-    except (OSError, json.JSONDecodeError):
+    rep = sim_common.usable_report(rp)
+    if rep is None:
         return False
+    held = _report_job_id(rep)
     return bool(held) and held != fleet_job_id
 
 

@@ -1954,6 +1954,62 @@ class LaunchLedger(unittest.TestCase):
         self.assertFalse(rb.interrupted_past_grace(self._reclaimed(3600), {"batch": {"interrupted_grace_s": 7200}}))
         self.assertFalse(rb.interrupted_past_grace(dict(self._reclaimed(60), updated_at=None, stale_seconds=None), {}))
 
+    def test_job_attribution_predicates_classify_the_document_that_passed_the_usability_test(self):
+        """Issue #833: ``report_usable`` used to test one read of report.json and the attribution predicates to classify a second.  A report
+        replaced between the two was matched on a document that never passed the test.  Here the first read is a usable old-job report and
+        the second a new-job envelope without corners: the same-job predicate used to match the envelope, and now declines it."""
+        old_job = {"status": "pass", "corners": [{"process": "tt", "status": "pass"}], "environment": {"remote": {"job_id": "klt-sim-old"}}}
+        envelope = {"error": {"code": "batch_no_capacity", "message": "fleet is full"}, "environment": {"remote": {"job_id": "klt-sim-new"}}}
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "report.json"
+            rp.write_text(json.dumps(old_job))
+            for predicate, fid, want in ((rb.report_of_job, "klt-sim-new", False), (rb.report_of_job, "klt-sim-old", True),
+                                         (rb.report_of_other_job, "klt-sim-new", True), (rb.report_of_other_job, "klt-sim-old", False)):
+                reads = []
+
+                def read_text(self, first=json.dumps(old_job), then=json.dumps(envelope)):
+                    reads.append(self)
+                    return first if len(reads) == 1 else then
+
+                with self.subTest(predicate=predicate.__name__, fleet_job_id=fid):
+                    with mock.patch.object(Path, "read_text", read_text):
+                        self.assertEqual(predicate(rp, fid), want)
+                    self.assertEqual(reads, [rp])  # one read: the envelope never took part
+
+    def test_job_attribution_rules_on_a_stable_report(self):
+        """Unchanged by issue #833, which moved only where the document comes from: nothing unusable is attributed, a poll-timeout report of
+        the job itself is neither collected nor held, and one of another job is an earlier attempt's."""
+        timeout = {"status": "error", "environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}},
+                   "corners": [{"status": "error", "diagnostics": [{"code": "batch_poll_timeout"}]}]}
+        done = {"status": "pass", "environment": {"remote": {"job_id": "klt-sim-1", "state": "SUCCEEDED"}}, "corners": [{"status": "pass"}]}
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "report.json"
+            for body, want in ((None, (False, False)), ("not json", (False, False)), ("[]", (False, False)),
+                               (json.dumps({"error": {"code": "batch_no_capacity"}}), (False, False)), (json.dumps({"corners": []}), (False, False)),
+                               (json.dumps(done), (True, False)), (json.dumps(timeout), (False, False)),
+                               (json.dumps({**timeout, "environment": {"remote": {"job_id": "klt-sim-2", "state": "running"}}}), (False, True))):
+                with self.subTest(body=body):
+                    if body is not None:
+                        rp.write_text(body)
+                    self.assertEqual((rb.report_of_job(rp, "klt-sim-1"), rb.report_of_other_job(rp, "klt-sim-1")), want)
+            rp.write_text(json.dumps(done))
+            self.assertEqual((rb.report_of_job(rp, None), rb.report_of_other_job(rp, None)), (False, False))  # no ledger launch to attribute to
+
+    def test_the_archival_predicate_keeps_its_own_policy(self):
+        """``report_of_earlier_attempt`` stays apart from the usability predicates (issue #833): a file that cannot be shown to be the current
+        launch's is an earlier attempt's, usable or not, and one naming the job is its own even when it carries no corners."""
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "report.json"
+            self.assertFalse(rb.report_of_earlier_attempt(rp, "klt-sim-1"))
+            for body, want in (("not json", True), ("[]", True), ("null", True), (json.dumps({"error": {"code": "batch_no_capacity"}}), True),
+                               (json.dumps({"corners": []}), True),
+                               (json.dumps({"environment": {"remote": {"job_id": "klt-sim-2"}}, "corners": []}), True),
+                               (json.dumps({"environment": {"remote": {"job_id": "klt-sim-1"}}}), False),
+                               (json.dumps({"environment": {"remote": {"job_id": "klt-sim-1"}}, "corners": []}), False)):
+                with self.subTest(body=body):
+                    rp.write_text(body)
+                    self.assertEqual(rb.report_of_earlier_attempt(rp, "klt-sim-1"), want)
+
     def _fleet_inputs(self, root, units, cap=True, timeout_s=7200):
         """Per fleet job, what klt uploaded: the deck and the runner-side request form; plus the S3 listing's index."""
         inputs = root / "inputs"
