@@ -425,3 +425,62 @@ at the same VDD in the first case and at the same time in the second. For the
 release-time group, whether the runaway survives a finer step at the RESETn
 edge: a run with `tmax` at 0.1 µs across 2.4-3.4 ms at `tt_27c_3.30v` (E12's
 whole-run `trtol7` timed out there, so the tightening has to be windowed).
+
+## Physical-start pair over all 45 corners (issue #619)
+
+The two settings are declared in `experiment.json` `solver_sensitivity.physical_start_pair`
+and were fixed before this campaign was submitted.
+
+| | setting A `physical-start-trtol50` | setting B `physical-start-trtol20` |
+|---|---|---|
+| `.options` | `method=gear trtol=50` (the E12c testbench line) | `method=gear trtol=20` |
+| `.ic` card | the nine-node zero-volt card of the diagnostic above | the same card |
+| corners | all 45, five nine-point process requests | all 45, five nine-point process requests |
+
+Everything else is shared: the as-drawn DUT, the PDK pin, the 10 kV/s ramp, the `.tran 1u 0.03 0 1e-05`
+card, the 25–30 ms window, the settling and physicality checks and the grading code. Each saved deck
+must equal the archived E12c Gear split of its process once its options line is restored and the `.ic`
+card removed, and each request must equal that split's request. `trtol` 20 is the second setting
+because it and `trtol` 50 are the two settings that returned settled physical currents on this DUT
+(E12b: 24 `ok` each, currents equal to 1.2e-11 relative at the 21 common `ok` IDs); the trapezoidal
+setting of the earlier pair landed 0/45 `ok` in E12c, and `trtol7` and `reltol2e-4` timed out in E12.
+
+Two changed-stimulus diagnostics run in the same campaign and are recorded beside setting A, never
+as grid settings:
+
+- `ramp-tenth`: setting A's deck at `ff_-40c_3.63v` with `.param rate=1000`. The first departure
+  from the checker's node bounds tracks supply if its VDD is within 10 % of the control's, and time
+  if its time is within 10 % of the control's; anything else, a departure at another node or a missing
+  run leaves the question open.
+- `release-fine`: setting A's deck at `tt_27c_3.30v` with `.tran 1u 0.03 0 1e-07`. klt writes one
+  analysis card, so the finer step covers the whole run. The runaway persists if this run also lands
+  outside the bounds. The request saves the testbench's vectors plus every `temp_core` node an E12c or
+  E12b run reported outside the bounds (`save_vectors`), because a whole run at 0.1 µs is about
+  300,000 samples; this run's node-bounds check therefore covers that set and not the control's
+  `save all` set.
+
+```sh
+run_id="iq-total-619-pair-$(date -u +%Y%m%d-%H%M%S)"
+python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" \
+  --variant release-fine --variant ramp-tenth \
+  --variant physical-start-trtol50 --variant physical-start-trtol20 \
+  --split-process --wait-for-capacity 600
+# python3 sim/iq-top/run_iq_sensitivity.py run --run-id "$run_id" --retry-failed --wait-for-capacity 600
+python3 sim/iq-top/run_iq_sensitivity.py record --run-id "$run_id" --issue 619 \
+  --control-record sim/iq-top/records/20261204-085238-5366e271-solver-sensitivity.json \
+  --control-prefix prior_
+```
+
+E12c is the control record because it already carries the E12 and E12b columns beside its own, so the
+record joins E10 (original), E12, E12b and E12c by corner ID; the 18-corner diagnostic of record
+`20261226-032515-eb1de212-solver-sensitivity` shares setting A's deck and is compared by ID in the
+record's `physical_start_replicate` block.
+
+A diagnostic and its control keep every sample inside the corner's evidence window in
+`<variant>.traces.json.gz` (`dense_window_s`), so a first departure can be re-read at the
+simulator's resolution; the rest of each trace is thinned as before. The record's
+`diagnostics` block carries, for each corner, both landings with first departure (node, time,
+VDD), RESETn release time, 25–30 ms RESETn mean, grade and current, the onset verdict under the
+rule above, and the input-verification errors. The pair qualifies only if each setting is `ok` at
+45/45 IDs and the currents agree within 1 % at every ID. Otherwise the record publishes the
+failing IDs with their reasons and TBD-6 stays open.

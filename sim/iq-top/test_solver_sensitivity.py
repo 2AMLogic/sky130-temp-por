@@ -58,7 +58,10 @@ def pt(status, i=None, **kw):
 
 class VariantSelection(unittest.TestCase):
     def test_manifest_declares_baseline_e12_controls_and_followup_variant(self):
-        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20", "trap50", "physical-start"])
+        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20", "trap50", "physical-start",
+                                                 "physical-start-trtol50", "physical-start-trtol20", "ramp-tenth", "release-fine"])
+        pair = rs.sens(MAN)["physical_start_pair"]
+        self.assertEqual((pair["grid_variants"], pair["diagnostics"]), (["physical-start-trtol50", "physical-start-trtol20"], ["ramp-tenth", "release-fine"]))
         self.assertEqual(rs.sens(MAN)["followup_619"]["new_variants"], ["baseline", "trap50"])
         self.assertEqual(rs.sens(MAN)["variants"]["trap50"]["options"], "method=trap trtol=50")
         self.assertIsNone(rs.sens(MAN)["variants"]["baseline"]["options"])
@@ -92,7 +95,7 @@ class VariantSelection(unittest.TestCase):
 
     def test_decks_differ_between_variants_and_request_does_not(self):
         head = original_head()
-        decks = {n: rs.build_variant_netlist(head, n, MAN) for n in rs.variant_names(MAN)}
+        decks = {n: rs.build_variant_netlist(head, n, MAN) for n in rs.variant_names(MAN)[:6]}
         self.assertEqual(len(set(decks.values())), len(decks))
         self.assertEqual(len({rs.sha256(d) for d in decks.values()}), len(decks))
         req = rs.build_variant_request(MAN)
