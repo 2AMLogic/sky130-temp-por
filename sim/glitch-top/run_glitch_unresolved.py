@@ -215,6 +215,8 @@ def status_of(p: dict, row: dict, res: dict | None, control_ok: bool, gates: dic
     """`(resolved | still unresolved | not run, reason)` of one point, per the committed plan."""
     if res is None:
         g = gates.get(p["group"], {})
+        if g.get("proceed"):
+            return "not run", "its pilot landed physical, but the point was never submitted: the builder session's launch window closed first"
         return "not run", f"the pilot of group `{p['group']}` ({g.get('pilot')}) did not land physical: {g.get('outcome')}"
     if res["info"].get("job_id") is None:
         return "not run", f"no fleet job answered for it: {str(res['info'].get('outcome'))[:200]}"

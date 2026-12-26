@@ -60,6 +60,14 @@ class Status(unittest.TestCase):
         self.assertEqual(self.status("UNGRADED", res=None), "not run")
         self.assertEqual(self.status("UNGRADED", res={"info": {"job_id": None}}), "not run")
 
+    def test_the_reason_separates_a_closed_gate_from_a_closed_session(self):
+        row = {"disposition": "UNGRADED", "basis": "b"}
+        gated = ru.status_of(P, row, None, True, {"cube": {"proceed": False, "pilot": "p", "outcome": "NONPHYSICAL"}})[1]
+        unattempted = ru.status_of(P, row, None, True, {"cube": {"proceed": True, "pilot": "p", "outcome": "PASS"}})[1]
+        self.assertIn("did not land physical: NONPHYSICAL", gated)
+        self.assertIn("never submitted", unattempted)
+        self.assertNotIn("did not land physical", unattempted)
+
 
 if __name__ == "__main__":
     unittest.main()
