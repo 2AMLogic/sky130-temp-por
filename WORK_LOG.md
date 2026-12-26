@@ -10,8 +10,40 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-26
+
+- **PR #839**: docs(pex): fifth reltol=1e-4 submit window: 4 of 90 units ran, all schematic; thirteen one-corner requests for the uic-failing corners (#454)
+- **PR #838**: refactor(sim): read each fleet report once for interruption and job attribution (#833)
+- **PR #837**: refactor(sim): index each variant's points once per glitch-solver disposition table (#836)
+- **PR #824**: glitch-top: tightened-tolerance re-run of the 53 unresolved points (#811)
+- **PR #825**: docs(pex): fourth reltol=1e-4 submit window: sf/3.630V/125C extracted recovers, two always-failing corners do not (#454)
+- **PR #835**: chore(loom): resync installed Loom to v0.20.187
+- **PR #827**: sim(iq-top): physical-start pair over all 45 corners and the ramp-rate diagnostic (#619)
+- **PR #834**: sim(brownout-top,glitch-top): build the shared trace columns once
+- **PR #832**: refactor(yield): share the draw traversal between the POR yield builders
+- **PR #831**: refactor(sim): share one corner-diagnostic check across retry, replay and grading (#828)
+- **PR #830**: refactor(sim): take the stop-time bracket from the crop in one lookup (#829)
+- **PR #822**: sim(iq-top): keep every cited node and exit sample in the stored traces (#821)
+- **PR #818**: sim(iq-top): run the E12c physical-start diagnostic on the fleet; 12 of 18 corners recover
+- **PR #820**: docs(pex): third reltol=1e-4 submit window: 7 of 90 units ran, sf/3.630V/-40C extracted recovers (#454)
+- **PR #819**: chore(loom): resync installed Loom to v0.20.186
+- **Issue #833** (closed): Read each fleet report once for interruption and job attribution
+- **Issue #836** (closed): Index glitch solver results once per variant when building the disposition table
+- **Issue #811** (closed): Re-run the 53 unresolved glitch-top points at tighter solver tolerance
+- **Issue #619** (closed): iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6)
+- **Issue #826** (closed): Share the common brown-out and glitch trace columns
+- **Issue #823** (closed): Share draw parsing between the POR yield sample builders
+- **Issue #828** (closed): Share the fleet corner-diagnostic check across retry, replay and grading
+- **Issue #829** (closed): Use one stop-time bracket in the supply-ramp release-delay diagnosis
+- **Issue #821** (closed): iq-top: committed traces drop nodes and onset samples that the records cite
+
 ### 2026-12-25
 
+- **PR #817**: chore(loom): resync installed Loom to v0.20.184
+- **PR #816**: sim(temp-core-startup-solver): remove the finished ruling-disposition writer
+- **PR #815**: refactor(sim): refuse an older iq-top record combined with its own run, instead of matching refusals by wording
+- **Issue #770** (closed): Remove the finished ruling-disposition writer in temp-core-startup-solver, and keep the test that checks its two records
+- **Issue #771** (closed): iq-top assemble: refuse an older record combined with its own run, instead of matching their refusals by wording
 - **PR #813**: sim(supply-ramp): declare the endpoint retry and discharged-start matrix (#810)
 - **Issue #810** (closed): Resolve the four cold-start endpoints of temp_por_top that DR-013 leaves open
 - **Issue #766** (closed): [title redacted]
@@ -580,4 +612,3 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **Issue #245** (closed): Consolidate duplicated fleet-request scaffolding (batch block, MODEL_LIB) in campaign build_request into sim_common
 - **PR #244**: feat: assemble temp_por_top GDS from the leaf streams and cite it for T1 item 2
 - **Issue #240** (closed): T1 item 2 (layout): assemble the temp_por_top GDS from the committed leaf cells and cite it as block-level layout evidence
-
