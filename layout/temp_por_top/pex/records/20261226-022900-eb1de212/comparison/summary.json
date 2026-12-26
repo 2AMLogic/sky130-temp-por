@@ -563,14 +563,18 @@
       "status": "error"
     }
   },
-  "required_rows": {
-    "reltol": {
+  "required_cards": {
+    "reltol_run_legs": {
       "pass": 14
     },
-    "uic": {
+    "uic_all_legs": {
       "error": 22,
-      "pass": 68
-    }
+      "pass": 158
+    },
+    "uic_at_run_legs": {
+      "pass": 14
+    },
+    "unit": "one required measurement card (t_release_v_ih, vdd_at_release) of one corner on one leg, by its recorded status"
   },
   "sources": {
     "classifier_command": "python3 -I ../../release_stability.py grid-3p630-sfn40c/klt-pex.report.json schematic=grid-3p300-schematic.klt-sim.report.json schematic=grid-3p630-schematic.klt-sim.report.json",

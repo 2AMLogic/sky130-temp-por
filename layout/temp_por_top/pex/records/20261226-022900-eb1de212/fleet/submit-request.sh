@@ -8,7 +8,8 @@ name="$1"
 export OMP_THREAD_LIMIT=1 OMP_NUM_THREADS=1 AWS_METADATA_SERVICE_TIMEOUT=10 AWS_METADATA_SERVICE_NUM_ATTEMPTS=8
 cd /home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-454 || exit 1
 record=layout/temp_por_top/pex/records/20261226-022900-eb1de212
-scratch=/tmp/issue-454-reltol-grid-1226
+scratch="${SCRATCH:-/tmp/issue-454-reltol-grid-1226}"
+mkdir -p "$scratch/att"
 klt() { uvx --from "git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7" klt "$@"; }
 common=(--deck sky130 --pdk sky130A --pdk-root "$HOME/.ciel" --top temp_por_top --pins VDD,VSS,PTAT,CTAT,RESETn --rename-declared-pins --flatten-schematic --format json)
 T="$scratch/$name.timeline"

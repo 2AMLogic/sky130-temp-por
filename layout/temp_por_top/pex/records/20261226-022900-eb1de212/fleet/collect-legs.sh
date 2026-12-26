@@ -8,7 +8,7 @@
 #         and a one-corner leg whose job is not terminal is skipped (its status is written instead).
 set -u
 export OMP_THREAD_LIMIT=1 OMP_NUM_THREADS=1 AWS_METADATA_SERVICE_TIMEOUT=10 AWS_METADATA_SERVICE_NUM_ATTEMPTS=8
-S=/tmp/issue-454-reltol-grid-1226
+S="$1"   # the directory the submits wrote into
 dest="$2"
 mode="${3:-now}"
 mkdir -p "$dest"

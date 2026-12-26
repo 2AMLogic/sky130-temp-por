@@ -30,10 +30,12 @@ Fail closed, as ``compare_reltol.py`` does: the testbench must be the control's 
 ``reltol=1e-4`` on its ``.options`` line; the rail requests must be the control's; a
 one-corner request must be its rail's narrowed to that corner; the control table must
 reproduce; a report with a backend failure, a request or testbench hash that differs
-from its committed file, a leg that carries an operating-point diagnostic, an extraction
+from its committed file, a deck or DUT digest reported by the worker that differs from
+the intended one, a collecting client that is not the pin, a leg that carries an operating-point diagnostic, an extraction
 that is not the control's netlist or a layout hash that is not the committed stream is
 refused.  A leg that ran and did not complete 30 ms is an outcome, classified
-``incomplete`` and listed with its first diagnostic; a unit that never ran is ``not_run``.
+``incomplete`` and listed with its first diagnostic, as is a launched unit whose
+collection failed or is indeterminate; only a unit that was never launched is ``not_run``.
 
 Usage:
   compare_partial.py             derive the three files beside this script
@@ -78,6 +80,12 @@ classifier = cr.load_classifier()
 PEX, REPO, CONTROL_RECORD = cr.PEX, cr.REPO, cr.CONTROL_RECORD
 FAILURES = (CheckError, KeyError, IndexError, ValueError, TypeError, OSError, ZeroDivisionError, AttributeError)
 
+#: The flattened schematic DUT every schematic leg must have run, as committed by an earlier record.
+SCHEMATIC_DUT = PEX / "records" / "20261124-092216-9307a231" / "grid" / "artifacts" / "schematic-dut.flat.spice"
+#: The name klt stages the schematic DUT under on a worker; the extracted one is ``<request>.pex.spice``.
+SCHEMATIC_DUT_NAME = "schematic-dut.flat.spice"
+#: Shard states of a unit that was never launched.
+UNLAUNCHED_STATES = frozenset({"pending", "submitted"})
 OUTPUTS = ("partial-comparison.tsv", "release-stability.tsv", "summary.json")
 NOT_RUN = "not_run"
 COLUMNS = (
@@ -111,6 +119,54 @@ COLUMNS = (
 BRIEF = ("rail", "corner", "leg", "uic_class", "reltol_class", "reltol_group", "change_vs_uic", "reltol_t_release_s", "reltol_v_ptat_at_30ms_v", "reltol_v_ctat_at_30ms_v")
 
 
+def staged_deck_sha256(testbench: bytes, dut_name: str) -> str:
+    """The sha256 of the deck a worker runs: the committed testbench with its DUT include renamed to the
+    staged DUT's file name."""
+    lines = testbench.splitlines(keepends=True)
+    hits = [i for i, line in enumerate(lines) if line.startswith(b".include ")]
+    check(len(hits) == 1, f"the testbench has {len(hits)} .include lines, expected the one DUT include")
+    lines[hits[0]] = f'.include "{dut_name}"\n'.encode()
+    return cr.sha256_bytes(b"".join(lines))
+
+
+def check_worker_inputs(remote: dict, testbench: bytes, side: str, request: str, expect: dict, label: str) -> None:
+    """The deck and DUT the worker itself reports it staged must be the intended ones."""
+    dut_name = SCHEMATIC_DUT_NAME if side == "schematic" else f"{request}.pex.spice"
+    deck = (expect.get("stand_in_deck_sha256") or {}).get(side) or staged_deck_sha256(testbench, dut_name)
+    want = [deck, expect["dut_sha256"][side]]
+    got = [entry.get("sha256") for entry in remote.get("runner_netlist_closure") or []]
+    check(got == want, f"{label}: the worker staged {got}, the intended deck and DUT are {want}")
+
+
+def check_collector_pin(doc: dict, pin: str, label: str) -> None:
+    check(str((doc.get("provenance") or {}).get("klt_git_commit") or "").startswith(pin), f"{label}: the collecting client is not the layout/pdk.json pin {pin}")
+
+
+def never_launched(shard: dict | None, job: dict | None) -> bool:
+    """True only when the shard map shows the unit was never launched and the report holds no terminal job.
+    Anything else without a result (a failed or indeterminate collection) is an outcome, not ``not_run``.
+    An unsharded leg has no shard map (``shard`` is None): its launch receipt records a launch."""
+    if shard is None or shard.get("state") not in UNLAUNCHED_STATES or shard.get("launched_at"):
+        return False
+    return job is None or (job.get("state") not in ("done", "failed") and job.get("exit_code") is None)
+
+
+def check_op_point(diagnostics: list[dict], label: str) -> None:
+    for d in diagnostics:
+        check(d.get("code") not in cr.OP_POINT_CODES, f"{label}: carries the operating-point diagnostic {d.get('code')}: the operating point was not skipped")
+
+
+def required_statuses(record: dict) -> list[str]:
+    """The recorded status of each required measurement card of one corner on one leg."""
+    cards = {m.get("name"): m.get("status") for m in record.get("measurements") or []}
+    return [str(cards.get(name) or "missing") for name in REQUIRED]
+
+
+def pex_statuses(delta: dict, corner: str, leg: str) -> list[str]:
+    """The same for a ``klt pex`` report, which records each leg's card status on its delta row."""
+    return [str(delta[(corner, name)].get(f"{leg}_status") or "missing") for name in REQUIRED]
+
+
 def sim_report_name(name: str, side: str) -> str:
     return f"grid-{name}-{side}.klt-sim.report.json"
 
@@ -142,6 +198,10 @@ def sim_corner(doc: dict, corner: str) -> dict:
     return {}
 
 
+def collector_pin() -> str:
+    return json.loads((REPO / "layout" / "pdk.json").read_text())["klt_commit_pin"]
+
+
 def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testbench: Path, request: Path, base: dict, launch: Path) -> dict[int, str]:
     """The fail-closed checks on one leg's ``klt sim`` report; returns shard index -> job id. ``launch`` is the
     leg's shard map (a sharded rail leg) or its launch receipt (an unsharded one-corner leg)."""
@@ -154,8 +214,7 @@ def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testb
     check(lines.count(cr.RUN_OPTIONS) == 1, f"{label}: testbench does not carry exactly one {cr.RUN_OPTIONS!r} line")
     check((doc.get("environment") or {}).get("netlist_sha256") == cr.sha256_file(testbench), f"{label}: the fleet's netlist_sha256 is not the committed testbench's")
     check(((doc.get("provenance") or {}).get("input") or {}).get("content_hash") == f"sha256:{cr.sha256_file(testbench)}", f"{label}: the worker's input content hash is not the committed testbench's")
-    pin = json.loads((REPO / "layout" / "pdk.json").read_text())["klt_commit_pin"]
-    check(str((doc.get("provenance") or {}).get("klt_git_commit") or "").startswith(pin), f"{label}: the collecting client is not the layout/pdk.json pin {pin}")
+    check_collector_pin(doc, collector_pin(), label)
     leg_request = json.loads(request.read_text())
     drop = {"netlist", "netlist_source"}
     check({k: v for k, v in leg_request.items() if k not in drop} == {k: v for k, v in base.items() if k not in drop}, f"{label}: request differs from its committed request beyond the DUT netlist path")
@@ -201,7 +260,10 @@ def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
             check(key == (corner, leg["leg"]), f"{supp_report_name(name)}: classifies {key}")
             check(key not in found, f"{key}: a second one-corner report")
             diags = cr.corner_records(tb, leg["leg"])[corner].get("diagnostics") or []
-            found[key] = {"class": leg, "values": {m: delta[(corner, m)].get(f"{leg['leg']}_value") for m in MEASUREMENTS}, "jobs": jobs[leg["leg"]], "source": supp_report_name(name), "diagnostics": diags, "codes": "+".join(d.get("code", "") for d in diags)}
+            remote = (tb["sides"][leg["leg"]].get("environment") or {}).get("remote") or {}
+            if any(delta[(corner, m)].get(f"{leg['leg']}_value") is not None for m in MEASUREMENTS):
+                check_worker_inputs(remote, expect["deck_testbench"], leg["leg"], name, expect, f"{supp_report_name(name)}: {leg['leg']}")
+            found[key] = {"class": leg, "cards": pex_statuses(delta, corner, leg["leg"]), "values": {m: delta[(corner, m)].get(f"{leg['leg']}_value") for m in MEASUREMENTS}, "jobs": jobs[leg["leg"]], "source": supp_report_name(name), "diagnostics": diags, "codes": "+".join(d.get("code", "") for d in diags)}
     for (name, side), doc in docs["sim"].items():
         label = sim_report_name(name, side)
         corner_of = check_sim_report(doc, name, side, docs["tb"].decode().splitlines(), paths["sim_testbenches"][(name, side)], paths["sim_requests"][(name, side)], docs["requests"][name], paths["sim_launch"][(name, side)])
@@ -209,17 +271,26 @@ def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
         legs = classifier.sim_legs(doc, label, side)
         rows += legs
         by_corner = {leg["corner_id"]: leg for leg in legs}
-        for index, job in sorted(jobs.items()):
-            corner = corner_of[index]
+        launch = json.loads(paths["sim_launch"][(name, side)].read_text())
+        shards = launch.get("shards")
+        for index, corner in sorted(corner_of.items()):
+            shard = shards[index] if shards is not None else None
+            job = jobs.get(index)
             leg = by_corner[corner]
             record = sim_corner(doc, corner)
             diags = record.get("diagnostics") or []
             values = {m["name"]: classifier._num(m.get("value")) for m in record.get("measurements") or []}
-            if leg["v_resetn_end_v"] is None and not any(v is not None for v in values.values()) and any(d.get("code") == cr.LOST_CODE for d in diags):
+            measured = leg["v_resetn_end_v"] is not None or any(v is not None for v in values.values())
+            if not measured and any(d.get("code") == cr.LOST_CODE for d in diags) and never_launched(shard, job):
                 continue
+            check_op_point(diags, f"{label}: {corner}")
+            if measured:
+                check(job, f"{label}: {corner} has values but no fleet job")
+                check_worker_inputs(job, expect["deck_testbench"], side, f"ramp-{name}", expect, f"{label}: {corner}")
             key = (corner, side)
             check(key not in found, f"{key}: held by two reports")
-            found[key] = {"class": leg, "values": values, "jobs": [job], "source": label, "diagnostics": diags, "codes": "+".join(d.get("code", "") for d in diags)}
+            job = job or {"job_id": (shard or launch).get("job_id")}
+            found[key] = {"class": leg, "cards": required_statuses(record), "values": values, "jobs": [job], "source": label, "diagnostics": diags, "codes": "+".join(d.get("code", "") for d in diags)}
     return found, rows
 
 
@@ -241,6 +312,7 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
     jobs: dict[str, dict] = {}
     for name, doc in docs["supp"].items():
         report = supp_report_name(name)
+        check_collector_pin(doc, collector_pin(), report)
         jobs[report] = cr.check_report(doc, report, expect["supp_request_paths"][name], expect["supp_request_rels"][name], expect["tb_sha256"], [cr.SUPPLEMENTARY[name]])
         check(doc["extraction"]["netlist_sha256"] == expect["extraction_sha256"], f"{report}: extraction is not the control's committed netlist")
         check(doc["provenance"]["input"]["content_hash"] == f"sha256:{expect['layout_sha256']}", f"{report}: layout hash differs from the committed stream")
@@ -313,6 +385,16 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
     run_legs = [r for r in table if r["reltol_class"] != NOT_RUN]
     run_classes = {(r["corner"], r["leg"]): {"class": r["reltol_class"], "complete": r["reltol_group"] != "aborted_or_incomplete"} for r in run_legs}
     by_class = {leg: cr.count(r["reltol_class"] for r in run_legs if r["leg"] == leg) for leg in SIDES}
+    def control_cards(corner: str, leg: str) -> list[str]:
+        delta = control_supp_delta if corner == cr.CONTROL_SUPP_CORNER else control_delta[cr.rail_of(corner)]
+        return pex_statuses(delta, corner, leg)
+
+    required_cards = {
+        "unit": "one required measurement card (" + ", ".join(REQUIRED) + ") of one corner on one leg, by its recorded status",
+        "uic_all_legs": cr.count(s for c in corners for leg in SIDES for s in control_cards(c, leg)),
+        "uic_at_run_legs": cr.count(s for r in run_legs for s in control_cards(r["corner"], r["leg"])),
+        "reltol_run_legs": cr.count(s for r in run_legs for s in found[(r["corner"], r["leg"])]["cards"]),
+    }
     summary = {
         "record": RECORD.name,
         "control": CONTROL_RECORD,
@@ -332,7 +414,7 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
         "fleet_sim": {sim_report_name(r, s): {str(i): {k: j.get(k) for k in ("job_id", "state", "exit_code", "instance_type", "elapsed_seconds", "ami_id", "runner_klt_version", "runner_compatibility")} for i, j in sim_fleet(d).items()} for (r, s), d in docs["sim"].items()},
         "unfinished_sim": {sim_report_name(r, s): ((d.get("environment") or {}).get("remote") or {}).get("unfinished_shards") or [] for (r, s), d in docs["sim"].items()},
         "unfinished_pex": {supp_report_name(n): d.get("unfinished") or [] for n, d in docs["supp"].items()},
-        "required_rows": {"uic": cr.count((control_supp_delta if c == cr.CONTROL_SUPP_CORNER else control_delta[cr.rail_of(c)])[(c, m)]["status"] for c in corners for m in REQUIRED), "reltol": cr.count(("error" if r["reltol_t_release_s"] is None else "pass") for r in run_legs for m in REQUIRED)},
+        "required_cards": required_cards,
         "class_counts_run": by_class,
         "class_counts_control_at_run_legs": {leg: cr.count(r["uic_class"] for r in run_legs if r["leg"] == leg) for leg in SIDES},
         "reltol_groups": {leg: cr.count(r["reltol_group"] for r in run_legs if r["leg"] == leg) for leg in SIDES},
@@ -391,6 +473,7 @@ def default_paths() -> dict:
         "sim_launch": {(name, side): next(p for p in (RECORD / f"grid-{name}" / f"{side}.batch-shards.json", RECORD / f"grid-{name}" / f"{side}.batch-receipt.json") if p.exists()) for name, side in sim},
         "extraction": PEX / "records" / cr.EXTRACTION_RECORD / "grid" / "temp_por_top.pex.spice",
         "layout": REPO / "layout" / "temp_por_top" / "temp_por_top.gds",
+        "schematic_dut": SCHEMATIC_DUT,
         "rel": rel,
     }
 
@@ -417,6 +500,8 @@ def load_docs(paths: dict) -> tuple[dict, dict]:
         "tb_sha256": cr.sha256_bytes(docs["tb"]),
         "extraction_sha256": cr.sha256_file(paths["extraction"]),
         "layout_sha256": cr.sha256_file(paths["layout"]),
+        "deck_testbench": docs["tb"],
+        "dut_sha256": {"schematic": cr.sha256_file(paths["schematic_dut"]), "extracted": cr.sha256_file(paths["extraction"])},
     }
     return docs, expect
 
@@ -436,7 +521,10 @@ def exercise_on_control() -> int:
     try:
         docs, expect = load_docs(paths)
         expect["tb_sha256"] = cr.sha256_bytes(docs["tb_control"])
+        expect["deck_testbench"] = docs["tb_control"]
         expect["supp_request_rels"] = {name: (control.relative_to(REPO) / "pextb-grid" / f"request-{name}.json").as_posix()}
+        legs = cr.only_testbench(docs["supp"][name], name)["sides"]
+        expect["stand_in_deck_sha256"] = {side: legs[side]["environment"]["remote"]["runner_netlist_closure"][0]["sha256"] for side in SIDES}
         outputs = build(paths, docs, expect)
     except FAILURES as e:
         print(f"FAIL {type(e).__name__}: {e}", file=sys.stderr)
@@ -469,6 +557,27 @@ def selftest() -> int:
         failures += 1
     if cr.change_of("sustained_release", "sustained_release", True) != "unchanged" or cr.change_of("no_release", "incomplete", False) != "incomplete":
         failures += 1
+    # Negative cases: each check must refuse (or keep visible) the altered input.
+    tb = b'* bench\n.include ../dut.spice\n.end\n'
+    expect = {"dut_sha256": {"schematic": "d" * 64, "extracted": "e" * 64}}
+    good = {"runner_netlist_closure": [{"sha256": staged_deck_sha256(tb, SCHEMATIC_DUT_NAME)}, {"sha256": "d" * 64}]}
+    check_worker_inputs(good, tb, "schematic", "ramp-x", expect, "leg")
+    for i in (0, 1):
+        bad = {"runner_netlist_closure": [dict(e) for e in good["runner_netlist_closure"]]}
+        bad["runner_netlist_closure"][i]["sha256"] = "0" * 64
+        failures += expect_error(lambda bad=bad: check_worker_inputs(bad, tb, "schematic", "ramp-x", expect, "leg"), "the worker staged")
+    failures += expect_error(lambda: check_collector_pin({"provenance": {"klt_git_commit": "0" * 40}}, "ae519b7923a1", "pex"), "collecting client")
+    pending = {"state": "pending", "launched_at": None}
+    failures += 0 if never_launched(pending, None) else 1
+    failures += 1 if never_launched(pending, {"state": "failed", "exit_code": "1"}) else 0
+    failures += 1 if never_launched({"state": "launched", "launched_at": "t"}, None) else 0
+    failures += 1 if never_launched({"state": "launching", "launched_at": None}, None) else 0
+    failures += 1 if never_launched(None, None) else 0
+    failures += expect_error(lambda: check_op_point([{"code": "dc_homotopy_recovery"}], "leg"), "operating-point diagnostic")
+    delta = {("c", REQUIRED[0]): {"schematic_status": "pass"}, ("c", REQUIRED[1]): {"schematic_status": "error"}}
+    failures += 0 if pex_statuses(delta, "c", "schematic") == ["pass", "error"] else 1
+    errored = {"measurements": [{"name": REQUIRED[0], "status": "pass"}, {"name": REQUIRED[1], "status": "error", "value": None}]}
+    failures += 0 if required_statuses(errored)[:2] == ["pass", "error"] else 1
     print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
     return 1 if failures else 0
 

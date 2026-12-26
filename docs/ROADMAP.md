@@ -205,9 +205,9 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   2AMLogic/2am#10101). A third window on 2026-12-26
   (`layout/temp_por_top/pex/records/20261226-022900-eb1de212/`) admitted
   7 of 90 units between 02:50 and 04:19 UTC, with the earlier blockers
-  closed: every refusal now counts two durable holds of finished jobs and
-  1 to 10 other launches with unconfirmed admission (2AMLogic/2am#10251,
-  2AMLogic/2am#10327). Six are schematic legs: each releases and holds
+  closed: each of the 12 refusals counting two durable holds of finished jobs
+  and 7 of them also 1 to 10 other launches with unconfirmed admission
+  (2AMLogic/2am#10251, 2AMLogic/2am#10327). Six are schematic legs: each releases and holds
   within 0.3 % of the control's release while PTAT at 30 ms moves by volts
   at four of them, to 37 uV and 15 uV at two. The seventh is the extracted
   leg of `sf/3.630V/-40C`, `reasserted` under `uic` at the default
@@ -227,24 +227,24 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   keys (operator triage of 2026-10-15). The ratification pull requests can be
   prepared; they merge only when both keys are recorded. Gates items 5 and 6,
   and #599 (citing the sensor-output pad-load evidence).
-- **#454, block-level pex grid (item 7)**: waits on 2AMLogic/2am#10251 and
-  2AMLogic/2am#10327, the batch fleet's admission ledger (finished jobs'
-  durable requests still counted; unconfirmed admissions counted), with the
-  earlier blockers 2AMLogic/2am#10172, #10101 and #10289 closed; #454 is
-  parked on the fleet. The `hvi` marker re-render (#467) is delivered and
+- **#454, block-level pex grid (item 7)**: waits on the batch fleet admitting
+  the rest of the grid. Status as of 2026-12-26 05:38 UTC: the blockers its
+  refusals cite, 2AMLogic/2am#10251 and 2AMLogic/2am#10327, are closed, as
+  are 2AMLogic/2am#10334, #10172, #10101 and #10289; no launch has been
+  attempted since, so admission is untested. The `hvi` marker re-render (#467) is delivered and
   the grid has been re-run on it. The item is unmet on its own evidence:
   the ramp grid reports `error` with or without the fixed `.nodeset` and
   from a discharged-node start (`uic`): 14 failing extracted corners
   unseeded, 15 seeded, 17 discharged. The `reltol=1e-4` re-run is prepared;
   the fleet refused it on 2026-12-24 in two windows (01:46 to 02:23 UTC,
-  one unit of 90 ran; 07:49 to 09:30, none) and admitted 6 of 90 units on
-  2026-12-26 (7 of 90 units, 02:50 to 04:19 UTC) with `batch_no_capacity`
-  at every other launch: two durable holds of finished jobs reserve 64 of
-  the 224 vCPU and other submitters' deciding launches take the rest. That
-  run's one extracted unit, `sf/3.630V/-40C`, releases and holds at
+  one unit of 90 ran; 07:49 to 09:30, none) and admitted 7 of 90 units on
+  2026-12-26 (02:50 to 04:19 UTC) with `batch_no_capacity` at every other
+  launch: each refusal counted two durable holds of finished jobs (64 of the
+  224 vCPU), and 7 of the 12 also counted other submitters' deciding
+  launches. That run's one extracted unit, `sf/3.630V/-40C`, releases and holds at
   `reltol=1e-4` where it re-asserts at the default tolerance; the other 44
-  extracted legs are unmeasured. Nothing in this repository is waiting on a
-  decision.
+  extracted legs are unmeasured (83 of the 90 units did not run). Nothing in
+  this repository is waiting on a decision.
 - **#605, DR-003 rows declared to `klt`**: closed 2026-12-23 (PR #613, 45 of 45
   corners). #615 (the sensor) landed as DR-011 and #616 (the assembled block) as
   DR-013: envelope `fail` at 15 of 20, one solver/nonphysical artifact, four
@@ -273,8 +273,9 @@ corners whose release depends on the solver's starting point (#454): 14
 fail unseeded and 10 others fail under the fixed seed; 17 fail from a
 discharged-node start, and 4 fail under all three starts. No layout
 work or tool release is outstanding for it. The prepared `reltol=1e-4` grid
-waits on the batch fleet's admission ledger (2AMLogic/2am#10251,
-2AMLogic/2am#10327), not on a decision: 7 units of it ran on 2026-12-26,
+waits on the batch fleet admitting it, not on a decision (the cited ledger
+issues were closed as of 2026-12-26 05:38 UTC and no launch has been tried
+since): 7 units of it ran on 2026-12-26,
 and one of the four corners that fail under every start tried,
 `sf/3.630V/-40C`, releases and holds at the tighter tolerance.
 

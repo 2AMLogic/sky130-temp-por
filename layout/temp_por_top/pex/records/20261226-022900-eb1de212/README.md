@@ -25,9 +25,12 @@ What the seven units show, all from the discharged-node start:
 - **The fleet ran the tighter testbench.** Each leg's `netlist_sha256` is
   the sha256 of the testbench klt generated for it, which is the committed
   testbench with only the DUT include rewritten and carries `.options
-  method=gear trtol=50 reltol=1e-4`;
+  method=gear trtol=50 reltol=1e-4`. Each worker also reports the digests of
+  the deck and DUT it staged (`runner_netlist_closure`): on every measured
+  leg they are the committed testbench with its include renamed to the staged
+  DUT, and the committed flattened schematic DUT or extraction.
   [`compare_partial.py`](comparison/compare_partial.py) refuses a report
-  whose hash or testbench is anything else. The copied pre-flight shows
+  where any of these is anything else. The copied pre-flight shows
   ngspice-47 reading `reltol = 0.0001` off the same deck.
 - **One of the four always-failing corners recovers.** Extracted
   `sf/3.630V/-40C` is `reasserted` under `uic` at the default tolerance
@@ -45,11 +48,11 @@ What the seven units show, all from the discharged-node start:
   from 1.09828 V at `sf/3.630V/-40C`, and to 1.91828 V from 1.41410 V at
   `tt/3.630V/27C`. At `ss/3.630V/-40C` and `tt/3.300V/-40C` it stays within
   0.11 V.
-- **A unit at this tolerance takes 41 s to 1209 s on the fleet**, against
-  the 21 s to 23 s whole 15-unit schematic jobs of the control; the one
-  extracted unit took 807 s, against 17 s to 38 s for the control's
-  individually timed extracted units at that rail. One unit per job was the
-  right shape.
+- **A unit at this tolerance takes 41 s to 1209 s on the fleet.** At
+  `sf/3.630V/-40C` the extracted leg's job took 807 s against 20 s for the
+  same corner and leg in the control, and the schematic leg's 366 s against
+  18 s (the other corners are under "Wall time" below). One unit per job was
+  the right shape.
 
 Seven units cannot say how the grid behaves, and one tighter setting does
 not establish numerical convergence.
@@ -63,7 +66,7 @@ not establish numerical convergence.
 | [`grid-3p630/`](grid-3p630/), [`grid-3p300/`](grid-3p300/) | per leg: the request and the testbench klt generated (`<side>-request.json`, `<side>-dut-testbench.spice`) and the leg's shard map (`<side>.batch-shards.json`) |
 | [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole: checks the inputs, the reports and the pre-flight as [`compare_reltol.py`](comparison/compare_reltol.py) does, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
 | [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the first attempt's harness for the whole grid, unchanged. It has not been run: the three rails have no `klt pex` report. `--selftest` passes; `--exercise-on-control` shows the derive path runs |
-| [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt that ended on its own with its result, and `submit-error-*.json`, the first refusal of each request in full and the `sf/3.630V/-40C` request's last; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute from 02:53 to 04:40 UTC; [`admission-ledger.tsv`](fleet/admission-ledger.tsv), the ledger at 04:40 UTC; the submit, chain, stop and collect scripts as run, and the two that build the table and place the collected legs |
+| [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt that ended on its own with its result, and `submit-error-*.json`, the first refusal of each request in full and the `sf/3.630V/-40C` request's last; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute from 02:53 to 04:40 UTC; [`admission-ledger.tsv`](fleet/admission-ledger.tsv), the ledger at 04:40 UTC; the submit, chain, stop and collect scripts, and the two that build the table and place the collected legs. The submit, chain and collect scripts are as run except that they now take the scratch directory as a parameter; `stop-rail.py` is replaced (see below) |
 
 ## Inputs: one line changed
 
@@ -115,8 +118,8 @@ only 0 type(s) fit the -128 vCPU left (floor 2) (capacity wait budget of
 ```
 
 Across the 12 refusals the provisioner named 32 to 128 vCPU already running
-and 96 to 192 vCPU in flight; 7 of them name 64 vCPU under two durable
-requests of finished jobs, 7 name 1 to 10 other launches with unconfirmed
+and 96 to 192 vCPU in flight; all 12 name 64 vCPU under two durable
+requests of finished jobs, 7 also name 1 to 10 other launches with unconfirmed
 admission holding 32 to 320 vCPU, and the vCPU left for a launch was -288 to
 0, never positive. Each refusal came after 5 or 6 launch attempts across its
 600 s budget. The inventory itself
@@ -146,11 +149,15 @@ and 2.970 V clients were stopped and the 3.630 V rail was left alone. At
 started instead, one client at a time, so that the few admissions the fleet
 would give would fall on the corners that fail under every start tried; the
 rail client was resumed once, from 03:21 to 03:41, and a second one-corner
-client ran from 04:00. Every stop was made between a client's launch
+client ran from 04:00. Each stop was aimed between a client's launch
 attempts, while its shard read `submitted`
-([`fleet/stop-rail.py`](fleet/stop-rail.py) refuses to stop a client inside
-a provisioner invocation), so no shard was left `launching` and every re-run
-resumed its request without a second job for a recorded shard. The five
+(the script used checked the shard map and the process list, then signalled
+the client. That check is not atomic with the signal, so it did not rule out
+cutting a launch that started in between; the archived rail shard maps show no
+shard left `launching`, and one-corner legs keep no shard map to show it.
+[`fleet/stop-rail.py`](fleet/stop-rail.py) as committed is the replacement
+for re-runs: it writes a `STOP` file the runners read between attempts). Every
+re-run resumed its request without a second job for a recorded shard. The five
 attempts without an `exit` line in their timelines (the 3.630 V rail's
 third, fourth and sixth, the 3.300 V and 2.970 V rails' second) were stopped
 this way and are not in [`fleet/submits.tsv`](fleet/submits.tsv), which
@@ -175,10 +182,12 @@ only read the ledger and the inventory (`klt sim --list-jobs`, `s3api
 list-objects-v2`, and `launch` dry runs with no `--apply`); nothing was
 written or released by it. The earlier blockers named in the second
 attempt's record are closed (2AMLogic/2am#10172, 2AMLogic/2am#10101,
-2AMLogic/2am#10289); what refused these launches is 2AMLogic/2am#10251
+2AMLogic/2am#10289). The refusal messages cite 2AMLogic/2am#10251
 (finished jobs' durable requests still counted) and 2AMLogic/2am#10327
-(unconfirmed admissions counted), with 2AMLogic/2am#10334 asking whether
-admission under-uses free vCPU.
+(unconfirmed admissions counted). As of 2026-12-26 05:38 UTC both are closed,
+as is 2AMLogic/2am#10334 (whether admission under-uses free vCPU; closed
+05:23 UTC). No launch was attempted after those closures, so whether the
+fleet now admits this grid is not known.
 
 ## Result: one extracted corner recovers, six schematic releases do not move
 
@@ -249,8 +258,12 @@ classified nothing.
   and `tt/3.300V/-40C` keep it to within 0.11 V.
 - **Wall time follows the corner, not the class.** 41 s at `tt/3.630V/-40C`
   and 1209 s at `tt/3.630V/27C` for the same leg of the same rail, each
-  ending `sustained_release`; the control ran the whole 15-unit schematic
-  leg of that rail in 21 s to 23 s. The transient at `reltol=1e-4` kept a
+  ending `sustained_release`. Against the same corner and leg of the control,
+  whose 3.630 V rail ran one job per unit: schematic `tt/3.630V/-40C` 26 s to
+  41 s, `tt/3.630V/27C` 17 s to 1209 s, `tt/3.630V/125C` 17 s to 649 s,
+  `ss/3.630V/-40C` 18 s to 74 s, `sf/3.630V/-40C` 18 s to 366 s; extracted
+  `sf/3.630V/-40C` 20 s to 807 s. `tt/3.300V/-40C` (742 s) has no per-corner
+  control time: the control ran that leg as one 15-unit job of 23 s. The transient at `reltol=1e-4` kept a
   peak RSS of 3.65 GB at `tt/3.630V/27C`, against 269 MB at `tt/3.630V/-40C`.
 
 ## What this establishes
@@ -293,10 +306,9 @@ classified nothing.
   trajectories leave the ramp on different operating points, is not measured
   here; a record that measures it would compare PTAT over the window, not at
   its end.
-- **When the fleet admits a 90-launch submit again.** The inputs are
-  unchanged and ready; the blockers are 2AMLogic/2am#10251 and
-  2AMLogic/2am#10327, with 2AMLogic/2am#10334 open on whether admission
-  under-uses free vCPU.
+- **Whether the fleet now admits a 90-launch submit.** The inputs are
+  unchanged and ready. 2AMLogic/2am#10251, #10327 and #10334 were all closed
+  as of 2026-12-26 05:38 UTC; no launch has been attempted since.
 
 ## Disclosure
 
@@ -337,8 +349,8 @@ classified nothing.
   Their result is the corner's own; there is no rail leg beside them to
   repeat it, and the `sf/3.630V/-40C` schematic leg is the same unit run
   once (`klt-sim-af3d4dca8ec8`, collected both ways, byte-equal cards).
-- **Job shape is not compared with the control's.** The control ran the
-  2.970 V and 3.300 V rails as one 15-unit job per leg; this run, one unit
+- **Job shape differs from the control's.** The control ran the
+  2.970 V and 3.300 V rails as one 15-unit job per leg (3.630 V one per unit); this run, one unit
   per job throughout. Where a unit runs does not change what it runs.
 - **Nothing here is graded.** A `not_run` leg is not a failing one, and a
   `pass` means the card produced a value; the requests declare no tolerance.
@@ -373,7 +385,7 @@ common=(--deck sky130 --pdk sky130A --pdk-root "$HOME/.ciel"
         --rename-declared-pins --flatten-schematic --format json)
 
 # one unit per job; one client at a time, since a deciding launch counts the others' holds
-for name in ramp-3p630 ramp-3p300 ramp-2p970; do
+for name in ramp-3p630 ramp-3p300 ramp-2p970 ramp-3p630-sfn40c; do
   klt pex layout/temp_por_top/temp_por_top.gds "$record/pextb-grid/request-$name.json" "${common[@]}" \
     --backend batch --max-units-per-job 1 --wait-for-capacity 600 --submit-only \
     -o "$scratch/$name.pex.spice" --outdir "$scratch/$name" --envelope-out "$scratch/$name.submit.json"

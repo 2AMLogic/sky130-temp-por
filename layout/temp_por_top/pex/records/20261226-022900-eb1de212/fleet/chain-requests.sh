@@ -2,7 +2,8 @@
 # Run requests one client at a time: each starts when the previous request's --submit-only has exited 0
 # (its --attach may still be polling, which holds no admission).
 # usage: chain-requests.sh <chain-log> <name> [<name> ...]
-scratch=/tmp/issue-454-reltol-grid-1226
+export SCRATCH="${SCRATCH:-/tmp/issue-454-reltol-grid-1226}"
+scratch="$SCRATCH"
 log="$1"; shift
 prev=""
 for name in "$@"; do
