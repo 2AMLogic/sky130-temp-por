@@ -1,0 +1,83 @@
+{
+  "netlist": "tb-ramp.spice",
+  "backend": "batch",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/combined/sky130.lib.spice"
+  },
+  "corners": {
+    "process": [
+      "ff"
+    ],
+    "supply_v": {
+      "vset": [
+        2.97
+      ]
+    },
+    "temperature_c": [
+      -40
+    ]
+  },
+  "analysis": {
+    "kind": "tran",
+    "args": "1u 0.03 0 1e-05 uic"
+  },
+  "measurements": [
+    {
+      "name": "t_release_v_ih",
+      "spice": ".meas tran t_release_v_ih WHEN v(resetn)=2.376 RISE=1",
+      "unit": "s"
+    },
+    {
+      "name": "vdd_at_release",
+      "spice": ".meas tran vdd_at_release FIND v(vdd) WHEN v(resetn)=2.376 RISE=1",
+      "unit": "V"
+    },
+    {
+      "name": "t_first_fall_v_il",
+      "spice": ".meas tran t_first_fall_v_il WHEN v(resetn)=0.594 FALL=1",
+      "unit": "s",
+      "optional": true
+    },
+    {
+      "name": "t_last_fall_v_il",
+      "spice": ".meas tran t_last_fall_v_il WHEN v(resetn)=0.594 FALL=LAST",
+      "unit": "s",
+      "optional": true
+    },
+    {
+      "name": "t_last_rise_v_ih",
+      "spice": ".meas tran t_last_rise_v_ih WHEN v(resetn)=2.376 RISE=LAST",
+      "unit": "s",
+      "optional": true
+    },
+    {
+      "name": "v_resetn_at_30ms",
+      "spice": ".meas tran v_resetn_at_30ms FIND v(resetn) AT=0.03",
+      "unit": "V",
+      "optional": true
+    },
+    {
+      "name": "v_resetn_max",
+      "spice": ".meas tran v_resetn_max MAX v(resetn) FROM=0.001 TO=0.03",
+      "unit": "V",
+      "optional": true
+    },
+    {
+      "name": "v_ptat_at_30ms",
+      "spice": ".meas tran v_ptat_at_30ms FIND v(ptat) AT=0.03",
+      "unit": "V",
+      "optional": true
+    },
+    {
+      "name": "v_ctat_at_30ms",
+      "spice": ".meas tran v_ctat_at_30ms FIND v(ctat) AT=0.03",
+      "unit": "V",
+      "optional": true
+    }
+  ],
+  "options": {
+    "timeout_s": 3000,
+    "keep_artifacts": true
+  }
+}

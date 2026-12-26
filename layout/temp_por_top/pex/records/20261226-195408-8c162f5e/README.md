@@ -1,0 +1,465 @@
+# `reltol=1e-4` block PEX ramp grid from the discharged-node start, sixth submit window -- issue #454 (2026-12-26)
+
+**The grid did not run whole. Of its 90 units the fleet admitted 8 between
+19:55 and 20:56 UTC, and the three extracted legs among them all release and hold at
+`reltol=1e-4` where the discharged-node control does not release them: two
+`reasserted` corners and one `no_release` corner go to `sustained_release`,
+each with PTAT at 30 ms inside ground and the rail.** This record is the sixth
+attempt to run the three per-rail ramp requests of the discharged-node
+control ([`../20261223-203840-fcec3c14/`](../20261223-203840-fcec3c14/README.md))
+on the batch fleet with `reltol=1e-4` on the testbench's `.options` line and
+nothing else changed. The inputs are the fifth attempt's
+([`../20261226-172738-cd024157/`](../20261226-172738-cd024157/README.md)),
+byte for byte, all seventeen files. The three rails were submitted first, as
+the issue's method says; the fleet admitted two of the 2.970 V rail's
+schematic shards and refused the other two rails, each refusal counting this
+run's own three launches in flight, so the rails were stopped and the
+one-corner requests for the corners whose control class on the extracted leg
+is not `sustained_release` were submitted instead. Three of the thirteen ran
+whole, both legs: `tt/3.630V/-40C`, `tt/3.630V/125C` and `sf/3.630V/27C`.
+**Every other extracted leg, 42 of 45, has no fleet result at this tolerance,
+and the four always-failing corners did not run in this window, so the fourth
+window's reading of them stands.** Roadmap item 7 stays `unmet`; the manifest
+and the signoff report are not changed.
+
+What the units show, all from the discharged-node start:
+
+- **The fleet ran the tighter testbench.** The committed testbench is the
+  control's with `reltol=1e-4` appended to its `.options` line
+  (`sha256:c0dc93f0...`), and each leg's `netlist_sha256` is the sha256 of
+  the testbench klt generated for it, which is that file with only the DUT
+  include rewritten. Each worker reports the digests of the deck and DUT it
+  staged (`runner_netlist_closure`): on every measured leg they are the
+  committed testbench with its include renamed to the staged DUT, and the
+  committed flattened schematic DUT or the committed extraction. The copied
+  pre-flight shows ngspice-47 reading `reltol = 0.0001` off the same deck on
+  both legs.
+- **Three extracted corners that fail under `uic` release and hold at
+  `reltol=1e-4`.** `tt/3.630V/-40C` and `tt/3.630V/125C`, `reasserted` in the
+  control, and `sf/3.630V/27C`, `no_release` in the control, are each
+  `sustained_release`: RESETn rises once and is not taken back to 30 ms, and
+  ends at 3.18 V to 3.32 V on a 3.63 V rail where the control ends it at
+  -2.0 mV, +1.5 mV and -0.8 mV. PTAT at 30 ms moves from ground (+24 mV,
+  +1.1 mV, -0.5 mV) to +1.22 V, +2.02 V and +1.13 V. All three are on the
+  3.630 V rail, as are the two recoveries of the third and fourth windows.
+- **At `tt/3.630V/125C` the release itself moves.** The control releases at
+  14.1123 ms and takes RESETn back 4 us later; at `reltol=1e-4` RESETn
+  releases at 3.09617 ms and holds, 3.6 % after the schematic leg's 2.98775
+  ms, with no V_IL fall at all. At `tt/3.630V/-40C` the release stays where
+  the control's first crossing is (3.10167 ms against 3.10463 ms, -0.095 %)
+  and the falls that ran to 19.79 ms in the control stop after one, 70 ns
+  before the release; the classifier counts that leg `sustained_release`
+  because no fall follows its last rise, and the row is in the table below.
+- **On the schematic leg nothing moves but PTAT and CTAT.** All five
+  schematic units are `sustained_release` under both tolerances; the release
+  time moves by -0.16 % to -0.34 % at the two 2.970 V `tt` corners and by
+  +0.002 % to +0.30 % at the three 3.630 V corners, and RESETn's end value is
+  the control's to every digit at all five. PTAT at 30 ms reads 13 uV, 37 uV
+  and 14 uV at three corners and 2.10 V and 2.02 V below ground at two;
+  CTAT moves by 0.25 V to 0.45 V.
+- **All five schematic units are fleet repeats of earlier windows' units,
+  across a change of worker.** `tt/2.970V/-40C`, `tt/2.970V/27C` and
+  `sf/3.630V/27C` reproduce the fifth window's units and `tt/3.630V/-40C` and
+  `tt/3.630V/125C` the third window's: release, RESETn, PTAT and CTAT agree
+  to every digit. The earlier units ran on `m6i.4xlarge` (Xeon 8375C) and
+  these on `c7i.4xlarge` (Xeon 8488C), so at these five corners the values at
+  this tolerance do not depend on the worker CPU. `tt/3.630V/-40C` has now
+  run three times, in the first, third and this window, and read the same
+  every time. With the earlier windows,
+  19 distinct units of the grid have a fleet result at this tolerance: 12
+  schematic corners and 7 extracted legs.
+- **Wall time.** A schematic unit took 43 s to 1058 s and an extracted unit
+  634 s to 842 s; none reached the 3000 s unit timeout. The control's
+  `tt/3.630V/125C` extracted unit took 862 s at the default tolerance.
+
+Eight units cannot say how the grid behaves, and one tighter setting does
+not establish numerical convergence.
+
+| file | what |
+|---|---|
+| [`pextb-grid/`](pextb-grid/) | the inputs, the fifth window's byte for byte: [`tb-ramp.spice`](pextb-grid/tb-ramp.spice) is the control's testbench with `reltol=1e-4` appended to its `.options` line (`sha256:c0dc93f0...`); the three `request-ramp-<rail>.json` are the control's; the thirteen `request-ramp-<rail>-<corner>.json` are the fifth window's one-corner requests, each its rail's request narrowed in `process` and `temperature_c` alone |
+| [`preflight/`](preflight/) | the first attempt's one-corner local pre-flight at `tt/3.300V/27C`, **copied, not re-run**: same pinned build, same inputs, same corner, so the same deck |
+| [`grid-2p970/`](grid-2p970/), [`grid-2p970-schematic.klt-sim.report.json`](grid-2p970-schematic.klt-sim.report.json) | the 2.970 V rail's schematic leg as `klt sim --attach <shard map> --collect-partial` read it (2 unit read, the other 13 `lost_shard`), with the leg's request, generated testbench and shard map. The rail has no `klt pex` report: its submit did not finish, so no manifest was written. The 3.300 V and 3.630 V rails launched no unit and have no report |
+| [`grid-3p630-ttn40c/`](grid-3p630-ttn40c/), [`grid-3p630-tt125c/`](grid-3p630-tt125c/), [`grid-3p630-sf27c/`](grid-3p630-sf27c/) | the three one-corner requests that ran whole, each with its `klt-pex.report.json` (both legs), its complete submit manifest, and the generated requests and testbenches of both legs. The other ten one-corner requests launched no unit and have no report |
+| [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole, the fifth window's, changed in its input-origin record alone: a report's `request.path` may name this record's `pextb-grid/` or the fifth window's, the record the inputs were copied from (the request's content is still checked against this record's committed file by sha256). Checks the inputs, the reports and the launch evidence, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
+| [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the whole-grid harness, changed from the fifth window's in its `INPUT_ORIGIN_RECORD` alone. It has not been run on a whole grid: no rail has a `klt pex` report. `--selftest` and `--exercise-on-control` pass |
+| [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt with its result; `submit-error-*.json`, the first refusal of each refused request in full; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute; and the submit, stop, collect, place and index scripts |
+
+## Inputs: the fifth window's, unchanged
+
+`diff` of the testbench against the control's is one line:
+
+```
+< .options method=gear trtol=50
+> .options method=gear trtol=50 reltol=1e-4
+```
+
+`diff -qr` of this record's `pextb-grid/` against the fifth window's is empty,
+so `uic`, the stimulus, the thresholds, the 30 ms window, the nine
+measurement cards, the 3000 s unit timeout and `keep_artifacts` are the
+control's, and each of the thirteen one-corner requests is its rail's narrowed
+in `process` and `temperature_c` alone. The harness checks every one of the
+thirteen against its rail, whether or not it ran. The thirteen corners, by
+rail, with their control class on the extracted leg:
+
+| Rail | Corners | Control class on the extracted leg |
+|---|---|---|
+| 2.970 V | `ff/-40C`, `ff/27C`, `ss/-40C`, `tt/125C` | `no_release` x3, `reasserted` (`tt/125C`) |
+| 3.300 V | `ff/-40C`, `ff/27C`, `sf/-40C`, `ss/125C` | `no_release` x2, `reasserted` x2 |
+| 3.630 V | `ff/-40C`, `ss/-40C`, `sf/27C`, `tt/-40C`, `tt/125C` | `no_release` x3, `reasserted` x2 |
+
+Every extraction of this run (the three rails' submits and the one-corner
+submits that reached it) produced the control's committed netlist
+(`sha256:bd495bf5...`,
+[`../20261223-132003-c70cdfd1/grid/temp_por_top.pex.spice`](../20261223-132003-c70cdfd1/grid/temp_por_top.pex.spice)),
+and each one-corner report's own `extraction.netlist_sha256` and
+`provenance.input.content_hash` (`sha256:ca234a2c...`, the committed stream)
+are the control's.
+
+## The fleet: 8 of 90 units admitted between 19:55 and 20:56 UTC
+
+Client klt `0.10.1.dev489+gae519b7923a1` (`ae519b7923a1`, the
+`layout/pdk.json` pin, via `uvx --from "git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7"`),
+KLayout 0.30.14, `--pdk-root ~/.ciel` (open_pdks `f6eeac7dad08...`), `--deck
+sky130 --pdk sky130A --top temp_por_top --pins VDD,VSS,PTAT,CTAT,RESETn
+--rename-declared-pins --flatten-schematic`,
+`--backend batch --max-units-per-job 1 --wait-for-capacity 600 --submit-only`,
+one unit per job. On the fleet: runner klt `0.10.0`
+(`runner_compatibility: match` on every job), ngspice 47, PDK stamp
+`open_pdks f6eeac7...`, AMI `ami-001472b34c8e75632`.
+
+The fleet's inventory stood at 176 vCPU of headroom when this window opened
+(19:52 UTC), the first window to open with any, and admitted the 2.970 V
+rail's first shard 63 s after its submit. It did not hold: the headroom was
+positive in 17 of the inventory's 72 reads and negative in 37, the provisioner counted 4 to 14
+reservations at a time, and the oldest reservation it saw dates from
+2026-12-25 02:06 UTC. Every one of the nine refusals has the shape the
+earlier windows recorded. The `ramp-3p300` rail's, at 20:05:07 UTC
+([`fleet/submit-error-3p300-attempt1.json`](fleet/submit-error-3p300-attempt1.json)):
+
+```
+80 vCPU already running + 160 vCPU in flight (launches admitted but not yet
+in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of
+finished job(s) — diagnostic only, still counted (2am#10251) + 1 instance(s)
+of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16
+vCPU left (floor 2) — the spot quota is shared with ci-spot (batch-fleet.md
+§vCPU budget) (capacity wait budget of 600s exhausted after 6 launch
+attempt(s))
+```
+
+Across the nine refusals the provisioner named 80 to 96 vCPU already running
+and 128 to 160 vCPU in flight; all nine name the 64 vCPU under two durable
+requests of finished jobs, which 2AMLogic/2am#10251 describes and which has
+been closed since 2026-12-26 05:38 UTC; seven name no other launch, one 32
+vCPU under one other launch and one 256 vCPU under eight. The vCPU left for a
+launch was -256 to 0, never positive, and each refusal came after six launch
+attempts across its 600 s budget. **Most of the in-flight vCPU was this run's
+own**: with three rails waiting at once, 96 of the 160 vCPU in flight were
+their three launches, each holding 32 vCPU against the others. The 2.970 V
+rail's second shard was admitted at 20:04:13 while the two rails beside it
+were still waiting; they were refused a minute later and exited. The
+one-corner chains were admitted at 20:15:29,
+20:20:28, 20:34:32, 20:45:51, 20:50:26 and 20:55:56, the last four after the
+chains had been cut from three to two.
+
+| Request | Attempts (UTC) | Result |
+|---|---|---|
+| `ramp-2p970` | 1: 19:54:37 | 2 units launched (`tt/2.970V/-40C`, schematic, 19:55:40; `tt/2.970V/27C`, schematic, 20:04:13); `batch_no_capacity` at 20:14:37 |
+| `ramp-3p300` | 1: 19:54:40 | `batch_no_capacity` at 20:05:07; no unit launched |
+| `ramp-3p630` | 1: 19:54:43 | `batch_no_capacity` at 20:05:10; no unit launched |
+| `ramp-3p630-ttn40c` | 1: 20:06:44 | 2 units launched (schematic 20:15:29, extracted 20:20:28); submit complete at 20:20:28 |
+| `ramp-3p630-sf27c` | 3: 20:06:40, 20:17:26, 20:29:30 | `batch_no_capacity` at the first two; the third launched 2 units (schematic 20:34:32, extracted 20:45:51) and completed at 20:45:51 |
+| `ramp-3p630-tt125c` | 4: 20:06:48, 20:17:35, 20:29:34, 20:40:16 | `batch_no_capacity` at the first three; the fourth launched 2 units (schematic 20:50:26, extracted 20:55:56) and completed at 20:55:56 |
+| `ramp-2p970-ffn40c` | 1: 20:45:55 | `batch_no_capacity` at 20:56:28; no unit launched |
+| the other nine one-corner requests | none | not reached: each chain starts its next request only when the previous one's submit has exited 0, and the chains stopped starting attempts at their 20:55 deadline |
+
+**How the window was run.** The three rails were submitted alone, one client
+each, at 19:54:37 to 19:54:43 UTC. After ten minutes the fleet had admitted
+one of their units and refused two rails, and the 2.970 V rail's next shards
+were the `tt` schematic corners the fifth window had already measured; so a
+`STOP` file was written at 20:01 and each rail ended at its next refusal
+(20:05:21, 20:05:26 and, after a second admission at 20:04:13, 20:14:47).
+Three chains of one-corner requests started at 20:06:40 to 20:06:48, ordered
+so that the corners the fifth window reached for came first. `klt pex`
+submits a request's schematic leg before its extracted leg, so every
+extracted unit waited for a schematic unit to be admitted first; at 20:17 two
+of the three chains had been refused with the third's 160 vCPU in flight
+counting all three, and the chains were stopped and restarted as two at
+20:29:30 with the twelve remaining requests, the two refused ones resuming
+first. No new attempt was started after 20:55, the last in-flight attempt
+ended at 20:56:28, and the two runners whose submits had completed collected
+their requests with `--attach`. Every re-run resumed its request without a
+second job for a recorded leg. Nothing ran locally in place of the fleet, and
+no tolerance, window or request was changed to finish anything. Nothing was
+written or released on the fleet by this run.
+
+## Result: three extracted legs recover, five schematic legs unchanged
+
+`uic` start, `reltol=1e-4` beside the control's default. Release is
+`t_release_v_ih`; PTAT and CTAT are at 30 ms; the control row is the same
+corner's leg in the `uic` grid at the default tolerance.
+
+**The extracted leg.** Three units ran, all one-corner legs, all on the
+3.630 V rail; the other 42 are `not_run`.
+
+| Corner | Fleet job | Job wall, s | `uic` class | `reltol=1e-4` class | `uic` release, ms | `reltol=1e-4` release, ms | `uic` RESETn at 30 ms | `reltol=1e-4` RESETn at 30 ms | `uic` PTAT, V | `reltol=1e-4` PTAT, V | `uic` CTAT, V | `reltol=1e-4` CTAT, V |
+|---|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `tt/3.630V/-40C` | `klt-sim-e1b0b395be48` | 634 | `reasserted` | `sustained_release` | 3.10463 | 3.10167 | -0.00204 | 3.17588 | +0.0242 | +1.22328 | +0.0208 | +0.792486 |
+| `tt/3.630V/125C` | `klt-sim-0f860645dc89` | 647 | `reasserted` | `sustained_release` | 14.1123 | 3.09617 | +0.00150 | 3.32494 | +0.0011 | +2.0167 | +0.0028 | +0.410791 |
+| `sf/3.630V/27C` | `klt-sim-74e1bf51c1bc` | 842 | `no_release` | `sustained_release` | none | 2.3232 | -0.00083 | 3.22609 | -0.00046 | +1.13493 | -0.0012 | +0.566922 |
+
+**The schematic leg.** Five units ran: two rail shards and three one-corner
+legs.
+
+| Corner | Fleet job | Job wall, s | `uic` class | `reltol=1e-4` class | `uic` release, ms | `reltol=1e-4` release, ms | Change | `uic` RESETn at 30 ms | `reltol=1e-4` RESETn at 30 ms | `uic` PTAT, V | `reltol=1e-4` PTAT, V | `uic` CTAT, V | `reltol=1e-4` CTAT, V |
+|---|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `tt/2.970V/-40C` | `klt-sim-0659cf2ce963` | 211 | `sustained_release` | `sustained_release` | 2.48917 | 2.48522 | -0.159 % | 2.67169 | 2.67169 | +1.09931 | +0.000013 | +0.782468 | +0.521705 |
+| `tt/2.970V/27C` | `klt-sim-f26082a99f57` | 471 | `sustained_release` | `sustained_release` | 2.46228 | 2.45394 | -0.339 % | 2.71005 | 2.71005 | +1.41393 | +0.000014 | +0.658260 | +0.331990 |
+| `tt/3.630V/-40C` | `klt-sim-34cd5ae78010` | 43 | `sustained_release` | `sustained_release` | 3.00501 | 3.00508 | +0.002 % | 3.26389 | 3.26389 | +1.09943 | -2.09758 | +0.782470 | +0.529283 |
+| `tt/3.630V/125C` | `klt-sim-22c9e909c042` | 536 | `sustained_release` | `sustained_release` | 2.97905 | 2.98775 | +0.292 % | 3.36603 | 3.36603 | +1.87649 | +0.000037 | +0.466130 | +0.0133405 |
+| `sf/3.630V/27C` | `klt-sim-00173421e8c7` | 1058 | `sustained_release` | `sustained_release` | 2.24875 | 2.25547 | +0.299 % | 3.28996 | 3.28996 | +1.41308 | -2.02422 | +0.656317 | +0.331192 |
+
+No leg carries a V_IL fall after its release. The `tt/3.630V/-40C` extracted
+leg's two optional fall rows each read 3.1016 ms, 70 ns before its 3.10167 ms
+release: RESETn crossed V_IL downward once at the release edge and V_IH
+upward 70 ns later, and the control's row, which falls from 3.10467 ms to
+19.7858 ms, is above. The other seven legs have no fall, and their only
+diagnostics are the optional rows' `measurement_absent`.
+
+| Class (`release_stability.py`) | Extracted, legs that ran | Schematic, legs that ran | Control `uic`, all 45 |
+|---|---:|---:|---:|
+| `sustained_release` | **3** | **5** | 28 extracted, 45 schematic |
+| `not_run` | 42 | 40 | |
+
+**Legs that did not complete: none of the eight.** Every unit ended with the
+transient run to 30 ms, `engine_killed_by_signal` null, inside the 3000 s unit
+timeout, and carries no `timestep_too_small`, `singular_matrix`,
+`nonconvergence` or `analysis_aborted` code. The other 82 legs of the grid
+are `not_run`: 42 extracted and 40 schematic. They are listed in
+[`comparison/summary.json`](comparison/summary.json) under `not_run_by_leg`.
+A `not_run` leg is not a result and is classified nothing.
+
+- **On the extracted leg the three classes that ran all change, and all to
+  `sustained_release`.** `change_counts.extracted` is `recovered: 3`. The
+  control's PTAT and CTAT at 30 ms at these three corners are within 24 mV of
+  ground and its RESETn within 2.1 mV: the block sits at ground. At
+  `reltol=1e-4` each ends with RESETn high and PTAT at +1.13 V to +2.02 V,
+  inside ground and the 3.63 V rail.
+- **On the schematic leg no class changes**, at 5 of 5 here and at every
+  schematic unit of the six windows: 20 units at 12 corners, all
+  `sustained_release` under both tolerances, within 0.34 %.
+- **The schematic leg's PTAT at 30 ms is reproducible and far from the
+  control's.** Each of the five units reads the value an earlier window's
+  unit of the same corner read, to every digit, on a different worker CPU;
+  the control reads 1.10 V to 1.88 V at the same corners.
+- **Wall time is far above the control's.** 43 s to 1058 s for a schematic
+  unit, where the control's one-unit-per-job 3.630 V rail took 15 s to 39 s
+  per schematic unit; 634 s to 842 s for an extracted unit.
+
+## What this establishes
+
+1. **Three more extracted corners that fail from the discharged start depend
+   on the solver's accuracy.** `tt/3.630V/-40C`, `tt/3.630V/125C` and
+   `sf/3.630V/27C` do not release and hold at the default tolerance and do at
+   `reltol=1e-4`, with PTAT at 30 ms inside ground and the rail. With the
+   third and fourth windows, **7 of the 45 extracted corners have a fleet
+   result at this tolerance: 5 release and hold and 2 do not release**, and
+   all five recoveries are on the 3.630 V rail.
+2. **The four always-failing corners are as the fourth window left them.**
+   None ran here: `sf/3.630V/-40C` and `sf/3.630V/125C` release and hold at
+   `reltol=1e-4`, `sf/2.970V/-40C` and `fs/3.300V/-40C` do not.
+3. **On the schematic leg the release class and time do not depend on
+   `reltol`**, here at 5 of 5 within 0.34 %, and the PTAT and CTAT end values
+   do not depend on the worker CPU at these five corners.
+4. **Whether extracted PTAT at 30 ms stays inside ground and the rail is
+   answered only where the leg recovers.** At the 5 recovered extracted
+   corners it does; at the 2 that do not release the fourth window read it
+   below ground at one; at the other 38 it is not measured.
+5. **The fleet admits this grid one unit at a time, and less when this run's
+   own launches wait side by side.** 8 of 90 units between 19:55 and 20:56 UTC, with 176
+   vCPU of headroom at the open and every refusal counting the same durable
+   holds as the five windows before it.
+
+## What stays open
+
+- **The other 38 `uic`-failing or unreached extracted legs**, which is to say
+  42 of 45: the ten one-corner requests that never launched (`ff/-40C`,
+  `ff/27C`, `ss/-40C` and `tt/125C` at 2.970 V; `ff/-40C`, `ff/27C`,
+  `sf/-40C` and `ss/125C` at 3.300 V; `ff/-40C` and `ss/-40C` at 3.630 V) and
+  the 28 extracted corners whose control class is `sustained_release`, whose
+  only inputs are the rails. The inputs are unchanged and ready.
+- **Whether the five recoveries are convergence.** One tighter setting is one
+  point; whether the five stay released at `reltol=1e-5`, or whether the
+  default tolerance's failure is the artifact, is not measured. The issue
+  rules further tolerance steps out of this increment.
+- **Why `sf/2.970V/-40C` and `fs/3.300V/-40C` do not release**, as in the
+  fourth window: both fail at the default tolerance and at `reltol=1e-4`,
+  from the discharged start, and both failed under the default start and the
+  fixed seed as well.
+- **Why every recovery is on the 3.630 V rail.** Five of five recovered
+  extracted corners are at 3.630 V and the two that do not recover are at
+  2.970 V and 3.300 V; with one 2.970 V and two 3.300 V extracted legs
+  measured, that is a pattern the grid has not yet been asked about.
+- **Whether the schematic leg is unchanged at 45 of 45.** Twenty units at
+  12 corners say its class is; they cannot say the grid's is.
+- **What the 30 ms PTAT value means**: it moves by volts on the same netlist,
+  bench and start between the two tolerances, reproducibly, and a record
+  that measures it would compare PTAT over the window.
+- **Whether the fleet admits a 90-launch submit.** No. Every refusal of this
+  window counts two durable holds of finished jobs (2AMLogic/2am#10251, closed
+  since 05:38 UTC) and the launches in flight (2AMLogic/2am#9936).
+
+## Disclosure
+
+- **`body_bias.status`: `biased`** on all three `klt pex` reports of this
+  record: 0 unbiased devices, nets, PMOS body nets. The 2.970 V rail's
+  schematic leg is a `klt sim` report of a testbench whose DUT is the
+  committed flattened schematic (`runner_netlist_closure`), and its submit's
+  extraction produced the control's netlist.
+- **`extraction.model`**, on all three reports the lumped-RC text: net-to-ground
+  capacitance from each net's own area and perimeter plus net-to-net
+  capacitance for vertical-overlap coupling; lateral coupling only for a pair
+  naming a declared `--critical-net` (none declared), and no fringe
+  shielding; one lumped series resistance per net as a star over its terminals
+  unless `--distributed-rc` names the net (none declared); quasi-static.
+  `extraction.parasitic_integrity`: 0 open nets, 0 island components, 0
+  orphan nodes, 0 suspicious resistors, 0 short candidates, 0 capacitance
+  mismatches over 71 nets; 154 devices.
+- **`model_mismatch`**, `count_only` on all three reports: both legs
+  instantiate `sky130_fd_pr__nfet_g5v0d10v5` x61, `..._pfet_g5v0d10v5` x53,
+  `..._nfet_05v0_nvt` x1, `..._pnp_05v5_W3p40L3p40` x19 and
+  `..._res_xhigh_po` x12; no `01v8` model on either side. The MIM capacitor
+  count is 5 on the schematic leg and 8 on the extracted, the timer
+  capacitor's card count, as in the control's reports.
+- **Report status.** `sf/3.630V/27C` and `tt/3.630V/125C` read
+  `status: pass`, 9 of 9 delta rows; `tt/3.630V/-40C` reads `status: error`,
+  7 of 9, its two `error` rows the optional fall cards the extracted leg
+  produced and the schematic leg did not (`measurement_absent` on the
+  schematic side). A `pass` means the card produced a value; the requests
+  declare no tolerance, and nothing here is graded.
+- **Client against pin.** Every submit and every collection used the pinned
+  build: each report's `provenance.klt_git_commit` is `ae519b7923a1`, and the
+  harness refuses a report whose collector is anything else. The shell
+  function that wraps `uvx --from ... klt` was used for every call; the host's
+  `klt` was not.
+- **Fleet against client.** Every job ran runner klt `0.10.0`
+  (`runner_compatibility: match`), ngspice 47, PDK stamp `open_pdks
+  f6eeac7...`, AMI `ami-001472b34c8e75632`: the image the control ran on.
+  Each worker reports `engine_build_comparison: mismatch` (its ngspice banner
+  differs from the client's local binary), as the control's workers did.
+- **The runs differ from the control in worker and job shape.** The control
+  ran the 2.970 V and 3.300 V rails as one 15-unit job per leg on
+  `c7i.4xlarge` (Xeon 8488C) with `threads_per_worker: 1`; this run, one unit
+  per job, seven units on `c7i.4xlarge` (Xeon 8488C) and the `sf/3.630V/27C`
+  extracted unit on `c6i.4xlarge` (Xeon 8375C), none with a thread pin. The
+  five schematic repeats match earlier windows' `m6i.4xlarge` (Xeon 8375C)
+  units to every digit, so the values do not depend on the worker at those
+  corners; these runs still do not isolate the tolerance as the cause of the
+  wall time.
+- **The pre-flight is a copy.** The 12 files under `preflight/` are the first
+  attempt's, byte for byte. They were not produced by this run.
+- **Nothing here is graded.** A `not_run` leg is not a failing one.
+
+## Not committed
+
+The per-corner decks and `ngspice.log` files (`options.keep_artifacts`
+collected them into the scratch directory), the run directories of the
+submits (the flattened schematic DUT and extracted copies each produced, all
+byte-identical to the committed ones), the stdout and stderr of every attempt,
+and the capacity refusals after the first of each request (they differ from
+the first in their figures only; every attempt's full message is in
+[`fleet/submits.tsv`](fleet/submits.tsv)) stayed in the run's scratch
+directory. The 3.300 V and 3.630 V rails' leg reports, each 15 `lost_shard`,
+and the `ramp-2p970-ffn40c` request's empty manifest are not placed: a leg
+that launched no unit has no result to hold. The fleet job ids of this record
+are in [`comparison/summary.json`](comparison/summary.json) under `fleet` and
+`fleet_sim` and in the tables above.
+
+Fleet jobs of this record that were uploaded and never launched: the 2.970 V
+rail's third schematic shard (`klt-sim-9562af8ec1a6`), the 3.300 V rail's
+first (`klt-sim-e26d2c6c12f4`), the 3.630 V rail's first
+(`klt-sim-3900c2cba0a4`) and the `ff/2.970V/-40C` request's schematic leg,
+each refused at every launch. The other 78 unrun units were never uploaded.
+
+## Reproduce
+
+From the repository root, with the pinned build and `~/.ciel`. The inputs
+are this record's; a re-run submits into a fresh `--outdir`, as the `mktemp -d`
+does:
+
+```bash
+export OMP_THREAD_LIMIT=1 OMP_NUM_THREADS=1
+klt() { uvx --from "git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7" klt "$@"; }
+record=layout/temp_por_top/pex/records/20261226-195408-8c162f5e
+scratch=$(mktemp -d)
+common=(--deck sky130 --pdk sky130A --pdk-root "$HOME/.ciel"
+        --top temp_por_top --pins VDD,VSS,PTAT,CTAT,RESETn
+        --rename-declared-pins --flatten-schematic --format json)
+
+# the rails, one client each; a chain of one-corner requests, one client per chain
+for rail in 2p970 3p300 3p630; do
+  klt pex layout/temp_por_top/temp_por_top.gds "$record/pextb-grid/request-ramp-$rail.json" "${common[@]}" \
+    --backend batch --max-units-per-job 1 --wait-for-capacity 600 --submit-only \
+    -o "$scratch/ramp-$rail.pex.spice" --outdir "$scratch/ramp-$rail" --envelope-out "$scratch/ramp-$rail.submit.json" &
+done
+wait
+# a request whose submit finished is collected whole
+klt pex --attach "$scratch/ramp-<name>/pex-submit.json" --format json
+```
+
+`fleet/submit-request.sh` is the loop around one submit (retry a refused
+request, then `--attach`), `fleet/chain-requests.sh` runs requests one client
+at a time per chain, and `fleet/fleet-condition.sh` reads the inventory about
+once a minute. The input checks, which `compare_partial.py` also enforces:
+
+```bash
+control=layout/temp_por_top/pex/records/20261223-203840-fcec3c14
+fifth=layout/temp_por_top/pex/records/20261226-172738-cd024157
+diff "$control/pextb-grid/tb-ramp.spice" "$record/pextb-grid/tb-ramp.spice"   # one line: reltol=1e-4
+for rail in 2p970 3p300 3p630; do cmp "$control/pextb-grid/request-ramp-$rail.json" "$record/pextb-grid/request-ramp-$rail.json"; done   # identical
+diff -qr "$fifth/pextb-grid" "$record/pextb-grid"   # empty: all seventeen files identical
+sha256sum layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/grid/temp_por_top.pex.spice   # bd495bf5...
+```
+
+A rail whose submit does not finish has no `klt pex` report; its legs are
+collected one by one with `klt sim --attach <shard map> --collect-partial`,
+and what did not run reads `lost_shard`
+([`fleet/collect-legs.sh`](fleet/collect-legs.sh) does this, then
+[`fleet/install-collected.py`](fleet/install-collected.py) places the files
+as the harness reads them. Nothing is placed until the collection has been
+validated on a copy of the record by the harness, every job the record or the
+collection knows of must have a report answering for it afterwards, and a
+retry may restore a missing report only of the same job.
+
+```bash
+klt sim "$scratch/ramp-2p970/00-request-ramp-2p970.schematic-request.json" --backend batch \
+  --hosts 15 --max-units-per-job 1 \
+  --attach "$scratch/ramp-2p970/00-request-ramp-2p970/schematic/batch-shards.json" --collect-partial --format json
+```
+
+The harness needs no fleet access and no SPICE:
+
+```bash
+cd layout/temp_por_top/pex/records/20261226-195408-8c162f5e
+python3 -I comparison/compare_partial.py --check              # re-derive and byte-compare
+python3 -I comparison/compare_partial.py --selftest
+python3 -I fleet/install-collected.py --selftest              # retry and job accounting
+python3 -I ../../release_stability.py --check comparison/release-stability.tsv \
+  grid-3p630-sf27c/klt-pex.report.json grid-3p630-ttn40c/klt-pex.report.json \
+  grid-3p630-tt125c/klt-pex.report.json schematic=grid-2p970-schematic.klt-sim.report.json
+python3 -I comparison/compare_reltol.py --selftest             # the whole-grid harness, for the re-run
+python3 -I fleet/build_submits.py <scratch> .                 # fleet/submits.tsv
+```
+
+`compare_reltol.py` derives the whole grid's three files once the three
+rails' `klt pex` reports are collected into `grid-<rail>/klt-pex.report.json`
+and each rail's `fleet-jobs.json` is written with `fleet/fleet_jobs_index.py`.
+
+## Scope
+
+Nothing in the circuit, testbench, requests, tolerance, window or manifest
+was changed from the earlier attempts, `release_stability.py` was used
+unchanged, and no SPICE ran on this host in this record. The adds are the
+collected reports, the two harness changes named above and the fleet
+evidence. No grid was run locally, none was adopted as the harness of record,
+and nothing is graded: roadmap item 7 stays `unmet`.
