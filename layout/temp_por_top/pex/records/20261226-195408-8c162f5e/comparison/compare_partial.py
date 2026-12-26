@@ -529,14 +529,9 @@ def launched_legs(grid: Path) -> dict[str, list[str]]:
     return {side: sorted(jobs) for side, jobs in launched.items()}
 
 
-def present_requests() -> list[str]:
-    """The one-corner requests this record commits."""
-    return [n for n in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{n}.json").exists()]
-
-
 def report_keys(reports: Path) -> tuple[list[str], list[str], list[tuple[str, str]]]:
     """(grid names, one-corner requests with a ``klt pex`` report, rail or one-corner legs with a ``klt sim`` report)."""
-    present = present_requests()
+    present = cr.planned_requests(RECORD)
     names = [*RAILS, *(grid_name(n) for n in present)]
     supp = [n for n in present if (reports / supp_report_name(n)).exists()]
     sim = [(name, side) for name in names for side in SIDES if (reports / sim_report_name(name, side)).exists()]
@@ -613,7 +608,7 @@ def default_paths(reports: Path = RECORD, require_complete: bool = True) -> dict
     before it places a retry."""
     control = PEX / "records" / CONTROL_RECORD
     rel = RECORD.relative_to(REPO)
-    present = present_requests()
+    present = cr.planned_requests(RECORD)
     _, supp, sim = report_keys(reports)
     if require_complete:
         check_launches_reported(reports)
@@ -741,6 +736,14 @@ def selftest() -> int:
     failures += 0 if pex_statuses(delta, "c", "schematic") == ["pass", "error"] else 1
     errored = {"measurements": [{"name": REQUIRED[0], "status": "pass"}, {"name": REQUIRED[1], "status": "error", "value": None}]}
     failures += 0 if required_statuses(errored)[:2] == ["pass", "error"] else 1
+    # A declared request that is missing is refused by name, whether or not its corner ran.
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "pextb-grid").mkdir()
+        for n in SUPPLEMENTARY:
+            (Path(tmp) / "pextb-grid" / f"request-{n}.json").write_text("{}")
+        cr.planned_requests(Path(tmp))
+        (Path(tmp) / "pextb-grid" / "request-ramp-3p300-ff27c.json").unlink()
+        failures += expect_error(lambda: cr.planned_requests(Path(tmp)), "request-ramp-3p300-ff27c.json is missing")
     # A request with no report yet is still checked: a shortened transient on an outstanding corner is refused.
     base = {"analysis": {"kind": "tran", "args": cr.ANALYSIS_ARGS}, "measurements": [{"name": m} for m in MEASUREMENTS], "corners": {"process": ["tt", "sf"], "temperature_c": [-40, 27]}}
     name = "ramp-3p630-sf27c"

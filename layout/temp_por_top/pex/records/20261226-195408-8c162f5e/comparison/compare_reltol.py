@@ -77,6 +77,7 @@ import io
 import json
 import re
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -861,11 +862,18 @@ def collected_supp(record: Path, planned: list[str]) -> dict[str, Path]:
     return {name: record / supp_report_name(name) for name in planned if (record / supp_report_name(name)).exists()}
 
 
+def planned_requests(record: Path) -> list[str]:
+    """Every declared one-corner request, run or not: each is a committed input, so a missing file is an error."""
+    for name in SUPPLEMENTARY:
+        check((record / "pextb-grid" / f"request-{name}.json").is_file(), f"pextb-grid/request-{name}.json is missing")
+    return list(SUPPLEMENTARY)
+
+
 def default_paths(reports: Path = RECORD) -> dict:
     """``reports`` holds the collected grid reports; the committed inputs are always this record's."""
     control = PEX / "records" / CONTROL_RECORD
     rel = RECORD.relative_to(REPO)
-    present = [name for name in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{name}.json").exists()]
+    present = planned_requests(RECORD)
     return {
         "tb": RECORD / "pextb-grid" / "tb-ramp.spice",
         "tb_control": control / "pextb-grid" / "tb-ramp.spice",
@@ -1011,6 +1019,14 @@ def selftest() -> int:
     bad["corners"]["temperature_c"] = sorted({-40, 27, 125})
     failures += _expect_error("one-corner request over three temperatures", lambda: check_inputs(tb, tb_control, requests, control, {name: bad}), "narrowed to")
     failures += _expect_error("request that names no one-corner run", lambda: check_inputs(tb, tb_control, requests, control, {"ramp-3p300-tt27c": narrowed}), "names no one-corner run")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "pextb-grid").mkdir()
+        for planned in SUPPLEMENTARY:
+            (Path(tmp) / "pextb-grid" / f"request-{planned}.json").write_text("{}")
+        planned_requests(Path(tmp))
+        (Path(tmp) / "pextb-grid" / "request-ramp-3p300-ff27c.json").unlink()
+        failures += _expect_error("missing request of an unrun corner", lambda: planned_requests(Path(tmp)), "request-ramp-3p300-ff27c.json is missing")
 
     tb_lines = tb.decode().split("\n")
     include = ".include ../../../../../../design/netlist/temp_por_top.spice"

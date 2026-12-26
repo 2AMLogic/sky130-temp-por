@@ -12,7 +12,8 @@ nothing else changed. The inputs are the fifth attempt's
 ([`../20261226-172738-cd024157/`](../20261226-172738-cd024157/README.md)),
 byte for byte, all seventeen files. The three rails were submitted first, as
 the issue's method says; the fleet admitted two of the 2.970 V rail's
-schematic shards and refused the other two rails, so the rails were stopped and the
+schematic shards. The rails were stopped at 20:01 UTC, before any of their attempts
+had ended (the other two were later refused), and the
 one-corner requests for the corners whose control class on the extracted leg
 is not `sustained_release` were submitted instead. Three of the thirteen ran
 whole, both legs: `tt/3.630V/-40C`, `tt/3.630V/125C` and `sf/3.630V/27C`.
@@ -65,8 +66,8 @@ What the units show, all from the discharged-node start:
   to every digit. The earlier units ran on `m6i.4xlarge` (Xeon 8375C) and
   these on `c7i.4xlarge` (Xeon 8488C), so at these five corners the values at
   this tolerance do not depend on the worker CPU. `tt/3.630V/-40C` has now
-  run three times, in the first, third and this window, and read the same
-  every time. With the earlier windows,
+  run four times, in the first, third, fourth and this window, and read the same
+  release time every time. With the earlier windows,
   19 distinct units of the grid have a fleet result at this tolerance: 12
   schematic corners and 7 extracted legs.
 - **Wall time.** A schematic unit took 43 s to 1058 s and an extracted unit
@@ -177,11 +178,13 @@ chains had been cut from three to two.
 | the other nine one-corner requests | none | not reached: each chain starts its next request only when the previous one's submit has exited 0, and the chains stopped starting attempts at their 20:55 deadline |
 
 **How the window was run.** The three rails were submitted alone, one client
-each, at 19:54:37 to 19:54:43 UTC. After ten minutes the fleet had admitted
-one of their units and refused two rails, and the 2.970 V rail's next shards
-were the `tt` schematic corners the fifth window had already measured; so a
-`STOP` file was written at 20:01 and each rail ended at its next refusal
-(20:05:21, 20:05:26 and, after a second admission at 20:04:13, 20:14:47).
+each, at 19:54:37 to 19:54:43 UTC. A `STOP` file was
+written at 20:01, when the fleet had admitted one of their units and none of
+the three attempts had ended; the 2.970 V rail's next shards were the `tt`
+schematic corners the fifth window had already measured. Each rail ended at
+its next refusal (20:05:21, 20:05:26 and, after a second admission at
+20:04:13, 20:14:47), so the two refusals of the other rails came after the
+`STOP` and did not prompt it.
 Three chains of one-corner requests started at 20:06:40 to 20:06:48, ordered
 so that the corners the fifth window reached for came first. `klt pex`
 submits a request's schematic leg before its extracted leg, so every
@@ -283,7 +286,11 @@ A `not_run` leg is not a result and is classified nothing.
 4. **Whether extracted PTAT at 30 ms stays inside ground and the rail is
    answered only where the leg recovers.** At the 5 recovered extracted
    corners it does; at the 2 that do not release the fourth window read it
-   below ground at one; at the other 38 it is not measured.
+   below ground at one; at the other 38 there is no fleet result. One of
+   those 38, `tt/3.300V/27C`, has a local pre-flight measurement at this
+   tolerance, 1.61444 V at 30 ms
+   ([`preflight/extracted.ngspice.log.txt`](preflight/extracted.ngspice.log.txt)),
+   inside ground and the rail; the other 37 are not measured.
 5. **The fleet did not admit this grid whole.** It admitted 8 of 90 units
    between 19:55 and 20:56 UTC and refused 9 submit attempts, every refusal
    counting the same durable holds as the five windows before it.
@@ -306,8 +313,9 @@ A `not_run` leg is not a result and is classified nothing.
   fixed seed as well.
 - **Why every recovery is on the 3.630 V rail.** Five of five recovered
   extracted corners are at 3.630 V and the two that do not recover are at
-  2.970 V and 3.300 V; with one 2.970 V and two 3.300 V extracted legs
-  measured, that is a pattern the grid has not yet been asked about.
+  2.970 V and 3.300 V; the seven fleet-run extracted corners divide 1 / 1 / 5
+  across 2.970 / 3.300 / 3.630 V (the only other 3.300 V extracted measurement,
+  `tt/3.300V/27C`, is the local pre-flight, not a fleet result), so that is a pattern the grid has not yet been asked about.
 - **Whether the schematic leg is unchanged at 45 of 45.** Twenty units at
   12 corners say its class is; they cannot say the grid's is.
 - **What the 30 ms PTAT value means**: it moves by volts on the same netlist,
@@ -418,7 +426,13 @@ klt pex --attach "$scratch/ramp-<name>/pex-submit.json" --format json
 `fleet/submit-request.sh` is the loop around one submit (retry a refused
 request, then `--attach`), `fleet/chain-requests.sh` runs requests one client
 at a time per chain, and `fleet/fleet-condition.sh` reads the inventory about
-once a minute. The input checks, which `compare_partial.py` also enforces:
+once a minute. As committed, `chain-requests.sh` and
+`submit-request.sh` resolve the checkout from their own location, and a chain
+stops with an error if a runner exits before its submit succeeds. The copies
+this window ran named the builder's worktree by absolute path and had no
+early-exit check.
+
+The input checks, which `compare_partial.py` also enforces:
 
 ```bash
 control=layout/temp_por_top/pex/records/20261223-203840-fcec3c14
