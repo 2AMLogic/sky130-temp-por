@@ -298,19 +298,17 @@ def analyze(cls: str, w, vf: float, st: dict, t_obs: float) -> dict:
 # event-preserving trace compression (what gets committed)
 # --------------------------------------------------------------------------
 
-KEEP_DV, KEEP_DT, KEEP_DI_FRAC = bc.KEEP_DV, bc.KEEP_DT, bc.KEEP_DI_FRAC
+KEEP_DG = 0.01  # injection drive (0..1): keep a row when it moved this much
 
 
 def compress(w: dict, with_inj: bool) -> list[list[float]]:
-    """Change-triggered decimation (any voltage >= 2 mV, delivered bias >= 2 % of max, injection current, or 1 ms)."""
-    cols = [w["time"], w["v(vdd)"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"], list(w[I_DELIVERED])]
+    """Change-triggered decimation (any voltage >= 2 mV, delivered bias >= 2 % of max, injection drive, injection current >= 2 % of max, or 1 ms)."""
+    extra = []
     if with_inj:
-        cols += [list(w[V_GINJ]), list(w[I_INJ])]
-    di = KEEP_DI_FRAC * max(abs(x) for x in cols[5]) or 1e-12
-    th = [None, KEEP_DV, KEEP_DV, KEEP_DV, KEEP_DV, di]
-    if with_inj:
-        th += [0.01, KEEP_DI_FRAC * max(abs(x) for x in cols[7]) or 1e-12]
-    return decimate(cols, KEEP_DT, th)
+        g_inj, i_inj = list(w[V_GINJ]), list(w[I_INJ])
+        extra = [(g_inj, KEEP_DG), (i_inj, bc.current_trigger(i_inj))]
+    cols, th = bc.trace_setup(w, extra)
+    return decimate(cols, bc.KEEP_DT, th)
 
 
 def write_trace(path: Path, rows, with_inj: bool) -> None:
