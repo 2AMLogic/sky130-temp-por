@@ -1638,6 +1638,42 @@ class SplitCampaign(unittest.TestCase):
         errors = rs.pair_pdk_errors(MAN, {a: requests("x"), b: {"requests": {"split_by_process": {"ss": {}}}}})
         self.assertEqual(errors, [f"{b}/split-ss: no executed PDK stamp"])
 
+    def test_a_node_channel_only_the_other_setting_observed_releases_no_maximum(self):
+        self.prepare_pair()
+        for variant in ("physical-start-trtol50", "physical-start-trtol20"):
+            for path in (self.rd / variant).glob(f"split-*/{rs.STATE}/{rs.variant_tag(MAN, variant)}/[fst][fst]_*.json"):
+                wave = json.loads(path.read_text())
+                if variant.endswith("20") or path.stem != "ss_125c_2.97v":  # a `save all` channel, absent at one point
+                    wave["variables"].append({"name": "v(xdut.xtemp.internal)"})
+                    wave["points"] = [[*row, 0.0] for row in wave["points"]]
+                    path.write_text(json.dumps(wave))
+        record = self.record()
+        summary = record["comparison"]["summary"]
+        self.assertIsNone(summary["fresh_maximum"])
+        self.assertEqual(summary["fresh_input_errors"], [
+            "physical-start-trtol50/ss_125c_2.97v: node voltages observed elsewhere in the pair but not here: v(xdut.xtemp.internal)"])
+
+    def test_a_waveform_that_starts_after_the_events_dates_neither_and_leaves_the_onset_open(self):
+        self.prepare_pair()
+        split = self.rd / "ramp-tenth" / "split-ff" / rs.STATE / rs.variant_tag(MAN, "ramp-tenth")
+        path = split / "ff_-40c_3.63v.json"
+        wave = json.loads(path.read_text())
+        t = [v["name"] for v in wave["variables"]].index("time")
+        wave["points"] = [row for row in wave["points"] if row[t] >= 0.004]
+        path.write_text(json.dumps(wave))
+        record = self.record()
+        pair = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertIsNone(pair["diagnostic"]["first_departure"])
+        self.assertIsNone(pair["diagnostic"]["resetn_release_s"])
+        self.assertEqual(pair["diagnostic"]["status"], "non-physical-branch")  # the landing is kept
+        self.assertEqual(pair["onset_tracking"]["verdict"], "open")
+        self.assertTrue(any("startup interval missing" in e for e in pair["comparison_errors"]))
+
+    def test_only_an_observed_transition_dates_a_release(self):
+        wave = {"time": [0.0, 1.0, 2.0], "v(resetn)": [3.3, 0.0, 3.3]}
+        self.assertIsNone(qc.release_time(wave, 3.3))
+        self.assertEqual(qc.release_time({**wave, "v(resetn)": [0.0, 0.0, 3.3]}, 3.3), 2.0)
+
     def test_the_trace_keeps_the_resetn_release_crossing_outside_the_dense_window(self):
         self.prepare_pair()
         record = self.record()

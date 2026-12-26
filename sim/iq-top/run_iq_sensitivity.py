@@ -1902,6 +1902,9 @@ def onset_tracking(old: dict | None, new: dict | None, tol: float = 0.1) -> dict
     out: dict = {"tolerance_rel": tol}
     if not a or not b or not a.get("time_s") or not b.get("time_s"):
         return {**out, "verdict": "open", "why": "both runs need a first departure read from their waveforms"}
+    undated = sorted({n for p in (old, new) for n in (p.get("initial_sample") or {}).get("undated_nodes") or ()})
+    if undated:
+        return {**out, "verdict": "open", "why": f"already outside the bounds at a first sample, so undated: {', '.join(undated)}"}
     if a.get("vdd_v") is None or b.get("vdd_v") is None:
         return {**out, "verdict": "open", "why": "both departures need the VDD sample beside them"}
     out.update(
@@ -1942,22 +1945,39 @@ def missing_vectors(point: dict, declared: list[str] = ()) -> str | None:
         return "no node observation was read from its waveform" if point.get("status") in GRADED else None
     needed = {"v(vdd)", "v(resetn)", *declared}
     missing = sorted({*(start.get("missing_nodes") or ()), *(needed - set(start.get("checked_nodes") or ()))})
-    return f"saved vectors missing from its waveform: {', '.join(missing)}" if missing else None
+    why = [f"saved vectors missing from its waveform: {', '.join(missing)}"] if missing else []
+    if (first_s := start.get("time_s")) is not None and first_s > qc.STARTUP_MAX_S:
+        why.append(f"startup interval missing: its waveform starts at t = {first_s:.4g} s")
+    return "; ".join(why) or None
 
 
 def pair_observation_errors(man: dict, per_fresh: dict) -> list[str]:
-    """The pair's grid points whose node evidence is incomplete: their grade did not check every saved node."""
+    """The pair's grid points whose node evidence is incomplete: their grade did not check every saved node.
+
+    The decks ``save all``, so the channels a point has to show are not only the ones named explicitly: every
+    node voltage any grid point of the pair observed is required at each of them.
+    """
     pair = sens(man).get("physical_start_pair") or {}
-    return [f"{n}/{cid}: {why}" for n in pair.get("grid_variants", [])
-            for cid, point in ((per_fresh.get(n) or {}).get("points") or {}).items()
-            if (why := missing_vectors(point))]
+    points = [(n, cid, point) for n in pair.get("grid_variants", [])
+              for cid, point in ((per_fresh.get(n) or {}).get("points") or {}).items()]
+    expected = {name for _, _, p in points for name in (p.get("initial_sample") or {}).get("checked_nodes") or ()}
+    out = []
+    for n, cid, point in points:
+        why = [w] if (w := missing_vectors(point)) else []
+        start = point.get("initial_sample")
+        if start and (gone := sorted(expected - set(start.get("checked_nodes") or ()) - set(start.get("missing_nodes") or ()))):
+            why.append(f"node voltages observed elsewhere in the pair but not here: {', '.join(gone)}")
+        if why:
+            out.append(f"{n}/{cid}: {'; '.join(why)}")
+    return out
 
 
 def missing_observations(old: dict | None, new: dict, declared: list[str] = ()) -> list[str]:
     """What a control/diagnostic comparison needs and the waveforms did not give.  Any entry leaves it open.
 
     Each side needs what ``missing_vectors`` requires (``declared`` for the diagnostic), and the diagnostic has
-    to observe every node the control was found outside the bounds at.
+    to observe every node the control was found outside the bounds at; one that declares no ``save_vectors``
+    saves all, so it has to observe every node the control checked.
     """
     out = []
     for side, point in (("control", old), ("diagnostic", new)):
@@ -1966,6 +1986,8 @@ def missing_observations(old: dict | None, new: dict, declared: list[str] = ()) 
     if old and new.get("initial_sample"):
         first = (old.get("initial_sample") or {}).get("first_later_excursion") or {}
         cited = {*((old.get("onset") or {}).get("trailing_out_of_bounds") or ()), *([first["node"]] if first else [])}
+        if not declared:
+            cited.update((old.get("initial_sample") or {}).get("checked_nodes") or ())
         unseen = sorted(n for n in cited if node_departs(new["initial_sample"], n) is None)
         if unseen:
             out.append(f"diagnostic: does not observe control node(s) {', '.join(unseen)}")
@@ -1978,6 +2000,7 @@ def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[s
     names = [n for n in per_fresh if is_diagnostic(man, n)]
     checked = {*names, *(c for n in names if (c := variant_spec(man, n).get("control")) in grid_names)}
     errors = input_errors_by_request(run_dir, meta, man, {n: per_fresh[n] for n in per_fresh if n in checked})
+    grid_gaps = pair_observation_errors(man, per_fresh)  # a control short of a channel the other setting observed
     for n in names:
         spec, result = variant_spec(man, n), per_fresh[n]
         control = spec.get("control")
@@ -1988,6 +2011,7 @@ def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[s
             sides = [n, *([control] if control in grid_names else [])]
             here = [e for key in ("campaign", *(k for s in sides for k in (s, request_key(s, new["process"])))) for e in errors.get(key, [])]
             here += missing_observations(old, new, spec.get("save_vectors") or ())
+            here += [e for e in grid_gaps if e.startswith(f"{control}/{cid}: ")]
             if control in grid_names:
                 here += control_pdk_errors(n, result, control, per_fresh[control], new["process"])
             unverified = bool(here)

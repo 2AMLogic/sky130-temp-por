@@ -49,6 +49,7 @@ NATURAL = "por-iq-natural"     # natural reset: no force source in the deck
 RELEASED = "iq-total"
 RESET_LOW_STATES = (FORCED, NATURAL)
 RESET_LOW_MAX_V = 0.05  # RESETn is asserted while its trailing-window maximum is below this
+STARTUP_MAX_S = 1e-5  # a waveform whose first sample is later than this (the grid's tmax) holds no startup to date from
 
 
 def validate_wave(wave: dict) -> str | None:
@@ -119,10 +120,11 @@ def release_time(wave: dict, vref: float) -> float | None:
     """The first sample at which RESETn reaches half of the final supply ``vref``; None when that never happens.
 
     The level is taken against the final supply, not the instantaneous one: early in the ramp RESETn can sit at
-    the rising rail while the block is still in reset.
+    the rising rail while the block is still in reset.  Only an observed low-to-high transition is dated: a
+    waveform that already starts at or above the level did not witness the release.
     """
     rst, t = wave.get("v(resetn)"), wave.get("time", [])
-    if not rst:
+    if not rst or rst[0] >= 0.5 * vref:
         return None
     return next((t[k] for k in range(1, len(t)) if rst[k] >= 0.5 * vref), None)
 
@@ -167,6 +169,10 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
     (``first_later_excursion_vdd_v``), each initialized or watched node reports its own first exit with its
     VDD sample (``first_exits``), and RESETn its release time, so an onset can be compared between two runs by
     supply as well as by time.
+
+    A departure or release is dated only when it was witnessed: nothing is dated from a waveform that starts
+    after ``STARTUP_MAX_S``, and a node already outside the bounds at the first sample (``undated_nodes``)
+    has no dated departure.
     """
     vdd = wave["v(vdd)"][0] if "v(vdd)" in wave else None
     low, headroom = cfg["measurement"]["non_physical_branch"]["range_v"]
@@ -176,10 +182,13 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
     if vdd is not None:
         start_violations = {name: wave[name][0] for name in nodes if not low <= wave[name][0] <= vdd + headroom}
     # Check later excursions against the same final-supply bounds used by grade().
-    first = first_later_excursion(wave, nodes, low, final_vdd + headroom)
+    covered = wave["time"][0] <= STARTUP_MAX_S
+    undated = sorted(name for name in nodes if not low <= wave[name][0] <= final_vdd + headroom)
+    datable = [name for name in nodes if covered and name not in undated]
+    first = first_later_excursion(wave, datable, low, final_vdd + headroom)
     exits = {}
     for name in dict.fromkeys([*initial_nodes, *WATCHED]):
-        if name in wave:
+        if name in datable:
             exit_ = node_exit(wave, name, low, final_vdd + headroom)
             if exit_ is not None:
                 exits[name] = exit_
@@ -192,7 +201,8 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
         "first_exits": exits,
         "checked_nodes": sorted(nodes),
         "departed_nodes": departed,
-        "resetn_release_s": release_time(wave, final_vdd),
+        "undated_nodes": undated,
+        "resetn_release_s": release_time(wave, final_vdd) if covered else None,
         "time_s": wave["time"][0],
         "vdd_v": vdd,
         "ramp_setpoint_v": wave["v(vsetn)"][0] if "v(vsetn)" in wave else None,

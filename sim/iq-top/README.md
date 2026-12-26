@@ -557,8 +557,10 @@ still waiting for capacity. Every executed runner reports the pinned open_pdks c
   the other two `ff_-40c` supplies and intermediate rates are untested, and a changed ramp is
   not the normal VDD stimulus, so this is diagnostic evidence only.
 - `release-fine` at `tt_27c_3.30v` (job `klt-sim-7b6f65ce8608`, 252 s): the release-time
-  runaway does not survive the finer step. Under the 10 us control every `temp_core` node
-  runs away at 2.694 ms, 14 us before RESETn releases, and the run settles at -6.240 mA. At
+  runaway does not survive the finer step. Under the 10 us control 14 of the 28 checked
+  `v(xdut.xtemp.*)` nodes leave the bounds (`v(xdut.xtemp.na)` is among those that stay
+  inside), the first `v(ptat)` departure is at 2.694 ms, 14 us before RESETn releases, and the
+  run settles at -6.240 mA. At
   a 0.1 us step the sustained runaway does not occur. Two saved nodes still leave the bounds
   briefly at the 2.717 ms release and return: `v(xdut.xtemp.nz)` and `v(xdut.xtemp.xrz.t1)`
   both undershoot to about -0.605 V (bound -0.30 V), from 2.7173 to 2.7176 ms. The
