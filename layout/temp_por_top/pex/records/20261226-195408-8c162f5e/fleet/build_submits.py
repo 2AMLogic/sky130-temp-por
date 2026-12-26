@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Build fleet/submits.tsv and fleet/submit-error-*.json from the run's scratch directory.
 
-Read-only on the scratch directory; writes into the record's fleet/ directory:
+Read-only on the scratch directory. The new history is built and checked in full before anything is written: the
+script exits non-zero, leaving the record untouched, when the scratch directory is missing or holds no attempt, when
+a failed attempt has no error output, or when a row already in submits.tsv would be dropped or changed.
+It writes into the record's fleet/ directory:
   submits.tsv  one row per submit attempt: target, attempt, start, end, exit, code, shards launched, message
   submit-error-<name>-attempt<N>.json  every refusal envelope the client printed, in full
 """
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -13,7 +17,8 @@ from pathlib import Path
 scratch = Path(sys.argv[1])
 record = Path(sys.argv[2])
 out = record / "fleet"
-out.mkdir(parents=True, exist_ok=True)
+if not scratch.is_dir():
+    sys.exit(f"refusing to write: scratch directory {scratch} does not exist")
 
 RAILS = ["ramp-2p970", "ramp-3p300", "ramp-3p630"]
 #: One-corner requests, each its rail's narrowed to (process, temperature).
@@ -81,6 +86,7 @@ def when_epoch(when):
 
 
 rows = []
+envelopes = {}
 for name in names:
     timeline = scratch / f"{name}.timeline"
     if not timeline.exists():
@@ -98,6 +104,8 @@ for name in names:
         start = starts.get(attempt, "")
         code, message, launched = "", "", 0
         path = err_file(name, attempt)
+        if path is None and rc != "0":
+            sys.exit(f"refusing to write: {name} attempt {attempt} exited {rc} and {scratch} holds no error output for it")
         if path is not None:
             text = path.read_text()
             jobs = launched_jobs(name, end) | (manifest_jobs(name) if rc == "0" else set())
@@ -111,17 +119,29 @@ for name in names:
                     message = err.get("message", "")
                     if not any(r[1] == name for r in rows):
                         # the first refusal of each request in full; the others differ in their figures only
-                        (out / f"submit-error-{name.replace('ramp-', '')}-attempt{attempt}.json").write_text(json.dumps(env, indent=2) + "\n")
+                        envelopes[f"submit-error-{name.replace('ramp-', '')}-attempt{attempt}.json"] = json.dumps(env, indent=2) + "\n"
                 except ValueError:
                     message = text.strip().splitlines()[-1][:200]
             elif rc == "0":
                 code, message = "submitted", ""
         rows.append((label[name], name, attempt, start, end, rc, code, launched, message))
 
-with (out / "submits.tsv").open("w") as fh:
-    fh.write("target\trequest\tattempt\tstart_utc\tend_utc\texit_code\tcode\tshards_launched_by_request_after_attempt\tmessage\n")
-    for row in rows:
-        fh.write("\t".join(str(x) for x in row) + "\n")
+header = "target\trequest\tattempt\tstart_utc\tend_utc\texit_code\tcode\tshards_launched_by_request_after_attempt\tmessage"
+lines = ["\t".join(str(x) for x in row) for row in rows]
+if not lines:
+    sys.exit(f"refusing to write: {scratch} holds no submit attempt")
+table = out / "submits.tsv"
+recorded = table.read_text().splitlines()[1:] if table.exists() else []
+lost = [line for line in recorded if line not in lines]
+if lost:
+    named = ", ".join("{} attempt {}".format(*line.split("\t")[1:3]) for line in lost)
+    sys.exit(f"refusing to write: {scratch} does not reproduce {len(lost)} recorded attempt(s): {named}")
+
+out.mkdir(parents=True, exist_ok=True)
+for filename, text in [*envelopes.items(), ("submits.tsv", "\n".join([header, *lines]) + "\n")]:
+    staged = out / f".{filename}.tmp"
+    staged.write_text(text)
+    os.replace(staged, out / filename)
 
 # The README's per-request table: one row per request.
 by_request: dict[str, list] = {}

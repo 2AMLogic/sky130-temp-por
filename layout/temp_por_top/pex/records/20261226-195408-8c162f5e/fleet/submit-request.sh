@@ -35,4 +35,10 @@ while true; do
 done
 echo "attach start $(date -u +%FT%TZ)" >> "$T"
 klt pex --attach "$scratch/$name/pex-submit.json" --format json > "$scratch/$name.attach.json" 2> "$scratch/$name.attach.err"
-echo "attach exit=$? $(date -u +%FT%TZ)" >> "$T"
+rc=$?
+echo "attach exit=$rc $(date -u +%FT%TZ)" >> "$T"
+# A report whose simulations errored exits non-zero and is kept; no report at all is a failed collection.
+if ! python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d,dict) and "testbenches" in d and "delta" in d and not d.get("backend_failure") and not d.get("unfinished") else 1)' "$scratch/$name.attach.json" 2>/dev/null; then
+  echo "attach produced no usable report $(date -u +%FT%TZ)" >> "$T"
+  exit "$(( rc != 0 ? rc : 1 ))"
+fi

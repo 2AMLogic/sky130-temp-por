@@ -50,14 +50,18 @@ What the units show, all from the discharged-node start:
   the control.
 - **Two do not release.** `sf/3.300V/-40C` and `ff/2.970V/-40C` are
   `no_release` at the tighter tolerance as at the default, RESETn never above
-  29 mV, on complete 30 ms transients. PTAT at 30 ms reads -6 mV at the first
+  29 mV from 1 ms to 30 ms (the `v_resetn_max` card's window), on complete
+  30 ms transients. PTAT at 30 ms reads -6 mV at the first
   and **+11.04 V on a 2.97 V rail at the second**; at `ff/3.630V/-40C` it
   reads -3.33 V. So of the eight extracted legs, PTAT at 30 ms is outside
-  ground and the rail at two.
+  ground and the rail at four: below ground at three (`ff/3.630V/-40C`,
+  -3.33 V; `ss/2.970V/-40C`, -8.6 mV; `sf/3.300V/-40C`, -6.0 mV) and above the
+  rail at one (`ff/2.970V/-40C`).
 - **On the schematic leg the release does not move, and PTAT's end value is
   corner-dependent.** All ten schematic units are `sustained_release` under
   both tolerances, the release time within 0.34 % and RESETn's end value the
-  control's to every digit at all ten. At six corners PTAT at 30 ms falls to
+  control's to every digit at all ten. PTAT and CTAT at 30 ms change at seven
+  of the ten and match at three. At six corners PTAT at 30 ms falls to
   13 uV to 37 uV or 2.02 V to 2.10 V below ground; at three (`ff/3.300V/27C`,
   `sf/3.300V/-40C`, `ff/3.630V/-40C`) PTAT and CTAT at 30 ms are the control's
   to every digit; at `ff/2.970V/-40C` PTAT moves from 2.96 V to 1.10 V without
@@ -88,7 +92,7 @@ not establish numerical convergence.
 | [`preflight/`](preflight/) | the first attempt's one-corner local pre-flight at `tt/3.300V/27C`, **copied, not re-run**: same pinned build, same inputs, same corner, so the same deck |
 | [`grid-2p970/`](grid-2p970/), [`grid-2p970-schematic.klt-sim.report.json`](grid-2p970-schematic.klt-sim.report.json) | the 2.970 V rail's schematic leg as `klt sim --attach <shard map> --collect-partial` read it (2 unit read, the other 13 `lost_shard`), with the leg's request, generated testbench and shard map. The rail has no `klt pex` report: its submit did not finish, so no manifest was written. The 3.300 V and 3.630 V rails launched no unit and have no report |
 | `grid-3p630-ttn40c/`, `grid-3p630-tt125c/`, `grid-3p630-sf27c/`, `grid-3p630-ffn40c/`, `grid-3p300-sfn40c/`, `grid-3p300-ff27c/`, `grid-2p970-ssn40c/`, [`grid-2p970-ffn40c/`](grid-2p970-ffn40c/) | the eight one-corner requests that ran whole, each with its `klt-pex.report.json` (both legs), its complete submit manifest, and the generated requests and testbenches of both legs. The other five one-corner requests launched no unit and have no report |
-| [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole, the fifth window's, changed in its input-origin record alone: a report's `request.path` may name this record's `pextb-grid/` or the fifth window's, the record the inputs were copied from (the request's content is still checked against this record's committed file by sha256). Checks the inputs, the reports and the launch evidence, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
+| [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole, the fifth window's, changed in its input-origin record and its launch accounting (a `submits.tsv` that omits a launch the reports show is refused): a report's `request.path` may name this record's `pextb-grid/` or the fifth window's, the record the inputs were copied from (the request's content is still checked against this record's committed file by sha256). Checks the inputs, the reports and the launch evidence, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
 | [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the whole-grid harness, changed from the fifth window's in its `INPUT_ORIGIN_RECORD` alone. It has not been run on a whole grid: no rail has a `klt pex` report. `--selftest` and `--exercise-on-control` pass |
 | [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt with its result; `submit-error-*.json`, the first refusal of each refused request in full; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute; and the submit, stop, collect, place and index scripts |
 
@@ -209,7 +213,8 @@ was started after 20:55 in that round; the last in-flight attempt ended at
 requests with `--attach`. **A second round followed at 21:27**, two chains on
 the ten requests that had not launched, the 2.970 V and 3.300 V corners first
 so that the rail of the recoveries could be tested; its attempts were
-admitted one after another until a third concurrent client was refused at
+admitted on the first attempt five times, at no more than two concurrent submit
+attempts from this run; the sixth request (`ss/3.630V/-40C`) was refused at
 21:43:49, and no new attempt was started after 21:36. Every re-run resumed its
 request without a second job for a recorded leg. Nothing ran locally in place
 of the fleet, and no tolerance, window or request was changed to finish
@@ -328,7 +333,7 @@ A `not_run` leg is not a result and is classified nothing.
    corners across the windows; at `ff/2.970V/-40C` it reads +11.04 V on a
    2.97 V rail at `reltol=1e-4` (the control reads -3.35 V), at
    `ff/3.630V/-40C` -3.33 V, and at the two other legs that do not hold it
-   is within 9 mV of ground. At the other 33 extracted corners there is no
+   is below ground by less than 9 mV. At the other 33 extracted corners there is no
    fleet result. One of those 33, `tt/3.300V/27C`, has a local pre-flight
    measurement at this tolerance, 1.61444 V at 30 ms
    ([`preflight/extracted.ngspice.log.txt`](preflight/extracted.ngspice.log.txt)),
@@ -336,8 +341,8 @@ A `not_run` leg is not a result and is classified nothing.
 5. **On the schematic leg the release class and time do not depend on
    `reltol`**, here at 10 of 10 within 0.34 %, and PTAT's and CTAT's end
    values at 30 ms do not depend on the worker CPU at the five repeated
-   corners; whether they move at the tighter tolerance is corner-dependent (6
-   of 10 move, 4 do not).
+   corners; whether they move at the tighter tolerance is corner-dependent (7
+   of 10 move, 3 do not).
 6. **The fleet did not admit this grid whole.** It admitted 18 of 90 units in
    two rounds and refused 10 submit attempts, every refusal counting the same
    durable holds as the five windows before it; in the second round five of
@@ -405,9 +410,9 @@ A `not_run` leg is not a result and is classified nothing.
   the requests declare no tolerance, and nothing here is graded.
 - **Client against pin.** Every submit and every collection used the pinned
   build: each report's `provenance.klt_git_commit` is `ae519b7923a1`, and the
-  harness refuses a report whose collector is anything else. The shell
-  function that wraps `uvx --from ... klt` was used for every call; the host's
-  `klt` was not.
+  harness refuses a report whose collector is anything else. The read-only
+  inventory reads (`fleet-condition.txt`) are the exception: they ran the
+  `klt` on the host's `PATH` (see Reproduce).
 - **Fleet against client.** Every job ran runner klt `0.10.0`
   (`runner_compatibility: match`), ngspice 47, PDK stamp `open_pdks
   f6eeac7...`, AMI `ami-001472b34c8e75632`: the image the control ran on.
@@ -473,7 +478,13 @@ klt pex --attach "$scratch/ramp-<name>/pex-submit.json" --format json
 `fleet/submit-request.sh` is the loop around one submit (retry a refused
 request, then `--attach`), `fleet/chain-requests.sh` runs requests one client
 at a time per chain, and `fleet/fleet-condition.sh` reads the inventory about
-once a minute. The input checks, which `compare_partial.py` also enforces:
+once a minute. The window's inventory reads ran an earlier copy whose
+`timeout 90 klt` passed the pinned shell function by and ran the `klt` on
+`PATH`, whose version was not recorded; the copy here puts the pinned command
+inside the timeout. `fleet/build_submits.py` likewise now refuses to replace
+`submits.tsv` when the scratch directory does not reproduce every recorded
+attempt, and `fleet/submit-request.sh` now exits non-zero when `--attach`
+leaves no usable report. The input checks, which `compare_partial.py` also enforces:
 
 ```bash
 control=layout/temp_por_top/pex/records/20261223-203840-fcec3c14

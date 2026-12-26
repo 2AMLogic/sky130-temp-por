@@ -593,10 +593,16 @@ def check_launches_reported(reports: Path) -> None:
         missing.setdefault((name, side), []).append(job)
     problems = [f"grid-{name} {side} leg: job(s) {', '.join(jobs)}" for (name, side), jobs in missing.items()]
     table = reports / "fleet" / "submits.tsv"
+    if not table.exists() and reports == RECORD:
+        problems.append("fleet/submits.tsv is missing")
     if table.exists():
         accounted = accounted_jobs(reports)
-        for name, total in sorted(submit_totals(table).items()):
+        totals = submit_totals(table)
+        for name in sorted(set(totals) | {name for (name, _), found in accounted.items() if found}):
+            total = totals.get(name, 0)
             jobs = sorted(set().union(*(accounted.get((name, side), set()) for side in SIDES)))
+            if len(jobs) > total:
+                problems.append(f"request ramp-{name}: fleet/submits.tsv omits launches, it records {total} job(s) and the reports show {len(jobs)} ({', '.join(jobs)})")
             if len(jobs) < total:
                 problems.append(f"request ramp-{name}: fleet/submits.tsv records {total} launched job(s), the reports answer for {len(jobs)} ({', '.join(jobs) or 'none'})")
     check(not problems, "launched but no report collected: " + "; ".join(problems))
@@ -791,6 +797,11 @@ def selftest() -> int:
         failures += refused("records 3 launched job(s)")
         table.write_text("request\tshards_launched_by_request_after_attempt\nramp-3p630-sf27c\t2\n")
         failures += refused("request ramp-3p630-sf27c")
+        # A ledger that omits launches the reports show is refused, a header-only one included.
+        table.write_text("request\tshards_launched_by_request_after_attempt\nramp-3p630\t1\n")
+        failures += refused("omits launches, it records 1 job(s)")
+        table.write_text("request\tshards_launched_by_request_after_attempt\n")
+        failures += refused("omits launches, it records 0 job(s)")
     # Each slot of a sharded report is matched against the map, finished or not.
     launched = {"state": "launched", "launched_at": "t", "job_id": "job-b"}
     waiting = {"state": "submitted", "launched_at": None, "job_id": "job-b"}

@@ -297,11 +297,11 @@ Each is unblocked by a named item above, or is a proposal not yet approved.
   prepared; they merge only when both keys are recorded. Gates items 5 and 6,
   and #599 (citing the sensor-output pad-load evidence).
 - **#454, block-level pex grid (item 7)**: waits on the batch fleet admitting
-  the rest of the grid. Status as of 2026-12-26 19:00 UTC: the blockers its
-  refusals cite, 2AMLogic/2am#10251 and 2AMLogic/2am#10327, are closed, and
-  the third, fourth and fifth windows below (7, 7 and 4 of 90 units) all ran
-  after that. 2AMLogic/2am#10334 closed at 05:23:58 UTC, so the fourth and
-  fifth have tested admission since; #10172, #10101 and #10289 are closed
+  the rest of the grid. Status as of 2026-12-26 22:00 UTC: the blockers its
+  refusals cite, 2AMLogic/2am#10251 and 2AMLogic/2am#10327, are closed (05:38
+  UTC); the third window below (7 of 90 units) ran before that and the fourth,
+  fifth and sixth (7, 4 and 18) after it. 2AMLogic/2am#10334 closed at
+  05:23:58 UTC, so those three have tested admission since; #10172, #10101 and #10289 are closed
   too.
   The `hvi` marker re-render (#467) is delivered and
   the grid has been re-run on it. The item is unmet on its own evidence:
@@ -369,9 +369,9 @@ fail unseeded and 10 others fail under the fixed seed; 17 fail from a
 discharged-node start, and 4 fail under all three starts. No layout
 work or tool release is outstanding for it. The prepared `reltol=1e-4` grid
 waits on the batch fleet admitting it, not on a decision (the cited ledger
-issues are closed; the latest three windows admitted 7, 7 and 4 of its 90
-units, and all three ran after those issues had closed): 16 distinct units
-of it have run, and two of the four
+issues are closed; the latest four windows admitted 7, 7, 4 and 18 of its 90
+units, the last three after those issues had closed): 29 distinct units
+of it have run, 17 schematic and 12 extracted, and two of the four
 corners that fail under every
 start tried, `sf/3.630V/-40C` and `sf/3.630V/125C`, release and hold at the
 tighter tolerance while the other two, `sf/2.970V/-40C` and
