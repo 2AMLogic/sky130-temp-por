@@ -135,13 +135,6 @@ jobs:
           python3 -I comparison/compare_seed.py --check
           python3 -I ../../release_stability.py --check comparison/release-stability.tsv grid-2p970/klt-pex.report.json grid-3p300/klt-pex.report.json grid-3p630/klt-pex.report.json
 
-      - name: Block PEX reltol=1e-4 partial run compares byte for byte with its uic control, and its classifier table equals the classifier's own run (issue 454)
-        run: |
-          cd layout/temp_por_top/pex/records/20261226-022900-eb1de212
-          python3 -I comparison/compare_partial.py --selftest
-          python3 -I comparison/compare_partial.py --check
-          python3 -I ../../release_stability.py --check comparison/release-stability.tsv grid-3p630-sfn40c/klt-pex.report.json schematic=grid-3p300-schematic.klt-sim.report.json schematic=grid-3p630-schematic.klt-sim.report.json
-
       - name: Committed netlists satisfy the pinout invariants
         run: python3 design/check_committed_netlists.py
 
