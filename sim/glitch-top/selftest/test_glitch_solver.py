@@ -292,6 +292,70 @@ class Disposition(unittest.TestCase):
         self.assertNotIn("NONPHYSICAL-IN-EVERY-RUN", d)
 
 
+class BuildComparison(unittest.TestCase):
+    """`build_comparison` indexes each variant's points once per comparison instead of once per row (issue #836); the rows keep
+    their variant and row order, their missing-point entries and the last-entry job attribution of a duplicate coordinate."""
+
+    DISPOSITIONS = {A: "20261220-085751-8c67d6ec-por_raw_inject-solver-disposition",
+                    B: "20261220-085751-8c67d6ec-vdd_level-solver-disposition"}
+
+    @staticmethod
+    def _replay(record_id: str) -> tuple[list, dict]:
+        """`([moved, old, new, results], record)` of a committed disposition record, its points grouped back per variant."""
+        rec = rs.committed_record(record_id, HEAD)
+        results: dict = {}
+        for p in rec["points"]:
+            results.setdefault(p["variant"], []).append(p)
+        return [rec["investigation"]["moved"], rs.committed_record(rec["pairs"]["predecessor"]["record_id"], HEAD),
+                rs.committed_record(rec["pairs"]["successor"]["record_id"], HEAD), results], rec
+
+    def test_both_committed_disposition_tables_replay_exactly_with_one_index_per_variant(self):
+        for cls, record_id in self.DISPOSITIONS.items():
+            with self.subTest(cls):
+                args, rec = self._replay(record_id)
+                with mock.patch.object(rs, "index_points", wraps=rs.index_points) as idx:
+                    rows = rs.build_comparison(*args)
+                self.assertEqual(len(idx.call_args_list), len(args[3]))
+                self.assertEqual(rows, rec["comparison"])
+                jobs = {(u["tag"], u["variant"]): u["job_id"] for u in rec["units"]}
+                self.assertTrue(all(r["runs"][v]["job_id"] == jobs[(r["tag"], v)] for r in rows for v in r["runs"]))
+                self.assertEqual([list(r["runs"]) for r in rows], [rec["variants_run"]] * len(rows))
+
+    def test_rows_keep_their_order_missing_points_and_the_last_entry_of_a_duplicate_coordinate(self):
+        tag, c1, c2, c3 = "vdd_control", "tt_27c_3.30v", "ss_m40c_3.00v", "ff_125c_3.60v"
+        passing = {"fail_codes": [], "resetn": {"t_release_s": 9.1e-3}, "vdd": {"min_after_t0_v": 2.0}}
+        old = {"record_id": "old", "points": [{"tag": tag, "id": c1, "outcome": "PASS", "check": passing},
+                                              {"tag": tag, "id": c2, "outcome": "ERROR", "check": {"error_class": "ungradable waveform"}}]}
+        new = {"record_id": "new", "points": [{"tag": tag, "id": c1, "outcome": "NONPHYSICAL", "check": {"physical": {"ok": False}}},
+                                              {"tag": tag, "id": c2, "outcome": "NONPHYSICAL", "check": {}}]}
+        moved = {tag: {"PASS->NONPHYSICAL": [c1], "ERROR->NONPHYSICAL": [c2, c3]}}
+
+        def pt(cid, outcome, job, **check):
+            return {"tag": tag, "id": cid, "outcome": outcome, "job_id": job, "check": check}
+        results = {"default": [pt(c1, "NONPHYSICAL", "j-default"), pt(c2, "NONPHYSICAL", "j-default")], "klu": [], "trap": None,
+                   "reltol": [pt(c1, "FAIL", "j-first", fail_codes=["reassert_after_recovery"]), pt(c1, "PASS", "j-last", **passing)]}
+        with mock.patch.object(rs, "index_points", wraps=rs.index_points) as idx:
+            rows = rs.build_comparison(moved, old, new, results)
+        self.assertEqual(len(idx.call_args_list), len(results))
+        self.assertEqual([(r["tag"], r["id"], r["move"]) for r in rows],
+                         [(tag, c1, "PASS->NONPHYSICAL"), (tag, c2, "ERROR->NONPHYSICAL"), (tag, c3, "ERROR->NONPHYSICAL")])
+        self.assertTrue(all(list(r["runs"]) == list(results) for r in rows))
+        r1, r2, r3 = rows
+        self.assertEqual((r1["predecessor"]["verdict"], r1["successor"]["verdict"]), ("PASS", "NONPHYSICAL"))
+        self.assertEqual(r1["predecessor"]["values"], {"release after t0": 9.1e-3 * 1e3, "VDD min after t0": 2.0})
+        self.assertEqual((r1["runs"]["default"]["job_id"], r1["runs"]["default"]["verdict"]), ("j-default", "NONPHYSICAL"))
+        self.assertEqual((r1["runs"]["reltol"]["job_id"], r1["runs"]["reltol"]["verdict"]), ("j-last", "PASS"))
+        self.assertEqual((r1["runs"]["klu"], r1["runs"]["trap"]), (rs.run_entry(None), rs.run_entry(None)))
+        self.assertEqual(r1["disposition"], "SOLVER-ARTIFACT")
+        self.assertEqual(r1["basis"].split(";")[0], "physical in reltol, PASSing and within the agreement bands of the predecessor's PASS reading")
+        self.assertEqual((r2["predecessor"]["verdict"], r2["predecessor"]["fail_codes"]), ("ERROR", []))
+        self.assertEqual([r2["runs"][v]["verdict"] for v in r2["runs"]], ["NONPHYSICAL", "NOT_RUN", "NOT_RUN", "NOT_RUN"])
+        self.assertEqual(r2["disposition"], "NONPHYSICAL-IN-EVERY-RUN")
+        self.assertEqual((r3["predecessor"]["verdict"], r3["successor"]["verdict"]), ("ABSENT", "ABSENT"))
+        self.assertEqual({v: r3["runs"][v]["verdict"] for v in r3["runs"]}, {v: "NOT_RUN" for v in results})
+        self.assertEqual(r3["disposition"], "UNGRADED")
+
+
 class NamedPoints(unittest.TestCase):
     def test_release_call_names_which_saved_value_a_release_reproduces(self):
         row = {"release_after_t0_ms": 10.75, "release_reproduces": ["successor"]}

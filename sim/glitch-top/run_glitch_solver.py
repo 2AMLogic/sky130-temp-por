@@ -639,13 +639,16 @@ def build_comparison(moved: dict, old: dict, new: dict, results: dict) -> list[d
 
     `results` maps a variant to the union of its units' points, each point carrying its unit's fleet job id."""
     oi, ni = cmp.index(old), cmp.index(new)
+    ri = {v: index_points(pts) for v, pts in results.items()}
     rows = []
     for tag, moves in moved.items():
         for move, ids in moves.items():
             for cid in ids:
                 op, np_ = oi.get((tag, cid)), ni.get((tag, cid))
-                runs = {v: run_entry(pt, pt.get("job_id") if pt else None) for v, pts in results.items()
-                        for pt in [index_points(pts).get((tag, cid))]}
+                runs = {}
+                for v, idx in ri.items():
+                    pt = idx.get((tag, cid))
+                    runs[v] = run_entry(pt, pt.get("job_id") if pt else None)
                 row = {"tag": tag, "id": cid, "move": move,
                        "predecessor": {"verdict": op["outcome"] if op else "ABSENT",
                                        "fail_codes": ((op or {}).get("check") or {}).get("fail_codes") or [],
