@@ -126,6 +126,109 @@ class CheckerCases(unittest.TestCase):
         self.assertEqual(gc.analyze(A, w, 3.3, st, gc.T_OBS_REF)["verdict"], "UNRESOLVED")
 
 
+def _ref_compress(w, with_inj):
+    """Frozen selection semantics of glitch_checker.compress() before its six shared columns moved to bc.trace_setup
+    (pre-#826): time, VDD, RESETn, POR_RAW, the IBIAS node and the delivered bias, then -- with_inj -- the injection
+    drive and current.  A row is kept when a voltage moved >= 2 mV, a current >= 2 % of its peak absolute value (1e-12 A
+    when it carries none), the drive >= 0.01, or 1 ms elapsed."""
+    cols = [w["time"], w["v(vdd)"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"], list(w[gc.I_DELIVERED])]
+    if with_inj:
+        cols += [list(w[gc.V_GINJ]), list(w[gc.I_INJ])]
+    th = [None, 2e-3, 2e-3, 2e-3, 2e-3, 0.02 * max(abs(x) for x in cols[5]) or 1e-12]
+    if with_inj:
+        th += [0.01, 0.02 * max(abs(x) for x in cols[7]) or 1e-12]
+    return rg.sim_common.decimate(cols, 1e-3, th)
+
+
+def _flat(n=4000):
+    """A wave whose six shared columns sit still on a 10 us grid: nothing but the ends and the 1 ms anchors is kept."""
+    return {"time": [i * 10e-6 for i in range(n)], "v(vdd)": [3.3] * n, "v(resetn)": [3.3] * n, "v(xdut.por_raw)": [3.3] * n,
+            "v(xdut.ibias)": [0.85] * n, gc.I_DELIVERED: [5e-6] * n, gc.V_GINJ: [0.0] * n, gc.I_INJ: [0.0] * n}
+
+
+class StoredTrace(unittest.TestCase):
+    """What gets committed (issue #826): the six columns and triggers both trace kinds share are built once, in
+    bc.trace_setup; this checker's entry appends its injection columns behind them, so an injection-only move keeps its row."""
+
+    def _waves(self):
+        """Every synthetic case of both checkers except the four with a missing channel, constructed zero / signed currents, and the committed fixtures."""
+        for name, (build, _, _) in gc.bc.selftest_cases().items():
+            if name != "missing_current_channel":
+                yield f"brownout:{name}", build()[0]
+        for name, (_, build, _, _) in gc.selftest_cases().items():
+            if "missing" not in name:
+                yield f"glitch:{name}", build()[0]
+        w, _ = gc.synth_a(st=dict(gc.REF_A, tw=2e-3))
+        k = len(w["time"])
+        yield "glitch:zero_currents", {**w, gc.I_DELIVERED: [0.0] * k, gc.I_INJ: [0.0] * k}
+        yield "glitch:signed_currents", {**w, gc.I_DELIVERED: [-x for x in w[gc.I_DELIVERED]], gc.I_INJ: [-x for x in w[gc.I_INJ]]}
+        # slow moves on a 10 us grid, so each trigger decides on its own: VDD 1.4 mV per sample (every second sample);
+        # then VDD still while the delivered bias loses 1.2 % of its peak, the drive climbs 0.003 and a signed injection
+        # current grows 1e-6 per sample
+        ramp = _flat(100)
+        ramp["v(vdd)"] = [3.3 - 1.4e-3 * i for i in range(100)]
+        yield "glitch:slow_vdd_ramp", ramp
+        ramp = _flat(100)
+        ramp[gc.I_DELIVERED], ramp[gc.V_GINJ], ramp[gc.I_INJ] = [5e-6 * (1 - 0.012 * i) for i in range(100)], [0.003 * i for i in range(100)], [-1e-6 * i for i in range(100)]
+        yield "glitch:slow_current_ramps", ramp
+        for p in sorted(HERE.glob("*.wave.json.gz")):
+            with gzip.open(p, "rt") as fh:
+                doc = json.load(fh)
+            cols = {v["name"]: [row[i] for row in doc["points"]] for i, v in enumerate(doc["variables"])}
+            for n in gc.PHYS_NODES:
+                cols.setdefault(n, [0.5] * len(cols["time"]))
+            for s in gc.I_SINKS:
+                cols.setdefault(s, [1e-6] * len(cols["time"]))
+            yield f"fixture:{p.name}", cols
+
+    def test_selection_is_the_frozen_six_columns_plus_injection(self):
+        for label, w in self._waves():
+            for with_inj in ((False, True) if gc.I_INJ in w else (False,)):  # the injection columns exist on class-A waves only
+                with self.subTest(label, with_inj=with_inj):
+                    self.assertEqual(gc.compress(w, with_inj), _ref_compress(w, with_inj))
+
+    def test_without_injection_the_glitch_trace_is_the_brown_out_trace(self):
+        for label, w in self._waves():
+            with self.subTest(label):
+                self.assertEqual(gc.compress(w, False), gc.bc.compress(w))
+
+    def test_an_injection_only_move_keeps_its_full_row(self):
+        w = _flat()
+        k = 2007  # not a multiple of 100: no 1 ms anchor falls on it
+        anchors = [r[0] for r in gc.compress(w, True)]
+        self.assertEqual((len(anchors), anchors[0], anchors[-1]), (41, 0.0, w["time"][-1]))
+        for col, move in ((gc.V_GINJ, 0.01), (gc.I_INJ, 2e-5)):  # the drive exactly at its trigger; a lone current step is its own peak
+            with self.subTest(col=col, move=move):
+                w[col][k] = move
+                rows = gc.compress(w, True)
+                moved = [r for r in rows if r[6] or r[7]]
+                self.assertEqual([r[0] for r in moved], [w["time"][k]])
+                self.assertEqual(moved[0][6:], [w[gc.V_GINJ][k], w[gc.I_INJ][k]])  # the row carries both injection columns
+                self.assertEqual([r[0] for r in rows if r[0] not in anchors][:2], [w["time"][k], w["time"][k + 1]])  # and the step back to 0 after it
+                w[col][k] = 0.0
+        w[gc.I_INJ][10] = 1e-3  # a peak elsewhere lifts the current trigger to 2e-5: both moves below their triggers keep nothing
+        w[gc.V_GINJ][k], w[gc.I_INJ][k] = 0.0099, 1e-5
+        kept = [r[0] for r in gc.compress(w, True)]
+        self.assertEqual([t for t in kept if t not in anchors][:2], [w["time"][10], w["time"][11]])  # the peak's rise and fall only
+        self.assertNotIn(w["time"][k], kept)
+
+    def test_a_zero_current_column_keeps_no_row(self):
+        w = _flat()
+        w[gc.I_DELIVERED] = [0.0] * len(w["time"])
+        for with_inj in (False, True):
+            rows = gc.compress(w, with_inj)
+            self.assertEqual((len(rows), rows[0][0], rows[-1][0]), (41, 0.0, w["time"][-1]))  # a 0 A trigger would keep all 4000
+
+    def test_a_missing_stored_channel_is_refused_by_both_entries(self):
+        for name, with_inj in (("A_missing_current_channel", True), ("A_missing_injection_channel", True), ("B_missing_waveform_channel", False)):
+            w, _ = gc.selftest_cases()[name][1]()
+            with self.subTest(name), self.assertRaises(KeyError):
+                gc.compress(w, with_inj)
+        w, _ = gc.bc.selftest_cases()["missing_current_channel"][0]()
+        with self.assertRaises(KeyError):
+            gc.bc.compress(w)
+
+
 class StimulusConstruction(unittest.TestCase):
     st = dict(rup=1e5, t0=8e-3, te=20e-6, tw=200e-6, rinj=1e3, gen=1)
 

@@ -91,6 +91,41 @@ class CheckerCases(unittest.TestCase):
         self.assertFalse(res["baseline"]["ok"])
         self.assertEqual(res["fail_codes"], [])
 
+    def test_stored_trace_is_the_frozen_six_columns_and_triggers(self):
+        """What keeps a committed row (issue #826): time, VDD, RESETn, POR_RAW, the IBIAS node and the delivered bias;
+        any voltage >= 2 mV, the bias >= 2 % of its peak absolute value (1e-12 A when it carries none), or 1 ms."""
+        def ref(w):
+            cols = [w["time"], w["v(vdd)"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"], list(w[bc.I_DELIVERED])]
+            return rb.sim_common.decimate(cols, 1e-3, [None, 2e-3, 2e-3, 2e-3, 2e-3, 0.02 * max(abs(x) for x in cols[5]) or 1e-12])
+        for name, (build, _, _) in bc.selftest_cases().items():
+            if name != "missing_current_channel":
+                w, _ = build()
+                with self.subTest(name):
+                    self.assertEqual(bc.compress(w), ref(w))
+        n = 4000
+        flat = {"time": [i * 10e-6 for i in range(n)], "v(vdd)": [3.3] * n, "v(resetn)": [3.3] * n, "v(xdut.por_raw)": [3.3] * n,
+                "v(xdut.ibias)": [0.85] * n, bc.I_DELIVERED: [0.0] * n}
+        rows = bc.compress(flat)  # no delivered current at all: the fallback trigger keeps the ends and one row per ms, not all 4000
+        self.assertEqual((len(rows), rows[0][0], rows[-1][0]), (41, 0.0, flat["time"][-1]))
+        self.assertEqual(rows, ref(flat))
+        times = [i * 10e-6 for i in range(100)]
+        still = {"time": times, "v(vdd)": [3.3] * 100, "v(resetn)": [3.3] * 100, "v(xdut.por_raw)": [3.3] * 100, "v(xdut.ibias)": [0.85] * 100,
+                 bc.I_DELIVERED: [5e-6] * 100}
+        every_other = [t for i, t in enumerate(times) if i % 2 == 0 or i == 99]
+        for label, over in (("vdd", {"v(vdd)": [3.3 - 1.4e-3 * i for i in range(100)]}), ("delivered_bias", {bc.I_DELIVERED: [5e-6 * (1 - 0.012 * i) for i in range(100)]})):
+            with self.subTest(label):  # the one moving column reaches its trigger every second sample; nothing else ever does
+                w = {**still, **over}
+                self.assertEqual(bc.compress(w), ref(w))
+                self.assertEqual([r[0] for r in bc.compress(w)], every_other)
+
+    def test_trace_setup_appends_extra_columns_behind_the_six_with_their_triggers(self):
+        w, _ = bc.synth()
+        g, i = [0.0] * 50 + [0.5] * 50, [1e-6] * 100
+        cols, th = bc.trace_setup(w, [(g, 0.01), (i, 4e-8)])
+        self.assertEqual(cols, [w["time"], w["v(vdd)"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"], list(w[bc.I_DELIVERED]), g, i])
+        self.assertEqual(th, [None, 2e-3, 2e-3, 2e-3, 2e-3, 0.02 * max(abs(x) for x in w[bc.I_DELIVERED]), 0.01, 4e-8])
+        self.assertEqual(bc.trace_setup(w), (cols[:6], th[:6]))
+
 
 class StimulusAxes(unittest.TestCase):
     base = dict(bc.REF_ST)
