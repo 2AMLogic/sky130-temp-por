@@ -115,12 +115,16 @@ def node_exit(wave, name: str, low: float, high: float) -> dict | None:
     return None
 
 
-def release_time(wave: dict) -> float | None:
-    """The first sample at which RESETn reaches half of VDD; None when that never happens or either vector is absent."""
-    rail, rst, t = wave.get("v(vdd)"), wave.get("v(resetn)"), wave.get("time", [])
-    if not rail or not rst:
+def release_time(wave: dict, vref: float) -> float | None:
+    """The first sample at which RESETn reaches half of the final supply ``vref``; None when that never happens.
+
+    The level is taken against the final supply, not the instantaneous one: early in the ramp RESETn can sit at
+    the rising rail while the block is still in reset.
+    """
+    rst, t = wave.get("v(resetn)"), wave.get("time", [])
+    if not rst:
         return None
-    return next((t[k] for k in range(1, len(t)) if rail[k] > 0 and rst[k] >= 0.5 * rail[k]), None)
+    return next((t[k] for k in range(1, len(t)) if rst[k] >= 0.5 * vref), None)
 
 
 def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final_vdd: float) -> dict:
@@ -150,7 +154,7 @@ def startup_observation(wave: dict, cfg: dict, initial_nodes, saved_nodes, final
         "first_later_excursion": first,
         "first_later_excursion_vdd_v": rail[wave["time"].index(first["time_s"])] if first and rail else None,
         "first_exits": exits,
-        "resetn_release_s": release_time(wave),
+        "resetn_release_s": release_time(wave, final_vdd),
         "time_s": wave["time"][0],
         "vdd_v": vdd,
         "ramp_setpoint_v": wave["v(vsetn)"][0] if "v(vsetn)" in wave else None,
