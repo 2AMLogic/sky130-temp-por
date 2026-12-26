@@ -82,6 +82,8 @@ PEX = RECORD.parents[1]
 REPO = PEX.parents[2]
 
 CONTROL_RECORD = "20261223-203840-fcec3c14"
+#: The third submit window, whose ``pextb-grid/`` this record copies byte for byte and read its inputs from.
+INPUT_ORIGIN_RECORD = "20261226-022900-eb1de212"
 #: The record that holds the committed extraction every run of this series used.
 EXTRACTION_RECORD = "20261223-132003-c70cdfd1"
 RAILS = {"2p970": "2.970V", "3p300": "3.300V", "3p630": "3.630V"}
@@ -329,6 +331,12 @@ def repeat_relative(reference: dict, repeat: dict, where: str) -> float | None:
     return max(diffs, default=None)
 
 
+def allowed_request_rels(request_rel: str) -> tuple[str, str]:
+    """The request paths a report of this record may name: this record's file, or the same file of the record
+    the inputs were copied from."""
+    return request_rel, request_rel.replace(RECORD.name, INPUT_ORIGIN_RECORD)
+
+
 def check_report(
     report: dict,
     name: str,
@@ -356,7 +364,9 @@ def check_report(
         f"{name}: request_sha256 differs from {request}",
     )
     check(testbench.get("netlist_sha256") == f"sha256:{tb_sha256}", f"{name}: netlist_sha256 is not the committed testbench's")
-    check((testbench.get("request") or {}).get("path") == request_rel, f"{name}: request path is not {request_rel}")
+    path = (testbench.get("request") or {}).get("path")
+    allowed = allowed_request_rels(request_rel)
+    check(path in allowed, f"{name}: request path {path!r} is neither of {allowed}")
     rows = index_rows(report.get("delta") or [], MEASUREMENTS)
     check(len(rows) == len(corners) * len(MEASUREMENTS), f"{name}: {len(rows)} rows, expected {len(corners)} x {len(MEASUREMENTS)}")
     check(set(rows) == {(corner, m) for corner in corners for m in MEASUREMENTS}, f"{name}: (corner, measurement) key set differs from corners x cards")

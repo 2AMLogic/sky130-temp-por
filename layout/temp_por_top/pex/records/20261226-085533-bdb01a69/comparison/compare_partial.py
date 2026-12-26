@@ -36,16 +36,19 @@ that is not the control's netlist or a layout hash that is not the committed str
 refused.  A leg that ran and did not complete 30 ms is an outcome, classified
 ``incomplete`` and listed with its first diagnostic, as is a launched unit whose
 collection failed or is indeterminate; only a unit that was never launched is ``not_run``.
+A leg that a submit manifest, shard map or launch receipt shows as launched and that has no
+report is refused, naming its jobs.
 
 This record's inputs are byte-identical copies of the third submit window's
 (``20261226-022900-eb1de212``) and its submits read them from that record, so a
-one-corner report's ``request.path`` may name either record's ``pextb-grid/``; the
+report's ``request.path`` may name either record's ``pextb-grid/``
+(``compare_reltol.check_report``, shared with the whole-grid harness); the
 request's content is still checked against this record's committed file by sha256.
 
 Usage:
   compare_partial.py             derive the three files beside this script
   compare_partial.py --check     re-derive and byte-compare with the committed files
-  compare_partial.py --selftest  synthetic inputs; nothing is read or written
+  compare_partial.py --selftest  synthetic inputs; only a temporary directory is written
   compare_partial.py --exercise-on-control
                                  run the derive path with the control's own one-corner
                                  report (``fs/3.630V/125C``) standing in for one of
@@ -59,13 +62,11 @@ import importlib.util
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RECORD = HERE.parent
-#: The third submit window, whose ``pextb-grid/`` this record copies byte for byte and read its inputs from.
-INPUT_ORIGIN_RECORD = "20261226-022900-eb1de212"
-
 
 def _load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -346,14 +347,7 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
     for name, doc in docs["supp"].items():
         report = supp_report_name(name)
         check_collector_pin(doc, collector_pin(), report)
-        # This record's inputs are byte-identical copies of the third window's, and its submits read them from
-        # there: a one-corner report's request path may name either record. The request's content is checked
-        # against this record's committed file either way.
-        path = (cr.only_testbench(doc, report).get("request") or {}).get("path")
-        own = expect["supp_request_rels"][name]
-        origin = own.replace(RECORD.name, INPUT_ORIGIN_RECORD)
-        check(path in (own, origin), f"{report}: request path {path!r} is neither this record's {own} nor {INPUT_ORIGIN_RECORD}'s {origin}")
-        jobs[report] = cr.check_report(doc, report, expect["supp_request_paths"][name], path, expect["tb_sha256"], [cr.SUPPLEMENTARY[name]])
+        jobs[report] = cr.check_report(doc, report, expect["supp_request_paths"][name], expect["supp_request_rels"][name], expect["tb_sha256"], [cr.SUPPLEMENTARY[name]])
         check(doc["extraction"]["netlist_sha256"] == expect["extraction_sha256"], f"{report}: extraction is not the control's committed netlist")
         check(doc["provenance"]["input"]["content_hash"] == f"sha256:{expect['layout_sha256']}", f"{report}: layout hash differs from the committed stream")
     check(not docs["supp"] or all(c in corners for c in ALWAYS_FAILING), "the control corners do not include the issue's four always-failing corners")
@@ -490,6 +484,38 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
     }
 
 
+def launched_legs(grid: Path) -> dict[str, list[str]]:
+    """side -> the job ids this grid directory's submit manifest, shard map or launch receipt shows as launched."""
+    launched: dict[str, set[str]] = {}
+    manifest = grid / "pex-submit.json"
+    if manifest.exists():
+        for leg in json.loads(manifest.read_text())["legs"]:
+            if leg.get("attach"):
+                launched.setdefault(leg["side"], set()).add(str(leg["attach"]))
+    for side in SIDES:
+        shards = grid / f"{side}.batch-shards.json"
+        if shards.exists():
+            for shard in json.loads(shards.read_text())["shards"]:
+                if not never_launched(shard, None):
+                    launched.setdefault(side, set()).add(str(shard.get("job_id")))
+        receipt = grid / f"{side}.batch-receipt.json"
+        if receipt.exists():
+            launched.setdefault(side, set()).add(str(json.loads(receipt.read_text()).get("job_id")))
+    return {side: sorted(jobs) for side, jobs in launched.items()}
+
+
+def check_launches_reported(reports: Path, names: list[str], supp: list[str], sim: list[tuple[str, str]]) -> None:
+    """A launched leg with no report is a collection error, never ``not_run``."""
+    covered = set(sim) | {(grid_name(n), side) for n in supp for side in SIDES}
+    missing = [
+        f"grid-{name} {side} leg: job(s) {', '.join(jobs)}"
+        for name in names
+        for side, jobs in sorted(launched_legs(reports / f"grid-{name}").items())
+        if (name, side) not in covered
+    ]
+    check(not missing, "launched but no report collected: " + "; ".join(missing))
+
+
 def default_paths(reports: Path = RECORD) -> dict:
     """``reports`` holds the collected files (``grid-*``); the committed inputs are always this record's."""
     control = PEX / "records" / CONTROL_RECORD
@@ -497,6 +523,7 @@ def default_paths(reports: Path = RECORD) -> dict:
     present = [n for n in SUPPLEMENTARY if (RECORD / "pextb-grid" / f"request-{n}.json").exists()]
     supp = [n for n in present if (reports / f"grid-{grid_name(n)}" / "klt-pex.report.json").exists()]
     sim = [(name, side) for name in [*RAILS, *(grid_name(n) for n in present)] for side in SIDES if (reports / sim_report_name(name, side)).exists()]
+    check_launches_reported(reports, [*RAILS, *(grid_name(n) for n in present)], supp, sim)
     return {
         "tb": RECORD / "pextb-grid" / "tb-ramp.spice",
         "tb_control": control / "pextb-grid" / "tb-ramp.spice",
@@ -633,6 +660,27 @@ def selftest() -> int:
     check_manifest_jobs({"legs": [{"side": s, "attach": f"job-{s}"} for s in SIDES]}, ran, "pex")
     swapped = {"legs": [{"side": s, "attach": f"job-{o}"} for s, o in zip(SIDES, reversed(SIDES))]}
     failures += expect_error(lambda: check_manifest_jobs(swapped, ran, "pex"), "submit manifest")
+    # A launched leg without a report is refused and its job named, whichever file records the launch; a leg
+    # that was never launched is not.
+    with tempfile.TemporaryDirectory() as tmp:
+        grid = Path(tmp) / "grid-x"
+        grid.mkdir()
+        refused = lambda job: expect_error(lambda: check_launches_reported(Path(tmp), ["x"], [], []), job)
+        (grid / "schematic.batch-shards.json").write_text(json.dumps({"shards": [pending]}))
+        check_launches_reported(Path(tmp), ["x"], [], [])
+        (grid / "schematic.batch-shards.json").write_text(json.dumps({"shards": [{"state": "launched", "launched_at": "t", "job_id": "job-shard"}]}))
+        failures += refused("job-shard")
+        check_launches_reported(Path(tmp), ["x"], [], [("x", "schematic")])
+        (grid / "schematic.batch-shards.json").unlink()
+        (grid / "extracted.batch-receipt.json").write_text(json.dumps({"job_id": "job-receipt"}))
+        failures += refused("job-receipt")
+        (grid / "extracted.batch-receipt.json").unlink()
+        (grid / "pex-submit.json").write_text(json.dumps({"legs": [{"side": s, "attach": f"job-{s}"} for s in SIDES]}))
+        failures += refused("job-schematic") + refused("job-extracted")
+        check_launches_reported(Path(tmp), ["x"], [], [("x", s) for s in SIDES])
+    # The validator both harnesses share accepts this record's and the input-origin record's request paths only.
+    own = f"records/{RECORD.name}/pextb-grid/request-x.json"
+    failures += 0 if cr.allowed_request_rels(own) == (own, f"records/{cr.INPUT_ORIGIN_RECORD}/pextb-grid/request-x.json") else 1
     print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
     return 1 if failures else 0
 
@@ -641,7 +689,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="re-derive and byte-compare with the committed files; exit 1 on drift")
-    mode.add_argument("--selftest", action="store_true", help="synthetic inputs; no repo files are read or written")
+    mode.add_argument("--selftest", action="store_true", help="synthetic inputs; only a temporary directory is written")
     mode.add_argument("--exercise-on-control", action="store_true", help="run the derive path on the control's one-corner report standing in; not evidence")
     args = parser.parse_args()
     if args.selftest:

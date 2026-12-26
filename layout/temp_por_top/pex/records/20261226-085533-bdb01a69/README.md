@@ -14,13 +14,15 @@ one-corner requests of the always-failing corners that the third window did
 not reach, one client per corner, and resumed the 3.630 V rail for the rest.
 **Extracted `sf/3.630V/125C` releases and holds at `reltol=1e-4` where the
 control never releases it. Extracted `sf/2.970V/-40C` and `fs/3.300V/-40C` are
-`no_release` at `reltol=1e-4` as at the default tolerance: RESETn never rises
-above 20 mV on either, over a complete 30 ms transient.** Together with the
+`no_release` at `reltol=1e-4` as at the default tolerance: both complete the
+30 ms transient without crossing V_IH, and RESETn's peak over 1 ms to 30 ms
+(`v_resetn_max`; the first 1 ms is not in that window) is under 20 mV.** Together with the
 third window's recovered `sf/3.630V/-40C`, the four corners that fail under
-every start tried no longer read as one group: two depend on the solver's
-accuracy and two do not release at a tolerance ten times tighter either. The
+every start tried no longer read as one group: two were observed to release at
+the tighter setting and two do not release at a tolerance ten times tighter
+either. The
 schematic leg releases and holds at all four corners that ran, within 0.33 %
-of the control, while PTAT at 30 ms moves by volts at three of them. Roadmap
+of the control, while PTAT at 30 ms moves by more than 1 V at all four. Roadmap
 item 7 stays `unmet`; the manifest and the signoff report are not changed.
 
 What the seven units show, all from the discharged-node start:
@@ -39,16 +41,17 @@ What the seven units show, all from the discharged-node start:
   fall at all, RESETn 3.3045 V at 30 ms, PTAT +2.071 V, CTAT 0.459817 V. Its
   release is 3.30 % after its schematic leg's, and it completed in 893 s.
 - **Two do not.** Extracted `sf/2.970V/-40C` is `no_release` under both
-  tolerances, RESETn at most 19.8 mV and -9.5 mV at 30 ms (the control: 1.1 mV
-  and -15.0 mV); extracted `fs/3.300V/-40C` likewise, at most 7.5 mV and
-  -35.6 mV at 30 ms (the control: 1.3 mV and +1.3 mV). Both complete 30 ms
+  tolerances, RESETn at most 19.8 mV over 1 ms to 30 ms and -9.5 mV
+  at 30 ms (the control: 1.1 mV and -15.0 mV); extracted `fs/3.300V/-40C`
+  likewise, at most 7.5 mV over the same window and -35.6 mV at 30 ms (the
+  control: 1.3 mV and +1.3 mV). Both complete 30 ms
   with no abort code, in 131 s and 17 s. At `fs/3.300V/-40C` PTAT at 30 ms
   reads 3.32 V below ground where the control reads it 0.7 mV above.
 - **On the schematic leg the release does not move.** All four schematic
   units are `sustained_release` under both tolerances; the release time moves
   by +0.002 % to +0.322 % and RESETn's end value by at most 20 uV.
-- **PTAT at 30 ms does not stay on the schematic leg.** It moves by volts at
-  three of the four corners: to 10 uV from 1.09987 V at `fs/3.300V/-40C`, to
+- **PTAT at 30 ms does not stay on the schematic leg.** It moves by more than
+  1 V at all four corners: to 10 uV from 1.09987 V at `fs/3.300V/-40C`, to
   4.7057 V from 1.09815 V at `sf/2.970V/-40C` (above the 2.97 V rail), and to
   -2.09758 V from 1.09943 V at `tt/3.630V/-40C`. At `sf/3.630V/125C` it moves
   from -1.91034 V to +1.79009 V.
@@ -57,10 +60,9 @@ What the seven units show, all from the discharged-node start:
   -2.09758 V and CTAT 0.52928 V at 30 ms, the values the third window
   recorded for the same unit, in 78 s against 41 s.
 - **A unit at this tolerance takes 17 s to 893 s on the fleet.** The two
-  extracted legs that never release are the fastest (131 s and 17 s: nothing
-  switches, so the timestep stays large); the one that releases takes 893 s
-  and its schematic leg 760 s, against 18 s and 15 s for the same legs in the
-  control.
+  extracted legs that never release are the fastest (131 s and 17 s); the one
+  that releases takes 893 s and its schematic leg 760 s, against 18 s and 15 s
+  for the same legs in the control, on a different CPU (see below).
 
 Seven units cannot say how the grid behaves, and one tighter setting does
 not establish numerical convergence.
@@ -71,8 +73,8 @@ not establish numerical convergence.
 | [`preflight/`](preflight/) | the first attempt's one-corner local pre-flight at `tt/3.300V/27C`, **copied, not re-run**: same pinned build, same inputs, same corner, so the same deck |
 | [`grid-2p970-sfn40c/`](grid-2p970-sfn40c/), [`grid-3p300-fsn40c/`](grid-3p300-fsn40c/), [`grid-3p630-sf125c/`](grid-3p630-sf125c/) | the three one-corner requests, both legs each, as `klt pex --attach` wrote them: `klt-pex.report.json`, the submit manifest `pex-submit.json` (`complete: true`) and, per leg, the request and testbench klt generated |
 | [`grid-3p630/`](grid-3p630/), [`grid-3p630-schematic.klt-sim.report.json`](grid-3p630-schematic.klt-sim.report.json) | the 3.630 V rail's schematic leg as `klt sim --attach <shard map> --collect-partial` read it (1 unit read, the other 14 `lost_shard`), with the leg's request, generated testbench and shard map. The rail has no `klt pex` report: its submit did not finish, so no manifest was written. The 2.970 V and 3.300 V rails launched no unit and have no report |
-| [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole, the third window's, changed in one place: a one-corner report's `request.path` may name this record's `pextb-grid/` or the third window's, since this record's inputs are byte-identical to that record's and its submits read them from there. The request's content is still checked against this record's committed file by sha256. Checks the inputs, the reports and the pre-flight, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
-| [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the first attempt's whole-grid harness, unchanged from the third window. It has not been run: the three rails have no `klt pex` report. `--selftest` passes |
+| [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole, the third window's, changed in two places: a report's `request.path` may name this record's `pextb-grid/` or the third window's, since this record's inputs are byte-identical to that record's and its submits read them from there (the request's content is still checked against this record's committed file by sha256); and a leg that a submit manifest, shard map or launch receipt shows as launched but that has no report is refused, naming its jobs, instead of being listed `not_run`. Checks the inputs, the reports and the pre-flight, classifies every leg that ran with `release_stability.py` (#748, unchanged), and lists every other leg `not_run`. Derives [`partial-comparison.tsv`](comparison/partial-comparison.tsv), [`release-stability.tsv`](comparison/release-stability.tsv) and [`summary.json`](comparison/summary.json); `--check` re-derives and byte-compares |
+| [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the first attempt's whole-grid harness, changed in one place from the third window's: its report validator, which both harnesses use, accepts a request path under this record's `pextb-grid/` or the third window's. It has not been run on a whole grid: the three rails have no `klt pex` report. `--selftest` passes |
 | [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt that ended on its own with its result; `submit-error-*.json`, the first refusal of each request in full and the `sf/3.630V/125C` request's last; [`fleet-condition.txt`](fleet/fleet-condition.txt), the inventory about once a minute from 08:53 to 10:18 UTC; and the submit, stop, collect and placing scripts. [`fleet/merge_receipts.py`](fleet/merge_receipts.py) copies the one-corner requests' launch receipts into the directory `build_submits.py` reads; [`fleet/status.py`](fleet/status.py) prints one line per unit of a scratch directory |
 
 ## Inputs: unchanged
@@ -192,8 +194,8 @@ window measured 2.59 % for `sf/3.630V/-40C` and 2.01 % to 4.50 % across the
 control where the release holds. It completed in 893 s, inside the 3000 s
 unit timeout.
 
-At `sf/2.970V/-40C` RESETn stays below 20 mV for the whole 30 ms at both
-tolerances, and at `fs/3.300V/-40C` below 8 mV. Their required cards
+Over 1 ms to 30 ms (`v_resetn_max`), RESETn stays below 20 mV at
+`sf/2.970V/-40C` at both tolerances, and below 8 mV at `fs/3.300V/-40C`. Their required cards
 `t_release_v_ih` and `vdd_at_release` error with "the analysis completed but
 the target was never reached inside the analysis window", which is what a
 completed transient with no crossing reads as; the legs carry no abort code.
@@ -222,10 +224,10 @@ timeout, and carries no `timestep_too_small`, `singular_matrix`,
 `nonconvergence` or `analysis_aborted` code. The two extracted `no_release`
 legs ended `failed` with exit 4, which is the required card's error for a
 crossing the completed transient never reached, not a simulator failure. The
-other 83 legs of the grid are `not_run`: the 3.630 V rail's other 29 (one,
-`tt/3.630V/27C`, was uploaded as `klt-sim-33d1d5b85709` and refused at every
-launch), the 2.970 V and 3.300 V rails' 60, and `sf/3.630V/-40C`'s two, which
-ran in the third window and were not re-submitted. They are listed in
+other 83 legs of the grid are `not_run`: 28 at 2.970 V, 28 at 3.300 V and 27
+at 3.630 V. One of them, `tt/3.630V/27C` schematic, was uploaded as
+`klt-sim-33d1d5b85709` and refused at every launch; `sf/3.630V/-40C`'s two ran
+in the third window and were not re-submitted. They are listed in
 [`comparison/summary.json`](comparison/summary.json) under `not_run_by_leg`. A
 `not_run` leg is not a result and is classified nothing.
 
@@ -239,33 +241,40 @@ ran in the third window and were not re-submitted. They are listed in
   extracted legs here, two read it inside at the tighter tolerance
   (`sf/2.970V/-40C` +0.100 V, `sf/3.630V/125C` +2.071 V) and one outside
   (`fs/3.300V/-40C`, -3.32 V) where the control reads it inside. On the
-  schematic leg it moves by volts at all four corners, to 10 uV at one, 1.74 V
-  above the rail at another, and 2.10 V below ground at a third.
-- **Wall time follows the corner, not the class.** 17 s at `fs/3.300V/-40C`
+  schematic leg it moves by more than 1 V at all four corners: to 10 uV at
+  one, 1.74 V above the rail at another, 2.10 V below ground at a third, and
+  from below ground to +1.79 V at the fourth. CTAT's change there ranges from
+  0 (`sf/2.970V/-40C`, 0.780208 V in both) to 0.257 V in magnitude.
+- **Wall time differs widely between corners.** 17 s at `fs/3.300V/-40C`
   and 893 s at `sf/3.630V/125C` for the same leg, both complete. Against the
   same corner and leg of the control, whose 3.630 V rail ran one job per
   unit: `sf/3.630V/125C` schematic 15 s to 760 s and extracted 18 s to 893 s,
   `tt/3.630V/-40C` schematic 26 s to 78 s. The control ran the 2.970 V and
   3.300 V rails as one 15-unit job per leg (21 s and 23 s), so
-  `sf/2.970V/-40C` and `fs/3.300V/-40C` have no per-corner control time. A
-  leg that never switches is fast at either tolerance; the recovered leg's
-  893 s is the price of the switching.
+  `sf/2.970V/-40C` and `fs/3.300V/-40C` have no per-corner control time.
+- **The runs differ in more than the tolerance.** At `sf/3.630V/125C` the
+  archived worker environments show a Xeon 8488C for the control and a Xeon
+  8375C here. At both cold corners the control also records `set
+  num_threads=1` and these reports record no thread pin. These runs alone
+  therefore isolate neither the tolerance as the cause of the hot corner's
+  recovery nor the switching as the cause of its 893 s.
 
 ## What this establishes
 
-1. **A second of the four corners that fail under every start tried depends
-   on the solver's accuracy.** Extracted `sf/3.630V/125C` goes from
+1. **A second of the four corners that fail under every start tried was
+   observed to release at the tighter setting.** Extracted `sf/3.630V/125C` goes from
    `no_release` to `sustained_release` at `reltol=1e-4`, with PTAT at 30 ms
    inside ground and the rail, as `sf/3.630V/-40C` did in the third window.
 2. **Two of the four do not release at `reltol=1e-4`.** Extracted
    `sf/2.970V/-40C` and `fs/3.300V/-40C` are `no_release` under both
-   tolerances with RESETn under 20 mV throughout. A tolerance ten times
+   tolerances with RESETn under 20 mV from 1 ms to 30 ms. A tolerance ten times
    tighter does not remove their failure; whether a tighter one would, or
    whether it is the circuit or the extraction, is not measured.
 3. **On the schematic leg the release class and time do not depend on
    `reltol` at these four corners.** 4 of 4 `sustained_release` under both
    tolerances, within 0.33 %, matching the third window's 6 of 6.
-4. **On the schematic leg PTAT and CTAT at 30 ms do.** Volts at all four.
+4. **On the schematic leg PTAT at 30 ms does move.** By more than 1 V at all
+   four. CTAT moves by 0 to 0.257 V in magnitude.
 5. **The grid's question is still open.** Three extracted legs of 45 ran in
    this window (four with the third window's); which classes change across
    the 41 unmeasured corners, and whether extracted PTAT stays inside ground
@@ -386,7 +395,7 @@ The input checks, which `compare_partial.py` also enforces:
 control=layout/temp_por_top/pex/records/20261223-203840-fcec3c14
 third=layout/temp_por_top/pex/records/20261226-022900-eb1de212
 diff "$control/pextb-grid/tb-ramp.spice" "$record/pextb-grid/tb-ramp.spice"   # one line: reltol=1e-4
-for f in tb-ramp.spice request-ramp-*.json; do cmp "$third/pextb-grid/$f" "$record/pextb-grid/$f"; done   # identical
+diff -qr "$third/pextb-grid" "$record/pextb-grid"   # identical
 sha256sum layout/temp_por_top/pex/records/20261223-132003-c70cdfd1/grid/temp_por_top.pex.spice   # bd495bf5...
 ```
 
@@ -426,6 +435,6 @@ rails' `klt pex` reports are collected into `grid-<rail>/klt-pex.report.json`.
 Nothing in the circuit, testbench, requests, tolerance, window or manifest
 was changed from the earlier attempts, `release_stability.py` was used
 unchanged, and no SPICE ran on this host in this record. The adds are the
-collected reports, the one harness change named above and the fleet evidence.
+collected reports, the harness changes named above and the fleet evidence.
 No grid was run locally, none was adopted as the harness of record, and
 nothing is graded: roadmap item 7 stays `unmet`.
