@@ -1082,9 +1082,9 @@ def render_md(rec: dict) -> str:
     L += ["", "## Pilot gate", "", "| group | pilot | outcome | rest of group eligible |", "|---|---|---|---|"]
     L += [f"| {g} | `{d['pilot']}` | {d['outcome']} | {'yes' if d['proceed'] else 'no'} |" for g, d in rec["gate"].items()]
     L += ["", "## Negative controls (physical under `klu` in the #698 record; both classes)", "",
-          "| request | corner | `klu` verdict | this run | corner runtime s | job elapsed s | differences beyond the agreement bands | reproduces |",
-          "|---|---|---|---|---:|---:|---|---|"]
-    L += [f"| `{c['tag']}` | {c['id']} | {c['klu_verdict']} | {c['verdict']} | {c['runtime_s']} | {took.get(c.get('job_id')) or '-'} | {c['differences_from_klu_reading'] or 'none'} | "
+          "| request | corner | `klu` verdict | this run | corner runtime s | differences beyond the agreement bands | reproduces |",
+          "|---|---|---|---|---:|---|---|"]
+    L += [f"| `{c['tag']}` | {c['id']} | {c['klu_verdict']} | {c['verdict']} | {c['runtime_s']} | {c['differences_from_klu_reading'] or 'none'} | "
           f"{'yes' if c['reproduces'] else 'NO'} |" for c in rec["controls"]]
     L += ["", "## Every point", "", "| request | corner | earlier disposition | this run | corner runtime s | job elapsed s | status |",
           "|---|---|---|---|---:|---:|---|"]
