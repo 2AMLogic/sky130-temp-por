@@ -133,7 +133,8 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
     req = next(r for r in rg.plan_requests(man, u["class"]) if r["tag"] == tag)
 
     def analyze(out: Path | None, write: bool) -> dict:
-        return rs.analyze_unit(u, req, man, run_dir, out, one, write, declared=[corner], subdir=u["id"])
+        return rs.analyze_unit(u, req, man, run_dir, out, one, write, declared=[corner], subdir=u["id"], solver=SOLVER,
+                               supply=True)
 
     res = analyze(None, False)  # nothing is derived from a report before it is known to answer this corner
     # the id rounds the supply to 10 mV, so the numbers themselves are compared too
@@ -142,9 +143,6 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
     if answers and write:
         res = analyze(corners_dir, True)
     res["no_result"] = None
-    if answers:
-        for pt in res["points"]:
-            attribute_solver(pt)
     if not answers:
         # the report does not answer the one requested corner exactly once (another unit's report, a duplicate): grade nothing
         proc, temp, vf = corner
@@ -171,18 +169,6 @@ def grade(u: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived:
     for pt in res["points"]:
         pt["job_id"] = res["info"].get("job_id")
     return res
-
-
-def attribute_solver(pt: dict) -> None:
-    """A measurement belongs to `VARIANT` only if its engine log announces `SOLVER`: the runner can drop a solver setting, and
-    the deck and its digest would not show it.  Without that, the point is ERROR before the gate, controls or status read it."""
-    said = pt.get("solver_announced")
-    if pt["outcome"] in ("ERROR", "NOT_COVERED") or said == SOLVER:
-        return
-    detail = f"solver_attribution: `{VARIANT}` needs {SOLVER}, the engine log announces {said or 'no solver'}"
-    pt["outcome"] = "ERROR"
-    pt["check"] = {"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [], "error_class": "solver_attribution", "detail": detail}
-    pt.pop("stored_trace", None)
 
 
 def said_of(earlier: list[dict]) -> str:
@@ -571,6 +557,27 @@ def history_conflict(run_id: str, meta: dict | None) -> str | None:
     return None
 
 
+def check_run_id(run_id: str | None) -> None:
+    """A run id is one plain directory name under `BUILD`.  Another spelling of a run's directory (a trailing slash, `./`, a
+    link) would read its files while matching no record's run id."""
+    if run_id is None:
+        return
+    if run_id in ("", ".", "..") or run_id != Path(run_id).name or (BUILD / run_id).resolve() != BUILD.resolve() / run_id:
+        raise SystemExit(f"run id {run_id!r} is not the plain name of a run directory under {BUILD}")
+
+
+def load_ledger(run_dir: Path, run_id: str) -> dict | None:
+    """The run.json of run `run_id` (None: there is none), refused unless it is that run's own and continues every submission
+    history published for it.  `run`, `collect` and `record` all read it through here, before acting."""
+    rp = run_dir / "run.json"
+    meta = json.loads(rp.read_text()) if rp.is_file() else None
+    if meta is not None and meta.get("run_id") != run_id:
+        raise SystemExit(f"{rp} is the ledger of run {meta.get('run_id')!r}, not of run {run_id!r}")
+    if why := history_conflict(run_id, meta):
+        raise SystemExit(why)
+    return meta
+
+
 def cmd_plan(args) -> int:
     for p in points(cr.git("rev-parse", "--verify", "HEAD^{commit}")):
         print(f"{p['role']:<8} {p['group']:<8} {p['tag']:<40} {p['id']:<16} {p['earlier_disposition']}")
@@ -582,6 +589,7 @@ def cmd_run(args) -> int:
     cr.resolve_pdk(cr.load_pin())
     gi = rg.source_state()
     sim_common.refuse_unsubmittable(gi, False, require_pushed=True)
+    check_run_id(args.run_id)  # before a directory is created for it
     reuse = "require" if args.retry or args.stage == "rest" else "allow" if args.run_id else None
     run_id, run_dir, now = sim_common.open_run(BUILD, args.run_id, gi["sha"], reuse=reuse)
     with run_locked(run_dir, run_id):
@@ -622,9 +630,7 @@ def write_meta(path: Path, meta: dict) -> None:
 def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) -> int:
     man = sim_common.load_manifest(rs.MANIFEST)
     rp = run_dir / "run.json"
-    meta = json.loads(rp.read_text()) if rp.is_file() else None
-    if why := history_conflict(run_id, meta):
-        raise SystemExit(why)
+    meta = load_ledger(run_dir, run_id)
     if meta is None:
         if args.retry or args.stage == "rest":
             raise SystemExit(f"{rp} does not exist")
@@ -718,9 +724,11 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
 
 
 def cmd_collect(args) -> int:
+    check_run_id(args.run_id)
     run_dir = BUILD / args.run_id
     with run_locked(run_dir, args.run_id):  # a consistent ledger and receipts; the attaches run outside the lock
-        meta = json.loads((run_dir / "run.json").read_text())
+        if (meta := load_ledger(run_dir, args.run_id)) is None:
+            raise SystemExit(f"{run_dir / 'run.json'} does not exist")
         conflicts, ambiguous = unlisted_conflicts(meta, run_dir), {}
         for u in meta["units"]:
             d = run_dir / u["dir"]
@@ -910,6 +918,7 @@ def predecessor(record_id: str, head: str, cls: str | None, run_id: str | None) 
 def cmd_record(args) -> int:
     evidence_store.preflight_or_exit()
     man = sim_common.load_manifest(rs.MANIFEST)
+    check_run_id(args.run_id)
     run_dir = BUILD / args.run_id
     if not (run_dir / "run.json").is_file():
         raise SystemExit(f"{run_dir / 'run.json'} does not exist")
@@ -919,9 +928,7 @@ def cmd_record(args) -> int:
 
 def _record_locked(args, man: dict, run_dir: Path) -> int:
     rp = run_dir / "run.json"
-    meta = json.loads(rp.read_text())
-    if why := history_conflict(args.run_id, meta):
-        raise SystemExit(why)
+    meta = load_ledger(run_dir, args.run_id)
     if stale := unlisted_conflicts(meta, run_dir):  # one an older run.json lacks would read as never run
         raise SystemExit("\n  ".join(["restore the current run.json:", *(f"unit {c}" for c in stale)]))
     for u in meta["units"]:  # before anything is graded or written

@@ -41,6 +41,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from datetime import datetime, timezone
@@ -414,15 +415,31 @@ def cmd_collect(args) -> int:
 # --------------------------------------------------------------------------
 
 
+def supply_problem(corner_deck: str, vset: float) -> str | None:
+    """Why the retrieved corner deck did not run at `vset`, or None.  The netlist declares its own `vset`, so the deck's one
+    `alter` is what the engine ran; the report's corner is only what was asked for."""
+    alters = re.findall(r"^[ \t]*alter\w*\b.*$", corner_deck, re.M | re.I)
+    m = re.fullmatch(r"\s*alter\s+vset\s*=\s*(\S+)\s*", alters[0], re.I) if len(alters) == 1 else None
+    try:
+        if m and float(m.group(1)) == float(vset):
+            return None
+    except ValueError:
+        pass
+    return f"corner deck does not set vset={vset:g} (its alter lines: {', '.join(a.strip() for a in alters) or 'none'})"
+
+
 def analyze_unit(u: dict, req: dict, man: dict, run_dir: Path, corners_dir: Path | None, archived: dict, write: bool,
-                 *, declared: list | None = None, subdir: str | None = None) -> dict:
+                 *, declared: list | None = None, subdir: str | None = None, solver: str | None = None,
+                 supply: bool = False) -> dict:
     """The declared corners (default: all 45) of one (request tag, variant) unit, graded with the unchanged checker.
 
     `subdir` names the unit's directory under its tag when that is not the variant (a single-corner unit, issue #811).
 
     A corner is attributable only when the deck on disk is the archived deck with this variant's options line, the
     request differs from the archived one in the declared transport/export keys only, and the fleet reported that
-    deck's sha256 back; otherwise the unit's corners are ERROR (deck_attribution)."""
+    deck's sha256 back; otherwise the unit's corners are ERROR (deck_attribution).  With `supply`, the retrieved corner
+    deck must also set the corner's `vset`; with `solver`, the engine log of a corner with a waveform must announce it
+    (ERROR solver_attribution).  Both refusals precede the trace and the log header, so no evidence carries another verdict."""
     cls, tag, key = u["class"], u["tag"], u["variant"]
     st, t_obs = rg.stim_of(req), man["stimulus"]["observation_after_recovery_s"]
     with_inj = cls == gc.CLASS_A and bool(st["gen"])
@@ -448,8 +465,22 @@ def analyze_unit(u: dict, req: dict, man: dict, run_dir: Path, corners_dir: Path
         if diffs["undeclared"]:
             bad.append("submitted request differs from the archived one outside the declared transport/export keys: "
                        + ", ".join(diffs["undeclared"]))
-        return ({"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [], "class": cls,
-                 "detail": "deck_attribution: " + "; ".join(bad), "error_class": "deck_attribution"} if bad else None)
+        if supply and corner_deck and (why := supply_problem(corner_deck, c["supply_v"]["vset"])):
+            bad.append(why)
+        if bad:
+            return error("deck_attribution", "; ".join(bad))
+        art = c.get("artifacts") or {}
+        if solver is None or not (art.get("waveform") and Path(art["waveform"]).is_file()):
+            return None  # nothing was measured: the corner keeps its own classification
+        log = Path(art["log"]) if art.get("log") else None
+        said = sim_common.log_solver(log.read_text()) if log and log.is_file() else None
+        if said == solver:
+            return None
+        return error("solver_attribution", f"`{key}` needs {solver}, the engine log announces {said or 'no solver'}")
+
+    def error(error_class: str, detail: str) -> dict:
+        return {"verdict": "ERROR", "fail_codes": [], "unresolved_reasons": [], "class": cls,
+                "detail": f"{error_class}: {detail}", "error_class": error_class}
 
     def log_header(c, pt, proc, temp, vf):
         return [f"# point: {SLUG} solver disposition {cls} {tag} variant {key} {pt['id']}",

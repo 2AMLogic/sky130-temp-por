@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import fcntl
+import gzip
 import io
 import json
 import sys
@@ -419,7 +420,7 @@ class Run(unittest.TestCase):
                   "environment": {"remote": {"job_id": "j"}}}
         (d / "report.json").write_text(json.dumps(report))
         u = {"name": "u", "dir": "u"}
-        (build / "paced" / "run.json").write_text(json.dumps({"units": [u], "submits": [{"units": ["u"], "results": [{"unit": "u", "job_id": "j"}]}]}))
+        (build / "paced" / "run.json").write_text(json.dumps({"run_id": "paced", "units": [u], "submits": [{"units": ["u"], "results": [{"unit": "u", "job_id": "j"}]}]}))
         return d, u
 
     def test_a_collector_decides_under_the_unit_lock(self):
@@ -913,7 +914,7 @@ class Run(unittest.TestCase):
                 d = build / "paced" / "u"
                 d.mkdir(parents=True)
                 (d / "job.json").write_text(json.dumps({"job_id": "b"}))
-                meta = {"units": [{"name": "u", "dir": "u"}], "submits": [{"units": ["u"], "results": [saved]}]}
+                meta = {"run_id": "paced", "units": [{"name": "u", "dir": "u"}], "submits": [{"units": ["u"], "results": [saved]}]}
                 (build / "paced" / "run.json").write_text(json.dumps(meta))
                 self.assertEqual(ru.launch_state(meta, build / "paced", meta["units"][0])[0], "unknown")
                 with mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
@@ -1075,20 +1076,77 @@ class Run(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "not an unresolved-rerun"):
                     ru.predecessor(source, HEAD, None, None)
 
-    def test_only_a_log_that_announces_klu_attributes_a_measurement(self):
+    def graded_pilot(self, said, alters):
+        """Grade and stage the POR_RAW pilot with a measured waveform, engine log solver `said` and corner-deck `alters`."""
         tag, cid = ru.PILOTS["por_raw"]
         u = ru.unit_of({"tag": tag, "id": cid, "class": ru.gc.CLASS_A})
-        at = dict(zip(("process", "temperature_c", "supply_v"), ru.corner_of(MAN, cid)))
-        for said, outcome, opens in (("KLU", "PASS", True), ("SPARSE 1.3", "PASS", False), (None, "FAIL", False),
-                                     (None, "NONPHYSICAL", False)):
-            res = {"info": {"job_id": "j", "elapsed_seconds": 9},
-                   "points": [{"id": cid, "outcome": outcome, "solver_announced": said, "check": {"verdict": outcome}, **at}]}
-            with mock.patch.object(ru.rs, "analyze_unit", return_value=res), mock.patch.object(ru.rg, "plan_requests", return_value=[{"tag": tag}]):
-                got = ru.grade(u, MAN, Path("unused"), None, {"requests": {tag: {}}}, False)
-            self.assertEqual(ru.landed_physical(got)[0], opens, said)
-            if said != "KLU":
-                self.assertEqual(got["points"][0]["check"]["error_class"], "solver_attribution")
-                self.assertIsNone(ru.rs.run_entry(got["points"][0], "j")["values"].get("n_assert"))
+        proc, temp, vf = ru.corner_of(MAN, cid)
+        r = next(r for r in ru.rg.plan_requests(MAN, ru.gc.CLASS_A) if r["tag"] == tag)
+        arch = ru.archives([ru.gc.CLASS_A])[ru.gc.CLASS_A]
+        with tempfile.TemporaryDirectory() as td:
+            run, out = Path(td) / "run", Path(td) / "corners"
+            d = run / u["dir"]
+            d.mkdir(parents=True)
+            deck = ru.rs.variant_deck(arch["netlists"][tag], ru.VARIANT)
+            (d / "netlist.spice").write_text(deck)
+            (d / "request.json").write_text(launched_request(tag, cid, 600))
+            (d / "ng.log").write_text(f"Using {said} as Direct Linear Solver\n" if said else "done\n")
+            (d / "corner.spice").write_text(f".lib /p/sky130.lib.spice {proc}\n.temp {temp:g}\n.include netlist.spice\n"
+                                            + "".join(f"{a}\n" for a in alters) + ".end\n")
+            with gzip.open(HERE / "A_required_assertion_recovers.wave.json.gz", "rt") as fh:
+                wave = json.load(fh)
+            (d / "wave.json").write_text(json.dumps(wave))
+            art = {"waveform": str(d / "wave.json"), "log": str(d / "ng.log"), "deck": str(d / "corner.spice")}
+            corner = {"process": proc, "temperature_c": temp, "supply_v": {"vset": vf}, "status": "pass", "artifacts": art}
+            (d / "report.json").write_text(json.dumps({"corners": [corner], "environment": {
+                "netlist_sha256": ru.rs.sha256(deck), "remote": {"job_id": "j", "elapsed_seconds": 9}}}))
+            res = ru.grade(u, MAN, run, out, arch, True)
+            staged = {f.name: f.read_text() if f.suffix == ".log" else "" for f in out.rglob("*") if f.is_file()}
+        return res, staged
+
+    def assert_evidence_follows_verdict(self, res, staged, error_class):
+        cid = ru.PILOTS["por_raw"][1]
+        pt = res["points"][0]
+        self.assertEqual(pt["outcome"] == "ERROR", error_class is not None)
+        if error_class:
+            self.assertFalse(ru.landed_physical(res)[0])
+        self.assertIn(f"outcome: {pt['outcome']}", staged[f"{cid}.log"])
+        self.assertEqual(f"{cid}.trace.csv.gz" in staged, error_class is None)
+        self.assertEqual("stored_trace" in pt, error_class is None)
+        self.assertEqual(pt["check"].get("error_class"), error_class)
+
+    def test_only_a_log_that_announces_klu_attributes_a_measurement(self):
+        for said, error in (("KLU", None), ("SPARSE 1.3", "solver_attribution"), (None, "solver_attribution")):
+            with self.subTest(said=said):
+                self.assert_evidence_follows_verdict(*self.graded_pilot(said, ["alter vset=3.3"]), error)
+
+    def test_only_a_corner_deck_that_sets_the_requested_supply_attributes_a_measurement(self):
+        for alters in (["alter vset=3.304"], [], ["alter vset=3.3", "alter vset=2.97"], ["alter vset=x"]):
+            with self.subTest(alters=alters):
+                self.assert_evidence_follows_verdict(*self.graded_pilot("KLU", alters), "deck_attribution")
+
+    def test_a_run_has_one_id_and_every_command_checks_its_published_history(self):
+        never = mock.Mock(side_effect=AssertionError("acted"))
+        with tempfile.TemporaryDirectory() as td:
+            build, out = Path(td) / "build", Path(td) / "out"
+            (out / "records").mkdir(parents=True)
+            (build / "paced").mkdir(parents=True)
+            past = [{"id": "a", "units": []}, {"id": "b", "units": []}]
+            was = {"run_id": "paced", "started_utc": "t", "head": HEAD, "submits": past}
+            (out / "records" / "r-unresolved-rerun.json").write_text(json.dumps({"run_meta": was}))
+            meta = {**was, "submits": past[:1], "units": [], "source": {"sha_full": HEAD}}
+            (build / "paced" / "run.json").write_text(json.dumps(meta))
+            (build / "alias").symlink_to(build / "paced")
+            with mock.patch.object(ru, "HERE", out), mock.patch.object(ru, "BUILD", build), \
+                    mock.patch.object(ru.rg, "source_state", return_value={"sha": HEAD[:8], "sha_full": HEAD}), \
+                    mock.patch.object(ru.sim_common, "submit_prepared", never), mock.patch.object(ru.sim_common, "attach_submitted", never), \
+                    mock.patch.object(ru.sim_common, "refuse_unsubmittable"), mock.patch.object(ru.cr, "resolve_pdk"), \
+                    mock.patch.object(ru.evidence_store, "preflight_or_exit"):
+                for argv in (["run", "--stage", "pilot"], ["collect"], ["record"]):
+                    for spelled, why in (("paced", "does not continue it"), ("paced/", "not the plain name"),
+                                         ("./paced", "not the plain name"), ("alias", "not the plain name")):
+                        with self.subTest(argv=argv[0], run_id=spelled), self.assertRaisesRegex(SystemExit, why):
+                            ru.main([*argv, "--run-id", spelled])
 
     def test_a_published_run_is_not_resumed_or_superseded_over_a_history_that_does_not_continue_it(self):
         never = mock.Mock(side_effect=AssertionError("submitted"))
